@@ -2235,7 +2235,10 @@ with the owner's go-ahead in the MacBook session:
   second of it left (`lease_not_held`).
 - **One line on the worker's log for each reading** (added 2026-11-28, #3303, 2.9.1): whether the input was
   permitted, whether Studio was brought forward, what was in front and why it was refused, in the record's own
-  closed vocabulary. 2.9's certification read "brought forward once" from the record alone; this puts it on the log.
+  closed vocabulary. 2.9's certification read "brought forward once" from the record alone; this puts it on the log. **Amended 2026-11-29 (#3324):** each line names the play it belongs to, by its dispatch id and
+  scenario id, and the line before the play gives the reading's own time, its attempt's `front_s` (`PlayStages.last`;
+  `stages.json` still sums a play's attempts). An outside review of 2.9.1, brought in by the owner, found the line
+  couldn't be tied to its play, and #3303 had asked for the operation and the activation's duration.
 
 **The tests** are R5.37's, numbered as the rule numbers them, in `tests/unit/remote_execution/test_roblox_studio_front.py`:
 1 to 12 at `RobloxStudioRunner.run`, 13 through `Worker.serve()`, and in test 14's place an `input_during_play` test
