@@ -325,6 +325,9 @@ async def test_a_change_to_the_console_reader_moves_the_environment(tmp_path, mo
 
 
 def test_the_console_reader_digest_is_its_own_sources():
+    """Bug caught: the digest taken over the wrong file (the runner's, or a stale copy), so a change
+    to how consoles are read wouldn't move it. The environment test above proves the digest moves the
+    environment; this one proves it's this reader's."""
     from adapters.remote_execution.game_dev_roblox_studio import console_errors
 
     source = Path(console_errors.__file__).read_bytes()
