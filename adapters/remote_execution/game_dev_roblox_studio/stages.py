@@ -72,6 +72,9 @@ class PlayStages:
     stopped_at: str | None = None
     #: How many attempts at the transaction the play made: 1, or 2 after a drift's reset.
     transactions: int = 0
+    #: Each stage's most recent block alone, where ``seconds`` sums the attempts: what the
+    #: worker's log gives for one reading (#3324).
+    last: dict[str, float] = field(default_factory=dict)
 
     @contextmanager
     def stage(self, name: str) -> Iterator[None]:
@@ -84,7 +87,9 @@ class PlayStages:
             self.stopped_at = name
             raise
         finally:
-            self.seconds[name] = round(self.seconds.get(name, 0.0) + self.clock() - began, 3)
+            took = self.clock() - began
+            self.last[name] = round(took, 3)
+            self.seconds[name] = round(self.seconds.get(name, 0.0) + took, 3)
 
     def wait(self, seconds: float) -> None:
         self.waits.append(round(seconds, 3))

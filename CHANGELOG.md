@@ -5,6 +5,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **The Studio worker's front log line names its play** (#3324; SIP-0117 R5.37): each line gives the request's
+  dispatch id and the scenario's id. The line before the play also gives how long the reading and any activation took,
+  which is that attempt's `front_s`. Before, it gave only the outcome, so two plays close together couldn't be told
+  apart on the log (the remainder of #3303).
+
 ## [2.9.1] — 2026-11-29
 
 ### Fixed
