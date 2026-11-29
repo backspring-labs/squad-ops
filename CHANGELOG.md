@@ -5,6 +5,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+## [2.9.1] — 2026-11-29
+
 ### Fixed
 - **A setup-failure correction that fixes its error is kept** (#3312; SIP-0117 R5.38): R5.32 sends a play whose
   setup failed to correction, for the error it named. When the repaired tree's re-run establishes the setup, executes
@@ -12,6 +14,20 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   the next round's failure. Before, any assertion that then failed refused the repair, and the run replayed the
   unrepaired tree for the same error (the 2.9 certification window's case 1). An executed failure's repair is judged
   as before.
+- **The Studio worker logs each front reading** (#3303; SIP-0117 R5.37): every play that acts through Studio's
+  input writes one line saying whether its input was permitted, whether Studio was brought forward, what was in
+  front and why a play was refused, in the record's own words. Before, an activation could be read only from the
+  play's result.
+- **A Studio play's `environment` names the console reader** (#3313; SIP-0117 R5.32, amended): the digest now holds
+  the console reader's own source digest, so two worker checkouts that read consoles differently no longer name one
+  environment. **On upgrading:** every play names a new `environment` once the worker moves to 2.9.1, so move it
+  between cycles, never during one. A cycle whose baseline was read before the move and whose candidate after it
+  fails R5.32's condition 2, and nothing is attributed.
+- **A Studio scenario's `move_to` can arrive** (#3298; SIP-0117 R5.8): the harness walked `@player.Character` as a
+  child of the player, but a player's character is its property, so the path never resolved and every `move_to`
+  waited out its deadline and read `setup_failed`, on any place. The path now reads the property. Read live: the
+  character's position reads a value, a walk across flat ground arrives, and a walk to a portal arrives and the
+  next screen opens.
 
 ## [2.9.0] — 2026-11-28
 
@@ -122,18 +138,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     the stops the task's skills declare listed by their opening lines.
   - A task whose skills declare none, and every task with no skills, renders the prompt it rendered before.
   - Still to come under #3240: the replay that shows the model stops.
-- **The Studio worker logs each front reading** (#3303; SIP-0117 R5.37): every play that acts through Studio's
-  input writes one line saying whether its input was permitted, whether Studio was brought forward, what was in
-  front and why a play was refused, in the record's own words. Before, an activation could be read only from the
-  play's result.
 - **A candidate's script that doesn't compile is named by the Studio console reader** (#3304; SIP-0117 R5.32,
   amended): Studio writes a parse error as one stackless line naming the script and line, and the reader skipped
   every stackless line, so a candidate's own syntax error read as no error and its in-run correction was never
   dispatched (found in the certification's rehearsal 2). The line is now named when its script is a staged one;
   the follow-ons stay skipped.
-- **A Studio play's `environment` names the console reader** (#3313; SIP-0117 R5.32, amended): the digest now holds
-  the console reader's own source digest, so two worker checkouts that read consoles differently no longer name one
-  environment.
 - **The worker's checks guard every play that acts through Studio's input, not only an activation** (#3300;
   SIP-0117 R5.37, the outside review's findings): with Studio already in front, the worker read no lock, idle
   counter, console session or lease, and played; after its start-up reset that was the usual path.
@@ -148,11 +157,6 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     the play as the Mac's (`locked_during_play`, `input_during_play`), never as a failed criterion.
   - The console session is read entry by entry, so two sessions can't answer for one. Every input play records
     `front.input`, `permitted` or `refused`.
-- **A Studio scenario's `move_to` can arrive** (#3298; SIP-0117 R5.8): the harness walked `@player.Character` as a
-  child of the player, but a player's character is its property, so the path never resolved and every `move_to`
-  waited out its deadline and read `setup_failed`, on any place. The path now reads the property. Read live: the
-  character's position reads a value, a walk across flat ground arrives, and a walk to a portal arrives and the
-  next screen opens.
 - **On a product, a plan's `qa.test` names a file one of its runners collects** (#3182, the plan-gate half;
   SIP-0112 H.38; the 2.9 plan's item 8): a `qa.test` naming a source file or a note passed every plan gate,
   and its task was then shown most or all of the product to write a suite nothing runs.
