@@ -69,3 +69,21 @@ only the owner can give.
 - **A scenario still can't reach a state behind the product's menu.** Item 2 makes `move_to` able to arrive. Reaching
   such a state needs the place's map, which is 2.10's item 3.
 - **The game didn't improve.** 2.9.1 claims no product change.
+
+## 6. Read after the tag (2026-11-29)
+
+- **§2.1's qualification run is read, and it passed.** The owner unlocked the Mac at about 10:00 ET, and the MacBook lane
+  played the qualification scenario once, on main at the tag (`36dc835f`), with all three worker changes:
+  - it completed in 75.4 s, with 2 of 2 assertions passing and no script error named;
+  - the front reading was permitted, not activated, with Studio in front;
+  - `harness.observe` reads the digest the #3298 branch played;
+  - the `environment` digest moved, with every harness digest the same, which is #3313's console reader.
+
+  It's posted on #3298 and #3313, in structure and counts.
+- **A shakeout pair ran after all, for the release package.** §3 said none was needed, but the package needs a cycle's
+  evidence. So the pair ran on `dep_dd562984fb60`, built from the tag and loading 321 of 321 checks
+  (`2-9-1-cut-shakeout-*.yaml`):
+  - FastAPI + React `cyc_6714a9b3e405`: accepted, 21 of 21, boot audit PASS, no intervention, 22 min;
+  - Next.js `cyc_a52a58ed17aa`: accepted, 20 of 20, boot audit PASS, no intervention, 30 min.
+
+  Neither ran a correction round, and there's no seam finding. The web stacks are unchanged by 2.9.1, as §3 read.
