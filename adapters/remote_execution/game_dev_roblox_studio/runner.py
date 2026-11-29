@@ -89,6 +89,8 @@ from squadops.remote_execution.scenario import (
 from squadops.remote_execution.workers import ServedOperation
 from squadops.runtime.models import RuntimeStatus
 
+logger = logging.getLogger(__name__)
+
 PROVIDER = "roblox-studio"
 #: This provider's version: what each operation's evidence records it ran with (R4.6). A
 #: qualification pins it, so a change to what the harness reads moves it and the worker is
@@ -198,8 +200,6 @@ class Pins(Protocol):
 
 
 #: What a person does after Studio updates itself or moves channel (#3048, #3184, #3206).
-logger = logging.getLogger(__name__)
-
 _REQUALIFY = (
     "Re-qualify the worker on {version} with the place open in it "
     "(scripts/dev/studio_requalify.py, #3048)"
