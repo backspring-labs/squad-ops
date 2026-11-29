@@ -133,6 +133,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     the play as the Mac's (`locked_during_play`, `input_during_play`), never as a failed criterion.
   - The console session is read entry by entry, so two sessions can't answer for one. Every input play records
     `front.input`, `permitted` or `refused`.
+- **A Studio scenario's `move_to` can arrive** (#3298; SIP-0117 R5.8): the harness walked `@player.Character` as a
+  child of the player, but a player's character is its property, so the path never resolved and every `move_to`
+  waited out its deadline and read `setup_failed`, on any place. The path now reads the property. Read live: the
+  character's position reads a value, a walk across flat ground arrives, and a walk to the lobby portal arrives
+  and opens its floor menu.
 - **On a product, a plan's `qa.test` names a file one of its runners collects** (#3182, the plan-gate half;
   SIP-0112 H.38; the 2.9 plan's item 8): a `qa.test` naming a source file or a note passed every plan gate,
   and its task was then shown most or all of the product to write a suite nothing runs.
