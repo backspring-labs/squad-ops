@@ -207,6 +207,7 @@ phases are in its own ledger.
 | A candidate's own setup failure, on Studio: the provider reads its console for script errors and names its environment (the MacBook lane; R5.32's Studio half) | **shipped** | 2.9 (PR #3288) |
 | A candidate's own setup failure, on Studio: a staged script that doesn't compile is named from its stackless line (R5.32, amended 2026-11-27) | **shipped** | 2.9 (PR #3306, closing #3304) |
 | A candidate's own setup failure, played: the diagnostic goes from baseline to attributed failure to repair to the same frozen scenarios passing (R5.32; the certification window's case 9) | **shipped** (the window's cases 9, 10 and 11 passed, 2026-11-28; the cut record, PR #3314) | 2.9, #3200 |
+| A setup-failure correction is judged by what it was sent to fix: the repair kept when its re-run establishes the setup and its attributed error no longer raises, and what then fails is the next round's failure (R5.38) | **shipped** | 2.9.1 (PR #3318, closing #3312) |
 | A dedicated worker brings Studio to the front: inside its declared window, after the idle threshold and a fresh read of human input, each activation and refusal recorded in `ran_with`, and anything uncertain a refusal (R5.33; the Spark lane wrote the rule and the MacBook lane built it) | **shipped** | 2.9 (PR #3269, closing #3193) |
 | G-1: Godot integration works | **unplaced**, deliberately | — |
 | U-1: Unity integration works: EditMode, PlayMode and player tests apart, results read per test, metadata kept, a worker matched by capability (R2.5); the check that the engine boundary generalizes | **unplaced**, deliberately: after Roblox | — |
@@ -2232,6 +2233,48 @@ for the proved one; the proved process unchecked; the process set not compared a
 floor on the lease left; the guard skipping the lease and window; the guard reading no lock; no counter during the
 play; a held key's end not read; the runner passing no guard; any session's "on the console" paired with any's
 "logged in"; a contradictory entry read as available; no record with Studio in front.
+
+## R5.38 A setup-failure correction is judged by what it was sent to fix (#3312, 2026-11-28; R5.1, R5.32; SIP-0086's #1522)
+
+**What changed.** R5.32 sends a play whose setup failed to correction, for the error it attributed. Before this,
+the repaired tree's re-run was judged as any operation's repair is (R4.4): accepted only when it executes every
+assertion and passes them all, and refused otherwise. A setup-failure repair that fixed its error was refused
+whenever an assertion it let execute for the first time then failed. Now such a re-run is kept as progress, and
+what it shows is the next round's failure.
+
+**The evidence.** The 2.9 certification window's case 1, 2026-11-28. A changed client script didn't compile.
+R5.32 named it, the attribution held, and the correction was dispatched. The repaired tree's re-run established
+the setup and executed every assertion, and one then failed on a separate defect. The re-run read
+`failing=1 unexecuted=0`, and the repair was refused. The run replayed the unrepaired tree for the same compile
+error, and a second task on that tree spent its correction re-making the same repair. Both lanes read it the same
+way. The failing case was posted on #3312 on main `4fd1a487`.
+
+**The gap.** #1522's progress rule keeps a suite repair whose retest cleared what its round failed and broke
+nothing (`retest_reduction`). The operation path never asked it. It couldn't have credited this repair either:
+a setup failure has no executed failure to clear, so an assertion executing for the first time and failing reads
+as one the repair broke. R5.32 was the first path to send a failure with no executed failure to correction, and it
+didn't say how that correction is judged.
+
+**As built** (`setup_failure_correction.setup_correction_progress`, asked by `PatchAcceptance._rerun_operation`
+before a re-run short of a whole pass is refused):
+
+| Point | As built | Why |
+|---|---|---|
+| **Whose re-run** | Only a round R5.32 refused: its outputs carry an attribution that held. An executed failure's repair is judged as before | The rule is about what a setup-failure correction was sent to fix, and only R5.32's round says what that was |
+| **The setup established** | Every assertion's row executed (none `skipped`), and the re-run's reading isn't a setup failure | One still unexecuted leaves the repair unverified, as R4.4 refuses it |
+| **The attributed error gone** | None of the attributed errors is in the re-run reading's `script_errors`, compared by file and message | The line moves with the repair, so it isn't compared |
+| **What is kept** | The repair, as #1522 keeps one (`KEEP_PROGRESS`): the candidate becomes accepted state, and the re-run, under the failed task's id, is the next round's failure | What the newly executed assertions show is judged on its own: an executed failure, which R5.1 repairs like any other while the run has a correction left |
+| **What the next round is told** | That the setup-failure repair established the setup and is kept, with the re-run's failing rows | The carry names the rows a repair must now fix |
+
+**Not changed.** R5.32's six conditions, its one correction per task, and the run's correction budget. Every
+round still draws on the budget, so a kept repair ends when a round accepts, discards or runs out. #3309, a
+correction that emits nothing and is still retested, is placed in 2.10.
+
+**The tests**, in `tests/unit/cycles/test_outcome_routing.py`, enter at `_try_accept_patch`, as the outcome router
+does:
+- the case-1 shape is kept, with its re-run as the next failure under the task's id;
+- three refusals stand: an assertion still not executed, the attributed error still raised, and an executed
+  failure's repair.
 
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 

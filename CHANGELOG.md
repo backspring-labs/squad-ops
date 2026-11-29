@@ -5,6 +5,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **A setup-failure correction that fixes its error is kept** (#3312; SIP-0117 R5.38): R5.32 sends a play whose
+  setup failed to correction, for the error it named. When the repaired tree's re-run establishes the setup, executes
+  every assertion and no longer raises that error, the repair is kept, and what the newly executed assertions show is
+  the next round's failure. Before, any assertion that then failed refused the repair, and the run replayed the
+  unrepaired tree for the same error (the 2.9 certification window's case 1). An executed failure's repair is judged
+  as before.
+
 ## [2.9.0] — 2026-11-28
 
 ### Changed

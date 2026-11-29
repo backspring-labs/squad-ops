@@ -3902,3 +3902,125 @@ async def test_a_repair_is_refused_unless_the_rerun_passes_whole_and_the_next_ro
     assert "patched_result" not in holder
     (recorded,) = carry[_envelope().task_id]
     assert why in recorded
+
+
+# SIP-0117 R5.32 (#3312): a setup-failure correction is judged by what it was sent to fix.
+
+_ATTRIBUTED_ERROR = {"path": "src/map.py", "line": 2, "message": "attempt to call a nil value"}
+
+
+def _setup_failed_round() -> TaskResult:
+    """The play's result as R5.32's screen refuses it: every assertion not executed, the
+    attribution on the outputs, and no row added."""
+    return TaskResult(
+        task_id=_OPERATION_TASK_ID,
+        status="FAILED",
+        outputs={
+            "summary": "[qa] 0 passed, 0 failed, 2 not executed of 2",
+            "role": "qa",
+            "validation_result": {
+                "checks": [
+                    _row("opens", "skipped", "setup_failed"),
+                    _row("closes", "skipped", "setup_failed"),
+                ]
+            },
+            "artifacts": [_records(content='{"status": "completed", "run": "first"}')],
+            "outcome_class": TaskOutcome.SEMANTIC_FAILURE,
+            "setup_attribution": {"attributed": True, "errors": [dict(_ATTRIBUTED_ERROR)]},
+        },
+        error="scenario open-the-map: its setup failed on the candidate",
+    )
+
+
+def _played_rerun(*rows: dict, script_errors: tuple[dict, ...] = ()) -> TaskResult:
+    reading = {"status": "completed", "run": "rerun", "script_errors": list(script_errors)}
+    rerun = _rerun_result(*rows, status="FAILED")
+    return TaskResult(
+        task_id=rerun.task_id,
+        status=rerun.status,
+        outputs={**rerun.outputs, "artifacts": [_records(content=json.dumps(reading))]},
+        error="scenario:open-the-map:opens: observed",
+    )
+
+
+async def test_a_setup_failure_repair_that_establishes_the_setup_is_kept_and_what_then_fails_is_next(
+    executor, cycle
+):
+    """Enters at ``_try_accept_patch``, as the outcome router does. Bug caught (#3312, the 2.9
+    window's case 1): the repair cleared the attributed error and every assertion executed,
+    one then failing on a separate defect. It was refused as "still fails", the unrepaired tree
+    was replayed for the same compile error, and the next task re-made the same repair."""
+    from squadops.execution.patch_acceptance import KEEP_PROGRESS, KEPT_NEXT_FAILURE_KEY
+
+    executor._correction_runner.reexecute_operation = AsyncMock(
+        return_value=_played_rerun(
+            _row("opens", "failed", "observed 'False', expected 'True'"), _row("closes", "passed")
+        )
+    )
+    holder: dict = {}
+    carry: dict = {}
+
+    action = await executor._try_accept_patch(
+        _envelope(), _setup_failed_round(), REPAIR, holder, **_accept_kwargs(cycle, carry)
+    )
+
+    assert action == KEEP_PROGRESS
+    next_failure = holder[KEPT_NEXT_FAILURE_KEY]
+    assert next_failure.task_id == _OPERATION_TASK_ID
+    assert [
+        (c["check"], c["status"]) for c in next_failure.outputs["validation_result"]["checks"]
+    ] == [
+        ("scenario:open-the-map:opens", "failed"),
+        ("scenario:open-the-map:closes", "passed"),
+    ]
+    (recorded,) = carry[_OPERATION_TASK_ID]
+    assert "the repair is kept" in recorded
+    assert "scenario:open-the-map:opens" in recorded
+
+
+@pytest.mark.parametrize(
+    ("round_result", "rerun"),
+    [
+        (
+            _setup_failed_round(),
+            _played_rerun(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("closes", "skipped", "setup_failed"),
+            ),
+        ),
+        (
+            _setup_failed_round(),
+            _played_rerun(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("closes", "passed"),
+                script_errors=({**_ATTRIBUTED_ERROR, "line": 3},),
+            ),
+        ),
+        (
+            FAILED,
+            _played_rerun(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("closes", "passed"),
+            ),
+        ),
+    ],
+    ids=[
+        "an assertion still not executed",
+        "the attributed error still raised",
+        "a round that was no setup-failure correction",
+    ],
+)
+async def test_a_failing_rerun_is_kept_only_for_a_setup_correction_that_cleared_what_it_was_sent_for(
+    executor, cycle, round_result, rerun
+):
+    """Bug caught: keeping a repair whose setup still fails or whose named error still raises,
+    or extending the setup rule to an executed failure's repair, which #1522's rule judges."""
+    executor._correction_runner.reexecute_operation = AsyncMock(return_value=rerun)
+    holder: dict = {}
+
+    action = await executor._try_accept_patch(
+        _envelope(), round_result, REPAIR, holder, **_accept_kwargs(cycle, {})
+    )
+
+    assert action == "continue"
+    assert "patched_result" not in holder
