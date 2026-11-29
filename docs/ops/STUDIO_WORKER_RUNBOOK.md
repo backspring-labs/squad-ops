@@ -72,7 +72,8 @@ the idle counter reads: measured on this Mac, a scenario's own clicks and held k
 Each play that clicks, types or moves records what happened, in `ran_with`: `front.input` (`permitted` or
 `refused`), `front.activated` (`false` when Studio was already in front), `front.was` (`studio`, `other`,
 `none` or `unread`), `front.idle_s`, and `front.refused` with one of the rule's reasons. It never records which
-app was in front or what you were doing.
+app was in front or what you were doing. The worker's log carries one line for each of these readings, in the same words:
+`front before the play: input permitted, activated true, was other`, or `… refused locked` (#3303).
 
 ## Before you give the Mac over
 

@@ -2222,6 +2222,9 @@ with the owner's go-ahead in the MacBook session:
   `CancelledError`, and nothing after it is sent (test 11).
 - **The activation's own call** is bounded by the lease's time left, at most 30 s, and isn't made with under a
   second of it left (`lease_not_held`).
+- **One line on the worker's log for each reading** (added 2026-11-28, #3303, 2.9.1): whether the input was
+  permitted, whether Studio was brought forward, what was in front and why it was refused, in the record's own
+  closed vocabulary. 2.9's certification read "brought forward once" from the record alone; this puts it on the log.
 
 **The tests** are R5.37's, numbered as the rule numbers them, in `tests/unit/remote_execution/test_roblox_studio_front.py`:
 1 to 12 at `RobloxStudioRunner.run`, 13 through `Worker.serve()`, and in test 14's place an `input_during_play` test

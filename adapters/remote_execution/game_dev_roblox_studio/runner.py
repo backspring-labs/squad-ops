@@ -37,6 +37,7 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+import logging
 import os
 import plistlib
 import re
@@ -197,6 +198,8 @@ class Pins(Protocol):
 
 
 #: What a person does after Studio updates itself or moves channel (#3048, #3184, #3206).
+logger = logging.getLogger(__name__)
+
 _REQUALIFY = (
     "Re-qualify the worker on {version} with the place open in it "
     "(scripts/dev/studio_requalify.py, #3048)"
@@ -469,6 +472,7 @@ class RobloxStudioRunner(OperationRunnerPort):
             playing = False
             if stopped is not None and front is not None:
                 front = front.refusing(stopped.refused, stopped.reason)
+                _log_front(front, "during the play")
                 self._establish(front.ran_with())
                 return self._refused_input(request, front, during=True)
             with stages.stage("baseline_after_s"):
@@ -578,6 +582,7 @@ class RobloxStudioRunner(OperationRunnerPort):
         was allowed), and the guard for the play's input actions, or ``None`` when refused."""
         lease = current_lease()
         front = await self._checked(lease)
+        _log_front(front, "before the play")
         self._establish(front.ran_with())
         if not front.permitted:
             return front, None
@@ -1023,6 +1028,21 @@ async def _scenario(
         )
     except InputRefused as r:
         return r
+
+
+def _log_front(front: FrontRecord, when: str) -> None:
+    """One line on the worker's log for each R5.37 reading (#3303): whether the input was
+    permitted, whether Studio was brought forward, and why not. The record's closed vocabulary
+    only: no app's name or window title, as the record never carries one."""
+    keys = front.ran_with()
+    logger.info(
+        "front %s: input %s, activated %s, was %s%s",
+        when,
+        keys["front.input"],
+        keys["front.activated"],
+        keys["front.was"],
+        f", refused {keys['front.refused']}" if "front.refused" in keys else "",
+    )
 
 
 def _guarded(guard: InputGuard | None) -> dict[str, Any]:

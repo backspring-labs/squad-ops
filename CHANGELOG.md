@@ -114,6 +114,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     the stops the task's skills declare listed by their opening lines.
   - A task whose skills declare none, and every task with no skills, renders the prompt it rendered before.
   - Still to come under #3240: the replay that shows the model stops.
+- **The Studio worker logs each front reading** (#3303; SIP-0117 R5.37): every play that acts through Studio's
+  input writes one line saying whether its input was permitted, whether Studio was brought forward, what was in
+  front and why a play was refused, in the record's own words. Before, an activation could be read only from the
+  play's result.
 - **A candidate's script that doesn't compile is named by the Studio console reader** (#3304; SIP-0117 R5.32,
   amended): Studio writes a parse error as one stackless line naming the script and line, and the reader skipped
   every stackless line, so a candidate's own syntax error read as no error and its in-run correction was never
