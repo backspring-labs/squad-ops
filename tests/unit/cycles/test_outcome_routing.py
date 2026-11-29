@@ -4003,18 +4003,41 @@ async def test_a_setup_failure_repair_that_establishes_the_setup_is_kept_and_wha
                 _row("closes", "passed"),
             ),
         ),
+        (
+            _setup_failed_round(),
+            _played_rerun(_row("opens", "failed", "observed 'False', expected 'True'")),
+        ),
+        (
+            _setup_failed_round(),
+            _played_rerun(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("closes", "passed"),
+                _row("closes", "passed"),
+            ),
+        ),
+        (
+            _setup_failed_round(),
+            _played_rerun(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("spins", "passed"),
+            ),
+        ),
     ],
     ids=[
         "an assertion still not executed",
         "the attributed error still raised",
         "a round that was no setup-failure correction",
+        "an assertion missing from the re-run",
+        "an assertion repeated in the re-run",
+        "an assertion the round never had",
     ],
 )
 async def test_a_failing_rerun_is_kept_only_for_a_setup_correction_that_cleared_what_it_was_sent_for(
     executor, cycle, round_result, rerun
 ):
     """Bug caught: keeping a repair whose setup still fails or whose named error still raises,
-    or extending the setup rule to an executed failure's repair, which #1522's rule judges."""
+    extending the setup rule to an executed failure's repair, which #1522's rule judges, or
+    keeping a re-run whose rows aren't the round's assertions, each once (the 2026-11-29 review)."""
     executor._correction_runner.reexecute_operation = AsyncMock(return_value=rerun)
     holder: dict = {}
 

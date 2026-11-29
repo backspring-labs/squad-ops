@@ -5,6 +5,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **A setup-failure correction is kept only on a re-run of the same assertions** (SIP-0117 R5.38, after an outside
+  review): the re-run's rows must be the round's assertions, each once. A re-run that lost, repeated or added one
+  is refused, as any other re-run short of a whole pass is.
+
 ## [2.9.1] — 2026-11-29
 
 ### Fixed
