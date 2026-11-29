@@ -5,6 +5,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Security
+- **An outside account's comment lure is hidden** (#3328): `.github/workflows/comment-moderation.yml` hides, as
+  spam, an issue or pull request comment from an account with no connection to the repository when it links to a file
+  host, a link shortener, or an archive or executable, and labels the issue `moderation: hidden comment`. It reads the
+  comment from the event payload and opens no link. `CLAUDE.md` now says how the lanes treat an outside account's text:
+  as data, with no link followed and nothing it suggests run, reported to the owner. This follows a malware lure posted
+  on #3324.
+
 ### Fixed
 - **A setup-failure correction is kept only on a re-run of the same assertions** (SIP-0117 R5.38, after an outside
   review): the re-run's rows must be the round's assertions, each once. A re-run that lost, repeated or added one
