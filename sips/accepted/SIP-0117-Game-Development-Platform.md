@@ -2279,6 +2279,7 @@ before a re-run short of a whole pass is refused):
 | **Whose re-run** | Only a round R5.32 refused: its outputs carry an attribution that held. An executed failure's repair is judged as before | The rule is about what a setup-failure correction was sent to fix, and only R5.32's round says what that was |
 | **The setup established** | Every assertion's row executed (none `skipped`), and the re-run's reading isn't a setup failure | One still unexecuted leaves the repair unverified, as R4.4 refuses it |
 | **The attributed error gone** | None of the attributed errors is in the re-run reading's `script_errors`, compared by file and message | The line moves with the repair, so it isn't compared |
+| **The same assertions** (added 2026-11-29, after an outside review) | The re-run's rows are the round's assertions, each once: none missing, repeated or added | A provider's duplicate or undeclared record is refused upstream (`result_defects`), and a missing one reads `missing`. This holds the rows this seam reads to the round's, so a re-run that answers a different question isn't progress |
 | **What is kept** | The repair, as #1522 keeps one (`KEEP_PROGRESS`): the candidate becomes accepted state, and the re-run, under the failed task's id, is the next round's failure | What the newly executed assertions show is judged on its own: an executed failure, which R5.1 repairs like any other while the run has a correction left |
 | **What the next round is told** | That the setup-failure repair established the setup and is kept, with the re-run's failing rows | The carry names the rows a repair must now fix |
 
@@ -2289,8 +2290,8 @@ correction that emits nothing and is still retested, is placed in 2.10.
 **The tests**, in `tests/unit/cycles/test_outcome_routing.py`, enter at `_try_accept_patch`, as the outcome router
 does:
 - the case-1 shape is kept, with its re-run as the next failure under the task's id;
-- three refusals stand: an assertion still not executed, the attributed error still raised, and an executed
-  failure's repair.
+- six refusals stand: an assertion still not executed, the attributed error still raised, an executed
+  failure's repair, and a re-run whose assertions are missing one, repeat one or add one.
 
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 

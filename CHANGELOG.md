@@ -6,6 +6,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **A setup-failure correction is kept only on a re-run of the same assertions** (SIP-0117 R5.38, after an outside
+  review): the re-run's rows must be the round's assertions, each once. A re-run that lost, repeated or added one
+  is refused, as any other re-run short of a whole pass is.
 - **The Studio worker's front log line names its play** (#3324; SIP-0117 R5.37): each line gives the request's
   dispatch id and the scenario's id. The line before the play also gives how long the reading and any activation took,
   which is that attempt's `front_s`. Before, it gave only the outcome, so two plays close together couldn't be told
