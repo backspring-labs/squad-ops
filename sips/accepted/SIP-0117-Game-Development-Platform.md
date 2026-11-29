@@ -207,6 +207,7 @@ phases are in its own ledger.
 | The Studio worker logs each R5.37 reading: whether the input was permitted, whether Studio was brought forward, and why it was refused, in the record's own words (R5.37) | **shipped** | 2.9.1 (PR #3320, closing #3303) |
 | A candidate's own setup failure, the core: a play's result names the script errors its provider read, the registry writes who served it, and six conditions read from the cycle's records attribute a setup failure to the candidate, which then gets one correction in the run; the reading is kept either way, and anything else keeps its routing, not executed (R5.32) | **shipped** | 2.9 (PR #3275) |
 | A candidate's own setup failure, on Studio: the provider reads its console for script errors and names its environment (the MacBook lane; R5.32's Studio half) | **shipped** | 2.9 (PR #3288) |
+| A Studio play's `environment` names its console reader's digest, so two checkouts that read consoles differently don't name one environment (R5.32, amended 2026-11-28) | **shipped** | 2.9.1 (PR #3321, closing #3313) |
 | A candidate's own setup failure, on Studio: a staged script that doesn't compile is named from its stackless line (R5.32, amended 2026-11-27) | **shipped** | 2.9 (PR #3306, closing #3304) |
 | A candidate's own setup failure, played: the diagnostic goes from baseline to attributed failure to repair to the same frozen scenarios passing (R5.32; the certification window's case 9) | **shipped** (the window's cases 9, 10 and 11 passed, 2026-11-28; the cut record, PR #3314) | 2.9, #3200 |
 | A setup-failure correction is judged by what it was sent to fix: the repair kept when its re-run establishes the setup and its attributed error no longer raises, and what then fails is the next round's failure (R5.38) | **shipped** | 2.9.1 (PR #3318, closing #3312) |
@@ -1871,6 +1872,13 @@ blocks, so the first error still wins.
   as one, an unstaged one named, and a follow-on with a prefix named.
 - **Who ruled.** The Spark lane read it as a seam finding by §6 of the certification's registration; whether it
   resets rehearsal 2's exit rule is the owner's, and the worker's checkout moves to it only on that ruling.
+
+**Amended 2026-11-28: `environment` names the console reader** (#3313, 2.9.1). The row "`environment`" above now
+reads with one addition: the digest also holds the console reader's own source digest (`console_errors.reader_digest()`).
+Through 2.9's certification it didn't, so two worker checkouts with different readers named one environment, and
+the cut record named the worker's commit for every play instead. A change to how a console is read now moves the
+environment two readings are compared on. Its test runs two plays, the second with a changed reader digest, and
+reads two environments.
 
 **Not in this amendment.**
 - **The played diagnostic** of the plan's item 7 (baseline, attributed failure, repair, the same frozen

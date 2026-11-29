@@ -14,6 +14,9 @@ What bugs would these catch?
 
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
+
 import pytest
 
 from adapters.remote_execution.game_dev_roblox_studio.console_errors import (
@@ -304,6 +307,31 @@ async def test_a_play_with_no_staged_error_names_none_and_still_names_its_enviro
     assert (first.script_errors, second.script_errors) == ((), ())
     # Two plays on one pinned place, one qualified Studio and one harness share an environment.
     assert first.ran_with[RAN_WITH_ENVIRONMENT] == second.ran_with[RAN_WITH_ENVIRONMENT]
+
+
+async def test_a_change_to_the_console_reader_moves_the_environment(tmp_path, monkeypatch):
+    """#3313: two plays read by different console readers name different environments, so a
+    comparison across worker checkouts can't treat them as one. Bug caught: the reader left out
+    of the environment, as it was through 2.9's certification."""
+    from adapters.remote_execution.game_dev_roblox_studio import console_errors
+
+    world = _played(tmp_path, console_edit="edit-mode lines\n", console="PlayerOne joined\n")
+    first = await _runner(world).run(_request())
+    monkeypatch.setattr(console_errors, "reader_digest", lambda: "a-changed-reader")
+    second = await _runner(world).run(_request())
+
+    assert first.ran_with[RAN_WITH_ENVIRONMENT] != second.ran_with[RAN_WITH_ENVIRONMENT]
+    assert len(second.ran_with[RAN_WITH_ENVIRONMENT]) == 16
+
+
+def test_the_console_reader_digest_is_its_own_sources():
+    """Bug caught: the digest taken over the wrong file (the runner's, or a stale copy), so a change
+    to how consoles are read wouldn't move it. The environment test above proves the digest moves the
+    environment; this one proves it's this reader's."""
+    from adapters.remote_execution.game_dev_roblox_studio import console_errors
+
+    source = Path(console_errors.__file__).read_bytes()
+    assert console_errors.reader_digest() == hashlib.sha256(source).hexdigest()
 
 
 async def test_an_error_raised_outside_the_staged_tree_is_never_reported(tmp_path):

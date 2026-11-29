@@ -131,6 +131,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   every stackless line, so a candidate's own syntax error read as no error and its in-run correction was never
   dispatched (found in the certification's rehearsal 2). The line is now named when its script is a staged one;
   the follow-ons stay skipped.
+- **A Studio play's `environment` names the console reader** (#3313; SIP-0117 R5.32, amended): the digest now holds
+  the console reader's own source digest, so two worker checkouts that read consoles differently no longer name one
+  environment.
 - **The worker's checks guard every play that acts through Studio's input, not only an activation** (#3300;
   SIP-0117 R5.37, the outside review's findings): with Studio already in front, the worker read no lock, idle
   counter, console session or lease, and played; after its start-up reset that was the usual path.
