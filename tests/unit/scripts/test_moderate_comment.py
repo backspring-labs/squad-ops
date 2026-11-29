@@ -37,8 +37,12 @@ LURE = (
         ("<https://example.net/dl/tool.7z>", "a link to an archive or executable on example.net"),
         ("[notes](https://example.net/readme)\n[setup.msi](https://example.net/x)",
          "a link named as an archive or executable, leading to example.net"),
+        ("paste this into a terminal: https://pastebin.com/raw/AbCd1234", "a link to the file host pastebin.com"),
+        ("ask in https://t.me/some_channel for the fix", "a link to the file host t.me"),
+        ("installer: https://example.org/get/tool-1.2.AppImage", "a link to an archive or executable on example.org"),
     ],
-    ids=["the-3324-shape", "file-host", "shortener", "archive-anywhere", "no-scheme", "autolink", "disguised-name"],
+    ids=["the-3324-shape", "file-host", "shortener", "archive-anywhere", "no-scheme", "autolink", "disguised-name",
+         "paste-host", "chat-invite", "linux-installer"],
 )  # fmt: skip
 def test_an_outside_accounts_lure_is_named_by_the_rule_it_meets(body, reason):
     """Bug caught: a lure shape the rules miss, or a reason that names the wrong rule."""
@@ -163,7 +167,7 @@ def test_the_workflow_never_puts_a_comments_text_into_a_shell():
     flow = yaml.safe_load(text)
     triggers = flow[True]  # YAML reads the bare key `on` as true
     assert set(triggers) == {"issue_comment", "workflow_dispatch"}
-    assert flow["permissions"] == {"issues": "write", "pull-requests": "write"}
+    assert flow["permissions"] == {"contents": "read", "issues": "write", "pull-requests": "write"}
     assert "github.event.comment" not in text and "github.event.issue" not in text
     [step] = [s for s in flow["jobs"]["moderate"]["steps"] if "run" in s]
     assert "${{" not in step["run"]

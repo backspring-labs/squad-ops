@@ -68,6 +68,11 @@ FILE_HOSTS = (
     "krakenfiles.com",
     "files.fm",
     "anonfiles.com",
+    # Paste and chat hosts: a lure also arrives as a pasted script or an invite to a chat.
+    "pastebin.com",
+    "paste.ee",
+    "hastebin.com",
+    "t.me",
 )
 #: Link shorteners: where the link leads can't be read from the comment.
 SHORTENERS = (
@@ -89,7 +94,7 @@ SHORTENERS = (
 RISKY_SUFFIXES = (
     ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz",
     ".exe", ".msi", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".hta", ".dll", ".lnk",
-    ".jar", ".apk", ".dmg", ".pkg", ".iso", ".img",
+    ".jar", ".apk", ".dmg", ".pkg", ".iso", ".img", ".command", ".appimage", ".deb", ".rpm",
 )  # fmt: skip
 
 _URL = re.compile(r"(?:https?://|www\.)[^\s<>()\[\]\"'`]+", re.IGNORECASE)
