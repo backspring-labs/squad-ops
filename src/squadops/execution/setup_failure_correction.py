@@ -89,6 +89,8 @@ def setup_correction_progress(
       failure's repair is judged as before;
     - **every assertion executed:** the setup was established. One still unexecuted leaves the
       repair unverified;
+    - **the same assertions as the round's, each once:** a re-run that lost, repeated or swapped
+      one answers a different question;
     - **no attributed error still raises:** the reading names none of them at its file with its
       message. The line can move with the repair, so it isn't compared.
 
@@ -104,6 +106,17 @@ def setup_correction_progress(
         if isinstance(row, Mapping)
     ]
     if not rows or any(row.get("status") == ResultStatus.SKIPPED for row in rows):
+        return None
+    # The re-run answers the round's scenario: the same assertions, each once. A provider's
+    # duplicate or undeclared record is refused upstream (``result_defects``); this holds the
+    # rows this seam reads to the round's, so a re-run that lost or swapped one isn't progress.
+    round_checks = [
+        str(row.get("check"))
+        for row in ((round_outputs or {}).get("validation_result") or {}).get("checks") or ()
+        if isinstance(row, Mapping)
+    ]
+    rerun_checks = [str(row.get("check")) for row in rows]
+    if len(set(rerun_checks)) != len(rerun_checks) or set(rerun_checks) != set(round_checks):
         return None
     reading = _candidate_reading(rerun)
     if reading is None or setup_failed(reading):
