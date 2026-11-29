@@ -21,10 +21,17 @@ that an unattended worker is safe, and that plays are faster. It doesn't show a 
 | the before set (case 13's first half) | `dep_b82bc7ca90b5` (interim) | `590bfdad` | 318 / 3, the 3 stale rows fixed by #3289 |
 | rehearsal 1 | `dep_8ce04da70a65` | `f35c714b` | 321 / 0, superseded by #3302 |
 
-**The worker,** a plain process on the MacBook from the main checkout:
-- **Rehearsal 3 and the window:** `de2009d8`, which carries #3306 (#3304's fix). The worker's commit is named for every
-  play, because `environment` doesn't name the console reader (13g).
-- **Rehearsal 2:** `41de5f25`.
+**The worker,** a plain process on the MacBook from the main checkout. Every checkout that played, from the worker's
+own start lines (the MacBook lane's read). The commit is named for every play, because `environment` doesn't name the
+console reader (13g, #3313).
+
+| what | the worker's commit | what it carries |
+|---|---|---|
+| the before set (case 13's first half), 2026-11-27 02:56–03:30 ET | `6d3036d8` | #3288's console reader; not R5.36, R5.37 or #3306 |
+| the after set's uncounted rehearsal, 04:53–05:19 | `632d2045` | R5.36 |
+| rehearsal 1 | `4ceba696` | R5.36 |
+| rehearsal 2 | `41de5f25` | R5.37 |
+| rehearsal 3 and the window, case 13's after set included | `de2009d8` | R5.36, R5.37 and #3306 |
 
 **What the tag adds beyond the final deploy:**
 - **#3306, worker-only:** the runtime never loads the module, so it isn't in the runtime's image (13g).
@@ -107,7 +114,7 @@ at the Mac. The counted cases began at 12:04 ET, after 13h merged. Records: `var
 | 9 | `cmp_19fdf6400a3e` | the injected fault named and attributed on all six conditions; one correction; accepted | **pass** |
 | 10 | `cmp_10addff1b2b4` | the stall named nothing; not attributed, no correction; row 8's repair accepted | **pass** |
 | 11 | `cmp_5416f46e9245` | the injected fault attributed with no correction left; rows 5, 8 and 3; the repair accepted | **pass** |
-| 13 | — | 20 plays after a fresh-Studio restart (an intervention) and the 13d start bar (met at 16:11:07 on its 13th reading). Median 98.339 → 76.197 s, a **22.52%** cut (95% interval 21.97–22.83%, 10,000 resamples, seed 20261128); p95 99.230 → 77.454. Matched, with outcomes unchanged, on one qualification and one place baseline | **pass** |
+| 13 | — | 20 plays after a fresh-Studio restart (an intervention) and the 13d start bar (met at 16:11:07 on its 13th reading). Median 98.339 → 76.197 s, a **22.52%** cut (95% interval 21.97–22.83%, 10,000 resamples, seed 20261128); p95 99.230 → 77.454. Matched, with outcomes unchanged, on one qualification and one place baseline. **The two sets' workers differ by three changes, not one:** R5.36, the change measured; R5.37's front check and lock read, which can only add time (`front_s`'s median 0.057 → 0.144 s); and #3306's console pass, which is negligible. So the cut is, if anything, slightly understated, and nothing else in the diff could shorten a play | **pass** |
 | 12 | — | the ten-play isolation sequence, after the after set: `isolated: true`, all ten tests hold, with the cancelled play `interrupted` and Studio reset in the session | **pass** |
 | 14 | — | the shakeout pair on the final deploy (2026-11-27): FastAPI with React `cyc_0d7e9c53cf48` accepted 21/21 with 0 correction rounds; Next.js `cyc_76e392bc80fa` accepted 20/20 with 1 round. Boot audit passed on both; config hashes match 2.8.1's | **pass** |
 | 3, 3b | — | not run. The owner was pinged at 16:52:50 ET and answered "I can't attend just go ahead without me", under the 09:23 ruling (13h). `caffeinate -u` doesn't move the idle counter, so 13g's stand-in was withdrawn | not run (owner's ruling) |
