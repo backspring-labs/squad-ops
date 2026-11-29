@@ -204,6 +204,7 @@ phases are in its own ledger.
 | A play reads the place's non-script state twice, at its pin check and after play, the second held to the first; a place without a synced root its scripts go into is refused by name (R5.36) | **shipped** | 2.9 (PR #3290) |
 | `move_to` can arrive: a path through `@player.Character` reads the player's character, which is a property and never a child, so the action's arrival wait can be met (R5.8; found by the 2.9 certification's portal hand play) | **shipped** | 2.9.1 (PR #3319, closing #3298) |
 | The checks that guard a person hold for every input play: R5.33's conditions read whether or not Studio is in front, the lock and session on any worker, the front read once, the activation by the proved process's id, the lease and window read again before the first input, the lock and counter during the play, the session entry by entry, `front.input` on every input play (R5.37) | **shipped** | 2.9 (PR #3302, closing #3300) |
+| The Studio worker logs each R5.37 reading: whether the input was permitted, whether Studio was brought forward, and why it was refused, in the record's own words (R5.37) | **shipped** | 2.9.1 (PR #3320, closing #3303) |
 | A candidate's own setup failure, the core: a play's result names the script errors its provider read, the registry writes who served it, and six conditions read from the cycle's records attribute a setup failure to the candidate, which then gets one correction in the run; the reading is kept either way, and anything else keeps its routing, not executed (R5.32) | **shipped** | 2.9 (PR #3275) |
 | A candidate's own setup failure, on Studio: the provider reads its console for script errors and names its environment (the MacBook lane; R5.32's Studio half) | **shipped** | 2.9 (PR #3288) |
 | A candidate's own setup failure, on Studio: a staged script that doesn't compile is named from its stackless line (R5.32, amended 2026-11-27) | **shipped** | 2.9 (PR #3306, closing #3304) |
@@ -2224,6 +2225,9 @@ with the owner's go-ahead in the MacBook session:
   `CancelledError`, and nothing after it is sent (test 11).
 - **The activation's own call** is bounded by the lease's time left, at most 30 s, and isn't made with under a
   second of it left (`lease_not_held`).
+- **One line on the worker's log for each reading** (added 2026-11-28, #3303, 2.9.1): whether the input was
+  permitted, whether Studio was brought forward, what was in front and why it was refused, in the record's own
+  closed vocabulary. 2.9's certification read "brought forward once" from the record alone; this puts it on the log.
 
 **The tests** are R5.37's, numbered as the rule numbers them, in `tests/unit/remote_execution/test_roblox_studio_front.py`:
 1 to 12 at `RobloxStudioRunner.run`, 13 through `Worker.serve()`, and in test 14's place an `input_during_play` test

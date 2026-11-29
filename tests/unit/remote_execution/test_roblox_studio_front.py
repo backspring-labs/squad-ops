@@ -684,6 +684,31 @@ async def test_no_record_names_what_was_in_front(tmp_path, permitted):
     assert _front(result)["front.was"] == "other"
 
 
+@pytest.mark.parametrize(
+    ("mac", "logged"),
+    [
+        ({}, "front before the play: input permitted, activated true, was other"),
+        ({"lock": (True,)}, "front before the play: input refused, activated false, was other, refused locked"),
+        ({"front": STUDIO, "lock": (False, False, True)},
+         "front during the play: input refused, activated false, was studio, refused locked_during_play"),
+    ],
+    ids=["an-activation", "a-refusal-before-the-play", "a-stop-during-the-play"],
+)  # fmt: skip
+async def test_each_front_reading_is_one_line_on_the_workers_log(tmp_path, caplog, mac, logged):
+    """#3303: an activation, a refusal and a stop each say so on the worker's log, so "brought
+    forward once" can be read there and not only from a result. Bug caught: a reading the log
+    doesn't show, or one that names what a person had in front."""
+    world = _played(tmp_path)
+    front_mac = _FrontMac(world, **mac)
+
+    with caplog.at_level("INFO", logger="adapters.remote_execution.game_dev_roblox_studio.runner"):
+        await _run(world, front_mac)
+
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("front ")]
+    assert logged in lines
+    assert not any(SECRET in line or "Messages" in line for line in lines)
+
+
 def test_a_front_record_is_from_the_closed_lists():
     with pytest.raises(ValueError, match="front.was is one of"):
         FrontRecord(False, "Terminal", refused="locked")
