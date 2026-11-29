@@ -1869,6 +1869,13 @@ blocks, so the first error still wins.
 - **Who ruled.** The Spark lane read it as a seam finding by §6 of the certification's registration; whether it
   resets rehearsal 2's exit rule is the owner's, and the worker's checkout moves to it only on that ruling.
 
+**Amended 2026-11-28: `environment` names the console reader** (#3313, 2.9.1). The row "`environment`" above now
+reads with one addition: the digest also holds the console reader's own source digest (`console_errors.reader_digest()`).
+Through 2.9's certification it didn't, so two worker checkouts with different readers named one environment, and
+the cut record named the worker's commit for every play instead. A change to how a console is read now moves the
+environment two readings are compared on. Its test runs two plays, the second with a changed reader digest, and
+reads two environments.
+
 **Not in this amendment.**
 - **The played diagnostic** of the plan's item 7 (baseline, attributed failure, repair, the same frozen
   scenarios passing), which needs both halves.

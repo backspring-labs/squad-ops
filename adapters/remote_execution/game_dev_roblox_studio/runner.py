@@ -997,10 +997,12 @@ def _script_errors(
 
 def _environment(files: PlaceFiles, proved: ProvedOn) -> str:
     """R5.32's environment: equal for two plays only when all this provider holds fixed between
-    them is: the provider and its reader, the pinned place, the qualified Studio, the harness."""
+    them is: the provider, its scenario reader and its console reader (#3313), the pinned place, the
+    qualified Studio, the harness."""
     held = {
         "provider": f"{PROVIDER}@{PROVIDER_VERSION}",
         "reader": VOCABULARY.reader,
+        "console_reader": console_errors.reader_digest(),
         "place": files.baseline_digest,
         **proved.named("qualified"),
         "harness": harness.digests(),

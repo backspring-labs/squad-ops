@@ -114,6 +114,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     the stops the task's skills declare listed by their opening lines.
   - A task whose skills declare none, and every task with no skills, renders the prompt it rendered before.
   - Still to come under #3240: the replay that shows the model stops.
+- **A Studio play's `environment` names the console reader** (#3313; SIP-0117 R5.32, amended): the digest now holds
+  the console reader's own source digest, so two worker checkouts that read consoles differently no longer name one
+  environment.
 - **A candidate's script that doesn't compile is named by the Studio console reader** (#3304; SIP-0117 R5.32,
   amended): Studio writes a parse error as one stackless line naming the script and line, and the reader skipped
   every stackless line, so a candidate's own syntax error read as no error and its in-run correction was never
