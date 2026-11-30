@@ -85,8 +85,9 @@ COMPARISONS = frozenset({ExpectOp.CHANGED, ExpectOp.UNCHANGED, ExpectOp.CHANGED_
 #: The action that takes a named reading a comparison reads (R5.41). It's the framework's, as
 #: the comparisons are: a reader that supports comparisons declares it in its vocabulary.
 READING_ACTION = "take_reading"
-#: How a text value is numbered for ``changed_by``.
-NUMBERINGS = frozenset({"number", "clock"})
+#: How a text value is numbered for ``changed_by``: as a plain number, or as a clock.
+AS_NUMBER, AS_CLOCK = "number", "clock"
+NUMBERINGS = frozenset({AS_NUMBER, AS_CLOCK})
 
 
 class ArgumentKind(StrEnum):
@@ -423,7 +424,7 @@ def numbered(value: Any, numbering: str) -> float | None:
         return float(value)
     if not isinstance(value, str) or not numbering:
         return None
-    if numbering == "number":
+    if numbering == AS_NUMBER:
         try:
             return float(value.strip())
         except ValueError:
