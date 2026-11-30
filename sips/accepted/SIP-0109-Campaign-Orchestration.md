@@ -178,6 +178,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a product proposal is shown that what the product already does stays inside the criterion that changes it (§24di); whether row 19 re-queues a goal-set item waits for the owner (SIP-0115 §5.3) | **shipped** | 2.6.0, PR #2936, refs #2935 |
 | 2.10 item 6: a declared coverage gap is a structured field the increment gate shows and the ruling accepts explicitly; a gap never covers the main player outcome (a numbered amendment in the building PR) | **placed** | 2.10, #3335 |
 | 2.10 item 10: mechanical checks at the proposal seam, beside item 3's path check: an empty `prd_delta` on a feature, three shapes on an element the footprint adds, and a named reading that only repeats its wait (a numbered amendment in the building PR) | **placed** | 2.10, #3338 |
+| 2.10: the increment's approver is shown which of the footprint's literal paths the product holds and which it doesn't, from the same reading as the place map's check at the proposal seam (placed by the owner on 2026-11-29) | **placed** | 2.10, #3181 |
 
 **What closes this SIP:** Its 2.1.0 rows closing, #1710's remainder ruled, and #1708's remainder shipped in 2.2.0 or ruled out of scope. §24at, the consolidated status at the v2.0.0 cut, replaces the 2.0 plan's §5a as the permanent record. Promotion follows at the sweep after the last placed row closes.
 
