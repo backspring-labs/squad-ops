@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from adapters.remote_execution.game_dev_roblox_studio.runner import (
     READ_STATE_OPERATION,
     STATE_NAME,
@@ -159,13 +161,24 @@ async def test_a_state_read_with_steps_is_refused_before_studio_is_touched(tmp_p
     )
 
 
-async def test_a_map_page_that_cant_be_read_interrupts_the_read_and_stops_play(tmp_path):
-    """Bug caught: a malformed page read as an empty map, so the state reads as holding
-    nothing; or play left running in Studio after the read failed."""
-    world = _played(tmp_path, map_unreadable=True)
+@pytest.mark.parametrize(
+    ("fault", "says"),
+    [
+        ("map_unreadable", "a map page answered"),
+        ("map_stall", "didn't advance"),
+        ("map_odd_entry", "neither an instance, a value nor a skipped path"),
+    ],
+)
+async def test_a_map_page_that_cant_be_read_interrupts_the_read_and_stops_play(
+    tmp_path, fault, says
+):
+    """Bugs caught: a malformed page read as an empty map, so the state reads as holding
+    nothing; a page that doesn't advance read forever; an entry of no known shape kept, which
+    the map's assembly then can't place; or play left running in Studio after the read failed."""
+    world = _played(tmp_path, **{fault: True})
 
     result = await _runner(world).run(_state_request(0))
 
     assert result.status is OperationStatus.INTERRUPTED
-    assert "a map page answered" in result.reason
+    assert says in result.reason
     assert (tmp_path / "calls.log").read_text().split().count("start_stop_play") == 2

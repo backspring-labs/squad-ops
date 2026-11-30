@@ -191,6 +191,8 @@ def map_page(job, datamodel):
         return {"wrong_context": f"declared for the {job['context']}"}
     if world.get("map_unreadable"):
         return {"lines": "not a list"}
+    if world.get("map_odd_entry") and not job["release"]:
+        return {"total": 1, "next": 1, "lines": [json.dumps({"e": "x", "p": "Workspace"})]}
     entries = []
     for path, instance in sorted(world.get("play", {}).get(job["context"], {}).items()):
         if instance is None:
@@ -209,6 +211,8 @@ def map_page(job, datamodel):
         return {"total": len(entries), "next": 0, "lines": []}
     index = job["offset"]
     out = entries[index : index + 1] if entries else []
+    if world.get("map_stall"):
+        return {"total": len(entries), "next": index, "lines": out}
     return {"total": len(entries), "next": index + len(out), "lines": out}
 
 
