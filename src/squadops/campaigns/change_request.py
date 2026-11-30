@@ -322,6 +322,8 @@ class RefusalKind(StrEnum):
     PRECONDITION_ON_ADDED = "precondition_on_added"
     #: §24ej: a named reading that repeats its own wait after a held key, so time held never counts.
     READING_REPEATS_WAIT = "reading_repeats_wait"
+    #: SIP-0117 R5.41: ``unchanged`` on an element the change adds, absent at both reads.
+    UNCHANGED_ON_ADDED = "unchanged_on_added"
 
 
 @dataclass(frozen=True)

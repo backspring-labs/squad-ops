@@ -159,3 +159,31 @@ def test_text_is_numbered_only_as_declared(value, numbering, number):
     """The Spark's review: require, don't default. Bug caught: `3:2` or a `1:05` score read as
     a clock because of its shape."""
     assert numbered(value, numbering) == number
+
+
+def test_unchanged_on_an_element_the_change_adds_is_refused_at_the_seam():
+    """The Spark's review: the same shape as item 10's not_equals. Bug caught: an added element
+    absent at both reads reads unchanged, so the criterion passes on the baseline without the
+    change it is meant to check."""
+    from squadops.campaigns.scenario_shapes import shape_findings
+    from squadops.remote_execution.place_map import AddedElement
+
+    badge = {"kind": "gui_state", "path": "@player.PlayerGui.Deck.Valve", "state": "text",
+             "context": "client"}  # fmt: skip
+    declaration = read_declaration(
+        _with(
+            setup=[],
+            steps=[{"action": "take_reading", "name": "t0", "observe": badge},
+                   {"action": "hold_key", "key": "W", "seconds": 2}],
+            assertions=[{"id": "kept", "observe": badge,
+                         "expect": {"op": "unchanged", "from": "t0"}}],
+            named_assertion="kept",
+        ),
+        VOCABULARY,
+    )  # fmt: skip
+
+    findings = shape_findings(declaration, [AddedElement("@player.PlayerGui.Deck")])
+
+    assert [f.kind for f in findings] == ["unchanged_on_added"]
+    assert "absent is unchanged, so it passes there" in findings[0].detail
+    assert shape_findings(declaration, []) == []
