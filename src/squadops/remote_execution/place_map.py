@@ -509,11 +509,9 @@ def instance_lines(place_map: PlaceMap) -> list[str]:
     for (context, path), by_state in sorted(held.items()):
         first = next(iter(by_state.values()))
         flags = [
-            f"{state} {_flags(i)}".rstrip()
-            for state in order
-            if (i := by_state.get(state)) is not None
+            f"{state} {_flags(by_state[state])}".rstrip() for state in order if state in by_state
         ]
-        everywhere = len(by_state) == len(order) and all(not _flags(i) for i in by_state.values())
+        everywhere = len(by_state) == len(order) and all(not _flags(e) for e in by_state.values())
         where = "" if everywhere else ": " + "; ".join(flags)
         lines.append(f"- `{path}` {first.class_name}, {context}{where}")
     return lines
