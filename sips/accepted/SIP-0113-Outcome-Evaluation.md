@@ -101,6 +101,7 @@ contribution separates from acceptance.
 | phase 1 amendment: a finer quality reading, axe by element, failing audits by id, the HTTPS audits read as the environment's (§10o; designed, reviewed and approved in §10y) | **shipped**: built as the evaluator's `…-eslint10.12-7` (PR #2762) and read on its pre-registered series (§10z): S1 and E hold, S2a falls for both new measures, and the positive control falls as written, so every new measure stays reporting-only | 2.5.0, PR #2762 and the PR recording §10z, issue #2637 |
 | a repository-backed Project's Campaign: its baseline reading, an evaluation of the calibration record's commit, and a greenfield product made from a scaffold blueprint linted by that blueprint's rule set (§10l; SIP-0112 H.4, H.14, SIP-0109 §24bv) | **shipped** (§10ac): the record's commit read when the record is heard, the reading naming the record in place of a cycle (contract 5's `calibration_record_id`), the deltas against it or "no baseline reading", and lint by the blueprint at the baseline and each increment, alone when the product can't start. Its outside review's findings are fixed (§10ac); the cycle path's stale snapshot is #2789, fixed by SIP-0109 §24cq. §4.5 on such a Project (its proposal shown its goals) is named in §10ac as not built, and unplaced | 2.5.0, PR #2788, refs #2619 (stays open for SIP-0112 H.4's other parts) |
 | phase 1 amendment: a failed start's cause kept on the evaluation record, in its campaign's package and in the runtime's log (§10ae; contract 5's record) | **shipped** (§10ae): the record's nullable `start_failure` (migration 1990), scrubbed by the runner's one scrubber and bounded; the start's detail in each quality reading it kept from being taken; package version 8 and a digest line; the runtime's `evaluation_start_failed` line. The readiness's last answer (a 403) is not in the detail yet, a sandbox change named in §10ae | 2.5.0, PR #2797, issue #2793 |
+| the inference behind each unit as an experiment input: the engine, model, checkpoint, quantization, drafter, recipe and the effective configuration the engine reports serving (§10af, ruled 2026-11-29 by the owner's D8, not yet built) | **placed** | 2.10, before Phase 0's isolation work (the 2.10 plan's §0.2, package 0B), #3340 |
 
 **What closes this SIP:** phase 1 shipped and phase 2 shipped, or phase 2 dropped by a numbered amendment the owner
 rules.
@@ -2879,3 +2880,31 @@ can't carry a step's values.
 
 **Who ruled.** The supervisor filed #2793 and assigned the fix. The field's shape, the bounds and the package's key are
 the implementer's choices, for the outside review.
+
+### 10af. The engine's and the model's identity are experiment inputs: ruled, not yet built (2026-11-29, §4.6; SIP-0111 §9m, §9o; #3340; the owner's ruling of the 2.10 plan's D8)
+
+**What changed.** §4.6 names one experiment input when units are compared: each unit's pinned project-instruction set.
+It now names the inference behind each unit too:
+- the engine;
+- the model;
+- the checkpoint;
+- the quantization;
+- the drafter;
+- the recipe;
+- **the effective configuration the engine reports serving,** not only the recipe file's name.
+
+As with the instruction set, a difference is a changed input (SIP-0110 §0.12), never a gate on the reading. Two runs
+whose effective configuration differs aren't compared as one arm.
+
+**The evidence:**
+- SIP-0111 §9m left the question open to the owner on 2026-10-18.
+- 2.10's Phase 0 compares arms that differ only in these inputs (SIP-0111 §9o).
+- Production served a `--parallel 2` recipe that its qualified record doesn't name (read 2026-11-28). So a recipe's
+  name alone doesn't say what served.
+- The outside review of 2026-11-29 asked the same.
+
+**Who ruled.** The owner, adopting the 2.10 plan's D8 as the Spark recommended, on 2026-11-29: "Adopt with your
+recommendations".
+
+**Not yet built.** #3340 builds it before Phase 0's isolation work (the 2.10 plan's §0.2, package 0B). Its PR records
+what was built, beside this ruling.
