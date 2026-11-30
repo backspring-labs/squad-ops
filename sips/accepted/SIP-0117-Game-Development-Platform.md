@@ -2435,6 +2435,62 @@ the types in it. Its type mistakes stay the ruling's to catch, and the map shows
 - **The check,** in `tests/unit/remote_execution/test_place_map.py`: each way a scenario reaches past the map, the
   map document's refusals, and the identity of a request that adds nothing.
 
+## R5.41 Readings compared across steps (#3331, 2026-11-30; R5.8, R5.39; the 2.10 plan's item 2, D1)
+
+**What changed.** An assertion can compare an observation with an earlier step's reading, not only with a
+constant. It's for timers, counters, health and rewards.
+- **The schema (`squadops.scenario/1`, engine-neutral):**
+  - **`take_reading {name, observe}`** takes a named reading. It's the framework's action, as the comparisons are,
+    so a reader that supports comparisons declares it in its vocabulary.
+  - **Three ops name a reading in `from`:**
+    - `changed` and `unchanged`: equality with the reading, for any scalar;
+    - `changed_by {band: [lo, hi]}`: the change from the reading lies within the band. `per_second: true` divides
+      the change by the measured elapsed time.
+  - **`changed_by` needs numbers.** A text value is numbered only as `as` declares: `number`, or `clock` (`M:SS` or
+    `H:MM:SS`, in seconds). It's never inferred from the text's shape, since a `1:05` might be a score (the Spark
+    lane's review).
+  - **What a declaration may say:** a comparison is an assertion's, never a wait's. Each `from` names a reading the
+    setup or the steps take, and no reading name repeats. Old scenarios keep their digest, since the new keys are
+    absent from them.
+- **The Studio executor:**
+  - **A reading** records its value, its play session, and when it was asked for and answered.
+  - **A comparing assertion** reads the later value. The elapsed time is measured between the two reads' midpoints,
+    never the declared hold, and its error bound is half the sum of the two reads' durations.
+  - **The play log carries** both readings, the elapsed time, its bound and the verdict, as numbers, for each
+    comparison. The verdict is decided at the point estimate.
+  - **Two play sessions are never compared:** a reading from another session reads `missing`.
+  - **The record:** its `observed` names both values, the elapsed time with its bound, and the change. Its
+    `expected` names the op, the reading, the band and the numbering.
+- **The seam:**
+  - **The place map's check (R5.39)** reads `take_reading`'s observation as one in its own right. It types
+    `changed_by` at both ends, so a boolean, or text without `as`, is `value_mistyped`.
+  - **§24ej's shapes** gain `unchanged_on_added`: absent at both reads is unchanged, so it passes on the baseline.
+- **The vocabulary** gains `take_reading`, additively. The reader stays `roblox-studio/1`, and its digest moves
+  (R5.40).
+- **The skill:** `play-scenario-authoring` teaches readings and comparisons, and leaves room for the play's own
+  overhead.
+
+**The evidence.** 2.9 recorded two limits of a single read at a fixed time:
+- a value stuck inside a band passes it;
+- the band's margin is thin, because the value's zero and the hold's start are offset by the play's setup.
+
+Two readings compared with each other are independent of both.
+
+**Read live on 2026-11-30,** on the Mac's pinned Studio, the local test place and Tower Ascension's baseline, from
+this branch, on two engine properties:
+- **The game's clock** (`Workspace.DistributedGameTime`), compared across a hold declared as 3 s. The time measured
+  was 3.29 s (±0.08), and the clock changed by 1.0005 a second, inside the band [0.8, 1.2]: passed.
+- **A constant** (`Workspace.Gravity`) read with `changed` didn't change: failed, as a stuck value must.
+
+**The tests:**
+- `tests/unit/remote_execution/test_scenario_comparisons.py`: the schema's reads and refusals, each op's verdict, and
+  the numbering;
+- `test_roblox_studio_comparisons.py`, entered at the runner:
+  - a clock across a two-second hold, judged on the measured time;
+  - a stuck value failing;
+  - a reading from another session refused;
+- `test_place_map.py`: a comparison checked at both its ends.
+
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed
