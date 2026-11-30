@@ -60,14 +60,15 @@ async def test_a_clock_compared_across_a_hold_is_judged_on_the_measured_elapsed_
     )
     expect = {"op": "changed_by", "from": "t0", "band": [0.8, 1.2], "per_second": True}
 
-    result = await _runner(world).run(_request(_timed(expect)))
+    # Held two seconds, so a verdict made on any fixed time rather than the measured one is off.
+    result = await _runner(world).run(_request(_timed(expect, hold=2.0)))
 
     outcomes = {r.assertion_id: r.outcome for r in result.records}
     assert outcomes["advanced"] is AssertionOutcome.PASSED, result.records
     [compared] = _log(result)["comparisons"]
     assert compared["assertion"] == "advanced" and compared["met"] is True
     # The measured time is the hold plus the play's own overhead, never the declared second.
-    assert compared["elapsed_s"] >= 1.0 and compared["elapsed_error_s"] >= 0
+    assert compared["elapsed_s"] >= 2.0 and compared["elapsed_error_s"] >= 0
     assert compared["from"]["name"] == "t0"
     assert compared["from"]["play_session"] == compared["later"]["play_session"]
     [taken] = [e for e in _log(result)["setup"] if e["action"] == "take_reading"]
