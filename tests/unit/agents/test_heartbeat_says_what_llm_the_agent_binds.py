@@ -9,7 +9,6 @@ as an empty list (which would block every model).
 from __future__ import annotations
 
 import asyncio
-import json
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -106,7 +105,10 @@ async def test_what_the_agents_own_port_lists_reaches_its_status_row(port, model
 
     sql, *params = conn.execute.await_args.args
     assert "llm = $11::jsonb" in sql
-    assert json.loads(params[10]) == {
+    # The pool's codec encodes the object (adapters.persistence.pool). A JSON string passed here
+    # was stored as a JSONB string scalar, which `llm->>'provider'` reads as nothing (#3261's
+    # first deploy).
+    assert params[10] == {
         "provider": "tensorfold",
         "endpoint": "http://tensorfold:8080/v1",
         "models": models,
@@ -135,14 +137,12 @@ async def test_a_listing_is_kept_between_heartbeats_and_a_failed_one_asked_again
     ("stored", "age", "expected"),
     [
         (
-            json.dumps(
-                {
-                    "provider": "tensorfold",
-                    "endpoint": "http://tensorfold:8080",
-                    "models": ["qwen3.8:27b"],
-                    "listing_error": None,
-                }
-            ),
+            {
+                "provider": "tensorfold",
+                "endpoint": "http://tensorfold:8080",
+                "models": ["qwen3.8:27b"],
+                "listing_error": None,
+            },
             5,
             ("tensorfold", ("qwen3.8:27b",), None, True),
         ),
@@ -152,8 +152,9 @@ async def test_a_listing_is_kept_between_heartbeats_and_a_failed_one_asked_again
             ("ollama", None, "refused", False),
         ),
         (None, 5, (None, None, None, True)),
+        ("a JSON string, not an object", 5, (None, None, None, True)),
     ],
-    ids=["jsonb-as-text", "unlisted-and-stale", "older-build"],
+    ids=["listed", "unlisted-and-stale", "older-build", "not-an-object"],
 )
 async def test_the_runtime_reads_back_what_the_agent_last_said(stored, age, expected):
     """What a cycle's creation asks the health checker for. Bug caught: an unlisted agent read

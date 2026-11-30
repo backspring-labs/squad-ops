@@ -21,7 +21,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   one after an engine switch, passed creation and failed at its first generation. A listing that lacks the model
   blocks, naming the agent, its endpoint, its build and when it said so. An agent that hasn't reported, isn't being
   heard from, or couldn't list its models warns and allows, as an unreachable backend always has. The listing is
-  asked at most every two minutes, within five seconds. Migration `1162` adds `agent_status.llm`. This is 2.10
+  asked at most every two minutes, within five seconds. Migration `1162` adds `agent_status.llm`, stored as a JSONB object: the first deploy stored it as a JSON string, read back correctly by the check but not by SQL, and its follow-up passes the object to the pool's codec. This is 2.10
   Phase 0's prerequisite: the provider each agent binds is read on the live path before anything counts.
 - **A setup-failure correction is kept only on a re-run of the same assertions** (SIP-0117 R5.38, after an outside
   review): the re-run's rows must be the round's assertions, each once. A re-run that lost, repeated or added one

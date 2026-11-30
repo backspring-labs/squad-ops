@@ -8,7 +8,6 @@ for the runtime-api service. All external HTTP probes use httpx.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
 from datetime import datetime
@@ -299,8 +298,9 @@ class HealthChecker:
                 # one that names none clears what an older build of the agent said.
                 agent_status.get("remote_execution"),
                 # #3261: what the agent's own LLM port binds and lists, replaced by every
-                # heartbeat, as above.
-                json.dumps(agent_status["llm"]) if agent_status.get("llm") else None,
+                # heartbeat, as above. The pool's codec encodes it (``adapters.persistence.pool``):
+                # a ``json.dumps`` here stored a JSON string, not an object.
+                agent_status.get("llm") or None,
             )
         await self._update_runtime_state_heartbeat(
             agent_status["agent_id"], agent_status["lifecycle_state"]
@@ -337,10 +337,9 @@ class HealthChecker:
             )
         if row is None or row["last_heartbeat"] is None:
             return None
-        said = row["llm"]
-        if isinstance(said, str):  # asyncpg returns JSONB as text without a codec
-            said = json.loads(said)
-        said = said if isinstance(said, dict) else {}
+        # The pool's codec decodes JSONB to a Python value. A row that isn't an object (one an
+        # agent built before the report wrote as NULL) reads as an agent that hasn't said.
+        said = row["llm"] if isinstance(row["llm"], dict) else {}
         models = said.get("models")
         return AgentLLMReport(
             provider=said.get("provider"),
