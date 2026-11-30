@@ -123,7 +123,7 @@ Placed by the owner's Q1 ruling (2026-10-09). The rows are ordered as the work r
 | a seed on every TensorFold call, G3's finding (§9j) | **shipped** | 2.3.0, #2283, closing #2281 |
 | G4: cutover | **shipped** | 2.3.0, #2285, closing #2229 and #2284 (the switch records the deploy, §9k): adopted by the owner on G3's evidence on 2026-10-13 (§9j). The Spark serves on TensorFold from 2026-10-13 20:01 ET (dep_1724f586cc3a), and its cutover pair passed (§9k) |
 | the memory watchdog as a host service that restores Ollama after a kill (§9l) | **shipped** | 2.3.0, #2289, closing #2288 |
-| the upgrade to TensorFold 1.x, measured two ways: the engine, 1.x against 0.6.6 on the 27B; and the model, the 27B against Flash-Next on 1.x. S, G0 and G1 per checkpoint, then G2 to G4 for what is selected (§9m, which replaces §9a item 5's second candidate) | **deferred to 3.x (ruled 2026-10-30)**: the owner, "tensorfold 1.x is not important to me rn and can be pushed furter out to 3.x consideration". The 2.5 plan's D5 had deferred it to 2.6 as that line's recommended first track; this replaces that placement. 3.0's plan re-reads it | #2230, closed at the 2.7 plan's adoption (R4, the owner, 2026-11-08): a row deferred to a later major line needs no open issue until that line's first plan. Earlier: the owner on 2026-10-18, "I will want to tackle this move to 1.1.0 - but not just yet", and on its sequencing, "I think this model change will come after 2.4 and the outcome evaluation work". The second candidate it replaces was unplaced by the owner on 2026-10-15 ("no second tensorfold candidate at this time") and kept so by the 2.4 plan's D9 (ruled 2026-10-17). 2.3 ran only an exploratory measure of Flash-Next, and not measuring it is not a negative |
+| the upgrade to TensorFold 1.x, measured two ways: the engine, 1.x against 0.6.6 on the 27B; and the model, the 27B against Flash-Next on 1.x. S, G0 and G1 per checkpoint, then G2 to G4 for what is selected (§9m, which replaces §9a item 5's second candidate) | **placed** in 2.10, as its Phase 0 (§9o): brought forward from its 3.x deferral (the owner, 2026-10-30: "tensorfold 1.x is not important to me rn and can be pushed furter out to 3.x consideration") by the owner's proposal of 2026-11-28 and the 2.10 plan's adoption of 2026-11-29. Production's `--parallel 2` recipe is qualified first. Phase 0 ends at the decision on the engine and the model, and keeping the current stack ends it | #3310, which supersedes #2230 (closed at the 2.7 plan's adoption under the deferral, R4, the owner, 2026-11-08; its evidence and rulings stand). Earlier: the owner on 2026-10-18, "I will want to tackle this move to 1.1.0 - but not just yet", and on its sequencing, "I think this model change will come after 2.4 and the outcome evaluation work". The second candidate it replaces was unplaced by the owner on 2026-10-15 ("no second tensorfold candidate at this time") and kept so by the 2.4 plan's D9 (ruled 2026-10-17). 2.3 ran only an exploratory measure of Flash-Next, and not measuring it is not a negative |
 
 **What closes this SIP:** G4 decided (adopted, or parked with its record), with each earlier row shipped or its negative
 recorded.
@@ -1162,3 +1162,41 @@ requests beside the squad's (`--parallel 2`). `unauthorized`, `unreachable` and 
 The rule and its evidence are in SIP-0109 §24cu, where the quiet box is decided.
 
 **Who ruled it.** The owner, 2026-11-01, on a launch that the crew's own model call blocked (SIP-0109 §24cu).
+
+### 9o. The upgrade to TensorFold 1.x is brought forward to 2.10's Phase 0 (2026-11-29; §9m; #3310, superseding #2230; the owner's proposal of 2026-11-28 and adoption of 2026-11-29)
+
+**What changed.** §9m's two measurements were deferred to 3.x on 2026-10-30. They're placed in 2.10 instead, as its
+Phase 0 (`docs/plans/2-10-0-plan.md` §0), which qualifies the inference stack before that line's certification:
+- **the engine:** TensorFold 1.3.7 against 0.6.6 on the 27B, with the checkpoint, tokenizer, quantization and drafter
+  held constant wherever 1.3.7 supports them;
+- **the model:** Flash Next against the 27B on 1.3.7, its two checkpoints screened one at a time;
+- **concurrency and a second client:** native concurrent inference, shared with the operator's second client.
+
+Production's control has two recipes, and both are named: the qualified single-stream recipe, and the `--parallel 2`
+candidate recipe production actually runs. **The second is qualified first,** at the 1- and 2-stream bars, before it
+is the reference for shared inference. If it fails a bar, production goes back to the qualified recipe.
+
+**Phase 0 ends at the decision on the engine and the model, and keeping the current stack ends it.**
+
+**What it doesn't change:**
+- §9m's gates: S, G0 and G1 per checkpoint, then G2 to G4 for what is selected.
+- #2230's evidence and rulings stand. #3310 cites them and doesn't rewrite them.
+- No qualified checkpoint is removed, and no host setting changed, without the owner.
+
+**The evidence:**
+- The owner's proposal of 2026-11-28 brought it forward.
+- 1.3.7's release notes describe native CUDA on GB10, the 27B on the NVFP4 checkpoint, DFlash2 drafting and an explicit
+  `--parallel N`. §9d ran the 27B on 0.6.6 because the native line had no CUDA path for it on the Spark then. These
+  claims aren't verified here yet. Phase 0 checks each one against the pinned release, the checkpoints and the Spark
+  before anything is pre-registered.
+- Read on the Spark on 2026-11-28, the live engine serves with `--parallel 2` from a candidate recipe that has no
+  qualification of its own.
+
+**Who ruled.** The owner:
+- proposed it on 2026-11-28;
+- adopted the 2.10 plan, Phase 0 opening the line (D7), on 2026-11-29: "Adopt with your recommendations";
+- on its end, the same morning: "If we decide not to upgrade tensor fold and stay with 27b then that's fine; phase 0
+  ends there and we move on. The end of phase 0 is the decision on which engine and model we are moving forward with."
+
+The 3.x deferral it replaces was the owner's of 2026-10-30: "tensorfold 1.x is not important to me rn and can be
+pushed furter out to 3.x consideration".
