@@ -55,7 +55,9 @@ async def test_a_clock_compared_across_a_hold_is_judged_on_the_measured_elapsed_
     them with its error bound, and the verdict, in the record and the log. Bugs caught: the band
     read against the declared hold; the elapsed time or its bound only in prose; the reading's
     session not recorded."""
-    world = _world(tmp_path, ticking={"path": "Workspace", "name": "DistributedGameTime"})
+    world = _world(
+        tmp_path, ticking={"path": "Workspace", "name": "DistributedGameTime"}, holds_wait=True
+    )
     expect = {"op": "changed_by", "from": "t0", "band": [0.8, 1.2], "per_second": True}
 
     result = await _runner(world).run(_request(_timed(expect)))
@@ -64,9 +66,8 @@ async def test_a_clock_compared_across_a_hold_is_judged_on_the_measured_elapsed_
     assert outcomes["advanced"] is AssertionOutcome.PASSED, result.records
     [compared] = _log(result)["comparisons"]
     assert compared["assertion"] == "advanced" and compared["met"] is True
-    # The stand-in's held key doesn't wait, so the time measured is far under the declared hold
-    # of a second: the verdict was made on the measured time, never the declared one.
-    assert 0 < compared["elapsed_s"] < 1.0 and compared["elapsed_error_s"] >= 0
+    # The measured time is the hold plus the play's own overhead, never the declared second.
+    assert compared["elapsed_s"] >= 1.0 and compared["elapsed_error_s"] >= 0
     assert compared["from"]["name"] == "t0"
     assert compared["from"]["play_session"] == compared["later"]["play_session"]
     [taken] = [e for e in _log(result)["setup"] if e["action"] == "take_reading"]

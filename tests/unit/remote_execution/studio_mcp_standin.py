@@ -258,6 +258,11 @@ def play_input(name, args):
                     held.pop(changed, None)
                 else:
                     held[changed] = instance
+    if name == "user_keyboard_input" and world.get("holds_wait"):
+        # A held key takes its time, as Studio's does: each wait action is slept.
+        import time
+
+        time.sleep(sum(a.get("wait_time_ms", 0) for a in args["actions"]) / 1000)
     if name == "character_navigation":
         root = "@player.Character.HumanoidRootPart"
         world.setdefault("play", {}).setdefault("client", {})[root] = {
