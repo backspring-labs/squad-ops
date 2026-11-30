@@ -54,6 +54,13 @@ from squadops.outcomes.proposal_evidence import (
     shown_goal_statements,
 )
 from squadops.projects.derived_profile import SURFACES
+from squadops.remote_execution.place_map import (
+    PlaceMap,
+    PlaceMapError,
+    instance_lines,
+    state_lines,
+    value_lines,
+)
 from squadops.remote_execution.scenario import ScenarioVocabulary
 from squadops.stacks.scaffold import InterfaceManifest, frozen_conventions_for
 from squadops.tasks.task_types import TaskType
@@ -155,6 +162,13 @@ def product_context(
         ValueError: A page of the inventory names no route or no anchor, or a ``required`` one is
             absent (``product_routes.page_inventory``)."""
     profile = product["profile"]
+    # #3044: present only where the cycle's operation supplier keeps a vocabulary. Without one, a
+    # scenario criterion is refused as unverifiable: stricter, never looser.
+    vocabulary = (
+        ScenarioVocabulary.from_document(product["scenario_vocabulary"])
+        if "scenario_vocabulary" in product
+        else None
+    )
     return ProductContext(
         surfaces=tuple(
             (str(s["kind"]), _surface_value(s)) for s in profile.get("public_surfaces") or ()
@@ -167,14 +181,28 @@ def product_context(
         judged_routes=tuple(str(r) for r in profile.get("client_routes") or ()),
         route_anchors=_route_anchors(product.get("approved_manifest")),
         accepted_pages=tuple(page_inventory(accepted_pages, required=required).items()),
-        # #3044: present only where the cycle's operation supplier keeps a vocabulary. Without
-        # one, a scenario criterion is refused as unverifiable: stricter, never looser.
-        scenario_vocabulary=(
-            ScenarioVocabulary.from_document(product["scenario_vocabulary"])
-            if "scenario_vocabulary" in product
-            else None
-        ),
+        scenario_vocabulary=vocabulary,
+        place_map=_place_map(product, vocabulary),
     )
+
+
+def _place_map(product: dict, vocabulary: ScenarioVocabulary | None) -> PlaceMap | None:
+    """SIP-0117 R5.39 (#3332): the place's map the input carries, read on the tree the proposal
+    changes by the reader that runs its scenarios, or ``None`` when it carries none.
+
+    Raises:
+        ValueError: The map can't be read, was read on another tree, or by another reader than
+            the cycle's scenarios are run by (``PlaceMapError``); or the input carries a map and no
+            scenario reader to run what it maps."""
+    if "place_map" not in product:
+        return None
+    if vocabulary is None:
+        raise PlaceMapError(
+            "the proposal's input carries a place map, and no scenario reader's vocabulary: "
+            "nothing could run a scenario against it"
+        )
+    tree = str((product.get("head") or {}).get("tree") or "")
+    return PlaceMap.from_document(product["place_map"]).require_current(tree, vocabulary.reader)
 
 
 def backlog_rail(goals: Any) -> BacklogRail | None:
@@ -561,6 +589,21 @@ async def product_sections(
             },
         )
         sections["approved_manifest_section"] = rendered.content
+    if "place_map" in product:
+        # SIP-0117 R5.39 (#3332): on the tree's own line in the template, so a product given no
+        # map renders the request it always did, to the byte. Its paragraph break is carried here.
+        place_map = PlaceMap.from_document(product["place_map"])
+        rendered = await renderer.render(
+            "request.proposal_place_map",
+            {
+                "baseline_tree": place_map.baseline_tree,
+                "reader": place_map.reader,
+                "state_lines": "\n".join(state_lines(place_map)),
+                "instance_lines": "\n".join(instance_lines(place_map)) or "- none",
+                "value_lines": "\n".join(value_lines(place_map)) or "- none",
+            },
+        )
+        sections["place_map_section"] = "\n\n" + rendered.content.strip("\n")
     return {
         **sections,
         "head_commit": head,

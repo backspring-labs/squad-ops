@@ -725,3 +725,100 @@ async def test_a_proposal_answered_with_its_skills_stop_is_not_asked_to_revise()
     assert ctx.ports.llm.chat_stream_with_usage.await_count == 1
     assert result.success is False
     assert ctx.skill_stop == SkillStop("fixture-design", "scenario-authoring", "no scenario:", line)
+
+
+def _mapped_inputs(place_map: dict | None = None) -> dict:
+    """``_inputs()`` with the fixture's scenario reader and the door place's map (SIP-0117
+    R5.39), as a run composes them for a Campaign on a mapped place."""
+    from adapters.remote_execution.fixture_operation_runner import VOCABULARY
+    from tests.unit.remote_execution.place_map_fixture import door_map
+
+    inputs = _inputs()
+    inputs["product_proposal"]["scenario_vocabulary"] = VOCABULARY.to_document()
+    inputs["product_proposal"]["place_map"] = place_map if place_map is not None else door_map()
+    return inputs
+
+
+async def test_a_scenario_reaching_past_the_place_map_is_returned_and_revised_with_its_adds():
+    """SIP-0117 R5.39 (#3332), entered at ``handle()``: the proposer is shown the place's map,
+    and a scenario that clicks a control neither the map nor the change holds is returned to it
+    by name. Its revision declares the panel it adds, and is accepted with ``adds`` stored.
+    Bugs caught: the map never reaching the prompt; the check never wired into the seam, so the
+    unmapped click is ruled on by a person and spends a play; ``adds`` dropped from the stored
+    request, so the ruling binds to a request that doesn't say what it adds."""
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+
+    unmapped = scenario_request()
+    revised = {**scenario_request(), "adds": [{"path": "PlayerGui.DoorPanel"}]}
+    ctx = _ctx(
+        _fenced(yaml.safe_dump(unmapped, sort_keys=False)),
+        _fenced(yaml.safe_dump(revised, sort_keys=False)),
+    )
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs())
+
+    first, second = _prompts(ctx)
+    assert "### The place's map, read on tree `" + "f" * 64 + "`" in first
+    assert (
+        "- `PlayerGui.Hud.Menu.Close` TextButton, client: start not shown, not actionable; "
+        "menu_open shown, actionable"
+    ) in first
+    assert "[path_unmapped] criterion C-2: step 2 (click_gui) acts on " in second
+    assert result.success, result.error
+    stored = yaml.safe_load(result.outputs["artifacts"][0]["content"])
+    assert stored["adds"] == [{"path": "PlayerGui.DoorPanel"}]
+
+
+async def test_a_scenario_keyed_on_text_where_the_place_holds_a_number_is_returned_by_name():
+    """SIP-0117 R5.39, entered at ``handle()``. The 2.9 rehearsals' defect: a rule keyed on
+    strings where the game holds a number, caught then only by a person reading the source.
+    Bug caught: the mistyped key passing the seam, so the criterion passes on a rule the game
+    never calls with those values."""
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+    from tests.unit.remote_execution.scenario_fixture import DOOR_OPENS
+
+    scenario = {
+        **DOOR_OPENS,
+        "assertions": [
+            DOOR_OPENS["assertions"][0],
+            {
+                "id": "door-open",
+                "observe": {
+                    "kind": "attribute",
+                    "path": "Workspace.Door",
+                    "name": "Floor",
+                    "context": "server",
+                },
+                "expect": {"op": "equals", "value": "2"},
+            },
+        ],
+    }
+    mistyped = {**scenario_request(scenario), "adds": [{"path": "PlayerGui.DoorPanel"}]}
+    ctx = _ctx(*[_fenced(yaml.safe_dump(mistyped, sort_keys=False))] * 2)
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs())
+
+    _first, second = _prompts(ctx)
+    assert (
+        "[value_mistyped] criterion C-2: assertion door-open reads attribute Workspace.Door "
+        "'Floor' in server and compares it with '2' (text), and the place holds that value as "
+        "number"
+    ) in second
+    assert result.success is False
+
+
+async def test_a_place_map_read_on_another_tree_fails_the_task_before_the_model_is_asked():
+    """SIP-0117 R5.39: a map is versioned against the tree it was read on. Bug caught: a map
+    read before the last accepted increment shown and checked, so what that increment added
+    reads as unmapped and the proposer is refused for the framework's stale input."""
+    from tests.unit.remote_execution.place_map_fixture import door_map
+
+    ctx = _ctx(_fenced(_REQUEST))
+
+    result = await StrategyProposeIncrementHandler().handle(
+        ctx, _mapped_inputs(door_map(baseline_tree="e" * 64))
+    )
+
+    assert result.success is False
+    assert "read on tree eeeeeeeeeeee, and the proposal changes tree ffffffffffff" in result.error
+    assert ctx.ports.llm.chat_stream_with_usage.await_count == 0

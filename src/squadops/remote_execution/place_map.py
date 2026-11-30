@@ -1,0 +1,524 @@
+"""A map of the place (SIP-0117 R5.39, #3332): what a play can reach, read from the place by
+its reader, and what the proposal seam checks a scenario against before a person reads it.
+
+**What it holds,** for each of the place's declared gameplay states:
+- each instance a play session holds, in the context it was read in, with whether it is shown
+  (``visible``) and whether a player can act on it (``actionable``): an instance that exists, one
+  that is shown and one that can be acted on are three readings, never one. Of an instance where
+  the question doesn't apply (a part, a folder), each is ``None``;
+- each value the reader lists, by the observation that reads it (``kind``, ``path``, ``name``),
+  with its type: ``number``, ``text``, ``boolean`` or ``other`` (read as its text).
+
+A **state** is bounded and declared: its id, the reading that says the play is in it, and the
+route that reaches it from the start of a play, in the reader's vocabulary. The first state is
+the play's start, with no reading and no route.
+
+**Versioned against the baseline:** a map names the tree it was read on (``baseline_tree``), and
+one read on another tree is never shown or checked against (``require_current``).
+
+**Engine-neutral,** as the scenario is (``scenario``): an observation's or action's ``path``
+argument is an instance path and its ``name`` argument a value's name, whatever the reader. The
+map says which observation kinds its read lists whole (``enumerates``): of those, a value the map
+doesn't list isn't set anywhere the read reached.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from squadops.remote_execution.scenario import (
+    Action,
+    Expectation,
+    ExpectOp,
+    Observation,
+    ScenarioDeclaration,
+)
+
+SCHEMA = "squadops.place_map/1"
+#: A value's type, as a reader reports it.
+VALUE_TYPES = frozenset({"number", "text", "boolean", "other"})
+#: The comparisons that read a value as a number.
+_NUMERIC = frozenset({ExpectOp.GREATER_THAN, ExpectOp.LESS_THAN})
+
+
+class PlaceMapError(ValueError):
+    """A place map document that can't be read, or one read on another tree."""
+
+
+@dataclass(frozen=True)
+class MappedInstance:
+    path: str
+    class_name: str
+    context: str
+    #: Shown on screen; ``None`` where being shown doesn't apply.
+    visible: bool | None = None
+    #: A player can act on it (a shown, active button; an enabled prompt); ``None`` where it
+    #: doesn't apply.
+    actionable: bool | None = None
+
+
+@dataclass(frozen=True)
+class MappedValue:
+    kind: str
+    path: str
+    name: str
+    value_type: str
+    context: str
+
+
+@dataclass(frozen=True)
+class PlaceState:
+    state_id: str
+    #: The reading that says a play is in this state, as the vocabulary writes an observation
+    #: and its expectation; ``None`` for the start of a play.
+    reading: Mapping[str, Any] | None
+    #: The actions that reach it from the start, as the vocabulary writes them.
+    route: tuple[Mapping[str, Any], ...]
+    instances: tuple[MappedInstance, ...]
+    values: tuple[MappedValue, ...]
+
+
+@dataclass(frozen=True)
+class PlaceMap:
+    reader: str
+    baseline_tree: str
+    #: Where the read came from (the place's pin, the tool's, when), as the reader names them.
+    provenance: Mapping[str, str]
+    #: The observation kinds the read lists whole.
+    enumerates: frozenset[str]
+    states: tuple[PlaceState, ...]
+
+    @classmethod
+    def from_document(cls, document: Any) -> PlaceMap:
+        """A map from its document, read strictly. Raises ``PlaceMapError``."""
+        if not isinstance(document, Mapping):
+            raise PlaceMapError("a place map is an object")
+        keys = {"schema", "reader", "baseline_tree", "provenance", "enumerates", "states"}
+        unknown, missing = sorted(set(document) - keys), sorted(keys - set(document))
+        if unknown or missing:
+            raise PlaceMapError(f"place map: unknown keys {unknown}, missing keys {missing}")
+        if document["schema"] != SCHEMA:
+            raise PlaceMapError(f"place map: schema is {SCHEMA!r}, not {document['schema']!r}")
+        provenance = document["provenance"]
+        if not isinstance(provenance, Mapping) or not all(
+            isinstance(v, str) for v in provenance.values()
+        ):
+            raise PlaceMapError("place map: provenance is an object of text")
+        states = document["states"]
+        if not isinstance(states, list) or not states:
+            raise PlaceMapError("place map: states is a non-empty list, the play's start first")
+        read = tuple(_state(s, i) for i, s in enumerate(states))
+        ids = [s.state_id for s in read]
+        if len(set(ids)) != len(ids):
+            raise PlaceMapError(f"place map: a state id is named twice ({', '.join(ids)})")
+        if read[0].reading is not None or read[0].route:
+            raise PlaceMapError(
+                f"place map: the first state ({read[0].state_id}) is the play's start, with no "
+                "reading and no route"
+            )
+        for s in read[1:]:
+            if s.reading is None:
+                raise PlaceMapError(
+                    f"place map: state {s.state_id} names no reading that says a play is in it"
+                )
+        return cls(
+            reader=_text(document, "reader"),
+            baseline_tree=_text(document, "baseline_tree"),
+            provenance=dict(provenance),
+            enumerates=frozenset(_texts(document["enumerates"], "enumerates")),
+            states=read,
+        )
+
+    def require_current(self, baseline_tree: str, reader: str) -> PlaceMap:
+        """This map, if it was read on ``baseline_tree`` by ``reader``. Raises
+        ``PlaceMapError`` naming both trees: a map of another tree describes another place."""
+        if self.baseline_tree != baseline_tree:
+            raise PlaceMapError(
+                f"the place map was read on tree {self.baseline_tree[:12]}, and the proposal "
+                f"changes tree {baseline_tree[:12]}: a map of another tree describes another place"
+            )
+        if self.reader != reader:
+            raise PlaceMapError(
+                f"the place map was read by {self.reader}, and this cycle's scenarios are run by "
+                f"{reader}"
+            )
+        return self
+
+
+def _state(raw: Any, index: int) -> PlaceState:
+    if not isinstance(raw, Mapping):
+        raise PlaceMapError(f"place map: state {index} is an object")
+    keys = {"id", "reading", "route", "instances", "values"}
+    unknown, missing = sorted(set(raw) - keys), sorted(keys - set(raw))
+    if unknown or missing:
+        raise PlaceMapError(f"place map: state {index}: unknown keys {unknown}, missing {missing}")
+    state_id = _text(raw, "id")
+    reading = raw["reading"]
+    if reading is not None and not isinstance(reading, Mapping):
+        raise PlaceMapError(f"place map: state {state_id}'s reading is an object or null")
+    route = raw["route"]
+    if not isinstance(route, list) or not all(isinstance(a, Mapping) for a in route):
+        raise PlaceMapError(f"place map: state {state_id}'s route is a list of actions")
+    return PlaceState(
+        state_id=state_id,
+        reading=dict(reading) if reading is not None else None,
+        route=tuple(dict(a) for a in route),
+        instances=tuple(_instance(i, state_id) for i in _list(raw["instances"], state_id)),
+        values=tuple(_value(v, state_id) for v in _list(raw["values"], state_id)),
+    )
+
+
+def _instance(raw: Any, state_id: str) -> MappedInstance:
+    where = f"place map: state {state_id}: instance {raw!r}"
+    if not isinstance(raw, Mapping):
+        raise PlaceMapError(f"{where} is an object")
+    for flag in ("visible", "actionable"):
+        if raw.get(flag) is not None and not isinstance(raw[flag], bool):
+            raise PlaceMapError(f"{where}: {flag} is true, false or null")
+    return MappedInstance(
+        path=_text(raw, "path"),
+        class_name=_text(raw, "class"),
+        context=_text(raw, "context"),
+        visible=raw.get("visible"),
+        actionable=raw.get("actionable"),
+    )
+
+
+def _value(raw: Any, state_id: str) -> MappedValue:
+    if not isinstance(raw, Mapping):
+        raise PlaceMapError(f"place map: state {state_id}: value {raw!r} is an object")
+    value_type = _text(raw, "type")
+    if value_type not in VALUE_TYPES:
+        raise PlaceMapError(
+            f"place map: state {state_id}: value {raw!r}: type is one of {sorted(VALUE_TYPES)}"
+        )
+    return MappedValue(
+        kind=_text(raw, "kind"),
+        path=_text(raw, "path"),
+        name=str(raw.get("name") or ""),
+        value_type=value_type,
+        context=_text(raw, "context"),
+    )
+
+
+def _list(value: Any, state_id: str) -> list:
+    if not isinstance(value, list):
+        raise PlaceMapError(f"place map: state {state_id}: instances and values are lists")
+    return value
+
+
+def _text(raw: Mapping[str, Any], key: str) -> str:
+    value = raw.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise PlaceMapError(f"place map: {key!r} is non-empty text")
+    return value
+
+
+def _texts(value: Any, key: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        raise PlaceMapError(f"place map: {key!r} is a list of names")
+    return value
+
+
+@dataclass(frozen=True)
+class AddedElement:
+    """An instance or a value a proposal's footprint adds, as the proposal declares it. An
+    instance is named by its ``path`` alone; a value by the observation that reads it (``kind``,
+    ``path``, ``name``) and its ``value_type``. What an added instance holds is added with it."""
+
+    path: str
+    kind: str = ""
+    name: str = ""
+    value_type: str = ""
+
+    @property
+    def is_value(self) -> bool:
+        return bool(self.kind)
+
+
+@dataclass(frozen=True)
+class PlaceFinding:
+    """One way a scenario reaches past the map. ``kind`` is ``unmapped``, ``mistyped`` or
+    ``not_actionable``."""
+
+    kind: str
+    detail: str
+
+
+def normalized(path: str) -> str:
+    """A path as the map writes it: ``game.`` is the datamodel itself, so it is left off."""
+    return path[len("game.") :] if path.startswith("game.") else path
+
+
+def place_findings(
+    declaration: ScenarioDeclaration,
+    place_map: PlaceMap,
+    adds: Sequence[AddedElement] = (),
+) -> list[PlaceFinding]:
+    """Every way ``declaration`` reaches past ``place_map`` and the elements its proposal adds
+    (2.8.1 item 4's reachability rule, made mechanical):
+    - a path an observation reads, in its context, that no state holds and nothing adds;
+    - a value of a kind the map lists whole that no state lists at that path and nothing adds;
+    - a comparison whose value's type isn't the type the map, or the proposal's own addition,
+      gives the value it reads; and ``greater_than`` or ``less_than`` on one that isn't a number;
+    - an action's target (its ``path``) that no state holds as actionable, and nothing adds.
+
+    A passing check doesn't make the scenario sound: it says only that what it reads is there."""
+    index = _Index(place_map)
+    findings: list[PlaceFinding] = []
+    for where, action in _actions(declaration):
+        findings.extend(_action_findings(where, action, index, adds))
+        waited = _waited(action)
+        if waited is not None:
+            findings.extend(_observation_findings(where, *waited, index, adds))
+    for a in declaration.assertions:
+        findings.extend(
+            _observation_findings(f"assertion {a.assertion_id}", a.observe, a.expect, index, adds)
+        )
+    return findings
+
+
+class _Index:
+    def __init__(self, place_map: PlaceMap) -> None:
+        self.place_map = place_map
+        self.instances: dict[tuple[str, str], list[tuple[str, MappedInstance]]] = {}
+        self.values: dict[tuple[str, str, str, str], set[str]] = {}
+        for state in place_map.states:
+            for i in state.instances:
+                self.instances.setdefault((i.context, i.path), []).append((state.state_id, i))
+            for v in state.values:
+                self.values.setdefault((v.context, v.kind, v.path, v.name), set()).add(v.value_type)
+
+    def paths(self, context: str | None) -> list[str]:
+        return sorted({p for c, p in self.instances if context is None or c == context})
+
+    def held(self, context: str | None, path: str) -> list[tuple[str, MappedInstance]]:
+        return [
+            entry
+            for (c, p), entries in self.instances.items()
+            if p == path and (context is None or c == context)
+            for entry in entries
+        ]
+
+
+def _actions(declaration: ScenarioDeclaration) -> Iterable[tuple[str, Action]]:
+    for n, action in enumerate(declaration.setup, 1):
+        yield f"setup {n} ({action.action})", action
+    for n, action in enumerate(declaration.steps, 1):
+        yield f"step {n} ({action.action})", action
+
+
+def _waited(action: Action) -> tuple[Observation, Expectation] | None:
+    """The observation and expectation an action waits on (``wait_until``), read from its
+    arguments as the reader already accepted them: one argument that is an observation (it names
+    its ``kind``) and one that is an expectation (it names its ``op``)."""
+    observations = [v for v in action.arguments.values() if isinstance(v, Mapping) and "kind" in v]
+    expectations = [v for v in action.arguments.values() if isinstance(v, Mapping) and "op" in v]
+    if len(observations) != 1 or len(expectations) != 1:
+        return None
+    raw, expect = observations[0], expectations[0]
+    observe = Observation(
+        str(raw["kind"]),
+        str(raw.get("context") or ""),
+        {k: v for k, v in raw.items() if k not in ("kind", "context")},
+    )
+    return observe, Expectation(ExpectOp(expect["op"]), expect.get("value"))
+
+
+def _added_instance(path: str, adds: Sequence[AddedElement]) -> bool:
+    return any(not a.is_value and (path == a.path or path.startswith(a.path + ".")) for a in adds)
+
+
+def _added_value(kind: str, path: str, name: str, adds: Sequence[AddedElement]):
+    return next(
+        (a for a in adds if a.is_value and (a.kind, a.path, a.name) == (kind, path, name)), None
+    )
+
+
+def _nearest(path: str, candidates: list[str]) -> str:
+    close = difflib.get_close_matches(path, candidates, n=3, cutoff=0.6)
+    return f" The map's nearest: {', '.join(close)}." if close else ""
+
+
+def _action_findings(
+    where: str, action: Action, index: _Index, adds: Sequence[AddedElement]
+) -> list[PlaceFinding]:
+    target = action.arguments.get("path")
+    if not isinstance(target, str):
+        return []
+    path = normalized(target)
+    if _added_instance(path, adds):
+        return []
+    held = index.held(None, path)
+    if not held:
+        return [
+            PlaceFinding(
+                "unmapped",
+                f"{where} acts on {target}, which no state of the place holds and the proposal "
+                f"doesn't add.{_nearest(path, index.paths(None))}",
+            )
+        ]
+    if not any(i.actionable for _, i in held):
+        states = ", ".join(f"{s} ({'shown' if i.visible else 'not shown'})" for s, i in held)
+        return [
+            PlaceFinding(
+                "not_actionable",
+                f"{where} acts on {target}, which exists but can't be acted on in any state of "
+                f"the place: {states}",
+            )
+        ]
+    return []
+
+
+def _observation_findings(
+    where: str,
+    observe: Observation,
+    expect: Expectation,
+    index: _Index,
+    adds: Sequence[AddedElement],
+) -> list[PlaceFinding]:
+    raw = observe.arguments.get("path")
+    if not isinstance(raw, str):
+        return []
+    path, context = normalized(raw), observe.context
+    name = str(observe.arguments.get("name") or "")
+    added = _added_value(observe.kind, path, name, adds)
+    reads = f"{where} reads {observe.kind} {raw}{f' {name!r}' if name else ''} in {context}"
+    if not (added or _added_instance(path, adds) or index.held(context, path)):
+        elsewhere = [s for s, _ in index.held(None, path)]
+        hint = (
+            f" The map holds it in another context, in {', '.join(sorted(set(elsewhere)))}."
+            if elsewhere
+            else _nearest(path, index.paths(context))
+        )
+        return [
+            PlaceFinding(
+                "unmapped",
+                f"{reads}: no state of the place holds that path there, and the proposal doesn't "
+                f"add it.{hint}",
+            )
+        ]
+    types = {added.value_type} if added else index.values.get((context, observe.kind, path, name))
+    if not types:
+        if observe.kind in index.place_map.enumerates and not _added_instance(path, adds):
+            return [
+                PlaceFinding(
+                    "unmapped",
+                    f"{reads}: the place sets no such value there in any state, and the proposal "
+                    "doesn't add it",
+                )
+            ]
+        return []
+    return _type_findings(reads, expect, types)
+
+
+def _type_findings(reads: str, expect: Expectation, types: set[str]) -> list[PlaceFinding]:
+    if expect.op is ExpectOp.ABSENT:
+        return []
+    shown = " or ".join(sorted(types))
+    if expect.op in _NUMERIC and "number" not in types:
+        return [
+            PlaceFinding(
+                "mistyped",
+                f"{reads} with {expect.op}, and the place holds that value as {shown}, not a "
+                "number",
+            )
+        ]
+    given = _type_of(expect.value)
+    readable = types | ({"text"} if "other" in types else set())
+    if expect.op is ExpectOp.CONTAINS:
+        if not readable & {"text"}:
+            return [
+                PlaceFinding(
+                    "mistyped",
+                    f"{reads} with contains, and the place holds that value as {shown}, not text",
+                )
+            ]
+        return []
+    if given not in readable:
+        return [
+            PlaceFinding(
+                "mistyped",
+                f"{reads} and compares it with {expect.value!r} ({given}), and the place holds "
+                f"that value as {shown}",
+            )
+        ]
+    return []
+
+
+def _type_of(value: Any) -> str:
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    return "text"
+
+
+def state_lines(place_map: PlaceMap) -> list[str]:
+    """Each state as the proposer is shown it: its id, the reading that says a play is in it,
+    and its route from the start."""
+    lines = []
+    for s in place_map.states:
+        if s.reading is None:
+            lines.append(f"- `{s.state_id}`: the start of a play")
+            continue
+        route = "; ".join(_compact(a) for a in s.route) or "nothing: it holds at the start"
+        lines.append(f"- `{s.state_id}`: read as `{_compact(s.reading)}`; reached by {route}")
+    return lines
+
+
+def instance_lines(place_map: PlaceMap) -> list[str]:
+    """Each instance once, by its context and path, with its class and what it is in each state
+    that holds it: shown or not, actionable or not, where the question applies."""
+    order = [s.state_id for s in place_map.states]
+    held: dict[tuple[str, str], dict[str, MappedInstance]] = {}
+    for s in place_map.states:
+        for i in s.instances:
+            held.setdefault((i.context, i.path), {})[s.state_id] = i
+    lines = []
+    for (context, path), by_state in sorted(held.items()):
+        first = next(iter(by_state.values()))
+        flags = [
+            f"{state} {_flags(i)}".rstrip()
+            for state in order
+            if (i := by_state.get(state)) is not None
+        ]
+        everywhere = len(by_state) == len(order) and all(not _flags(i) for i in by_state.values())
+        where = "" if everywhere else ": " + "; ".join(flags)
+        lines.append(f"- `{path}` {first.class_name}, {context}{where}")
+    return lines
+
+
+def value_lines(place_map: PlaceMap) -> list[str]:
+    """Each value once, by the observation that reads it, with its type and the states that set
+    it."""
+    order = [s.state_id for s in place_map.states]
+    found: dict[tuple[str, str, str, str], tuple[set[str], list[str]]] = {}
+    for s in place_map.states:
+        for v in s.values:
+            types, states = found.setdefault((v.context, v.kind, v.path, v.name), (set(), []))
+            types.add(v.value_type)
+            states.append(s.state_id)
+    lines = []
+    for (context, kind, path, name), (types, states) in sorted(found.items()):
+        where = "" if len(states) == len(order) else f"; in {', '.join(states)}"
+        named = f" `{name}`" if name else ""
+        lines.append(f"- {kind} `{path}`{named}: {' or '.join(sorted(types))}, {context}{where}")
+    return lines
+
+
+def _flags(i: MappedInstance) -> str:
+    parts = []
+    if i.visible is not None:
+        parts.append("shown" if i.visible else "not shown")
+    if i.actionable is not None:
+        parts.append("actionable" if i.actionable else "not actionable")
+    return ", ".join(parts)
+
+
+def _compact(document: Mapping[str, Any]) -> str:
+    return json.dumps(document, separators=(",", ":"), sort_keys=True)
