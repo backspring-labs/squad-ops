@@ -12,6 +12,7 @@ only through :meth:`StudioMcpSession.run_program`, which sends one of the harnes
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 import json
@@ -43,6 +44,11 @@ HARNESS_TOOL = "execute_luau"
 CONTROL_TOOLS = frozenset(
     {"start_stop_play", "user_mouse_input", "user_keyboard_input", "character_navigation"}
 )
+
+#: SIP-0117 R5.43 (#3333): the screenshot tool, which only a harness session calls, and only
+#: without its camera arguments, so the view never moves. Studio marks it read-only; it answers
+#: an image of Studio's own view, never the Mac's desktop.
+CAPTURE_TOOL = "screen_capture"
 
 #: The MCP protocol version this session speaks.
 PROTOCOL_VERSION = "2025-06-18"
@@ -216,6 +222,25 @@ class StudioMcpSession:
             "tools/call", {"name": tool, "arguments": dict(arguments)}, self._call_seconds
         )
         return _text(tool, result)
+
+    async def capture(self, studio_id: str, capture_id: str) -> bytes:
+        """Studio's view as an image (R5.43): the bytes ``screen_capture`` answers with. Only a
+        harness session sends it, with no camera arguments. Raises :class:`ToolDenied` in any
+        other session, and :class:`StudioToolError` when the answer holds no image."""
+        if not self._harness:
+            raise ToolDenied(f"this session doesn't run the harness; {CAPTURE_TOOL} was not sent")
+        result = await self._request(
+            "tools/call",
+            {"name": CAPTURE_TOOL, "arguments": {"studio_id": studio_id, "capture_id": capture_id}},
+            self._call_seconds,
+        )
+        for item in (result or {}).get("content") or ():
+            if item.get("type") == "image" and item.get("data"):
+                try:
+                    return base64.b64decode(item["data"], validate=True)
+                except ValueError:
+                    break
+        raise StudioToolError(f"{CAPTURE_TOOL} answered no image: {str(result)[:200]}")
 
     async def run_program(
         self, name: str, studio_id: str, payload: Any = None, *, datamodel: str = "Edit"
