@@ -460,22 +460,34 @@ async def _position_of(
     session: StudioMcpSession, studio_id: str, path: str
 ) -> tuple[float, float, float]:
     """A named instance's position: a part's ``Position``, or a model's ``WorldPivot``. Raises
-    :class:`ActionFailed` naming why it has none."""
+    :class:`ActionFailed` naming why it has none: absent under both is an instance that isn't
+    there; read under neither is one with no position."""
+    absent = 0
     for name in ("Position", "WorldPivot"):
         seen = await observe(
             session, studio_id, Observation("property", "client", {"path": path, "name": name})
         )
-        if seen.read and seen.value is not ABSENT:
-            point = _point(seen.value)
-            if point is not None:
-                return point
-        if seen.read and seen.value is ABSENT:
-            raise ActionFailed(f"{path} isn't there to walk to")
+        if not seen.read:
+            continue
+        if seen.value is ABSENT:
+            absent += 1
+            continue
+        point = _point(seen.value)
+        if point is not None:
+            return point
+    if absent == 2:
+        raise ActionFailed(f"{path} isn't there to walk to")
     raise ActionFailed(f"{path} has no position to walk to (no Position or WorldPivot)")
 
 
+#: A CFrame read as text: its position, then the nine numbers of its rotation (a model's pivot).
+_CFRAME = re.compile(rf"^\s*({_NUMBER}),\s*({_NUMBER}),\s*({_NUMBER})(?:,\s*{_NUMBER}){{9}}\s*$")
+
+
 def _point(value: Any) -> tuple[float, float, float] | None:
-    match = _POSITION.match(value) if isinstance(value, str) else None
+    """A position read as text (``x, y, z``), or a CFrame's position."""
+    text = value if isinstance(value, str) else ""
+    match = _POSITION.match(text) or _CFRAME.match(text)
     if match is None:
         return None
     x, y, z = (float(g) for g in match.groups())

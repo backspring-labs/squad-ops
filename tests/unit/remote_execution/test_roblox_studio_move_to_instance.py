@@ -1,0 +1,154 @@
+"""``move_to_instance`` and ``move_until`` (SIP-0117 R5.40, #3330; the 2.10 plan's item 1).
+
+Entered at ``RobloxStudioRunner.run`` with a request as a worker is handed it, over the stand-in
+``StudioMCP``. Its navigation puts the character at the point it's sent to, or where the world
+says a walk stops short; a transition's effects land on navigation (``on_navigation``). The
+live plays on the real game are in the PR.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from adapters.remote_execution.game_dev_roblox_studio import play
+from adapters.remote_execution.game_dev_roblox_studio.vocabulary import vocabulary_digest
+from squadops.remote_execution.models import OperationStatus
+from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
+    PLAY_BUTTON,
+    PLAYING,
+    _played,
+    _request,
+    _runner,
+    _scenario,
+)
+
+_READY = {
+    "action": "wait_until",
+    "observe": {"kind": "gui_state", "path": PLAY_BUTTON, "state": "visible", "context": "client"},
+    "expect": {"op": "equals", "value": True},
+    "deadline_s": 5,
+}
+_SPAWNED = {
+    "id": "spawned",
+    "observe": {"kind": "gui_state", "path": PLAY_BUTTON, "state": "visible", "context": "client"},
+    "expect": {"op": "equals", "value": True},
+}
+_GATE_OPEN = {"kind": "property", "path": "Workspace.Gate", "name": "Open", "context": "client"}
+
+
+def _world(tmp_path, **changes):
+    world = json.loads(json.dumps(PLAYING))
+    world["client"]["Workspace.Plinth"] = {"properties": {"Position": "12, 3, -40"}}
+    world["client"]["Workspace.Shrine"] = {
+        "properties": {"WorldPivot": "4, 3, -8, 1, 0, 0, 0, 1, 0, 0, 0, 1"}
+    }
+    world["client"]["Workspace.Gate"] = {"properties": {"Position": "0, 3, -60", "Open": False}}
+    return _played(tmp_path, play=world, **changes)
+
+
+def _moving(*moves) -> object:
+    return _scenario(
+        scenario_id="C-3",
+        setup=[_READY, *moves],
+        steps=[],
+        assertions=[_SPAWNED],
+        named_assertion="spawned",
+    )
+
+
+def _log(result) -> dict:
+    return json.loads(next(e for e in result.evidence if e.name == "play_log.json").content)
+
+
+@pytest.mark.parametrize(
+    ("target", "point"),
+    [("Workspace.Plinth", [12.0, 3.0, -40.0]), ("Workspace.Shrine", [4.0, 3.0, -8.0])],
+)
+async def test_a_move_to_a_named_instance_arrives_and_records_where_and_how_close(
+    tmp_path, target, point
+):
+    """Bugs caught: the move sent to a point the scenario typed rather than the instance's own
+    position (a part's Position, a model's WorldPivot); the arrival not read in three dimensions;
+    the record missing the target, its position or the distance a ruling reads."""
+    move = {"action": "move_to_instance", "path": target, "tolerance": 2, "deadline_s": 5}
+
+    result = await _runner(_world(tmp_path)).run(_request(_moving(move)))
+
+    assert result.status is OperationStatus.COMPLETED, result.reason
+    assert [r.outcome.value for r in result.records] == ["passed"]
+    [entry] = [e for e in _log(result)["setup"] if e["action"] == "move_to_instance"]
+    assert (entry["target"], entry["target_position"], entry["arrived"]) == (target, point, True)
+    assert entry["distance"] == 0.0
+    assert result.ran_with["vocabulary"] == vocabulary_digest()
+
+
+async def test_a_walk_that_stops_short_fails_the_setup_naming_the_target_and_the_distance(
+    tmp_path, monkeypatch
+):
+    """The Spark's review: a navigation that gives up (a blocked path, the engine's own move
+    timeout) is told apart from a deadline. Bugs caught: a stopped walk waited out to the
+    deadline, spending the play; or read as arrived; or its failure naming no target."""
+    monkeypatch.setattr(play, "STALL_SECONDS", 0.3)
+    move = {"action": "move_to_instance", "path": "Workspace.Plinth", "tolerance": 2,
+            "deadline_s": 20}  # fmt: skip
+
+    result = await _runner(_world(tmp_path, navigation_stops_at=[12, 3, -10])).run(
+        _request(_moving(move))
+    )
+
+    [record] = result.records
+    assert record.outcome.value == "setup_failed"
+    assert "didn't reach Workspace.Plinth within 2 studs" in record.observed
+    assert "it stopped short, 30.0 studs from it" in record.observed
+    [entry] = [e for e in _log(result)["setup"] if e["action"] == "move_to_instance"]
+    assert (entry["stopped_short"], entry["distance"]) == (True, 30.0)
+
+
+async def test_a_move_to_an_instance_that_isnt_there_fails_the_setup_by_name(tmp_path):
+    """Bug caught: a missing target walked to the origin, or read as a point the character
+    happens to stand near."""
+    move = {"action": "move_to_instance", "path": "Workspace.Nowhere", "tolerance": 2,
+            "deadline_s": 5}  # fmt: skip
+
+    result = await _runner(_world(tmp_path)).run(_request(_moving(move)))
+
+    [record] = result.records
+    assert record.outcome.value == "setup_failed"
+    assert "Workspace.Nowhere isn't there to walk to" in record.observed
+
+
+async def test_a_move_behind_a_transition_arrives_by_its_reading_and_records_where_it_held(
+    tmp_path,
+):
+    """The plan: a target behind a gameplay transition is waited out by a declared reading,
+    never a fixed sleep. Bugs caught: the arrival read by position, which a teleport moves away
+    from; the reading never waited for; no record of where the character stood when it held,
+    which tells a teleport apart from walking into the reading."""
+    move = {"action": "move_until", "path": "Workspace.Gate", "observe": _GATE_OPEN,
+            "expect": {"op": "equals", "value": True}, "deadline_s": 5}  # fmt: skip
+    opened = {"client": {"Workspace.Gate": {"properties": {"Position": "0, 3, -60", "Open": True}}}}
+
+    result = await _runner(_world(tmp_path, on_navigation=opened)).run(_request(_moving(move)))
+
+    assert result.status is OperationStatus.COMPLETED, result.reason
+    assert [r.outcome.value for r in result.records] == ["passed"]
+    [entry] = [e for e in _log(result)["setup"] if e["action"] == "move_until"]
+    assert (entry["target"], entry["arrived"]) == ("Workspace.Gate", True)
+    # Where the stand-in's navigation put it, as its client reads it.
+    assert entry["position_when_met"] == '"0.0, 3.0, -60.0"'
+
+
+async def test_a_transition_whose_reading_never_holds_fails_the_setup_naming_the_reading(tmp_path):
+    """Bug caught: a move whose transition never happened read as arrived because the
+    character reached the instance."""
+    move = {"action": "move_until", "path": "Workspace.Gate", "observe": _GATE_OPEN,
+            "expect": {"op": "equals", "value": True}, "deadline_s": 1}  # fmt: skip
+
+    result = await _runner(_world(tmp_path)).run(_request(_moving(move)))
+
+    [record] = result.records
+    assert record.outcome.value == "setup_failed"
+    assert "walked to Workspace.Gate, and its arrival reading" in record.observed
+    assert "property Workspace.Gate equals true" in record.observed
