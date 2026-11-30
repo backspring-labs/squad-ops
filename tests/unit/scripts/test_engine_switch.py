@@ -743,3 +743,27 @@ def test_the_switch_reads_a_held_lease_as_work_on_the_box(monkeypatch, lease, he
     monkeypatch.setattr(es, "psql", psql)
 
     assert es.box_work() == held
+
+
+def test_a_switch_refused_for_a_held_box_stops_nothing_and_restores_nothing(
+    monkeypatch, tmp_path, recorded
+):
+    """2026-11-30, entered at ``main``: the box check refused the switch (a Campaign was open)
+    before anything stopped, and the failure path restored Ollama all the same, stopping the
+    TensorFold that served. Bug caught: a refusal that changed nothing changing the engine."""
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(
+        es.sys, "argv", ["engine_switch.py", "to-tensorfold", str(tmp_path / "r.yaml")]
+    )
+    monkeypatch.setattr(es, "load_recipe", lambda path: RECIPE)
+    monkeypatch.setattr(es, "box_work", lambda: ["1 campaign(s) open"])
+    for step in ("stop_ollama", "stop_tensorfold", "to_ollama", "start_tensorfold"):
+        monkeypatch.setattr(es, step, lambda *a, _s=step, **k: pytest.fail(f"{_s} ran"))
+
+    assert es.main() == 2
+
+    (record,) = tmp_path.glob("*.jsonl")
+    lines = [json.loads(line) for line in record.read_text().splitlines()]
+    assert [line["step"] for line in lines] == ["refused"]
+    assert "the box is not free: 1 campaign(s) open" in lines[0]["error"]
+    assert recorded.commands == []

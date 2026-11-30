@@ -103,6 +103,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - an approval's replay check names the runs its cases came from.
 
 ### Fixed
+- **An engine switch refused for a busy box changes nothing** (SIP-0111 §9q): the refusal is now recorded as `refused`,
+  with nothing stopped or restored. Before, its failure path fell back to Ollama and stopped the TensorFold that was
+  serving. That happened on 2026-11-30, when an escalated Campaign held the box.
 
 - **A run cancelled while a hand-off's verdict is read ends the task cancelled, not failed** (#3266):
   - its task run reads `Cancelled`;
