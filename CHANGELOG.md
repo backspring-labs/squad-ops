@@ -90,6 +90,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - a failed capture never fails the play;
   - screenshots are private evidence, withheld from Release records.
 
+- **A Campaign's first-pass figure leaves out every proposal a lesson would contaminate, and names it** (#3297;
+  SIP-0110 §5as; the 2.10 plan's item 12):
+  - a lesson counts as contaminating when it was drafted from the proposal's item, replay-checked on it, drafted from
+    or checked on cases no record vouches for, or never evaluated on another item;
+  - `scripts/dev/campaign_first_pass.py <campaign>` prints the figure, its `n`, the all-in count (never the claim)
+    and each exclusion;
+  - an approval's replay check names the runs its cases came from.
+
 ### Fixed
 - **A checkpoint pull or an engine image build can't fill the disk** (#3355, SIP-0111 §9r):
   - **The floor:** `tensorfold_install.py` refuses a download or a build that would leave its filesystem under 50 GiB
