@@ -746,11 +746,13 @@ def state_from_evidence(parts: Iterable[tuple[str, str]]) -> dict[str, Any]:
         )
     except (ValueError, OSError) as e:
         raise PlaceMapError(f"the state read's evidence doesn't decode: {e}") from None
-    if not isinstance(held, dict) or set(held) != {"instances", "values", "skipped"}:
+    if not isinstance(held, dict) or set(held) != _STATE_KEYS:
         raise PlaceMapError(
             "the state read's evidence isn't a state's instances, values and skipped"
         )
     return held
 
 
+#: What a state read holds: its instances, its values, and the paths it couldn't address.
+_STATE_KEYS = frozenset({"instances", "values", "skipped"})
 _PART = re.compile(re.escape(STATE_EVIDENCE_PREFIX) + r"(\d+)-of-(\d+)\.gz\.b64")
