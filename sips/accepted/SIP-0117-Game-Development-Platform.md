@@ -2356,9 +2356,7 @@ person:
 | **An empty `adds`** | It's left out of the document and its hash, as `moves_goals` is | Every change request stored before this keeps its identity: a test pins one's hash from main |
 
 **Not built in this part, and placed under #3332:**
-- **Part 2, the read itself:** a harness program that walks the play session in the Client and Server datamodels,
-  state by state, and a worker operation that runs each state's route and reads it. The map is built for Tower
-  Ascension's baseline on the Mac's pinned Studio. The map document above is what it writes.
+- **Part 2, the read itself:** built, below.
 - **Part 3, the map per baseline:** the Campaign obtains a map on each increment's baseline tree, so each proposal
   is shown the current one. Until part 3, the check runs only where a cycle's input carries a map. **A
   scenario proposal on a place with no map isn't refused for the lack of one yet:** that requirement lands with
@@ -2366,6 +2364,34 @@ person:
 - **A state-aware check:** the check asks whether a clicked control is actionable in some state, not in the state
   the play has reached at that step. The proposer is shown each state's readings, and a person still rules on the
   route.
+
+**Part 2 as built: the read** (2026-11-29, #3332):
+
+| Point | As built | Why |
+|---|---|---|
+| **The operation** | A second served operation, `roblox-studio/read_place_state`. Its scenario is the state's: the setup waits for the play to start, takes the state's route and waits for its reading, its one assertion is that reading, and it takes no steps. After the setup, the harness's `map` program reads the session in the server and then the client, and the result carries `place_state.json`. The stage is timed as `map_s` | The same transaction as a play: the place's pins, Studio in front, the place's state read before and after, the reset. A map of a state is read only once that state's reading holds |
+| **The program** (`harness/map.luau`) | It walks Workspace, ReplicatedStorage and Lighting in both contexts, ServerStorage and Teams on the server, and `@player`, with the character walked as `@player.Character`. It records each instance's class; whether a GUI object or screen is shown, as `observe.luau` reads `visible`; and whether a player can act on it: a shown, active button or text box, an enabled prompt, or a click detector with a reach. It lists every attribute and every ValueBase's value with its type, and a stated property set. Scripts and cameras are left out. A name holding a dot is named as skipped | The character's model under Workspace carries the account's name, which a map never names |
+| **The states** | Declared as `squadops.place_states/1`: the reading that says a play has started, and each state with its reading and a non-empty route. Core builds each state's scenario and assembles the map from the reads, then reads the map back before it's written | A state is the product owner's declaration, and the read proves it: one whose reading doesn't hold after its route writes no map |
+| **The version** | `PROVIDER_VERSION` stays 2, since `play_scenario` reads exactly what it did. A state read is named by its operation, and its `ran_with` names the `map` program's digest | Moving the version would requalify the worker's Studio for a play that didn't change |
+| **By hand** | `scripts/dev/studio_read_place_map.py <repo> <states> <out>` names the map by the identity of every file committed at the repository's head, as a Campaign names a baseline. It refuses a repository with an uncommitted change, and a map written inside the repository. It prints counts only | The map names the product's structure, so it's kept beside the place, outside the repository |
+
+**The live read** (2026-11-29, on the Mac's pinned Studio, the test place and Tower Ascension's baseline `83efdfe467e8`): three
+states, the start, `lobby` and `floor_1`, each of about 13,300 to 13,500 instances and 17,100 to 17,600 values, and no path
+the vocabulary can't address. Read against that map:
+- the qualification scenario has no finding;
+- the 2.9.1 hand play's portal route is refused at its third step, a click, as `not_actionable`. That's the click the play
+  failed on, so the check catches before any play what that play spent itself to find.
+
+The first live read refused one declared state: its reading didn't hold after its route. The declaration was wrong
+about where that route leads on the test place, which is the first floor. So the state is declared as `floor_1`, and
+its reading holds. That's the read refusing a state that isn't one, as designed.
+
+**What part 3 owes the proposer's view:** a map of this size can't be shown whole, so the proposer will get a reduced
+view, and the check keeps the whole map:
+- it lists the GUI, the player, everything actionable and every value, with plain parts counted by their container;
+- it says what it leaves out;
+- a test pins its size on a map this large;
+- an addition the view leaves out and the map holds is refused naming the full map.
 
 **Its limit.** A scenario that passes the check reads only what is there. That doesn't make it sound: the ruling
 still reads it. A headless criterion's test is written by the build, after the proposal, so the seam can't read
