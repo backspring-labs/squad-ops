@@ -51,6 +51,9 @@ ADAPTER_IMPORTS = (
     # the person's Mac reads before it does; never assumed from running under a claim.
     "squadops.remote_execution.held_lease",
     "squadops.remote_execution.models",
+    # SIP-0117 R5.39 (#3332): a state read's evidence format, which the provider packs within the
+    # evidence limit and core reads back into a place's map.
+    "squadops.remote_execution.place_map",
     # #3040: the frozen scenario's schema and the vocabulary type the provider ships its own as.
     "squadops.remote_execution.scenario",
     "squadops.remote_execution.workers",

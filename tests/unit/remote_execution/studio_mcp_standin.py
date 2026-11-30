@@ -176,6 +176,58 @@ def observe(job, datamodel):
     return {"value": held[key]} if key in held else {"absent": True}
 
 
+def _type(value):
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    return "text" if isinstance(value, str) else "other"
+
+
+def _page(entries, index, max_chars):
+    """One entry from ``index``, or as many as ``max_chars`` holds (at least one)."""
+    out, used = [], 0
+    while index + len(out) < len(entries):
+        line = entries[index + len(out)]
+        if out and used + len(line) + 1 > max_chars:
+            break
+        out.append(line)
+        used += len(line) + 1
+    return out
+
+
+def map_page(job, datamodel):
+    """The harness's map program (SIP-0117 R5.39): the play's instances in ``datamodel``, each
+    with its class and its gui flags, and its attributes as values, paged as the program pages."""
+    if CONTEXTS[datamodel] != job["context"]:
+        return {"wrong_context": f"declared for the {job['context']}"}
+    if world.get("map_unreadable"):
+        return {"lines": "not a list"}
+    if world.get("map_odd_entry") and not job["release"]:
+        return {"total": 1, "next": 1, "lines": [json.dumps({"e": "x", "p": "Workspace"})]}
+    entries = []
+    for path, instance in sorted(world.get("play", {}).get(job["context"], {}).items()):
+        if instance is None:
+            continue
+        entry = {"e": "i", "p": path, "c": instance.get("class", "Folder")}
+        if "visible" in instance.get("gui", {}):
+            entry["v"] = instance["gui"]["visible"]
+        if "actionable" in instance:
+            entry["a"] = instance["actionable"]
+        entries.append(json.dumps(entry))
+        for name, value in instance.get("attributes", {}).items():
+            entries.append(
+                json.dumps({"e": "v", "k": "attribute", "p": path, "n": name, "t": _type(value)})
+            )
+    if job["release"]:
+        return {"total": len(entries), "next": 0, "lines": []}
+    index = job["offset"]
+    out = _page(entries, index, job["max_chars"] if world.get("map_pages_by_size") else 0)
+    if world.get("map_stall"):
+        return {"total": len(entries), "next": index, "lines": out}
+    return {"total": len(entries), "next": index + len(out), "lines": out}
+
+
 def play_input(name, args):
     if "input_log" in world:
         with open(world["input_log"], "a") as f:
@@ -219,6 +271,8 @@ def execute_luau(args):
         return text(json.dumps({"marked": world.get("marked", [])}))
     if name == "observe":
         return text(json.dumps(observe(payload, args["datamodel_type"])))
+    if name == "map":
+        return text(json.dumps(map_page(payload, args["datamodel_type"])))
     return text(json.dumps(sync(payload)))
 
 

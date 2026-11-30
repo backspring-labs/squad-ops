@@ -73,6 +73,7 @@ from adapters.remote_execution.game_dev_roblox_studio.vocabulary import VOCABULA
 from squadops.ports.remote_execution import OperationRunnerPort
 from squadops.remote_execution.held_lease import current as current_lease
 from squadops.remote_execution.models import (
+    EVIDENCE_ITEM_LIMIT_BYTES,
     RAN_WITH_ENVIRONMENT,
     AssertionRecord,
     EvidenceItem,
@@ -80,6 +81,10 @@ from squadops.remote_execution.models import (
     RemoteOperationRequest,
     RemoteOperationResult,
     ScriptError,
+)
+from squadops.remote_execution.place_map import (
+    STATE_EVIDENCE_MEDIA_TYPE,
+    state_evidence_parts,
 )
 from squadops.remote_execution.scenario import (
     Observation,
@@ -96,8 +101,16 @@ PROVIDER = "roblox-studio"
 #: qualification pins it, so a change to what the harness reads moves it and the worker is
 #: requalified on its Studio before it plays again.
 #: - 2 (#3176): ``gui_state`` ``visible`` reads a screen (a ``ScreenGui``) as enabled.
+#: It stays 2 for R5.39 (#3332): ``play_scenario`` reads exactly what it did. The state read is
+#: its own operation, and its ``ran_with`` names the ``map`` program's digest.
 PROVIDER_VERSION = "2"
 OPERATION = "play_scenario"
+#: SIP-0117 R5.39 (#3332): one state of the place's map. Its scenario's setup is the state's
+#: route and a wait on its reading, and its one assertion that reading. After the setup, the
+#: harness's ``map`` program reads what the session holds in the server and the client.
+READ_STATE_OPERATION = "read_place_state"
+#: Each part of a state read's evidence, a little under the evidence limit (#3049).
+STATE_PART_BYTES = EVIDENCE_ITEM_LIMIT_BYTES - 1024
 RUN_LOG_NAME = "play_log.json"
 CONSOLE_NAME = "console.txt"
 #: The console's tail kept as evidence: the end is where a run's errors are.
@@ -260,7 +273,10 @@ class RobloxStudioRunner(OperationRunnerPort):
         self._run_facts: dict[str, str] = {}
 
     def serves(self) -> tuple[ServedOperation, ...]:
-        return (ServedOperation(PROVIDER, OPERATION),)
+        return (
+            ServedOperation(PROVIDER, OPERATION),
+            ServedOperation(PROVIDER, READ_STATE_OPERATION),
+        )
 
     async def tool_versions(self) -> Mapping[str, str]:
         session = self._session()
@@ -303,14 +319,22 @@ class RobloxStudioRunner(OperationRunnerPort):
         A place whose non-script state isn't its pinned baseline is reset (R5.17) and the
         transaction begun again, once."""
         self._established = {}
-        if (request.provider, request.operation) != (PROVIDER, OPERATION):
+        if request.provider != PROVIDER or request.operation not in (
+            OPERATION,
+            READ_STATE_OPERATION,
+        ):
             return self._ended(request, OperationStatus.NOT_EXECUTED,
-                               f"{PROVIDER} runs {PROVIDER}/{OPERATION}, and was asked for "
+                               f"{PROVIDER} runs {PROVIDER}/{OPERATION} and "
+                               f"{PROVIDER}/{READ_STATE_OPERATION}, and was asked for "
                                f"{request.provider}/{request.operation}")  # fmt: skip
         declaration, defects = handed_scenario_defects(request.scenario, VOCABULARY)
         if declaration is None:
             return self._ended(request, OperationStatus.NOT_EXECUTED,
                                "the scenario can't be run: " + "; ".join(defects))  # fmt: skip
+        if request.operation == READ_STATE_OPERATION and declaration.steps:
+            return self._ended(request, OperationStatus.NOT_EXECUTED,
+                               "a state's read takes no steps: its route is its setup, and the "
+                               "map is read once the setup has reached the state")  # fmt: skip
         self._establish(
             {
                 PROVIDER: PROVIDER_VERSION,
@@ -460,6 +484,7 @@ class RobloxStudioRunner(OperationRunnerPort):
                 else:
                     records, log = played
                     self._establish({"play_session": log.session_id})
+                    state_read = await _state_read(session, sid, request, stages)
                     with stages.stage("player_s"):
                         player = await play.observe(
                             session,
@@ -533,6 +558,7 @@ class RobloxStudioRunner(OperationRunnerPort):
                     "application/json",
                 ),
                 EvidenceItem(CONSOLE_NAME, redact(console[-CONSOLE_CHARS:])),
+                *_state_evidence(state_read, redact),
                 # #3250: how long each stage took, for the certification window's matched sets.
                 EvidenceItem(STAGES_NAME, stages.document(), "application/json"),
             ),  # fmt: skip
@@ -985,6 +1011,33 @@ class RobloxStudioRunner(OperationRunnerPort):
             return PlayRound(before.digest, len(before.lines))
         finally:
             await session.close()
+
+
+def _state_evidence(
+    state_read: Mapping[str, Any] | None, redact: Callable[[str], str]
+) -> tuple[EvidenceItem, ...]:
+    """A state read as evidence parts within the evidence limit (R5.39), redacted before it is
+    packed: a packed part can't be redacted."""
+    if state_read is None:
+        return ()
+    held = json.loads(redact(json.dumps(state_read)))
+    return tuple(
+        EvidenceItem(name, content, STATE_EVIDENCE_MEDIA_TYPE)
+        for name, content in state_evidence_parts(held, STATE_PART_BYTES)
+    )
+
+
+async def _state_read(
+    session: StudioMcpSession, sid: str, request: RemoteOperationRequest, stages: PlayStages
+) -> dict[str, list[Any]] | None:
+    """A state read's map (R5.39): what the session holds in the server and the client, once
+    the setup has reached the state, as a map's state writes its instances and values. ``None``
+    for a play of a scenario, which reads none."""
+    if request.operation != READ_STATE_OPERATION:
+        return None
+    with stages.stage("map_s"):
+        read = {c: await place.read_map(session, sid, c) for c in ("server", "client")}
+    return place.map_entries(read)
 
 
 def _script_errors(

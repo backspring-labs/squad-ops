@@ -21,6 +21,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   and a comparison of another type than the value's are each returned to the proposer by name. A proposal names
   what its footprint adds in a new `adds` field. A map read on another tree fails the task. The read that writes
   the map (part 2) and a Campaign obtaining one per baseline (part 3) follow.
+- **The Studio worker reads a state of the place's map** (#3332, part 2; SIP-0117 R5.39): `read_place_state` plays
+  a declared state's route as its scenario's setup, then reads the session in the server and the client. It records
+  each instance, whether it's shown and actionable, and each value's type. `scripts/dev/studio_read_place_map.py`
+  reads a place's states by hand into a map named by its committed tree. Read live on Tower Ascension's baseline,
+  the map holds about 13,000 instances in each of three states. Against it, #3298's hand play's failed click is
+  refused before any play.
 
 ### Fixed
 - **A cycle's model check reads each agent's own LLM port** (#3261, SIP-0095 §15a): each agent's heartbeat now says

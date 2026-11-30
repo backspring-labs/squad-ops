@@ -24,8 +24,11 @@ doesn't list isn't set anywhere the read reached.
 
 from __future__ import annotations
 
+import base64
 import difflib
+import gzip
 import json
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -546,3 +549,210 @@ def _flags(i: MappedInstance) -> str:
 
 def _compact(document: Mapping[str, Any]) -> str:
     return json.dumps(document, separators=(",", ":"), sort_keys=True)
+
+
+#: A place's declared states (R5.39): the reading that says a play has started, and each state
+#: past the start with its reading and its route. The map's read plays each.
+STATES_SCHEMA = "squadops.place_states/1"
+#: The play's start, the map's first state.
+START = "start"
+#: The one assertion of a state's read: the reading that says the play is in the state.
+IN_STATE = "in-state"
+#: How long a state's read waits for the play to start, and for each state's reading.
+READING_DEADLINE_S = 30
+
+
+@dataclass(frozen=True)
+class DeclaredState:
+    state_id: str
+    #: ``{observe, expect}``, as a ``wait_until`` writes them.
+    reading: Mapping[str, Any]
+    route: tuple[Mapping[str, Any], ...]
+
+
+@dataclass(frozen=True)
+class PlaceStates:
+    """The states a place's map is read in, as the product's owner declares them: bounded, each
+    reached from the start of a play by its route, in the reader's vocabulary."""
+
+    ready: Mapping[str, Any]
+    states: tuple[DeclaredState, ...]
+
+    @classmethod
+    def from_document(cls, document: Any) -> PlaceStates:
+        """The declaration, read strictly. Raises ``PlaceMapError``."""
+        if not isinstance(document, Mapping):
+            raise PlaceMapError("a place's states are an object")
+        keys = {"schema", "ready", "states"}
+        unknown, missing = sorted(set(document) - keys), sorted(keys - set(document))
+        if unknown or missing:
+            raise PlaceMapError(f"place states: unknown keys {unknown}, missing keys {missing}")
+        if document["schema"] != STATES_SCHEMA:
+            raise PlaceMapError(f"place states: schema is {STATES_SCHEMA!r}")
+        states = document["states"]
+        if not isinstance(states, list):
+            raise PlaceMapError("place states: states is a list, each past the start of a play")
+        declared = tuple(_declared(s) for s in states)
+        ids = [START, *(s.state_id for s in declared)]
+        if len(set(ids)) != len(ids):
+            raise PlaceMapError(
+                f"place states: a state id is named twice, or a state is named {START!r}, the "
+                f"start of a play ({', '.join(ids)})"
+            )
+        return cls(ready=_reading(document["ready"], "ready"), states=declared)
+
+    def scenarios(self, reader: str) -> list[tuple[str, Mapping[str, Any] | None, dict]]:
+        """Each state's read as a scenario for ``reader``, the start first: its id, its reading
+        (``None`` for the start), and the scenario. Its setup waits for the play to start, takes
+        the state's route, and waits for its reading. Its one assertion is the reading."""
+        out: list[tuple[str, Mapping[str, Any] | None, dict]] = [
+            (START, None, _state_scenario(START, self.ready, (), self.ready, reader))
+        ]
+        for s in self.states:
+            out.append(
+                (s.state_id, s.reading, _state_scenario(s.state_id, s.reading, s.route,
+                                                         self.ready, reader))
+            )  # fmt: skip
+        return out
+
+
+def _declared(raw: Any) -> DeclaredState:
+    if not isinstance(raw, Mapping) or set(raw) != {"id", "reading", "route"}:
+        raise PlaceMapError(f"place states: {raw!r} is an object of id, reading and route")
+    route = raw["route"]
+    if not isinstance(route, list) or not route or not all(isinstance(a, Mapping) for a in route):
+        raise PlaceMapError(
+            f"place states: state {raw['id']!r}'s route is a non-empty list of actions: a state "
+            "reached by no action is the start's"
+        )
+    return DeclaredState(
+        state_id=_text(raw, "id"),
+        reading=_reading(raw["reading"], f"state {raw['id']!r}'s reading"),
+        route=tuple(dict(a) for a in route),
+    )
+
+
+def _reading(raw: Any, where: str) -> dict[str, Any]:
+    if (
+        not isinstance(raw, Mapping)
+        or set(raw) != {"observe", "expect"}
+        or not all(isinstance(v, Mapping) for v in raw.values())
+    ):
+        raise PlaceMapError(f"place states: {where} is an object of observe and expect")
+    return {"observe": dict(raw["observe"]), "expect": dict(raw["expect"])}
+
+
+def _state_scenario(
+    state_id: str,
+    reading: Mapping[str, Any],
+    route: Sequence[Mapping[str, Any]],
+    ready: Mapping[str, Any],
+    reader: str,
+) -> dict:
+    def wait(r: Mapping[str, Any]) -> dict:
+        return {"action": "wait_until", **r, "deadline_s": READING_DEADLINE_S}
+
+    setup = [wait(ready), *(dict(a) for a in route)]
+    if route:
+        setup.append(wait(reading))
+    return {
+        "schema": "squadops.scenario/1",
+        "scenario_id": state_id,
+        "reader": reader,
+        "setup": setup,
+        "steps": [],
+        "assertions": [{"id": IN_STATE, **reading}],
+        "named_assertion": IN_STATE,
+    }
+
+
+def assembled_map(
+    *,
+    reader: str,
+    baseline_tree: str,
+    provenance: Mapping[str, str],
+    enumerates: Sequence[str],
+    controls: Sequence[str],
+    reads: Sequence[tuple[str, Mapping[str, Any] | None, Sequence[Mapping[str, Any]], Mapping]],
+) -> dict:
+    """The map's document from each state's read: its id, reading, route, and what the read
+    holds (``instances`` and ``values``). Read back by ``PlaceMap.from_document``, so a map that
+    would be refused is never written. Raises ``PlaceMapError``."""
+    document = {
+        "schema": SCHEMA,
+        "reader": reader,
+        "baseline_tree": baseline_tree,
+        "provenance": dict(provenance),
+        "enumerates": list(enumerates),
+        "controls": list(controls),
+        "states": [
+            {
+                "id": state_id,
+                "reading": dict(reading) if reading is not None else None,
+                "route": [dict(a) for a in route],
+                "instances": list(held["instances"]),
+                "values": list(held["values"]),
+            }
+            for state_id, reading, route, held in reads
+        ],
+    }
+    PlaceMap.from_document(document)
+    return document
+
+
+#: A state read's evidence (R5.39): its instances and values as JSON, gzipped and base64-encoded,
+#: in as many parts as the evidence limit needs, each named ``place_state.<n>-of-<total>.gz.b64``.
+#: A whole place's state is about 4 MB as JSON and 200 KB as one part (Tower Ascension, 2026-11-29).
+STATE_EVIDENCE_PREFIX = "place_state."
+STATE_EVIDENCE_MEDIA_TYPE = "application/gzip+base64"
+
+
+def state_evidence_parts(held: Mapping[str, Any], limit: int) -> list[tuple[str, str]]:
+    """``held`` (a state read's ``instances``, ``values`` and ``skipped``) as evidence parts,
+    each at most ``limit`` bytes: ``(name, content)``, in order."""
+    packed = base64.b64encode(
+        gzip.compress(json.dumps(held, separators=(",", ":")).encode(), mtime=0)
+    ).decode()
+    chunks = [packed[i : i + limit] for i in range(0, len(packed), limit)] or [""]
+    return [
+        (f"{STATE_EVIDENCE_PREFIX}{n}-of-{len(chunks)}.gz.b64", chunk)
+        for n, chunk in enumerate(chunks, 1)
+    ]
+
+
+def state_from_evidence(parts: Iterable[tuple[str, str]]) -> dict[str, Any]:
+    """A state read from its evidence parts, ``(name, content)`` in any order, among any other
+    evidence. Raises ``PlaceMapError`` for a part missing, repeated or of another read's count,
+    or content that doesn't decode to a state's instances, values and skipped paths."""
+    found: dict[int, str] = {}
+    totals: set[int] = set()
+    for name, content in parts:
+        m = _PART.fullmatch(name)
+        if m is None:
+            continue
+        n, total = int(m.group(1)), int(m.group(2))
+        if n in found:
+            raise PlaceMapError(f"the state read's evidence part {n} came twice")
+        found[n] = content
+        totals.add(total)
+    if len(totals) != 1 or sorted(found) != list(range(1, next(iter(totals)) + 1)):
+        raise PlaceMapError(
+            f"the state read's evidence parts don't add up: parts {sorted(found)} of "
+            f"{sorted(totals) or 'none'}"
+        )
+    try:
+        held = json.loads(
+            gzip.decompress(base64.b64decode("".join(found[n] for n in sorted(found))))
+        )
+    except (ValueError, OSError) as e:
+        raise PlaceMapError(f"the state read's evidence doesn't decode: {e}") from None
+    if not isinstance(held, dict) or set(held) != _STATE_KEYS:
+        raise PlaceMapError(
+            "the state read's evidence isn't a state's instances, values and skipped"
+        )
+    return held
+
+
+#: What a state read holds: its instances, its values, and the paths it couldn't address.
+_STATE_KEYS = frozenset({"instances", "values", "skipped"})
+_PART = re.compile(re.escape(STATE_EVIDENCE_PREFIX) + r"(\d+)-of-(\d+)\.gz\.b64")

@@ -19,12 +19,13 @@ from typing import Any
 PAYLOAD_TOKEN = "{{PAYLOAD}}"
 
 #: The programs, by name: their files are ``harness/<name>.luau``.
-PROGRAMS = ("baseline", "identity", "observe", "script_marks", "sync")
+PROGRAMS = ("baseline", "identity", "map", "observe", "script_marks", "sync")
 
-#: Where each program may run. Every program reads or writes the edit place, except ``observe``,
-#: which reads a play session: its server or its client.
+#: Where each program may run. Every program reads or writes the edit place, except ``observe``
+#: and ``map`` (SIP-0117 R5.39), which read a play session: its server or its client.
 DATAMODELS: dict[str, frozenset[str]] = {
     "observe": frozenset({"Server", "Client"}),
+    "map": frozenset({"Server", "Client"}),
 }
 EDIT_ONLY = frozenset({"Edit"})
 

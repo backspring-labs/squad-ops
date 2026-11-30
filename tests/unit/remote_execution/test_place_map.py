@@ -8,6 +8,7 @@ is the fixture's (``place_map_fixture``). The seam itself is entered at the prop
 from __future__ import annotations
 
 import copy
+import re
 
 import pytest
 
@@ -248,6 +249,62 @@ def test_a_request_that_adds_nothing_keeps_the_identity_it_had_before_adds():
     assert "adds" not in yaml.safe_load(stored_change_request(request))
 
 
+_STATES = {
+    "schema": "squadops.place_states/1",
+    "ready": {
+        "observe": {"kind": "gui_state", "path": "PlayerGui.Deck.Lever", "state": "visible",
+                    "context": "client"},
+        "expect": {"op": "equals", "value": True},
+    },
+    "states": [
+        {
+            "id": "crate_open",
+            "reading": DOOR_MAP["states"][1]["reading"],
+            "route": DOOR_MAP["states"][1]["route"],
+        }
+    ],
+}  # fmt: skip
+
+
+def test_each_declared_state_is_read_by_a_scenario_its_reader_runs():
+    """Bugs caught: a state's read that doesn't wait for the play to start, so its route clicks
+    before the UI is built; one that reads the map before its reading holds; or a scenario the
+    reader refuses, so no map can be read at all."""
+    from squadops.remote_execution.place_map import PlaceStates
+
+    [(start, none, first), (state, reading, second)] = PlaceStates.from_document(_STATES).scenarios(
+        "fixture/1"
+    )
+
+    assert (start, none, state) == ("start", None, "crate_open")
+    assert reading == _STATES["states"][0]["reading"]
+    for document in (first, second):
+        read_declaration(document, VOCABULARY)
+    assert [a["action"] for a in first["setup"]] == ["wait_until"]
+    assert [a["action"] for a in second["setup"]] == ["wait_until", "click_gui", "wait_until"]
+    assert second["setup"][-1]["observe"] == reading["observe"]
+    assert second["assertions"] == [{"id": "in-state", **reading}]
+
+
+@pytest.mark.parametrize(
+    ("changes", "says"),
+    [
+        ({"schema": "squadops.place_states/0"}, "schema is"),
+        ({"states": [{**_STATES["states"][0], "id": "start"}]}, "named 'start'"),
+        ({"states": [{**_STATES["states"][0], "route": []}]}, "non-empty list of actions"),
+        ({"ready": {"observe": {}}}, "ready is an object of observe and expect"),
+        ({"states": [_STATES["states"][0], _STATES["states"][0]]}, "named twice"),
+    ],
+)
+def test_a_states_declaration_that_cant_be_read_is_refused_by_name(changes, says):
+    """Bug caught: a state reached by nothing read as the start, so two states share one map; or
+    a declaration that names the start twice, so a later read overwrites it."""
+    from squadops.remote_execution.place_map import PlaceStates
+
+    with pytest.raises(PlaceMapError, match=says):
+        PlaceStates.from_document({**_STATES, **changes})
+
+
 def test_an_action_that_names_a_part_needs_it_there_and_only_a_control_needs_acting_on():
     """The Spark's review of part 1. Bug caught: every action whose argument is ``path`` held
     to ``actionable``, so a move to a part (item 1, #3330), whose ``actionable`` doesn't apply,
@@ -332,3 +389,47 @@ def test_an_addition_that_cant_be_read_is_refused_by_name(entry, says):
     [refusal] = verdict.refusals
     assert refusal.kind is RefusalKind.MALFORMED
     assert says in refusal.detail
+
+
+def _packed(held: dict) -> list[tuple[str, str]]:
+    from squadops.remote_execution.place_map import state_evidence_parts
+
+    return state_evidence_parts(held, limit=64)
+
+
+def test_a_state_read_travels_in_parts_and_comes_back_whole():
+    """Bug caught: a part dropped or reordered on the way, so the map is read from part of a
+    state and every path past the gap reads as unmapped."""
+    from squadops.remote_execution.place_map import state_evidence_parts, state_from_evidence
+
+    held = {"instances": DOOR_MAP["states"][0]["instances"], "values": [], "skipped": ["x"]}
+
+    parts = state_evidence_parts(held, limit=64)
+
+    assert len(parts) > 3 and all(len(c) <= 64 for _, c in parts)
+    assert state_from_evidence([("console.txt", "noise"), *reversed(parts)]) == held
+
+
+@pytest.mark.parametrize(
+    ("edit", "says"),
+    [
+        (lambda parts: parts[1:], "don't add up"),
+        (lambda parts: [*parts, parts[0]], "came twice"),
+        (lambda parts: [(parts[0][0].replace("-of-", "-of-9"), parts[0][1]), *parts[1:]],
+         "don't add up"),
+        (lambda parts: [(n, "AAAA" + c) for n, c in parts], "doesn't decode"),
+        (lambda parts: [], "parts [] of none"),
+        # Parts that decode, to something that isn't a state's read.
+        (lambda parts: _packed({"instances": [], "values": []}), "isn't a state's"),
+    ],
+)  # fmt: skip
+def test_a_state_reads_evidence_that_doesnt_add_up_is_refused_by_name(edit, says):
+    """Bug caught: a missing, repeated or foreign part read as a smaller state, so the map
+    silently holds less than the place does."""
+    from squadops.remote_execution.place_map import state_evidence_parts, state_from_evidence
+
+    held = {"instances": DOOR_MAP["states"][0]["instances"], "values": [], "skipped": []}
+    parts = state_evidence_parts(held, limit=64)
+
+    with pytest.raises(PlaceMapError, match=re.escape(says)):
+        state_from_evidence(edit(parts))

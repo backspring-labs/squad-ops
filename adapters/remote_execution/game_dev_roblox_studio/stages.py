@@ -53,6 +53,8 @@ STAGES = (
     "baseline_before_s",
     "play_start_s",
     "scenario_s",
+    # SIP-0117 R5.39 (#3332): a state read's map, in the server and the client.
+    "map_s",
     "player_s",
     "console_s",
     "stop_s",
