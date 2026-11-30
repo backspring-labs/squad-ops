@@ -37,6 +37,10 @@ class LessonDraftRequest(BaseModel):
 class ReplayCheckDTO(BaseModel):
     reference: str
     result: str
+    #: #3297: the runs the replay's cases were captured in, so the backlog items the lesson was
+    #: checked on are read from the Campaign ledgers. An approval that names none is left out
+    #: of the first-pass figure as ``replay_cases_unknown``.
+    runs: list[str] = []
 
     model_config = ConfigDict(extra="forbid")
 
