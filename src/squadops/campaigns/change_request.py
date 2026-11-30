@@ -155,6 +155,24 @@ class PrdSection:
     id: str
     op: PrdOp
     text: str = ""
+    #: §24ek (the 2.10 plan's item 6, #3335): this section is the increment's main player
+    #: outcome. ``true`` as authored, or on a goal-set Campaign the backlog item it serves.
+    #: Empty for every other section; left out of the document when empty.
+    main: str = ""
+
+
+@dataclass(frozen=True)
+class CoverageGap:
+    """§24ek: an effect of a requirement the scenario vocabulary can't prove, declared rather
+    than checked weakly, and accepted by name in the ruling."""
+
+    id: str
+    #: The ``prd_delta`` section whose effect this is.
+    requirement: str
+    #: What can't be proven.
+    effect: str
+    #: Why the vocabulary can't prove it.
+    why: str
 
 
 @dataclass(frozen=True)
@@ -191,6 +209,10 @@ class Criterion:
     #: placed by the framework as its canonical text. Left out of the document and its hash when
     #: empty, as ``anchor``.
     scenario: Mapping[str, Any] | None = None
+    #: §24ek, SIP-0117 R5.42 (the 2.10 plan's item 7, #3336): how many clients its effect needs.
+    #: No vocabulary plays a second client yet, so one above 1 is refused at the seam: such an
+    #: effect is a declared gap. Left out of the document and its hash at 1.
+    players: int = 1
 
 
 @dataclass(frozen=True)
@@ -250,6 +272,9 @@ class ChangeRequest:
     #: adds to the place, authored, so a scenario may read them although the place's map doesn't
     #: hold them yet. Left out of the document and its hash when empty, as ``moves_goals``.
     adds: tuple[AddedElement, ...] = ()
+    #: §24ek (#3335): the effects the vocabulary can't prove, declared, each accepted by name in
+    #: the ruling. Left out of the document and its hash when empty, as ``moves_goals``.
+    gaps: tuple[CoverageGap, ...] = ()
     content_hash: str = ""
 
 
@@ -403,7 +428,12 @@ def parse_change_request(
             baseline_tree=baseline_tree,
             kind=ChangeKind(authored["kind"]),
             prd_delta=tuple(
-                PrdSection(id=_text(s, "id"), op=PrdOp(s["op"]), text=str(s.get("text", "")))
+                PrdSection(
+                    id=_text(s, "id"),
+                    op=PrdOp(s["op"]),
+                    text=str(s.get("text", "")),
+                    main=_main_mark(s),
+                )
                 for s in authored.get("prd_delta") or ()
             ),
             manifest_delta=tuple(
@@ -422,6 +452,7 @@ def parse_change_request(
             moves_goals=_goal_ids(authored.get("moves_goals")),
             backlog_item=_backlog_item(authored.get("backlog_item")),
             adds=_adds(authored.get("adds"), basis),
+            gaps=_gaps(authored.get("gaps")),
             basis=basis,
             footprint=() if basis.has_manifest else _paths(authored.get("footprint"), "footprint"),
         )
@@ -454,6 +485,7 @@ def _criterion(raw: Any, basis: IncrementBasis) -> Criterion:
         paths=_paths(raw.get("paths"), f"criterion {raw.get('id')!r} paths"),
         anchor=_anchor(raw, surface_kind, basis),
         scenario=_scenario(raw, surface_kind, basis),
+        players=_players(raw),
     )
 
 
@@ -512,6 +544,52 @@ def _anchor(raw: Any, surface_kind: SurfaceKind, basis: IncrementBasis) -> str:
             "digits, - or _ (at most 64), such as 'totals-view'"
         )
     return value
+
+
+def _main_mark(section: Any) -> str:
+    """§24ek: a section's ``main`` mark, as authored: ``true``, or the backlog item it serves."""
+    value = section.get("main")
+    if value is None or value is False:
+        return ""
+    if value is True:
+        return "true"
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    raise ChangeRequestError(
+        f"prd_delta {section.get('id')!r}: main is true, or the backlog item the section serves"
+    )
+
+
+def _players(raw: Any) -> int:
+    value = raw.get("players", 1)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ChangeRequestError(
+            f"criterion {raw.get('id')!r}: players is how many clients its effect needs, 1 or more"
+        )
+    return value
+
+
+def _gaps(raw: Any) -> tuple[CoverageGap, ...]:
+    """§24ek: the declared coverage gaps, as authored: each ``{id, requirement, effect, why}``."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ChangeRequestError("gaps is a list of {id, requirement, effect, why}")
+    gaps = []
+    for entry in raw:
+        if not isinstance(entry, dict) or set(entry) != {"id", "requirement", "effect", "why"}:
+            raise ChangeRequestError(
+                f"gaps: {entry!r} is an object of id, requirement, effect, why"
+            )
+        gaps.append(
+            CoverageGap(
+                _text(entry, "id"),
+                _text(entry, "requirement"),
+                _text(entry, "effect"),
+                _text(entry, "why"),
+            )
+        )
+    return tuple(gaps)
 
 
 def _adds(raw: Any, basis: IncrementBasis) -> tuple[AddedElement, ...]:
@@ -606,14 +684,24 @@ def _authored_fields(payload: dict) -> dict:
     out = {
         k: v
         for k, v in payload.items()
-        if not (k in ("moves_goals", "criterion_files", "backlog_item", "adds") and not v)
+        if not (k in ("moves_goals", "criterion_files", "backlog_item", "adds", "gaps") and not v)
         and not (k == "goals_revision" and v is None)
         and not (k == "basis" and v == IncrementBasis.MANIFEST)
     }
     if "criteria" in out:
         out["criteria"] = [
-            {k: v for k, v in c.items() if k not in ("paths", "anchor", "scenario") or v}
+            {
+                k: v
+                for k, v in c.items()
+                if (k not in ("paths", "anchor", "scenario") or v)
+                and not (k == "players" and v == 1)
+            }
             for c in out["criteria"]
+        ]
+    if "prd_delta" in out:
+        # §24ek: a section's main mark only where it has one.
+        out["prd_delta"] = [
+            {k: v for k, v in sec.items() if k != "main" or v} for sec in out["prd_delta"]
         ]
     if "adds" in out:
         # SIP-0117 R5.39: as authored, a value's type under ``type``, an instance's path alone.
