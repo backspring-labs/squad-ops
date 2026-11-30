@@ -113,6 +113,12 @@ def _inputs(*, product: bool = True) -> dict:
     return inputs
 
 
+def _named(result, name: str) -> dict:
+    """The proposal's artifact named ``name``: the change request, or a review beside it."""
+    [artifact] = [a for a in result.outputs["artifacts"] if a["name"] == name]
+    return artifact
+
+
 def _prompts(ctx) -> list[str]:
     return [
         "\n".join(m.content for m in call.args[0])
@@ -141,7 +147,7 @@ async def test_the_product_proposal_sees_the_product_and_emits_a_placed_change_r
     assert "Tally adds up a ledger and reports it." in prompt
     assert "- `tally/report.py` (812 bytes)" in prompt  # the head's tree view
     assert "interface manifest, exactly as it stands" not in prompt
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     document = yaml.safe_load(artifact["content"])
     assert document["basis"] == "campaign_branch"
     assert document["footprint"] == ["tally/report.py", "checks/check_criterion_R1.py"]
@@ -204,7 +210,7 @@ async def test_a_proposal_reaching_a_reserved_path_is_shown_it_refused_by_path_a
         "cycle's change"
     ) in second
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert yaml.safe_load(artifact["content"])["footprint"][0] == "tally/ledger.py"
 
 
@@ -306,7 +312,7 @@ async def test_a_page_the_change_adds_is_returned_for_its_anchor_and_stored_with
     assert "**A criterion on a page this change adds names its view's `anchor`.**" in first
     assert 'anchor: "export-view"' in first  # the example
     assert "[anchor_required]" in second and "/totals, a page this change adds" in second
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     [criterion] = yaml.safe_load(artifact["content"])["criteria"]
     assert (criterion["surface"], criterion["anchor"]) == ("/totals", "totals-view")
 
@@ -321,7 +327,7 @@ async def test_a_page_criterion_on_a_judged_page_is_accepted_without_an_anchor()
     result = await StrategyProposeIncrementHandler().handle(ctx, _with_pages())
 
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert "anchor" not in yaml.safe_load(artifact["content"])["criteria"][0]
 
 
@@ -387,7 +393,7 @@ async def test_an_added_page_reusing_a_pinned_views_anchor_is_returned_and_revis
     assert "[anchor_not_unique]" in second
     assert "anchor 'shelf-list' for /totals, a page this change adds, and / already" in second
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert yaml.safe_load(artifact["content"])["criteria"][0]["anchor"] == "totals-view"
 
 
@@ -430,7 +436,7 @@ async def test_a_page_reusing_an_earlier_increments_anchor_is_returned_and_revis
     assert "[anchor_not_unique]" in second
     assert "anchor 'totals-row' for /summary, a page this change adds, and /totals" in second
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert yaml.safe_load(artifact["content"])["criteria"][0]["anchor"] == "summary-view"
 
 
@@ -563,7 +569,7 @@ async def test_a_goal_set_proposal_is_shown_the_goal_set_and_names_the_next_item
     assert "**Your proposal serves B-3, and only it:** Report totals." in prompt
     assert "backlog_item: B-3" in prompt
     assert "requirements, as `repo:file" not in prompt  # no requirements source is named
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     stored = yaml.safe_load(artifact["content"])
     assert (stored["backlog_item"], stored["goals_revision"]) == ("B-3", 4)
 
@@ -638,7 +644,7 @@ async def test_a_proposal_naming_any_but_the_next_item_is_returned_before_a_cycl
     assert "[not_the_next_backlog_item]" in second
     assert why in second and "backlog_item: B-3" in second
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert yaml.safe_load(artifact["content"])["backlog_item"] == "B-3"
 
 
@@ -685,7 +691,7 @@ async def test_a_scenario_proposal_emits_what_each_scenario_observes_for_its_rul
     result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
 
     assert result.success, result.error
-    request, review = result.outputs["artifacts"]
+    request, review = _named(result, "change_request.yaml"), _named(result, "scenario_review.md")
     assert "scenario_review" not in request["content"]
     assert (review["name"], review["media_type"]) == (SCENARIO_REVIEW_FILENAME, "text/markdown")
     assert "## C-2: Clicking the panel's button opens the door" in review["content"]

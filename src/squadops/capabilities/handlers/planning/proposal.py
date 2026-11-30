@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from squadops.campaigns.change_request import (
+    INCREMENT_REVIEW_FILENAME,
     PRODUCT_PROPOSAL_INPUT,
     SCENARIO_REVIEW_FILENAME,
     BacklogRail,
@@ -32,6 +33,7 @@ from squadops.campaigns.change_request import (
     ProductContext,
     ProposalContext,
     ProposalVerdict,
+    increment_review,
     scenario_review,
     stored_change_request,
     validate_proposal,
@@ -143,6 +145,15 @@ def proposal_context_from(
         )
     except (KeyError, TypeError, ValueError) as e:
         raise ProposalContextMissing(f"campaign_proposal is incomplete: {e!r}") from e
+
+
+def _backlog_item(inputs: dict[str, Any], request: Any) -> dict[str, Any] | None:
+    """The goal set's backlog item the request names, as its proposal was shown it, or ``None``
+    on a Campaign without a goal set (§24ek)."""
+    goals = (inputs.get(PRODUCT_PROPOSAL_INPUT) or {}).get("goals") or {}
+    return next(
+        (i for i in goals.get("backlog") or () if i.get("id") == request.backlog_item), None
+    )
 
 
 def product_context(
@@ -475,6 +486,19 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
                         }
                     ]
                     if (review := scenario_review(request))
+                    else []
+                ),
+                # §24ek (#3335): the main outcome first, then each gap the approval accepts.
+                *(
+                    [
+                        {
+                            "name": INCREMENT_REVIEW_FILENAME,
+                            "content": outcome,
+                            "media_type": "text/markdown",
+                            "type": "document",
+                        }
+                    ]
+                    if (outcome := increment_review(request, _backlog_item(inputs, request)))
                     else []
                 ),
             ],

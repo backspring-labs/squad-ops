@@ -854,6 +854,45 @@ def placed_page_loaders(request: ChangeRequest) -> tuple[str, ...]:
 
 #: The review aid a proposal emits beside its change request when it names scenarios (#3044).
 SCENARIO_REVIEW_FILENAME = "scenario_review.md"
+#: §24ek (#3335): the review aid that shows the ruler the main outcome first, then the gaps.
+INCREMENT_REVIEW_FILENAME = "increment_review.md"
+
+
+def increment_review(request: ChangeRequest, item: Mapping[str, Any] | None = None) -> str:
+    """§24ek: what the ruler reads first: the increment's main outcome, beside the backlog item
+    it names when the Campaign has a goal set (``item``, its id, title and description), then
+    each declared coverage gap, which the approval accepts by its id. Empty for a request that
+    marks no main outcome and declares no gap. Derived, never stored in the request."""
+    main = next((s for s in request.prd_delta if s.main), None)
+    if main is None and not request.gaps:
+        return ""
+    lines = ["## Main outcome", ""]
+    if main is None:
+        lines.append("- none marked")
+    else:
+        lines.append(f"- **{main.id}:** {main.text}")
+        if item is not None:
+            lines.append(
+                f"- **Serves backlog item {item.get('id')}:** {item.get('title')}"
+                + (f" — {item['description']}" if item.get("description") else "")
+            )
+            lines.append(
+                "- **For the ruler:** whether this section is what the item asks for is the "
+                "ruling's judgement; the seam checks only that it names the item"
+            )
+    lines += ["", "## Coverage gaps", ""]
+    if not request.gaps:
+        lines.append("- none declared")
+    else:
+        lines += [
+            "Each is accepted by its id in the approval (`--accept-gap`), or the proposal is "
+            "returned.",
+            "",
+            "| gap | requirement | can't be proven | why |",
+            "|---|---|---|---|",
+            *(f"| `{g.id}` | {g.requirement} | {g.effect} | {g.why} |" for g in request.gaps),
+        ]
+    return "\n".join(lines) + "\n"
 
 
 def scenario_review(request: ChangeRequest) -> str:
