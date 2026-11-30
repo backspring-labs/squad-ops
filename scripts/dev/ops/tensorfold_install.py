@@ -15,6 +15,12 @@ Idempotent: each part already present is checked and left alone.
    when set, for a gated repository.
 
 It never starts TensorFold: ``engine_switch.py to-tensorfold`` does, with the box held.
+
+**The disk floor** (#3355): nothing is built or downloaded that would leave the filesystem with less
+than ``DISK_RESERVE_GIB`` free. A download's size is read from Hugging Face at the recipe's revision
+before anything is fetched, and a build is taken as ``IMAGE_BUILD_GIB``. A refusal names the free
+space, the size and the reserve. Nothing is removed to make room: a qualified checkpoint is removed
+only by the owner (the 2.10 plan's §0.2, 0A).
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -36,8 +43,62 @@ CACHE = "/cache"
 CACHE_DIRS = ("hf", "home", "torch_extensions", "triton")
 
 
+#: The free space a build or a download must leave on its filesystem (#3355).
+DISK_RESERVE_GIB = 50
+#: What building TensorFold's image takes on Docker's filesystem: NVIDIA's PyTorch base and
+#: TensorFold's install, with room for the layers built beside them.
+IMAGE_BUILD_GIB = 40
+GIB = 2**30
+
+
 class InstallFailed(RuntimeError):
     """A part could not be installed or verified."""
+
+
+def free_gib(path: Path) -> float:
+    """Free space on ``path``'s filesystem, read at its nearest existing ancestor."""
+    while not path.exists():
+        path = path.parent
+    return shutil.disk_usage(path).free / GIB
+
+
+def disk_floor(needed_gib: float, path: Path, what: str) -> None:
+    """Refuses ``what`` when it would leave ``path``'s filesystem under ``DISK_RESERVE_GIB``."""
+    free = free_gib(path)
+    if free - needed_gib < DISK_RESERVE_GIB:
+        raise InstallFailed(
+            f"{what} needs {needed_gib:.1f} GiB, and {path} has {free:.1f} GiB free: it would leave "
+            f"less than the {DISK_RESERVE_GIB} GiB reserve. Nothing is removed to make room"
+        )
+
+
+def docker_root() -> Path:
+    """Where Docker keeps its images, or ``/var/lib/docker`` when ``docker info`` can't say."""
+    info = docker("info", "--format", "{{.DockerRootDir}}", timeout=30)
+    return Path(info.stdout.strip() or "/var/lib/docker")
+
+
+def download_gib(recipe: dict[str, Any], spec: dict[str, Any]) -> float:
+    """The snapshot's size at the recipe's revision, read from Hugging Face by the image's own
+    ``huggingface_hub`` before anything is fetched. Raises when it can't be read: the floor can't
+    be checked on a size nobody knows."""
+    asked = docker(
+        "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
+        *(["-e", "HF_TOKEN"] if os.environ.get("HF_TOKEN") else []),
+        "--entrypoint", "python", recipe["image"], "-c",
+        "import sys; from huggingface_hub import HfApi; "
+        "i = HfApi().model_info(sys.argv[1], revision=sys.argv[2], files_metadata=True); "
+        "print(sum(s.size or 0 for s in i.siblings))",
+        spec["repo"], spec["revision"], timeout=300, env={**os.environ},
+    )  # fmt: skip
+    try:
+        size = int(asked.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise InstallFailed(
+            f"the size of {spec['repo']}@{spec['revision']} can't be read, so the disk floor "
+            f"can't be checked: {asked.stderr.strip()[-300:]}"
+        ) from None
+    return size / GIB
 
 
 def docker(
@@ -85,6 +146,7 @@ def ensure_image(recipe: dict[str, Any], dry_run: bool) -> str:
         raise InstallFailed(f"{image} exists but was built from {found}, not the recipe's {commit}")
     if dry_run:
         return "would build"
+    disk_floor(IMAGE_BUILD_GIB, docker_root(), f"building {image}")
     built = docker(
         "build", "-t", image, "--build-arg", f"TENSORFOLD_COMMIT={commit}", str(DOCKERFILE_DIR)
     )
@@ -102,6 +164,9 @@ def ensure_snapshot(recipe: dict[str, Any], part: str, dry_run: bool) -> str:
         return "present"
     if dry_run:
         return "would download"
+    disk_floor(
+        download_gib(recipe, spec), TF_HOME, f"downloading {spec['repo']}@{spec['revision']}"
+    )
     env = {**os.environ}
     pull = [
         "run",

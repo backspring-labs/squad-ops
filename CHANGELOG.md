@@ -83,7 +83,20 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - an approval accepts each gap by id (`--accept-gap`), and the ruler reads the main outcome first;
   - a criterion that needs more than one player is refused, since no check plays a second client yet.
 
+- **A play keeps a screenshot after each step, tied to its play** (#3333; SIP-0117 R5.43; the 2.10 plan's item 4):
+  - Studio's own view is captured, with the player's GUI, and re-encoded to fit the evidence limit;
+  - an index names each screenshot's source revision, place baseline, scenario, play session and digest, and a
+    screenshot that isn't its play's is refused;
+  - a failed capture never fails the play;
+  - screenshots are private evidence, withheld from Release records.
+
 ### Fixed
+- **A checkpoint pull or an engine image build can't fill the disk** (#3355, SIP-0111 §9r):
+  - **The floor:** `tensorfold_install.py` refuses a download or a build that would leave its filesystem under 50 GiB
+    free.
+  - **The size:** a download's size is read from Hugging Face at the recipe's revision before anything is fetched, and
+    a build is taken as 40 GiB.
+  - **The refusal** names the figures, and nothing is removed to make room.
 - **A private product's play screenshots never reach a Release's records** (#3333, beside #3348): the attach step
   leaves out, by type, any `play_screenshot.<n>.jpg` and any record holding a `squadops.play_screenshots/1` index. A
   screenshot shows the product as a player sees it. A web product's own JPEGs aren't matched by their media type, so
