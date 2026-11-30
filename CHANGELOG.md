@@ -50,8 +50,20 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - two play sessions are never compared.
 
   A stuck value fails, where a single read at a fixed time passed it.
+- **A scenario can walk the character to a named instance** (#3330; SIP-0117 R5.40; the 2.10 plan's item 1):
+  - `move_to_instance` arrives within a stated tolerance in three dimensions, recording the target, where the
+    character ended and the distance. A walk that stops short is told apart from a deadline;
+  - `move_until` arrives when a declared reading holds, for a target behind a transition such as a teleport, and
+    records where the character stood when it held;
+  - either fails the setup naming its target. The reader stays `roblox-studio/1`, and each play names the
+    vocabulary's content digest.
 
 ### Fixed
+- **An abandoned TensorFold request is confirmed released on a shared engine** (#3351, SIP-0111 §9p): the adapter
+  waited for the engine's in-flight count to return to its value before the abandoned call. That count includes every
+  client's requests, so on an engine shared with the operator's second client the next call could fail as "state
+  unknown" for nothing. A drop below the highest count seen since the abandonment now confirms the release too, and a
+  request still running on an engine with no other client is still refused as unknown.
 - **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
   (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's
   declared states, or a state read's packed evidence (`place_state.<n>-of-<total>.gz.b64`). Each lists a product's

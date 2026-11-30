@@ -69,7 +69,10 @@ from adapters.remote_execution.game_dev_roblox_studio.studio_app import (
     PlaceFiles,
     StudioApp,
 )
-from adapters.remote_execution.game_dev_roblox_studio.vocabulary import VOCABULARY
+from adapters.remote_execution.game_dev_roblox_studio.vocabulary import (
+    VOCABULARY,
+    vocabulary_digest,
+)
 from squadops.ports.remote_execution import OperationRunnerPort
 from squadops.remote_execution.held_lease import current as current_lease
 from squadops.remote_execution.models import (
@@ -296,6 +299,7 @@ class RobloxStudioRunner(OperationRunnerPort):
             "studio_channel": channel,
             "studio_tools": f"{check.count}:{check.schema_digest}",
             "reader": VOCABULARY.reader,
+            "vocabulary": vocabulary_digest(),
             **{f"harness.{name}": digest[:16] for name, digest in harness.digests().items()},
         }
 
@@ -339,6 +343,9 @@ class RobloxStudioRunner(OperationRunnerPort):
             {
                 PROVIDER: PROVIDER_VERSION,
                 "reader": VOCABULARY.reader,
+                # R5.40: the vocabulary's content, beside its reader's id, so a play names the
+                # exact actions it was run under. Additive actions keep the id and move this.
+                "vocabulary": vocabulary_digest(),
                 "source_revision": request.source_revision,
                 **{f"harness.{name}": digest[:16] for name, digest in harness.digests().items()},
             }

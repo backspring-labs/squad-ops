@@ -63,7 +63,9 @@ from squadops.remote_execution.scenario import (
 #: The datamodel each of the vocabulary's contexts is read in.
 DATAMODEL = {"server": "Server", "client": "Client"}
 #: The actions done through Studio's input tools, which act only on a Studio in front.
-STUDIO_INPUT_ACTIONS = frozenset({"click_gui", "hold_key", "move_to"})
+STUDIO_INPUT_ACTIONS = frozenset(
+    {"click_gui", "hold_key", "move_to", "move_to_instance", "move_until"}
+)
 #: What Studio's input tools answer when they did what was asked.
 STUDIO_INPUT_DONE = "Success"
 #: How often a wait polls its observation.
@@ -401,6 +403,9 @@ async def _do(
                 f"the character didn't reach {list(args['point'])} within {args['deadline_s']:g}s"
             )
         return None
+    if action.action in ("move_to_instance", "move_until"):
+        await _move_to_instance(session, studio_id, action, entry)
+        return None
     if action.action == "wait_until":
         spec = args["observe"]
         observation = Observation(
@@ -491,6 +496,166 @@ def _studio_path(path: str) -> str:
     if path == "@player" or path.startswith("@player."):
         return "LocalPlayer" + path[len("@player") :]
     return path if path.startswith("game.") else f"game.{path}"
+
+
+#: Where the character stands, as the vocabulary reads it.
+_ROOT = Observation(
+    "property", "client", {"path": "@player.Character.HumanoidRootPart", "name": "Position"}
+)
+
+
+async def _move_to_instance(
+    session: StudioMcpSession, studio_id: str, action: Action, entry: dict[str, Any]
+) -> None:
+    """SIP-0117 R5.40 (#3330): walk the character to a named instance. ``move_to_instance``
+    arrives when the character is within ``tolerance`` studs of it in three dimensions;
+    ``move_until`` arrives when its declared reading holds, for a target behind a gameplay
+    transition (a teleport that freezes the character), which is waited out by that reading and
+    never by a fixed sleep. The play log records the target, its position and the arrival; one
+    that doesn't arrive fails the setup naming the target."""
+    args = action.arguments
+    path = args["path"]
+    target = await _position_of(session, studio_id, path)
+    entry["target"] = path
+    if action.action == "move_until":
+        # A reading that already holds can't show the arrival: the move would pass without the
+        # transition it's meant to prove (the Spark's review).
+        spec = args["observe"]
+        reading = Observation(
+            spec["kind"],
+            spec["context"],
+            {k: v for k, v in spec.items() if k not in ("kind", "context")},
+        )
+        expect = Expectation(ExpectOp(args["expect"]["op"]), args["expect"].get("value"))
+        before = await observe(session, studio_id, reading)
+        entry["held_at_start"] = bool(before.read and expectation_met(expect, before.value))
+        if entry["held_at_start"]:
+            raise ActionFailed(
+                f"the arrival reading for {path} ({spec['kind']} {spec.get('path')} "
+                f"{_expected(expect)}) held before the walk, so it can't show the arrival"
+            )
+    entry["target_position"] = [round(c, 3) for c in target]
+    await _input(session, studio_id, "character_navigation", dict(zip("xyz", target, strict=True)))
+    if action.action == "move_to_instance":
+        tolerance = float(args["tolerance"])
+        arrived, stalled, ended = await _walk(
+            session, studio_id, target, tolerance, args["deadline_s"]
+        )
+        distance = _distance(ended, target)
+        entry.update(arrived=arrived, ended_at=_shown(ended), distance=round(distance, 3))
+        if stalled:
+            entry["stopped_short"] = True
+        if not arrived:
+            how = (
+                f"it stopped short, {distance:.1f} studs from it, and stood still"
+                if stalled
+                else f"it was {distance:.1f} studs from it at the deadline"
+            )
+            raise ActionFailed(
+                f"the character didn't reach {path} within {tolerance:g} studs in "
+                f"{args['deadline_s']:g}s: {how}"
+            )
+        return None
+    spec = args["observe"]
+    reading = Observation(
+        spec["kind"],
+        spec["context"],
+        {k: v for k, v in spec.items() if k not in ("kind", "context")},
+    )
+    expect = Expectation(ExpectOp(args["expect"]["op"]), args["expect"].get("value"))
+    met = await _until(
+        session, studio_id, reading, lambda value: expectation_met(expect, value),
+        args["deadline_s"],
+    )  # fmt: skip
+    entry["arrived"] = met
+    if met:
+        # Where the reading first held: a teleport's evidence, told apart from walking into it.
+        where = await observe(session, studio_id, _ROOT)
+        entry["position_when_met"] = _shown(where.value) if where.read else why_not(where)
+    if not met:
+        raise ActionFailed(
+            f"the character was walked to {path}, and its arrival reading ({spec['kind']} "
+            f"{spec.get('path')} {_expected(expect)}) didn't hold within {args['deadline_s']:g}s"
+        )
+    return None
+
+
+#: How long the character may stand still short of its target before the walk reads as stopped,
+#: and how far it may drift and still be standing still (physics jitter, the Spark's review).
+STALL_SECONDS = 3.0
+STILL_STUDS = 0.1
+
+
+async def _walk(
+    session: StudioMcpSession,
+    studio_id: str,
+    target: tuple[float, float, float],
+    tolerance: float,
+    seconds: float,
+) -> tuple[bool, bool, Any]:
+    """Poll the character until it's within ``tolerance`` of ``target``, the deadline passes, or
+    it stands still short of it for ``STALL_SECONDS`` (the navigation gave up: a blocked path, or
+    the engine's own move timeout). Answers (arrived, stopped short, where it ended)."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + seconds
+    last, still_since = None, loop.time()
+    while True:
+        seen = await observe(session, studio_id, _ROOT)
+        if not seen.read:
+            raise ActionFailed(f"the character can't be observed ({why_not(seen)})")
+        if _distance(seen.value, target) <= tolerance:
+            return True, False, seen.value
+        if last is None or _distance(seen.value, _point(last) or target) > STILL_STUDS:
+            # Motion under STILL_STUDS is physics jitter, read as standing still.
+            last, still_since = seen.value, loop.time()
+        elif loop.time() - still_since >= STALL_SECONDS:
+            return False, True, seen.value
+        if loop.time() >= deadline:
+            return False, False, seen.value
+        await asyncio.sleep(POLL_SECONDS)
+
+
+async def _position_of(
+    session: StudioMcpSession, studio_id: str, path: str
+) -> tuple[float, float, float]:
+    """A named instance's position: a part's ``Position``, or a model's ``WorldPivot``. Raises
+    :class:`ActionFailed` naming why it has none: absent under both is an instance that isn't
+    there; read under neither is one with no position."""
+    absent = 0
+    for name in ("Position", "WorldPivot"):
+        seen = await observe(
+            session, studio_id, Observation("property", "client", {"path": path, "name": name})
+        )
+        if not seen.read:
+            continue
+        if seen.value is ABSENT:
+            absent += 1
+            continue
+        point = _point(seen.value)
+        if point is not None:
+            return point
+    if absent == 2:
+        raise ActionFailed(f"{path} isn't there to walk to")
+    raise ActionFailed(f"{path} has no position to walk to (no Position or WorldPivot)")
+
+
+#: A CFrame read as text: its position, then the nine numbers of its rotation (a model's pivot).
+_CFRAME = re.compile(rf"^\s*({_NUMBER}),\s*({_NUMBER}),\s*({_NUMBER})(?:,\s*{_NUMBER}){{9}}\s*$")
+
+
+def _point(value: Any) -> tuple[float, float, float] | None:
+    """A position read as text (``x, y, z``), or a CFrame's position."""
+    text = value if isinstance(value, str) else ""
+    match = _POSITION.match(text) or _CFRAME.match(text)
+    if match is None:
+        return None
+    x, y, z = (float(g) for g in match.groups())
+    return (x, y, z)
+
+
+def _distance(value: Any, point: tuple[float, float, float]) -> float:
+    at = _point(value)
+    return math.inf if at is None else math.dist(at, point)
 
 
 def _within(value: Any, point: tuple[float, float, float]) -> bool:
