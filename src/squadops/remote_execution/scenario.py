@@ -322,7 +322,7 @@ def _reading_defects(
 ) -> None:
     """R5.41: each reading is named once, and each comparison names one the setup or the steps
     take, so it is read before the assertion that compares with it."""
-    names = [a.arguments.get("name") for a in actions if a.action == READING_ACTION]
+    names = [str(a.arguments.get("name")) for a in actions if a.action == READING_ACTION]
     repeated = sorted({n for n in names if names.count(n) > 1})
     if repeated:
         defects.append(f"readings named twice: {repeated}")
@@ -674,6 +674,7 @@ def _comparison(value: Mapping[str, Any], op: ExpectOp, at: str, defects: list[s
     if not _is_text(reading):
         defects.append(f"{at}: {op.value} names the reading it compares with in 'from'")
         return None
+    reading = str(reading)
     if op is not ExpectOp.CHANGED_BY:
         return Expectation(op, reading=reading)
     band = value.get("band")

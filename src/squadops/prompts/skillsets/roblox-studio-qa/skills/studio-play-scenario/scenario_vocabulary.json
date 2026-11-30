@@ -5,7 +5,8 @@
     "click_gui": {"path": "text"},
     "hold_key": {"key": "text", "seconds": "seconds"},
     "move_to": {"point": "point", "deadline_s": "seconds"},
-    "wait_until": {"observe": "observation", "expect": "expectation", "deadline_s": "seconds"}
+    "wait_until": {"observe": "observation", "expect": "expectation", "deadline_s": "seconds"},
+    "take_reading": {"name": "text", "observe": "observation"}
   },
   "observations": {
     "property": {"path": "text", "name": "text"},

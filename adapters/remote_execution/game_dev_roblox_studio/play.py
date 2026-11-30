@@ -49,11 +49,14 @@ from adapters.remote_execution.game_dev_roblox_studio.vocabulary import ARRIVED_
 from squadops.remote_execution.models import AssertionOutcome, AssertionRecord
 from squadops.remote_execution.scenario import (
     ABSENT,
+    COMPARISONS,
+    READING_ACTION,
     Action,
     Expectation,
     ExpectOp,
     Observation,
     ScenarioDeclaration,
+    comparison_met,
     expectation_met,
 )
 
@@ -96,13 +99,18 @@ class PlayLog:
     setup: list[dict[str, Any]] = field(default_factory=list)
     steps: list[dict[str, Any]] = field(default_factory=list)
     stopped: str = ""
+    #: R5.41: each comparison an assertion made, with both readings and the elapsed time.
+    comparisons: list[dict[str, Any]] = field(default_factory=list)
 
     #: This play session's id: each transaction's own, so a log is never read as another's.
     session_id: str = ""
+    #: When the play's scenario began, on the executor's clock: readings are timed from it.
+    started: float = 0.0
 
     def to_document(self) -> dict[str, Any]:
         return {"reader": VOCABULARY.reader, "play_session": self.session_id,
-                "setup": self.setup, "steps": self.steps, "stopped": self.stopped}  # fmt: skip
+                "setup": self.setup, "steps": self.steps, "stopped": self.stopped,
+                **({"comparisons": self.comparisons} if self.comparisons else {})}  # fmt: skip
 
 
 async def observe(session: StudioMcpSession, studio_id: str, observation: Observation) -> Observed:
@@ -142,7 +150,8 @@ async def run_scenario(
     ``before_input`` is awaited immediately before each input action, and ``after_input`` as
     soon as a held key ends (R5.37). Whatever they raise stops the scenario and is raised from
     here: nothing more is sent, and no record is made."""
-    log = PlayLog(session_id=uuid.uuid4().hex)
+    log = PlayLog(session_id=uuid.uuid4().hex, started=clock())
+    readings: dict[str, _Reading] = {}
     stopped = await _ready(session, studio_id)
     for phase, actions in (("setup", declaration.setup), ("steps", declaration.steps)):
         if stopped:
@@ -151,6 +160,12 @@ async def run_scenario(
             entry: dict[str, Any] = {"action": action.action}
             getattr(log, phase).append(entry)
             try:
+                if action.action == READING_ACTION:
+                    # R5.41: a named reading, taken now, for a comparison to read later.
+                    taken = await _take_reading(session, studio_id, action, log, clock)
+                    readings[taken.name] = taken
+                    entry.update(taken.to_document(log.started))
+                    continue
                 met = await _guarded_action(
                     session, studio_id, action, entry, timed, clock, before_input, after_input
                 )
@@ -173,8 +188,131 @@ async def run_scenario(
             )
             for a in declaration.assertions
         ), log
+    return await _assertions(session, studio_id, declaration, readings, log, clock), log
+
+
+@dataclass(frozen=True)
+class _Reading:
+    """A named reading (R5.41): its value, its play session, and when it was asked for and
+    answered, on the executor's clock. Its midpoint is when it was read; half its duration is
+    how far off that may be."""
+
+    name: str
+    value: Any
+    session_id: str
+    asked: float
+    answered: float
+    unread: str = ""
+
+    @property
+    def at(self) -> float:
+        return (self.asked + self.answered) / 2
+
+    @property
+    def error(self) -> float:
+        return (self.answered - self.asked) / 2
+
+    def to_document(self, started: float) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "value": _shown(self.value) if not self.unread else self.unread,
+            "play_session": self.session_id,
+            "at_s": round(self.at - started, 3),
+            "read_s": round(self.answered - self.asked, 3),
+        }
+
+
+async def _take_reading(
+    session: StudioMcpSession, studio_id: str, action: Action, log: PlayLog, clock
+) -> _Reading:
+    spec = action.arguments["observe"]
+    observation = Observation(
+        spec["kind"],
+        spec["context"],
+        {k: v for k, v in spec.items() if k not in ("kind", "context")},
+    )
+    asked = clock()
+    seen = await observe(session, studio_id, observation)
+    answered = clock()
+    return _Reading(
+        str(action.arguments["name"]), seen.value if seen.read else None, log.session_id,
+        asked, answered, "" if seen.read else why_not(seen),
+    )  # fmt: skip
+
+
+async def _compared(
+    session: StudioMcpSession,
+    studio_id: str,
+    declared: Any,
+    readings: dict[str, _Reading],
+    log: PlayLog,
+    clock,
+) -> AssertionRecord:
+    """A comparing assertion (R5.41): the later value read now, judged against the reading it
+    names, over the elapsed time measured between the two reads' midpoints, never a declared
+    hold. Two play sessions are never compared. The log carries both readings, the elapsed time
+    and its error bound as numbers."""
+    expect = declared.expect
+    earlier = readings.get(expect.reading)
+    expected = _expected(expect)
+    context = declared.observe.context
+
+    def record(outcome: AssertionOutcome, observed: str) -> AssertionRecord:
+        return AssertionRecord(declared.assertion_id, outcome, observed=observed,
+                               expected=expected, context=context)  # fmt: skip
+
+    if earlier is None or earlier.unread:
+        why = earlier.unread if earlier is not None else "it wasn't taken"
+        return record(AssertionOutcome.MISSING, f"reading {expect.reading!r} can't be read: {why}")
+    if earlier.session_id != log.session_id:
+        return record(
+            AssertionOutcome.MISSING,
+            f"reading {expect.reading!r} was taken in another play session, and two sessions "
+            "are never compared",
+        )
+    asked = clock()
+    seen = await observe(session, studio_id, declared.observe)
+    answered = clock()
+    if seen.wrong_context:
+        return record(AssertionOutcome.WRONG_CONTEXT, seen.wrong_context)
+    if seen.unsupported:
+        return record(AssertionOutcome.UNSUPPORTED_INPUT, seen.unsupported)
+    if seen.unreadable:
+        return record(AssertionOutcome.MISSING, seen.unreadable)
+    later = _Reading(declared.assertion_id, seen.value, log.session_id, asked, answered)
+    elapsed = later.at - earlier.at
+    bound = earlier.error + later.error
+    met, change = comparison_met(expect, earlier.value, later.value, elapsed)
+    log.comparisons.append({
+        "assertion": declared.assertion_id,
+        "from": earlier.to_document(log.started),
+        "later": later.to_document(log.started),
+        "elapsed_s": round(elapsed, 3),
+        "elapsed_error_s": round(bound, 3),
+        "change": change,
+        "met": met,
+    })  # fmt: skip
+    shown = (
+        f"{_shown(later.value)}, {elapsed:.2f} s (±{bound:.2f}) after reading "
+        f"{expect.reading!r} read {_shown(earlier.value)}: {change}"
+    )
+    return record(AssertionOutcome.PASSED if met else AssertionOutcome.FAILED, shown)
+
+
+async def _assertions(
+    session: StudioMcpSession,
+    studio_id: str,
+    declaration: ScenarioDeclaration,
+    readings: dict[str, _Reading],
+    log: PlayLog,
+    clock: Callable[[], float],
+) -> tuple[AssertionRecord, ...]:
+    """Each declared assertion read now, a comparison against its reading (R5.41)."""
     records = []
     for declared in declaration.assertions:
+        if declared.expect.op in COMPARISONS:
+            records.append(await _compared(session, studio_id, declared, readings, log, clock))
+            continue
         seen = await observe(session, studio_id, declared.observe)
         if seen.wrong_context:
             outcome, shown = AssertionOutcome.WRONG_CONTEXT, seen.wrong_context
@@ -195,7 +333,7 @@ async def run_scenario(
                 context=declared.observe.context,
             )
         )
-    return tuple(records), log
+    return tuple(records)
 
 
 async def _ready(session: StudioMcpSession, studio_id: str) -> str:
@@ -373,4 +511,11 @@ def _shown(value: Any) -> str:
 
 
 def _expected(expect: Expectation) -> str:
+    if expect.op in COMPARISONS:
+        # R5.41: the op, the reading it compares with, and a changed_by's band and numbering.
+        text = f"{expect.op.value} from {expect.reading!r}"
+        if expect.band is not None:
+            lo, hi = expect.band
+            text += f" by [{lo:g}, {hi:g}]{' a second' if expect.per_second else ''}"
+        return text + (f" as {expect.numbering}" if expect.numbering else "")
     return expect.op.value if expect.value is None else f"{expect.op.value} {_shown(expect.value)}"
