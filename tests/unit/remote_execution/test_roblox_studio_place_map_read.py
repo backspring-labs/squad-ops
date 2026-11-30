@@ -205,6 +205,8 @@ async def test_a_whole_places_state_read_travels_within_the_evidence_limit(tmp_p
     }  # fmt: skip
     client["@player"] = {"properties": {"Character": "Workspace.PlayerOne", "Name": "PlayerOne"}}
     client[PLAY_BUTTON] = {"class": "TextButton", "gui": {"visible": True}, "actionable": True}
+    # A game that names an instance after its player: the account's name must not travel.
+    client["Workspace.Tags.PlayerOne"] = {"class": "Folder"}
     world = _played(tmp_path, map_pages_by_size=True, play={"client": client, "server": {}})
     request = _state_request(0)
 
@@ -216,5 +218,8 @@ async def test_a_whole_places_state_read_travels_within_the_evidence_limit(tmp_p
     assert all(len(e.content.encode()) <= EVIDENCE_ITEM_LIMIT_BYTES for e in parts)
     assert result_defects(request, result) == []
     held = _held(result)
-    assert len(held["instances"]) == 20_002
+    assert len(held["instances"]) == 20_003
     assert "PlayerOne" not in json.dumps(held)
+    assert {"path": "Workspace.Tags.@player", "class": "Folder", "context": "client"} in held[
+        "instances"
+    ]

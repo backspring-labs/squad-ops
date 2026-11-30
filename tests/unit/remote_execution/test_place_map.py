@@ -391,6 +391,12 @@ def test_an_addition_that_cant_be_read_is_refused_by_name(entry, says):
     assert says in refusal.detail
 
 
+def _packed(held: dict) -> list[tuple[str, str]]:
+    from squadops.remote_execution.place_map import state_evidence_parts
+
+    return state_evidence_parts(held, limit=64)
+
+
 def test_a_state_read_travels_in_parts_and_comes_back_whole():
     """Bug caught: a part dropped or reordered on the way, so the map is read from part of a
     state and every path past the gap reads as unmapped."""
@@ -413,6 +419,8 @@ def test_a_state_read_travels_in_parts_and_comes_back_whole():
          "don't add up"),
         (lambda parts: [(n, "AAAA" + c) for n, c in parts], "doesn't decode"),
         (lambda parts: [], "parts [] of none"),
+        # Parts that decode, to something that isn't a state's read.
+        (lambda parts: _packed({"instances": [], "values": []}), "isn't a state's"),
     ],
 )  # fmt: skip
 def test_a_state_reads_evidence_that_doesnt_add_up_is_refused_by_name(edit, says):
