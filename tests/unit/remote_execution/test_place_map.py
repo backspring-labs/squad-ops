@@ -561,3 +561,32 @@ def test_a_state_reads_evidence_that_doesnt_add_up_is_refused_by_name(edit, says
 
     with pytest.raises(PlaceMapError, match=re.escape(says)):
         state_from_evidence(edit(parts))
+
+
+def test_a_value_the_map_lists_whole_comes_before_a_screens_inner_gui():
+    """Bug caught: values of a kind the map lists whole (the attributes a scenario keys rules
+    on) ranked with plain properties, below every screen's inner frames, so a GUI-heavy place
+    spends the budget on frames and drops the attributes."""
+    from squadops.remote_execution.place_map import map_view
+
+    document = door_map(enumerates=["attribute"])
+    start = document["states"][0]
+    start["instances"] = [
+        {"path": "PlayerGui.S", "class": "ScreenGui", "context": "client", "visible": True},
+        {"path": "PlayerGui.S.F", "class": "Frame", "context": "client", "visible": True},
+        {"path": "Workspace.AVeryLongContainerName", "class": "Part", "context": "server"},
+    ]  # fmt: skip
+    start["values"] = [
+        {"kind": "attribute", "path": "Workspace.AVeryLongContainerName", "name": "Gauge",
+         "type": "number", "context": "server"},
+    ]  # fmt: skip
+    document["states"] = [start]
+    place_map = PlaceMap.from_document(document)
+    screen = next(line for line in instance_lines(place_map) if "`PlayerGui.S` " in line)
+    inner = next(line for line in instance_lines(place_map) if "`PlayerGui.S.F` " in line)
+    [value] = value_lines(place_map)
+    assert len(inner) < len(value)
+
+    view = map_view(place_map, budget=len(screen) + len(value) + 2)
+
+    assert set((*view.instance_lines, *view.value_lines)) == {screen, value}
