@@ -163,3 +163,36 @@ async def test_a_transition_whose_reading_never_holds_fails_the_setup_naming_the
     assert record.outcome.value == "setup_failed"
     assert "walked to Workspace.Gate, and its arrival reading" in record.observed
     assert "property Workspace.Gate equals true" in record.observed
+
+
+async def test_a_walk_standing_still_under_physics_jitter_still_reads_as_stopped_short(
+    tmp_path, monkeypatch
+):
+    """The Spark's review: motion under a tenth of a stud is standing still. Bug caught: a
+    character idling under physics jitter by hundredths of a stud never reads as stopped, so
+    only the deadline ends the walk and the play is spent waiting."""
+    monkeypatch.setattr(play, "STALL_SECONDS", 0.3)
+    move = {"action": "move_to_instance", "path": "Workspace.Plinth", "tolerance": 2,
+            "deadline_s": 20}  # fmt: skip
+    world = _world(tmp_path, navigation_stops_at=[12, 3, -10], root_jitter=True)
+
+    result = await _runner(world).run(_request(_moving(move)))
+
+    [entry] = [e for e in _log(result)["setup"] if e["action"] == "move_to_instance"]
+    assert entry.get("stopped_short") is True
+    assert "it stopped short" in result.records[0].observed
+
+
+async def test_a_transition_whose_reading_held_before_the_walk_fails_the_setup(tmp_path):
+    """The Spark's review. Bug caught: the move "arriving" at once because its reading already
+    held, so a criterion meant to show a teleport passes on a play where none happened."""
+    move = {"action": "move_until", "path": "Workspace.Gate", "observe": _GATE_OPEN,
+            "expect": {"op": "equals", "value": False}, "deadline_s": 5}  # fmt: skip
+
+    result = await _runner(_world(tmp_path)).run(_request(_moving(move)))
+
+    [record] = result.records
+    assert record.outcome.value == "setup_failed"
+    assert "held before the walk, so it can't show the arrival" in record.observed
+    [entry] = [e for e in _log(result)["setup"] if e["action"] == "move_until"]
+    assert entry["held_at_start"] is True

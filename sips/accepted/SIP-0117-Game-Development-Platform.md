@@ -2418,13 +2418,16 @@ arrive:
     the scenario.
   - **The play log records** the target, its position, where the character ended and the distance.
   - **A walk that stands still short of the target** for 3 s reads as stopped short, apart from a deadline. That's a
-    blocked path, or the engine giving its move up.
+    blocked path, or the engine giving its move up. Motion under 0.1 stud is standing still, since a character
+    idling under physics jitters by hundredths (after the Spark's review).
 - **`move_until {path, observe, expect, deadline_s}`** walks the character to a named instance, and arrives when the
   declared reading holds.
   - **What it's for:** a target behind a gameplay transition, such as a teleport that freezes the character, is
     waited out by its reading, never by a fixed sleep.
   - **The play log records** where the character stood when the reading first held. That's the transition's
     evidence: a teleport puts it far from the instance walked to.
+  - **A reading that already holds before the walk** fails the setup: it can't show the arrival, and a criterion
+    meant to show a transition would pass on a play where none happened (after the Spark's review).
 
 **The reader keeps its id.** The two actions are additive: no existing action reads differently, and every frozen
 `roblox-studio/1` scenario stays valid. A cycle's kept vocabulary copy without them refuses a scenario that uses
@@ -2438,10 +2441,9 @@ The Spark lane agreed both, 2026-11-30. Items 2 and 7 move the digest the same w
 - **Why:** #3298's live proof had to type the portal's point, with its height corrected by hand.
 - **Read live on 2026-11-30,** on the Mac's pinned Studio, the local test place and Tower Ascension's baseline, from
   this branch:
-  - **A walk to a shop's anchor part** (tolerance 5) arrived 1.9 studs from it.
-  - **A walk to the tower's portal** (`move_until` on the floor title's text) arrived when the reading held. The
-    character then stood about 600 studs from the portal, on the first floor, which is a teleport and not a walk.
-    The scenario's assertion on the floor's title passed.
+  - **A walk to a part** (tolerance 5) arrived 1.9 studs from it.
+  - **A `move_until` to an instance behind a teleport** held its reading, and the character then stood several
+    hundred studs from the target: a teleport, not a walk. The scenario's assertion passed.
   - **A walk with a 0.1-stud tolerance** stopped short 2.6 studs from its target and stood still. The setup failed,
     naming the target and the distance.
 

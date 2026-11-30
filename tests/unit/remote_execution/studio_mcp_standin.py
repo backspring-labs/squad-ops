@@ -160,9 +160,17 @@ def start_stop_play(args):
 CONTEXTS = {"Server": "server", "Client": "client"}
 
 
+_JITTER = [0]
+
+
 def observe(job, datamodel):
     instances = world.get("play", {}).get(CONTEXTS[datamodel], {})
     instance = instances.get(job["path"])
+    if world.get("root_jitter") and job["path"] == "@player.Character.HumanoidRootPart":
+        # A character standing still under physics: its position moves by hundredths of a stud.
+        _JITTER[0] += 1
+        x, y, z = (float(c) for c in instance["properties"]["Position"].split(","))
+        return {"value": f"{x + 0.01 * (_JITTER[0] % 2)}, {y}, {z}"}
     if instance is None:
         return {"absent": True}
     for why in ("unsupported", "unreadable", "wrong_context"):

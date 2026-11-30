@@ -379,6 +379,23 @@ async def _move_to_instance(
     path = args["path"]
     target = await _position_of(session, studio_id, path)
     entry["target"] = path
+    if action.action == "move_until":
+        # A reading that already holds can't show the arrival: the move would pass without the
+        # transition it's meant to prove (the Spark's review).
+        spec = args["observe"]
+        reading = Observation(
+            spec["kind"],
+            spec["context"],
+            {k: v for k, v in spec.items() if k not in ("kind", "context")},
+        )
+        expect = Expectation(ExpectOp(args["expect"]["op"]), args["expect"].get("value"))
+        before = await observe(session, studio_id, reading)
+        entry["held_at_start"] = bool(before.read and expectation_met(expect, before.value))
+        if entry["held_at_start"]:
+            raise ActionFailed(
+                f"the arrival reading for {path} ({spec['kind']} {spec.get('path')} "
+                f"{_expected(expect)}) held before the walk, so it can't show the arrival"
+            )
     entry["target_position"] = [round(c, 3) for c in target]
     await _input(session, studio_id, "character_navigation", dict(zip("xyz", target, strict=True)))
     if action.action == "move_to_instance":
@@ -425,8 +442,10 @@ async def _move_to_instance(
     return None
 
 
-#: How long the character may stand still short of its target before the walk reads as stopped.
+#: How long the character may stand still short of its target before the walk reads as stopped,
+#: and how far it may drift and still be standing still (physics jitter, the Spark's review).
 STALL_SECONDS = 3.0
+STILL_STUDS = 0.1
 
 
 async def _walk(
@@ -448,7 +467,8 @@ async def _walk(
             raise ActionFailed(f"the character can't be observed ({why_not(seen)})")
         if _distance(seen.value, target) <= tolerance:
             return True, False, seen.value
-        if seen.value != last:
+        if last is None or _distance(seen.value, _point(last) or target) > STILL_STUDS:
+            # Motion under STILL_STUDS is physics jitter, read as standing still.
             last, still_since = seen.value, loop.time()
         elif loop.time() - still_since >= STALL_SECONDS:
             return False, True, seen.value
