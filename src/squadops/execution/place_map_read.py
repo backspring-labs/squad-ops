@@ -32,6 +32,7 @@ from squadops.core.hashing import canonical_json
 from squadops.cycles.failure_attribution import TerminalKind
 from squadops.cycles.models import ArtifactRef, Cycle
 from squadops.cycles.run_loop_summary import RunTerminalDecision
+from squadops.cycles.vault_reads import retrieve_recorded
 from squadops.execution.execution_errors import _ExecutionError
 from squadops.projects.models import SourceUnavailable
 from squadops.remote_execution.models import (
@@ -139,7 +140,9 @@ async def _cached(vault: Any, project_id: str, key: Mapping[str, str]) -> dict |
     refs = await vault.list_artifacts(project_id=project_id, artifact_type=PLACE_MAP_ARTIFACT_TYPE)
     for ref in sorted(refs, key=lambda r: r.created_at, reverse=True):
         if all((ref.metadata or {}).get(k) == v for k, v in key.items()):
-            _ref, content = await vault.retrieve(ref.artifact_id)
+            _ref, content = await retrieve_recorded(
+                vault, ref.artifact_id, what="the place's stored map"
+            )
             return json.loads(content)
     return None
 
