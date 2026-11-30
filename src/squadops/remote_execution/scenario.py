@@ -385,6 +385,15 @@ def handed_scenario_defects(
     return (None, defects) if defects else (declaration, [])
 
 
+def read_expectation(value: Any) -> Expectation | None:
+    """An assertion's ``expect`` as the reader takes it, comparisons (R5.41) included, or
+    ``None`` when the reader would refuse it. For a judge that holds an ``expect`` outside a
+    declaration, such as a skill replay's rule for a named check."""
+    defects: list[str] = []
+    expectation = _expectation(value, "expect", defects, comparisons=True)
+    return None if defects else expectation
+
+
 def expectation_met(expect: Expectation, observed: Any) -> bool:
     """Whether ``observed`` meets ``expect``. ``observed`` is a JSON scalar or ``ABSENT``. An
     ordering or containment against a value of another kind is not met, never coerced. A

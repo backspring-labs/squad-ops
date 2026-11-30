@@ -572,3 +572,89 @@ def test_with_no_checkout_the_attribute_rule_is_not_judged_never_met():
             "scenario_rules: the baseline's attributes were not read (no product checkout)"
         ],
     }
+
+
+# #3337: a gameplay change's named check compares two readings (R5.41), so a case states what a
+# play shows it as pairs. Invented values: a pump that fills a tank by 2 a second.
+
+_TANK = {"kind": "attribute", "path": "@player", "name": "Tank"}
+_PAIRS = {
+    "match": _TANK,
+    "fails_on": [
+        {"from": None, "to": None, "elapsed_s": 5},  # today's game: no tank
+        {"from": 0, "to": 0, "elapsed_s": 5},  # a tank that never fills
+        {"from": 0, "to": 100, "elapsed_s": 5},  # one that fills at once
+        {"from": 0, "to": 5, "elapsed_s": 5},  # one that fills at half the rate
+    ],
+    "passes_on": [{"from": 0, "to": 10, "elapsed_s": 5}, {"from": 4, "to": 24, "elapsed_s": 10}],
+}
+
+
+def _tank(expect, *, steps=None):
+    return {
+        "id": "S1",
+        "statement": "The pump fills the tank",
+        "surface_kind": "scenario",
+        "observable": "Played. The tank rose. Fails on: a tank that never fills. Band: from t0.",
+        "scenario": {
+            "setup": [],
+            "steps": steps or [{"action": "take_reading", "name": "t0", "observe": _TANK}],
+            "assertions": [{"id": "fills", "observe": _TANK, "expect": expect}],
+            "named_assertion": "fills",
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("expect", "says"),
+    [
+        ({"op": "changed_by", "from": "t0", "band": [1.5, 2.5], "per_second": True}, None),
+        ({"op": "changed_by", "from": "t0", "band": [8, 12]}, None),
+        # A rise of any size passes on a tank that fills at once and on one at half the rate.
+        ({"op": "changed", "from": "t0"}, "passes on a broken build reading {'from': 0, 'to': 100"),
+        # A band too wide holds the half rate.
+        (
+            {"op": "changed_by", "from": "t0", "band": [0.5, 2.5], "per_second": True},
+            "passes on a broken build reading {'from': 0, 'to': 5",
+        ),
+        # A single value read at one time: judged on the later reading, so it holds one pair.
+        (
+            {"op": "greater_than", "value": 1},
+            "passes on a broken build reading {'from': 0, 'to': 100",
+        ),
+    ],
+)
+def test_a_comparing_named_check_is_judged_on_pairs_of_readings(expect, says):
+    """Bug caught: every comparison read as passing on no correct build, since a single reading
+    meets none, so the replay refuses the skill for following its own rule 7; and a loose
+    comparison read as sound."""
+    rules = {"named": [_PAIRS]}
+
+    verdict = judge({"scenario_rules": rules}, _record(_tank(expect)))
+
+    if says is None:
+        assert verdict == {"verdict": MET, "findings": []}
+    else:
+        assert any(says in f for f in verdict["findings"]), verdict["findings"]
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        {"from": 0, "to": 1},
+        {"from": 0, "to": 1, "elapsed_s": 0},
+        {"from": 0, "to": 1, "elapsed_s": 2, "x": 1},
+        [0, 1],
+    ],
+)
+def test_a_pair_misstated_in_the_cases_file_is_refused(reading):
+    """Bug caught: a pair with no elapsed time, or a stray key, judged as something else, so a
+    rule checks nothing."""
+    rules = {"named": [{**_PAIRS, "passes_on": [reading]}]}
+    text = _CASES.replace(
+        'expect: {stop: "no scenario:"}',
+        "expect: " + __import__("json").dumps({"scenario_rules": rules}),
+    )
+
+    with pytest.raises(SkillCasesError, match="a pair {from, to, elapsed_s}"):
+        read_cases(text)

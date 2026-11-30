@@ -22,7 +22,14 @@ import yaml
 
 from squadops.campaigns.acceptance import DiscriminationReason
 from squadops.campaigns.change_request import SurfaceKind
-from squadops.remote_execution.scenario import ABSENT, Expectation, ExpectOp, expectation_met
+from squadops.remote_execution.scenario import (
+    ABSENT,
+    COMPARISONS,
+    ExpectOp,
+    comparison_met,
+    expectation_met,
+    read_expectation,
+)
 
 #: The cases file's first line names it and its version, as a rubric's does (#2313), so an
 #: experiment's manifest pins the text it was run with.
@@ -409,7 +416,30 @@ def _named_entry_errors(named: Any) -> list[str]:
     for key, what in (("fails_on", "broken"), ("passes_on", "correct")):
         if not isinstance(named.get(key), list) or not named[key]:
             errors.append(f"lists the readings {what} builds show ({key})")
+            continue
+        if any(not _reading_entry(r) for r in named[key]):
+            errors.append(
+                f"{key}: each reading is a value, or a pair {{from, to, elapsed_s}} for a check "
+                "that compares two readings"
+            )
     return errors
+
+
+#: A pair of readings a comparing named check (R5.41) is judged on: the earlier, the later and
+#: the seconds between them.
+_PAIR_KEYS = frozenset({"from", "to", "elapsed_s"})
+
+
+def _reading_entry(reading: Any) -> bool:
+    if not isinstance(reading, Mapping):
+        return not isinstance(reading, (list, tuple))
+    elapsed = reading.get("elapsed_s")
+    return (
+        set(reading) == _PAIR_KEYS
+        and isinstance(elapsed, (int, float))
+        and not isinstance(elapsed, bool)
+        and elapsed > 0
+    )
 
 
 def _matches(match: Mapping[str, Any], observe: Mapping[str, Any]) -> bool:
@@ -419,14 +449,27 @@ def _matches(match: Mapping[str, Any], observe: Mapping[str, Any]) -> bool:
 
 
 def meets(expect: Mapping[str, Any], reading: Any) -> bool:
-    """Whether ``reading`` meets ``expect`` by the scenario reader's own rule
-    (``remote_execution.scenario.expectation_met``). A ``null`` reading is an absent value. An
-    expectation the reader wouldn't read meets nothing."""
-    try:
-        expectation = Expectation(ExpectOp(str(expect.get("op"))), expect.get("value"))
-    except ValueError:
+    """Whether ``reading`` meets ``expect`` by the scenario reader's own rule. A ``null`` reading
+    is an absent value. A pair ``{from, to, elapsed_s}`` (#3337) is what a play shows a check
+    that compares two readings (R5.41): a comparison is judged on both by
+    ``comparison_met``, and any other check on the later. A comparison meets no single
+    reading, and an expectation the reader wouldn't read meets nothing."""
+    expectation = read_expectation(expect)
+    if expectation is None:
         return False
-    return expectation_met(expectation, ABSENT if reading is None else reading)
+    if isinstance(reading, Mapping):
+        earlier, later = _value(reading.get("from")), _value(reading.get("to"))
+        if expectation.op in COMPARISONS:
+            met, _ = comparison_met(expectation, earlier, later, float(reading["elapsed_s"]))
+            return met
+        return expectation_met(expectation, later)
+    if expectation.op in COMPARISONS:
+        return False
+    return expectation_met(expectation, _value(reading))
+
+
+def _value(reading: Any) -> Any:
+    return ABSENT if reading is None else reading
 
 
 def _observations(scenario: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]]]:
