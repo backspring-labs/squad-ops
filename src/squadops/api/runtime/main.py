@@ -760,6 +760,14 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
             return None
         return await checker.agent_remote_execution(agent_id)
 
+    async def _agent_llm(agent_id: str):
+        """What ``agent_id`` last said of its own LLM port (#3261). ``None`` when it has sent
+        no heartbeat, or this runtime keeps none (it has no pool)."""
+        checker = getattr(state, "health_checker", None)
+        if checker is None:
+            return None
+        return await checker.agent_llm(agent_id)
+
     flow_executor = create_flow_executor(
         "dispatched",
         cycle_registry=cycle_registry,
@@ -896,6 +904,8 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         remote_execution=remote_execution,
         # #3235: a Campaign's launch reads each agent's own report, as the create route does.
         agent_report=_agent_report,
+        # #3261: and what each agent reports of its own LLM port.
+        agent_llm=_agent_llm,
         source_repository=state.source_repository,
     )
     branch_rebase = _branch_rebase(

@@ -830,6 +830,41 @@ class TestCreateCyclePreflight:
         resp = client.post("/api/v1/projects/hello_squad/cycles", json=self._REQUEST)
         assert resp.status_code == 201
 
+    def test_an_agent_whose_own_llm_lacks_its_model_refuses_the_create_before_persist(
+        self, client, mock_cycle_registry
+    ):
+        """#3261, entered at the create route with the runtime's health checker wired as the
+        runtime wires it. Bug caught: the per-agent check written and never asked by creation,
+        so an agent left on another engine passes on the runtime's port and fails at its first
+        generation."""
+        from squadops.cycles.agent_llm import AgentLLMReport
+
+        said = {
+            aid: AgentLLMReport(
+                "tensorfold", "http://tensorfold:8080", models, None, "3f2a91c", NOW, True
+            )
+            for aid, models in [
+                ("max", ("gpt-4",)), ("nat", ("gpt-4",)), ("neo", ("gpt-4",)),
+                ("eve", ("qwen3.6:27b",)), ("data", ("gpt-4",)),
+            ]
+        }  # fmt: skip
+
+        async def agent_llm(agent_id):
+            return said.get(agent_id)
+
+        client.app.state.health_checker = SimpleNamespace(
+            agent_llm=agent_llm, agent_remote_execution=AsyncMock(return_value=None)
+        )
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles", json=self._REQUEST)
+
+        assert resp.status_code == 422
+        err = resp.json()["detail"]["error"]
+        assert err["code"] == "PREFLIGHT_REJECTED"
+        assert "gives agent eve model `gpt-4`" in err["message"]
+        assert "lists `qwen3.6:27b`" in err["message"]
+        mock_cycle_registry.create_cycle.assert_not_called()
+
     def test_an_unnamed_sandbox_provider_refuses_the_create_before_persist(
         self, client, mock_cycle_registry, monkeypatch
     ):

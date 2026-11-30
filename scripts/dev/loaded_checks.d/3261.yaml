@@ -1,0 +1,24 @@
+checks:
+  - id: "3261-agent-model-checked-against-its-own-llm"
+    what: a cycle's creation blocks an agent whose own LLM port lists other models than its profile gives it, and warns when its report can't say (SIP-0095 §15a)
+    container: squadops-runtime-api
+    code: |
+      from datetime import UTC, datetime
+      from squadops.cycles.agent_llm import AgentLLMReport
+      from squadops.cycles.models import AgentProfileEntry, SquadProfile
+      from squadops.cycles.preflight import agent_model_decision
+      at = datetime(2026, 11, 29, 23, 0, tzinfo=UTC)
+      p = SquadProfile("full", "Full", "", 1, (AgentProfileEntry(agent_id="eve", role="qa", model="m:1", enabled=True, serves_roles=("qa",)),), at)
+      other = AgentLLMReport("tensorfold", "http://tensorfold:8080", ("m:2",), None, "3f2a91c", at, True)
+      stale = AgentLLMReport("tensorfold", "http://tensorfold:8080", ("m:2",), None, "3f2a91c", at, False)
+      b, w = agent_model_decision(p, {"eve": other}), agent_model_decision(p, {"eve": stale})
+      print([f.code for f in b.blocking], [f.code for f in w.blocking], [f.code for f in w.warnings])
+    expect: "['agent_model_unavailable'] [] ['agent_model_unverifiable']"
+  - id: "3261-agent-reports-its-llm"
+    what: each agent's heartbeat carries the LLM its own port binds and the models it lists, and the runtime keeps it (SIP-0095 §15a)
+    container: squadops-neo
+    code: |
+      import inspect
+      from squadops.agents.entrypoint import AgentRunner
+      print("llm=await self._llm_report()" in inspect.getsource(AgentRunner._send_heartbeat))
+    expect: "True"
