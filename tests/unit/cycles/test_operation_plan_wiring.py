@@ -223,9 +223,12 @@ def test_the_declared_game_contracts_are_well_formed_and_only_one_needs_a_new_ta
     assert sorted(CAPABILITY_CONTRACTS) == [
         "game.gameplay_implementation",
         "game.increment_design",
+        "game.place_map",
         "game.scenario_verification",
         "game.unit_tests",
     ]
+    # Two run an operation, on the one task type the first needed (SIP-0117 R5.39 added the map).
     assert [c.id for c in CAPABILITY_CONTRACTS.values() if c.task_type.runs_an_operation] == [
-        "game.scenario_verification"
+        "game.scenario_verification",
+        "game.place_map",
     ]

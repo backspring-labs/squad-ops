@@ -27,6 +27,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   reads a place's states by hand into a map named by its committed tree. Read live on Tower Ascension's baseline,
   the map holds about 13,000 instances in each of three states. Against it, #3298's hand play's failed click is
   refused before any play.
+- **A proposal on a mapped place is given its map** (#3332, part 3; SIP-0117 R5.39, SIP-0118 R5.9): a new game
+  contract, `game.place_map`, which `roblox-studio-qa` version 2 offers and the Roblox development profile needs.
+  At provisioning, the product's declared states (`.squadops/place_states.json`) are read through the runtime's own
+  port. A stored map is reused only on the same tree, states and worker tools. A state not reached fails the run as
+  infrastructure, and a product that declares no states fails it before the proposal is generated. The proposer is
+  shown a selection of a whole place's map, within 30,000 characters, and told what it leaves out. The check still
+  reads the whole map.
 
 ### Fixed
 - **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
