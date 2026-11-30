@@ -77,6 +77,10 @@ logger = logging.getLogger(__name__)
 _HEARTBEAT_MILESTONES = (60.0, 300.0, 600.0)
 _HEARTBEAT_PERIOD = 600.0
 
+#: #3266: how long a task cancelled during its hand-off's verdict read may take to close its
+#: activity and its task run, inside the cancel's own handling.
+CANCEL_SETTLE_SECONDS = 5.0
+
 #: How often an open reply wait asks whether its run was cancelled (#1699). A cancel tells the
 #: agent to drop the task and nothing replies (#1648), so without this the wait ran on to the
 #: declared bound — 1,800 s on deploy A — and then retried and finalized the cancelled run
@@ -487,7 +491,20 @@ class TaskDispatcher:
         """End a held task whose run was cancelled while its verdict was read (#3266): its
         activity aborted with the reason the cancel's own sweep gives, and its Prefect task run
         ``Cancelled``. A cancel is no failure, so nothing is failed or counted as one.
-        Best-effort and never raises, as ``_settle`` is."""
+        Best-effort and never raises, as ``_settle`` is. Bounded by ``CANCEL_SETTLE_SECONDS``:
+        it runs inside the cancel's handling, and a store that doesn't answer must not hold a
+        cancelled run open; what it didn't close, the cancel's sweep does."""
+        try:
+            await asyncio.wait_for(self._close_cancelled(open_task), CANCEL_SETTLE_SECONDS)
+        except TimeoutError:
+            logger.warning(
+                "a cancelled task's activity and task run weren't closed within %ss; the cancel "
+                "goes on, and its sweep closes what's left (task run %s)",
+                CANCEL_SETTLE_SECONDS,
+                open_task.task_run_id,
+            )
+
+    async def _close_cancelled(self, open_task: _OpenTask) -> None:
         if self._activity_port is not None and open_task.activity_id is not None:
             try:
                 await self._activity_port.abort_activity(

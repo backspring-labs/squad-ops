@@ -28,6 +28,7 @@ import pytest
 from squadops.cycles.models import Cycle, TaskFlowPolicy
 from squadops.events.bridges.metrics import MetricsBridge
 from squadops.events.types import EventType
+from squadops.execution import task_dispatcher
 from squadops.execution.execution_errors import _CancellationError
 from squadops.execution.product_suite import left_to_the_product_runner
 from squadops.execution.task_dispatcher import HandOff, TaskDispatcher
@@ -231,6 +232,26 @@ async def test_a_run_cancelled_while_the_verdict_is_read_ends_the_task_cancelled
     assert world.task_events == [EventType.TASK_HANDED_OFF]
     assert "tasks_failed_total" not in _counted(world)
     assert "routed" not in world.order
+
+
+async def test_a_store_that_never_answers_doesnt_hold_the_cancel(reply_router, monkeypatch):
+    """The Spark lane's review of #3373. Bug caught: a Prefect API that never answers holding
+    the cancelled run open inside the cancel's own handling, so the cancel never propagates."""
+    monkeypatch.setattr(task_dispatcher, "CANCEL_SETTLE_SECONDS", 0.05)
+    world = _World(reply_router, _HANDED_OFF)
+    recorded = world.tracker.set_task_run_state.side_effect
+
+    async def hangs_on_cancel(task_run_id, kind, name):
+        recorded(task_run_id, kind, name)
+        if kind == "CANCELLED":
+            await asyncio.Event().wait()
+
+    world.tracker.set_task_run_state.side_effect = hangs_on_cancel
+
+    with pytest.raises(_CancellationError):
+        await asyncio.wait_for(world.run(world.verdict(_CancellationError("run_1")), "x"), 2)
+
+    assert world.task_events == [EventType.TASK_HANDED_OFF]
 
 
 @pytest.mark.parametrize(
