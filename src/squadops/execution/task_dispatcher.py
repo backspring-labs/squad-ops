@@ -77,6 +77,10 @@ logger = logging.getLogger(__name__)
 _HEARTBEAT_MILESTONES = (60.0, 300.0, 600.0)
 _HEARTBEAT_PERIOD = 600.0
 
+#: #3266: how long a task cancelled during its hand-off's verdict read may take to close its
+#: activity and its task run, inside the cancel's own handling.
+CANCEL_SETTLE_SECONDS = 5.0
+
 #: How often an open reply wait asks whether its run was cancelled (#1699). A cancel tells the
 #: agent to drop the task and nothing replies (#1648), so without this the wait ran on to the
 #: declared bound — 1,800 s on deploy A — and then retried and finalized the cancelled run
@@ -483,6 +487,37 @@ class TaskDispatcher:
         else:
             await self._set_task_run_state(open_task.task_run_id, "FAILED", "Failed")
 
+    async def _settle_cancelled(self, open_task: _OpenTask) -> None:
+        """End a held task whose run was cancelled while its verdict was read (#3266): its
+        activity aborted with the reason the cancel's own sweep gives, and its Prefect task run
+        ``Cancelled``. A cancel is no failure, so nothing is failed or counted as one.
+        Best-effort and never raises, as ``_settle`` is. Bounded by ``CANCEL_SETTLE_SECONDS``:
+        it runs inside the cancel's handling, and a store that doesn't answer must not hold a
+        cancelled run open; what it didn't close, the cancel's sweep does."""
+        try:
+            await asyncio.wait_for(self._close_cancelled(open_task), CANCEL_SETTLE_SECONDS)
+        except TimeoutError:
+            logger.warning(
+                "a cancelled task's activity and task run weren't closed within %ss; the cancel "
+                "goes on, and its sweep closes what's left (task run %s)",
+                CANCEL_SETTLE_SECONDS,
+                open_task.task_run_id,
+            )
+
+    async def _close_cancelled(self, open_task: _OpenTask) -> None:
+        if self._activity_port is not None and open_task.activity_id is not None:
+            try:
+                await self._activity_port.abort_activity(
+                    open_task.activity_id, reasons.ACTIVITY_STRANDED_AT_CANCEL
+                )
+            except Exception:
+                logger.warning(
+                    "best-effort abort_activity failed for %s",
+                    open_task.activity_id,
+                    exc_info=True,
+                )
+        await self._set_task_run_state(open_task.task_run_id, "CANCELLED", "Cancelled")
+
     async def _record_envelope(self, run_id: str, envelope: dict[str, Any]) -> None:
         """Record one authoring envelope (SIP-0110 §0.11). Beside execution: a failure to record
         is logged and never fails, holds or changes the task, whose reply is already here."""
@@ -686,7 +721,9 @@ class TaskDispatcher:
 
         The task run is named for the hand-off while the verdict is read. A verdict that can't
         be read ends the task failed and raises, as the read did: an open task run or activity
-        is never left behind.
+        is never left behind. A run cancelled during the read (#3266) ends the task cancelled,
+        never failed: its task run reads ``Cancelled``, its activity is aborted with the cancel's
+        reason, no ``task.failed`` is emitted, and the cancellation propagates.
         """
         bus = self._event_bus
         if bus is None:
@@ -705,6 +742,9 @@ class TaskDispatcher:
         error = result.error or ""
         try:
             accepted = await hand_off.accepted(result)
+        except (asyncio.CancelledError, _CancellationError):
+            await self._settle_cancelled(held)
+            raise
         except BaseException as unread:
             await self._settle(held, accepted=False, reason=f"{type(unread).__name__}: {unread}")
             bus.emit(

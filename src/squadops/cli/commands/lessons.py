@@ -116,7 +116,8 @@ def approve(
         ...,
         "--file",
         "-f",
-        help="YAML: ruling, replay_check (reference, result), combined_check (revision_ids, "
+        help="YAML: ruling, replay_check (reference, result, and the runs its cases came from), "
+        "combined_check (revision_ids, "
         "verdict, reference), and optionally a narrower applicability",
     ),
 ):

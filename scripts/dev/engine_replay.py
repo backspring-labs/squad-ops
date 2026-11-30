@@ -57,6 +57,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import random
 import subprocess
 import sys
@@ -213,8 +214,44 @@ def _no_repeats(pairs: list[list], rng: random.Random) -> list[list]:
     raise SystemExit("no order without a repeat was found")
 
 
-def plan(selection: Path, out: Path, seed: int) -> None:
-    """The held-out run, fixed before any call: its envelopes, order and drift panel."""
+def _kept(
+    split: dict[str, Any], seam_of: dict[str, str], keep: float, floor: int, rng: random.Random
+) -> list[str]:
+    """A seeded share of each stratum's held-out envelopes (at least one each), then each seam
+    topped back up to ``floor`` from its strata's envelopes left out, in a seeded order (2.10
+    Phase 0, the owner's ruling of 2026-11-30: a seeded half, at least 20 a seam)."""
+    kept: list[str] = []
+    dropped: dict[str, list[str]] = defaultdict(list)
+    for key in sorted(split["strata"]):
+        members = sorted(split["strata"][key]["held_out"])
+        rng.shuffle(members)
+        n = max(1, math.ceil(len(members) * keep))
+        kept += members[:n]
+        for eid in members[n:]:
+            dropped[seam_of[eid]].append(eid)
+    for seam in sorted(dropped):
+        have = sum(1 for eid in kept if seam_of[eid] == seam)
+        spare = dropped[seam]
+        rng.shuffle(spare)
+        kept += spare[: max(0, floor - have)]
+    return kept
+
+
+def plan(
+    selection: Path,
+    out: Path,
+    seed: int,
+    keep: float = 1.0,
+    seam_floor: int = 0,
+    panel_per_cell: int = 0,
+) -> None:
+    """The held-out run, fixed before any call: its envelopes, order and drift panel.
+
+    ``keep`` (below 1) runs a seeded share of the split's held-out envelopes, each seam topped back
+    up to ``seam_floor``; ``panel_per_cell`` sets the drift panel's size (``PANEL_PER_CELL`` by
+    default). Each is recorded in the plan, whose sha256 is posted before the first call."""
+    if not 0 < keep <= 1:
+        raise SystemExit(f"--keep is a share in (0, 1], not {keep}")
     split = json.loads(selection.read_text())
     ids = [eid for key in sorted(split["strata"]) for eid in split["strata"][key]["held_out"]]
     quoted = ", ".join(f"'{eid}'" for eid in ids)
@@ -234,6 +271,8 @@ def plan(selection: Path, out: Path, seed: int) -> None:
     if missing:
         raise SystemExit(f"held-out envelopes the store does not hold: {missing}")
     rng = random.Random(seed)
+    if keep < 1:
+        ids = _kept(split, {e: m["seam"] for e, m in meta.items()}, keep, seam_floor, rng)
     order = _no_repeats([[eid, g] for eid in ids for g in GENERATIONS], rng)
     cells: dict[tuple[str, str], list[str]] = defaultdict(list)
     for eid in ids:
@@ -241,7 +280,9 @@ def plan(selection: Path, out: Path, seed: int) -> None:
     panel = [
         eid
         for cell in sorted(cells)
-        for eid in rng.sample(sorted(cells[cell]), min(PANEL_PER_CELL, len(cells[cell])))
+        for eid in rng.sample(
+            sorted(cells[cell]), min(panel_per_cell or PANEL_PER_CELL, len(cells[cell]))
+        )
     ]
     doc: dict[str, Any] = {
         "selection_sha256": split["sha256"],
@@ -251,6 +292,8 @@ def plan(selection: Path, out: Path, seed: int) -> None:
         "order": order,
         "panel": panel,
         "panel_seed": SEEDS[1],
+        **({"keep": keep, "seam_floor": seam_floor} if keep < 1 else {}),
+        **({"panel_per_cell": panel_per_cell} if panel_per_cell else {}),
     }
     doc["sha256"] = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
     out.write_text(json.dumps(doc, indent=2))
@@ -931,6 +974,13 @@ def main() -> int:
     pl.add_argument("selection", type=Path)
     pl.add_argument("--out", type=Path, required=True)
     pl.add_argument("--seed", type=int, default=2199)
+    pl.add_argument(
+        "--keep", type=float, default=1.0, help="run a seeded share of the held-out set"
+    )
+    pl.add_argument("--seam-floor", type=int, default=0, help="top each seam back up to N")
+    pl.add_argument(
+        "--panel-per-cell", type=int, default=0, help="drift panel envelopes per seam and stack"
+    )
     r = sub.add_parser("run")
     r.add_argument("selection", type=Path, help="the split (tuning) or the plan (held-out)")
     r.add_argument("--part", choices=PARTS, default="tuning")
@@ -969,7 +1019,7 @@ def main() -> int:
         select(args.out, args.seed, args.captured_after, args.seam_floor)
         return 0
     if args.command == "plan":
-        plan(args.selection, args.out, args.seed)
+        plan(args.selection, args.out, args.seed, args.keep, args.seam_floor, args.panel_per_cell)
         return 0
     if (args.part == "tuning") != (args.round is not None):
         parser.error("--round goes with the tuning part, and only with it")

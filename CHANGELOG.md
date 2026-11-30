@@ -14,6 +14,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **A held-out plan can run a seeded share of its split** (2.10 Phase 0): `engine_replay.py plan --keep 0.5 --seam-floor 20
+  --panel-per-cell 1` keeps a seeded share of each stratum, tops each seam back up to its floor, and sizes the drift
+  panel. All of it is recorded in the plan, whose sha256 is posted before the first call. It's the owner's seeded-half
+  ruling for the parallel-2 qualification.
 - **An experiment's arms and a verification set name the engine they ran on** (#3340, part 2; SIP-0113 §10af):
   - **The replay arm:** `engine_replay.py run` records the TensorFold container's identity in each arm's manifest, and
     refuses when the engine isn't serving the recipe its `--recipe` names.
@@ -83,20 +87,49 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - an approval accepts each gap by id (`--accept-gap`), and the ruler reads the main outcome first;
   - a criterion that needs more than one player is refused, since no check plays a second client yet.
 
+- **A play keeps a screenshot after each step, tied to its play** (#3333; SIP-0117 R5.43; the 2.10 plan's item 4):
+  - Studio's own view is captured, with the player's GUI, and re-encoded to fit the evidence limit;
+  - an index names each screenshot's source revision, place baseline, scenario, play session and digest, and a
+    screenshot that isn't its play's is refused;
+  - a failed capture never fails the play;
+  - screenshots are private evidence, withheld from Release records.
+
+- **A Campaign's first-pass figure leaves out every proposal a lesson would contaminate, and names it** (#3297;
+  SIP-0110 §5as; the 2.10 plan's item 12):
+  - a lesson counts as contaminating when it was drafted from the proposal's item, replay-checked on it, drafted from
+    or checked on cases no record vouches for, or never evaluated on another item;
+  - `scripts/dev/campaign_first_pass.py <campaign>` prints the figure, its `n`, the all-in count (never the claim)
+    and each exclusion;
+  - an approval's replay check names the runs its cases came from.
+
 - **The strategy skill works through a gameplay change** (#3337; SIP-0118 R5.10; the 2.10 plan's item 8):
   - an invented example moves the player to where the change acts and reads the player's own value;
   - a return to today's value is read as a change from an earlier reading, since the value alone passes on
     today's game;
   - the skill replay judges a check that compares two readings on pairs of readings;
-  - the cases `roblox-skills@4` add two invented gameplay cases.
+  - the cases `roblox-skills@4` add two invented gameplay cases, and an authoring about something other than
+    its case reads `off_case`.
 
 ### Fixed
+- **An engine switch refused for a busy box changes nothing** (SIP-0111 §9q): the refusal is now recorded as `refused`,
+  with nothing stopped or restored. Before, its failure path fell back to Ollama and stopped the TensorFold that was
+  serving. That happened on 2026-11-30, when an escalated Campaign held the box.
+
+- **A run cancelled while a hand-off's verdict is read ends the task cancelled, not failed** (#3266):
+  - its task run reads `Cancelled`;
+  - its activity is aborted with the cancel sweep's reason;
+  - no `task.failed` is emitted, so `tasks_failed_total` no longer counts a cancel as a failure;
+  - the cancellation still propagates.
 - **A checkpoint pull or an engine image build can't fill the disk** (#3355, SIP-0111 §9r):
   - **The floor:** `tensorfold_install.py` refuses a download or a build that would leave its filesystem under 50 GiB
     free.
   - **The size:** a download's size is read from Hugging Face at the recipe's revision before anything is fetched, and
     a build is taken as 40 GiB.
   - **The refusal** names the figures, and nothing is removed to make room.
+- **A private product's play screenshots never reach a Release's records** (#3333, beside #3348): the attach step
+  leaves out, by type, any `play_screenshot.<n>.jpg` and any record holding a `squadops.play_screenshots/1` index. A
+  screenshot shows the product as a player sees it. A web product's own JPEGs aren't matched by their media type, so
+  they stay.
 - **A failed engine switch restores the TensorFold recipe that was serving** (#3353, SIP-0111 §9q): the switch reads
   the running container's recipe from its own command line before it stops anything, and restores it when a switch
   to another recipe fails. Ollama is restored only when no recipe was serving, or when that restoration fails too.

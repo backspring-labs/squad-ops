@@ -317,7 +317,20 @@ def console():
     return world.get("console", "")
 
 
+def screen_capture(args):
+    """Studio's view, as an image: its bytes name the capture and the mode it was taken in."""
+    import base64
+
+    if world.get("captures") == "fail":
+        return text("the viewport can't be captured now", error=True)
+    image = f"JPEG {args.get('capture_id')} in {world.get('mode')}".encode()
+    return {"content": [{"type": "image", "mimeType": "image/jpeg",
+                         "data": base64.b64encode(image).decode()}]}  # fmt: skip
+
+
 def call(name, args):
+    if name == "screen_capture" and world.get("captures"):
+        return screen_capture(args)
     if name in world.get("errors_as_success", ()):
         return text("Error: Could not find any instances at path 'x'")
     if name == "list_roblox_studios":
