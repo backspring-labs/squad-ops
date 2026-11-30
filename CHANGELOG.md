@@ -14,6 +14,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **An experiment's arms and a verification set name the engine they ran on** (#3340, part 2; SIP-0113 §10af):
+  - **The replay arm:** `engine_replay.py run` records the TensorFold container's identity in each arm's manifest, and
+    refuses when the engine isn't serving the recipe its `--recipe` names.
+  - **The reader:** `engine_arms.py` names both arms' identities, refuses a streams reading across two engines, and
+    reads validity paired: the net loss is at most `max(1, ⌊margin · n⌋)`, overall and in each seam.
+  - **The split:** `select` gains `--captured-after` and `--seam-floor`.
+  - **The driver:** the verification-set driver records the running recipe, and a counting roll's preflight refuses
+    an engine its set's `frozen_engine` doesn't name.
 - **The proposal seam reads a map of the place** (#3332, part 1; SIP-0117 R5.39; the 2.10 plan's item 3): a Campaign
   proposal given a place's map is shown it: each declared state, each instance with whether it's shown and
   actionable there, and each value with its type. Its scenarios are checked against it before a person reads
