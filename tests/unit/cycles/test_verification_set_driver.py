@@ -115,6 +115,14 @@ def driver():
 
 
 @pytest.fixture(autouse=True)
+def _no_switched_engine(request, monkeypatch):
+    """#3340: no test reads the box's own TensorFold container. None runs unless a test says so."""
+    if "driver" not in request.fixturenames:
+        return
+    monkeypatch.setattr(request.getfixturevalue("driver"), "running_engine", lambda: "none")
+
+
+@pytest.fixture(autouse=True)
 def _the_driver_signs_in_with_a_test_password(monkeypatch):
     """#2079: the driver's login reads the deploy's own admin password and refuses without one.
     Tests run with no deploy, so they give it one; the tests of that lookup set or clear it."""
@@ -7830,3 +7838,36 @@ def test_the_client_stalls_readout_is_an_unread_candidate_with_no_correction(dri
     _, _, read = driver.SEAM_READOUTS["luau_client_stalls_at_start"]
 
     assert read(rec)[0] is reached
+
+
+@pytest.mark.parametrize(
+    ("frozen", "running", "says"),
+    [
+        ("", "none", None),
+        (
+            "candidates/qwen27b-nvfp4-parallel2.yaml",
+            "candidates/qwen27b-nvfp4-parallel2.yaml",
+            None,
+        ),
+        ("", "candidates/qwen27b-nvfp4-parallel2.yaml", "no frozen_engine in the set config"),
+        ("qwen27b-nvfp4.yaml", "candidates/qwen27b-nvfp4-parallel2.yaml", "ENGINE CHANGED"),
+    ],
+    ids=[
+        "no-engine-none-named",
+        "the-frozen-recipe-serves",
+        "an-engine-the-set-doesnt-name",
+        "another-recipe-serves",
+    ],
+)
+def test_a_counting_set_is_frozen_on_the_recipe_the_engine_serves(driver, frozen, running, says):
+    """#3340. Bug caught: a counting roll launched while TensorFold served another recipe than
+    the set's, which the image ids can't show (production's two recipes share one image)."""
+    from types import SimpleNamespace
+
+    cfg = SimpleNamespace(frozen_engine=frozen)
+
+    problems = driver.engine_problems(cfg, running)
+
+    assert (problems == []) == (says is None)
+    if says is not None:
+        assert says in problems[0]

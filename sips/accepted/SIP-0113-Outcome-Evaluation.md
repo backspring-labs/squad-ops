@@ -101,7 +101,7 @@ contribution separates from acceptance.
 | phase 1 amendment: a finer quality reading, axe by element, failing audits by id, the HTTPS audits read as the environment's (§10o; designed, reviewed and approved in §10y) | **shipped**: built as the evaluator's `…-eslint10.12-7` (PR #2762) and read on its pre-registered series (§10z): S1 and E hold, S2a falls for both new measures, and the positive control falls as written, so every new measure stays reporting-only | 2.5.0, PR #2762 and the PR recording §10z, issue #2637 |
 | a repository-backed Project's Campaign: its baseline reading, an evaluation of the calibration record's commit, and a greenfield product made from a scaffold blueprint linted by that blueprint's rule set (§10l; SIP-0112 H.4, H.14, SIP-0109 §24bv) | **shipped** (§10ac): the record's commit read when the record is heard, the reading naming the record in place of a cycle (contract 5's `calibration_record_id`), the deltas against it or "no baseline reading", and lint by the blueprint at the baseline and each increment, alone when the product can't start. Its outside review's findings are fixed (§10ac); the cycle path's stale snapshot is #2789, fixed by SIP-0109 §24cq. §4.5 on such a Project (its proposal shown its goals) is named in §10ac as not built, and unplaced | 2.5.0, PR #2788, refs #2619 (stays open for SIP-0112 H.4's other parts) |
 | phase 1 amendment: a failed start's cause kept on the evaluation record, in its campaign's package and in the runtime's log (§10ae; contract 5's record) | **shipped** (§10ae): the record's nullable `start_failure` (migration 1990), scrubbed by the runner's one scrubber and bounded; the start's detail in each quality reading it kept from being taken; package version 8 and a digest line; the runtime's `evaluation_start_failed` line. The readiness's last answer (a 403) is not in the detail yet, a sandbox change named in §10ae | 2.5.0, PR #2797, issue #2793 |
-| the inference behind each unit as an experiment input: the engine, model, checkpoint, quantization, drafter, recipe and the effective configuration the engine reports serving (§10af, ruled 2026-11-29 by the owner's D8, not yet built) | **placed** | 2.10, before Phase 0's isolation work (the 2.10 plan's §0.2, package 0B), #3340 |
+| the inference behind each unit as an experiment input: the engine, model, checkpoint, quantization, drafter, recipe and the effective configuration the engine reports serving (§10af, ruled 2026-11-29 by the owner's D8) | **shipped** | 2.10 (PR #3363, part 1; PR #3368, part 2, closing #3340) |
 
 **What closes this SIP:** phase 1 shipped and phase 2 shipped, or phase 2 dropped by a numbered amendment the owner
 rules.
@@ -2919,5 +2919,10 @@ nothing else does), so **the container's command line is the effective configura
 checks the running command line exactly against the recipe's, and the deploy check calls a record stale when the
 running engine isn't the recorded one.
 
-**Remaining under #3340:** each replay arm records the engine's identity read at its start, `engine_arms` refuses to
-compare arms whose identities differ in anything but the recipe compared, and the verification-set driver freezes it.
+**Built in part 2 (2026-11-30), which completes #3340:**
+- **Each replay arm records the engine's identity at its start** in its manifest, read from the container. An arm is
+  refused when the engine isn't serving the recipe file its `--recipe` names, compared by digest.
+- **`engine_arms` names both arms' identities in a reading,** and refuses a streams reading of two arms on different
+  engines.
+- **The verification-set driver records the running recipe in each set's identity.** A counting roll is refused
+  when TensorFold serves a recipe the set's `frozen_engine` doesn't name, or when one serves and the set names none.
