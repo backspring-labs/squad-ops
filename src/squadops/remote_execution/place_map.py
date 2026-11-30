@@ -365,6 +365,23 @@ def _added_value(kind: str, path: str, name: str, context: str, adds: Sequence[A
     )
 
 
+def is_added(
+    adds: Sequence[AddedElement],
+    path: str,
+    *,
+    context: str | None = None,
+    kind: str = "",
+    name: str = "",
+) -> bool:
+    """Whether what a path names, or the value an observation reads there, is one the proposal
+    says its footprint adds (SIP-0109 §24ed, the 2.10 plan's item 10): under an added instance, or
+    the added value itself, in ``context``."""
+    path = normalized(path)
+    return _added_instance(path, adds, context) or (
+        bool(kind) and _added_value(kind, path, name, context or "", adds) is not None
+    )
+
+
 def _nearest(path: str, candidates: list[str]) -> str:
     close = difflib.get_close_matches(path, candidates, n=3, cutoff=0.6)
     return f" The map's nearest: {', '.join(close)}." if close else ""
