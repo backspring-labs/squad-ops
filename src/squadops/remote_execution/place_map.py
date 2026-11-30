@@ -39,8 +39,11 @@ from squadops.remote_execution.scenario import (
 )
 
 SCHEMA = "squadops.place_map/1"
-#: A value's type, as a reader reports it.
-VALUE_TYPES = frozenset({"number", "text", "boolean", "other"})
+
+
+#: A value's type, as a reader reports it. ``other`` is read as its text.
+NUMBER, TEXT, BOOLEAN, OTHER = "number", "text", "boolean", "other"
+VALUE_TYPES = frozenset({NUMBER, TEXT, BOOLEAN, OTHER})
 #: The comparisons that read a value as a number.
 _NUMERIC = frozenset({ExpectOp.GREATER_THAN, ExpectOp.LESS_THAN})
 
@@ -420,7 +423,7 @@ def _type_findings(reads: str, expect: Expectation, types: set[str]) -> list[Pla
     if expect.op is ExpectOp.ABSENT:
         return []
     shown = " or ".join(sorted(types))
-    if expect.op in _NUMERIC and "number" not in types:
+    if expect.op in _NUMERIC and NUMBER not in types:
         return [
             PlaceFinding(
                 "mistyped",
@@ -429,9 +432,9 @@ def _type_findings(reads: str, expect: Expectation, types: set[str]) -> list[Pla
             )
         ]
     given = _type_of(expect.value)
-    readable = types | ({"text"} if "other" in types else set())
+    readable = types | ({TEXT} if OTHER in types else set())
     if expect.op is ExpectOp.CONTAINS:
-        if not readable & {"text"}:
+        if TEXT not in readable:
             return [
                 PlaceFinding(
                     "mistyped",
@@ -452,10 +455,10 @@ def _type_findings(reads: str, expect: Expectation, types: set[str]) -> list[Pla
 
 def _type_of(value: Any) -> str:
     if isinstance(value, bool):
-        return "boolean"
+        return BOOLEAN
     if isinstance(value, (int, float)):
-        return "number"
-    return "text"
+        return NUMBER
+    return TEXT
 
 
 def state_lines(place_map: PlaceMap) -> list[str]:

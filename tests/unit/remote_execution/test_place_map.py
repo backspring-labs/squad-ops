@@ -208,7 +208,9 @@ def test_a_map_document_that_cant_be_read_is_refused_by_name(changes, says):
 def test_a_map_of_another_tree_or_reader_is_refused_naming_both():
     """Versioned against the baseline. Bug caught: a map read before the last accepted increment
     checked against a proposal on the new tree, refusing what that increment added."""
-    with pytest.raises(PlaceMapError, match=r"read on tree ffffffffffff.*changes tree eeeeeeeeeeee"):
+    with pytest.raises(
+        PlaceMapError, match=r"read on tree ffffffffffff.*changes tree eeeeeeeeeeee"
+    ):
         _MAP.require_current("e" * 64, "fixture/1")
     with pytest.raises(PlaceMapError, match="read by fixture/1"):
         _MAP.require_current("f" * 64, "roblox-studio/1")
@@ -226,3 +228,21 @@ def test_the_proposer_is_shown_each_instance_once_with_what_it_is_in_each_state(
         "menu_open shown, actionable"
     ) in lines
     assert "- attribute `Workspace.Door` `Floor`: number, server" in value_lines(_MAP)
+
+
+def test_a_request_that_adds_nothing_keeps_the_identity_it_had_before_adds():
+    """``adds`` is left out of the document and its hash when empty, as ``moves_goals`` is. Bug
+    caught: an empty ``adds`` hashed into every request, so each change request stored before
+    R5.39 (2.9's Campaigns among them) is refused on load as content that doesn't match its hash.
+    The hash is the door request's, computed on main at 06b7d603, before ``adds`` existed."""
+    import yaml
+
+    from squadops.campaigns.change_request import stored_change_request, validate_proposal
+    from tests.unit.campaigns.test_scenario_criterion import _ctx, _request
+
+    request = validate_proposal(_request(), _ctx()).change_request
+
+    assert request.content_hash == (
+        "68c3deb87222d6b41819f6f0b88528f55ace5a198045b082a7a38633fe82f23e"
+    )
+    assert "adds" not in yaml.safe_load(stored_change_request(request))

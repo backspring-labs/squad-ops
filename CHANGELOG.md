@@ -13,6 +13,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   as data, with no link followed and nothing it suggests run, reported to the owner. This follows a malware lure posted
   on #3324.
 
+### Added
+- **The proposal seam reads a map of the place** (#3332, part 1; SIP-0117 R5.39; the 2.10 plan's item 3): a Campaign
+  proposal given a place's map is shown it: each declared state, each instance with whether it's shown and
+  actionable there, and each value with its type. Its scenarios are checked against it before a person reads
+  them. A path no state holds in the observation's context, a click on a control no state lets a player act on,
+  and a comparison of another type than the value's are each returned to the proposer by name. A proposal names
+  what its footprint adds in a new `adds` field. A map read on another tree fails the task. The read that writes
+  the map (part 2) and a Campaign obtaining one per baseline (part 3) follow.
+
 ### Fixed
 - **A setup-failure correction is kept only on a re-run of the same assertions** (SIP-0117 R5.38, after an outside
   review): the re-run's rows must be the round's assertions, each once. A re-run that lost, repeated or added one
