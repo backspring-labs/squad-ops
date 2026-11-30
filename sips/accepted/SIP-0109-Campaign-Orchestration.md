@@ -178,7 +178,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a product proposal is shown that what the product already does stays inside the criterion that changes it (§24di); whether row 19 re-queues a goal-set item waits for the owner (SIP-0115 §5.3) | **shipped** | 2.6.0, PR #2936, refs #2935 |
 | 2.10 item 6: a declared coverage gap is a structured field the increment gate shows and the ruling accepts explicitly; a gap never covers the main player outcome (§24ek) | **shipped** | 2.10 (PR #3367; closed #3335) |
 | 2.10 item 10: mechanical checks at the proposal seam, beside item 3's path check: an empty `prd_delta` on a feature, three shapes on an element the footprint adds, and a named reading that only repeats its wait (a numbered amendment in the building PR) | **shipped** | 2.10 (PR #3358; closed #3338) |
-| 2.10: the increment's approver is shown which of the footprint's literal paths the product holds and which it doesn't, from the same reading as the place map's check at the proposal seam (placed by the owner on 2026-11-29) | **placed** | 2.10, #3181 |
+| 2.10: the increment's approver is shown which of the footprint's literal paths the product holds and which it doesn't, from the same reading as the place map's check at the proposal seam (placed by the owner on 2026-11-29; §24el) | **shipped** | 2.10 (PR #3381; closed #3181) |
 
 **What closes this SIP:** Its 2.1.0 rows closing, #1710's remainder ruled, and #1708's remainder shipped in 2.2.0 or ruled out of scope. §24at, the consolidated status at the v2.0.0 cut, replaces the 2.0 plan's §5a as the permanent record. Promotion follows at the sweep after the last placed row closes.
 
@@ -7848,3 +7848,23 @@ undeclared.
   unaccepted, accepting one the proposal doesn't declare, accepting each, and a return carrying gaps. It also
   covers the submission's ids, and a proposal stored before gaps reading back.
 - **The submission:** `test_increment_gate_wiring.py` checks the gate's submission carries the declared gaps.
+
+### 24el. The ruler reads each footprint path against the paths the product holds (2026-11-30, §9.2, §24ek; #3181)
+
+**What changed.** `increment_review.md`, which the ruler reads at the increment gate (§24ek), gains a section after the
+main outcome and the gaps: the footprint against the product.
+- **A literal path** reads `held`, or **new**: the product holds no file at that path.
+- **A glob** reads with the count of the product's files it matches, and one matching none says so.
+- **The paths** are every path at the head the proposal was shown: its `source_repository` view, the same reading
+  the proposer's tree comes from. A proposal shown no tree gets no section, so nothing is claimed about what the
+  product holds.
+- **No refusal.** A new file is an ordinary change, and so is one sharing its name with a file elsewhere
+  (`init.luau`, `index.ts`, `__init__.py`). Whether a new path is the one meant is the ruling's judgement.
+
+**The evidence.** On the 2.8 demonstration's full-path gate, two approved footprints named a client HUD module one
+directory off the one the product held (#3178). Both were approved without the path being read against the tree.
+#3178 fixed the squad's side, which is shown which of its files are new. This is the ruler's side.
+
+**Who ruled:** the owner placed #3181 in 2.10 on 2026-11-29, and approved building it in the MacBook lane's session on
+2026-11-30 ("Yes").
+
