@@ -87,6 +87,10 @@ async def test_a_capture_that_fails_is_named_on_its_step_and_the_play_goes_on(tm
         (lambda i, items: i["screenshots"][0].update(sha256="0" * 64),
          "bytes aren't the ones its index names"),
         (lambda i, items: items.pop(i["screenshots"][0]["name"]), "is listed and missing"),
+        # The Spark's review: an image the index doesn't list, beside one it does.
+        (lambda i, items: items.update({"play_screenshot.99.jpg": EvidenceItem(
+            "play_screenshot.99.jpg", base64.b64encode(b"x").decode(), "image/jpeg")}),
+         "is a screenshot play_screenshots.json doesn't list"),
     ],
 )  # fmt: skip
 async def test_a_screenshot_that_isnt_its_plays_is_refused(tmp_path, tamper, says):

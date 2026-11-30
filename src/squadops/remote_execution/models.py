@@ -279,7 +279,13 @@ def screenshot_defects(request: RemoteOperationRequest, result: RemoteOperationR
         "place_baseline": result.ran_with.get("place_baseline", ""),
         "play_session": _play_session(result),
     }
-    defects = []
+    listed = {str(entry.get("name")) for entry in entries}
+    # A screenshot the index doesn't list is tied to no play, as one with no index is.
+    defects = [
+        f"evidence item {name!r} is a screenshot {SCREENSHOTS_INDEX} doesn't list"
+        for name in items
+        if name.startswith(SCREENSHOT_PREFIX) and name not in listed
+    ]
     for entry in entries:
         name = str(entry.get("name"))
         wrong = [k for k, v in expected.items() if entry.get(k) != v]
