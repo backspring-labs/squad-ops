@@ -2897,15 +2897,23 @@ checks:
       print(sorted(ProvedOn("v", "t", "c").named("qualified")), q.SCHEMA[-2:], "names no channel" in inspect.getsource(q.Qualifications.current), held.count("self._moved_channel("), hasattr(StudioApp, "channel"))
     expect: "['qualified.studio_channel', 'qualified.studio_tools', 'qualified.studio_version'] /3 True 2 True"
   - id: "3199-scenario-skill-rules"
-    what: the strategy agent's packaged scenario skill carries the six rules, its self-review, and whole examples the rails read, each quoting the sentence it reads (SIP-0118 R5.8)
+    what: the strategy agent's packaged scenario skill carries the seven rules, its self-review, and whole examples the rails read, each quoting the sentence it reads (SIP-0118 R5.8; rule 7, the gameplay example, R5.10, #3337)
     container: squadops-nat
     code: |
       import re, yaml
       from squadops.capabilities.skillsets import load_skillsets
       md = load_skillsets()["roblox-increment-design"].skill_files["play-scenario-authoring"]["SKILL.md"]
       whole = [d for d in map(yaml.safe_load, re.findall(r"```yaml\n(.*?)```", md, re.S)) if isinstance(d, dict)]
-      print(len(re.findall(r"^### [1-6]\. ", md, re.M)), "## Before you submit" in md, [c["id"] for d in whole for c in d["criteria"]], sum('Reads: "' in c["observable"] for d in whole for c in d["criteria"]), 'stops: ["no scenario:"]' in md)
-    expect: "6 True ['S1', 'S2', 'S3', 'P1'] 4 True"
+      print(len(re.findall(r"^### [1-7]\. ", md, re.M)), "## Before you submit" in md, [c["id"] for d in whole for c in d["criteria"]], sum('Reads: "' in c["observable"] for d in whole for c in d["criteria"]), 'stops: ["no scenario:"]' in md)
+    expect: "7 True ['S1', 'S2', 'S3', 'P1', 'S4', 'S5'] 6 True"
+  - id: "3337-replay-judges-pairs"
+    what: a skill replay judges a named check that compares two readings on a case's pairs of readings, by the reader's own comparison (SIP-0118 R5.10)
+    container: squadops-runtime-api
+    code: |
+      from squadops.memory.skill_replay import meets
+      e = {"op": "changed_by", "from": "t0", "band": [1.5, 2.5], "per_second": True}
+      print(meets(e, {"from": 0, "to": 10, "elapsed_s": 5}), meets(e, {"from": 0, "to": 5, "elapsed_s": 5}), meets(e, 10), meets({"op": "equals", "value": 10}, {"from": 0, "to": 10, "elapsed_s": 5}))
+    expect: "True False False True"
   - id: "3128-run-level-reads"
     what: a recorded artifact the vault can't return ends the run infrastructure_failed, classified by how the read failed and naming the artifact
     container: squadops-runtime-api

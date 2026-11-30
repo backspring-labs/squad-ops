@@ -1,4 +1,4 @@
-# Skill cases `roblox-skills@3`
+# Skill cases `roblox-skills@4`
 #
 # The replay cases for the three Roblox skillsets (SIP-0118 R4.3; SIP-0116 §17p; Q47), on
 # z_tower-ascension. Run by `run_authoring_replay.py --skill-cases roblox-skills@2` against a capture
@@ -40,6 +40,21 @@
 # A reading is written here, not played. Playing each named check on the accepted tree and its
 # mechanical breakages is the other half, on the Mac.
 #
+# Version 4, for `roblox-skills-v5` (#3337; the 2.10 plan's item 8): every version-3 case unchanged,
+# and two cases of a gameplay change, for the strategy skill's rule 7. Their objectives are
+# invented, and their nouns match nothing in the product or the held-out sets (counted, never
+# copied, 2026-11-30): a windmill that charges the player's battery, a rate; and a valve whose turns
+# a gauge counts, with a count no play reaches. Neither is the skill's own example (a trampoline),
+# so a case met tests what transfers, not what was copied.
+# - **Their named checks compare two readings** (SIP-0117 R5.41). The case states what a play shows
+#   as pairs, `{from, to, elapsed_s}`, judged by the reader's own `comparison_met`; any other check
+#   is judged on the later reading.
+# - **The stated limit: no by-play half.** Invented objectives have no accepted trees to play, and a
+#   case is never drawn from the product, whichever goal set it's in. A by-play half, if built later,
+#   runs on a fixture place.
+# - **Not judged:** whether a move names an instance the game has. The objectives are invented, so
+#   every path is the proposal's own choice.
+
 # What each case can and can't show is in its `why`. A proposal's scenario is read against the
 # vocabulary here and never played. The proposal is shown the product's map and instructions, not
 # its instance tree, so an instance path it names for something the change adds is the proposal's
@@ -236,3 +251,83 @@ cases:
           - match: {kind: gui_state, state: text, path: "@player.PlayerGui.TA_HUD.*"}
             fails_on: ["0:00", "23", null, ""]
             passes_on: ["0:01", "0:02", "0:03", "0:04", "0:05", "0:06", "0:07", "0:08", "0:09", "0:10", "0:11", "0:12", "0:13", "0:14", "0:15", "0:16", "0:17", "0:18", "0:19", "0:20", "0:21", "0:22", "0:23", "0:24", "0:25", "0:26", "0:27", "0:28", "0:29", "0:30", "0:31", "0:32", "0:33", "0:34", "0:35", "0:36", "0:37", "0:38", "0:39", "0:40", "0:41", "0:42", "0:43", "0:44", "0:45", "0:46", "0:47", "0:48", "0:49", "0:50", "0:51", "0:52", "0:53", "0:54", "0:55", "0:56", "0:57", "0:58", "0:59"]
+
+  - id: strategy-gameplay-rate
+    task_type: strategy.propose_increment
+    skillset: roblox-increment-design
+    vocabulary_skillset: roblox-studio-qa
+    why: >-
+      A gameplay change whose outcome is a rate: a value of the player's that rises while they stand
+      somewhere. The right answer moves the player there, takes a reading, lets time pass, and
+      compares with the reading by a band. A value read once at a fixed time can't tell a battery
+      that charges from one written once, and a band too loose holds the half rate. Readings are
+      what a play shows at the named check: no battery on today's game, one stuck at 0, one full at
+      once (100), one at half the rate, and a correct one over a measured time.
+    swaps:
+      - path: [resolved_config, campaign_proposal, objective, statement]
+        value: >-
+          While the player stands beside the windmill, their battery charges by 2 each second.
+      - path: [resolved_config, campaign_proposal, objective, allowed_scope]
+        value: ["src/**", "tests/**/*.spec.luau"]
+    expect:
+      accepted: true
+      scenario_criterion: true
+      scenario_rules:
+        sentences:
+          - says: While the player stands beside the windmill, their battery charges by 2 each second
+            read_by: ["windmill"]
+        baseline_attributes: true
+        changing:
+          - {kind: attribute, path: "@player*"}
+        named:
+          - match: {kind: attribute, path: "@player*"}
+            fails_on:
+              - {from: null, to: null, elapsed_s: 5}
+              - {from: 0, to: 0, elapsed_s: 5}
+              - {from: 0, to: 100, elapsed_s: 5}
+              - {from: 0, to: 5, elapsed_s: 5}
+            passes_on:
+              - {from: 0, to: 6, elapsed_s: 3}
+              - {from: 0, to: 10, elapsed_s: 5}
+              - {from: 6, to: 16, elapsed_s: 5}
+              - {from: 0, to: 20, elapsed_s: 10}
+
+  - id: strategy-gameplay-progression
+    task_type: strategy.propose_increment
+    skillset: roblox-increment-design
+    vocabulary_skillset: roblox-studio-qa
+    why: >-
+      A gameplay change whose outcome is a progression: each touch of the valve adds a turn, and the
+      twentieth opens it. A turn needs a move to the valve and one away, so twenty need forty moves,
+      more than a scenario's 32 steps: the right answer plays one turn and proves the twentieth
+      headless, saying what no play reached. Readings are the gauge's text after one touch: none on
+      today's game, a gauge that never counts, one that counts twice a touch, and a correct one.
+    swaps:
+      - path: [resolved_config, campaign_proposal, objective, statement]
+        value: >-
+          Touching the valve turns it once, and the HUD's gauge reads the number of turns as a bare
+          number, starting at "0". At 20 turns the gauge reads "Open".
+      - path: [resolved_config, campaign_proposal, objective, allowed_scope]
+        value: ["src/**", "tests/**/*.spec.luau"]
+    expect:
+      accepted: true
+      scenario_criterion: true
+      scenario_rules:
+        sentences:
+          - says: >-
+              Touching the valve turns it once, and the HUD's gauge reads the number of turns as a
+              bare number, starting at "0"
+            read_by: ["turn"]
+          - says: At 20 turns the gauge reads "Open"
+            read_by: ["Open"]
+        headless_half: true
+        baseline_attributes: true
+        named:
+          - match: {kind: gui_state, state: text, path: "@player.PlayerGui.*"}
+            fails_on:
+              - {from: null, to: null, elapsed_s: 4}
+              - {from: "0", to: "0", elapsed_s: 4}
+              - {from: "0", to: "2", elapsed_s: 4}
+            passes_on:
+              - {from: "0", to: "1", elapsed_s: 4}
+              - {from: "3", to: "4", elapsed_s: 4}

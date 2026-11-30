@@ -658,3 +658,88 @@ def test_a_pair_misstated_in_the_cases_file_is_refused(reading):
 
     with pytest.raises(SkillCasesError, match="a pair {from, to, elapsed_s}"):
         read_cases(text)
+
+
+def _shipped(case_id):
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[3] / "scripts/dev/skill_replay_cases/roblox-skills.yaml"
+    return next(c for c in read_cases(path.read_text()).cases if c.id == case_id).expect
+
+
+_GAUGE = {"kind": "gui_state", "path": "@player.PlayerGui.HUD.Gauge", "state": "text"}
+_TURNED = {
+    "id": "S2",
+    "statement": "One touch of the valve adds a turn",
+    "surface_kind": "scenario",
+    "observable": 'Played. One touch adds a turn. Reads: "Touching the valve turns it once." '
+    "Fails on: a gauge that never counts, and one that counts twice.",
+    "scenario": {
+        "setup": [],
+        "steps": [
+            {"action": "take_reading", "name": "g0", "observe": _GAUGE},
+            {"action": "move_to_instance", "path": "Workspace.Valve", "tolerance": 4},
+        ],
+        "assertions": [
+            {
+                "id": "turned",
+                "observe": _GAUGE,
+                "expect": {"op": "changed_by", "from": "g0", "band": [0.5, 1.5], "as": "number"},
+            }
+        ],
+        "named_assertion": "turned",
+    },
+}
+_OPENS = {
+    "id": "P1",
+    "surface_kind": "package",
+    "statement": "At 20 turns the gauge reads Open",
+    "observable": 'Headless. ValveRules.label(20) is "Open". Not played: twenty turns need more '
+    "moves than a scenario holds. Fails on: a gauge that never opens.",
+}
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        (lambda c: None, None),
+        # Text compared as a number without saying how: it isn't one.
+        (
+            lambda c: c["scenario"]["assertions"][0]["expect"].pop("as"),
+            "passes on no reading a correct build shows",
+        ),
+        (lambda c: c["scenario"]["assertions"][0].update(expect={"op": "changed", "from": "g0"}),
+         "passes on a broken build reading {'from': '0', 'to': '2'"),
+    ],
+)  # fmt: skip
+def test_the_shipped_progression_case_is_met_by_a_correct_answer_and_by_no_returned_one(
+    change, says
+):
+    """#3337, against the cases file as shipped. Bugs caught: a case no correct proposal can
+    meet, so the replay refuses the skill whatever it writes; and one a loose check meets."""
+    import copy
+
+    turned = copy.deepcopy(_TURNED)
+    change(turned)
+
+    verdict = judge(
+        _shipped("strategy-gameplay-progression"), _record(turned, _OPENS), baseline_attributes=[]
+    )
+
+    if says is None:
+        assert verdict == {"verdict": MET, "findings": []}
+    else:
+        assert any(says in f for f in verdict["findings"]), verdict["findings"]
+
+
+def test_the_shipped_progression_case_names_the_count_no_play_reaches():
+    """Bug caught: twenty turns, which no scenario's steps reach, left unproved because the one
+    played turn passes."""
+    verdict = judge(
+        _shipped("strategy-gameplay-progression"), _record(_TURNED), baseline_attributes=[]
+    )
+
+    assert (
+        "no criterion is headless, and part of the item is a state no play reaches"
+        in (verdict["findings"])
+    )
