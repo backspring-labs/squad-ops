@@ -7798,3 +7798,53 @@ the ruling's.
 handler's `handle()`:
 - each of the five is returned by name, and alone, as its only refusal;
 - an untimed wait for an effect is accepted.
+
+### 24ek. A proposal marks its main outcome, declares what it can't check, and the ruling accepts each gap by id (2026-11-30, §9.1, §9.2, §24ej; SIP-0115 §5.3; SIP-0117 R5.42; #3335; the 2.10 plan's item 6, D1)
+
+**What changed.**
+- **The main outcome.** A feature marks exactly one `prd_delta` section `main`: the player outcome it is for.
+  - **On a goal-set Campaign** the mark names the request's own `backlog_item` (`main: B-2`). The owner's
+    approved goal text is the outside anchor, so a mark that names another item is refused
+    (`main_outcome_not_the_item`).
+  - **On any other Campaign** it's `main: true`.
+  - **None, or more than one,** is refused (`main_outcome_unmarked`). A feature with no sections is refused only as
+    an empty delta (§24ej).
+- **Coverage gaps.** Where the vocabulary can't prove an effect, the proposal declares it in `gaps`, as
+  `{id, requirement, effect, why}`, and a weaker check never substitutes.
+  - **What's refused:** a gap that names no section of the request, or an id given twice
+    (`gap_unknown_requirement`); and a gap on the main outcome (`gap_on_main_outcome`).
+  - **Why:** an increment whose main outcome can't be verified isn't proposed as useful: "Split it, or wait for the
+    vocabulary".
+- **The ruling.** An approval accepts each declared gap by its id (`accepted_gaps`; the CLI's `--accept-gap`).
+  - An approval that leaves one unaccepted, or accepts one the proposal doesn't declare, is refused.
+  - Any other decision accepts none, and no other gate takes them.
+  - The ruling's row records what it accepted.
+- **What the ruler reads.** The proposal emits `increment_review.md`: the main outcome first, beside the backlog
+  item it names, then each gap. Whether the marked section is what the item asks for is the ruling's judgement. The
+  seam checks only that it names the item, because nothing in the data links a section to an item.
+
+**The evidence.** 2.8.1 item 4 put a gap in the proposal's text, where no gate read it. A gap the ruler can't see
+reads as ruled on when nobody read it. The Spark lane asked for the outside anchor: the main outcome would
+otherwise be the proposer's own word, and could be moved onto a verifiable section while the real outcome went
+undeclared.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29. The design was agreed with the Spark lane on
+2026-11-30.
+
+**As built:**
+
+| Where | What |
+|---|---|
+| `change_request` | `PrdSection.main`, `CoverageGap`, `ChangeRequest.gaps` and `Criterion.players`. Each is left out of the document and its hash at its default, so every stored request keeps its identity. `_outcome_refusals` runs at the seam, not at parse, so stored requests still load |
+| The gate | `SubmittedProposal.gaps`, set at submission (`gap_ids_from_change_request`) and kept in the submission's JSON, so no migration is needed. `unaccepted_gaps` and the rule route's `_check_accepted_gaps` |
+| The proposer | `request.strategy_propose_product_increment` v6 teaches the mark, `gaps` and `players` |
+
+**Its limit.** A gap that's declared and accepted is still unverified. The record names it as accepted, never as met.
+
+**The tests:**
+- **The seam:** `test_strategy_propose_product_increment.py`, at `handle()`, returns each refusal by name, and shows
+  a gap reaching the review after the main outcome.
+- **The ruling:** `tests/unit/api/test_coverage_gap_ruling.py`, at the rule route, covers an approval leaving a gap
+  unaccepted, accepting one the proposal doesn't declare, accepting each, and a return carrying gaps. It also
+  covers the submission's ids, and a proposal stored before gaps reading back.
+- **The submission:** `test_increment_gate_wiring.py` checks the gate's submission carries the declared gaps.

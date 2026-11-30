@@ -58,6 +58,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - either fails the setup naming its target. The reader stays `roblox-studio/1`, and each play names the
     vocabulary's content digest.
 
+- **A proposal marks its main outcome, declares what it can't check, and the ruling accepts each gap**
+  (#3335, #3336; SIP-0109 §24ek, SIP-0117 R5.42; the 2.10 plan's items 6 and 7):
+  - a feature marks one requirement as its main outcome, which on a goal set names the request's own backlog item;
+  - effects the checks can't prove are declared as `gaps`, never checked weakly, and a gap on the main outcome is
+    refused;
+  - an approval accepts each gap by id (`--accept-gap`), and the ruler reads the main outcome first;
+  - a criterion that needs more than one player is refused, since no check plays a second client yet.
+
 ### Fixed
 - **An abandoned TensorFold request is confirmed released on a shared engine** (#3351, SIP-0111 §9p): the adapter
   waited for the engine's in-flight count to return to its value before the abandoned call. That count includes every

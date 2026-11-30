@@ -2542,6 +2542,24 @@ this branch, on two engine properties:
   - a stuck value failing;
   - a reading from another session refused;
 - `test_place_map.py`: a comparison checked at both its ends.
+## R5.42 A multi-client effect is a declared gap (#3336, 2026-11-30; SIP-0109 §24ek; the 2.10 plan's item 7, D1)
+
+**What changed.**
+- **A criterion names how many clients its effect needs,** as `players`, 1 by default.
+- **Above 1 is refused at the seam** (`multi_client_criterion`). No vocabulary plays a second client yet, so such an
+  effect can only be declared as a coverage gap (SIP-0109 §24ek), which the ruling accepts by its id.
+- **The multi-client path itself isn't built in 2.10.**
+
+**Why a field and not the text:** matching the words would refuse a correct criterion about "the player's party",
+and pass one that names a second client in a way the match misses (the Spark lane's review). A multi-client effect
+written as single-client fails its play, or is caught by the ruler. The seam can't catch that.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29.
+
+**The tests:** `test_strategy_propose_product_increment.py`, at `handle()`: a criterion with `players: 2` is
+returned by name. `play-scenario-authoring` says a criterion that needs another player sets `players`, and is
+declared as a gap.
+
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed
