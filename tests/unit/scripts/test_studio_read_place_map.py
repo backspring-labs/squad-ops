@@ -47,7 +47,9 @@ def test_the_map_names_the_identity_a_campaign_gives_the_committed_tree(tmp_path
 
     assert (
         _script().committed_tree(repo)
-        == FileTree.of({"README.md": b"# a game\n", "src/Client/Deck.luau": b"return {}\n"}).identity
+        == FileTree.of(
+            {"README.md": b"# a game\n", "src/Client/Deck.luau": b"return {}\n"}
+        ).identity
     )
 
 
