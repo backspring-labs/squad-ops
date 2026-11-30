@@ -45,6 +45,8 @@ def _world(tmp_path, **changes):
         "properties": {"WorldPivot": "4, 3, -8, 1, 0, 0, 0, 1, 0, 0, 0, 1"}
     }
     world["client"]["Workspace.Gate"] = {"properties": {"Position": "0, 3, -60", "Open": False}}
+    # There, and with a pivot that isn't a position the reader can read.
+    world["client"]["Workspace.Sign"] = {"properties": {"WorldPivot": "not a cframe"}}
     return _played(tmp_path, play=world, **changes)
 
 
@@ -106,17 +108,26 @@ async def test_a_walk_that_stops_short_fails_the_setup_naming_the_target_and_the
     assert (entry["stopped_short"], entry["distance"]) == (True, 30.0)
 
 
-async def test_a_move_to_an_instance_that_isnt_there_fails_the_setup_by_name(tmp_path):
-    """Bug caught: a missing target walked to the origin, or read as a point the character
-    happens to stand near."""
-    move = {"action": "move_to_instance", "path": "Workspace.Nowhere", "tolerance": 2,
-            "deadline_s": 5}  # fmt: skip
+@pytest.mark.parametrize(
+    ("target", "says"),
+    [
+        ("Workspace.Nowhere", "Workspace.Nowhere isn't there to walk to"),
+        ("Workspace.Sign", "Workspace.Sign has no position to walk to"),
+    ],
+)
+async def test_a_move_to_an_instance_with_no_position_fails_the_setup_by_name(
+    tmp_path, target, says
+):
+    """Bugs caught: a missing target walked to the origin, or read as a point the character
+    happens to stand near; and one that's there with no position read as missing, which sends
+    its author looking for the wrong defect."""
+    move = {"action": "move_to_instance", "path": target, "tolerance": 2, "deadline_s": 5}
 
     result = await _runner(_world(tmp_path)).run(_request(_moving(move)))
 
     [record] = result.records
     assert record.outcome.value == "setup_failed"
-    assert "Workspace.Nowhere isn't there to walk to" in record.observed
+    assert says in record.observed
 
 
 async def test_a_move_behind_a_transition_arrives_by_its_reading_and_records_where_it_held(
