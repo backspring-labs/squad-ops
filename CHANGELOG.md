@@ -68,6 +68,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     vocabulary's content digest.
 
 ### Fixed
+- **A failed engine switch restores the TensorFold recipe that was serving** (#3353, SIP-0111 §9q): the switch reads
+  the running container's recipe from its own command line before it stops anything, and restores it when a switch
+  to another recipe fails. Ollama is restored only when no recipe was serving, or when that restoration fails too.
+  Production has served on TensorFold since the G4 cutover, so a failed candidate had left it on Ollama.
 - **A deploy record names the inference engine as it runs** (#3340, SIP-0113 §10af, part 1):
   - **What's recorded:** the TensorFold container's image, its whole command line, the recipe whose command line and
     image are exactly those, that recipe file's digest, and the ids the engine lists.
