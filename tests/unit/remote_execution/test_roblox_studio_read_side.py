@@ -262,7 +262,7 @@ async def test_read_back_names_each_way_the_place_differs_from_the_manifest(tmp_
     assert await _runner(_world(tmp_path)).read_back(exact) == []
 
 
-async def test_the_runner_registers_what_it_runs_with_and_serves_play_scenario_alone(tmp_path):
+async def test_the_runner_registers_what_it_runs_with_and_serves_its_two_operations(tmp_path):
     """R4.6 and R2.4. Bugs caught: a worker registered without Studio's version, its channel
     (#3206), the tool digest, the harness's programs or the vocabulary's reader, so a changed
     Studio or harness runs unnoticed; a worker whose Studio isn't up yet failing to register
@@ -274,15 +274,21 @@ async def test_the_runner_registers_what_it_runs_with_and_serves_play_scenario_a
     result = await runner.run(request(ServedOperation("roblox-studio", "capture")))
     not_up = await _runner(_world(tmp_path), OSError("0 Studio processes")).tool_versions()
 
-    # 2 since #3176: gui_state visible reads a screen as enabled.
+    # 2 since #3176: gui_state visible reads a screen as enabled. The state read (#3332) is an
+    # operation of its own, and play_scenario reads what it did.
     assert versions["roblox-studio"] == "2" and versions["studio"] == "0.747.0"
     assert (versions["studio_channel"], not_up["studio_channel"]) == ("production", "unread")
     assert versions["studio_tools"].startswith(f"{len(_tools())}:")
     assert (versions["reader"], len(versions["harness.observe"])) == ("roblox-studio/1", 16)
-    assert runner.serves() == (ServedOperation("roblox-studio", "play_scenario"),)
+    assert len(versions["harness.map"]) == 16
+    assert runner.serves() == (
+        ServedOperation("roblox-studio", "play_scenario"),
+        ServedOperation("roblox-studio", "read_place_state"),
+    )
     assert result.status is OperationStatus.NOT_EXECUTED
     assert (
-        "runs roblox-studio/play_scenario, and was asked for roblox-studio/capture" in result.reason
+        "runs roblox-studio/play_scenario and roblox-studio/read_place_state, and was asked for "
+        "roblox-studio/capture" in result.reason
     )
     assert await runner.health() == "online"
     assert await _runner(_world(tmp_path, studios=[])).health() == "offline"

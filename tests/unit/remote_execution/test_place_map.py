@@ -246,3 +246,59 @@ def test_a_request_that_adds_nothing_keeps_the_identity_it_had_before_adds():
         "68c3deb87222d6b41819f6f0b88528f55ace5a198045b082a7a38633fe82f23e"
     )
     assert "adds" not in yaml.safe_load(stored_change_request(request))
+
+
+_STATES = {
+    "schema": "squadops.place_states/1",
+    "ready": {
+        "observe": {"kind": "gui_state", "path": "PlayerGui.Hud.MenuButton", "state": "visible",
+                    "context": "client"},
+        "expect": {"op": "equals", "value": True},
+    },
+    "states": [
+        {
+            "id": "menu_open",
+            "reading": DOOR_MAP["states"][1]["reading"],
+            "route": DOOR_MAP["states"][1]["route"],
+        }
+    ],
+}  # fmt: skip
+
+
+def test_each_declared_state_is_read_by_a_scenario_its_reader_runs():
+    """Bugs caught: a state's read that doesn't wait for the play to start, so its route clicks
+    before the UI is built; one that reads the map before its reading holds; or a scenario the
+    reader refuses, so no map can be read at all."""
+    from squadops.remote_execution.place_map import PlaceStates
+
+    [(start, none, first), (state, reading, second)] = PlaceStates.from_document(_STATES).scenarios(
+        "fixture/1"
+    )
+
+    assert (start, none, state) == ("start", None, "menu_open")
+    assert reading == _STATES["states"][0]["reading"]
+    for document in (first, second):
+        read_declaration(document, VOCABULARY)
+    assert [a["action"] for a in first["setup"]] == ["wait_until"]
+    assert [a["action"] for a in second["setup"]] == ["wait_until", "click_gui", "wait_until"]
+    assert second["setup"][-1]["observe"] == reading["observe"]
+    assert second["assertions"] == [{"id": "in-state", **reading}]
+
+
+@pytest.mark.parametrize(
+    ("changes", "says"),
+    [
+        ({"schema": "squadops.place_states/0"}, "schema is"),
+        ({"states": [{**_STATES["states"][0], "id": "start"}]}, "named 'start'"),
+        ({"states": [{**_STATES["states"][0], "route": []}]}, "non-empty list of actions"),
+        ({"ready": {"observe": {}}}, "ready is an object of observe and expect"),
+        ({"states": [_STATES["states"][0], _STATES["states"][0]]}, "named twice"),
+    ],
+)
+def test_a_states_declaration_that_cant_be_read_is_refused_by_name(changes, says):
+    """Bug caught: a state reached by nothing read as the start, so two states share one map; or
+    a declaration that names the start twice, so a later read overwrites it."""
+    from squadops.remote_execution.place_map import PlaceStates
+
+    with pytest.raises(PlaceMapError, match=says):
+        PlaceStates.from_document({**_STATES, **changes})

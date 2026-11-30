@@ -22,6 +22,7 @@ import re
 import uuid
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from adapters.remote_execution.game_dev_roblox_studio.session import (
     StudioMcpSession,
@@ -484,6 +485,99 @@ async def baseline(
         raise PlaceReadError(f"the baseline read {len(lines)} lines of {total}")
     text = "\n".join(lines)
     return PlaceBaseline(hashlib.sha256(text.encode()).hexdigest(), tuple(lines))
+
+
+#: The observation kinds the map read lists whole (SIP-0117 R5.39): every attribute and every
+#: ValueBase's value under its roots. A property is listed only from its stated set.
+MAP_ENUMERATES = ("attribute", "value")
+#: The datamodel a play session's context is read in, for the map read (SIP-0117 R5.39).
+_PLAY_DATAMODEL = {"server": "Server", "client": "Client"}
+
+
+async def read_map(
+    session: StudioMcpSession,
+    studio_id: str,
+    context: str,
+    *,
+    page_chars: int = BASELINE_PAGE_CHARS,
+) -> list[dict[str, Any]]:
+    """What the play session holds in ``context`` (``server`` or ``client``), read in pages by
+    the harness's ``map`` program (SIP-0117 R5.39, #3332): its entries, each an instance
+    (``{"e": "i", ...}``), a value (``{"e": "v", ...}``) or a path it couldn't address
+    (``{"e": "skipped", ...}``). The snapshot kept in the session is released however the read
+    ends. Raises :class:`PlaceReadError` when the pages don't add up to one snapshot, an entry
+    isn't JSON, or the program ran in another context than ``context``."""
+    datamodel = _PLAY_DATAMODEL[context]
+    snapshot = uuid.uuid4().hex
+    lines: list[str] = []
+    offset, total = 0, None
+    job = {"context": context, "snapshot": snapshot, "release": False}
+    try:
+        while total is None or offset < total:
+            page = await session.run_program(
+                "map", studio_id, {**job, "offset": offset, "max_chars": page_chars},
+                datamodel=datamodel,
+            )  # fmt: skip
+            if isinstance(page, dict) and "wrong_context" in page:
+                raise PlaceReadError(f"the map read for the {context}: {page['wrong_context']}")
+            if not isinstance(page, dict) or not isinstance(page.get("lines"), list):
+                raise PlaceReadError(f"a map page answered {page!r:.200}")
+            if total is not None and page.get("total") != total:
+                raise PlaceReadError(
+                    f"the map's total moved from {total} to {page.get('total')} between pages"
+                )
+            total = int(page["total"])
+            advanced = int(page["next"])
+            if advanced <= offset and offset < total:
+                raise PlaceReadError(f"a map page at {offset} of {total} didn't advance")
+            lines += [str(line) for line in page["lines"]]
+            offset = advanced
+    finally:
+        await session.run_program(
+            "map", studio_id, {**job, "offset": 0, "max_chars": 1, "release": True},
+            datamodel=datamodel,
+        )  # fmt: skip
+    if len(lines) != total:
+        raise PlaceReadError(f"the map read {len(lines)} entries of {total}")
+    try:
+        entries = [json.loads(line) for line in lines]
+    except ValueError as e:
+        raise PlaceReadError(f"a map entry isn't JSON: {e}") from None
+    if not all(isinstance(e, dict) and e.get("e") in ("i", "v", "skipped") for e in entries):
+        raise PlaceReadError("a map entry is neither an instance, a value nor a skipped path")
+    return entries
+
+
+def map_entries(entries: Mapping[str, list[dict[str, Any]]]) -> dict[str, list[Any]]:
+    """What one state's read holds (SIP-0117 R5.39), as ``squadops.place_map/1`` writes a state's
+    ``instances`` and ``values``, from the map read's ``entries`` in each context, with each path
+    the read couldn't address as ``skipped`` (``<context> <path>: <why>``). An instance read twice
+    in one context (siblings that share a name, which a path can't tell apart) is kept once, as
+    the vocabulary's path reaches the first."""
+    instances: dict[tuple[str, str], dict[str, Any]] = {}
+    values: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    skipped: list[str] = []
+    for context, read in sorted(entries.items()):
+        for e in read:
+            if e["e"] == "skipped":
+                skipped.append(f"{context} {e['p']}: {e['why']}")
+            elif e["e"] == "i":
+                entry = {"path": e["p"], "class": e["c"], "context": context}
+                entry.update(
+                    {k: e[f] for f, k in (("v", "visible"), ("a", "actionable")) if f in e}
+                )
+                instances.setdefault((context, e["p"]), entry)
+            else:
+                values.setdefault(
+                    (context, e["k"], e["p"], e["n"]),
+                    {"kind": e["k"], "path": e["p"], "name": e["n"], "type": e["t"],
+                     "context": context},
+                )  # fmt: skip
+    return {
+        "instances": [instances[k] for k in sorted(instances)],
+        "values": [values[k] for k in sorted(values)],
+        "skipped": skipped,
+    }
 
 
 def baseline_changes(before: PlaceBaseline, after: PlaceBaseline) -> list[str]:

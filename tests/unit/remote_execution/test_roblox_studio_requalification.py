@@ -28,6 +28,7 @@ from adapters.remote_execution.game_dev_roblox_studio.qualification import (
 from adapters.remote_execution.game_dev_roblox_studio.runner import (
     OPERATION,
     PROVIDER,
+    READ_STATE_OPERATION,
     ProvedOn,
     RobloxStudioRunner,
     StudioBusy,
@@ -329,7 +330,10 @@ async def test_the_runtime_is_told_why_a_worker_on_an_unproved_channel_ran_nothi
 
     async with store.exclusive() as tx:
         result = (await tx.operation(queued.operation_id)).result
-    assert worker._runner.serves() == (ServedOperation(PROVIDER, OPERATION),)
+    assert worker._runner.serves() == (
+        ServedOperation(PROVIDER, OPERATION),
+        ServedOperation(PROVIDER, READ_STATE_OPERATION),
+    )
     assert result.status is OperationStatus.NOT_EXECUTED
     assert result.reason.startswith(says), result.reason
     assert result.tool_unready is True

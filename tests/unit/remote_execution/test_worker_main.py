@@ -183,7 +183,8 @@ def test_a_studio_worker_is_built_with_the_runner_its_package_creates(env, tmp_p
 
     runner = worker._runner
     assert [(o.provider, o.operation) for o in runner.serves()] == [
-        ("roblox-studio", "play_scenario")
+        ("roblox-studio", "play_scenario"),
+        ("roblox-studio", "read_place_state"),
     ]
     assert (runner._files.place, runner._files.baseline_digest) == (
         tmp_path / "ta-copy.rbxl",
