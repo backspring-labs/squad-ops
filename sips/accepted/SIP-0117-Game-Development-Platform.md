@@ -219,7 +219,7 @@ phases are in its own ledger.
 | 2.10 item 2: a reading compared with an earlier step's reading (changed, unchanged, or moved by an amount within a band), carrying both readings' session, each one's age and the elapsed time measured between them (R5.41) | **shipped** | 2.10 (PR #3364; closed #3331) |
 | 2.10 item 3: a map of the place for the proposer, with gameplay states, existence, visibility and actionability kept apart, and value types, read by a check at the proposal seam (R5.39) | **shipped** | 2.10 (PRs #3342, #3347, #3350; closed #3332) |
 | 2.10 item 4: one screenshot per play step, tied to its play's source revision, place pin, scenario and session; never an assertion (a numbered amendment in the building PR) | **placed** | 2.10, #3333 |
-| 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (a numbered amendment in the building PR) | **placed** | 2.10, #3336 |
+| 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (R5.42) | **shipped** | 2.10 (PR #3367; closed #3336) |
 | A private product's place map, declared states and state reads are left out of a Release's records by type, named with their reason, whatever a withhold list says (R5.39's evidence; `attach_release_records.py`) | **shipped** | 2.10 (PR #3349, closing #3348) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
