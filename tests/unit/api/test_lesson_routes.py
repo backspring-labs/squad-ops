@@ -577,3 +577,25 @@ async def test_a_draft_records_the_skills_its_cited_dispatch_loaded_from_the_sto
 
     assert drafted["learned_under"] == {"fixture-strat/propose": ["d1"]}
     assert drafted["learned_under_unread"] == [{"source_id": world.cited, "reason": "no_task"}]
+
+
+async def test_an_approvals_replay_runs_are_kept_where_the_first_pass_reads_them(world):
+    """#3297: the runs a replay check's cases came from are what the first-pass figure reads
+    the checked items from. Bugs caught: the field dropped by the route, so every approval reads
+    as ``replay_cases_unknown``; and an approval without it refused, when it's only unknown."""
+    revision_id = world.draft().json()["revision_id"]
+    named = world.approve(
+        revision_id,
+        replay_check={"reference": "replay/x", "result": "held", "runs": ["run_a", "run_b"]},
+    )
+    # Approved beside the first, so its combined check names it (§0.6).
+    unnamed = world.approve(
+        world.draft("another_behavior").json()["revision_id"], checked=[revision_id]
+    )
+
+    assert named.status_code == 201 and unnamed.status_code == 201
+    listed = {x["revision_id"]: x for x in world.client.get(f"{BASE}/lessons").json()}
+    [approval] = listed[revision_id]["approvals"]
+    assert approval["replay_check"]["runs"] == ["run_a", "run_b"]
+    assert named.json()["replay_check"]["runs"] == ["run_a", "run_b"]
+    assert unnamed.json()["replay_check"]["runs"] == []
