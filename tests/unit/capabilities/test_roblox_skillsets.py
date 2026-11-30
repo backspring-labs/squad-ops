@@ -274,6 +274,8 @@ async def test_the_roblox_squad_covers_what_the_first_milestone_requires(catalog
         ("game.gameplay_implementation", "", "neo"),
         ("game.unit_tests", "headless", "eve"),
         (SCENARIO, "play", "eve"),
+        # SIP-0117 R5.39 (#3332): the place's map, read by the runtime before a proposal.
+        ("game.place_map", "play", "eve"),
     ]
 
 

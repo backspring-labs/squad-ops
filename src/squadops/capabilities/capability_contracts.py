@@ -98,6 +98,19 @@ CAPABILITY_CONTRACTS: Mapping[str, CapabilityContractDeclaration] = _declared(
         ),
         modes=(VerificationMode.PLAY, VerificationMode.MULTIPLAYER),
     ),
+    # SIP-0117 R5.39 (#3332), SIP-0118's fifth game contract: the place's map, read by the
+    # runtime before a proposal, state by state, so the proposal seam can check what a scenario
+    # reaches. Run as a remote operation, as a baseline's scenario is.
+    CapabilityContractDeclaration(
+        id="game.place_map",
+        task_type=TaskType.QA_RUN_REMOTE_OPERATION,
+        evidence=(
+            "one read per declared state of the place, each a scenario whose one assertion is the "
+            "state's reading: passed is the state reached, and only then is what the play holds "
+            "read, each instance with whether it's shown and actionable and each value's type"
+        ),
+        modes=(VerificationMode.PLAY,),
+    ),
 )
 
 
