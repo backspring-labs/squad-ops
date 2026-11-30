@@ -40,7 +40,7 @@ Production serves `infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.y
 | what | value |
 |---|---|
 | the envelopes | a fresh stratified selection, by seam and stack, from envelopes captured **after** the 2.3 split (2026-10-12). The 2.3 sets are spent: tuning shaped 2.3's recipe, and its held-out set was 2.3's counted run. 4,637 are stored, about 4,200 of them since then: build authoring 2,137, plan writing 1,508, repair 287, proposal writing 270 (read 2026-11-30) |
-| the split | tuning and held-out, by `engine_replay.py select --seed 3310`, written and its sha256 posted before any call. **Each seam gets at least 20 held-out envelopes,** and the rest follow the stored mix: about 160 in all, with repair and proposal writing at 20 each, not the 10 and 9 the mix alone would give (the MacBook lane's read) |
+| the split | `engine_replay.py select --seed 3310 --captured-after 2026-10-12 --seam-floor 20` (#3368). Strata are task type × stack, each giving 2 tuning and 8 held-out envelopes. **Each seam is topped up to at least 20 held-out envelopes** from its strata's unused members, so a seam with few strata (repair, proposal writing) is read on 20, not 8 or 16 (the MacBook lane's read). The total is what that gives, and it's recorded with the split's sha256, posted before any call |
 | the plan | `engine_replay.py plan --seed 3310`: the held-out order (one seeded shuffle, no envelope twice in a row) and a drift panel of two envelopes per seam and stack |
 | generations | one per envelope per arm, seed 1001, as 2.3 ruled |
 | each call's settings | the envelope's own messages, `max_tokens` and reasoning, at the recipe's `parity_effort`, with production's sampling |
@@ -74,6 +74,7 @@ Production serves `infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.y
 6. **The readings** (§5):
    - `engine_arms.py compare` with R1 as the reference and C1 as the candidate;
    - `engine_arms.py compare` with C1 as the reference and C2 as the candidate, for validity;
+   - `engine_arms.py compare` with R1 as the reference and C2 as the candidate, for C2's p90 against today;
    - `engine_arms.py streams` with C1 as the single-stream arm and C2 as the two-stream arm.
 7. **Production after the run:** the parallel-2 recipe if it passed, the qualified one if it failed, by a switch.
    Then the second client is told it can resume.
@@ -89,7 +90,7 @@ Production serves `infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.y
 | reading | bar | why this value |
 |---|---|---|
 | **Q1 speed:** C1 over R1, the median paired wall-clock ratio (cache-free pairs) | **≤ 1.10**, at a truncation rate no worse than R1's | `--parallel 2` reserves a second lane's KV cache. A single stream may pay something, and a tenth is the most a squad's serial work should give up |
-| **Q1 validity:** paired, on the same envelopes at the same seed. The **net loss** is the envelopes R1 passed and C1 failed, less the reverse | overall, **net loss ≤ 0.05·n**. In each seam, **net loss ≤ max(1, ⌊0.05·n⌋)** | the same model and checkpoint. A margin read as a rate fails a 20-envelope seam on one flip, and a paired count reads the same evidence without that noise |
+| **Q1 validity:** paired, on the same envelopes at the same seed. The **net loss** is the envelopes R1 passed and C1 failed, less the reverse | **net loss ≤ max(1, ⌊0.05·n⌋)**, overall and in each seam (`engine_arms.py compare --validity-margin 0.05`) | the same model and checkpoint. A margin read as a rate fails a 20-envelope seam on one flip, and a paired count reads the same evidence without that noise |
 | **Q2 throughput:** C2's aggregate tokens per second over its span, against C1's | **≥ 1.25** | below that, a second lane doesn't pay for its memory. The uncounted dry run of 2026-11-30 read 1.43 on four tuning envelopes (#3362) |
 | **Q2 latency:** C2's per-call wall-clock against the same call in C1 | **median ≤ 1.75, p90 ≤ 2.25** | each call shares the GPU, so it's slower. A single-stream engine with a second client queues the squad's call behind the other's, up to about 2× for long calls, so these say sharing is no worse than queueing. **The median bar doesn't bind:** with both streams busy, throughput ≈ 2 ÷ the median slowdown, so Q2's throughput bar already holds the median to about 1.6. It's recorded, not tested. The dry run read 1.41, p90 1.48 |
 | **Q2 latency against today:** C2's p90 per-call wall-clock against the same call in R1 | **≤ 2.5** | R1 is what a squad gets today when it's alone. This is the honest baseline for the critical path |
@@ -135,8 +136,9 @@ qualification's TTFT bar is its nearest reading.
 
 1. **#3359:** the adapter's release check on a shared engine. Without it, a cancelled call on the shared engine fails the
    next for nothing.
-2. **#3362:** the replay at N streams and `engine_arms`. `engine_arms` then gains the paired net-loss reading, the
-   seam floor in the selection, and the C2-against-R1 p90 (a streams reading with R1 as its single arm).
+2. **#3362 (merged):** the replay at N streams and `engine_arms`. **#3368:** the paired net-loss reading, the seam
+   floor and the date filter in `select`, and each arm's engine identity. The C2-against-R1 p90 is `compare`'s `p90_ratio`
+   with R1 as the reference and C2 as the candidate. A streams reading refuses two recipes' arms.
 3. **#3363 and #3340's part 2:** the deploy record names the engine's recipe, and each arm's manifest records the
    engine's identity at its start. `engine_arms` refuses arms that differ in anything but the recipe or the stream
    count compared.
