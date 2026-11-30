@@ -521,25 +521,35 @@ def _adds(raw: Any, basis: IncrementBasis) -> tuple[AddedElement, ...]:
                 f"adds: {entry!r} is an object naming its path: {{path}} for an instance, "
                 "{kind, path, name, type} for a value"
             )
-        unknown = sorted(set(entry) - {"path", "kind", "name", "type"})
+        unknown = sorted(set(entry) - {"path", "kind", "name", "type", "context"})
         if unknown:
             raise ChangeRequestError(f"adds: {entry!r} has unknown keys {unknown}")
         path = normalized(entry["path"].strip())
+        context = entry.get("context", "")
+        if not path or not isinstance(context, str):
+            raise ChangeRequestError(
+                f"adds: {entry!r}: its path is non-empty text, and its context, when named, text"
+            )
         if "kind" not in entry:
             if "name" in entry or "type" in entry:
                 raise ChangeRequestError(
                     f"adds: {entry!r} names a value's name or type, and no kind: a value is "
                     "named by the observation that reads it (kind, path, name) and its type"
                 )
-            added.append(AddedElement(path))
+            added.append(AddedElement(path, context=context))
             continue
-        kind, value_type = entry.get("kind"), entry.get("type")
-        if not isinstance(kind, str) or not kind or value_type not in VALUE_TYPES:
+        kind, value_type, name = entry.get("kind"), entry.get("type"), entry.get("name", "")
+        if (
+            not isinstance(kind, str)
+            or not kind
+            or not isinstance(name, str)
+            or value_type not in VALUE_TYPES
+        ):
             raise ChangeRequestError(
-                f"adds: {entry!r}: a value names its observation kind, and its type, one of "
-                f"{', '.join(sorted(VALUE_TYPES))}"
+                f"adds: {entry!r}: a value names its observation kind, its name as text, and its "
+                f"type, one of {', '.join(sorted(VALUE_TYPES))}"
             )
-        added.append(AddedElement(path, kind, str(entry.get("name") or ""), value_type))
+        added.append(AddedElement(path, kind, name, value_type, context))
     return tuple(dict.fromkeys(added))
 
 
@@ -595,11 +605,19 @@ def _authored_fields(payload: dict) -> dict:
     if "adds" in out:
         # SIP-0117 R5.39: as authored, a value's type under ``type``, an instance's path alone.
         out["adds"] = [
-            {"path": a["path"]}
-            if not a["kind"]
-            else {"kind": a["kind"], "path": a["path"], "name": a["name"], "type": a["value_type"]}
+            {
+                **(
+                    {"path": a["path"]}
+                    if not a["kind"]
+                    else {
+                        "kind": a["kind"], "path": a["path"], "name": a["name"],
+                        "type": a["value_type"],
+                    }
+                ),
+                **({"context": a["context"]} if a["context"] else {}),
+            }
             for a in out["adds"]
-        ]
+        ]  # fmt: skip
     if "criterion_files" in out:
         # #2799: a placed file's page loader only where it has one.
         out["criterion_files"] = [
@@ -1619,17 +1637,29 @@ def _adds_refusals(request: ChangeRequest, product: ProductContext) -> list[Prop
     It isn't added, so a check that reads it as new would read the baseline's."""
     if product.place_map is None:
         return []
-    held = {i.path for s in product.place_map.states for i in s.instances}
-    values = {(v.kind, v.path, v.name) for s in product.place_map.states for v in s.values}
+    states = product.place_map.states
+    held = {(i.context, i.path) for s in states for i in s.instances}
+    values = {(v.context, v.kind, v.path, v.name) for s in states for v in s.values}
+
+    def there(a: AddedElement) -> bool:
+        # In the context it's added in; one added in every context is there if any holds it.
+        if a.is_value:
+            return any(
+                (k, p, n) == (a.kind, a.path, a.name) and a.reaches(c) for c, k, p, n in values
+            )
+        return any(p == a.path and a.reaches(c) for c, p in held)
+
     return [
         ProposalRefusal(
             RefusalKind.ADDS_WHAT_IS_THERE,
             f"adds names {a.kind + ' ' if a.is_value else ''}{a.path}"
-            f"{f' {a.name!r}' if a.name else ''}, which the place's map already holds: name only "
-            "what the footprint adds",
+            f"{f' {a.name!r}' if a.name else ''}"
+            f"{f' in the {a.context}' if a.context else ''}, which the place's map already holds "
+            "there: name only what the footprint adds, and the context it's added in when the "
+            "map holds it in another",
         )
         for a in request.adds
-        if ((a.kind, a.path, a.name) in values if a.is_value else a.path in held)
+        if there(a)
     ]
 
 

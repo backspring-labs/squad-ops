@@ -33,13 +33,14 @@ with one of its type: a number with a number, text with text:
 **What your change adds.** A scenario may read an instance or a value your change adds, which the
 map can't hold yet. Name each one in `adds`, beside `footprint`: an instance by its path, a value by
 the observation that reads it and its type. What an added instance holds is added with it. Name only
-what isn't on the map:
+what isn't on the map. One the map holds in another context is named with the context your change
+adds it in (`context: client` or `context: server`):
 
 ```yaml
 adds:
-  - path: "@player.PlayerGui.Hud.Streak"
+  - path: "@player.PlayerGui.Deck.Valve"
   - kind: attribute
     path: "@player"
-    name: "Streak"
+    name: "Valve"
     type: number          # number | text | boolean
 ```
