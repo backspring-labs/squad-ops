@@ -41,6 +41,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - on an element the footprint adds, a `not_equals`, a setup action that needs it, or a precondition on it;
   - a named reading that repeats its own wait after a held key.
 
+- **A scenario can walk the character to a named instance** (#3330; SIP-0117 R5.40; the 2.10 plan's item 1):
+  - `move_to_instance` arrives within a stated tolerance in three dimensions, recording the target, where the
+    character ended and the distance. A walk that stops short is told apart from a deadline;
+  - `move_until` arrives when a declared reading holds, for a target behind a transition such as a teleport, and
+    records where the character stood when it held;
+  - either fails the setup naming its target. The reader stays `roblox-studio/1`, and each play names the
+    vocabulary's content digest.
+
 ### Fixed
 - **An abandoned TensorFold request is confirmed released on a shared engine** (#3351, SIP-0111 §9p): the adapter
   waited for the engine's in-flight count to return to its value before the abandoned call. That count includes every

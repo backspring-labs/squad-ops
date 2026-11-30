@@ -5,6 +5,8 @@
     "click_gui": {"path": "text"},
     "hold_key": {"key": "text", "seconds": "seconds"},
     "move_to": {"point": "point", "deadline_s": "seconds"},
+    "move_to_instance": {"path": "text", "tolerance": "number", "deadline_s": "seconds"},
+    "move_until": {"path": "text", "observe": "observation", "expect": "expectation", "deadline_s": "seconds"},
     "wait_until": {"observe": "observation", "expect": "expectation", "deadline_s": "seconds"}
   },
   "observations": {
