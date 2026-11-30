@@ -34,7 +34,6 @@ from adapters.remote_execution.game_dev_roblox_studio.runner import (
     IDENTITY_PARTS,
     PROVIDER,
     READ_STATE_OPERATION,
-    STATE_NAME,
 )
 from adapters.remote_execution.game_dev_roblox_studio.vocabulary import VOCABULARY
 from squadops.campaigns.evaluator_trees import FileTree
@@ -42,8 +41,14 @@ from squadops.remote_execution.models import (
     AssertionOutcome,
     OperationStatus,
     RemoteOperationRequest,
+    result_defects,
 )
-from squadops.remote_execution.place_map import PlaceMapError, PlaceStates, assembled_map
+from squadops.remote_execution.place_map import (
+    PlaceMapError,
+    PlaceStates,
+    assembled_map,
+    state_from_evidence,
+)
 from squadops.remote_execution.scenario import ScenarioRefused, frozen_scenario, staged_revision
 
 _PREFIX = "SQUADOPS__WORKER__"
@@ -106,6 +111,11 @@ async def read_map(repo: Path, states_file: Path) -> tuple[dict, list[str]]:
             task_id="studio-read-place-map", dispatch_id=f"by-hand-{state_id}",
         )  # fmt: skip
         result = await runner.run(request)
+        # As the requester reads a worker's result, so a read by hand is held to the wire's
+        # limits: one that passes here would pass through a worker.
+        defects = result_defects(request, result)
+        if defects:
+            raise Refused(f"state {state_id}'s result would be refused: {'; '.join(defects)}")
         if result.status is not OperationStatus.COMPLETED:
             raise Refused(f"state {state_id}'s read {result.status.value}: {result.reason}")
         missed = [r for r in result.records if r.outcome is not AssertionOutcome.PASSED]
@@ -114,10 +124,10 @@ async def read_map(repo: Path, states_file: Path) -> tuple[dict, list[str]]:
                 f"state {state_id}'s reading didn't hold after its route: "
                 + "; ".join(f"{r.outcome.value} (observed {r.observed})" for r in missed)
             )
-        item = next((e for e in result.evidence if e.name == STATE_NAME), None)
-        if item is None:
-            raise Refused(f"state {state_id}'s read returned no {STATE_NAME}")
-        held = json.loads(item.content)
+        try:
+            held = state_from_evidence((e.name, e.content) for e in result.evidence)
+        except PlaceMapError as e:
+            raise Refused(f"state {state_id}'s read: {e}") from e
         route = (
             []
             if reading is None

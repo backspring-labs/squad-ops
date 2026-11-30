@@ -8,6 +8,7 @@ is the fixture's (``place_map_fixture``). The seam itself is entered at the prop
 from __future__ import annotations
 
 import copy
+import re
 
 import pytest
 
@@ -472,9 +473,9 @@ def test_the_view_fills_its_budget_tier_by_tier():
     document = door_map(enumerates=["attribute"])
     start = document["states"][0]
     start["instances"] = [
-        {"path": "PlayerGui.Deck", "class": "ScreenGui", "context": "client", "visible": True},
-        {"path": "PlayerGui.Deck.Frame", "class": "Frame", "context": "client", "visible": True},
-        {"path": "PlayerGui.Deck.Frame.Lever", "class": "TextButton", "context": "client",
+        {"path": "PlayerGui.DeckOfTheLongestScreenName", "class": "ScreenGui", "context": "client", "visible": True},
+        {"path": "PlayerGui.DeckOfTheLongestScreenName.Frame", "class": "Frame", "context": "client", "visible": True},
+        {"path": "PlayerGui.DeckOfTheLongestScreenName.Frame.Lever", "class": "TextButton", "context": "client",
          "visible": True, "actionable": True},
         {"path": "Workspace.Yard", "class": "Part", "context": "server"},
     ]  # fmt: skip
@@ -490,13 +491,16 @@ def test_the_view_fills_its_budget_tier_by_tier():
     by_text = {line: line for line in (*inst, *vals)}
     order = [
         next(line for line in inst if "Frame.Lever`" in line),
-        next(line for line in inst if "`PlayerGui.Deck` " in line),
+        next(line for line in inst if "`PlayerGui.DeckOfTheLongestScreenName` " in line),
         next(line for line in vals if "`Gauge`" in line),
-        next(line for line in inst if "`PlayerGui.Deck.Frame` " in line),
+        next(line for line in inst if "`PlayerGui.DeckOfTheLongestScreenName.Frame` " in line),
         next(line for line in vals if "`Transparency`" in line),
         next(line for line in inst if "`Workspace.Yard` " in line),
     ]
     assert set(order) == set(by_text)
+    # The screen's line is longer than the value's, so a value ranked above the screen would fit
+    # in the screen's room, and the order is visible in what's listed.
+    assert len(order[1]) > len(order[2])
 
     for n in range(1, len(order) + 1):
         view = map_view(place_map, budget=sum(len(line) + 1 for line in order[:n]))
@@ -513,3 +517,47 @@ def test_the_view_sums_the_containers_past_the_ones_it_names():
     assert len(view.omitted_lines) == OMITTED_CONTAINERS + 1
     assert view.omitted_lines[-1].startswith("- and ")
     assert "more containers, holding" in view.omitted_lines[-1]
+
+
+def _packed(held: dict) -> list[tuple[str, str]]:
+    from squadops.remote_execution.place_map import state_evidence_parts
+
+    return state_evidence_parts(held, limit=64)
+
+
+def test_a_state_read_travels_in_parts_and_comes_back_whole():
+    """Bug caught: a part dropped or reordered on the way, so the map is read from part of a
+    state and every path past the gap reads as unmapped."""
+    from squadops.remote_execution.place_map import state_evidence_parts, state_from_evidence
+
+    held = {"instances": DOOR_MAP["states"][0]["instances"], "values": [], "skipped": ["x"]}
+
+    parts = state_evidence_parts(held, limit=64)
+
+    assert len(parts) > 3 and all(len(c) <= 64 for _, c in parts)
+    assert state_from_evidence([("console.txt", "noise"), *reversed(parts)]) == held
+
+
+@pytest.mark.parametrize(
+    ("edit", "says"),
+    [
+        (lambda parts: parts[1:], "don't add up"),
+        (lambda parts: [*parts, parts[0]], "came twice"),
+        (lambda parts: [(parts[0][0].replace("-of-", "-of-9"), parts[0][1]), *parts[1:]],
+         "don't add up"),
+        (lambda parts: [(n, "AAAA" + c) for n, c in parts], "doesn't decode"),
+        (lambda parts: [], "parts [] of none"),
+        # Parts that decode, to something that isn't a state's read.
+        (lambda parts: _packed({"instances": [], "values": []}), "isn't a state's"),
+    ],
+)  # fmt: skip
+def test_a_state_reads_evidence_that_doesnt_add_up_is_refused_by_name(edit, says):
+    """Bug caught: a missing, repeated or foreign part read as a smaller state, so the map
+    silently holds less than the place does."""
+    from squadops.remote_execution.place_map import state_evidence_parts, state_from_evidence
+
+    held = {"instances": DOOR_MAP["states"][0]["instances"], "values": [], "skipped": []}
+    parts = state_evidence_parts(held, limit=64)
+
+    with pytest.raises(PlaceMapError, match=re.escape(says)):
+        state_from_evidence(edit(parts))

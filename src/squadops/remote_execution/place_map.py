@@ -24,8 +24,11 @@ doesn't list isn't set anywhere the read reached.
 
 from __future__ import annotations
 
+import base64
 import difflib
+import gzip
 import json
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -846,3 +849,61 @@ def assembled_map(
     }
     PlaceMap.from_document(document)
     return document
+
+
+#: A state read's evidence (R5.39): its instances and values as JSON, gzipped and base64-encoded,
+#: in as many parts as the evidence limit needs, each named ``place_state.<n>-of-<total>.gz.b64``.
+#: A whole place's state is about 4 MB as JSON and 200 KB as one part (Tower Ascension, 2026-11-29).
+STATE_EVIDENCE_PREFIX = "place_state."
+STATE_EVIDENCE_MEDIA_TYPE = "application/gzip+base64"
+
+
+def state_evidence_parts(held: Mapping[str, Any], limit: int) -> list[tuple[str, str]]:
+    """``held`` (a state read's ``instances``, ``values`` and ``skipped``) as evidence parts,
+    each at most ``limit`` bytes: ``(name, content)``, in order."""
+    packed = base64.b64encode(
+        gzip.compress(json.dumps(held, separators=(",", ":")).encode(), mtime=0)
+    ).decode()
+    chunks = [packed[i : i + limit] for i in range(0, len(packed), limit)] or [""]
+    return [
+        (f"{STATE_EVIDENCE_PREFIX}{n}-of-{len(chunks)}.gz.b64", chunk)
+        for n, chunk in enumerate(chunks, 1)
+    ]
+
+
+def state_from_evidence(parts: Iterable[tuple[str, str]]) -> dict[str, Any]:
+    """A state read from its evidence parts, ``(name, content)`` in any order, among any other
+    evidence. Raises ``PlaceMapError`` for a part missing, repeated or of another read's count,
+    or content that doesn't decode to a state's instances, values and skipped paths."""
+    found: dict[int, str] = {}
+    totals: set[int] = set()
+    for name, content in parts:
+        m = _PART.fullmatch(name)
+        if m is None:
+            continue
+        n, total = int(m.group(1)), int(m.group(2))
+        if n in found:
+            raise PlaceMapError(f"the state read's evidence part {n} came twice")
+        found[n] = content
+        totals.add(total)
+    if len(totals) != 1 or sorted(found) != list(range(1, next(iter(totals)) + 1)):
+        raise PlaceMapError(
+            f"the state read's evidence parts don't add up: parts {sorted(found)} of "
+            f"{sorted(totals) or 'none'}"
+        )
+    try:
+        held = json.loads(
+            gzip.decompress(base64.b64decode("".join(found[n] for n in sorted(found))))
+        )
+    except (ValueError, OSError) as e:
+        raise PlaceMapError(f"the state read's evidence doesn't decode: {e}") from None
+    if not isinstance(held, dict) or set(held) != _STATE_KEYS:
+        raise PlaceMapError(
+            "the state read's evidence isn't a state's instances, values and skipped"
+        )
+    return held
+
+
+#: What a state read holds: its instances, its values, and the paths it couldn't address.
+_STATE_KEYS = frozenset({"instances", "values", "skipped"})
+_PART = re.compile(re.escape(STATE_EVIDENCE_PREFIX) + r"(\d+)-of-(\d+)\.gz\.b64")

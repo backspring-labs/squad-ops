@@ -51,7 +51,10 @@ def _runner(reporter: HealthCheckHttpReporter, provider: str | None):
     runner._heartbeat_reporter = reporter
     runner._shutdown_event = asyncio.Event()
     runner._config = (
-        SimpleNamespace(remote_execution=SimpleNamespace(provider=provider))
+        SimpleNamespace(
+            remote_execution=SimpleNamespace(provider=provider),
+            llm=SimpleNamespace(provider="tensorfold", url="http://tensorfold:8080"),
+        )
         if provider is not None
         else None
     )
