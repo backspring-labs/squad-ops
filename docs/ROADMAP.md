@@ -23,7 +23,36 @@ Each even-minor consumer sits strictly behind the release that earns its trust: 
 
 ## Release Timeline
 
-### v2.8.1 (2026-11-20) — Current — what the 2.8 windows met, fixed
+### v2.9.1 (2026-11-29) — Current — what the 2.9 certification window met, fixed small
+
+**v2.9.1, the 2.9 line's first patch** (`docs/plans/2-9-1-plan.md`, adopted 2026-11-28; the cut record is
+`docs/plans/verification-sets/2-9-1-cut-record.md`):
+- **a setup-failure correction that fixes its error is kept** (#3312, SIP-0117 R5.38): the 2.9 window's case 1, where a
+  repaired compile error was thrown away because a newly executed assertion then failed;
+- **a scenario's `move_to` can arrive** (#3298): the harness now reads a player's character as its property;
+- **the Studio worker logs each front reading** (#3303), and **a play's `environment` names the console reader** (#3313),
+  so the worker moves between cycles, never during one;
+- **#3309 moved to 2.10.** The qualification run of the three worker changes together on main waits for the Mac's unlock.
+
+### v2.9.0 (2026-11-28) — evidence a supervised Roblox Campaign can trust, a safe unattended worker, faster plays
+
+**v2.9.0, stabilization, feature-free by rule** (`docs/plans/2-9-0-plan.md`, adopted 2026-11-26; the cut record is
+`docs/plans/verification-sets/2-9-0-cut-record.md`):
+- **the certification window passed** on the final deploy with nobody at the Mac (2026-11-28): cases 1, 2 and 5–13 pass
+  (7 a diagnostic), and 14's shakeout pair stands. Cases 3 and 3b weren't run, by the owner's ruling; 4 is shown by tests,
+  and 4b passed on its stand-in. It took three rehearsals, each one's finding fixed;
+- **a candidate's own setup failure is named and repaired in the run** (#3200, SIP-0117 R5.32, with #3306 naming a
+  script that doesn't compile). One seam finding is placed after the tag (#3312);
+- **an abort governs its remote operations** (#3236, R5.30, R5.34, R5.35), and **every view of a cycle reads one
+  ending** (#3224, #3244): 63 of 63 Roblox cycles agree;
+- **a dedicated worker brings Studio forward only when nobody's input is at risk** (#3193, R5.33, R5.37);
+- **plays are 22.52% faster** on the matched set (#3250, R5.36; interval 21.97–22.83%);
+- **a bounded `qa.test`** (#3182), **a skill's declared stop outranks the task** (#3240), and the FastAPI 0.165, aio-pika
+  10.2 and ruff 0.17 moves (#3101);
+- **what it isn't:** the game didn't improve. Every certified increment is a HUD text-and-visibility change; gameplay is
+  2.10's.
+
+### v2.8.1 (2026-11-20) — what the 2.8 windows met, fixed
 
 **v2.8.1, the 2.8 line's first patch** (`docs/plans/2-8-1-plan.md`, adopted 2026-11-18; the cut record is
 `docs/plans/verification-sets/2-8-1-cut-record.md`):
@@ -1172,7 +1201,7 @@ The following areas are identified for future work but do not block 1.0 readines
 | 2.6.1 | patch: what an operator meets first on 2.6.0, fixed small, **shipped 2026-11-07** (`docs/plans/2-6-1-plan.md`) | **placed by the owner after the 2.6.0 cut (2026-11-07):** console plugins cached by version (Continuum 1.0.3; #2958, #2959); the selected model engine comes back after a reboot (#2932, ask 1); a merged Caddyfile change takes effect on deploy (#2960); a criterion test that asserts nothing is shown against (#2933's prompt work); Home's "New Cycle" button works (#2909); the Signal view no longer stalls the runtime API (#2921, added by the owner). The owner moved #2949's remainder and D1 (a first-emission head pass refused to qa rather than abandoned at row 19) to 2.7 |
 | 2.7 | stabilization, feature-free by rule, **shipped 2026-11-10** (the cut record: `docs/plans/verification-sets/2-7-0-cut-record.md`); **the plan, adopted 2026-11-08** (R1–R9 ruled by the owner), is `docs/plans/2-7-0-plan.md`: the 2.6 line's debts closed. A verdict says what happened (D1, #2933, and the page and criterion readers); a run survives a power loss, a reboot or a redelivered task (#2931, #2932); the overnight soak, scripted on `z_shelfnote`, is a release gate (#2495, #2892); an accepted product increment read end to end on `z_continuum` (#2827) | **one named exception (R2):** a merged contribution syncs its Project (#2862). **Moved to 2.8 (R1, R2):** #2287, #2421, #950, #2781, #2709's lifecycle operations and #2954, so SIP-0112 stays open. **Deferred (R5):** #2782, to the next evaluator cut. Expected: 25 of the 44 issues open at the plan, 20 by work and 5 administrative |
 | 2.8 | **Game development: a squad develops and tests a Roblox game** (SIP-0116 Agent Skillsets, SIP-0117 Game Development Platform, SIP-0118 Game Development Capability Packs; the headline), **in progress** | **the plan, adopted 2026-11-11** (#3051, after an outside review; the nine decisions ruled and the lanes reconciled), is `docs/plans/2-8-0-plan.md`. **The claim:** two consecutive increments of a private copy of Tower Ascension accepted on Studio play evidence, each criterion's named assertion executed and failing on the baseline and passing on the candidate, with a repair diagnostic labelled apart. A go, narrow or stop gate on the Studio adapter, each with its own cut evidence. **Rides along:** #2954, #2287, #2421. **Moved to 2.10 (decision 9):** #2709, #950, #2781 |
-| 2.9 | **Stabilization, feature-free by rule: execution evidence a supervised Roblox Campaign can trust, an unattended worker that is safe, and faster plays**, **in progress** | **the plan, adopted 2026-11-26** (#3249, revision 3, after the owner's outside review of revision 1; rulings D1–D16), is `docs/plans/2-9-0-plan.md`. **The claim:** a recorded result says what ran, what failed and why; an abort, a cancel and a recovery behave deterministically; a dedicated worker plays with nobody at the Mac and never overrides a person; the median play is at least 20% faster on a matched set, or the record says why not. What a squad can be asked to build is unchanged. **Operational truth:** #3235, #3236, #3224, #3244, #3128, #3000, #3110. **Candidate evaluation:** #3200, #3182, #3240, #3243, #3230. **Unattended running and speed:** #3193, #3250. **Dependencies:** #3101, landed before the first live window. **Two lanes,** the Spark and the MacBook, split by host (the plan's §11). **To 2.10:** the game-development capabilities and the certification Campaign |
+| 2.9 | **Stabilization, feature-free by rule: execution evidence a supervised Roblox Campaign can trust, an unattended worker that is safe, and faster plays**, **shipped 2026-11-28** (the cut record: `docs/plans/verification-sets/2-9-0-cut-record.md`) | **the plan, adopted 2026-11-26** (#3249, revision 3, after the owner's outside review of revision 1; rulings D1–D16), is `docs/plans/2-9-0-plan.md`. **The claim:** a recorded result says what ran, what failed and why; an abort, a cancel and a recovery behave deterministically; a dedicated worker plays with nobody at the Mac and never overrides a person; the median play is at least 20% faster on a matched set, or the record says why not. What a squad can be asked to build is unchanged. **Operational truth:** #3235, #3236, #3224, #3244, #3128, #3000, #3110. **Candidate evaluation:** #3200, #3182, #3240, #3243, #3230. **Unattended running and speed:** #3193, #3250. **Dependencies:** #3101, landed before the first live window. **Two lanes,** the Spark and the MacBook, split by host (the plan's §11). **To 2.10:** the game-development capabilities and the certification Campaign |
 
 **3.x: agents running continuously in the world (duty mode).** Deferred here by ruling, and placed by 3.0's plan:
 - SIP-0088 Agent Runtime Modes (umbrella);
@@ -1220,10 +1249,10 @@ The following areas are identified for future work but do not block 1.0 readines
 
 ## Stats
 
-*As of 2026-11-20 (v2.8.1):*
+*As of 2026-11-29 (v2.9.1):*
 
-- **Framework version**: 2.8.1
-- **SIPs** (2026-11-20, after the 2.8.1 sweep, which promoted none; unchanged since the 2.8.0 sweep, which promoted SIP-0116): 71 implemented, 16 accepted (SIP-0088, 0090–0093, 0101, 0102, 0105, 0109–0113, 0115, 0117, 0118), 34 deprecated, plus the unnumbered proposals indexed in `sips/PORTFOLIO.md`
+- **Framework version**: 2.9.1
+- **SIPs** (2026-11-29, after the 2.9.1 sweep, which promoted none; unchanged since the 2.8.0 sweep, which promoted SIP-0116): 71 implemented, 16 accepted (SIP-0088, 0090–0093, 0101, 0102, 0105, 0109–0113, 0115, 0117, 0118), 34 deprecated, plus the unnumbered proposals indexed in `sips/PORTFOLIO.md`
 - **Tests**: 10,000+ passing in the regression suite (all of `tests/unit`, #1316)
 - **Python source**: ~109,000 lines measured 2026-09-17 (`src/` ~84,000 + `adapters/` ~25,000; ~168,000 test lines; ~144,000 lines of Markdown under `docs/` and `sips/`)
 - **~6 months** from initial repo (2025-09-20) to 1.0.0 release (2026-03-10)

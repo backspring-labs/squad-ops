@@ -26,9 +26,12 @@ from typing import Any
 
 from squadops.campaigns.change_request import in_footprint
 from squadops.campaigns.increment_tree import approved_change_request, approved_footprint
+from squadops.cycles.correction_signature import RetestReduction
 from squadops.cycles.models import Cycle
 from squadops.cycles.task_outcome import TaskOutcome
 from squadops.cycles.vault_reads import retrieve_recorded
+from squadops.cycles.verification_integrity import ResultStatus
+from squadops.cycles.verification_normalize import row_is_blocking_failure
 from squadops.projects.configuration import baseline_tree
 from squadops.remote_execution.models import (
     ASSERTION_RECORDS_ARTIFACT_TYPE,
@@ -63,6 +66,86 @@ def attributed_setup_failure(outputs: Mapping[str, Any] | None) -> bool:
     candidate. The correction's gate asks, beside ``has_blocking_failure``."""
     held = (outputs or {}).get(SETUP_ATTRIBUTION_KEY)
     return isinstance(held, Mapping) and held.get("attributed") is True
+
+
+#: What a kept setup-failure repair improved, as ``RetestReduction.improved`` names it.
+SETUP_ESTABLISHED = "setup:established"
+
+
+def setup_correction_progress(
+    round_outputs: Mapping[str, Any] | None, rerun: TaskResult
+) -> RetestReduction | None:
+    """A setup-failure correction's re-run as progress to keep, or ``None`` (#3312).
+
+    R5.32 sends a play whose setup failed to correction for the error it attributed, and that
+    is the claim the correction is judged on. #1522 keeps a repair whose retest cleared what its
+    round failed and broke nothing, but a setup failure has no executed failure to clear: every
+    assertion was unexecuted. So an assertion that executes for the first time and fails reads
+    as the repair breaking it, and a repair that fixed what it was sent for was thrown away. The
+    run then replayed the unrepaired tree for the same error (the 2.9 window's case 1).
+
+    The re-run is kept when all of these hold:
+    - **the round was R5.32's:** its outputs carry an attribution that held. An executed
+      failure's repair is judged as before;
+    - **every assertion executed:** the setup was established. One still unexecuted leaves the
+      repair unverified;
+    - **the same assertions as the round's, each once:** a re-run that lost, repeated or swapped
+      one answers a different question;
+    - **no attributed error still raises:** the reading names none of them at its file with its
+      message. The line can move with the repair, so it isn't compared.
+
+    What the newly executed assertions then show is judged on its own, as the next round's
+    failure: the re-run is that failure, with its own rows.
+    """
+    if not attributed_setup_failure(round_outputs):
+        return None
+    outputs = rerun.outputs or {}
+    rows = [
+        row
+        for row in (outputs.get("validation_result") or {}).get("checks") or ()
+        if isinstance(row, Mapping)
+    ]
+    if not rows or any(row.get("status") == ResultStatus.SKIPPED for row in rows):
+        return None
+    # The re-run answers the round's scenario: the same assertions, each once. A provider's
+    # duplicate or undeclared record is refused upstream (``result_defects``); this holds the
+    # rows this seam reads to the round's, so a re-run that lost or swapped one isn't progress.
+    round_checks = [
+        str(row.get("check"))
+        for row in ((round_outputs or {}).get("validation_result") or {}).get("checks") or ()
+        if isinstance(row, Mapping)
+    ]
+    rerun_checks = [str(row.get("check")) for row in rows]
+    if len(set(rerun_checks)) != len(rerun_checks) or set(rerun_checks) != set(round_checks):
+        return None
+    reading = _candidate_reading(rerun)
+    if reading is None or setup_failed(reading):
+        return None
+    attributed = {
+        (str(error.get("path")), str(error.get("message")))
+        for error in (round_outputs or {})[SETUP_ATTRIBUTION_KEY].get("errors") or ()
+        if isinstance(error, Mapping)
+    }
+    raised = {
+        (str(error.get("path")), str(error.get("message")))
+        for error in reading.get("script_errors") or ()
+        if isinstance(error, Mapping)
+    }
+    if attributed & raised:
+        return None
+    before = frozenset(
+        (str(row.get("check")), "", "not executed")
+        for row in ((round_outputs or {}).get("validation_result") or {}).get("checks") or ()
+        if isinstance(row, Mapping) and row.get("status") == ResultStatus.SKIPPED
+    )
+    after = frozenset(
+        (str(row.get("check")), "", str(row.get("reason") or "failed"))
+        for row in rows
+        if row_is_blocking_failure(dict(row))
+    )
+    return RetestReduction(
+        before=before, after=after, cleared=before, improved=(SETUP_ESTABLISHED,)
+    )
 
 
 async def screen_setup_failure(

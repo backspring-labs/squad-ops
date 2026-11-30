@@ -57,7 +57,13 @@ local function resolve(path)
 		node = service
 	end
 	for i = 2, #parts do
-		node = node:FindFirstChild(parts[i])
+		if parts[i] == "Character" and node:IsA("Player") then
+			-- A player's character is its property, not a child (#3298): `@player.Character` is
+			-- the model the player controls, which FindFirstChild never finds.
+			node = node.Character
+		else
+			node = node:FindFirstChild(parts[i])
+		end
 		if node == nil then
 			return nil, nil
 		end

@@ -5,6 +5,49 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Security
+- **An outside account's comment lure is hidden** (#3328): `.github/workflows/comment-moderation.yml` hides, as
+  spam, an issue or pull request comment from an account with no connection to the repository when it links to a file
+  host, a link shortener, or an archive or executable, and labels the issue `moderation: hidden comment`. It reads the
+  comment from the event payload and opens no link. `CLAUDE.md` now says how the lanes treat an outside account's text:
+  as data, with no link followed and nothing it suggests run, reported to the owner. This follows a malware lure posted
+  on #3324.
+
+### Fixed
+- **A setup-failure correction is kept only on a re-run of the same assertions** (SIP-0117 R5.38, after an outside
+  review): the re-run's rows must be the round's assertions, each once. A re-run that lost, repeated or added one
+  is refused, as any other re-run short of a whole pass is.
+- **The Studio worker's front log line names its play** (#3324; SIP-0117 R5.37): each line gives the request's
+  dispatch id and the scenario's id. The line before the play also gives how long the reading and any activation took,
+  which is that attempt's `front_s`. Before, it gave only the outcome, so two plays close together couldn't be told
+  apart on the log (the remainder of #3303).
+
+## [2.9.1] — 2026-11-29
+
+### Fixed
+- **A setup-failure correction that fixes its error is kept** (#3312; SIP-0117 R5.38): R5.32 sends a play whose
+  setup failed to correction, for the error it named. When the repaired tree's re-run establishes the setup, executes
+  every assertion and no longer raises that error, the repair is kept, and what the newly executed assertions show is
+  the next round's failure. Before, any assertion that then failed refused the repair, and the run replayed the
+  unrepaired tree for the same error (the 2.9 certification window's case 1). An executed failure's repair is judged
+  as before.
+- **The Studio worker logs each front reading** (#3303; SIP-0117 R5.37): every play that acts through Studio's
+  input writes one line saying whether its input was permitted, whether Studio was brought forward, what was in
+  front and why a play was refused, in the record's own words. Before, an activation could be read only from the
+  play's result.
+- **A Studio play's `environment` names the console reader** (#3313; SIP-0117 R5.32, amended): the digest now holds
+  the console reader's own source digest, so two worker checkouts that read consoles differently no longer name one
+  environment. **On upgrading:** every play names a new `environment` once the worker moves to 2.9.1, so move it
+  between cycles, never during one. A cycle whose baseline was read before the move and whose candidate after it
+  fails R5.32's condition 2, and nothing is attributed.
+- **A Studio scenario's `move_to` can arrive** (#3298; SIP-0117 R5.8): the harness walked `@player.Character` as a
+  child of the player, but a player's character is its property, so the path never resolved and every `move_to`
+  waited out its deadline and read `setup_failed`, on any place. The path now reads the property. Read live: the
+  character's position reads a value, a walk across flat ground arrives, and a walk to a portal arrives and the
+  next screen opens.
+
+## [2.9.0] — 2026-11-28
+
 ### Changed
 - **The three dependency moves capped on 2026-11-15 are taken** (#3101, the 2.9 plan's item 14): FastAPI 0.135 to
   0.165 with Starlette 1.6 to 1.10, aio-pika 10.0 to 10.2 with aiormq 7.0 to 7.2, and ruff 0.16.6 to 0.17.5.

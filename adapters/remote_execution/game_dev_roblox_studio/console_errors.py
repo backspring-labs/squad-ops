@@ -34,9 +34,11 @@ A frame names the script by where it runs. A client script runs as a copy under 
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 STACK_BEGIN = "Stack Begin"
 STACK_END = "Stack End"
@@ -63,6 +65,12 @@ class ConsoleError:
     script: str
     line: int
     message: str
+
+
+def reader_digest() -> str:
+    """This reader's own source digest (#3313): a play's ``environment`` names it, so a change to
+    how a console is read moves the environment two readings are compared on."""
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 def place_path(script: str) -> str:

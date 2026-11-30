@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from adapters.remote_execution.game_dev_roblox_studio import runner as runner_module
 from adapters.remote_execution.game_dev_roblox_studio import studio_app
 from adapters.remote_execution.game_dev_roblox_studio.front import (
     ACTIVATION_SECONDS,
@@ -35,6 +36,7 @@ from adapters.remote_execution.game_dev_roblox_studio.front import (
 )
 from adapters.remote_execution.game_dev_roblox_studio.runner import ProvedOn, RobloxStudioRunner
 from adapters.remote_execution.game_dev_roblox_studio.session import StudioMcpSession
+from adapters.remote_execution.game_dev_roblox_studio.stages import STAGES_NAME, PlayStages
 from adapters.remote_execution.memory_worker_registry_store import MemoryWorkerRegistryStore
 from squadops.remote_execution import held_lease
 from squadops.remote_execution.held_lease import HeldLease
@@ -49,6 +51,7 @@ from squadops.remote_execution.workers import (
 from tests.unit.remote_execution.registry_contract import Clock, passing, queue, request
 from tests.unit.remote_execution.test_roblox_studio_cancel import _Deploy
 from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
+    DRIFTED,
     PROVED,
     STANDIN,
     _files,
@@ -682,6 +685,65 @@ async def test_no_record_names_what_was_in_front(tmp_path, permitted):
                         "evidence": [(e.name, e.content) for e in result.evidence]})  # fmt: skip
     assert SECRET not in whole and "Messages" not in whole
     assert _front(result)["front.was"] == "other"
+
+
+@pytest.mark.parametrize(
+    ("mac", "logged"),
+    [
+        ({}, "front before the play (dispatch dispatch-7, scenario C-3): input permitted, "
+             "activated true, was other, in 0.250 s"),
+        ({"lock": (True,)}, "front before the play (dispatch dispatch-7, scenario C-3): input refused, "
+                            "activated false, was other, refused locked, in 0.250 s"),
+        ({"front": STUDIO, "lock": (False, False, True)},
+         "front during the play (dispatch dispatch-7, scenario C-3): input refused, activated false, "
+         "was studio, refused locked_during_play"),
+    ],
+    ids=["an-activation", "a-refusal-before-the-play", "a-stop-during-the-play"],
+)  # fmt: skip
+async def test_each_front_reading_is_one_line_on_the_workers_log(
+    tmp_path, caplog, monkeypatch, mac, logged
+):
+    """#3303, #3324: an activation, a refusal and a stop each say so on the worker's log, with
+    the play they belong to and, before the play, how long the reading took, so "brought forward
+    once" can be read there and tied to its play when plays run close together. Bug caught: a
+    reading the log doesn't show, a line no dispatch can be found from, a time that isn't the
+    result's own ``front_s``, or one that names what a person had in front."""
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(runner_module, "PlayStages",
+                        lambda: PlayStages(clock=lambda: next(ticks) * 0.25))  # fmt: skip
+    world = _played(tmp_path)
+    front_mac = _FrontMac(world, **mac)
+
+    with caplog.at_level("INFO", logger="adapters.remote_execution.game_dev_roblox_studio.runner"):
+        result = await _run(world, front_mac, request=_request(dispatch_id="dispatch-7"))
+
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("front ")]
+    assert logged in lines
+    assert not any(SECRET in line or "Messages" in line for line in lines)
+    if result.status is OperationStatus.COMPLETED:
+        [stages] = [e for e in result.evidence if e.name == STAGES_NAME]
+        assert json.loads(stages.content)["stages"]["front_s"] == 0.25
+
+
+async def test_a_play_begun_again_logs_each_attempts_own_reading_time(
+    tmp_path, caplog, monkeypatch
+):
+    """#3324 over R5.17: a drifted place is reset and the transaction begun again, so the front is
+    read twice and ``stages.json`` sums the two. Bug caught: the second line given the sum, which
+    reads on the log as one slow activation."""
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(runner_module, "PlayStages",
+                        lambda: PlayStages(clock=lambda: next(ticks) * 0.25))  # fmt: skip
+    world = _played(tmp_path, baseline=DRIFTED)
+
+    with caplog.at_level("INFO", logger="adapters.remote_execution.game_dev_roblox_studio.runner"):
+        result = await _run(world, _FrontMac(world))
+
+    assert result.status is OperationStatus.COMPLETED, result.reason
+    times = [r.getMessage().rsplit(", in ", 1)[1] for r in caplog.records
+             if r.getMessage().startswith("front before the play")]  # fmt: skip
+    [stages] = [e for e in result.evidence if e.name == STAGES_NAME]
+    assert (times, json.loads(stages.content)["stages"]["front_s"]) == (["0.250 s", "0.250 s"], 0.5)
 
 
 def test_a_front_record_is_from_the_closed_lists():

@@ -1,0 +1,1006 @@
+version: 2.9.0
+tag: v2.9.0
+previous_tag: v2.8.1
+date: '2026-11-28'
+commit: 53625f904c97a66b9a9b3ecc186def1f8fd2a81a
+narrative: "### Changed\n- **The three dependency moves capped on 2026-11-15 are taken**\
+  \ (#3101, the 2.9 plan's item 14): FastAPI 0.135 to\n  0.165 with Starlette 1.6\
+  \ to 1.10, aio-pika 10.0 to 10.2 with aiormq 7.0 to 7.2, and ruff 0.16.6 to 0.17.5.\n\
+  \  httpx moves to 0.29 and uvicorn to 0.54 with them. The locks were resolved by\
+  \ the `deps refresh` workflow.\n  - **Routes:** from FastAPI 0.136 an included router\
+  \ is one entry in `app.routes`. No runtime code walked the\n    table: the access\
+  \ log's quieted routes are a declared set. The three tests that walked it now read\
+  \ through\n    FastAPI's own `iter_route_contexts` (`tests/unit/api/served_routes.py`).\n\
+  \  - **The publisher:** on a live broker, aio-pika 10.2's returned publish names\
+  \ `NO_ROUTE` and its routing key as\n    before, and the adapter retries it and\
+  \ raises `QueueError`. The failing test had built the error without its\n    frame,\
+  \ which aiormq 7.2 reads to describe it. The adapter now names any failure whose\
+  \ own text can't be\n    built by its type and arguments, so such an error can't\
+  \ replace the publish's failure.\n  - **The evaluator image is cut as `…ruff0.17-eslint10.12-9`.**\
+  \ Lighthouse, axe, ESLint, the driver and the\n    Chromium pin are -8's. A lint\
+  \ reading on -8 or earlier stays its own series.\n  - ruff 0.17.5 reformats no file\
+  \ in the repository.\n- **The Mac's quiet reading counts the worker and Studio by\
+  \ their executables** (#3292): a process whose command\n  line merely named the\
+  \ worker's module, such as the shell taking the reading, was counted as a second\
+  \ worker,\n  with its CPU and memory moved out of \"other\", which the certification\
+  \ window's host bar reads. The worker is\n  now a Python whose arguments run its\
+  \ module, and Studio, Docker and Ollama are read from the executable.\n\n- **A Studio\
+  \ play reads the place's state twice, not three times** (#3250, the 2.9 plan's item\
+  \ 13; SIP-0117\n  R5.36): the read after the sync is gone. The sync writes only\
+  \ the synced folders, which the state read leaves out,\n  so that read saw nothing\
+  \ the read after play doesn't. The pin check's own reading is the play's \"before\"\
+  .\n  - The before set measured the three reads at 67.8 s of a 98.3 s median play;\
+  \ this removes one, about 22.6 s.\n  - A change made while the sync ran, and left\
+  \ in place, is now refused; one undone before play ends passes, which\n    is what\
+  \ is lost. Either is the work's refusal, as before.\n  - A place without a synced\
+  \ root the request writes into is refused by name before anything is written, as\
+  \ the\n    Mac's: the sync would create it, and no play's state could then match\
+  \ its pin.\n\n- **A new loaded check goes in a file of its own** (#3268): `scripts/dev/loaded_checks.d/<issue>.yaml`,\
+  \ read\n  with `loaded_checks.yaml` as one set by `verify_loaded.py`, the verification-set\
+  \ driver and the test that\n  runs each row on the source (`scripts/dev/loaded_check_rows.py`).\
+  \ While every row was appended to the one\n  file's end, any two open pull requests\
+  \ conflicted there, and each merge put every other one in conflict:\n  on 2026-11-26\
+  \ one pull request was resolved three times, each a push and a full CI run. An id\
+  \ held in two\n  files is refused, and a test refuses a row appended to the old\
+  \ file.\n### Added\n- **A Studio play names the script error its console shows,\
+  \ and its environment** (#3200's Studio half; SIP-0117\n  R5.32): the provider fact\
+  \ the six conditions read. Before it, no Studio play could be attributed.\n  - The\
+  \ first error with a stack raised in a staged script is reported as that file, its\
+  \ line and Studio's\n    message, redacted. A failed module load's follow-ons, a\
+  \ probe's own command, a stack with no frame, an error\n    with no stack, and an\
+  \ infinite-yield warning are never reported.\n  - The console is read before play,\
+  \ just after it starts and at the scenario's end, since Studio clears it when\n\
+  \    play starts. Only this play's lines are read, by exact prefixes. One whose\
+  \ window can't be read names no\n    error and no environment.\n  - `environment`\
+  \ is a digest of the provider, the pinned place, the qualified Studio and the harness,\
+  \ named only\n    when the window was read.\n\n- **Each stage of a Studio play is\
+  \ timed, and the worker's Mac can be read for how busy it is** (#3250, the 2.9\n\
+  \  plan's item 13, the instrument only): the certification window's matched sets\
+  \ need to know where a play's\n  ~100 s goes before anything is cut.\n  - A completed\
+  \ play's result carries `stages.json`: the time of each of the transaction's stages,\
+  \ in the order they\n    run, and of each wait the scenario made. A stage that raised\
+  \ is timed to where it stopped and named.\n  - Read live on 2026-11-27: of a 97.2\
+  \ s play, the three reads of the place's non-script state took 22.5 s each,\n  \
+  \  the sync 14.1 s and the scripts' read-back 7.1 s; the scenario itself took 1.8\
+  \ s.\n  - `scripts/dev/host_quiet_reading.py` prints the Mac's load, memory, loaded\
+  \ models, Docker and the CPU and memory\n    of Studio and the worker, with every\
+  \ other process as a count and a total, never by name.\n\n- **A dedicated worker\
+  \ brings Studio to the front, inside its declared window** (#3193; SIP-0117 R5.33;\
+  \ the 2.9\n  plan's item 12): a scenario that clicks acts only on a Studio in front,\
+  \ and a worker that found another app in\n  front refused the play. On a worker\
+  \ its owner declares dedicated, inside the window its owner declares, the\n  runner\
+  \ may now bring the running Studio forward itself, once per operation.\n  - Only\
+  \ when every condition holds: the window, the operation's lease by the serving loop's\
+  \ own record, no\n    keyboard or mouse input for the threshold (at least 60 s),\
+  \ the screen unlocked and the session available,\n    the idle counter and the clock\
+  \ read again immediately before, and a proved Studio running.\n  - After it, Studio\
+  \ must read in front and the idle counter must show nobody arrived. Anything else,\
+  \ or anything\n    unread, is R5.18's refusal as before, flagged `tool_unready`.\n\
+  \  - Each result records `front.activated`, `front.was`, `front.idle_s` and `front.refused`,\
+  \ never which app was in\n    front. The four settings are the owner's; the code\
+  \ ships with none, and without them nothing changes.\n  - R5.18's check now runs\
+  \ after the session opens and the running Studio is held to its proof.\n  - The\
+  \ runbook is `docs/ops/STUDIO_WORKER_RUNBOOK.md`.\n  - `scripts/dev/studio_worker_proof.py`\
+  \ passes the four settings, and names an owner for each round, which the\n    registry\
+  \ has required since R5.30 (#3282): on main the proof raised before its first round.\n\
+  - **Two diagnostics for the 2.9 certification window** (#3284; the pre-registration's\
+  \ cases 9 and 10). Neither is a\n  capability: a cycle that declares a fault is\
+  \ never counted.\n  - `campaign-increment-source-client-stops-corrected`: #3222's\
+  \ client-stops fault with in-run correction on, for\n    the setup failure SIP-0117\
+  \ R5.32 attributes and repairs in the run.\n  - `luau_client_stalls_at_start`, declared\
+  \ by `campaign-increment-source-client-stalls`: the candidate's first\n    client\
+  \ script never finishes where the engine loads it and raises nothing, for the setup\
+  \ failure R5.32 must not\n    attribute. A Campaign's repair cycle is built without\
+  \ it.\n- **A measured set of Studio plays is played and read by one tool** (#3250,\
+  \ the Spark lane's half of the 2.9\n  plan's item 13; the certification pre-registration's\
+  \ amendment 13a). `scripts/dev/measured_play_set.py`:\n  - `play` queues one frozen\
+  \ scenario on the pinned baseline through the runtime's own worker registry, one\
+  \ play\n    at a time, and writes the set's record: each play's claim-to-completion\
+  \ time from the runtime's record of\n    the operation, each stage from the worker's\
+  \ `stages.json`, and the median, the p95 and plays per hour;\n  - `compare` reads\
+  \ a before set and an after set, says whether they are a matched pair and why not,\
+  \ names each\n    play whose outcomes differ, and reads the median's cut against\
+  \ the 20% target;\n  - `host-bar` reads a `host_quiet_reading.py` document against\
+  \ the bar a set's start and end must meet. An\n    unread reading misses it.\n-\
+  \ **The measured sets' quiet bar reads this Mac with Studio idling** (#3250; the\
+  \ certification pre-registration's\n  amendment 13d, the owner's ruling of 2026-11-27):\
+  \ `measured_play_set.py host-bar start` holds the 1-minute load\n  under 2.5, where\
+  \ it held it under 2.0. The 2.0 came from a reading with Studio closed, and a set\
+  \ can only start\n  with it open. Each miss now states the bar it missed from the\
+  \ bar itself.\n- **Isolation between Studio plays is read by a sequence played through\
+  \ the runtime** (#3250; the certification\n  pre-registration's amendment 13b, its\
+  \ case 12). `scripts/dev/play_isolation_sequence.py` builds three trees\n  from\
+  \ the pinned commit (the baseline, one whose scripts leave seven marks, one that\
+  \ reports each mark as\n  present or absent) and plays ten plays of them: after\
+  \ a completed play, after one whose setup failed, after one\n  cancelled while it\
+  \ ran, and two queued together. A marked play must read every mark present, or absent\n\
+  \  elsewhere proves nothing. The marks exist only in a play's staged tree.\n\n###\
+  \ Fixed\n- **A stop a skill declares outranks the task's own requirements** (#3240;\
+  \ SIP-0116 §17aa; the 2.9 plan's\n  item 9): the skills section ranked every part\
+  \ of a skill below the task's requirements, so a task asked for\n  exactly one file\
+  \ could settle a skill's stop against itself and write the artifact the stop exists\
+  \ to\n  prevent. One replay generation in three did, and cited that sentence.\n\
+  \  - The section now names a declared stop as the exception, beside the ordering\
+  \ and again where it ends, with\n    the stops the task's skills declare listed\
+  \ by their opening lines.\n  - A task whose skills declare none, and every task\
+  \ with no skills, renders the prompt it rendered before.\n  - Still to come under\
+  \ #3240: the replay that shows the model stops.\n- **A candidate's script that doesn't\
+  \ compile is named by the Studio console reader** (#3304; SIP-0117 R5.32,\n  amended):\
+  \ Studio writes a parse error as one stackless line naming the script and line,\
+  \ and the reader skipped\n  every stackless line, so a candidate's own syntax error\
+  \ read as no error and its in-run correction was never\n  dispatched (found in the\
+  \ certification's rehearsal 2). The line is now named when its script is a staged\
+  \ one;\n  the follow-ons stay skipped.\n- **The worker's checks guard every play\
+  \ that acts through Studio's input, not only an activation** (#3300;\n  SIP-0117\
+  \ R5.37, the outside review's findings): with Studio already in front, the worker\
+  \ read no lock, idle\n  counter, console session or lease, and played; after its\
+  \ start-up reset that was the usual path.\n  - Every input play now reads them:\
+  \ on a dedicated worker R5.33's conditions 1 to 5, on any worker the lock and\n\
+  \    the console session. The front is read once, with four outcomes, and a failed\
+  \ read refuses with nothing else\n    read.\n  - The activation brings forward the\
+  \ proved Studio by its process id (AppKit through `osascript`), which can't\n  \
+  \  start an app as `open -a` could. It is bounded by the lease's time left, and\
+  \ it runs off the serving loop's\n    event loop.\n  - Immediately before the first\
+  \ input action the lease, the window and the idle counter are read again, and\n\
+  \    before each later one, and as a held key ends, the lock and the counter. A\
+  \ lock or a person's input stops\n    the play as the Mac's (`locked_during_play`,\
+  \ `input_during_play`), never as a failed criterion.\n  - The console session is\
+  \ read entry by entry, so two sessions can't answer for one. Every input play records\n\
+  \    `front.input`, `permitted` or `refused`.\n- **On a product, a plan's `qa.test`\
+  \ names a file one of its runners collects** (#3182, the plan-gate half;\n  SIP-0112\
+  \ H.38; the 2.9 plan's item 8): a `qa.test` naming a source file or a note passed\
+  \ every plan gate,\n  and its task was then shown most or all of the product to\
+  \ write a suite nothing runs.\n  - `validate_qa_suite_collected` reads each `qa.test`\
+  \ file against the product runners' roots and file-name\n    patterns, never its\
+  \ extension, at the framing's gate, the in-run gate and an operator's plan at create.\n\
+  \  - The plan's authors are shown what each runner collects first (`request.plan_test_runners_appendix`).\n\
+  \  - Replayed over 128 stored plans of four products, it refuses none.\n  - Still\
+  \ to come under #3182: the cap on what a `qa.test` is shown, with its replay.\n\
+  - **On a product, a `qa.test` is shown what is beside its suite, and never the tree**\
+  \ (#3182, the prompt half;\n  SIP-0112 H.39; the 2.9 plan's item 8): a suite whose\
+  \ file sat in a source folder was shown that whole\n  top-level directory, and one\
+  \ whose folder matched nothing was shown the whole tree: 141 files and 201 files\n\
+  \  on the product measured.\n  - It is now shown the files in its own folder, the\
+  \ files directly under the product runners' roots, and the\n    code its text names\
+  \ or imports, held to 96,000 characters. A file beside the suite that doesn't fit\
+  \ is\n    named with its size and not shown.\n  - The 2.8 counted run's two `qa.test`\
+  \ prompts are shown exactly what they were shown then.\n  - A sample application's\
+  \ suite is scoped as before.\n- **A cancelled play names what it had run on** (#3236's\
+  \ MacBook half; SIP-0117 R5.34; the 2.9 plan's item 2). The\n  worker answers a\
+  \ cancelled run, and a tool that raised, with an `interrupted` of its own, and that\
+  \ result carried\n  an empty `ran_with`. So a play cancelled part way named no Studio,\
+  \ place or harness.\n  - The runner port gains `running_with()`: what the run in\
+  \ progress has established, each fact once it has been\n    read. The worker reads\
+  \ it after stopping the run and before resetting the tool, and puts it on that result.\n\
+  \  - The Studio runner keeps one record per run, which a completed play's `ran_with`\
+  \ is built from too, so a cancel\n    and a return can't disagree. A cancel before\
+  \ the proof names no Studio, and one before the place was read\n    names no place.\n\
+  \  - A runner that can't say is still answered, with a reason that says so.\n- **A\
+  \ candidate's own setup failure gets one correction in the run** (#3200, the core;\
+  \ SIP-0117 R5.32; the 2.9\n  plan's item 7): a candidate whose client raised as\
+  \ it started read `setup_failed` on every play, which is\n  not executed, so the\
+  \ run made no correction and ended blocked on a fault its first play's log had named.\n\
+  \  - A play's result now names the script errors its provider read (`script_errors`),\
+  \ the registry writes who\n    served each result (`ran_with[\"served_by\"]`), and\
+  \ a provider names a play's environment.\n  - Before such a play is accepted as\
+  \ unverified, six conditions are read from the cycle's records\n    (`remote_execution/setup_attribution.py`).\
+  \ All six holding spends one correction, with the error in its\n    evidence. Any\
+  \ other reading keeps the routing it had, and the reading is kept beside the play's\
+  \ evidence\n    either way.\n  - No unexecuted assertion becomes an executed failure,\
+  \ and with in-run correction off nothing is refused,\n    so the Campaign's repair\
+  \ is still reached.\n  - Still to come under #3200: the Studio provider's half (the\
+  \ MacBook lane), and the played diagnostic.\n- **An accepted QA hand-off reads accepted\
+  \ everywhere** (#3000; SIP-0077 §24a; the 2.9 plan's item 5): a\n  product's `qa.test`\
+  \ whose suite the qa image leaves to the product's own runner replied as a failed\
+  \ task, and\n  three signals were set from that reply before the runner was asked:\
+  \ the Prefect task run read `Failed`, the\n  agent's activity failed with \"left\
+  \ to the product's runner\", and `task.failed` was emitted and counted in\n  `tasks_failed_total`.\
+  \ An accepted run showed a red QA bar.\n  - A hand-off's reply now ends nothing.\
+  \ A new event, `task.handed_off`, records the attempt, and the task run is\n   \
+  \ named `HandedOff` while the product's runner reads the suite.\n  - The task then\
+  \ ends on the verdict, in all four places alike: `Completed`, a completed activity\
+  \ and\n    `task.succeeded` for an accepted pass; `Failed`, a failed activity and\
+  \ `task.failed` for anything else.\n  - The verdict is read before the attempt is\
+  \ routed, so a rejected hand-off's task run is failed before its\n    correction\
+  \ starts.\n  - A suite the image ran and failed, which the runner may overrule (#2818),\
+  \ is still a failed attempt.\n    `dispatch_with_retry` takes a required `hand_off`;\
+  \ `dispatch_task` is unchanged.\n- **Three deploy checks read the version their\
+  \ image's lock pins** (found at the 2.9 interim deploy, 2026-11-27):\n  the two\
+  \ delivered-lint rows expected `ruff 0.16.6` and the agent's delivery row expected\
+  \ `redis 8.1.0`, each\n  written as a literal, and the dependency move of 2026-11-26\
+  \ (#3101) took both past them. `verify_loaded.py` read\n  3 rows as not loaded on\
+  \ a deploy that was right. Each row now compares what runs with the image's own\n\
+  \  `requirements/agent.lock`, and prints both on a mismatch.\n- **A requalification\
+  \ names a tool whose definition changed** (#3230; SIP-0117 R5.31; the 2.9 plan's\
+  \ item 11):\n  a qualification record held one digest for Studio's whole tool list,\
+  \ so a tool redescribed under the same name\n  read `tools added [], removed []`.\
+  \ On 2026-11-20 two such changes were found only by diffing dumps by hand.\n  -\
+  \ The record (schema `squadops.studio-qualification/3`) holds each tool's own digest\
+  \ and `tools_changed`.\n  - The worker's refusal names the tools that differ: `(changed\
+  \ script_read)`, with added and removed beside it.\n  - A pin written under `/2`\
+  \ still pins. Against it the comparison reads unavailable, and the record that\n\
+  \    replaces it holds `tools_changed: null`, never an empty list.\n- **An agent's\
+  \ remote operation is owned by the cycle the runtime holds, and by that cycle's\
+  \ Campaign** (#3236;\n  SIP-0117 R5.35): the agent's create route took the owning\
+  \ cycle on the body's word. It now reads the cycle,\n  refuses one the runtime doesn't\
+  \ hold (`REMOTE_OPERATION_OWNER_UNKNOWN`), and writes the cycle's own Campaign\n\
+  \  onto the operation, so a Campaign's abort reaches it directly.\n- **Every view\
+  \ of a cycle reads the same status and names the same ending** (#3224, #3244; the\
+  \ 2.9 plan's\n  item 3):\n  - **The list's status filter reads what the cycle's\
+  \ own row reads** (#3224). It read the latest run alone,\n    so `squadops cycles\
+  \ list --status completed` returned a cycle whose gate had rejected its plan and\
+  \ whose\n    row read `failed`, and left out of `--status active` a cycle waiting\
+  \ between workloads. Both registries\n    now filter by the one reading, `lifecycle.cycle_reading`:\
+  \ the recorded ending first, then the runs and the\n    workload progress. A batch\
+  \ still costs a fixed number of reads.\n  - **A one-workload cycle names its ending**\
+  \ (#3244). A Campaign's repair or retry cycle ends\n    `single_workload_ended`,\
+  \ and its row read `recorded_ending: null`, so an ended repair cycle couldn't be\
+  \ told\n    from one never ended. The row now names it, with the status of the run\
+  \ it names. A run cancelled on a cycle\n    not itself marked cancelled read `created`;\
+  \ it reads `cancelled`.\n  - The workload-progress alignment and the reading moved\
+  \ from the API's mapping into `cycles/lifecycle.py`,\n    so the route, the list\
+  \ and the registries share one definition.\n- **A hand play's log carries `ran_with`**\
+  \ (#3243; the 2.9 plan's item 10): `scripts/dev/studio_play_scenario.py`\n  printed\
+  \ a play's status, its assertions and its evidence, and dropped the result's `ran_with`.\
+  \ So a hand play's\n  log named neither the Studio it ran on nor the qualification\
+  \ it was held to, and the identity of the 32 hand\n  plays of 2026-11-20 had to\
+  \ be read another way.\n  - The script prints every `ran_with` entry: the qualified\
+  \ and played identities, `qualified_by`, the place\n    baseline, the source revision\
+  \ and the harness digests.\n  - It says whether the play ran on the qualified Studio,\
+  \ and names the parts that differ when it didn't\n    (`runner.identity_difference`).\
+  \ A result with no `ran_with`, or with no Studio identity in it, says so.\n- **A\
+  \ recorded artifact the vault can't return ends the run by name** (#3128, the 2.9\
+  \ plan's item 4): the\n  executor's reads inside a run caught a failed retrieval,\
+  \ logged it and went on. The run then continued without\n  its plan, its skeleton,\
+  \ a checkpoint's file or a seed, and a PRD that couldn't be read was handed to every\n\
+  \  handler as its own artifact id.\n  - Eleven reads now go through `retrieve_recorded`\
+  \ (`cycles/vault_reads.py`): the builder's notes, the forwarded\n    plan and interface\
+  \ manifest, the manifest a run authors and its derived contract, a checkpoint's\
+  \ artifacts,\n    a run's seeds, the PRD (as text and on disk), the plan at the\
+  \ gate, and a source-backed task's checkout\n    manifest and current files.\n \
+  \ - The run ends `infrastructure_failed`, classified `artifact_missing`, `artifact_unreadable`\
+  \ or\n    `artifact_unretrieved`, and its reason names the artifact and what it\
+  \ was to the run.\n  - An input is optional when the run's record holds none of\
+  \ it, which is decided before any read. A plan or\n    manifest that is read and\
+  \ doesn't parse is decided as before.\n  - The same rule at delivery and proposal:\
+  \ the run's files and the verification a campaign branch's head names\n    (`source_delivery`),\
+  \ the requirements source a Campaign names by artifact (`product_proposal`), the\
+  \ head\n    check's criterion files, and an increment's stored baseline readings.\
+  \ An unreadable verification read as\n    \"the vault holds no source verification\
+  \ there\", and an unreadable requirements artifact as \"no artifact the\n    vault\
+  \ holds\"; both now end the run naming the artifact. Each is still said of an artifact\
+  \ that was read and\n    is another kind.\n  - The vault's own `ArtifactNotFoundError`\
+  \ and `ArtifactUnreadableError`, raised by a read in another package\n    that a\
+  \ run reaches, end the run `infrastructure_failed` with the same classifications.\
+  \ They ended it `other`.\n  - A guard, `tests/unit/architecture/test_executor_vault_reads_are_declared.py`,\
+  \ refuses a bare\n    `vault.retrieve` or a `retrieve_or_absent` in `squadops.execution`.\n\
+  - **The Spark's GPU containers come back after a reboot that renumbers the GPU's\
+  \ card** (#3251): the\n  `local-spark` bootstrap wrote the CDI spec once, and the\
+  \ spec names the GPU's `/dev/dri` card by number. On\n  2026-11-23 the GPU came\
+  \ up under another number, and the squad's LLM server and the GPU exporter stayed\
+  \ down.\n  - The bootstrap now installs a `docker.service` drop-in that regenerates\
+  \ the spec whenever Docker starts\n    (`scripts/bootstrap/host/docker-nvidia-cdi.conf`).\
+  \ A failure keeps the old spec and never blocks Docker.\n  - `squadops doctor` checks\
+  \ that every device node the spec names exists, and that the drop-in is installed.\n\
+  - **A gate that can't read its recorded input ends the cycle as the environment's**\
+  \ (#3128; SIP-0109 §24ei;\n  the 2.9 plan's item 4): five reads at the gate between\
+  \ workloads read an artifact the vault couldn't return as\n  one that wasn't there.\
+  \ The gate then found \"no plan\" or \"no manifest\", rejected the plan, and the\
+  \ squad re-rolled\n  its framing for the vault's fault.\n  - The cycle now ends\
+  \ `gate_input_unavailable`, status `failed`, and its recorded ending names the artifact\n\
+  \    (`cycle_ends.detail`, migration 2203). Any other raise at the gate still ends\
+  \ `gate_failed`.\n  - A Campaign reads it on §10's rows 10 and 11, as it reads a\
+  \ cycle held on the store: retried while retry\n    cycles remain, then escalated,\
+  \ and counted toward no limit. The decision's row carries `ending_detail`.\n  -\
+  \ The five reads: the framing gate's scan of the run's artifacts, the manifest a\
+  \ run authored, the seeded\n    manifest, the run's merge decisions, and the contract\
+  \ the cycle is bound to. One that is read and doesn't\n    parse is decided as before.\
+  \ The gate's error for a seeded contract now says it \"doesn't parse\".\n  - Nine\
+  \ plan-gate tests had fixtures naming artifacts their fake vault never held, the\
+  \ bound contract among\n    them, so they ran in bind mode without one. Each fixture\
+  \ now holds what its refs name."
+pull_requests:
+- number: 3315
+  title: 'chore(release): 2.9.0 — evidence a supervised Roblox Campaign can trust,
+    a safe unattended worker, faster plays'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-29'
+- number: 3314
+  title: 'docs(verification-sets): the 2.9 cut record, each item''s done-when read
+    and the certification window'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-28'
+- number: 3311
+  title: 'docs(plans): amendment 13h registers rehearsal 3''s reading, the owner''s
+    rulings for the window and the cut, and a band-margin rule'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-28'
+- number: 3307
+  title: 'docs(plans): amendment 13g registers rehearsal 2, the parse-error finding,
+    a third rehearsal and the stand-ins'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-28'
+- number: 3306
+  title: 'fix(remote-execution): a staged script that doesn''t compile is named by
+    the Studio console reader (SIP-0117 R5.32)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3304
+  merged_at: '2026-11-28'
+- number: 3302
+  title: 'fix(remote-execution): the worker''s checks guard every play that acts through
+    Studio''s input (SIP-0117 R5.37)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3300
+  merged_at: '2026-11-27'
+- number: 3301
+  title: 'docs: SIP-0117 R5.37 and amendment 13f take the outside review before the
+    certification window'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3299
+  title: 'docs(plans): amendment 13e registers rehearsal 1''s reading and how the
+    window runs cases 2 to 6, 8 and 14'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3296
+  title: 'fix(scripts): the measured sets'' quiet bar reads the Mac with Studio idling,
+    by the owner''s ruling (amendment 13d)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3293
+  title: 'fix(scripts): the Mac''s quiet reading counts the worker and Studio by their
+    executables'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3292
+  merged_at: '2026-11-27'
+- number: 3295
+  title: 'docs(sips): SIP-0116 §17aa carries the record of the replay it was waiting
+    on'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3294
+  title: 'docs(plans): the definitions of the certification window''s cases 1, 9,
+    10 and 14, named in amendment 13c'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3291
+  title: 'feat(scripts): isolation between Studio plays is read by a sequence played
+    through the runtime, and amendment 13b names case 12''s tests'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3290
+  title: 'perf(remote-execution): a Studio play reads the place''s state twice, at
+    its pin check and after play (SIP-0117 R5.36)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3289
+  title: 'fix(deploy-checks): three loaded checks read the version their image''s
+    lock pins, not one written into the row'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3287
+  title: 'feat(scripts): a measured set of Studio plays is played through the runtime
+    and read, and the pre-registration''s amendment 13a freezes how'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3288
+  title: 'feat(remote-execution): a Studio play names the script error its console
+    shows, and its environment (SIP-0117 R5.32''s Studio half)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3275
+  title: 'fix(execution): a candidate''s own setup failure gets one correction in
+    the run (SIP-0117 R5.32, the core)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3286
+  title: 'feat(remote-execution): each stage of a Studio play is timed, and the worker''s
+    Mac can be read for how busy it is (the 2.9 plan''s item 13, the instrument)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3279
+  title: 'fix(bootstrap): the local-spark bootstrap installs the GPU spec''s refresh
+    at Docker''s start, and the doctor checks it'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3251
+  merged_at: '2026-11-27'
+- number: 3269
+  title: 'feat(remote-execution): a dedicated worker brings Studio to the front, inside
+    its declared window (#3193, SIP-0117 R5.33)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3193
+  - 3282
+  merged_at: '2026-11-27'
+- number: 3278
+  title: 'fix(api): an agent''s remote operation is owned by the cycle the runtime
+    holds, and by that cycle''s Campaign (SIP-0117 R5.35)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3280
+  title: 'fix(qa): on a product, a qa.test is shown what is beside its suite and never
+    the tree (SIP-0112 H.39)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3182
+  merged_at: '2026-11-27'
+- number: 3285
+  title: 'feat(diagnostics): the 2.9 certification window''s two diagnostics: client-stops
+    with in-run correction on, and a client that stalls and raises nothing'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3267
+  title: 'fix(scripts): a hand play''s log carries ran_with, and says whether the
+    Studios match (#3243)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3243
+  merged_at: '2026-11-27'
+- number: 3283
+  title: 'docs(plans): the 2.9 certification window''s pre-registration'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3276
+  title: 'fix(prompts): a stop a skill declares outranks the task''s own requirements
+    (SIP-0116 §17aa)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3273
+  title: 'fix(cycles): every view of a cycle reads the same status and names the same
+    ending (the 2.9 plan''s item 3)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3224
+  - 3244
+  merged_at: '2026-11-27'
+- number: 3277
+  title: 'fix(remote-execution): a result the worker builds itself names what its
+    run had established (SIP-0117 R5.34)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3281
+  title: 'docs(plans): the 2.9 plan places the five issues filed while the line was
+    built'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-27'
+- number: 3260
+  title: 'fix(cycles): a cycle that needs a worker is created only when its own agent
+    binds remote execution (SIP-0116 §17z)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3235
+  merged_at: '2026-11-27'
+- number: 3263
+  title: 'deps: take FastAPI 0.165, aio-pika 10.2 and ruff 0.17, with the route readers
+    and the publisher on the new versions'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3101
+  merged_at: '2026-11-27'
+- number: 3262
+  title: 'fix(remote-execution): a requalification names a tool whose definition changed
+    (#3230, SIP-0117 R5.31)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3230
+  merged_at: '2026-11-26'
+- number: 3270
+  title: 'fix(cycles): on a product, a plan''s qa.test names a file one of its runners
+    collects (SIP-0112 H.38)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-26'
+- number: 3271
+  title: 'chore(dev): a new loaded check goes in a file of its own, read with the
+    tracked file as one set'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3268
+  merged_at: '2026-11-26'
+- number: 3256
+  title: 'fix(remote-execution): a cycle''s cancel and a Campaign''s abort stop the
+    remote operations they own (SIP-0117 R5.30)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-26'
+- number: 3264
+  title: 'feat(dev): read_cycle_views.py reads every view of a project''s Campaign
+    cycles and names where they differ'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-26'
+- number: 3259
+  title: 'fix(execution): an accepted qa hand-off reads accepted everywhere (#3000,
+    SIP-0077 §24a)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3000
+  merged_at: '2026-11-26'
+- number: 3258
+  title: 'fix(execution): a gate that can''t read its recorded input ends the cycle
+    as the environment''s (#3128, SIP-0109 §24ei)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3128
+  merged_at: '2026-11-26'
+- number: 3257
+  title: 'fix(execution): delivery, the proposal and the head check fail by name on
+    an unreadable artifact, and a guard holds the rule (#3128, the rest of a run''s
+    reads)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-26'
+- number: 3255
+  title: 'fix(dev): safe_merge.sh holds a merge lock, so two waiters released together
+    don''t merge into each other'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-26'
+- number: 3127
+  title: 'test(remote-execution): the path''s _until asks at every turn, so a cut-off
+    worker''s case is decided by its lease'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3110
+  merged_at: '2026-11-26'
+- number: 3254
+  title: 'docs(plans): the 2.9 plan''s adoption — SIP-0117''s two placed rows, the
+    portfolio and the ROADMAP row'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-26'
+- number: 3253
+  title: 'fix(execution): a recorded artifact the vault can''t return ends the run
+    by name (#3128, the run-level reads)'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-26'
+- number: 3252
+  title: 'feat(dev): safe_merge.sh, the merge check both lanes merge through'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-26'
+- number: 3249
+  title: 'docs(plans): the 2.9 plan, revision 3, adopted — the two lanes coordinated'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-26'
+- number: 3248
+  title: 'docs(plans): the 2.9 plan draft, revision 1 — what the 2.8.1 cut settled
+    and placed'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-20'
+- number: 3247
+  title: 'docs(release): the v2.8.1 package — the cut''s evidence, a screenshot, the
+    records on the Release, and the cut''s housekeeping'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-20'
+sip_moves: []
+sip_amendments:
+- sip: SIP-0077-Cycle-Event-System
+  status: implemented
+- sip: SIP-0088-Agent-Runtime-Modes
+  status: accepted
+- sip: SIP-0090-Agent-Embodiment-Substrate
+  status: accepted
+- sip: SIP-0091-Duty-Durability-via-Temporal
+  status: accepted
+- sip: SIP-0092-Implementation-Plan-Improvement
+  status: accepted
+- sip: SIP-0093-Multi-Role-Plan-Authoring
+  status: accepted
+- sip: SIP-0101-Cycle-Replay-Harness
+  status: accepted
+- sip: SIP-0102-Ephemeral-Application-Sandbox
+  status: accepted
+- sip: SIP-0105-Stack-Blueprint-Contract
+  status: accepted
+- sip: SIP-0109-Campaign-Orchestration
+  status: accepted
+- sip: SIP-0110-Cross-Cycle-Memory
+  status: accepted
+- sip: SIP-0111-TensorFold-Provider-Adapter
+  status: accepted
+- sip: SIP-0112-Project-Lifecycle-Management
+  status: accepted
+- sip: SIP-0113-Outcome-Evaluation
+  status: accepted
+- sip: SIP-0115-Project-Goals-Backlog
+  status: accepted
+- sip: SIP-0116-Agent-Skillsets
+  status: implemented
+- sip: SIP-0117-Game-Development-Platform
+  status: accepted
+- sip: SIP-0118-Game-Development-Capability
+  status: accepted
+- sip: SIP-Agent-Comms-Delivery-Guarantees
+  status: proposed
+cycles:
+- cycle_id: cyc_16ab654b904d
+  role: counted
+  captured: true
+  status: completed
+  verdict: accepted
+  verified:
+  - acceptance:count_at_least
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - no_self_mocking_tests
+  - no_stub_fallback_tests
+  - non_stub_files
+  - scenario:S1:hint-visible
+  - scenario:S1:hud-shown
+  - scenario:S2:hint-text
+  - scenario:S2:hud-shown
+  - tests_pass
+  failed: []
+  required_unmet: []
+  unverified: []
+  run_count: 4
+- cycle_id: cyc_314e06cf7986
+  role: counted
+  captured: true
+  status: completed
+  verdict: blocked_unverified
+  verified:
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - no_self_mocking_tests
+  - no_stub_fallback_tests
+  - non_stub_files
+  - scenario:S4:clock-counting
+  - scenario:S4:hud-shown
+  - tests_pass
+  failed: []
+  required_unmet:
+  - scenario:S3:hud-shown
+  - scenario:S3:clock-visible
+  unverified:
+  - scenario:S3:hud-shown
+  - scenario:S3:clock-visible
+  run_count: 4
+- cycle_id: cyc_d3c5a3a2a31c
+  role: counted
+  captured: true
+  status: completed
+  verdict: accepted
+  verified:
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - no_self_mocking_tests
+  - no_stub_fallback_tests
+  - non_stub_files
+  - scenario:S3:clock-visible
+  - scenario:S3:hud-shown
+  - scenario:S4:clock-counting
+  - scenario:S4:hud-shown
+  - tests_pass
+  failed: []
+  required_unmet: []
+  unverified: []
+  run_count: 1
+- cycle_id: cyc_9c9153fc7648
+  role: diagnostic
+  captured: true
+  status: cancelled
+  verdict: blocked_unverified
+  verified:
+  - acceptance:count_at_least
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - no_self_mocking_tests
+  - no_stub_fallback_tests
+  - non_stub_files
+  - scenario:S1:hint-text
+  - scenario:S1:hud-enabled
+  - tests_pass
+  failed: []
+  required_unmet: []
+  unverified: []
+  run_count: 4
+- cycle_id: cyc_acaa85ee4f01
+  role: diagnostic
+  captured: true
+  status: completed
+  verdict: accepted
+  verified:
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - non_stub_files
+  - scenario:S1:hud-enabled
+  - scenario:S1:lobby-text
+  - scenario:S2:hud-enabled
+  - scenario:S2:lobby-visible
+  failed: []
+  required_unmet: []
+  unverified: []
+  run_count: 4
+- cycle_id: cyc_359e79de8c36
+  role: diagnostic
+  captured: true
+  status: completed
+  verdict: blocked_unverified
+  verified:
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - non_stub_files
+  failed: []
+  required_unmet:
+  - scenario:S1:hud-enabled
+  - scenario:S1:lobby-text
+  - scenario:S2:hud-enabled
+  - scenario:S2:lobby-visible
+  unverified:
+  - scenario:S1:hud-enabled
+  - scenario:S1:lobby-text
+  - scenario:S2:hud-enabled
+  - scenario:S2:lobby-visible
+  run_count: 3
+- cycle_id: cyc_ef63a0ae8abf
+  role: diagnostic
+  captured: true
+  status: completed
+  verdict: accepted
+  verified:
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - non_stub_files
+  - scenario:S1:hud-enabled
+  - scenario:S1:lobby-text
+  - scenario:S2:hud-enabled
+  - scenario:S2:lobby-visible
+  failed: []
+  required_unmet: []
+  unverified: []
+  run_count: 1
+- cycle_id: cyc_98ce4f307810
+  role: diagnostic
+  captured: true
+  status: completed
+  verdict: blocked_unverified
+  verified:
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - non_stub_files
+  failed: []
+  required_unmet:
+  - scenario:S1:hud-shown
+  - scenario:S1:lobby-text
+  - scenario:S2:hud-shown
+  - scenario:S2:label-visible
+  unverified:
+  - scenario:S1:hud-shown
+  - scenario:S1:lobby-text
+  - scenario:S2:hud-shown
+  - scenario:S2:label-visible
+  run_count: 3
+- cycle_id: cyc_5521be52cb1e
+  role: diagnostic
+  captured: true
+  status: completed
+  verdict: accepted
+  verified:
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - non_stub_files
+  - scenario:S1:hud-shown
+  - scenario:S1:lobby-text
+  - scenario:S2:hud-shown
+  - scenario:S2:label-visible
+  failed: []
+  required_unmet: []
+  unverified: []
+  run_count: 1
+screenshots:
+- prefect-flow-run-a-setup-failure-named-in-the-run-corrected-and-accepted.png
+showcase:
+  cycle_id: cyc_acaa85ee4f01
+  reason: 'the 2.9 line''s new proof is a candidate''s own setup failure named at
+    its file and line and repaired inside the run (SIP-0117 R5.32): this is the certification
+    window''s case 9, whose injected throw every play named and attributed on all
+    six conditions, with one correction dispatched and the retest accepted. One task
+    title naming a label of the private product is covered'
+  role: diagnostic
+records:
+  asset: squadops-2.9.0-records.tar.gz
+  sha256: 9de8f7136bd9416e777356c9435080ac6f5b28cac5bc0589d0aeb89b906f3857
+  files: 14
+  campaigns: []
+  engine_records: []
+  bytes: 187212
+  attached_at: '2026-11-29T02:18:45Z'
+  scanned:
+    secret_values: 71
+    patterns:
+    - langfuse key
+    - api key (sk-)
+    - jwt
+    - private key
+    heldout_markers: 155
+  withheld:
+  - member: var/verification_sets/2-9-0-certification-rehearsal-1/step-A-case-9.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendments 13f-13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-1/step-B-case-10.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendments 13f-13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-1/step-C-case-11.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendments 13f-13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-1/step-D-case-1.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendments 13f-13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-1/step-D-host-readings.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendments 13f-13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-1/step-E-cases-5-6-8.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendments 13f-13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-2/opening.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13g
+  - member: var/verification_sets/2-9-0-certification-rehearsal-2/step-A-cases-2-5-6-8.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13g
+  - member: var/verification_sets/2-9-0-certification-rehearsal-2/step-B-case-1.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13g
+  - member: var/verification_sets/2-9-0-certification-rehearsal-2/step-C-case-9.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13g
+  - member: var/verification_sets/2-9-0-certification-rehearsal-2/step-D-case-10.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13g
+  - member: var/verification_sets/2-9-0-certification-rehearsal-2/step-E-case-11.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13g
+  - member: var/verification_sets/2-9-0-certification-rehearsal-2/summary.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13g
+  - member: var/verification_sets/2-9-0-certification-rehearsal-3/opening.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-3/step-A-case-1.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-3/step-B-cases-2-5-6-8.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-3/step-C-case-9.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-3/step-D-case-10.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-3/step-E-case-11.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13h
+  - member: var/verification_sets/2-9-0-certification-rehearsal-3/summary.md
+    reason: quotes facts of a private product (its labels, goal text and ruling notes
+      on its scenarios); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+      and amendment 13h
+  - member: var/verification_sets/2-9-0-certification-window/case-1.md
+    reason: quotes facts of a private product (its labels, goal text, scenario readings
+      and ruling notes); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+  - member: var/verification_sets/2-9-0-certification-window/case-10.md
+    reason: quotes facts of a private product (its labels, goal text, scenario readings
+      and ruling notes); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+  - member: var/verification_sets/2-9-0-certification-window/case-11.md
+    reason: quotes facts of a private product (its labels, goal text, scenario readings
+      and ruling notes); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+  - member: var/verification_sets/2-9-0-certification-window/case-13-12.md
+    reason: quotes facts of a private product (its labels, goal text, scenario readings
+      and ruling notes); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+  - member: var/verification_sets/2-9-0-certification-window/case-7.md
+    reason: quotes facts of a private product (its labels, goal text, scenario readings
+      and ruling notes); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+  - member: var/verification_sets/2-9-0-certification-window/case-9.md
+    reason: quotes facts of a private product (its labels, goal text, scenario readings
+      and ruling notes); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+  - member: var/verification_sets/2-9-0-certification-window/cases-2-5-6-8.md
+    reason: quotes facts of a private product (its labels, goal text, scenario readings
+      and ruling notes); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+  - member: var/verification_sets/2-9-0-certification-window/cases-3-3b-4-4b.md
+    reason: quotes facts of a private product (its labels, goal text, scenario readings
+      and ruling notes); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+  - member: var/verification_sets/2-9-0-certification-window/opening.md
+    reason: quotes facts of a private product (its labels, goal text, scenario readings
+      and ruling notes); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md
+  - member: var/verification_sets/2-9-0-certification-window/read_cycle_views.txt
+    reason: quotes facts of a private product (its labels, goal text, scenario readings
+      and ruling notes); the public account of it is docs/plans/verification-sets/2-9-0-cut-record.md

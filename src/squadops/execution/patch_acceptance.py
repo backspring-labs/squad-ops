@@ -68,6 +68,7 @@ from squadops.cycles.verification_contract import VerificationContract
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.cycles.verification_normalize import row_is_blocking_failure
 from squadops.execution.execution_errors import _ExecutionError
+from squadops.execution.setup_failure_correction import setup_correction_progress
 from squadops.projects.derived_profile import runner_holds
 from squadops.stacks.development_profiles import (
     collected_test_patterns_for,
@@ -1137,6 +1138,35 @@ class PatchAcceptance:
             len(unexecuted),
             passed,
         )
+        if not passed and rerun is not None:
+            # R5.32 (#3312): a setup-failure correction is judged by what it was sent to fix.
+            # It established the setup and its error no longer raises, so it is kept, and what
+            # the newly executed assertions show is the next round's failure.
+            reduction = setup_correction_progress(result.outputs, rerun)
+            if reduction is not None:
+                _record_repair_rejection(
+                    repair_rejection_carry,
+                    envelope.task_id,
+                    f"correction attempt {correction_attempts}: the setup-failure repair "
+                    "established the setup, every assertion executed and the attributed error no "
+                    "longer raises — the repair is kept, and the next round starts from its "
+                    "re-run (SIP-0117 R5.32, #3312): "
+                    + (
+                        "; ".join(
+                            f"{row.get('check', '?')}: {row.get('reason') or 'failed'}"
+                            for row in failing
+                        )
+                        or rerun.error
+                        or "no verdict detail"
+                    ),
+                )
+                return _RetestOutcome(
+                    corrected_outputs=dict(result.outputs or {}),
+                    rows=[],
+                    evidence=None,
+                    reduction=reduction,
+                    failed_retest=rerun,
+                )
         if not passed:
             if rerun is None:
                 why = "the operation could not be re-run on the repaired tree"

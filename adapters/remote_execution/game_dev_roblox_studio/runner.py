@@ -37,6 +37,7 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+import logging
 import os
 import plistlib
 import re
@@ -87,6 +88,8 @@ from squadops.remote_execution.scenario import (
 )
 from squadops.remote_execution.workers import ServedOperation
 from squadops.runtime.models import RuntimeStatus
+
+logger = logging.getLogger(__name__)
 
 PROVIDER = "roblox-studio"
 #: This provider's version: what each operation's evidence records it ran with (R4.6). A
@@ -406,6 +409,8 @@ class RobloxStudioRunner(OperationRunnerPort):
                 # every input play, whether or not Studio is in front.
                 with stages.stage("front_s"):
                     front, guard = await self._permit()
+                _log_front(front, "before the play", request, declaration,
+                           seconds=stages.last["front_s"])  # fmt: skip
                 if guard is None:
                     return self._refused_input(request, front)
             with stages.stage("identity_s"):
@@ -469,6 +474,7 @@ class RobloxStudioRunner(OperationRunnerPort):
             playing = False
             if stopped is not None and front is not None:
                 front = front.refusing(stopped.refused, stopped.reason)
+                _log_front(front, "during the play", request, declaration)
                 self._establish(front.ran_with())
                 return self._refused_input(request, front, during=True)
             with stages.stage("baseline_after_s"):
@@ -997,10 +1003,12 @@ def _script_errors(
 
 def _environment(files: PlaceFiles, proved: ProvedOn) -> str:
     """R5.32's environment: equal for two plays only when all this provider holds fixed between
-    them is: the provider and its reader, the pinned place, the qualified Studio, the harness."""
+    them is: the provider, its scenario reader and its console reader (#3313), the pinned place, the
+    qualified Studio, the harness."""
     held = {
         "provider": f"{PROVIDER}@{PROVIDER_VERSION}",
         "reader": VOCABULARY.reader,
+        "console_reader": console_errors.reader_digest(),
         "place": files.baseline_digest,
         **proved.named("qualified"),
         "harness": harness.digests(),
@@ -1023,6 +1031,33 @@ async def _scenario(
         )
     except InputRefused as r:
         return r
+
+
+def _log_front(
+    front: FrontRecord,
+    when: str,
+    request: RemoteOperationRequest,
+    declaration: ScenarioDeclaration,
+    *,
+    seconds: float | None = None,
+) -> None:
+    """One line on the worker's log for each R5.37 reading (#3303): the play it belongs to, by
+    its dispatch and scenario (#3324), whether the input was permitted, whether Studio was
+    brought forward, and why not, then, before the play, how long the reading and any activation
+    took (this attempt's ``front_s``). The record's closed vocabulary only: no app's name or
+    window title, as the record never carries one."""
+    keys = front.ran_with()
+    logger.info(
+        "front %s (dispatch %s, scenario %s): input %s, activated %s, was %s%s%s",
+        when,
+        request.dispatch_id,
+        declaration.scenario_id,
+        keys["front.input"],
+        keys["front.activated"],
+        keys["front.was"],
+        f", refused {keys['front.refused']}" if "front.refused" in keys else "",
+        f", in {seconds:.3f} s" if seconds is not None else "",
+    )
 
 
 def _guarded(guard: InputGuard | None) -> dict[str, Any]:

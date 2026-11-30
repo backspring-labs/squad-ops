@@ -64,6 +64,21 @@ def test_a_name_that_isnt_a_stage_is_refused():
             pass
 
 
+def test_a_stage_run_twice_keeps_its_last_block_beside_the_sum():
+    """#3324: the log gives one reading's time, and ``seconds`` sums a play's attempts (R5.17's
+    second attempt after a drift). Bug caught: the second attempt's log line given both attempts'
+    time, or a block that raised left out of ``last``."""
+    times = iter([0.0, 1.5, 10.0, 10.25])
+    stages = PlayStages(clock=lambda: next(times))
+
+    with stages.stage("front_s"):
+        pass
+    with pytest.raises(RuntimeError), stages.stage("front_s"):
+        raise RuntimeError("the second reading failed")
+
+    assert (stages.seconds["front_s"], stages.last["front_s"]) == (1.75, 0.25)
+
+
 # --- the runner's own stages, over the stand-in StudioMCP --------------------------------------
 
 

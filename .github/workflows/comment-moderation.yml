@@ -1,0 +1,49 @@
+name: comment moderation
+
+# #3328: an issue or pull request comment from an account with no connection to the repository,
+# linking to a file host, a link shortener, or an archive or executable, is hidden as spam and its
+# issue labelled `moderation: hidden comment` (scripts/dev/moderate_comment.py has the rules).
+#
+# issue_comment runs this workflow and its script as they are on the default branch, with a write
+# token, for a fork's pull request too. A comment can't change what judges it. The script reads the
+# comment from the event payload: its text is never put into an expression or a shell here, and no
+# link is opened. pull_request_review_comment isn't a trigger: a fork's pull request runs it from the
+# pull request's own tree with a read-only token, so it could neither be trusted nor hide anything.
+# CLAUDE.md's rule for outside comments covers what this doesn't.
+#
+# The manual dispatch, which only a person with write access can start, hides one named comment and
+# reads it back, proving the token can hide.
+on:
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      hide_comment:
+        description: "The node id of one comment to hide (proves the token can hide)"
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  moderate:
+    name: comment moderation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Judge the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HIDE_COMMENT: ${{ inputs.hide_comment }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            python3 scripts/dev/moderate_comment.py --hide "$HIDE_COMMENT"
+          else
+            python3 scripts/dev/moderate_comment.py --event "$GITHUB_EVENT_PATH"
+          fi
