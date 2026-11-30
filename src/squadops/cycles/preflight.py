@@ -40,6 +40,7 @@ from squadops.capabilities.handlers.fault_injection import (
     validate_declaration,
 )
 from squadops.cycles.agent_config import served_roles
+from squadops.cycles.agent_llm import AgentLLMReport
 from squadops.cycles.check_registry import get_framework_check
 from squadops.cycles.models import (
     REQUIRED_PLAN_ROLES,
@@ -548,6 +549,82 @@ def model_availability_decision(
         if _canonical_model(model) not in pulled_canonical
     ]
     return PreflightDecision(blocking=tuple(findings))
+
+
+def agent_model_decision(
+    profile: SquadProfile, reports: Mapping[str, AgentLLMReport | None]
+) -> PreflightDecision:
+    """Block when an enabled agent's own LLM port lists models and not the one its squad profile
+    gives it; warn when the agent's report can't say (#3261).
+
+    ``reports`` holds each enabled agent's report by its id, as the caller read them. The rule
+    on evidence is :func:`model_availability_decision`'s (SIP-0095 §6.2): only a definitive
+    listing blocks. So a fresh report whose listing lacks the model blocks, and an agent that
+    hasn't reported, isn't being heard from, names no LLM or couldn't list its models warns and
+    allows, naming which. Matching is exact on the canonical tag, as there."""
+    blocking: list[Finding] = []
+    warnings: list[Finding] = []
+    for agent in profile.agents:
+        if not agent.enabled or not agent.model:
+            continue
+        report = reports.get(agent.agent_id)
+        unchecked = _agent_model_unchecked(agent.agent_id, report)
+        if unchecked is not None:
+            warnings.append(
+                Finding(
+                    code="agent_model_unverifiable",
+                    severity="warning",
+                    message=(
+                        f"agent {agent.agent_id}'s model `{agent.model}` (squad profile "
+                        f"`{profile.profile_id}`) wasn't checked against the LLM the agent binds: "
+                        f"{unchecked}"
+                    ),
+                )
+            )
+            continue
+        assert report is not None and report.models is not None
+        if _canonical_model(agent.model) in {_canonical_model(m) for m in report.models}:
+            continue
+        listed = ", ".join(f"`{m}`" for m in report.models[:10]) or "(none)"
+        if len(report.models) > 10:
+            listed += f" (+{len(report.models) - 10} more)"
+        blocking.append(
+            Finding(
+                code="agent_model_unavailable",
+                severity="block",
+                message=(
+                    f"squad profile `{profile.profile_id}` gives agent {agent.agent_id} model "
+                    f"`{agent.model}`, and the LLM that agent binds ({_bound(report)}) lists "
+                    f"{listed}. Recreate the agent on the engine that serves `{agent.model}`, or "
+                    "choose a profile whose models it serves."
+                ),
+            )
+        )
+    return PreflightDecision(blocking=tuple(blocking), warnings=tuple(warnings))
+
+
+def _agent_model_unchecked(agent_id: str, report: AgentLLMReport | None) -> str | None:
+    if report is None:
+        return f"agent {agent_id} has sent this runtime no heartbeat"
+    said = f"build {report.revision or 'unrecorded'}, at {report.reported_at:%Y-%m-%d %H:%M:%S}Z"
+    if not report.fresh:
+        return f"agent {agent_id} isn't being heard from (it last said so with {said})"
+    if report.provider is None:
+        return f"agent {agent_id} doesn't say what LLM it binds ({said}): a build from before agents reported it"
+    if report.models is None:
+        return (
+            f"agent {agent_id}'s own LLM port ({_bound(report)}) couldn't list its models: "
+            f"{report.listing_error or 'no reason given'}"
+        )
+    return None
+
+
+def _bound(report: AgentLLMReport) -> str:
+    at = f" at {report.endpoint}" if report.endpoint else ""
+    return (
+        f"{report.provider}{at}, build {report.revision or 'unrecorded'}, said at "
+        f"{report.reported_at:%Y-%m-%d %H:%M:%S}Z"
+    )
 
 
 def fault_injection_decision(config: Mapping[str, Any]) -> PreflightDecision:

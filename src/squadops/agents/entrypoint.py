@@ -532,6 +532,9 @@ class AgentRunner:
             # agent goes on from its cycle's place instead of counting from the first task.
             create_script_positions(config.comms),
         )
+        # #3261: the heartbeat says which models this port lists, so a cycle's creation checks
+        # this agent's model against the LLM the agent itself binds, not the runtime's.
+        self._llm_port = llm
 
         # Create prompt service
         prompt_repo = create_prompt_repository("filesystem")  # no config field selects it
@@ -1314,6 +1317,34 @@ class AgentRunner:
         config = getattr(self, "_config", None)
         return config.remote_execution.provider if config is not None else None
 
+    async def _llm_report(self) -> dict[str, Any] | None:
+        """What this process's own LLM port binds and lists, as the heartbeat reports it
+        (#3261). ``None`` before the configuration is loaded.
+
+        A listing is asked of the port at most every :data:`LLM_LISTING_EVERY_S`, and a failed
+        one is asked again at the next heartbeat. It is bounded by
+        :data:`LLM_LISTING_TIMEOUT_S`, so an engine that doesn't answer never holds the
+        heartbeat past it."""
+        config = getattr(self, "_config", None)
+        if config is None:
+            return None
+        port = getattr(self, "_llm_port", None)
+        now = asyncio.get_running_loop().time()
+        listed = getattr(self, "_llm_listing", None)
+        if port is not None and (listed is None or now - listed[0] >= LLM_LISTING_EVERY_S):
+            models, error = await _listed_models(port)
+            listed = (now, models, error)
+            self._llm_listing = listed if models is not None else None
+        models, error = (
+            (listed[1], listed[2]) if listed else (None, "the agent's LLM port isn't bound yet")
+        )
+        return {
+            "provider": config.llm.provider,
+            "endpoint": _endpoint(config.llm.url),
+            "models": models,
+            "listing_error": error,
+        }
+
     async def _send_heartbeat(self) -> None:
         """Send a single heartbeat."""
         if not self._heartbeat_reporter:
@@ -1329,10 +1360,47 @@ class AgentRunner:
             # configuration that binds it. A cycle whose work needs a worker is refused at
             # creation when the agent that would ask for it says ``none``.
             remote_execution=self._bound_remote_execution(),
+            # #3261: the LLM this process's own port binds and the models it lists. A cycle's
+            # creation checks each agent's model against this, not against the runtime's port.
+            llm=await self._llm_report(),
         )
         logger.debug(
             "Heartbeat sent", extra={"agent_id": self.agent_id, "state": self._lifecycle_state}
         )
+
+
+#: How often the heartbeat asks the agent's LLM port for its models (#3261): soon enough that
+#: an engine switch the agent wasn't recreated for is read within minutes.
+LLM_LISTING_EVERY_S = 120.0
+#: The longest a listing may hold a heartbeat.
+LLM_LISTING_TIMEOUT_S = 5.0
+
+
+async def _listed_models(port: Any) -> tuple[list[str] | None, str | None]:
+    """The model names ``port`` lists, or ``None`` and why it couldn't (#3261)."""
+    from squadops.ports.llm.provider import LLMCapability
+
+    try:
+        if not port.supports(LLMCapability.MODEL_LISTING):
+            return None, "its provider lists no models"
+        raw = await asyncio.wait_for(port.list_available_models(), LLM_LISTING_TIMEOUT_S)
+    except TimeoutError:
+        return None, f"the listing didn't answer within {LLM_LISTING_TIMEOUT_S:g}s"
+    except Exception as exc:  # noqa: BLE001 — an unreachable engine is what the report says
+        return None, f"{type(exc).__name__}: {exc}"[:300]
+    return sorted({m.name for m in raw if m.name}), None
+
+
+def _endpoint(url: str | None) -> str | None:
+    """``url`` without its credentials, query or fragment: where the port sends its calls."""
+    if not url:
+        return None
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    port = f":{parts.port}" if parts.port else ""
+    return f"{parts.scheme}://{host}{port}{parts.path}" if parts.scheme else url.split("?")[0]
 
 
 def setup_signal_handlers(runner: AgentRunner) -> None:

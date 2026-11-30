@@ -69,6 +69,7 @@ from squadops.capabilities.tool_checks import (
     availability_findings,
     required_tools,
 )
+from squadops.cycles.agent_llm import AgentLLMReader
 from squadops.cycles.check_tooling import resolve_provisioned_tooling
 from squadops.cycles.contract_derivation import (
     ContractDerivationError,
@@ -104,6 +105,7 @@ from squadops.cycles.models import (
 from squadops.cycles.preflight import (
     Finding,
     PreflightDecision,
+    agent_model_decision,
     bind_mode_authoring_decision,
     builder_build_profile_decision,
     combine,
@@ -186,6 +188,19 @@ async def _pulled_model_names(port: Any | None) -> list[str] | None:
         logger.info("preflight_model_list_unverifiable", extra={"error": str(exc)})
         return None
     return [m.name for m in raw if m.name]
+
+
+async def _agent_model_decision(
+    profile: SquadProfile, agent_llm: AgentLLMReader | None
+) -> PreflightDecision:
+    """Each enabled agent's model against the LLM that agent reports it binds (#3261). A runtime
+    that keeps no agent reports (``agent_llm`` is ``None``) checks only its own port, as before."""
+    if agent_llm is None:
+        return PreflightDecision()
+    reports = {
+        a.agent_id: await agent_llm(a.agent_id) for a in profile.agents if a.enabled and a.model
+    }
+    return agent_model_decision(profile, reports)
 
 
 async def _sandbox_preflight_decision() -> PreflightDecision:
@@ -326,6 +341,7 @@ async def _run_create_preflight(
     campaign_cycle: bool,
     source_backed: bool = False,
     tools: ToolPreflight | None = None,
+    agent_llm: AgentLLMReader | None = None,
 ) -> tuple[Finding, ...]:
     """SIP-0095 create-time preflight: fail fast BEFORE persist/dispatch.
 
@@ -365,6 +381,9 @@ async def _run_create_preflight(
         # SIP-0112 E.4.3: an external product's cycle starts from its tree, never a stack's.
         source_backed_stack_decision(config, source_backed=source_backed),
         model_availability_decision(profile, await _pulled_model_names(llm_port)),
+        # #3261 (SIP-0095 §15a): each agent binds its own LLM port, so its model is checked
+        # against what that agent lists too. The runtime's port says nothing of an agent's.
+        await _agent_model_decision(profile, agent_llm),
         # #1145: pulled is not the same as registered. A model the backend serves but
         # MODEL_SPECS does not know runs with the overflow guard disabled and a
         # different completion budget than a registered model on the same capability —
@@ -572,6 +591,8 @@ class CreationPorts:
     remote_execution: Any | None = None
     #: #3235: what each agent reports of its own remote-execution port, from its heartbeat.
     agent_report: AgentReport | None = None
+    #: #3261: what each agent reports of its own LLM port, from its heartbeat.
+    agent_llm: AgentLLMReader | None = None
     #: SIP-0116 §17n (#3042): the managed clone a repository-backed cycle's product is read from,
     #: for the authorities its tools are checked against. Optional, as the vault is: a runtime
     #: with none refuses a tool whose authority asks for the product, naming why.
@@ -601,6 +622,7 @@ class CreationPorts:
             sandbox_client=get_sandbox_client(request),
             remote_execution=get_remote_execution(request),
             agent_report=optional(lambda r: get_health_checker(r).agent_remote_execution),
+            agent_llm=optional(lambda r: get_health_checker(r).agent_llm),
             source_repository=optional(get_source_repository),
         )
 
@@ -925,6 +947,7 @@ async def prepare_cycle(
             artifact_vault=ports.artifact_vault,
             execution_overrides=body.execution_overrides or {},
         ),
+        agent_llm=ports.agent_llm,
     )
 
     # SIP-0101 Slice 3: replay declaration validated + interim compatibility
