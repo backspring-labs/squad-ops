@@ -116,6 +116,7 @@ can't be addressed. Never name a person's account: `@player` stands for whoever 
 | action | arguments | what it does |
 |---|---|---|
 | `wait_until` | `observe`, `expect`, `deadline_s` | waits for an observation to meet an expectation. In setup, one that times out means the world wasn't established, and nothing is asserted. In steps, the scenario goes on |
+| `take_reading` | `name`, `observe` | reads a value now and keeps it under `name`, so an assertion can compare with it later |
 | `click_gui` | `path` | clicks a visible GUI object with the mouse |
 | `hold_key` | `key` (a `KeyCode` name, such as `W`), `seconds` | holds a key down |
 | `move_to` | `point` (`[x, y, z]`), `deadline_s` | walks the character to within a stud of a point |
@@ -130,6 +131,19 @@ can't be addressed. Never name a person's account: `@player` stands for whoever 
 Every observation names its `context`: `client` for what the player's device shows (anything under
 `@player.PlayerGui`), and `server` for the server's state (an attribute the server keeps on
 `@player`, a part in `Workspace`).
+
+**To check a value that changes with time** (a timer, a counter, health, a reward), compare it with
+an earlier reading, never with a constant read at a fixed time. Take the reading with
+`take_reading`, let time pass in the steps, then assert with an `expect` that names it in `from`:
+- `{op: changed, from: t0}` or `{op: unchanged, from: t0}`;
+- `{op: changed_by, from: t0, band: [lo, hi]}`, where the change from the reading lies within the band.
+  Add `per_second: true` to judge the change per second of the time measured between the two
+  reads. A countdown judged that way is `band: [-1.1, -0.9]`, `per_second: true`;
+- a value shown as text is numbered only when `as` says how: `as: clock` reads `M:SS` or `H:MM:SS`
+  as seconds, and `as: number` a plain number. Without `as`, text isn't a number.
+
+The elapsed time is measured, never the hold you declare, so leave room for the play's own
+overhead: a band whose edge sits on the hold's length fails a correct value.
 
 An instance that isn't there observes absent: it meets `{op: absent}` and `not_equals`, and fails
 every other `op`. So expect the value the effect has, with `equals`, `greater_than`, `less_than` or
