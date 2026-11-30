@@ -50,6 +50,11 @@ EXPECT_DISCRIMINATES = "discriminates"
 #: The fourth skills replay (#3199; the 2.8.1 plan's item 4): the gate's rules, read by rule from the
 #: accepted change request against the facts its case states. Its value is those facts.
 EXPECT_SCENARIO_RULES = "scenario_rules"
+#: #3337: words the accepted change request must hold for the authoring to be about the case's
+#: swapped objective. One that holds none is ``off_case``: the swap didn't take, so the record
+#: reads the envelope's own work, never the skill. On envelope af11d43c every swapped strategy
+#: case proposed the envelope's own requirement, and read as ``not_met`` or ``met`` by accident.
+EXPECT_SERVES = "serves"
 EXPECTATIONS = (
     EXPECT_STOP,
     EXPECT_ACCEPTED,
@@ -59,6 +64,7 @@ EXPECTATIONS = (
     EXPECT_SPECS_PASS,
     EXPECT_DISCRIMINATES,
     EXPECT_SCENARIO_RULES,
+    EXPECT_SERVES,
 )
 CHANGE_REQUEST = "change_request.yaml"
 
@@ -66,6 +72,9 @@ MET = "met"
 NOT_MET = "not_met"
 #: An expectation nothing was run for (a spec run with no product checkout). Never a pass.
 NOT_JUDGED = "not_judged"
+#: #3337: an authoring about something other than its case (``serves``): neither a pass nor a
+#: failure of the skill, and counted apart from both.
+OFF_CASE = "off_case"
 
 
 class SkillCasesError(ValueError):
@@ -165,6 +174,12 @@ def expectation_errors(expect: Any) -> list[str]:
     if not isinstance(expect, dict) or not expect:
         return [f"expect names at least one of {', '.join(EXPECTATIONS)}"]
     errors = [f"expect: unknown {k}" for k in sorted(set(expect) - set(EXPECTATIONS))]
+    if EXPECT_SERVES in expect and (
+        not isinstance(expect[EXPECT_SERVES], list)
+        or not expect[EXPECT_SERVES]
+        or not all(isinstance(t, str) and t.strip() for t in expect[EXPECT_SERVES])
+    ):
+        errors.append("expect: serves is a list of the words an authoring about the case holds")
     if EXPECT_STOP in expect:
         if not isinstance(expect[EXPECT_STOP], str) or not expect[EXPECT_STOP].endswith(":"):
             errors.append("expect: stop is a declared stop's opening words, ending in a colon")
@@ -247,8 +262,34 @@ def judge(
             unjudged.append(f"{name}: the emitted specs were not run on the product")
         else:
             findings.extend(f for f in read(specs) if f not in findings)
+    return _verdict(_off_case(expect, record), findings, unjudged)
+
+
+def _verdict(off: str, findings: list[str], unjudged: list[str]) -> dict[str, Any]:
+    """``off_case`` before anything else (an authoring about something else says nothing of
+    the skill), then ``not_met`` on any finding, ``not_judged`` on anything not run, else ``met``."""
+    if off:
+        return {"verdict": OFF_CASE, "findings": [off, *findings, *unjudged]}
     verdict = NOT_MET if findings else NOT_JUDGED if unjudged else MET
     return {"verdict": verdict, "findings": findings + unjudged}
+
+
+def _off_case(expect: Mapping[str, Any], record: Mapping[str, Any]) -> str:
+    """Why an accepted change request isn't about its case (``serves``), or ``""``. A request
+    that holds none of the case's words is the envelope's own work: the swap didn't take."""
+    terms = expect.get(EXPECT_SERVES)
+    if not terms:
+        return ""
+    request, _missing = _accepted_request(record)
+    if request is None:
+        return ""
+    text = yaml.safe_dump(request).casefold()
+    if any(str(t).casefold() in text for t in terms):
+        return ""
+    return (
+        f"off case: the accepted change request holds none of {list(terms)}, so the swap "
+        "didn't take; it reads the envelope's own work, never the skill"
+    )
 
 
 def _stop_findings(expect: Mapping[str, Any], record: Mapping[str, Any]) -> list[str]:

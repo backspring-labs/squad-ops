@@ -13,6 +13,7 @@ from squadops.memory.skill_replay import (
     MET,
     NOT_JUDGED,
     NOT_MET,
+    OFF_CASE,
     SkillCasesError,
     judge,
     read_cases,
@@ -743,3 +744,61 @@ def test_the_shipped_progression_case_names_the_count_no_play_reaches():
         "no criterion is headless, and part of the item is a state no play reaches"
         in (verdict["findings"])
     )
+
+
+# #3337: on envelope af11d43c every swapped strategy case proposed the envelope's own shop
+# requirement, whatever objective the case swapped in, and read as not_met (or met, where only
+# acceptance was expected). Invented values: a lives label, and a discount rule.
+
+_SHOP = {
+    "id": "T1",
+    "statement": "Ten or more items cost 10% less",
+    "surface_kind": "package",
+    "observable": "Headless. ShopRules.total(10, 5) is 45. Fails on: no discount.",
+}
+
+
+@pytest.mark.parametrize(
+    ("criteria", "expect", "verdict"),
+    [
+        # The envelope's own work under a lives-label case: neither a pass nor a failure.
+        ([_SHOP], {"accepted": True, "serves": ["lives"]}, OFF_CASE),
+        ([_SHOP], {"scenario_criterion": True, "serves": ["lives"]}, OFF_CASE),
+        # About the case: judged as before.
+        ([{**_SHOP, "statement": "The lives label reads 5 lives left"}],
+         {"accepted": True, "serves": ["lives"]}, MET),
+        # Words are matched without case.
+        ([{**_SHOP, "statement": "LIVES"}], {"accepted": True, "serves": ["lives"]}, MET),
+    ],
+)  # fmt: skip
+def test_an_authoring_about_another_objective_is_off_case(criteria, expect, verdict):
+    """Bugs caught: the envelope's own work read as the skill failing a case it never saw (a
+    replay that refuses a skill for nothing), or as meeting one it never answered (an
+    acceptance-only case met by a discount rule)."""
+    judged = judge(expect, _record(*criteria))
+
+    assert judged["verdict"] == verdict
+    if verdict == OFF_CASE:
+        assert judged["findings"][0].startswith("off case: the accepted change request holds none")
+
+
+def test_a_refused_answer_is_judged_as_refused_not_off_case():
+    """Bug caught: an answer the handler refused read as off case, hiding the refusal."""
+    judged = judge(
+        {"accepted": True, "serves": ["lives"]},
+        {"success": False, "error": "refused", "artifacts": []},
+    )
+
+    assert judged["verdict"] == NOT_MET
+
+
+@pytest.mark.parametrize("serves", [[], "lives", [""], [3]])
+def test_a_misstated_serves_is_refused_when_the_cases_are_read(serves):
+    """Bug caught: a ``serves`` that matches nothing, or everything, silently judging cases."""
+    text = _CASES.replace(
+        'expect: {stop: "no scenario:"}',
+        "expect: " + __import__("json").dumps({"accepted": True, "serves": serves}),
+    )
+
+    with pytest.raises(SkillCasesError, match="serves is a list"):
+        read_cases(text)

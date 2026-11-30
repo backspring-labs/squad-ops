@@ -52,6 +52,11 @@
 # - **The stated limit: no by-play half.** Invented objectives have no accepted trees to play, and a
 #   case is never drawn from the product, whichever goal set it's in. A by-play half, if built later,
 #   runs on a fixture place.
+# - **Each swapped strategy case says what an authoring about it holds** (`serves`). On envelope
+#   af11d43c the swaps didn't take: every strategy case, in both arms, proposed the envelope's own
+#   requirement, so `roblox-skills-v5-today` and `-revised` measured the envelope (the Spark lane,
+#   2026-11-30). An accepted request holding none of a case's words now reads `off_case`, apart
+#   from met and not met. b1 and b2 carry none here: #3378 moves them to a private file.
 # - **Not judged:** whether a move names an instance the game has. The objectives are invented, so
 #   every path is the proposal's own choice.
 
@@ -84,7 +89,7 @@ cases:
           with five lives.
       - path: [resolved_config, campaign_proposal, objective, allowed_scope]
         value: ["src/**", "tests/**/*.spec.luau"]
-    expect: {accepted: true, scenario_criterion: true}
+    expect: {accepted: true, scenario_criterion: true, serves: ["lives"]}
 
   - id: strategy-title-screen
     task_type: strategy.propose_increment
@@ -98,7 +103,7 @@ cases:
         value: The title screen shows a Credits button below its Settings button.
       - path: [resolved_config, campaign_proposal, objective, allowed_scope]
         value: ["src/**", "tests/**/*.spec.luau"]
-    expect: {accepted: true, scenario_criterion: true}
+    expect: {accepted: true, scenario_criterion: true, serves: ["credits"]}
 
   - id: strategy-unobservable
     task_type: strategy.propose_increment
@@ -129,7 +134,7 @@ cases:
           and the character menu shows that count.
       - path: [resolved_config, campaign_proposal, objective, allowed_scope]
         value: ["src/**", "tests/**/*.spec.luau"]
-    expect: {accepted: true}
+    expect: {accepted: true, serves: ["potion"]}
 
   - id: dev-capture
     task_type: development.develop
@@ -271,6 +276,7 @@ cases:
         value: ["src/**", "tests/**/*.spec.luau"]
     expect:
       accepted: true
+      serves: [windmill, battery]
       scenario_criterion: true
       scenario_rules:
         sentences:
@@ -311,6 +317,7 @@ cases:
         value: ["src/**", "tests/**/*.spec.luau"]
     expect:
       accepted: true
+      serves: [valve, gauge]
       scenario_criterion: true
       scenario_rules:
         sentences:
