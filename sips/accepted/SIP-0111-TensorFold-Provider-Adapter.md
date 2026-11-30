@@ -1254,6 +1254,11 @@ Now the switch reads which recipe the running container serves before it stops a
 `candidates/qwen27b-nvfp4-parallel2.yaml`'s exactly. Tests: a failed switch with that recipe resident restores it. When
 the restoration fails too, it restores Ollama. With no recipe resident, it restores Ollama as before.
 
+**A refusal restores nothing (2026-11-30).** A switch refused because the box isn't free fails before anything is
+stopped, so the engine that served still serves. It's recorded as `refused`, with nothing restored and no deploy
+written. On 2026-11-30 the box check refused a switch because an escalated Campaign was open, and the failure path
+restored Ollama anyway, stopping the TensorFold that was serving.
+
 **Who ruled.** The Spark lane, as a fix inside §5.6's intent (restore what served). It's recorded here for the owner.
 
 ### 9r. A disk floor before a checkpoint is pulled or an engine image built (2026-11-30, §5.7; #3355; the Spark lane's fix, found by 2.10 Phase 0's gap assessment)

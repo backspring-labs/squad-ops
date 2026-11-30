@@ -130,6 +130,11 @@ class SwitchFailed(RuntimeError):
     """A step of the switch failed; the caller restores Ollama."""
 
 
+class SwitchRefused(SwitchFailed):
+    """The switch was refused before anything was stopped: the box isn't free. Nothing changed,
+    so nothing is restored (2026-11-30: a refused switch fell back to Ollama all the same)."""
+
+
 @dataclass
 class Record:
     path: Path
@@ -719,7 +724,7 @@ def to_tensorfold(rec: Record, recipe_path: Path, ready_timeout: float) -> None:
     recipe = load_recipe(recipe_path)
     held = box_work()
     if held:
-        raise SwitchFailed(f"the box is not free: {'; '.join(held)}")
+        raise SwitchRefused(f"the box is not free: {'; '.join(held)}")
     rec.write("box_held", recipe=recipe["name"])
     stop_ollama(rec)
     stop_tensorfold(rec)  # another recipe may be resident: one engine, one recipe, at a time
@@ -771,6 +776,34 @@ def main() -> int:
         return 5
 
 
+#: What a switch step can raise, short of a bug: each is a failure the switch restores after.
+_STEP_ERRORS = (SwitchFailed, httpx.HTTPError, subprocess.TimeoutExpired, OSError, ValueError)
+
+
+def restore_after_failed_switch(
+    rec: Record, attempted: Path, previous: Path | None, ready_timeout: float
+) -> int:
+    """After a switch to ``attempted`` failed past its start: the TensorFold recipe that was
+    serving (#3353), and Ollama when there was none, it was the one attempted, or that fails too.
+    2 when restored, 3 when nothing could be."""
+    if previous is not None and previous.resolve() != attempted.resolve():
+        try:
+            to_tensorfold(rec, previous, ready_timeout)
+            rec.write("restored", engine="tensorfold", recipe=str(previous.relative_to(RECIPES)))
+            record_deploy(rec, "to-tensorfold (restoration)")
+            return 2
+        except _STEP_ERRORS as again:
+            rec.write("restoration_to_previous_failed", error=str(again)[:500])
+    try:
+        to_ollama(rec)
+        rec.write("restored", engine="ollama")
+    except Exception as restore_exc:  # noqa: BLE001 — say so loudly; nothing is left running
+        rec.write("RESTORATION_FAILED", error=str(restore_exc)[:500])
+        return 3
+    record_deploy(rec, "to-ollama (restoration)")
+    return 2
+
+
 def switch(args: argparse.Namespace, rec: Record) -> int:
     """One command that moves an engine, under the host's lock. Exits 0 when it completed and
     recorded the deploy, 2 when it failed, 3 when a restoration failed, and 4 when it completed but
@@ -782,7 +815,7 @@ def switch(args: argparse.Namespace, rec: Record) -> int:
             # Asked for, not a restoration: the clients are recreated, so nothing may be running.
             held = box_work()
             if held:
-                raise SwitchFailed(f"the box is not free: {'; '.join(held)}")
+                raise SwitchRefused(f"the box is not free: {'; '.join(held)}")
             to_ollama(rec)
         elif args.command == "restore":
             if not restore(rec):
@@ -797,36 +830,17 @@ def switch(args: argparse.Namespace, rec: Record) -> int:
         recorded = record_deploy(rec, args.command)
         rec.write("done", command=args.command)
         return 0 if recorded else 4
-    except (SwitchFailed, httpx.HTTPError, subprocess.TimeoutExpired, OSError, ValueError) as exc:
+    except SwitchRefused as exc:
+        # Refused before anything stopped: the engine that served still serves. Nothing to restore.
+        rec.write("refused", error=str(exc)[:500])
+        return 2
+    except _STEP_ERRORS as exc:
         rec.write("failed", error=str(exc)[:500])
         if args.command == "restore":
             rec.write("RESTORATION_FAILED", error=str(exc)[:500])
             return 3
         if args.command == "to-tensorfold":
-            if previous is not None and previous.resolve() != args.recipe.resolve():
-                # #3353: back to the TensorFold recipe that was serving, before Ollama.
-                try:
-                    to_tensorfold(rec, previous, args.ready_timeout)
-                    rec.write(
-                        "restored", engine="tensorfold", recipe=str(previous.relative_to(RECIPES))
-                    )
-                    record_deploy(rec, "to-tensorfold (restoration)")
-                    return 2
-                except (
-                    SwitchFailed,
-                    httpx.HTTPError,
-                    subprocess.TimeoutExpired,
-                    OSError,
-                    ValueError,
-                ) as again:  # noqa: E501
-                    rec.write("restoration_to_previous_failed", error=str(again)[:500])
-            try:
-                to_ollama(rec)
-                rec.write("restored", engine="ollama")
-            except Exception as restore_exc:  # noqa: BLE001 — say so loudly; nothing is left running
-                rec.write("RESTORATION_FAILED", error=str(restore_exc)[:500])
-                return 3
-            record_deploy(rec, "to-ollama (restoration)")
+            return restore_after_failed_switch(rec, args.recipe, previous, args.ready_timeout)
         return 2
 
 
