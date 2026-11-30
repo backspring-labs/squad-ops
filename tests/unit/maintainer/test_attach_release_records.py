@@ -598,3 +598,72 @@ def _approved_with(box, tmp_path, monkeypatch, *args) -> str:
         m.setattr(attach.subprocess, "run", lambda *a, **k: pytest.fail("preview acted"))
         assert _run(box, tmp_path, *args) == 0
     return hashlib.sha256((tmp_path / "squadops-1.8.1-records.tar.gz").read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("member", "text", "says"),
+    [
+        (
+            "var/verification_sets/1-8-1-diagnostics/map.json",
+            '{"schema": "squadops.place_map/1", "states": []}\n',
+            "a place map",
+        ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/states.json",
+            '{"schema": "squadops.place_states/1", "states": []}\n',
+            "a place's declared states",
+        ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/operation.json",
+            '{"evidence": [{"name": "x", "media_type": "application/gzip+base64"}]}\n',
+            "a state read's packed evidence",
+        ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/place_state.1-of-2.gz.b64",
+            "H4sIAAAAAAAA\n",
+            "a state read's packed evidence",
+        ),
+    ],
+    ids=["a-map", "declared-states", "an-operation-holding-packed-evidence", "a-packed-part"],
+)
+def test_a_private_products_structure_is_left_out_by_type_and_recorded(
+    box, tmp_path, monkeypatch, member, text, says
+):
+    """#3348. Bug caught: a place map or a state read, which lists a private product's whole
+    structure and holds no credential or held-out value, carried onto the public Release because
+    neither scan recognises it, or left out with no record of why."""
+    _write(box / member, text)
+    digest = _approved(box, tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        attach.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "")
+    )
+
+    assert _run(box, tmp_path, "--upload", "--expect-sha256", digest) == 0
+
+    package = box / "site" / "content" / "releases" / "v1.8.1" / "package.yaml"
+    [left] = yaml.safe_load(package.read_text())["records"]["withheld"]
+    assert left["member"] == member and left["reason"].startswith(says)
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        names = tar.getnames()
+    assert not [n for n in names if n.endswith(member.rsplit("/", 1)[1])]
+    assert [n for n in names if n.endswith("roll-01.json")]
+
+
+def test_a_withhold_list_cant_put_a_place_map_back_and_prose_about_one_is_kept(
+    box, tmp_path, capsys
+):
+    """The edges: the type rule runs first, so a list naming the map leaves its entry unmatched
+    rather than deciding for it; and a record that only mentions a place map is carried."""
+    sets = box / "var" / "verification_sets" / "1-8-1-diagnostics"
+    _write(sets / "map.json", '{"schema": "squadops.place_map/1"}\n')
+    _write(sets / "notes.md", "the proposer was shown the place map's reduced view\n")
+    listed = tmp_path / "withhold.yaml"
+    listed.write_text(yaml.safe_dump([{"member": "*/map.json", "reason": "listed by hand"}]))
+
+    assert _run(box, tmp_path, "--withhold", str(listed)) == 0
+
+    out = capsys.readouterr().out
+    assert "withheld: var/verification_sets/1-8-1-diagnostics/map.json — a place map" in out
+    assert "a withhold entry matched no record: */map.json" in out
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        assert [n for n in tar.getnames() if n.endswith("notes.md")]

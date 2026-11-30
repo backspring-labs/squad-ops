@@ -48,6 +48,11 @@ It does three things:
    **A file is left out only through a withhold list** (``--withhold <yaml>``): entries of
    ``member`` (a glob over the names in the tarball) and ``reason``. The preview prints each
    member withheld and why, and the upload records them in the package.
+
+   **Except a private product's structure, left out by type** (#3348): a file holding a place
+   map, a place's declared states or a state read's packed evidence (SIP-0117 R5.39) lists a
+   product's whole structure, which neither scan can recognise. It is left out whatever the
+   withhold list says, and named with its reason as a withheld file is.
 3. **Upload** (``--upload`` only) with ``gh release upload``, then write the asset's name,
    sha256, file count and size into the release package, so the page names what the Release
    carries. The upload requires ``--expect-sha256``, the checksum the preview printed and the
@@ -368,6 +373,53 @@ class Withheld:
     reason: str
 
 
+#: A private product's structure (#3348), by what marks it: each is left out of every Release.
+#: A place map and a place's declared states name their schema; a state read's evidence names
+#: its media type, and each of its parts is named ``place_state.<n>-of-<total>.gz.b64``.
+PRODUCT_STRUCTURE = (
+    ("squadops.place_map/1", "a place map: the product's whole structure (SIP-0117 R5.39)"),
+    (
+        "squadops.place_states/1",
+        "a place's declared states, its owner's: routes into the product (SIP-0117 R5.39)",
+    ),
+    (
+        "application/gzip+base64",
+        "a state read's packed evidence: the product's whole structure (SIP-0117 R5.39)",
+    ),
+)
+_STATE_PART = re.compile(r"place_state\.\d+-of-\d+\.gz\.b64$")
+
+
+def _text_of(name: str, path: Path) -> str:
+    data = path.read_bytes()
+    if name.endswith(".gz"):
+        try:
+            data = gzip.decompress(data)
+        except OSError:
+            pass
+    return data.decode("utf-8", errors="ignore")
+
+
+def product_structure(
+    members: Sequence[tuple[str, Path]],
+) -> tuple[list[tuple[str, Path]], list[Withheld]]:
+    """The members kept, and each one left out because it holds a private product's structure
+    (#3348), with why. Read before any withhold list, which can't put one back."""
+    kept: list[tuple[str, Path]] = []
+    left: list[Withheld] = []
+    for name, path in members:
+        if _STATE_PART.search(name):
+            left.append(Withheld(name, PRODUCT_STRUCTURE[2][1]))
+            continue
+        text = _text_of(name, path)
+        reason = next((why for marker, why in PRODUCT_STRUCTURE if marker in text), None)
+        if reason is None:
+            kept.append((name, path))
+        else:
+            left.append(Withheld(name, reason))
+    return kept, left
+
+
 def read_withhold(path: Path) -> list[tuple[str, str]]:
     """``(glob, reason)`` for each entry of a withhold list. Raises ``ValueError`` for an entry
     with no member or no reason: a file left out of a Release says why."""
@@ -516,10 +568,11 @@ def main(
     package = main_path / RELEASES / tag / "package.yaml"
     campaigns = collect_campaigns(main_path, tag)
     engines = collect_engine_records(main_path, tag)
-    members, withheld, unmatched = withhold(
-        collect_records(main_path, line, args.archive_root) + campaigns.members + engines.members,
-        entries,
+    collected, structural = product_structure(
+        collect_records(main_path, line, args.archive_root) + campaigns.members + engines.members
     )
+    members, withheld, unmatched = withhold(collected, entries)
+    withheld = structural + withheld
     if not members:
         print(
             f"no records named for {line} under {main_path / RECORDS}, and no campaign or "
