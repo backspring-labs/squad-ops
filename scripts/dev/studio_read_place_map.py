@@ -140,6 +140,7 @@ async def read_map(repo: Path, states_file: Path) -> tuple[dict, list[str]]:
             baseline_tree=tree,
             provenance={k: v for k, v in provenance.items() if v},
             enumerates=place.MAP_ENUMERATES,
+            controls=place.MAP_CONTROLS,
             reads=reads,
         )
     except PlaceMapError as e:

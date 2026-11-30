@@ -61,7 +61,7 @@ def test_a_click_on_what_neither_the_map_nor_the_change_holds_is_named_with_the_
     [finding] = place_findings(_declaration(), _MAP)
 
     assert finding.kind == "unmapped"
-    assert "step 2 (click_gui) acts on PlayerGui.DoorPanel.OpenButton" in finding.detail
+    assert "step 2 (click_gui) names PlayerGui.DoorPanel.OpenButton" in finding.detail
 
 
 @pytest.mark.parametrize(
@@ -69,21 +69,21 @@ def test_a_click_on_what_neither_the_map_nor_the_change_holds_is_named_with_the_
     [
         # In the server, where the client's UI isn't: the map says which context holds it.
         (
-            {"kind": "gui_state", "path": "PlayerGui.Hud.MenuButton", "state": "visible"},
+            {"kind": "gui_state", "path": "PlayerGui.Deck.Lever", "state": "visible"},
             {"op": "equals", "value": True},
             "unmapped",
-            "holds it in another context, in menu_open, start",
+            "holds it in another context, in crate_open, start",
         ),
         # An attribute the game sets nowhere, on an instance that is there.
         (
-            {"kind": "attribute", "path": "Workspace.Door", "name": "Level"},
+            {"kind": "attribute", "path": "Workspace.Door", "name": "Dial"},
             {"op": "equals", "value": 2},
             "unmapped",
             "the place sets no such value there in any state",
         ),
         # The 2.9 rehearsals' defect: a key written as text where the game holds a number.
         (
-            {"kind": "attribute", "path": "Workspace.Door", "name": "Floor"},
+            {"kind": "attribute", "path": "Workspace.Door", "name": "Gauge"},
             {"op": "equals", "value": "2"},
             "mistyped",
             "compares it with '2' (text), and the place holds that value as number",
@@ -95,7 +95,7 @@ def test_a_click_on_what_neither_the_map_nor_the_change_holds_is_named_with_the_
             "holds that value as boolean, not a number",
         ),
         (
-            {"kind": "attribute", "path": "Workspace.Door", "name": "Floor"},
+            {"kind": "attribute", "path": "Workspace.Door", "name": "Gauge"},
             {"op": "contains", "value": "2"},
             "mistyped",
             "holds that value as number, not text",
@@ -127,10 +127,10 @@ def test_a_click_on_a_control_no_state_shows_is_named_not_actionable_with_each_s
     """Bug caught: existence read as reachability. 2.9.1's hand plays stopped at a control that
     existed but wasn't shown for the state the play was in."""
     hidden = _declaration(
-        steps=[{"action": "click_gui", "path": "PlayerGui.Hud.Menu.Close"}],
+        steps=[{"action": "click_gui", "path": "PlayerGui.Deck.Crate.Bench"}],
     )
     shown_somewhere = _MAP.states[1].instances[3]
-    assert shown_somewhere.actionable  # the fixture's menu_open state shows it
+    assert shown_somewhere.actionable  # the fixture's crate_open state shows it
 
     assert place_findings(hidden, _MAP) == []
     never = PlaceMap.from_document(door_map(states=[DOOR_MAP["states"][0]]))
@@ -144,7 +144,7 @@ def test_what_an_added_instance_holds_is_added_with_it_and_a_wait_is_read_too():
     setup wait's own observation never read, so a wait on an unmapped path passes."""
     wait = {
         "action": "wait_until",
-        "observe": {"kind": "value", "path": "Workspace.Timer", "context": "server"},
+        "observe": {"kind": "value", "path": "Workspace.Rack", "context": "server"},
         "expect": {"op": "greater_than", "value": 0},
         "deadline_s": 5,
     }
@@ -153,8 +153,8 @@ def test_what_an_added_instance_holds_is_added_with_it_and_a_wait_is_read_too():
     findings = place_findings(declaration, _MAP, [_PANEL])
 
     assert _kinds(findings) == ["unmapped"]
-    assert findings[0].detail.startswith("setup 2 (wait_until) reads value Workspace.Timer")
-    added = [_PANEL, AddedElement("Workspace.Timer", "value", "", "number")]
+    assert findings[0].detail.startswith("setup 2 (wait_until) reads value Workspace.Rack")
+    added = [_PANEL, AddedElement("Workspace.Rack", "value", "", "number")]
     assert place_findings(declaration, _MAP, added) == []
 
 
@@ -162,10 +162,10 @@ def test_a_value_the_change_adds_is_compared_with_its_declared_type():
     """Bug caught: an added value exempt from the type check, so a proposal declaring a number
     and comparing it with text passes."""
     declaration = _with_named(
-        {"kind": "attribute", "path": "Workspace.Door", "name": "Streak", "context": "server"},
+        {"kind": "attribute", "path": "Workspace.Door", "name": "Valve", "context": "server"},
         {"op": "equals", "value": "3"},
     )
-    added = [_PANEL, AddedElement("Workspace.Door", "attribute", "Streak", "number")]
+    added = [_PANEL, AddedElement("Workspace.Door", "attribute", "Valve", "number")]
 
     assert _kinds(place_findings(declaration, _MAP, added)) == ["mistyped"]
 
@@ -224,10 +224,10 @@ def test_the_proposer_is_shown_each_instance_once_with_what_it_is_in_each_state(
 
     assert "- `Workspace.Door` Part, server" in lines
     assert (
-        "- `PlayerGui.Hud.Menu.Close` TextButton, client: start not shown, not actionable; "
-        "menu_open shown, actionable"
+        "- `PlayerGui.Deck.Crate.Bench` TextButton, client: start not shown, not actionable; "
+        "crate_open shown, actionable"
     ) in lines
-    assert "- attribute `Workspace.Door` `Floor`: number, server" in value_lines(_MAP)
+    assert "- attribute `Workspace.Door` `Gauge`: number, server" in value_lines(_MAP)
 
 
 def test_a_request_that_adds_nothing_keeps_the_identity_it_had_before_adds():
@@ -251,13 +251,13 @@ def test_a_request_that_adds_nothing_keeps_the_identity_it_had_before_adds():
 _STATES = {
     "schema": "squadops.place_states/1",
     "ready": {
-        "observe": {"kind": "gui_state", "path": "PlayerGui.Hud.MenuButton", "state": "visible",
+        "observe": {"kind": "gui_state", "path": "PlayerGui.Deck.Lever", "state": "visible",
                     "context": "client"},
         "expect": {"op": "equals", "value": True},
     },
     "states": [
         {
-            "id": "menu_open",
+            "id": "crate_open",
             "reading": DOOR_MAP["states"][1]["reading"],
             "route": DOOR_MAP["states"][1]["route"],
         }
@@ -275,7 +275,7 @@ def test_each_declared_state_is_read_by_a_scenario_its_reader_runs():
         "fixture/1"
     )
 
-    assert (start, none, state) == ("start", None, "menu_open")
+    assert (start, none, state) == ("start", None, "crate_open")
     assert reading == _STATES["states"][0]["reading"]
     for document in (first, second):
         read_declaration(document, VOCABULARY)
@@ -302,3 +302,89 @@ def test_a_states_declaration_that_cant_be_read_is_refused_by_name(changes, says
 
     with pytest.raises(PlaceMapError, match=says):
         PlaceStates.from_document({**_STATES, **changes})
+
+
+def test_an_action_that_names_a_part_needs_it_there_and_only_a_control_needs_acting_on():
+    """The Spark's review of part 1. Bug caught: every action whose argument is ``path`` held
+    to ``actionable``, so a move to a part (item 1, #3330), whose ``actionable`` doesn't apply,
+    is refused ``not_actionable``; and a move to a part that isn't there passing."""
+    from squadops.remote_execution.scenario import ScenarioVocabulary
+
+    document = VOCABULARY.to_document()
+    document["actions"]["move_to_instance"] = {"path": "text", "deadline_s": "seconds"}
+    vocabulary = ScenarioVocabulary.from_document(document)
+
+    def moving_to(path: str):
+        scenario = copy.deepcopy(DOOR_OPENS)
+        scenario["steps"] = [{"action": "move_to_instance", "path": path, "deadline_s": 8}]
+        return read_declaration(scenario, vocabulary)
+
+    assert place_findings(moving_to("Workspace.Door"), _MAP) == []
+    [finding] = place_findings(moving_to("Workspace.Gate"), _MAP)
+    assert finding.kind == "unmapped"
+    assert "step 1 (move_to_instance) names Workspace.Gate" in finding.detail
+
+
+@pytest.mark.parametrize(
+    ("added", "kinds"),
+    [
+        # Added in the client, where the map doesn't hold it: the client's reading passes.
+        ({"path": "Workspace.Door", "kind": "attribute", "name": "Gauge", "type": "number",
+          "context": "client"}, []),
+        # Added in every context, and the map holds it in the server: it isn't all added.
+        ({"path": "Workspace.Door", "kind": "attribute", "name": "Gauge", "type": "number"},
+         ["adds_what_is_there"]),
+        # Added in the server, which already holds it, and so not in the client that reads it.
+        ({"path": "Workspace.Door", "kind": "attribute", "name": "Gauge", "type": "number",
+          "context": "server"}, ["adds_what_is_there", "path_unmapped"]),
+    ],
+)  # fmt: skip
+def test_an_addition_is_judged_in_the_context_it_is_added_in(added, kinds):
+    """The Spark's review of part 1. Bug caught: an addition the map holds only in another
+    context refused as already there, while the client's reading of it would be refused as
+    unmapped without it, so no proposal could read it in the client at all."""
+    from squadops.campaigns.change_request import validate_proposal
+    from tests.unit.campaigns.test_scenario_criterion import _ctx, _request
+
+    reading = {
+        "id": "door-open",
+        "observe": {"kind": "attribute", "path": "Workspace.Door", "name": "Gauge",
+                    "context": "client"},
+        "expect": {"op": "equals", "value": 2},
+    }  # fmt: skip
+    scenario = {**DOOR_OPENS, "assertions": [DOOR_OPENS["assertions"][0], reading]}
+    request = {
+        **_request(scenario, surface="Workspace.Door"),
+        "adds": [{"path": "PlayerGui.DoorPanel"}, added],
+    }
+    context = _ctx()
+    product = context.product.__class__(**{**context.product.__dict__, "place_map": _MAP})
+
+    verdict = validate_proposal(
+        request, context.__class__(**{**context.__dict__, "product": product})
+    )
+
+    assert [r.kind.value for r in verdict.refusals] == kinds
+
+
+@pytest.mark.parametrize(
+    ("entry", "says"),
+    [
+        ({"path": "  "}, "its path is non-empty text"),
+        ({"path": "Workspace.Door", "kind": "attribute", "name": 3, "type": "number"},
+         "its name as text"),
+        ({"path": "Workspace.Door", "context": 1}, "its context, when named, text"),
+    ],
+)  # fmt: skip
+def test_an_addition_that_cant_be_read_is_refused_by_name(entry, says):
+    """The Spark's review of part 1. Bugs caught: an empty path accepted, which every path
+    under it then reads as added; a name that isn't text coerced, where the map's own reader
+    refuses one."""
+    from squadops.campaigns.change_request import RefusalKind, validate_proposal
+    from tests.unit.campaigns.test_scenario_criterion import _ctx, _request
+
+    verdict = validate_proposal({**_request(), "adds": [entry]}, _ctx())
+
+    [refusal] = verdict.refusals
+    assert refusal.kind is RefusalKind.MALFORMED
+    assert says in refusal.detail

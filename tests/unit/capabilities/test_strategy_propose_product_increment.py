@@ -760,10 +760,10 @@ async def test_a_scenario_reaching_past_the_place_map_is_returned_and_revised_wi
     first, second = _prompts(ctx)
     assert "### The place's map, read on tree `" + "f" * 64 + "`" in first
     assert (
-        "- `PlayerGui.Hud.Menu.Close` TextButton, client: start not shown, not actionable; "
-        "menu_open shown, actionable"
+        "- `PlayerGui.Deck.Crate.Bench` TextButton, client: start not shown, not actionable; "
+        "crate_open shown, actionable"
     ) in first
-    assert "[path_unmapped] criterion C-2: step 2 (click_gui) acts on " in second
+    assert "[path_unmapped] criterion C-2: step 2 (click_gui) names " in second
     assert result.success, result.error
     stored = yaml.safe_load(result.outputs["artifacts"][0]["content"])
     assert stored["adds"] == [{"path": "PlayerGui.DoorPanel"}]
@@ -786,7 +786,7 @@ async def test_a_scenario_keyed_on_text_where_the_place_holds_a_number_is_return
                 "observe": {
                     "kind": "attribute",
                     "path": "Workspace.Door",
-                    "name": "Floor",
+                    "name": "Gauge",
                     "context": "server",
                 },
                 "expect": {"op": "equals", "value": "2"},
@@ -801,7 +801,7 @@ async def test_a_scenario_keyed_on_text_where_the_place_holds_a_number_is_return
     _first, second = _prompts(ctx)
     assert (
         "[value_mistyped] criterion C-2: assertion door-open reads attribute Workspace.Door "
-        "'Floor' in server and compares it with '2' (text), and the place holds that value as "
+        "'Gauge' in server and compares it with '2' (text), and the place holds that value as "
         "number"
     ) in second
     assert result.success is False

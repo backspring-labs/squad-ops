@@ -490,6 +490,8 @@ async def baseline(
 #: The observation kinds the map read lists whole (SIP-0117 R5.39): every attribute and every
 #: ValueBase's value under its roots. A property is listed only from its stated set.
 MAP_ENUMERATES = ("attribute", "value")
+#: The vocabulary's actions that act on a control, whose target must be one a player can act on.
+MAP_CONTROLS = ("click_gui",)
 #: The datamodel a play session's context is read in, for the map read (SIP-0117 R5.39).
 _PLAY_DATAMODEL = {"server": "Server", "client": "Client"}
 

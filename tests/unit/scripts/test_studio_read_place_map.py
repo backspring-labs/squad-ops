@@ -29,7 +29,7 @@ def _script():
 def _repo(tmp_path: Path) -> Path:
     repo = tmp_path / "game"
     (repo / "src" / "Client").mkdir(parents=True)
-    (repo / "src" / "Client" / "Hud.luau").write_text("return {}\n")
+    (repo / "src" / "Client" / "Deck.luau").write_text("return {}\n")
     (repo / "README.md").write_text("# a game\n")
     for argv in (
         ["init", "-q"],
@@ -47,7 +47,7 @@ def test_the_map_names_the_identity_a_campaign_gives_the_committed_tree(tmp_path
 
     assert (
         _script().committed_tree(repo)
-        == FileTree.of({"README.md": b"# a game\n", "src/Client/Hud.luau": b"return {}\n"}).identity
+        == FileTree.of({"README.md": b"# a game\n", "src/Client/Deck.luau": b"return {}\n"}).identity
     )
 
 
@@ -55,7 +55,7 @@ def test_a_repository_with_an_uncommitted_change_is_refused(tmp_path):
     """Bug caught: the scripts read from disk differ from the committed tree the map names, so
     the map describes a place no baseline holds."""
     repo = _repo(tmp_path)
-    (repo / "src" / "Client" / "Hud.luau").write_text("return { shown = true }\n")
+    (repo / "src" / "Client" / "Deck.luau").write_text("return { shown = true }\n")
     script = _script()
 
     with pytest.raises(script.Refused, match="uncommitted changes"):

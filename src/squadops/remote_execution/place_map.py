@@ -93,6 +93,9 @@ class PlaceMap:
     provenance: Mapping[str, str]
     #: The observation kinds the read lists whole.
     enumerates: frozenset[str]
+    #: The reader's actions that act on a control (a click), whose target must be one a player
+    #: can act on. Every other action that names a path needs only that path to be there.
+    controls: frozenset[str]
     states: tuple[PlaceState, ...]
 
     @classmethod
@@ -100,7 +103,9 @@ class PlaceMap:
         """A map from its document, read strictly. Raises ``PlaceMapError``."""
         if not isinstance(document, Mapping):
             raise PlaceMapError("a place map is an object")
-        keys = {"schema", "reader", "baseline_tree", "provenance", "enumerates", "states"}
+        keys = {
+            "schema", "reader", "baseline_tree", "provenance", "enumerates", "controls", "states",
+        }  # fmt: skip
         unknown, missing = sorted(set(document) - keys), sorted(keys - set(document))
         if unknown or missing:
             raise PlaceMapError(f"place map: unknown keys {unknown}, missing keys {missing}")
@@ -133,6 +138,7 @@ class PlaceMap:
             baseline_tree=_text(document, "baseline_tree"),
             provenance=dict(provenance),
             enumerates=frozenset(_texts(document["enumerates"], "enumerates")),
+            controls=frozenset(_texts(document["controls"], "controls")),
             states=read,
         )
 
@@ -231,16 +237,22 @@ def _texts(value: Any, key: str) -> list[str]:
 class AddedElement:
     """An instance or a value a proposal's footprint adds, as the proposal declares it. An
     instance is named by its ``path`` alone; a value by the observation that reads it (``kind``,
-    ``path``, ``name``) and its ``value_type``. What an added instance holds is added with it."""
+    ``path``, ``name``) and its ``value_type``. What an added instance holds is added with it.
+    ``context`` names the one context it's added in; without one, it's added in every context."""
 
     path: str
     kind: str = ""
     name: str = ""
     value_type: str = ""
+    context: str = ""
 
     @property
     def is_value(self) -> bool:
         return bool(self.kind)
+
+    def reaches(self, context: str | None) -> bool:
+        """Whether it's added in ``context`` (``None``: an action's target, which names none)."""
+        return not self.context or context is None or self.context == context
 
 
 @dataclass(frozen=True)
@@ -332,13 +344,21 @@ def _waited(action: Action) -> tuple[Observation, Expectation] | None:
     return observe, Expectation(ExpectOp(expect["op"]), expect.get("value"))
 
 
-def _added_instance(path: str, adds: Sequence[AddedElement]) -> bool:
-    return any(not a.is_value and (path == a.path or path.startswith(a.path + ".")) for a in adds)
+def _added_instance(path: str, adds: Sequence[AddedElement], context: str | None = None) -> bool:
+    return any(
+        not a.is_value and a.reaches(context) and (path == a.path or path.startswith(a.path + "."))
+        for a in adds
+    )
 
 
-def _added_value(kind: str, path: str, name: str, adds: Sequence[AddedElement]):
+def _added_value(kind: str, path: str, name: str, context: str, adds: Sequence[AddedElement]):
     return next(
-        (a for a in adds if a.is_value and (a.kind, a.path, a.name) == (kind, path, name)), None
+        (
+            a
+            for a in adds
+            if a.is_value and a.reaches(context) and (a.kind, a.path, a.name) == (kind, path, name)
+        ),
+        None,
     )
 
 
@@ -361,10 +381,13 @@ def _action_findings(
         return [
             PlaceFinding(
                 "unmapped",
-                f"{where} acts on {target}, which no state of the place holds and the proposal "
+                f"{where} names {target}, which no state of the place holds and the proposal "
                 f"doesn't add.{_nearest(path, index.paths(None))}",
             )
         ]
+    if action.action not in index.place_map.controls:
+        # A move to a part, say: the part must be there, and acting on it isn't the question.
+        return []
     if not any(i.actionable for _, i in held):
         states = ", ".join(f"{s} ({'shown' if i.visible else 'not shown'})" for s, i in held)
         return [
@@ -389,9 +412,9 @@ def _observation_findings(
         return []
     path, context = normalized(raw), observe.context
     name = str(observe.arguments.get("name") or "")
-    added = _added_value(observe.kind, path, name, adds)
+    added = _added_value(observe.kind, path, name, context, adds)
     reads = f"{where} reads {observe.kind} {raw}{f' {name!r}' if name else ''} in {context}"
-    if not (added or _added_instance(path, adds) or index.held(context, path)):
+    if not (added or _added_instance(path, adds, context) or index.held(context, path)):
         elsewhere = [s for s, _ in index.held(None, path)]
         hint = (
             f" The map holds it in another context, in {', '.join(sorted(set(elsewhere)))}."
@@ -407,7 +430,7 @@ def _observation_findings(
         ]
     types = {added.value_type} if added else index.values.get((context, observe.kind, path, name))
     if not types:
-        if observe.kind in index.place_map.enumerates and not _added_instance(path, adds):
+        if observe.kind in index.place_map.enumerates and not _added_instance(path, adds, context):
             return [
                 PlaceFinding(
                     "unmapped",
@@ -648,6 +671,7 @@ def assembled_map(
     baseline_tree: str,
     provenance: Mapping[str, str],
     enumerates: Sequence[str],
+    controls: Sequence[str],
     reads: Sequence[tuple[str, Mapping[str, Any] | None, Sequence[Mapping[str, Any]], Mapping]],
 ) -> dict:
     """The map's document from each state's read: its id, reading, route, and what the read
@@ -659,6 +683,7 @@ def assembled_map(
         "baseline_tree": baseline_tree,
         "provenance": dict(provenance),
         "enumerates": list(enumerates),
+        "controls": list(controls),
         "states": [
             {
                 "id": state_id,

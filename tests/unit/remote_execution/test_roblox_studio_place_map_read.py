@@ -123,6 +123,7 @@ async def test_a_state_read_assembles_into_a_map_the_seam_reads(tmp_path):
         baseline_tree="f" * 64,
         provenance={"place_baseline": result.ran_with["place_baseline"]},
         enumerates=("attribute", "value"),
+        controls=("click_gui",),
         reads=[("start", None, [], _held(result))],
     )
 

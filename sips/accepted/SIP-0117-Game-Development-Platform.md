@@ -2327,8 +2327,13 @@ deterministic check at the proposal seam needs a map of the place. 2.9's rehears
 person:
 - **A mistyped key:** in both rehearsals of the certification Campaign, a criterion keyed a rule on strings where
   the game holds a number. A person caught it by reading the source, and no play did.
-- **A control that exists but isn't shown:** 2.9.1's hand plays reached a menu, then stopped at a control that
-  existed but wasn't shown for the state the play was in.
+- **A menu that exists but isn't shown:** in 2.9.1's hand plays, a walk to the portal arrived, and the floor
+  menu the route expected wasn't shown there: its step's wait timed out, which doesn't stop a scenario. The next
+  click, on a control inside that menu, was refused because the control wasn't shown. #3298's live-proof comment
+  first read this as the menu opening and one of its controls being hidden. The play's log says otherwise, and the
+  comment was corrected on 2026-11-29. A hand play on main that day read the same: the walk arrived, and the menu
+  wasn't shown after 30 s. The map records exactly this: an instance that exists, and whether it's shown, per
+  state.
 - **Unmapped paths:** the 2.9 certification's pre-registration had its ruler read each literal path against the
   baseline tree, by hand.
 
@@ -2342,9 +2347,11 @@ person:
 | **Engine-neutral** | Core reads an observation's or an action's `path` argument as an instance path, and its `name` argument as a value's name, whatever the reader | As the scenario is (R5.8): the reader's vocabulary is data, and so is its map |
 | **Versioned against the baseline** | A map read on another tree, or by another reader than the one that runs the cycle's scenarios, fails the proposal task before the model is asked, naming both | A map of another tree describes another place. Refusing the proposer for the framework's stale input would ask it to fix what it can't |
 | **What's checked** | Every setup and step action's target, every `wait_until`'s observation, and every assertion | A wait on an unmapped path fails the setup on every tree, as an assertion on one does |
-| **Context** | A path is looked up in the context the observation names. A click is looked up in any context, since the vocabulary's actions name none | A path the client holds may be absent from the server, and the reverse: the R5.18 `wrong_context` reading, caught before a play |
+| **Context** | A path is looked up in the context the observation names. An action's target is looked up in any context, since the vocabulary's actions name none | A path the client holds may be absent from the server, and the reverse: the R5.18 `wrong_context` reading, caught before a play |
+| **Which actions need a control** | The map names the reader's actions that act on a control (`controls`; Roblox's is `click_gui`). Only their targets must be actionable in some state. Every other action that names a path needs only the path to be there (added after the Spark's review, 2026-11-29) | A move to a part (item 1, #3330) acts on nothing, and a part's `actionable` doesn't apply, so holding it to one refuses every such move |
 | **Values the read doesn't list** | Of a kind the map `enumerates`, a value it doesn't list is unmapped. Of any other kind, such as a property outside the read's stated set, it's left to the play | A map can list every attribute it read, and can't list every property a class has |
 | **An added instance** | What it holds is added with it, so a child of an added panel is reachable | A scenario that clicks a button on a panel the change adds names the panel once |
+| **An addition's context** | An addition may name the one context it's added in. Without one it's added in every context. `adds_what_is_there` reads the map in that context, so an addition the map holds only in another context is accepted, and reads there (added after the Spark's review) | Without it, a value the map holds in the server and the change adds in the client could be neither added nor read |
 | **The proposer's view** | `request.proposal_place_map`: each state with its reading and route; each instance once, with its class, its context, and what it is in each state where that differs; each value with its type; and how to write `adds`. It goes on the product tree's line, so a product given no map renders the request it always did | The proposer is shown what the check reads, so the check refuses only what the proposer could have seen |
 | **An empty `adds`** | It's left out of the document and its hash, as `moves_goals` is | Every change request stored before this keeps its identity: a test pins one's hash from main |
 
