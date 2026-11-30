@@ -154,15 +154,22 @@ local function build()
 	end
 
 	local one = player()
-	-- The character is walked once, as `@player.Character`: under Workspace its model carries the
-	-- account's name, which a map never names.
 	local character = if one then one.Character else nil
+	-- Every player's character is left out under Workspace: its model carries the account's name,
+	-- which a map never names. The session's one player's is walked once, as `@player.Character`.
+	-- On the server with more than one player, none is the session's, and none is walked.
+	local characters = {}
+	for _, someone in Players:GetPlayers() do
+		if someone.Character then
+			characters[someone.Character] = true
+		end
+	end
 
 	local function walk(instance, path)
 		if instance:IsA("Camera") or SCRIPT_CLASSES[instance.ClassName] then
 			return
 		end
-		if instance == character and path ~= "@player.Character" then
+		if characters[instance] and path ~= "@player.Character" then
 			return
 		end
 		record(instance, path)
