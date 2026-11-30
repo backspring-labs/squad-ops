@@ -107,6 +107,8 @@ async def test_a_screenshot_that_isnt_its_plays_is_refused(tmp_path, tamper, say
     assert any(says in d for d in screenshot_defects(request, tampered)), screenshot_defects(
         request, tampered
     )
+    # And the requester refuses the result whole: result_defects reads them.
+    assert any(says in d for d in result_defects(request, tampered))
 
 
 async def test_a_screenshot_with_no_index_is_refused(tmp_path):
