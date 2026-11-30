@@ -1,0 +1,1470 @@
+{
+  "selection_sha256": "c5270684213127dcd4a62f4ec80297dc0c33a6cb1aff306ec3d7a9d42a7442b8",
+  "seed": 3310,
+  "seeds": {
+    "1": 1001
+  },
+  "held_out": [
+    {
+      "envelope_id": "e5f9d63adb20e4f0e37e46ffede005a8a0d6b83b4b09703344050bb15e3a798e",
+      "task_type": "builder.assemble",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "7555930e6171b6688c297fb46dc2eda2dc55cc401d48142de88849ace43b03bf",
+      "task_type": "builder.assemble",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "0771ce9b762133744be8bfa25d293c0a0cd824b56609200719fd4277dead60d6",
+      "task_type": "builder.assemble",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "3b2aacda9efa80a0da7f6e32de2cec5864854d0b548efbcf5465c34b3edf4b6b",
+      "task_type": "builder.assemble",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "fc4fc173ca0607a77371d9c97e5856888c426e2cf49007dbb236bbdc5d19fb26",
+      "task_type": "builder.assemble",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "4d176d4e9ddd501eca9ee8489dc78a098bb5e1c94a2f20e3e3358faa63d778a5",
+      "task_type": "builder.assemble",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "1c32eb59c90a8a3fc9ead5aa38e933ebc50c2e7c7c0f3c6e9ccb5a88331d7fc2",
+      "task_type": "builder.assemble",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "a69917246294460fefb16e2adb39798de3fd65253685c6f3f819904f633080f9",
+      "task_type": "builder.assemble",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "5884e903a0203e3ee83cf82c9c3dd49a8cd6ae98d0e1bb134ad55bca7a64eddc",
+      "task_type": "development.author_manifest",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "f169b3753603dba5026dc9d6b3e5486f33307ed5ff464d8694f127f367fcea27",
+      "task_type": "development.author_manifest",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "f706b071f4f5d449284e4e7bcb5f7c414e43fa26367ddea163da4e24612785a7",
+      "task_type": "development.author_manifest",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "5427f432dfd626ec6c12d5d45e24a8872e233ada9c60a79ef0b9b40aa7015c81",
+      "task_type": "development.author_manifest",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "7855b6301ecbbcc95098e224f6db76e03efd911b4416531df9e92bac9689c34e",
+      "task_type": "development.author_manifest",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "09a3f80cedd73964a9ca21bba54fb696d99c28f1e210d89addc3d0529e4fc6cb",
+      "task_type": "development.author_manifest",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "cac9df21681164d72c8e07f40fa678ec968303b97eed084ea33890c87fe2852e",
+      "task_type": "development.author_manifest",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "3bce8ec87830230d2e1a52cf8949487a7fbe45d0a95736bc4e7d6241237775fa",
+      "task_type": "development.author_manifest",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "4665f0100f044a5508ebec1ea2b0e51ee889abb60b4629f46525bb2ef84960b8",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "a571c361d76ce80962e32a1ff29923c38e948c5a7139cb0996ce505ec883ee7b",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "3125a02f8a32bc0738ec73ef7ffc832423f5191b3d79e037c66d4546630fcdd9",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "ebcb2b5b7f164fe26fd22c3d650570f9a5853d5eeb8b08d3381fb07ec51b9380",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "f8b05a180e0f6fb1fe0f20a572155bfc0daa706be4a1b883822b96d2f24a290d",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "1e4b43219c92f56d87c7a3e6c595b643dbbbb72f7c4cc0a568aa592f4ca7e5fc",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "efa890097d958d85189f15a0991dd424f671b44134a72cfd0ac8b16d15c72cc2",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "c653d83563371d124f568d8b4cf6d3d47cea4547577f28dd781119df3bd5224d",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "9a4c8a86b059a0b0480ac4149e5eb8ed6e35dfe55041d602530d53a93e79d7dd",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "15c3c23cfcde1bafc7a975de5cdfd6782269c1c0606376c118892b1fb21bf3a1",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "e0476fd4243372d1687f6ca7672a7fbe6566dae6d12aa3502ea6f5cffae30d74",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "477fda1060ac779f13a4a284d053f6de03869d15e9a65ba559d86af3a9e1f46c",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "d680a4821c689936810803fa12a74571ad8a2d84f4cafb71aeb0d7f19c72fec4",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "615044c0cadc9363499127bea36bcad67596fc397251a66af7d87811776b1c68",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "92cb9953a13dd42c60a2771e3bf5c5474dfa3643ae66dd77d1621808d9e9dc09",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "37286621ae4605473ac8d89a75877781d58d8fcc59ee916487b9ba7b15422856",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "710327cdb6cb5f25ab04755523e452ea405432f649158fdf2179717eca8fdcde",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "2cbe1ff4219fba172725e91b8074f6dfa21ae586924ce5213e7cd1cdf7d8ab4d",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "53c5b348b6e45670393c5aee1577801288aa80948cb987b68f9fe2bdfa5f0f27",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "fb91ec5921611837f6fa3e55932efc9d419b219efce82e03877392e6bca7b1fa",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "316a032bd5a321f003f17f888655bd3c452cc27cd6b472addc46b262c6b77ce6",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "b080973b14e4dc2a02ab25cc67b25b3440f4c7176571ea76bb5bcb5b886bf5d0",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "512d946e667065e0dfa953529bd6476be4ee7ac41acb582cb55c8cbf5ccc6e95",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "f3400c122e0fe8f45483352a69c4d00ea84ce14d346a38ffeb91dc6b4752cff6",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "1acf9f3bc0d15111a8015917c78c50f0688aeeeddcccec2448bcf408a6689194",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "842f807b5263c99db663fd3ec9d8733c29d22abe17c68c16948ca2e2798d09a9",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "9e64779cf94d9172ffd48d462694330ad168a180119266b3c9607550b2078f14",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "cb75e43c353618f9a5129e67f3154ca921e6ed4b27b8a338ba3d38228ff7183b",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "6efd73f597fe7048e14b83bbc5063d0730339c62c92839751c433e39a9d387ee",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "e682545d0475df3a84480a523fef1f993d85bbdf5af2b9e5c7f11dd108316f34",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "485861bed4b73b99139a57d3ac84885fc2cb1056de265bf4b8eef8ca5e6d2d34",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "e7df285dd0e37357c6e89048acf3097025b69f6a3d1c6c698629ac388ce678ed",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "e8e3119b33dae8e90c3b1a09ce086dfb39b6cd4bc6f6fa8000bdc42020160663",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "a8fe8ef6487b5696852792192c48852a8a07429a06e4732c387f929033ddb240",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "3ba82614c67128860b750c8618381d3739f9b1c967e06e08a9807fd0dcc6f55e",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "86f3f2954f1747c4b2066c380f17c058499bd0b34e569d1efc3a0594c2624ace",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "11dcc51969e17c336832bdfb2d1dedbb37b412b83e7ff725295c973aec1f0314",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "edfebcbcd5abe621c08039277b4049c52e8264850d8ac30fec8f39ecefe2093c",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "4c68d28ac96be461f38fc3873980fe162fdeb07140ddbdb8a612d66984972333",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "c864c71c7382e355cdc63dada67da3007d27e0dfb1c6e2646afe087e346dc394",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "ba2aba869399afc2fd7f79f02d44009fcb0a4d413d2fa0f7f4fc107df0fb5068",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "31d76148f08514920c3a69d6362993340719a0f700f74caa1639c4c02c3d1e09",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "1ba1f68b53c3a7d55fc4bfea501237f278c3bf1347534102f543a0433f6faf8d",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "fb11f22e0776af034584b1ec2e88a429e9c9719abab70c7c9b59d7c4021500e0",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "8c3714e2373e628436ad1c6db82771a352cf8ac6325ea0a9ec6a34d46591e495",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "d1fdfa0b7a58af531b613a1de6fb4b849d6cac5434d149d1c27862e2a17a8af5",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "07cbc3986563852d8b7e282dc273c33bb66ef7e9727724ba04fe0ce4f3d73961",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "3fa73c7fb9718aeee2f6b428739daca23dba184304c73677d84c1959b8f02686",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "0ce90dab70ad1facda6255f1971f0020d117ff40058eeb8f05a2d9dbbbfec242",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "bcc2072b302894527422ef2665703be619dc2081f4d8f61162cedb866bdec643",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "55c94aab6d7e4f671ec767b1dfc9db8d2312ebb6c037869e19a04a3e54f21e7e",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "01b7189388eae0bcd83b30b8ddfdc128cdd12657cb6408a9dcc4674dad4c1c69",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "bc51883625119c3b3ffd1e974ee9ce14156b5b3d3de353fc802f1134cec11de8",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "815883ed443ebc63a022b93e78bf79fe1a3ae96d0d105829c3a2d10218b38713",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "84635bbf3901dd3441cd89d4178f51cc91b96f47233928625445b3b11da3a776",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "79e98f527950977242c1121c9fefc7dd2bd06f30d69d1e0bed3fde8fc7dc23ed",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "ec21fd8485f8724aa92702cd2aa037c89fff394ef01d03581d60baa1fe43d120",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "041ce8c2456e6bc4c40f95e9d9dd8c222bff76adbed6ef7596d592105b0994bf",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "66d1848681ce525f3d31899c2669e8aa6233a0bae510f4491bb270d17980f9cb",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "b404e9cacab82897d6b6150b92be09f4b65904d0981d5ba72896df106d592f98",
+      "task_type": "governance.prepare_plan_authoring_brief",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "4240f73a882d9f70e44e1a026b0d874ec7dbc31e18eb7394a0f0e24166f8d343",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "d7204d3ecf4253e33ea7412ea8a6559e641af30ba3d46d3f4980194d0a1ad47f",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "3756d1527ed35bc9587d57ea26a642ed8976be83c55e924bed7f2c5186f45ef9",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "f5d4675e3308b903d66ac682b55a2caea23c3dedab44070439d63cafc6af5ea5",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "5ca683c08d393a2e8116323f8c5a516514080f1c21aaa9916dd9fe1898df1f47",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "9cc7036e37a1ee801e4352dcebacbe63343351d6f7a6f861c755d775c72feb6b",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "13948a8fc038a5bf3b3351a4c633445ab816c3b38a4d69ed1370b2f1f476e27a",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "78203461360d15f9cba01ef74f15583377dec01121352999c766a210f8a3d886",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "0065233789c1fcf4ecc19b7f343a64e5f6f709ff420d0476523563c970e94280",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "b418d1a16a782136c56d13eb30ed74885b4b41ef3deb23e16ac920671c3be08e",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "21d57a30d4ae6eeb0e636256231484f733c00f96e1d29cfeaec378ef4f1352fe",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "11bcead4646b5b5704cec7ae02dfe38db6412b226de67fab8204fac9c2ebd8a5",
+      "task_type": "qa.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "7385a27229c60b791e11d6f7b9046f67a7c36e7dd324c2c88a481b3f4e711975",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "64c06930c8b7fd998d78842acc6ef27ad7f7a5ccd0ee90c0a3b828071bf98b56",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "ff404c0aedac3afec288e9bbee6ff03997bef8d13805638d31d940e11bfd4d93",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "517105cb70a73f184f33ba98ec19c258eded0ccd9699316cb4d971a4ab5f76e2",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "4d3fe560fc1881badcd17b5325a806cd30eb772f595d737365d39d7179dce20a",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "c5fed9cad66109552e59e491a57bc9acf4960442ba770febe3d8b30c82c09b65",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "8dd599e06e0865b7a0b8d673c459a8abc72ad897f176cbf4c8c808600ca2e17a",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "6245afd64ad511e93429b00d6c5b06f7e2e1dd1bc6e669ef401a62fec3df4524",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "dcf04d25d56141c0cdd9beaf32672b1c381af30866aeef6bdbd073934519becb",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "f515609520661ea917697d2a6d5851c9629df0447430dd0288a4a157c8b6643e",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "1500235348240ca2930d83336b649879afb46898e1c9c24f52fe54146d0c7ebc",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "edf7f514e57c478f7a58d2566131bfee7c4baa4ca4f972822d88f7646954e07b",
+      "task_type": "qa.test_repair",
+      "seam": "repair",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "8cf7edb0eac8819772503cf8c271328bd755331713a29967ceb3dda4a7746893",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "9d79f02fc7e9dfb3322e98f8d8e8901a3e89b0d97428f5c7321986bbebfd0dd9",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "2ac02cc117a2fd183d844afda5d4c82f1fb5a20bc941d8a475f6f45a5e75f84a",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "b04fbcadc3d7f0d080420e035e17b5132ba7a0c42c1331b50f07dc9b0c159809",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "e7d764b7ae45b55eb8c3a1fb6147454d6e3136ebfa19b283a7875e678649f542",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "05f4dd38a9527e8994dc90838237f3b9df0121b0c19f8046d85a9c76cc293e97",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "3536ab1c3a55c5c949c89e9cdb877a08e93964405f032f7332512ea3af56b760",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "ed140f45a49b641ae1a4222105eae60799acc1cd775e8c413ba75fe300a33994",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "9c3bffe4a81c085f305357a6a3e34354500b1d3c52b50c2e4978e268ed1c38e5",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "fe77a903456cd99e728160c832301f0d17e6b61283f58c0556282ec1a77e3063",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "5810de859d8ecfb49ad2f2c53dff6d6ca5bc58ca43126bcd34cc16839ec7f771",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "1287c2f49c669c9703b5f4b2fce217ef47fd46f47aafa134d6b4ea6b6c0600e3",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "4449b1732bed33691cfa77da94285a2e9a01e710ba6dd0bfdbaaa814fb7c38c5",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "ec88c3be71b6f9d07624750c835425b0b6d4eaf0d79ffbd558b89478d27e414d",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "1b04739de308bdba8cb39495dc2748d07e8e8a1f9f809169619ea6f26aec1396",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "049f30623a9ee7d0d307e7dcc31ac5ef165eda466e756da02c8209969b2c4e6e",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "130c42efc6ba584f8f8d025acc0419f414697097ce2512e5eb731fe8ca669f74",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "dd2f68525be2867ed0d3200f949bff74fc5659fe7b8cd59340f03f51a8ae15e2",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "3f1b96cc66e89d0a3fc48b07fff0a411efacd9241968407918f7fb2a30d859d9",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "ae1d6a874aa2945a15cef8094d9fbe95f784cc94436fa70676053867a7d6354b",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "c37aa86d3b4b794d08aa3211de3c52df2be91a08aa763d79d2e80d0703954aa0",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "34cad863aa42cb61a33dc00913418322e62bc4c0350c85039ce39d6f44ba506c",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "c4e23774bcf2d162305a0b138aca4e9ff4f2c97fbfd6127027d92b2cf0d2e012",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "d601870e874f7d2d69df560b9da45ef46003c45e965ab24a21b4fa5a01fedb67",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "18fc864cb9a44264024913de6257c38fb436f974f62fb2eb9ab33763c6b8597e",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "0e3967942b5bb3e38885767f96a612ece5f767c36df75b34dacc5351ea7d97b2",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "2f2e24aa592ea7d8c9e8ef2b97df9ba167204471ffda590b244f706f21853a4d",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "d0b8b3698e558bada726c1a6d62e8e900821ff655303e6df44a6f6cbc8f6b808",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "7f946749d06da4ae92620f79ef11e5bd0a58e94d408e23636ac30b31fc929912",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "a86f8464b46e5693ca90b0a083fcdc77381a32ac7dac73dd374ef3d15d5a617f",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "7425b583d67f993eb822b2f2626ef4e978af38f5ffbbe995c61b01c275b497af",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "4368b132dc26f161d1ecaf2cc2240af34b6a7669208a797f90a8b405dbba9621",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "d06fc9b7c842a37cefa564e875e3f0a110a4b481ce1fc97c1621e0d489e119bc",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "97bf39e8b6c7c26db89b4bc574b5ca9ae79ea2755e73bf72d4168ca21ed980b5",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "dd33d83499e4fd73a7b5365f858c2ed6473a5584ebb53e04bae7a960c090bc7c",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "d224b4eb700a515344820f2e1a1be9edd892db561113af402fafacabbe653356",
+      "task_type": "strategy.propose_plan_guidance",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "d6e956550c11e58480a74a65e9177c5cf61d28dbfdef0734c4ac2cce1348a32c",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "c96dd3be4abcbe107ba139cff5f019b320157ef0013884869ad64379f711cc16",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "6bb7e782c3daaa2f0a848487a174734a8c444ccc91a5f35edf2c14d098a47804",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "c9e297a1081ea8e9ff2855b0666b51a8cca1e870b1def9054bd0baef1cd79fa6",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "b99302b8c5dfb167711d6119a9a681eb5a5680c55bb8b2afb0b42be608ee4963",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "568d2c44cf946ffdaf0d5c3a3396fd8e81c76f6c31c2157445559c36b1fe8768",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "be7dffc85784e7275ec8211605492a0551e5098ab4f029c9701b8594be40564a",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "93faa453031d5d907aec554af8e0443c49e68f243e3c316692dba21f17e9d209",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "none"
+    }
+  ],
+  "order": [
+    [
+      "6245afd64ad511e93429b00d6c5b06f7e2e1dd1bc6e669ef401a62fec3df4524",
+      1
+    ],
+    [
+      "6bb7e782c3daaa2f0a848487a174734a8c444ccc91a5f35edf2c14d098a47804",
+      1
+    ],
+    [
+      "4449b1732bed33691cfa77da94285a2e9a01e710ba6dd0bfdbaaa814fb7c38c5",
+      1
+    ],
+    [
+      "cb75e43c353618f9a5129e67f3154ca921e6ed4b27b8a338ba3d38228ff7183b",
+      1
+    ],
+    [
+      "84635bbf3901dd3441cd89d4178f51cc91b96f47233928625445b3b11da3a776",
+      1
+    ],
+    [
+      "c4e23774bcf2d162305a0b138aca4e9ff4f2c97fbfd6127027d92b2cf0d2e012",
+      1
+    ],
+    [
+      "3b2aacda9efa80a0da7f6e32de2cec5864854d0b548efbcf5465c34b3edf4b6b",
+      1
+    ],
+    [
+      "4d3fe560fc1881badcd17b5325a806cd30eb772f595d737365d39d7179dce20a",
+      1
+    ],
+    [
+      "1500235348240ca2930d83336b649879afb46898e1c9c24f52fe54146d0c7ebc",
+      1
+    ],
+    [
+      "be7dffc85784e7275ec8211605492a0551e5098ab4f029c9701b8594be40564a",
+      1
+    ],
+    [
+      "512d946e667065e0dfa953529bd6476be4ee7ac41acb582cb55c8cbf5ccc6e95",
+      1
+    ],
+    [
+      "ec21fd8485f8724aa92702cd2aa037c89fff394ef01d03581d60baa1fe43d120",
+      1
+    ],
+    [
+      "d1fdfa0b7a58af531b613a1de6fb4b849d6cac5434d149d1c27862e2a17a8af5",
+      1
+    ],
+    [
+      "53c5b348b6e45670393c5aee1577801288aa80948cb987b68f9fe2bdfa5f0f27",
+      1
+    ],
+    [
+      "dcf04d25d56141c0cdd9beaf32672b1c381af30866aeef6bdbd073934519becb",
+      1
+    ],
+    [
+      "ae1d6a874aa2945a15cef8094d9fbe95f784cc94436fa70676053867a7d6354b",
+      1
+    ],
+    [
+      "1ba1f68b53c3a7d55fc4bfea501237f278c3bf1347534102f543a0433f6faf8d",
+      1
+    ],
+    [
+      "13948a8fc038a5bf3b3351a4c633445ab816c3b38a4d69ed1370b2f1f476e27a",
+      1
+    ],
+    [
+      "7385a27229c60b791e11d6f7b9046f67a7c36e7dd324c2c88a481b3f4e711975",
+      1
+    ],
+    [
+      "97bf39e8b6c7c26db89b4bc574b5ca9ae79ea2755e73bf72d4168ca21ed980b5",
+      1
+    ],
+    [
+      "d0b8b3698e558bada726c1a6d62e8e900821ff655303e6df44a6f6cbc8f6b808",
+      1
+    ],
+    [
+      "fb11f22e0776af034584b1ec2e88a429e9c9719abab70c7c9b59d7c4021500e0",
+      1
+    ],
+    [
+      "9cc7036e37a1ee801e4352dcebacbe63343351d6f7a6f861c755d775c72feb6b",
+      1
+    ],
+    [
+      "f169b3753603dba5026dc9d6b3e5486f33307ed5ff464d8694f127f367fcea27",
+      1
+    ],
+    [
+      "b418d1a16a782136c56d13eb30ed74885b4b41ef3deb23e16ac920671c3be08e",
+      1
+    ],
+    [
+      "0ce90dab70ad1facda6255f1971f0020d117ff40058eeb8f05a2d9dbbbfec242",
+      1
+    ],
+    [
+      "815883ed443ebc63a022b93e78bf79fe1a3ae96d0d105829c3a2d10218b38713",
+      1
+    ],
+    [
+      "64c06930c8b7fd998d78842acc6ef27ad7f7a5ccd0ee90c0a3b828071bf98b56",
+      1
+    ],
+    [
+      "a8fe8ef6487b5696852792192c48852a8a07429a06e4732c387f929033ddb240",
+      1
+    ],
+    [
+      "bc51883625119c3b3ffd1e974ee9ce14156b5b3d3de353fc802f1134cec11de8",
+      1
+    ],
+    [
+      "78203461360d15f9cba01ef74f15583377dec01121352999c766a210f8a3d886",
+      1
+    ],
+    [
+      "7425b583d67f993eb822b2f2626ef4e978af38f5ffbbe995c61b01c275b497af",
+      1
+    ],
+    [
+      "a86f8464b46e5693ca90b0a083fcdc77381a32ac7dac73dd374ef3d15d5a617f",
+      1
+    ],
+    [
+      "ebcb2b5b7f164fe26fd22c3d650570f9a5853d5eeb8b08d3381fb07ec51b9380",
+      1
+    ],
+    [
+      "c96dd3be4abcbe107ba139cff5f019b320157ef0013884869ad64379f711cc16",
+      1
+    ],
+    [
+      "07cbc3986563852d8b7e282dc273c33bb66ef7e9727724ba04fe0ce4f3d73961",
+      1
+    ],
+    [
+      "1acf9f3bc0d15111a8015917c78c50f0688aeeeddcccec2448bcf408a6689194",
+      1
+    ],
+    [
+      "8c3714e2373e628436ad1c6db82771a352cf8ac6325ea0a9ec6a34d46591e495",
+      1
+    ],
+    [
+      "4368b132dc26f161d1ecaf2cc2240af34b6a7669208a797f90a8b405dbba9621",
+      1
+    ],
+    [
+      "e5f9d63adb20e4f0e37e46ffede005a8a0d6b83b4b09703344050bb15e3a798e",
+      1
+    ],
+    [
+      "05f4dd38a9527e8994dc90838237f3b9df0121b0c19f8046d85a9c76cc293e97",
+      1
+    ],
+    [
+      "dd2f68525be2867ed0d3200f949bff74fc5659fe7b8cd59340f03f51a8ae15e2",
+      1
+    ],
+    [
+      "c864c71c7382e355cdc63dada67da3007d27e0dfb1c6e2646afe087e346dc394",
+      1
+    ],
+    [
+      "2f2e24aa592ea7d8c9e8ef2b97df9ba167204471ffda590b244f706f21853a4d",
+      1
+    ],
+    [
+      "477fda1060ac779f13a4a284d053f6de03869d15e9a65ba559d86af3a9e1f46c",
+      1
+    ],
+    [
+      "710327cdb6cb5f25ab04755523e452ea405432f649158fdf2179717eca8fdcde",
+      1
+    ],
+    [
+      "485861bed4b73b99139a57d3ac84885fc2cb1056de265bf4b8eef8ca5e6d2d34",
+      1
+    ],
+    [
+      "5ca683c08d393a2e8116323f8c5a516514080f1c21aaa9916dd9fe1898df1f47",
+      1
+    ],
+    [
+      "e0476fd4243372d1687f6ca7672a7fbe6566dae6d12aa3502ea6f5cffae30d74",
+      1
+    ],
+    [
+      "e7df285dd0e37357c6e89048acf3097025b69f6a3d1c6c698629ac388ce678ed",
+      1
+    ],
+    [
+      "5884e903a0203e3ee83cf82c9c3dd49a8cd6ae98d0e1bb134ad55bca7a64eddc",
+      1
+    ],
+    [
+      "93faa453031d5d907aec554af8e0443c49e68f243e3c316692dba21f17e9d209",
+      1
+    ],
+    [
+      "1287c2f49c669c9703b5f4b2fce217ef47fd46f47aafa134d6b4ea6b6c0600e3",
+      1
+    ],
+    [
+      "7555930e6171b6688c297fb46dc2eda2dc55cc401d48142de88849ace43b03bf",
+      1
+    ],
+    [
+      "fb91ec5921611837f6fa3e55932efc9d419b219efce82e03877392e6bca7b1fa",
+      1
+    ],
+    [
+      "f8b05a180e0f6fb1fe0f20a572155bfc0daa706be4a1b883822b96d2f24a290d",
+      1
+    ],
+    [
+      "842f807b5263c99db663fd3ec9d8733c29d22abe17c68c16948ca2e2798d09a9",
+      1
+    ],
+    [
+      "7855b6301ecbbcc95098e224f6db76e03efd911b4416531df9e92bac9689c34e",
+      1
+    ],
+    [
+      "11dcc51969e17c336832bdfb2d1dedbb37b412b83e7ff725295c973aec1f0314",
+      1
+    ],
+    [
+      "d6e956550c11e58480a74a65e9177c5cf61d28dbfdef0734c4ac2cce1348a32c",
+      1
+    ],
+    [
+      "31d76148f08514920c3a69d6362993340719a0f700f74caa1639c4c02c3d1e09",
+      1
+    ],
+    [
+      "3bce8ec87830230d2e1a52cf8949487a7fbe45d0a95736bc4e7d6241237775fa",
+      1
+    ],
+    [
+      "ba2aba869399afc2fd7f79f02d44009fcb0a4d413d2fa0f7f4fc107df0fb5068",
+      1
+    ],
+    [
+      "8dd599e06e0865b7a0b8d673c459a8abc72ad897f176cbf4c8c808600ca2e17a",
+      1
+    ],
+    [
+      "9e64779cf94d9172ffd48d462694330ad168a180119266b3c9607550b2078f14",
+      1
+    ],
+    [
+      "2cbe1ff4219fba172725e91b8074f6dfa21ae586924ce5213e7cd1cdf7d8ab4d",
+      1
+    ],
+    [
+      "a571c361d76ce80962e32a1ff29923c38e948c5a7139cb0996ce505ec883ee7b",
+      1
+    ],
+    [
+      "6efd73f597fe7048e14b83bbc5063d0730339c62c92839751c433e39a9d387ee",
+      1
+    ],
+    [
+      "fc4fc173ca0607a77371d9c97e5856888c426e2cf49007dbb236bbdc5d19fb26",
+      1
+    ],
+    [
+      "d224b4eb700a515344820f2e1a1be9edd892db561113af402fafacabbe653356",
+      1
+    ],
+    [
+      "e7d764b7ae45b55eb8c3a1fb6147454d6e3136ebfa19b283a7875e678649f542",
+      1
+    ],
+    [
+      "041ce8c2456e6bc4c40f95e9d9dd8c222bff76adbed6ef7596d592105b0994bf",
+      1
+    ],
+    [
+      "d06fc9b7c842a37cefa564e875e3f0a110a4b481ce1fc97c1621e0d489e119bc",
+      1
+    ],
+    [
+      "4665f0100f044a5508ebec1ea2b0e51ee889abb60b4629f46525bb2ef84960b8",
+      1
+    ],
+    [
+      "37286621ae4605473ac8d89a75877781d58d8fcc59ee916487b9ba7b15422856",
+      1
+    ],
+    [
+      "9c3bffe4a81c085f305357a6a3e34354500b1d3c52b50c2e4978e268ed1c38e5",
+      1
+    ],
+    [
+      "9a4c8a86b059a0b0480ac4149e5eb8ed6e35dfe55041d602530d53a93e79d7dd",
+      1
+    ],
+    [
+      "d7204d3ecf4253e33ea7412ea8a6559e641af30ba3d46d3f4980194d0a1ad47f",
+      1
+    ],
+    [
+      "ff404c0aedac3afec288e9bbee6ff03997bef8d13805638d31d940e11bfd4d93",
+      1
+    ],
+    [
+      "efa890097d958d85189f15a0991dd424f671b44134a72cfd0ac8b16d15c72cc2",
+      1
+    ],
+    [
+      "79e98f527950977242c1121c9fefc7dd2bd06f30d69d1e0bed3fde8fc7dc23ed",
+      1
+    ],
+    [
+      "c9e297a1081ea8e9ff2855b0666b51a8cca1e870b1def9054bd0baef1cd79fa6",
+      1
+    ],
+    [
+      "09a3f80cedd73964a9ca21bba54fb696d99c28f1e210d89addc3d0529e4fc6cb",
+      1
+    ],
+    [
+      "fe77a903456cd99e728160c832301f0d17e6b61283f58c0556282ec1a77e3063",
+      1
+    ],
+    [
+      "b404e9cacab82897d6b6150b92be09f4b65904d0981d5ba72896df106d592f98",
+      1
+    ],
+    [
+      "18fc864cb9a44264024913de6257c38fb436f974f62fb2eb9ab33763c6b8597e",
+      1
+    ],
+    [
+      "b080973b14e4dc2a02ab25cc67b25b3440f4c7176571ea76bb5bcb5b886bf5d0",
+      1
+    ],
+    [
+      "e8e3119b33dae8e90c3b1a09ce086dfb39b6cd4bc6f6fa8000bdc42020160663",
+      1
+    ],
+    [
+      "c5fed9cad66109552e59e491a57bc9acf4960442ba770febe3d8b30c82c09b65",
+      1
+    ],
+    [
+      "4d176d4e9ddd501eca9ee8489dc78a098bb5e1c94a2f20e3e3358faa63d778a5",
+      1
+    ],
+    [
+      "f706b071f4f5d449284e4e7bcb5f7c414e43fa26367ddea163da4e24612785a7",
+      1
+    ],
+    [
+      "92cb9953a13dd42c60a2771e3bf5c5474dfa3643ae66dd77d1621808d9e9dc09",
+      1
+    ],
+    [
+      "86f3f2954f1747c4b2066c380f17c058499bd0b34e569d1efc3a0594c2624ace",
+      1
+    ],
+    [
+      "e682545d0475df3a84480a523fef1f993d85bbdf5af2b9e5c7f11dd108316f34",
+      1
+    ],
+    [
+      "11bcead4646b5b5704cec7ae02dfe38db6412b226de67fab8204fac9c2ebd8a5",
+      1
+    ],
+    [
+      "4c68d28ac96be461f38fc3873980fe162fdeb07140ddbdb8a612d66984972333",
+      1
+    ],
+    [
+      "3f1b96cc66e89d0a3fc48b07fff0a411efacd9241968407918f7fb2a30d859d9",
+      1
+    ],
+    [
+      "a69917246294460fefb16e2adb39798de3fd65253685c6f3f819904f633080f9",
+      1
+    ],
+    [
+      "21d57a30d4ae6eeb0e636256231484f733c00f96e1d29cfeaec378ef4f1352fe",
+      1
+    ],
+    [
+      "2ac02cc117a2fd183d844afda5d4c82f1fb5a20bc941d8a475f6f45a5e75f84a",
+      1
+    ],
+    [
+      "34cad863aa42cb61a33dc00913418322e62bc4c0350c85039ce39d6f44ba506c",
+      1
+    ],
+    [
+      "bcc2072b302894527422ef2665703be619dc2081f4d8f61162cedb866bdec643",
+      1
+    ],
+    [
+      "55c94aab6d7e4f671ec767b1dfc9db8d2312ebb6c037869e19a04a3e54f21e7e",
+      1
+    ],
+    [
+      "8cf7edb0eac8819772503cf8c271328bd755331713a29967ceb3dda4a7746893",
+      1
+    ],
+    [
+      "edf7f514e57c478f7a58d2566131bfee7c4baa4ca4f972822d88f7646954e07b",
+      1
+    ],
+    [
+      "568d2c44cf946ffdaf0d5c3a3396fd8e81c76f6c31c2157445559c36b1fe8768",
+      1
+    ],
+    [
+      "517105cb70a73f184f33ba98ec19c258eded0ccd9699316cb4d971a4ab5f76e2",
+      1
+    ],
+    [
+      "316a032bd5a321f003f17f888655bd3c452cc27cd6b472addc46b262c6b77ce6",
+      1
+    ],
+    [
+      "1c32eb59c90a8a3fc9ead5aa38e933ebc50c2e7c7c0f3c6e9ccb5a88331d7fc2",
+      1
+    ],
+    [
+      "1b04739de308bdba8cb39495dc2748d07e8e8a1f9f809169619ea6f26aec1396",
+      1
+    ],
+    [
+      "3fa73c7fb9718aeee2f6b428739daca23dba184304c73677d84c1959b8f02686",
+      1
+    ],
+    [
+      "01b7189388eae0bcd83b30b8ddfdc128cdd12657cb6408a9dcc4674dad4c1c69",
+      1
+    ],
+    [
+      "4240f73a882d9f70e44e1a026b0d874ec7dbc31e18eb7394a0f0e24166f8d343",
+      1
+    ],
+    [
+      "130c42efc6ba584f8f8d025acc0419f414697097ce2512e5eb731fe8ca669f74",
+      1
+    ],
+    [
+      "1e4b43219c92f56d87c7a3e6c595b643dbbbb72f7c4cc0a568aa592f4ca7e5fc",
+      1
+    ],
+    [
+      "3536ab1c3a55c5c949c89e9cdb877a08e93964405f032f7332512ea3af56b760",
+      1
+    ],
+    [
+      "5427f432dfd626ec6c12d5d45e24a8872e233ada9c60a79ef0b9b40aa7015c81",
+      1
+    ],
+    [
+      "f3400c122e0fe8f45483352a69c4d00ea84ce14d346a38ffeb91dc6b4752cff6",
+      1
+    ],
+    [
+      "0065233789c1fcf4ecc19b7f343a64e5f6f709ff420d0476523563c970e94280",
+      1
+    ],
+    [
+      "d680a4821c689936810803fa12a74571ad8a2d84f4cafb71aeb0d7f19c72fec4",
+      1
+    ],
+    [
+      "c653d83563371d124f568d8b4cf6d3d47cea4547577f28dd781119df3bd5224d",
+      1
+    ],
+    [
+      "7f946749d06da4ae92620f79ef11e5bd0a58e94d408e23636ac30b31fc929912",
+      1
+    ],
+    [
+      "049f30623a9ee7d0d307e7dcc31ac5ef165eda466e756da02c8209969b2c4e6e",
+      1
+    ],
+    [
+      "9d79f02fc7e9dfb3322e98f8d8e8901a3e89b0d97428f5c7321986bbebfd0dd9",
+      1
+    ],
+    [
+      "15c3c23cfcde1bafc7a975de5cdfd6782269c1c0606376c118892b1fb21bf3a1",
+      1
+    ],
+    [
+      "d601870e874f7d2d69df560b9da45ef46003c45e965ab24a21b4fa5a01fedb67",
+      1
+    ],
+    [
+      "66d1848681ce525f3d31899c2669e8aa6233a0bae510f4491bb270d17980f9cb",
+      1
+    ],
+    [
+      "ed140f45a49b641ae1a4222105eae60799acc1cd775e8c413ba75fe300a33994",
+      1
+    ],
+    [
+      "edfebcbcd5abe621c08039277b4049c52e8264850d8ac30fec8f39ecefe2093c",
+      1
+    ],
+    [
+      "b99302b8c5dfb167711d6119a9a681eb5a5680c55bb8b2afb0b42be608ee4963",
+      1
+    ],
+    [
+      "3ba82614c67128860b750c8618381d3739f9b1c967e06e08a9807fd0dcc6f55e",
+      1
+    ],
+    [
+      "5810de859d8ecfb49ad2f2c53dff6d6ca5bc58ca43126bcd34cc16839ec7f771",
+      1
+    ],
+    [
+      "0e3967942b5bb3e38885767f96a612ece5f767c36df75b34dacc5351ea7d97b2",
+      1
+    ],
+    [
+      "615044c0cadc9363499127bea36bcad67596fc397251a66af7d87811776b1c68",
+      1
+    ],
+    [
+      "ec88c3be71b6f9d07624750c835425b0b6d4eaf0d79ffbd558b89478d27e414d",
+      1
+    ],
+    [
+      "3756d1527ed35bc9587d57ea26a642ed8976be83c55e924bed7f2c5186f45ef9",
+      1
+    ],
+    [
+      "cac9df21681164d72c8e07f40fa678ec968303b97eed084ea33890c87fe2852e",
+      1
+    ],
+    [
+      "f5d4675e3308b903d66ac682b55a2caea23c3dedab44070439d63cafc6af5ea5",
+      1
+    ],
+    [
+      "0771ce9b762133744be8bfa25d293c0a0cd824b56609200719fd4277dead60d6",
+      1
+    ],
+    [
+      "b04fbcadc3d7f0d080420e035e17b5132ba7a0c42c1331b50f07dc9b0c159809",
+      1
+    ],
+    [
+      "3125a02f8a32bc0738ec73ef7ffc832423f5191b3d79e037c66d4546630fcdd9",
+      1
+    ],
+    [
+      "dd33d83499e4fd73a7b5365f858c2ed6473a5584ebb53e04bae7a960c090bc7c",
+      1
+    ],
+    [
+      "f515609520661ea917697d2a6d5851c9629df0447430dd0288a4a157c8b6643e",
+      1
+    ],
+    [
+      "c37aa86d3b4b794d08aa3211de3c52df2be91a08aa763d79d2e80d0703954aa0",
+      1
+    ]
+  ],
+  "panel": [
+    "cb75e43c353618f9a5129e67f3154ca921e6ed4b27b8a338ba3d38228ff7183b",
+    "e7d764b7ae45b55eb8c3a1fb6147454d6e3136ebfa19b283a7875e678649f542",
+    "86f3f2954f1747c4b2066c380f17c058499bd0b34e569d1efc3a0594c2624ace",
+    "d7204d3ecf4253e33ea7412ea8a6559e641af30ba3d46d3f4980194d0a1ad47f",
+    "7f946749d06da4ae92620f79ef11e5bd0a58e94d408e23636ac30b31fc929912",
+    "d224b4eb700a515344820f2e1a1be9edd892db561113af402fafacabbe653356",
+    "c9e297a1081ea8e9ff2855b0666b51a8cca1e870b1def9054bd0baef1cd79fa6",
+    "dd2f68525be2867ed0d3200f949bff74fc5659fe7b8cd59340f03f51a8ae15e2",
+    "c96dd3be4abcbe107ba139cff5f019b320157ef0013884869ad64379f711cc16",
+    "7385a27229c60b791e11d6f7b9046f67a7c36e7dd324c2c88a481b3f4e711975",
+    "4d3fe560fc1881badcd17b5325a806cd30eb772f595d737365d39d7179dce20a",
+    "dcf04d25d56141c0cdd9beaf32672b1c381af30866aeef6bdbd073934519becb"
+  ],
+  "panel_seed": 1001,
+  "keep": 0.5,
+  "seam_floor": 20,
+  "panel_per_cell": 1,
+  "sha256": "af892b5c25fb96c329a958d885d08314974691db7d9291cd58ae60f1f4a8d057"
+}
