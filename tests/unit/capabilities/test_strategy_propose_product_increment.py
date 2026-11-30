@@ -1048,7 +1048,17 @@ _TREE = ["tally/report.py", "tally/ledger.py", "checks/check_report.py"]
         # #3178's shape: a path one directory off the file the product holds.
         (["tally/report.py", "tally/ui/report.py"], _TREE,
          ["| `tally/report.py` | held |",
-          "| `tally/ui/report.py` | **new**: the product holds no file at this path |"]),
+          "| `tally/ui/report.py` | **new**: the product holds no file at this path; nearest "
+          "held: `tally/report.py` |"]),
+        # #3382: a common name held in many places names the first three, in order.
+        (["tally/new/__init__.py"],
+         [*_TREE, "tally/d/__init__.py", "tally/a/__init__.py", "tally/c/__init__.py",
+          "tally/b/__init__.py"],
+         ["| `tally/new/__init__.py` | **new**: the product holds no file at this path; nearest "
+          "held: `tally/a/__init__.py`, `tally/b/__init__.py`, `tally/c/__init__.py` |"]),
+        # #3382: a new file no held file shares a name with names no neighbour.
+        (["tally/summary.py"], _TREE,
+         ["| `tally/summary.py` | **new**: the product holds no file at this path |"]),
         (["tally/*.py", "tally/docs/**"], _TREE,
          ["| `tally/*.py` | a pattern matching 2 files |",
           "| `tally/docs/**` | a pattern matching **no file** the product holds |"]),

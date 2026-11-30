@@ -103,7 +103,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - an approval's replay check names the runs its cases came from.
 
 - **The increment's ruler reads each footprint path against the product** (#3181; SIP-0109 §24el): a literal path
-  reads held or new, and a glob reads the count of files it matches. A new file isn't refused.
+  reads held or new, and a glob reads the count of files it matches. A new file isn't refused. A new path names the
+  held files that share its file name (#3382).
 
 ### Fixed
 - **An engine switch refused for a busy box changes nothing** (SIP-0111 §9q): the refusal is now recorded as `refused`,

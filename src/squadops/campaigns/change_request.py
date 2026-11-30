@@ -915,6 +915,16 @@ def increment_review(
     return "\n".join(lines) + "\n"
 
 
+def _nearest_held(path: str, product_paths: Sequence[str]) -> str:
+    """#3382: the product's files with a new path's file name, at most three: the one it most
+    likely meant, as #3178's footprints named a module one directory off the one the product
+    held. ``""`` when none shares it. Close paths by spelling aren't named: a genuinely new file
+    beside its neighbours (a criterion's own test) would point the ruler at the wrong one."""
+    name = path.rsplit("/", 1)[-1]
+    near = sorted(p for p in product_paths if p.rsplit("/", 1)[-1] == name)[:3]
+    return f"; nearest held: {', '.join(f'`{_cell(p)}`' for p in near)}" if near else ""
+
+
 def footprint_against(footprint: Sequence[str], product_paths: Sequence[str] | None) -> list[str]:
     """#3181: each footprint entry as the product holds it, for the ruler: a literal path is
     held or new, and a glob reads with the count of files it matches. ``[]`` with no footprint,
@@ -934,7 +944,12 @@ def footprint_against(footprint: Sequence[str], product_paths: Sequence[str] | N
                 else ("a pattern matching **no file** the product holds")
             )
         else:
-            where = "held" if entry in held else "**new**: the product holds no file at this path"
+            where = (
+                "held"
+                if entry in held
+                else "**new**: the product holds no file at this path"
+                + _nearest_held(entry, product_paths)
+            )
         rows.append(f"| `{_cell(entry)}` | {where} |")
     return [
         "## Footprint against the product",
