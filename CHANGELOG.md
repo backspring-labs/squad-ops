@@ -29,6 +29,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   refused before any play.
 
 ### Fixed
+- **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
+  (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's
+  declared states, or a state read's packed evidence (`place_state.<n>-of-<total>.gz.b64`). Each lists a product's
+  whole structure, which neither the credential scan nor the held-out scan can recognise. Each is named in the preview
+  and recorded in the package with its reason, and a withhold list can't put one back.
 - **A cycle's model check reads each agent's own LLM port** (#3261, SIP-0095 §15a): each agent's heartbeat now says
   which LLM its own port binds (the provider and the endpoint, without credentials) and the models that port lists,
   and a cycle's creation and a Campaign's launch check each enabled agent's model against that agent's own listing.
