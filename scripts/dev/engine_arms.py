@@ -289,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     plan = json.loads(args.plan.read_text())
     if args.cmd == "compare":
-        scores = [json.loads(line) for line in args.scores.read_text().splitlines()]
+        scores = [json.loads(line) for line in args.scores.read_text().splitlines() if line.strip()]
         reading = compare(
             plan,
             args.reference,
