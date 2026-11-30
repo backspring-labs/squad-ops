@@ -492,6 +492,9 @@ async def baseline(
 MAP_ENUMERATES = ("attribute", "value")
 #: The vocabulary's actions that act on a control, whose target must be one a player can act on.
 MAP_CONTROLS = ("click_gui",)
+#: The map program's answer when it ran in another context than it was sent for, and its entry
+#: for a path the vocabulary can't address.
+_WRONG_CONTEXT, _SKIPPED = "wrong_context", "skipped"
 #: The datamodel a play session's context is read in, for the map read (SIP-0117 R5.39).
 _PLAY_DATAMODEL = {"server": "Server", "client": "Client"}
 
@@ -520,8 +523,8 @@ async def read_map(
                 "map", studio_id, {**job, "offset": offset, "max_chars": page_chars},
                 datamodel=datamodel,
             )  # fmt: skip
-            if isinstance(page, dict) and "wrong_context" in page:
-                raise PlaceReadError(f"the map read for the {context}: {page['wrong_context']}")
+            if isinstance(page, dict) and _WRONG_CONTEXT in page:
+                raise PlaceReadError(f"the map read for the {context}: {page[_WRONG_CONTEXT]}")
             if not isinstance(page, dict) or not isinstance(page.get("lines"), list):
                 raise PlaceReadError(f"a map page answered {page!r:.200}")
             if total is not None and page.get("total") != total:
@@ -545,7 +548,7 @@ async def read_map(
         entries = [json.loads(line) for line in lines]
     except ValueError as e:
         raise PlaceReadError(f"a map entry isn't JSON: {e}") from None
-    if not all(isinstance(e, dict) and e.get("e") in ("i", "v", "skipped") for e in entries):
+    if not all(isinstance(e, dict) and e.get("e") in ("i", "v", _SKIPPED) for e in entries):
         raise PlaceReadError("a map entry is neither an instance, a value nor a skipped path")
     return entries
 
@@ -561,7 +564,7 @@ def map_entries(entries: Mapping[str, list[dict[str, Any]]]) -> dict[str, list[A
     skipped: list[str] = []
     for context, read in sorted(entries.items()):
         for e in read:
-            if e["e"] == "skipped":
+            if e["e"] == _SKIPPED:
                 skipped.append(f"{context} {e['p']}: {e['why']}")
             elif e["e"] == "i":
                 entry = {"path": e["p"], "class": e["c"], "context": context}

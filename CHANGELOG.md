@@ -25,7 +25,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   a declared state's route as its scenario's setup, then reads the session in the server and the client. It records
   each instance, whether it's shown and actionable, and each value's type. `scripts/dev/studio_read_place_map.py`
   reads a place's states by hand into a map named by its committed tree. Read live on Tower Ascension's baseline,
-  the map holds about 13,000 instances in each of three states. Against it, the 2.9.1 hand play's failed click is
+  the map holds about 13,000 instances in each of three states. Against it, #3298's hand play's failed click is
   refused before any play.
 
 ### Fixed
