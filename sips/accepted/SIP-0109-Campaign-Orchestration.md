@@ -7853,7 +7853,9 @@ undeclared.
 
 **What changed.** `increment_review.md`, which the ruler reads at the increment gate (§24ek), gains a section after the
 main outcome and the gaps: the footprint against the product.
-- **A literal path** reads `held`, or **new**: the product holds no file at that path.
+- **A literal path** reads `held`, or **new**: the product holds no file at that path. A new path names the held files
+  that share its file name, at most three (#3382, from the Spark lane's review). Close spellings aren't named, since a
+  genuinely new file beside its neighbours, such as a criterion's own test, would point the ruler at the wrong one.
 - **A glob** reads with the count of the product's files it matches, and one matching none says so.
 - **The paths** are every path at the head the proposal was shown: its `source_repository` view, the same reading
   the proposer's tree comes from. A proposal shown no tree gets no section, so nothing is claimed about what the
