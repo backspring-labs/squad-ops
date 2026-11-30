@@ -1,0 +1,9 @@
+checks:
+  - id: "3337-replay-judges-pairs"
+    what: a skill replay judges a named check that compares two readings on a case's pairs of readings, by the reader's own comparison (SIP-0118 R5.10)
+    container: squadops-runtime-api
+    code: |
+      from squadops.memory.skill_replay import meets
+      e = {"op": "changed_by", "from": "t0", "band": [1.5, 2.5], "per_second": True}
+      print(meets(e, {"from": 0, "to": 10, "elapsed_s": 5}), meets(e, {"from": 0, "to": 5, "elapsed_s": 5}), meets(e, 10), meets({"op": "equals", "value": 10}, {"from": 0, "to": 10, "elapsed_s": 5}))
+    expect: "True False False True"
