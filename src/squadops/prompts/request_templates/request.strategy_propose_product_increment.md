@@ -1,6 +1,6 @@
 ---
 template_id: request.strategy_propose_product_increment
-version: "5"
+version: "6"
 required_variables:
   - objective_statement
   - objective_measurement
@@ -87,6 +87,7 @@ prd_delta:
   - id: export-csv
     op: add              # add | modify | retire, against the requirements above
     text: "The export command writes the ledger as CSV when given --format csv."
+    main: true           # the one section that is the change's main outcome (see below)
 footprint:               # the product files the change touches, as path globs
   - "src/ledgerkit/export.py"
   - "src/ledgerkit/cli.py"
@@ -109,6 +110,25 @@ criteria:
       - "web/src/views/ExportView.jsx"
 must_not_break: []                 # earlier criteria ids, from the list above
 ```
+
+**Mark the change's main outcome.** A feature marks exactly one `prd_delta` section `main`: the
+outcome the change is for. When the proposal names a `backlog_item`, mark it with that item's id
+(`main: B-2`); otherwise `main: true`. The ruling reads the main outcome first.
+
+**Declare what can't be checked, never check it weakly.** When the checks you can write can't prove
+an effect, declare it in `gaps`, beside `criteria`, and the ruling accepts each one by its id:
+
+```yaml
+gaps:
+  - id: G1
+    requirement: export-csv        # the prd_delta section whose effect it is
+    effect: "the file opens in a spreadsheet application"
+    why: "no check here can open another application"
+```
+
+A gap is never on the main outcome. A change whose main outcome can't be checked isn't useful as
+proposed: split it, or wait. A criterion whose effect needs more than one player sets
+`players: 2`, and is refused while no check can play a second client: declare it as a gap instead.
 
 **A criterion on a page this change adds names its view's `anchor`.** At acceptance each page is
 opened in a browser on the built product. A page this change adds holds only when an element on it
