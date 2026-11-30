@@ -145,6 +145,11 @@ an earlier reading, never with a constant read at a fixed time. Take the reading
 The elapsed time is measured, never the hold you declare, so leave room for the play's own
 overhead: a band whose edge sits on the hold's length fails a correct value.
 
+A clock read `as: clock` shows whole seconds, so it's a second coarse at each read. A 3 s hold can
+read as a change of 2, 3 or 4, so widen a text clock's band by that second at each end: a countdown
+held for 3 s is `band: [-5, -1]`, never `[-3.5, -2.5]`. Per second over a short hold the error is
+larger still, so judge a text clock by its whole change, not `per_second`.
+
 An instance that isn't there observes absent: it meets `{op: absent}` and `not_equals`, and fails
 every other `op`. So expect the value the effect has, with `equals`, `greater_than`, `less_than` or
 `contains`, which a missing instance fails. A `not_equals` passes wherever the thing is missing:

@@ -2458,7 +2458,8 @@ constant. It's for timers, counters, health and rewards.
     never the declared hold, and its error bound is half the sum of the two reads' durations.
   - **The play log carries** both readings, the elapsed time, its bound and the verdict, as numbers, for each
     comparison. The verdict is decided at the point estimate.
-  - **Two play sessions are never compared:** a reading from another session reads `missing`.
+  - **Two play sessions are never compared:** a reading from another session reads `missing`. It can't happen
+    today, since a play's readings live in its own log. The guard is there for a reading carried across plays.
   - **The record:** its `observed` names both values, the elapsed time with its bound, and the change. Its
     `expected` names the op, the reading, the band and the numbering.
 - **The seam:**
@@ -2468,7 +2469,8 @@ constant. It's for timers, counters, health and rewards.
 - **The vocabulary** gains `take_reading`, additively. The reader stays `roblox-studio/1`, and its digest moves
   (R5.40).
 - **The skill:** `play-scenario-authoring` teaches readings and comparisons, and leaves room for the play's own
-  overhead.
+  overhead. A text clock read `as: clock` is a second coarse at each read, so its band widens by that second at
+  each end (the Spark lane's review).
 
 **The evidence.** 2.9 recorded two limits of a single read at a fixed time:
 - a value stuck inside a band passes it;
