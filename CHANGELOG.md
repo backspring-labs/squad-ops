@@ -35,7 +35,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   shown a selection of a whole place's map, within 30,000 characters, and told what it leaves out. The check still
   reads the whole map.
 
-### Added
+- **The proposal seam refuses the shapes 2.9's rulings returned by hand** (#3338; SIP-0109 §24ej; the 2.10 plan's
+  item 10). Each is returned to the proposer by name, before a person reads the proposal:
+  - a feature with an empty `prd_delta`;
+  - on an element the footprint adds, a `not_equals`, a setup action that needs it, or a precondition on it;
+  - a named reading that repeats its own wait after a held key.
 - **Held-out replay at N concurrent streams, and a reading of one engine arm against another** (#3352, 2.10 Phase 0):
   - **`engine_replay.py run --streams N`** sends the plan's calls N at a time, each stream taking the next in order. Each
     row records its stream and its span on the arm's clock.
@@ -47,6 +51,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     2.3's reader.
 
 ### Fixed
+- **An abandoned TensorFold request is confirmed released on a shared engine** (#3351, SIP-0111 §9p): the adapter
+  waited for the engine's in-flight count to return to its value before the abandoned call. That count includes every
+  client's requests, so on an engine shared with the operator's second client the next call could fail as "state
+  unknown" for nothing. A drop below the highest count seen since the abandonment now confirms the release too, and a
+  request still running on an engine with no other client is still refused as unknown.
 - **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
   (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's
   declared states, or a state read's packed evidence (`place_state.<n>-of-<total>.gz.b64`). Each lists a product's

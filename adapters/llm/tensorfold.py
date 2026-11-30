@@ -404,20 +404,34 @@ class TensorFoldAdapter(LLMPort):
 
     async def _confirm_released(self) -> None:
         """Wait, bounded, for an abandoned request to be gone before anything else is sent (§5.4).
-        Unconfirmed is unknown, never quiet: the call raises and the next one waits again."""
+        Unconfirmed is unknown, never quiet: the call raises and the next one waits again.
+
+        The gauges count every client's requests (§9n: the engine is shared), so the request is
+        confirmed gone when either (SIP-0111 §9p, #3351):
+        - the count is back to what it was before the abandoned call, which is exact on an engine
+          with one client; or
+        - the count drops below the highest seen since the abandonment: a request ended, and
+          TensorFold cancels a request whose stream is closed. On an engine shared with another
+          client, the count may never return to what it was before.
+
+        A request still running on an engine with no other client shows neither, so it is still
+        unknown."""
         if self._unreleased is None:
             return
         allowed = max(self._unreleased, 0)
         give_up = time.monotonic() + self._release_seconds
         seen: int | None = None
+        peak: int | None = None
         while True:
             try:
                 seen = await self._in_flight()
             except LLMConnectionError:
                 seen = None
-            if seen is not None and seen <= allowed:
+            if seen is not None and (seen <= allowed or (peak is not None and seen < peak)):
                 self._unreleased = None
                 return
+            if seen is not None:
+                peak = seen if peak is None else max(peak, seen)
             if time.monotonic() >= give_up:
                 raise LLMConnectionError(
                     f"TensorFold did not release an abandoned request within "

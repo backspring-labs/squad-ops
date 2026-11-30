@@ -2328,13 +2328,12 @@ deterministic check at the proposal seam needs a map of the place. 2.9's rehears
 person:
 - **A mistyped key:** in both rehearsals of the certification Campaign, a criterion keyed a rule on strings where
   the game holds a number. A person caught it by reading the source, and no play did.
-- **A menu that exists but isn't shown:** in 2.9.1's hand plays, a walk to the portal arrived, and the floor
-  menu the route expected wasn't shown there: its step's wait timed out, which doesn't stop a scenario. The next
-  click, on a control inside that menu, was refused because the control wasn't shown. #3298's live-proof comment
-  first read this as the menu opening and one of its controls being hidden. The play's log says otherwise, and the
-  comment was corrected on 2026-11-29. A hand play on main that day read the same: the walk arrived, and the menu
-  wasn't shown after 30 s. The map records exactly this: an instance that exists, and whether it's shown, per
-  state.
+- **A menu that exists but isn't shown:** in 2.9.1's hand plays, the route's move arrived, and the menu it expected
+  wasn't shown in that state: its step's wait timed out, which doesn't stop a scenario. The next click, on a control
+  inside that menu, was refused because the control wasn't shown. #3298's live-proof comment first read this as the
+  menu opening and one of its controls being hidden. The play's log says otherwise, and the comment was corrected on
+  2026-11-29. A hand play on main that day read the same: the move arrived, and the menu wasn't shown after 30 s.
+  The map records exactly this: an instance that exists, and whether it's shown, per state.
 - **Unmapped paths:** the 2.9 certification's pre-registration had its ruler read each literal path against the
   baseline tree, by hand.
 
@@ -2376,15 +2375,15 @@ person:
 | **By hand** | `scripts/dev/studio_read_place_map.py <repo> <states> <out>` names the map by the identity of every file committed at the repository's head, as a Campaign names a baseline. It refuses a repository with an uncommitted change, and a map written inside the repository. It prints counts only | The map names the product's structure, so it's kept beside the place, outside the repository |
 
 **The live read** (2026-11-29, on the Mac's pinned Studio, the test place and Tower Ascension's baseline `83efdfe467e8`): three
-states, the start, `lobby` and `floor_1`, each of about 13,300 to 13,500 instances and 17,100 to 17,600 values, and no path
+states, the start and two the declaration names, each of about 13,300 to 13,500 instances and 17,100 to 17,600 values, and no path
 the vocabulary can't address. Read against that map:
 - the qualification scenario has no finding;
-- the 2.9.1 hand play's portal route is refused at its third step, a click, as `not_actionable`. That's the click the play
+- the 2.9.1 hand play's route is refused at its third step, a click, as `not_actionable`. That's the click the play
   failed on, so the check catches before any play what that play spent itself to find.
 
 The first live read refused one declared state: its reading didn't hold after its route. The declaration was wrong
-about where that route leads on the test place, which is the first floor. So the state is declared as `floor_1`, and
-its reading holds. That's the read refusing a state that isn't one, as designed.
+about where that route leads on the test place. So the state is declared as where it does lead, and its reading
+holds. That's the read refusing a state that isn't one, as designed.
 
 **What part 3 owes the proposer's view:** a map of this size can't be shown whole, so the proposer will get a reduced
 view, and the check keeps the whole map:
