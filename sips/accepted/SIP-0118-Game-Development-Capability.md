@@ -93,6 +93,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (a numbered amendment in the building PR) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (a numbered amendment in the building PR) | **placed** | 2.10, #3337 |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (a numbered amendment in the building PR) | **placed** | 2.10, #3339 |
+| 2.10: the shared `qa.test` fragment keeps only its stack-free rules, and each stack's idioms move to where the stack is known (its development profile's test supplement or its H.13 conventions asset), so a Luau product's QA author is shown its Lune runner's rules alone; a render test for a Luau and a vitest product, and its own replay (placed by the owner on 2026-11-29) | **placed** | 2.10, #3147 |
 
 **What closes this SIP:** phases 2a, 2f, 2g and 3 shipped, with §8's "the squad can build and improve a playable
 game" read live (R3.5). F6 shipped or dropped by a numbered amendment.
