@@ -76,6 +76,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     vocabulary's content digest.
 
 ### Fixed
+- **A checkpoint pull or an engine image build can't fill the disk** (#3355, SIP-0111 §9r):
+  - **The floor:** `tensorfold_install.py` refuses a download or a build that would leave its filesystem under 50 GiB
+    free.
+  - **The size:** a download's size is read from Hugging Face at the recipe's revision before anything is fetched, and
+    a build is taken as 40 GiB.
+  - **The refusal** names the figures, and nothing is removed to make room.
 - **A failed engine switch restores the TensorFold recipe that was serving** (#3353, SIP-0111 §9q): the switch reads
   the running container's recipe from its own command line before it stops anything, and restores it when a switch
   to another recipe fails. Ollama is restored only when no recipe was serving, or when that restoration fails too.
