@@ -84,8 +84,22 @@ def main(argv: list[str]) -> int:
         image: json.loads(_docker("image", "inspect", "--format", "{{json .Config.Labels}}", image))
         for image in set(image_of.values())
     }
-    print(json.dumps(facts(services, image_of, labels_of, recorded_by, source_revision)))
+    document = facts(services, image_of, labels_of, recorded_by, source_revision)
+    document["engine"] = engine_facts(dict(services))
+    print(json.dumps(document))
     return 0
+
+
+def engine_facts(containers: dict[str, str]) -> dict | None:
+    """#3340: the engine the switch started, as its container runs it: its image (tag and id)
+    and its whole command line, which the runtime matches against the recipes. ``None`` when no
+    switched engine runs."""
+    container = containers.get("tensorfold")
+    if container is None:
+        return None
+    [inspected] = json.loads(_docker("inspect", container))
+    image, image_id, args = inspected["Config"]["Image"], inspected["Image"], inspected["Args"]
+    return {"engine": "tensorfold", "image": image, "image_id": image_id, "args": args}
 
 
 if __name__ == "__main__":

@@ -156,15 +156,34 @@ def test_verification_refuses_what_the_recipe_did_not_ask_for(
         lambda *a, **k: type(
             "P",
             (),
-            {
-                "stdout": json.dumps(
-                    ["serve", RECIPE["checkpoint"]["container_path"], *RECIPE["serve_flags"]]
-                )
-            },
+            {"stdout": json.dumps(es.serve_args(RECIPE))},
         )(),
     )
     monkeypatch.setattr(es, "mem_available", lambda: available)
     with pytest.raises(es.SwitchFailed, match=match):
+        es.verify_tensorfold(rec, RECIPE)
+
+
+@pytest.mark.parametrize(
+    "running",
+    [
+        [*es.serve_args(RECIPE), "--parallel", "2"],
+        es.serve_args(RECIPE)[:-2],
+    ],
+    ids=["a-flag-the-recipe-lacks", "a-flag-it-has-missing"],
+)
+def test_a_command_line_that_isnt_exactly_the_recipes_is_refused(monkeypatch, rec, running):
+    """#3340. Bug caught: the subset check took the single-stream recipe's flags for a
+    `--parallel 2` container's, so production's two recipes read as one."""
+    monkeypatch.setattr(
+        es, "tf_get", lambda path, **kw: _Resp({"data": [{"id": RECIPE["served_id"]}]})
+    )
+    monkeypatch.setattr(
+        es, "tf_post", lambda path, body, timeout=600: _Resp({"max_model_len": 65536})
+    )
+    monkeypatch.setattr(es, "run", lambda *a, **k: type("P", (), {"stdout": json.dumps(running)})())
+    monkeypatch.setattr(es, "mem_available", lambda: 100 * GIB)
+    with pytest.raises(es.SwitchFailed, match="not the recipe's"):
         es.verify_tensorfold(rec, RECIPE)
 
 

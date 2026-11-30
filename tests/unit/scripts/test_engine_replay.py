@@ -570,3 +570,95 @@ def test_two_arms_under_one_name_are_refused_before_any_is_scored(tmp_path, monk
     monkeypatch.setattr(er.subprocess, "run", no_container)
     with pytest.raises(SystemExit, match="share a key"):
         er.score(arms, tmp_path / "scores.jsonl")
+
+
+def _plan_of(tmp_path, n: int) -> Path:
+    doc = {
+        "held_out": [
+            {
+                "envelope_id": f"e{i}",
+                "task_type": "qa.test",
+                "seam": "build_authoring",
+                "stack": "react",
+            }
+            for i in range(n)
+        ],
+        "order": [[f"e{i}", 1] for i in range(n)],
+        "panel": [],
+        "panel_seed": 1001,
+    }
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(doc))
+    return path
+
+
+def test_two_streams_send_every_call_once_two_at_a_time_in_the_plans_order(tmp_path, monkeypatch):
+    """#3352, entered at ``run``. Bug caught: the 2-stream bar measured on calls sent one at a time,
+    a call sent twice or skipped, or rows that can't say which stream sent them or when."""
+    import threading
+    import time as clock
+
+    plan = _plan_of(tmp_path, 6)
+    lock = threading.Lock()
+    live, peak, starts = [0], [0], []
+
+    def fake_call(url, body, headers, raw_path, engine):
+        with lock:
+            starts.append(body["messages"][0]["content"])
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        clock.sleep(0.05)
+        with lock:
+            live[0] -= 1
+        return {"wall_s": 0.05, "finish": "stop", "completion_tokens": 10}
+
+    monkeypatch.setattr(
+        er,
+        "envelope",
+        lambda eid: envelope("medium") | {"messages": [{"role": "user", "content": eid}]},
+    )
+    monkeypatch.setattr(er, "stream_call", fake_call)
+
+    assert (
+        er.run(plan, "held-out", None, "ollama", None, tmp_path, None, None, None, streams=2) == 0
+    )
+
+    arm = tmp_path / "ollama-streams2" / "held-out"
+    rows = [json.loads(r) for r in (arm / "summary.jsonl").read_text().splitlines()]
+    assert peak[0] == 2
+    assert starts == [f"e{i}" for i in range(6)]
+    assert sorted(r["envelope_id"] for r in rows) == [f"e{i}" for i in range(6)]
+    assert {r["stream"] for r in rows} == {1, 2} and {r["streams"] for r in rows} == {2}
+    assert all(r["t_end_s"] >= r["t_start_s"] >= 0 for r in rows)
+    assert json.loads((arm / "manifest.json").read_text())["settings"]["streams"] == 2
+
+
+def test_three_failures_stop_a_multi_stream_tensorfold_arm_and_zero_streams_is_refused(
+    tmp_path, monkeypatch
+):
+    """The edges: the arm's three-failure stop holds when calls run concurrently, and a stream
+    count below one is refused before anything is sent."""
+    plan = _plan_of(tmp_path, 8)
+    recipe = tmp_path / "recipe.yaml"
+    recipe.write_text("name: r\nserved_id: m\nparity_effort: medium\n")
+    sent: list[str] = []
+
+    def failing_call(url, body, headers, raw_path, engine):
+        sent.append(raw_path.name)
+        return {"error": "HTTP 500: down", "wall_s": 0.0}
+
+    monkeypatch.setattr(er, "api_key", lambda: "k")
+    monkeypatch.setattr(
+        er,
+        "envelope",
+        lambda eid: envelope("medium") | {"messages": [{"role": "user", "content": eid}]},
+    )
+    monkeypatch.setattr(er, "stream_call", failing_call)
+
+    assert (
+        er.run(plan, "held-out", None, "tensorfold", recipe, tmp_path, None, None, None, streams=2)
+        == 4
+    )
+    assert 3 <= len(sent) < 8
+    with pytest.raises(SystemExit, match="at least 1"):
+        er.run(plan, "held-out", None, "ollama", None, tmp_path, None, None, None, streams=0)

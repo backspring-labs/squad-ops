@@ -1,0 +1,177 @@
+"""Reading one engine arm against another (#3352; the 2.10 plan's Phase 0).
+
+What bug would these catch?
+- The parallel-2 recipe qualified against the single-stream one on a reading that drops failed calls,
+  counts a prompt-cache hit as speed, or lets validity fall past the pre-registered margin.
+- A 2-stream arm credited with throughput it didn't have: tokens over summed wall-clock rather than the
+  arm's span, or a call that never ran left out of the denominator.
+- A bar defaulted in the script instead of taken from the pre-registration.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+_spec = importlib.util.spec_from_file_location("engine_arms", ROOT / "scripts/dev/engine_arms.py")
+ea = importlib.util.module_from_spec(_spec)
+sys.modules["engine_arms"] = ea
+_spec.loader.exec_module(ea)
+
+pytestmark = pytest.mark.domain_cli
+
+
+def _plan(envelopes: list[str], seam: str = "build_authoring") -> dict:
+    return {
+        "sha256": "p",
+        "held_out": [
+            {"envelope_id": e, "task_type": "qa.test", "seam": seam, "stack": "react"}
+            for e in envelopes
+        ],
+        "order": [[e, 1] for e in envelopes],
+        "seeds": {"1": 1001},
+    }
+
+
+def _arm(tmp_path: Path, name: str, calls: dict[str, dict]) -> Path:
+    folder = tmp_path / name / "held-out"
+    folder.mkdir(parents=True)
+    (folder / "summary.jsonl").write_text(
+        "".join(json.dumps({"envelope_id": e, "seed": 1001, **c}) + "\n" for e, c in calls.items())
+    )
+    return tmp_path / name
+
+
+def _scores(arm: str, passed: dict[str, bool]) -> list[dict]:
+    return [
+        {
+            "arm": arm,
+            "envelope_id": e,
+            "seed": 1001,
+            "part": "held-out",
+            "verdict": "pass" if p else "fail",
+        }
+        for e, p in passed.items()
+    ]
+
+
+def test_a_candidate_slower_than_its_bar_fails_speed_and_a_cache_hit_is_left_out(tmp_path):
+    envs = ["a", "b", "c"]
+    ref = _arm(tmp_path, "tensorfold-qwen27b-nvfp4", {e: {"wall_s": 10.0} for e in envs})
+    cand = _arm(
+        tmp_path,
+        "tensorfold-qwen27b-nvfp4-parallel2",
+        {"a": {"wall_s": 11.0}, "b": {"wall_s": 12.0}, "c": {"wall_s": 1.0, "cached_tokens": 900}},
+    )
+    passed = dict.fromkeys(envs, True)
+    scores = _scores(ref.name, passed) + _scores(cand.name, passed)
+
+    reading = ea.compare(_plan(envs), ref, cand, scores, speed_bar=1.05, margin=0.0, resamples=50)
+
+    assert reading["overall"]["median_ratio"] == pytest.approx(1.15)
+    assert reading["overall"]["cache_hits"] == 1
+    assert reading["speed_gate"] is False and reading["validity_gate"] is True
+
+
+@pytest.mark.parametrize(
+    ("candidate_passes", "margin", "valid"),
+    [(4, 0.25, True), (3, 0.25, False), (5, 0.0, True)],
+    ids=["one-drop-within-the-margin", "two-drops-past-it", "no-drop-no-margin"],
+)
+def test_validity_holds_within_the_pre_registered_margin_and_a_failed_call_is_a_fail(
+    tmp_path, candidate_passes, margin, valid
+):
+    """A call the candidate never answered enters at its deadline and as a failure, never left out."""
+    envs = ["a", "b", "c", "d", "e"]
+    ref = _arm(tmp_path, "ref", {e: {"wall_s": 10.0} for e in envs})
+    cand_calls = {e: {"wall_s": 10.0} for e in envs[:candidate_passes]}
+    cand = _arm(tmp_path, "cand", cand_calls)
+    scores = _scores("ref", dict.fromkeys(envs, True)) + _scores(
+        "cand", dict.fromkeys(envs[:candidate_passes], True)
+    )
+
+    reading = ea.compare(
+        _plan(envs), ref, cand, scores, speed_bar=10.0, margin=margin, resamples=50
+    )
+
+    assert reading["validity_gate"] is valid
+    assert reading["overall"]["calls"] == len(envs)
+    ratios = [
+        p["ratio"]
+        for p in ea.pairs(
+            _plan(envs), ea.rows(ref / "held-out"), ea.rows(cand / "held-out"), {}, "ref", "cand"
+        )
+    ]
+    assert ratios.count(ea.DEADLINE_S / 10.0) == len(envs) - candidate_passes
+
+
+def test_two_arms_under_one_name_are_refused(tmp_path):
+    a = _arm(tmp_path / "x", "same", {"a": {"wall_s": 1.0}})
+    b = _arm(tmp_path / "y", "same", {"a": {"wall_s": 1.0}})
+    with pytest.raises(SystemExit, match="both arms are named same"):
+        ea.compare(_plan(["a"]), a, b, [], speed_bar=1.0, margin=0.0)
+
+
+def test_two_streams_are_read_over_the_arms_span_and_each_call_against_its_single_stream_self(
+    tmp_path,
+):
+    """The 1-stream arm ran four 10 s calls back to back; the 2-stream arm ran them two at a time,
+    each 14 s. Bug caught: throughput read over summed wall-clock (no gain) instead of the span."""
+    envs = ["a", "b", "c", "d"]
+    single = _arm(
+        tmp_path,
+        "one",
+        {
+            e: {
+                "wall_s": 10.0,
+                "ttft_s": 1.0,
+                "completion_tokens": 100,
+                "t_start_s": 10 * i,
+                "t_end_s": 10 * i + 10,
+            }
+            for i, e in enumerate(envs)
+        },
+    )
+    multi = _arm(
+        tmp_path,
+        "one-streams2",
+        {
+            e: {
+                "wall_s": 14.0,
+                "ttft_s": 2.0,
+                "completion_tokens": 100,
+                "stream": 1 + i % 2,
+                "streams": 2,
+                "t_start_s": 14 * (i // 2),
+                "t_end_s": 14 * (i // 2) + 14,
+            }
+            for i, e in enumerate(envs)
+        },
+    )
+
+    reading = ea.streams(_plan(envs), single, multi, throughput_bar=1.3, latency_bar=1.5)
+
+    assert reading["throughput_gain"] == pytest.approx(40 / 28)
+    assert reading["median_latency_ratio"] == pytest.approx(1.4)
+    assert reading["median_ttft_ratio"] == pytest.approx(2.0)
+    assert reading["token_share_by_stream"] == {1: 0.5, 2: 0.5}
+    assert reading["throughput_gate"] is True and reading["latency_gate"] is True
+
+
+def test_a_call_the_multi_stream_arm_never_ran_is_counted_and_every_bar_is_required(tmp_path):
+    envs = ["a", "b"]
+    single = _arm(tmp_path, "one", {e: {"wall_s": 5.0, "completion_tokens": 50} for e in envs})
+    multi = _arm(
+        tmp_path, "one-streams2", {"a": {"wall_s": 5.0, "completion_tokens": 50, "streams": 2}}
+    )
+
+    reading = ea.streams(_plan(envs), single, multi, throughput_bar=1.0, latency_bar=2.0)
+
+    assert reading["not_run_or_failed"] == 1
+    with pytest.raises(SystemExit):
+        ea.main(["streams", "plan.json", "--single", "x", "--multi", "y", "--out", "o.json"])

@@ -40,6 +40,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - a feature with an empty `prd_delta`;
   - on an element the footprint adds, a `not_equals`, a setup action that needs it, or a precondition on it;
   - a named reading that repeats its own wait after a held key.
+- **Held-out replay at N concurrent streams, and a reading of one engine arm against another** (#3352, 2.10 Phase 0):
+  - **`engine_replay.py run --streams N`** sends the plan's calls N at a time, each stream taking the next in order. Each
+    row records its stream and its span on the arm's clock.
+  - **`scripts/dev/engine_arms.py compare`** reads a candidate TensorFold recipe against a reference: speed and validity,
+    under `engine_gates`' rules (every planned call, cache hits left out of the speed median, intervals by envelope).
+  - **`engine_arms.py streams`** reads an N-stream arm against the same calls at one stream: aggregate throughput over the
+    arm's span, each call's latency ratio, time to first token, and each stream's token share.
+  - Every bar is an argument with no default, because the pre-registration sets it. `engine_gates.py` is unchanged, as
+    2.3's reader.
 
 - **A scenario can compare a reading with an earlier one** (#3331; SIP-0117 R5.41; the 2.10 plan's item 2):
   - `take_reading` keeps a named reading;
@@ -67,6 +76,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - a criterion that needs more than one player is refused, since no check plays a second client yet.
 
 ### Fixed
+- **A deploy record names the inference engine as it runs** (#3340, SIP-0113 §10af, part 1):
+  - **What's recorded:** the TensorFold container's image, its whole command line, the recipe whose command line and
+    image are exactly those, that recipe file's digest, and the ids the engine lists.
+  - **Why the command line:** TensorFold 0.6.6 reports no configuration of its own, so the command line is what it
+    serves. Production's single-stream recipe and its `--parallel 2` candidate share a served id and an image, and a
+    record of images alone couldn't tell them apart.
+  - **The switch's check is exact:** it now requires exactly the recipe's command line. The old subset check took one
+    recipe's flags for the other's.
+  - **The deploy check:** a record whose engine isn't the one running is stale.
+  - Migration `1052` adds `deploy_records.engine`.
 - **An abandoned TensorFold request is confirmed released on a shared engine** (#3351, SIP-0111 §9p): the adapter
   waited for the engine's in-flight count to return to its value before the abandoned call. That count includes every
   client's requests, so on an engine shared with the operator's second client the next call could fail as "state

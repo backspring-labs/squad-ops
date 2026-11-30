@@ -40,12 +40,14 @@ from squadops.config import load_config
 from squadops.cycles.deploy_record import (
     DeployFactsError,
     DeployRecord,
+    EngineIdentity,
     ServiceImage,
     instance_models,
     model_weights,
     services_from_facts,
 )
 from squadops.llm.models import ModelInfo
+from squadops.llm.tensorfold_recipe import RECIPES_DIR, known_recipes, running_recipe
 from squadops.ports.cycles.deploy_registry import DeployRegistryPort
 from squadops.ports.cycles.squad_profile import SquadProfilePort
 from squadops.ports.llm.provider import LLMPort
@@ -66,6 +68,7 @@ async def record_deploy(
     llm: LLMPort,
     instances: Sequence[Mapping[str, Any]],
     now: datetime | None = None,
+    recipes_root: Path | None = None,
 ) -> DeployRecord:
     """Build the record from the deploy step's facts, the models the deploy serves (the profiles'
     and its agent instances') and their digests, and write it.
@@ -93,6 +96,9 @@ async def record_deploy(
         )
         digests = None
     source = (facts.get("source_revision") or "").strip()
+    engine = engine_identity(
+        facts.get("engine"), [] if digests is None else list(digests), recipes_root
+    )
     record = DeployRecord(
         deploy_id=f"dep_{uuid.uuid4().hex[:12]}",
         recorded_at=now or datetime.now(UTC),
@@ -100,9 +106,83 @@ async def record_deploy(
         source_revision=source if source and source != "unknown" else None,
         services=services,
         models=model_weights(named, digests),
+        engine=engine,
     )
     await registry.record(record)
     return record
+
+
+#: The recipes, read from the repository root the runtime image carries (``/app``).
+REPO_ROOT = Path(__file__).resolve().parents[4]
+
+
+def engine_identity(
+    facts: Mapping[str, Any] | None, listed: Sequence[str], recipes_root: Path | None = None
+) -> EngineIdentity | None:
+    """The engine as it runs (#3340), from the host's facts (its image and command line) and the
+    ids its provider lists, with the recipe whose command line it is exactly, if one is.
+    ``None`` when no switched engine runs.
+
+    Raises:
+        DeployFactsError: the engine's facts are incomplete.
+    """
+    if not facts:
+        return None
+    try:
+        engine, image, image_id = str(facts["engine"]), str(facts["image"]), str(facts["image_id"])
+        args = tuple(str(a) for a in facts["args"])
+    except (KeyError, TypeError) as exc:
+        raise DeployFactsError(f"the engine's facts are incomplete ({exc})") from exc
+    known = known_recipes(recipes_root or REPO_ROOT / RECIPES_DIR)
+    recipe = running_recipe(args, image, known)
+    return EngineIdentity(
+        engine=engine,
+        image=image,
+        image_id=image_id,
+        command_line=args,
+        recipe=recipe.path if recipe else None,
+        recipe_sha256=recipe.sha256 if recipe else None,
+        served_ids=tuple(sorted(m for m in listed if m != "scripted")),
+    )
+
+
+def stale_engine(record: DeployRecord | None, facts: Mapping[str, Any] | None) -> list[str]:
+    """Why ``record``'s engine isn't the one running (#3340): its image or command line differs,
+    or one runs and the other doesn't."""
+    if record is None:
+        return []
+    was = record.engine
+    if not facts:
+        if was is None:
+            return []
+        recipe = was.recipe or "no recipe"
+        return [f"{record.deploy_id} records {was.engine} ({recipe}), which doesn't run"]
+    if was is None:
+        return [f"{facts['engine']} runs, and {record.deploy_id} records no engine"]
+    if was.image_id != facts.get("image_id") or list(was.command_line) != list(
+        facts.get("args") or []
+    ):
+        return [
+            f"{was.engine} runs another configuration than {record.deploy_id} records "
+            f"({was.recipe or 'no recipe'}): its image or command line differs"
+        ]
+    return []
+    was = record.engine
+    now = facts or None
+    if was is None and now is None:
+        return []
+    if was is None:
+        return [f"{now['engine']} runs, and {record.deploy_id} records no engine"]
+    if now is None:
+        return [
+            f"{record.deploy_id} records {was.engine} ({was.recipe or 'no recipe'}), which doesn't run"
+        ]
+    if was.image_id != now.get("image_id") or list(was.command_line) != list(now.get("args") or []):
+        return [
+            f"{was.engine} runs another configuration than {record.deploy_id} records "
+            f"({was.recipe or 'no recipe'}): its image or command line differs"
+        ]
+    return []
 
 
 def stale_services(record: DeployRecord | None, running: tuple[ServiceImage, ...]) -> list[str]:
@@ -142,7 +222,7 @@ async def check_deploy(
     """
     running = services_from_facts(facts)
     record = await registry.latest()
-    return record, stale_services(record, running)
+    return record, stale_services(record, running) + stale_engine(record, facts.get("engine"))
 
 
 async def _deploy_config_and_pool() -> tuple[AppConfig, asyncpg.Pool]:
