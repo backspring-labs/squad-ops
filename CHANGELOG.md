@@ -35,6 +35,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   shown a selection of a whole place's map, within 30,000 characters, and told what it leaves out. The check still
   reads the whole map.
 
+- **The proposal seam refuses the shapes 2.9's rulings returned by hand** (#3338; SIP-0109 §24ej; the 2.10 plan's
+  item 10). Each is returned to the proposer by name, before a person reads the proposal:
+  - a feature with an empty `prd_delta`;
+  - on an element the footprint adds, a `not_equals`, a setup action that needs it, or a precondition on it;
+  - a named reading that repeats its own wait after a held key.
+
 ### Fixed
 - **A deploy record names the inference engine as it runs** (#3340, SIP-0113 §10af, part 1):
   - **What's recorded:** the TensorFold container's image, its whole command line, the recipe whose command line and
@@ -46,6 +52,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     recipe's flags for the other's.
   - **The deploy check:** a record whose engine isn't the one running is stale.
   - Migration `1052` adds `deploy_records.engine`.
+- **An abandoned TensorFold request is confirmed released on a shared engine** (#3351, SIP-0111 §9p): the adapter
+  waited for the engine's in-flight count to return to its value before the abandoned call. That count includes every
+  client's requests, so on an engine shared with the operator's second client the next call could fail as "state
+  unknown" for nothing. A drop below the highest count seen since the abandonment now confirms the release too, and a
+  request still running on an engine with no other client is still refused as unknown.
 - **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
   (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's
   declared states, or a state read's packed evidence (`place_state.<n>-of-<total>.gz.b64`). Each lists a product's

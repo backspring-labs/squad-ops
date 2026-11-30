@@ -211,6 +211,28 @@ async def test_a_release_never_confirmed_is_unknown_and_nothing_more_is_sent():
     assert server.generations() == 1
 
 
+@pytest.mark.parametrize(
+    "in_flight",
+    [(1, 3, 3, 2), (2, 4, 4, 3)],
+    ids=["another-client-started-after-it", "the-engine-busier-than-before-throughout"],
+)
+async def test_on_a_shared_engine_a_drop_after_the_abandonment_confirms_its_release(in_flight):
+    """#3351, SIP-0111 §9p. The gauges count every client's requests. Bug caught: the next call
+    waiting for the count to return to what it was before the abandoned one, which another
+    client's requests may never let it do, and so refusing the call as "state unknown" for
+    nothing after the release window."""
+    endless = _Frames([_data(_CONTENT)], forever=True, pause=0.01)
+    server = _Server(endless, in_flight=in_flight)
+    adapter = _adapter(timeout_seconds=0.2, release_seconds=1.0)
+    with wire(server):
+        with pytest.raises(LLMTimeoutError):
+            await adapter.chat_stream_with_usage(_MESSAGES)
+        message = await adapter.chat_stream_with_usage(_MESSAGES)
+
+    assert message.content == "the assembled answer"
+    assert server.generations() == 2
+
+
 async def test_a_call_cancelled_while_reasoning_is_confirmed_released_before_the_next():
     """The caller's cancellation closes the stream, which TensorFold hears as a disconnect; the
     adapter cannot wait inside a cancelled task, so the next call confirms it first."""
