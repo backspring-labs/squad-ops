@@ -28,6 +28,7 @@ An instance that isn't there observes ``absent``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from importlib import resources
 
@@ -40,6 +41,15 @@ VOCABULARY_FILE = "scenario_vocabulary.json"
 VOCABULARY = ScenarioVocabulary.from_document(
     json.loads(resources.files(__package__).joinpath(VOCABULARY_FILE).read_text(encoding="utf-8"))
 )
+
+
+def vocabulary_digest() -> str:
+    """The vocabulary's content digest, its first 16 hex digits (R5.40): what a play ran under,
+    named beside the reader's id, which additive actions keep."""
+    text = json.dumps(VOCABULARY.to_document(), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
 #: How long a ``move_to`` may end from its point and still have arrived, in studs (S1 measured
 #: navigation to within 0.7).
 ARRIVED_STUDS = 1.0

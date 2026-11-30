@@ -246,9 +246,13 @@ def play_input(name, args):
                     held[changed] = instance
     if name == "character_navigation":
         root = "@player.Character.HumanoidRootPart"
+        # A walk that stops short ends where the world says; a transition's effects land.
+        x, y, z = world.get("navigation_stops_at") or (args["x"], args["y"], args["z"])
         world.setdefault("play", {}).setdefault("client", {})[root] = {
-            "properties": {"Position": f"{args['x']}, {args['y']}, {args['z']}"}
+            "properties": {"Position": f"{x}, {y}, {z}"}
         }
+        for context, changes in world.get("on_navigation", {}).items():
+            world["play"].setdefault(context, {}).update(changes)
     return text("Success")
 
 
