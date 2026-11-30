@@ -463,8 +463,7 @@ def meets(expect: Mapping[str, Any], reading: Any) -> bool:
             met, _ = comparison_met(expectation, earlier, later, float(reading["elapsed_s"]))
             return met
         return expectation_met(expectation, later)
-    if expectation.op in COMPARISONS:
-        return False
+    # A comparison meets no single reading: the reader's own rule.
     return expectation_met(expectation, _value(reading))
 
 
