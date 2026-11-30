@@ -1233,3 +1233,25 @@ one, which 0.6.6 doesn't. Phase 0's 0B reads what 1.3.7 reports.
   release by the drop. Both fail under the old rule. The one-client "never released" case still raises.
 
 **Who ruled.** The Spark lane, as a fix inside §5.4's intent. It is recorded here for the owner, as §9n was.
+### 9q. A failed switch restores the TensorFold recipe that was serving, before Ollama (2026-11-30, §5.6; #3353; the Spark lane's fix, found by 2.10 Phase 0's gap assessment)
+
+**What changed.** §5.6 has a failed switch to TensorFold restore Ollama. That was right while Ollama was production's
+engine. Since the G4 cutover (§9k), TensorFold serves production, so a candidate recipe that failed its switch left
+the deploy on Ollama, not on the recipe that had been serving. Phase 0's 0A asks for "a rollback to Arm A shown".
+
+Now the switch reads which recipe the running container serves before it stops anything:
+- **How it's read:** from the container's own command line and image, exactly (#3340's `running_recipe`).
+- **On a failed switch:** it restores that recipe first, and records the restoration and its deploy.
+- **Ollama:** it's restored only when no recipe was serving, when the failed switch was to that same recipe, or when
+  the restoration to it fails too. Each case is recorded.
+
+**What it doesn't change:**
+- One engine at a time.
+- The release check between them.
+- The memory watchdog's restoration (§9l), which still restores Ollama: TensorFold's own memory is what it acted on.
+
+**The evidence.** Read on the Spark on 2026-11-30, the running container's command line is
+`candidates/qwen27b-nvfp4-parallel2.yaml`'s exactly. Tests: a failed switch with that recipe resident restores it. When
+the restoration fails too, it restores Ollama. With no recipe resident, it restores Ollama as before.
+
+**Who ruled.** The Spark lane, as a fix inside §5.6's intent (restore what served). It's recorded here for the owner.
