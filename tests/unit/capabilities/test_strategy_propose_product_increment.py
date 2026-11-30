@@ -963,3 +963,63 @@ async def test_a_whole_places_map_reaches_the_proposer_as_a_selection_that_says_
     assert left_out and int(left_out.group(1)) > 12_000
     assert re.search(r"- `Workspace\.Yard\.Row\d+`: 100 instances \(Part 100\)", prompt)
     assert len(prompt) < 120_000
+
+
+def _outcomes(edit) -> dict:
+    request = yaml.safe_load(_REQUEST)
+    edit(request)
+    return request
+
+
+def _second_section(r):
+    r["prd_delta"].append({"id": "report-csv", "op": "add", "text": "The report exports as CSV."})
+
+
+@pytest.mark.parametrize(
+    ("edit", "kind"),
+    [
+        (lambda r: r["prd_delta"][0].pop("main"), "main_outcome_unmarked"),
+        (lambda r: (_second_section(r), r["prd_delta"][1].update(main=True)),
+         "main_outcome_unmarked"),
+        (lambda r: r["prd_delta"][0].update(main="B-9"), "main_outcome_not_the_item"),
+        (lambda r: r.update(gaps=[{"id": "G1", "requirement": "nowhere", "effect": "e",
+                                   "why": "w"}]), "gap_unknown_requirement"),
+        (lambda r: r.update(gaps=[{"id": "G1", "requirement": "report-totals",
+                                   "effect": "the total is right", "why": "w"}]),
+         "gap_on_main_outcome"),
+        (lambda r: r["criteria"][0].update(players=2), "multi_client_criterion"),
+    ],
+)  # fmt: skip
+async def test_a_main_outcome_or_gap_the_seam_cant_rule_on_is_returned_by_name(edit, kind):
+    """SIP-0109 §24ek and SIP-0117 R5.42 (#3335, #3336), entered at ``handle()``. Bugs caught: a
+    feature with no main outcome, or two, ruled on as if the ruler knew what it's for; a main
+    mark that names some other item; a gap on nothing, or on the main outcome itself, so the
+    increment's point is accepted unverified; a multi-client effect proposed as checked."""
+    ctx = _ctx(*[_fenced(yaml.safe_dump(_outcomes(edit), sort_keys=False))] * 2)
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    _first, second = _prompts(ctx)
+    kinds = re.findall(r"^- \[(\w+)\]", second, re.M)
+    assert kinds == [kind], kinds
+    assert result.success is False
+
+
+async def test_a_declared_gap_reaches_the_ruler_after_the_main_outcome():
+    """SIP-0109 §24ek, entered at ``handle()``. Bugs caught: the gap stored but never shown, so
+    an approval accepts what nobody read; the main outcome shown after the gaps, so the ruler
+    reads the caveats before the claim."""
+    gap = {"id": "G1", "requirement": "report-csv", "effect": "the file opens in a spreadsheet",
+           "why": "no check here opens another application"}  # fmt: skip
+    request = _outcomes(lambda r: (_second_section(r), r.update(gaps=[gap])))
+    ctx = _ctx(_fenced(yaml.safe_dump(request, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    assert result.success, result.error
+    stored = yaml.safe_load(_named(result, "change_request.yaml")["content"])
+    assert stored["gaps"] == [gap]
+    review = _named(result, "increment_review.md")["content"]
+    assert review.index("## Main outcome") < review.index("## Coverage gaps")
+    assert "- **report-totals:** The report ends in a line giving the total" in review
+    assert "| `G1` | report-csv | the file opens in a spreadsheet |" in review

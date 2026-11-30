@@ -110,7 +110,7 @@ async def world() -> _World:
     return w
 
 
-async def at_the_gate(w: _World, backlog: dict | None = None) -> None:
+async def at_the_gate(w: _World, backlog: dict | None = None, gaps: tuple[str, ...] = ()) -> None:
     """The created campaign calibrated and its proposal submitted from ``run_prop``, its cycle and
     run recorded. ``backlog``: the item and revision a goal-set Campaign's submission records
     (SIP-0115 §5.5a)."""
@@ -129,7 +129,7 @@ async def at_the_gate(w: _World, backlog: dict | None = None) -> None:
         CID,
         submission(
             CampaignState.AT_PROPOSAL,
-            SubmittedProposal(ProposalBinding(**BINDING), "cyc_inc", "run_prop"),
+            SubmittedProposal(ProposalBinding(**BINDING), "cyc_inc", "run_prop", gaps=gaps),
             backlog,
         ),
     )
