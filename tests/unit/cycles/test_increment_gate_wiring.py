@@ -670,3 +670,22 @@ async def test_a_goals_revised_return_spends_none_of_the_revision_budget(revisin
     assert step.outcome is GateOutcome.RE_EXECUTE
     revised = step.forwarding_overrides["campaign_proposal"]
     assert revised["supervisor_note"] == "goals_revised: B-2 is no longer the next item"
+
+
+async def test_the_submission_carries_the_gaps_its_request_declares(
+    executor, campaigns, monkeypatch
+):
+    """SIP-0109 §24ek (#3335), at the gate the live cycle reaches. Bug caught: the submission
+    dropping the request's gaps, so the ruling route reads none declared and an approval that
+    accepts none passes a proposal that declared some."""
+    from unittest.mock import AsyncMock
+
+    declaring = _CHANGE_REQUEST + "gaps:\n- {id: G1, requirement: r, effect: e, why: w}\n"
+    monkeypatch.setattr(
+        executor._workload_gate, "_change_request_document", AsyncMock(return_value=declaring)
+    )
+
+    await _reach_the_gate(executor, _cycle(CID))
+
+    stored = await campaigns.get_campaign(CID)
+    assert stored.proposal.gaps == ("G1",)
