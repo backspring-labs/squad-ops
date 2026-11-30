@@ -94,3 +94,44 @@ def test_no_running_service_is_a_refusal_not_an_empty_record(monkeypatch, capsys
 
     assert deploy_facts.main(["deploy_facts.py", "probe", "abc"]) == 1
     assert "no running services" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("containers", "expected"),
+    [
+        (
+            {"neo": "c-neo", "tensorfold": "c-tf"},
+            {
+                "engine": "tensorfold",
+                "image": "squadops-tensorfold:0.6.6-cb2ebf05",
+                "image_id": "sha256:tf",
+                "args": ["serve", "/cache/ckpt", "--parallel", "2"],
+            },
+        ),
+        ({"neo": "c-neo"}, None),
+    ],
+    ids=["tensorfold-serving", "no-switched-engine"],
+)
+def test_the_engines_image_and_whole_command_line_are_read_from_its_container(
+    monkeypatch, containers, expected
+):
+    """#3340. Bug caught: the engine recorded by its image alone, which production's two recipes
+    share, so a record couldn't say whether `--parallel 2` was serving."""
+    inspected = [
+        {
+            "Config": {"Image": "squadops-tensorfold:0.6.6-cb2ebf05"},
+            "Image": "sha256:tf",
+            "Args": ["serve", "/cache/ckpt", "--parallel", "2"],
+        }
+    ]
+    asked: list[tuple] = []
+
+    def docker(*args):
+        asked.append(args)
+        assert args == ("inspect", "c-tf")
+        return json.dumps(inspected)
+
+    monkeypatch.setattr(deploy_facts, "_docker", docker)
+
+    assert deploy_facts.engine_facts(containers) == expected
+    assert len(asked) == (1 if expected else 0)

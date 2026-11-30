@@ -53,6 +53,27 @@ class ModelWeights:
 
 
 @dataclass(frozen=True)
+class EngineIdentity:
+    """The inference engine the deploy serves on, as it runs (SIP-0113 §10af, #3340): the
+    effective configuration, read from the engine and not from a recipe's name."""
+
+    engine: str
+    #: The image the engine runs (its tag) and its id.
+    image: str
+    image_id: str
+    #: The engine's whole command line, as the container runs it: TensorFold 0.6.6 reports no
+    #: configuration of its own, so this is what it serves (checkpoint, window, drafter,
+    #: ``--parallel``).
+    command_line: tuple[str, ...]
+    #: The recipe whose command line and image are exactly these, and its file's digest; ``None``
+    #: when no recipe describes what runs.
+    recipe: str | None
+    recipe_sha256: str | None
+    #: The ids the engine lists (``/v1/models``); empty when the listing couldn't be read.
+    served_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class DeployRecord:
     deploy_id: str
     recorded_at: datetime
@@ -62,6 +83,9 @@ class DeployRecord:
     source_revision: str | None
     services: tuple[ServiceImage, ...]
     models: tuple[ModelWeights, ...]
+    #: #3340: the engine the deploy serves on, when the engine switch started one (TensorFold);
+    #: ``None`` for a deploy on Ollama's compose service, and on records written before.
+    engine: EngineIdentity | None = None
 
     def service(self, name: str) -> ServiceImage | None:
         return next((s for s in self.services if s.service == name), None)

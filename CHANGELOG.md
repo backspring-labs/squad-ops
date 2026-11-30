@@ -36,6 +36,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   reads the whole map.
 
 ### Fixed
+- **A deploy record names the inference engine as it runs** (#3340, SIP-0113 §10af, part 1):
+  - **What's recorded:** the TensorFold container's image, its whole command line, the recipe whose command line and
+    image are exactly those, that recipe file's digest, and the ids the engine lists.
+  - **Why the command line:** TensorFold 0.6.6 reports no configuration of its own, so the command line is what it
+    serves. Production's single-stream recipe and its `--parallel 2` candidate share a served id and an image, and a
+    record of images alone couldn't tell them apart.
+  - **The switch's check is exact:** it now requires exactly the recipe's command line. The old subset check took one
+    recipe's flags for the other's.
+  - **The deploy check:** a record whose engine isn't the one running is stale.
+  - Migration `1052` adds `deploy_records.engine`.
 - **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
   (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's
   declared states, or a state read's packed evidence (`place_state.<n>-of-<total>.gz.b64`). Each lists a product's

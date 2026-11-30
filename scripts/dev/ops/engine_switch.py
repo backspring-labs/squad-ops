@@ -58,6 +58,8 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from checkouts import main_checkout  # noqa: E402
 
+from squadops.llm.tensorfold_recipe import serve_args  # noqa: E402
+
 #: The records go under the main checkout, whichever checkout runs the switch (scripts/dev/checkouts.py).
 MAIN = main_checkout(Path(__file__).resolve().parents[3])
 RECORDS = MAIN / "var" / "engine_switch"
@@ -351,19 +353,9 @@ def serve_command(recipe: dict[str, Any], network: str | None = None) -> list[st
         # The squad's network, where every model client reaches it as `tensorfold` (§5.6 step 7).
         *(["--network", network, "--network-alias", TF_ALIAS] if network else []),
         recipe["image"],
-        "serve",
-        recipe["checkpoint"]["container_path"],
-        "--name",
-        recipe["served_id"],
-        "--host",
-        "0.0.0.0",
-        "--port",
-        "8080",
-        "--context",
-        str(recipe["context"]),
-        "--api-key-file",
-        "/run/tensorfold_api_key",
-        *[str(f) for f in recipe["serve_flags"]],
+        # #3340: the server's command line is single-sourced, so the deploy record can read which
+        # recipe runs from the container's own.
+        *serve_args(recipe),
     ]
     return cmd
 
@@ -470,10 +462,12 @@ def verify_tensorfold(rec: Record, recipe: dict[str, Any]) -> None:
     if window != recipe["context"]:
         raise SwitchFailed(f"served window {window} != the recipe's {recipe['context']}")
     args = json.loads(run("docker", "inspect", "-f", "{{json .Args}}", TF_CONTAINER).stdout)
-    if args[1] != recipe["checkpoint"]["container_path"] or not all(
-        str(f) in args for f in recipe["serve_flags"]
-    ):
-        raise SwitchFailed("the running command line is not the recipe's")
+    # #3340: exactly the recipe's. A subset check took the single-stream recipe's flags for a
+    # `--parallel 2` container's, so the two read as one.
+    if args != serve_args(recipe):
+        raise SwitchFailed(
+            f"the running command line is not the recipe's: {args} against {serve_args(recipe)}"
+        )
     available = mem_available()
     if available < FLOOR_AFTER_LOAD:
         raise SwitchFailed(
