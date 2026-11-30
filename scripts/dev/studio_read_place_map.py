@@ -41,6 +41,7 @@ from squadops.remote_execution.models import (
     AssertionOutcome,
     OperationStatus,
     RemoteOperationRequest,
+    result_defects,
 )
 from squadops.remote_execution.place_map import (
     PlaceMapError,
@@ -110,6 +111,11 @@ async def read_map(repo: Path, states_file: Path) -> tuple[dict, list[str]]:
             task_id="studio-read-place-map", dispatch_id=f"by-hand-{state_id}",
         )  # fmt: skip
         result = await runner.run(request)
+        # As the requester reads a worker's result, so a read by hand is held to the wire's
+        # limits: one that passes here would pass through a worker.
+        defects = result_defects(request, result)
+        if defects:
+            raise Refused(f"state {state_id}'s result would be refused: {'; '.join(defects)}")
         if result.status is not OperationStatus.COMPLETED:
             raise Refused(f"state {state_id}'s read {result.status.value}: {result.reason}")
         missed = [r for r in result.records if r.outcome is not AssertionOutcome.PASSED]
