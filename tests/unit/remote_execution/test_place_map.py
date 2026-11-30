@@ -460,3 +460,56 @@ def test_a_map_that_fits_is_shown_whole_and_says_nothing_is_left_out():
     assert list(view.instance_lines) == instance_lines(_MAP)
     assert list(view.value_lines) == value_lines(_MAP)
     assert (view.omitted_lines, view.omitted_instances, view.omitted_values) == ((), 0, 0)
+
+
+def test_the_view_fills_its_budget_tier_by_tier():
+    """Each budget one line larger lists the next item in the view's order: a control, then a
+    screen, then a value the map lists whole, then the rest of the GUI, then a property, then a
+    plain part. Bugs caught: a tier dropped or reordered, so under a tight budget a screen's
+    decoration crowds out the control a scenario clicks or the attribute it reads."""
+    from squadops.remote_execution.place_map import map_view
+
+    document = door_map(enumerates=["attribute"])
+    start = document["states"][0]
+    start["instances"] = [
+        {"path": "PlayerGui.Deck", "class": "ScreenGui", "context": "client", "visible": True},
+        {"path": "PlayerGui.Deck.Frame", "class": "Frame", "context": "client", "visible": True},
+        {"path": "PlayerGui.Deck.Frame.Lever", "class": "TextButton", "context": "client",
+         "visible": True, "actionable": True},
+        {"path": "Workspace.Yard", "class": "Part", "context": "server"},
+    ]  # fmt: skip
+    start["values"] = [
+        {"kind": "property", "path": "Workspace.Yard", "name": "Transparency", "type": "number",
+         "context": "server"},
+        {"kind": "attribute", "path": "Workspace.Yard", "name": "Gauge", "type": "number",
+         "context": "server"},
+    ]  # fmt: skip
+    document["states"] = [start]
+    place_map = PlaceMap.from_document(document)
+    inst, vals = instance_lines(place_map), value_lines(place_map)
+    by_text = {line: line for line in (*inst, *vals)}
+    order = [
+        next(line for line in inst if "Frame.Lever`" in line),
+        next(line for line in inst if "`PlayerGui.Deck` " in line),
+        next(line for line in vals if "`Gauge`" in line),
+        next(line for line in inst if "`PlayerGui.Deck.Frame` " in line),
+        next(line for line in vals if "`Transparency`" in line),
+        next(line for line in inst if "`Workspace.Yard` " in line),
+    ]
+    assert set(order) == set(by_text)
+
+    for n in range(1, len(order) + 1):
+        view = map_view(place_map, budget=sum(len(line) + 1 for line in order[:n]))
+        assert set((*view.instance_lines, *view.value_lines)) == set(order[:n]), n
+
+
+def test_the_view_sums_the_containers_past_the_ones_it_names():
+    """Bug caught: past ``OMITTED_CONTAINERS``, the remaining containers dropped from the count,
+    so the proposer is told less is left out than is."""
+    from squadops.remote_execution.place_map import OMITTED_CONTAINERS, map_view
+
+    view = map_view(_large_map())
+
+    assert len(view.omitted_lines) == OMITTED_CONTAINERS + 1
+    assert view.omitted_lines[-1].startswith("- and ")
+    assert "more containers, holding" in view.omitted_lines[-1]
