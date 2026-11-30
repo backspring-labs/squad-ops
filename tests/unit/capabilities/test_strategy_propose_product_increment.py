@@ -32,6 +32,7 @@ prd_delta:
   - id: report-totals
     op: add
     text: "The report ends in a line giving the total of its amounts."
+    main: true
 footprint:
   - "tally/report.py"
 criteria:
@@ -263,6 +264,7 @@ prd_delta:
   - id: report-totals-page
     op: add
     text: "A totals page shows the ledger's total."
+    main: true
 footprint:
   - "tally/report.py"
 criteria:
@@ -510,6 +512,8 @@ def _naming(item: str | None) -> str:
     request = yaml.safe_load(_REQUEST)
     if item is not None:
         request["backlog_item"] = item
+        # §24ek: on a goal set, the main outcome names the item the request serves.
+        request["prd_delta"][0]["main"] = item
     return _fenced(yaml.safe_dump(request, sort_keys=False))
 
 

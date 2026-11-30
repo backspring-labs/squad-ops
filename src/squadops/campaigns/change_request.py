@@ -349,6 +349,18 @@ class RefusalKind(StrEnum):
     READING_REPEATS_WAIT = "reading_repeats_wait"
     #: SIP-0117 R5.41: ``unchanged`` on an element the change adds, absent at both reads.
     UNCHANGED_ON_ADDED = "unchanged_on_added"
+    #: §24ek (#3335): a feature marks no main outcome, or more than one.
+    MAIN_OUTCOME_UNMARKED = "main_outcome_unmarked"
+    #: §24ek: on a goal-set Campaign, the main outcome names another item than the request's.
+    MAIN_OUTCOME_NOT_THE_ITEM = "main_outcome_not_the_item"
+    #: §24ek: a gap that names no section of the request, or an id given twice.
+    GAP_UNKNOWN_REQUIREMENT = "gap_unknown_requirement"
+    #: §24ek: a gap on the main outcome: an increment whose main outcome can't be verified isn't
+    #: proposed as useful.
+    GAP_ON_MAIN_OUTCOME = "gap_on_main_outcome"
+    #: SIP-0117 R5.42 (#3336): a criterion whose effect needs more than one client, which no
+    #: vocabulary can play yet.
+    MULTI_CLIENT_CRITERION = "multi_client_criterion"
 
 
 @dataclass(frozen=True)
@@ -1418,6 +1430,7 @@ def _validate_product_proposal(
         )
     footprint = request.footprint
     refusals.extend(_delta_refusals(request))
+    refusals.extend(_outcome_refusals(request, context))
     if request.kind is not ChangeKind.REFACTOR and not footprint:
         refusals.append(
             ProposalRefusal(
@@ -1487,6 +1500,77 @@ def _validate_product_proposal(
         goals_revision=context.backlog.revision if context.backlog is not None else None,
     )
     return ProposalVerdict(dataclasses.replace(final, content_hash=content_hash(final)), ())
+
+
+def _outcome_refusals(request: ChangeRequest, context: ProposalContext) -> list[ProposalRefusal]:
+    """§24ek (#3335, #3336): a feature marks exactly one main outcome; on a goal-set Campaign it
+    names the request's own backlog item, the owner's approved text being the outside anchor.
+    Each gap names a section of the request, never the main one. A criterion that needs more
+    than one client is refused: no vocabulary plays a second client yet, so its effect is a
+    declared gap."""
+    refusals: list[ProposalRefusal] = []
+    sections = {s.id: s for s in request.prd_delta}
+    marked = [s for s in request.prd_delta if s.main]
+    if request.kind is ChangeKind.FEATURE:
+        # A feature with no sections is refused as an empty delta (§24ej), which says it.
+        if request.prd_delta and len(marked) != 1:
+            refusals.append(
+                ProposalRefusal(
+                    RefusalKind.MAIN_OUTCOME_UNMARKED,
+                    f"this feature marks {len(marked) or 'no'} main outcome"
+                    f"{'s' if len(marked) > 1 else ''}: mark exactly one prd_delta section with "
+                    "main, the player outcome the increment is for",
+                )
+            )
+        expected = request.backlog_item or "true"
+        for s in marked:
+            if s.main != expected:
+                refusals.append(
+                    ProposalRefusal(
+                        RefusalKind.MAIN_OUTCOME_NOT_THE_ITEM,
+                        f"prd_delta {s.id} is marked main: {s.main}, and this proposal serves "
+                        + (
+                            f"backlog item {request.backlog_item}: mark it main: "
+                            f"{request.backlog_item}"
+                            if request.backlog_item
+                            else "no backlog item: mark it main: true"
+                        ),
+                    )
+                )
+    ids = [g.id for g in request.gaps]
+    for gap in request.gaps:
+        if ids.count(gap.id) > 1 or gap.requirement not in sections:
+            refusals.append(
+                ProposalRefusal(
+                    RefusalKind.GAP_UNKNOWN_REQUIREMENT,
+                    f"gap {gap.id} "
+                    + (
+                        "is declared twice"
+                        if ids.count(gap.id) > 1
+                        else f"names requirement {gap.requirement!r}, which no prd_delta "
+                        "section of this proposal is"
+                    ),
+                )
+            )
+        elif sections[gap.requirement].main:
+            refusals.append(
+                ProposalRefusal(
+                    RefusalKind.GAP_ON_MAIN_OUTCOME,
+                    f"gap {gap.id} is on {gap.requirement}, the main outcome: an increment whose "
+                    "main outcome can't be verified isn't proposed as useful. Split it, or wait "
+                    "for the vocabulary",
+                )
+            )
+    refusals.extend(
+        ProposalRefusal(
+            RefusalKind.MULTI_CLIENT_CRITERION,
+            f"criterion {c.id} needs {c.players} clients, and no vocabulary plays more than one "
+            "yet: declare its effect as a gap instead",
+        )
+        for c in request.criteria
+        if c.players > 1
+    )
+    return refusals
 
 
 def _delta_refusals(request: ChangeRequest) -> list[ProposalRefusal]:

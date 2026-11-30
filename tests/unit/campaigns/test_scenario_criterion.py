@@ -43,7 +43,9 @@ def _scenario(**changes) -> dict:
 def _request(scenario=None, **criterion) -> dict:
     return {
         "kind": "feature",
-        "prd_delta": [{"id": "door", "op": "add", "text": "The door opens from its panel."}],
+        "prd_delta": [
+            {"id": "door", "op": "add", "text": "The door opens from its panel.", "main": True}
+        ],
         "footprint": ["tally/report.py"],
         "criteria": [
             {

@@ -18,6 +18,7 @@ from squadops.campaigns.change_request import (
     ProductContext,
     ProposalContext,
     RefusalKind,
+    content_hash,
     load_stored_change_request,
     stored_change_request,
     validate_proposal,
@@ -55,7 +56,14 @@ def _context(scope=("tally/**",), product=_PRODUCT, prior=()) -> ProposalContext
 def _request(**overrides) -> dict:
     authored = {
         "kind": "feature",
-        "prd_delta": [{"id": "report-totals", "op": "add", "text": "The report ends in a total."}],
+        "prd_delta": [
+            {
+                "id": "report-totals",
+                "op": "add",
+                "text": "The report ends in a total.",
+                "main": True,
+            }
+        ],
         "footprint": ["tally/report.py"],
         "criteria": [
             {
@@ -428,7 +436,12 @@ def test_a_request_that_names_no_anchor_keeps_the_document_and_hash_it_had():
     verdict = validate_proposal(_request(criteria=[_on_a_page("/")]), _context(product=_WITH_PAGES))
 
     assert verdict.accepted, verdict.refusals
-    assert verdict.change_request.content_hash == _HASH_BEFORE_ANCHORS
+    # A request stored before §24ek's main mark existed: the same request, its mark taken off.
+    unmarked = dataclasses.replace(
+        verdict.change_request,
+        prd_delta=tuple(dataclasses.replace(s, main="") for s in verdict.change_request.prd_delta),
+    )
+    assert content_hash(unmarked) == _HASH_BEFORE_ANCHORS
     [criterion] = yaml.safe_load(stored_change_request(verdict.change_request))["criteria"]
     assert "anchor" not in criterion
 

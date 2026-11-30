@@ -224,7 +224,14 @@ def _authored(criteria=("P1", "P2"), kind="feature") -> dict:
         "kind": kind,
         "prd_delta": []
         if kind == "refactor"
-        else [{"id": "trail-search", "op": "add", "text": "A search page lists matching trails."}],
+        else [
+            {
+                "id": "trail-search",
+                "op": "add",
+                "text": "A search page lists matching trails.",
+                "main": True,
+            }
+        ],  # fmt: skip
         "footprint": [VIEW, "frontend/src/App.jsx"] if kind != "refactor" else [VIEW],
         "criteria": [_page_criterion(c) for c in criteria],
         "must_not_break": [],
