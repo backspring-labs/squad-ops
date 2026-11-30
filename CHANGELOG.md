@@ -29,6 +29,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   refused before any play.
 
 ### Fixed
+- **An abandoned TensorFold request is confirmed released on a shared engine** (#3351, SIP-0111 §9p): the adapter
+  waited for the engine's in-flight count to return to its value before the abandoned call. That count includes every
+  client's requests, so on an engine shared with the operator's second client the next call could fail as "state
+  unknown" for nothing. A drop below the highest count seen since the abandonment now confirms the release too, and a
+  request still running on an engine with no other client is still refused as unknown.
 - **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
   (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's
   declared states, or a state read's packed evidence (`place_state.<n>-of-<total>.gz.b64`). Each lists a product's
