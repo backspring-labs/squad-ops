@@ -388,3 +388,75 @@ def test_an_addition_that_cant_be_read_is_refused_by_name(entry, says):
     [refusal] = verdict.refusals
     assert refusal.kind is RefusalKind.MALFORMED
     assert says in refusal.detail
+
+
+def _large_map(parts: int = 13_000) -> PlaceMap:
+    """A map the size of the live read of Tower Ascension (about 13,000 instances a state):
+    the fixture's controls, buried under a deep screen, among ``parts`` plain parts, each with a
+    stated property, and a few hundred attributes."""
+    document = door_map()
+    start = document["states"][0]
+    start["instances"] = [
+        *start["instances"],
+        {"path": "PlayerGui.Deck.Crate.Rack.Dial.Lever2", "class": "TextButton",
+         "context": "client", "visible": True, "actionable": True},
+        *({"path": f"Workspace.Yard.Row{n // 100}.Part{n}", "class": "Part",
+           "context": "server"} for n in range(parts)),
+    ]  # fmt: skip
+    start["values"] = [
+        *start["values"],
+        *({"kind": "property", "path": f"Workspace.Yard.Row{n // 100}.Part{n}",
+           "name": "Transparency", "type": "number", "context": "server"} for n in range(parts)),
+        *({"kind": "attribute", "path": f"Workspace.Yard.Row{n}", "name": "Gauge",
+           "type": "number", "context": "server"} for n in range(300)),
+    ]  # fmt: skip
+    document["states"] = [start]
+    return PlaceMap.from_document(document)
+
+
+def test_the_view_of_a_whole_places_map_fits_its_budget_and_says_what_it_leaves_out():
+    """Part 3, the Spark's two asks. Bugs caught: a whole place's map rendered into the request,
+    past any model's room (the live read is about 13,000 instances a state); a selection the
+    proposer can't tell is one; counts that don't add up to the map."""
+    from squadops.remote_execution.place_map import OMITTED_CONTAINERS, VIEW_CHARS, map_view
+
+    place_map = _large_map()
+    view = map_view(place_map)
+
+    listed = "\n".join((*view.instance_lines, *view.value_lines))
+    assert len(listed) <= VIEW_CHARS
+    assert len("\n".join(view.omitted_lines)) < 4_000
+    assert len(view.omitted_lines) <= OMITTED_CONTAINERS + 1
+    held = {(i.context, i.path) for i in place_map.states[0].instances}
+    values = {(v.context, v.kind, v.path, v.name) for v in place_map.states[0].values}
+    assert view.listed_instances + view.omitted_instances == len(held)
+    assert view.listed_values + view.omitted_values == len(values)
+    assert view.omitted_instances > 12_000
+    assert any(line.startswith("- `Workspace.Yard.Row") for line in view.omitted_lines)
+
+
+def test_the_view_lists_what_a_scenario_acts_on_and_reads_before_plain_parts():
+    """Bug caught: the selection cut by path order, so a control deep under a screen, or an
+    attribute a scenario keys a rule on, is left out while plain parts fill the budget."""
+    from squadops.remote_execution.place_map import map_view
+
+    view = map_view(_large_map())
+
+    assert any("`PlayerGui.Deck.Crate.Rack.Dial.Lever2` TextButton" in line
+               for line in view.instance_lines)  # fmt: skip
+    assert "- attribute `Workspace.Door` `Gauge`: number, server" in view.value_lines
+    # Every attribute is listed before the budget is spent on plain parts' properties.
+    assert sum(" `Gauge`: number" in line for line in view.value_lines) == 301
+    assert view.omitted_values > 0 and view.omitted_instances > 12_000
+
+
+def test_a_map_that_fits_is_shown_whole_and_says_nothing_is_left_out():
+    """Bug caught: a small place's map reduced for no reason, or told it's a selection when the
+    proposer was shown all of it."""
+    from squadops.remote_execution.place_map import map_view
+
+    view = map_view(_MAP)
+
+    assert list(view.instance_lines) == instance_lines(_MAP)
+    assert list(view.value_lines) == value_lines(_MAP)
+    assert (view.omitted_lines, view.omitted_instances, view.omitted_values) == ((), 0, 0)

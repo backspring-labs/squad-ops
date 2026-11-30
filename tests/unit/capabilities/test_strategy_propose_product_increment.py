@@ -822,3 +822,36 @@ async def test_a_place_map_read_on_another_tree_fails_the_task_before_the_model_
     assert result.success is False
     assert "read on tree eeeeeeeeeeee, and the proposal changes tree ffffffffffff" in result.error
     assert ctx.ports.llm.chat_stream_with_usage.await_count == 0
+
+
+async def test_a_whole_places_map_reaches_the_proposer_as_a_selection_that_says_so():
+    """SIP-0117 R5.39 part 3, entered at ``handle()``. Bugs caught: a map the size of a whole
+    place's (about 13,000 instances) rendered whole into the request; or a selection the
+    proposer isn't told is one, so it reads an unlisted path as one the place doesn't hold."""
+    from tests.unit.remote_execution.place_map_fixture import door_map
+
+    document = door_map()
+    start = document["states"][0]
+    start["instances"] = [
+        *start["instances"],
+        *({"path": f"Workspace.Yard.Row{n // 100}.Part{n}", "class": "Part",
+           "context": "server"} for n in range(13_000)),
+    ]  # fmt: skip
+    document["states"] = [start]
+    ctx = _ctx(_fenced(_REQUEST))
+
+    small = await StrategyProposeIncrementHandler().handle(
+        _ctx(_fenced(_REQUEST)), _mapped_inputs()
+    )
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs(document))
+
+    assert small.success and result.success, result.error
+    [prompt] = _prompts(ctx)
+    import re
+
+    left_out = re.search(
+        r"\*\*What this selection leaves out:\*\* (\d+) instances and 0 values", prompt
+    )
+    assert left_out and int(left_out.group(1)) > 12_000
+    assert re.search(r"- `Workspace\.Yard\.Row\d+`: 100 instances \(Part 100\)", prompt)
+    assert len(prompt) < 120_000
