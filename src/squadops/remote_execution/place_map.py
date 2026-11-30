@@ -859,7 +859,8 @@ STATE_EVIDENCE_MEDIA_TYPE = "application/gzip+base64"
 
 
 def state_evidence_parts(held: Mapping[str, Any], limit: int) -> list[tuple[str, str]]:
-    """``held`` (a state read's ``instances``, ``values`` and ``skipped``) as evidence parts,
+    """``held`` (a state read's ``instances``, ``values``, ``skipped``, ``enumerates`` and
+    ``controls``) as evidence parts,
     each at most ``limit`` bytes: ``(name, content)``, in order."""
     packed = base64.b64encode(
         gzip.compress(json.dumps(held, separators=(",", ":")).encode(), mtime=0)
@@ -899,11 +900,14 @@ def state_from_evidence(parts: Iterable[tuple[str, str]]) -> dict[str, Any]:
         raise PlaceMapError(f"the state read's evidence doesn't decode: {e}") from None
     if not isinstance(held, dict) or set(held) != _STATE_KEYS:
         raise PlaceMapError(
-            "the state read's evidence isn't a state's instances, values and skipped"
+            "the state read's evidence isn't a state's instances, values, skipped paths and the "
+            "reader's declarations"
         )
     return held
 
 
-#: What a state read holds: its instances, its values, and the paths it couldn't address.
-_STATE_KEYS = frozenset({"instances", "values", "skipped"})
+#: What a state read holds: its instances, its values, the paths it couldn't address, and the
+#: reader's own declarations, the observation kinds its read lists whole (``enumerates``) and its
+#: actions that act on a control (``controls``).
+_STATE_KEYS = frozenset({"instances", "values", "skipped", "enumerates", "controls"})
 _PART = re.compile(re.escape(STATE_EVIDENCE_PREFIX) + r"(\d+)-of-(\d+)\.gz\.b64")

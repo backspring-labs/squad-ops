@@ -530,7 +530,13 @@ def test_a_state_read_travels_in_parts_and_comes_back_whole():
     state and every path past the gap reads as unmapped."""
     from squadops.remote_execution.place_map import state_evidence_parts, state_from_evidence
 
-    held = {"instances": DOOR_MAP["states"][0]["instances"], "values": [], "skipped": ["x"]}
+    held = {
+        "instances": DOOR_MAP["states"][0]["instances"],
+        "values": [],
+        "skipped": ["x"],
+        "enumerates": ["attribute"],
+        "controls": ["click_gui"],
+    }
 
     parts = state_evidence_parts(held, limit=64)
 
@@ -556,7 +562,13 @@ def test_a_state_reads_evidence_that_doesnt_add_up_is_refused_by_name(edit, says
     silently holds less than the place does."""
     from squadops.remote_execution.place_map import state_evidence_parts, state_from_evidence
 
-    held = {"instances": DOOR_MAP["states"][0]["instances"], "values": [], "skipped": []}
+    held = {
+        "instances": DOOR_MAP["states"][0]["instances"],
+        "values": [],
+        "skipped": [],
+        "enumerates": ["attribute"],
+        "controls": ["click_gui"],
+    }
     parts = state_evidence_parts(held, limit=64)
 
     with pytest.raises(PlaceMapError, match=re.escape(says)):

@@ -53,6 +53,7 @@ from squadops.cycles.skillset_content import (
 )
 from squadops.cycles.vault_reads import retrieve_recorded
 from squadops.execution.execution_errors import _ExecutionError
+from squadops.execution.place_map_read import place_map_input
 from squadops.execution.source_delivery import SourceDeliveryRefused, regression_baseline
 from squadops.projects.derived_profile import DISCLOSED, DerivedProfile
 from squadops.projects.goal_set_assessments import (
@@ -88,6 +89,8 @@ async def with_product_proposal(
     projects: Any,
     goal_sets: Any,
     campaigns: Any,
+    remote_execution: Any = None,
+    worker_registry: Any = None,
 ) -> list[TaskEnvelope]:
     """``envelopes`` with the proposal's input on the task that authors the change request, read
     once for the run. Every other cycle's envelopes are returned as they were. ``goal_sets`` and
@@ -104,6 +107,8 @@ async def with_product_proposal(
         projects=projects,
         goal_sets=goal_sets,
         campaigns=campaigns,
+        remote_execution=remote_execution,
+        worker_registry=worker_registry,
     )
     composed = list(envelopes)
     for i in authors:
@@ -121,8 +126,11 @@ async def product_proposal_input(
     projects: Any,
     goal_sets: Any,
     campaigns: Any,
+    remote_execution: Any = None,
+    worker_registry: Any = None,
 ) -> dict[str, Any]:
-    """The proposal's input, as plain data the agent's container reads (it has no vault, #1821)."""
+    """The proposal's input, as plain data the agent's container reads (it has no vault, #1821).
+    It carries the place's map when the cycle's squad reads one (SIP-0117 R5.39 part 3)."""
     context = cycle.source_context
     if context is None:
         raise _ExecutionError(
@@ -143,6 +151,7 @@ async def product_proposal_input(
     tree = await repository.tree_at(cycle.project_id, context.pinned_commit)
     block = cycle.resolved_config().get("campaign_proposal") or {}
     objective = block.get("objective") or {}
+    vocabulary_input = await _scenario_vocabulary(cycle, vault)
     try:
         baseline, _verified = await regression_baseline(cycle, vault, projects)
     except SourceDeliveryRefused as e:
@@ -172,7 +181,21 @@ async def product_proposal_input(
             }
         ),
         **await _approved_manifest(projects, cycle.project_id),
-        **await _scenario_vocabulary(cycle, vault),
+        **vocabulary_input,
+        **await place_map_input(
+            cycle,
+            tree_identity=str(block.get("baseline_tree") or ""),
+            files=tree.files,
+            vocabulary=(
+                ScenarioVocabulary.from_document(vocabulary_input["scenario_vocabulary"])
+                if vocabulary_input
+                else None
+            ),
+            repository=repository,
+            vault=vault,
+            remote_execution=remote_execution,
+            worker_registry=worker_registry,
+        ),
     }
 
 

@@ -124,8 +124,9 @@ def _cycle(
 
 
 async def _prepared(
-    cycle: Cycle, clones, projects: _Projects, vault=None, *, goal_sets=None, campaigns=None
-):
+    cycle: Cycle, clones, projects: _Projects, vault=None, *, goal_sets=None, campaigns=None,
+    remote_execution=None, worker_registry=None,
+):  # fmt: skip
     """``RunProvisioning.prepare`` for the cycle's proposal run, as ``execute_run`` calls it."""
     from squadops.execution.dispatched_flow_executor import DispatchedFlowExecutor
     from squadops.execution.run_provisioning import RunInProgress
@@ -137,6 +138,7 @@ async def _prepared(
         campaign_registry=campaigns, campaign_progress=None, box_verdict=None,
         failure_recall=NoOpFailurePatternRecall(), proposal_evidence=NoOpProposalEvidence(),
         source_repository=clones, goal_set_registry=goal_sets,
+        remote_execution=remote_execution, worker_registry=worker_registry,
     )  # fmt: skip
     executor._cycle_event_bus = MagicMock()
     run = Run("run_prop", cycle.cycle_id, 1, "queued", "system", "cfg", workload_type="proposal")
@@ -527,3 +529,60 @@ async def test_a_goal_set_proposal_with_nothing_to_serve_fails_its_run_naming_wh
             goal_sets=None if setup == "no store" else store,
             campaigns=campaigns,
         )
+
+
+async def test_a_proposal_on_a_mapped_place_is_given_its_map(tmp_path, monkeypatch):
+    """SIP-0117 R5.39 part 3 (#3332), the wiring (anti-pattern 6a): entered at
+    ``RunProvisioning.prepare`` on the real clone at the record's head, whose states file a thin
+    wrapper adds (a new commit would move the head past the record's verification). Bugs caught:
+    the map read composed nowhere on the live path, so the proposal seam never checks a
+    scenario; the states read at another commit than the pin; the runtime's own port and worker
+    registry not reaching provisioning, so the read can't be sent or keyed; the read sent
+    without the head's files."""
+    from squadops.execution.place_map_read import STATES_PATH
+    from squadops.remote_execution.place_map import PlaceMap
+    from tests.unit.cycles.test_place_map_read import STATES, SUPPLIED, _Port, _Registry, _Vault
+
+    repo, clones = await _clone(tmp_path)
+    asked: list = []
+
+    class _Declaring:
+        def __getattr__(self, name):
+            return getattr(clones, name)
+
+        async def file_at(self, project_id, commit, path):
+            if path == STATES_PATH:
+                asked.append(commit)
+                return json.dumps(STATES).encode()
+            return await clones.file_at(project_id, commit, path)
+
+    monkeypatch.setattr(
+        "squadops.execution.place_map_read.map_operation", lambda record, catalog: SUPPLIED
+    )
+
+    async def vocabulary(cycle, vault):
+        from adapters.remote_execution.fixture_operation_runner import VOCABULARY
+
+        return {"scenario_vocabulary": VOCABULARY.to_document()}
+
+    monkeypatch.setattr("squadops.execution.product_proposal._scenario_vocabulary", vocabulary)
+
+    class _StoringVault(_Vault, _EmptyVault):
+        pass
+
+    port = _Port()
+    plan = await _prepared(
+        _cycle(repo), _Declaring(), _Projects(), _StoringVault(),
+        remote_execution=port, worker_registry=_Registry(),
+    )  # fmt: skip
+
+    [proposal] = [e for e in plan if PRODUCT_PROPOSAL_INPUT in e.inputs]
+    given = proposal.inputs[PRODUCT_PROPOSAL_INPUT]
+    place_map = PlaceMap.from_document(given["place_map"])
+    assert (place_map.baseline_tree, [s.state_id for s in place_map.states]) == (
+        _TREE,
+        ["start", "crate_open"],
+    )
+    assert asked == [repo.second_commit]
+    assert [r.scenario.scenario_id for r, _ in port.requests] == ["start", "crate_open"]
+    assert "tally/report.py" in port.requests[0][0].source_files
