@@ -602,3 +602,66 @@ def test_a_value_the_map_lists_whole_comes_before_a_screens_inner_gui():
     view = map_view(place_map, budget=len(screen) + len(value) + 2)
 
     assert set((*view.instance_lines, *view.value_lines)) == {screen, value}
+
+
+def _compared(reading_observe: dict, observe: dict, expect: dict):
+    """A scenario that reads ``reading_observe`` as ``t0``, holds a key, and asserts ``observe``
+    against it, read by Studio's vocabulary, which declares ``take_reading`` (R5.41)."""
+    from adapters.remote_execution.game_dev_roblox_studio.vocabulary import (
+        VOCABULARY as STUDIO,
+    )
+
+    return read_declaration(
+        {
+            "schema": "squadops.scenario/1",
+            "scenario_id": "C-7",
+            "reader": "roblox-studio/1",
+            "setup": [{"action": "take_reading", "name": "t0", "observe": reading_observe}],
+            "steps": [{"action": "hold_key", "key": "W", "seconds": 2}],
+            "assertions": [{"id": "moved", "observe": observe, "expect": expect}],
+            "named_assertion": "moved",
+        },
+        STUDIO,
+    )
+
+
+_GAUGE = {"kind": "attribute", "path": "Workspace.Door", "name": "Gauge", "context": "server"}
+_COLLIDES = {"kind": "property", "path": "Workspace.Door", "name": "CanCollide",
+             "context": "server"}  # fmt: skip
+_LABEL = {"kind": "attribute", "path": "Workspace.Door", "name": "Label", "context": "server"}
+
+
+def _labelled_map() -> PlaceMap:
+    document = door_map()
+    document["states"][0]["values"] = [
+        *document["states"][0]["values"],
+        {"kind": "attribute", "path": "Workspace.Door", "name": "Label", "type": "text",
+         "context": "server"},
+    ]  # fmt: skip
+    return PlaceMap.from_document(document)
+
+
+@pytest.mark.parametrize(
+    ("reading", "observe", "expect", "kinds"),
+    [
+        # A reading of a path no state holds: an observation in its own right (the Spark's review).
+        ({**_GAUGE, "path": "Workspace.Gate"}, _GAUGE,
+         {"op": "changed", "from": "t0"}, ["unmapped"]),
+        # A change is a number's: a boolean at the assertion's end...
+        (_GAUGE, _COLLIDES, {"op": "changed_by", "from": "t0", "band": [0, 1]}, ["mistyped"]),
+        # ...or at the reading's.
+        (_COLLIDES, _GAUGE, {"op": "changed_by", "from": "t0", "band": [0, 1]}, ["mistyped"]),
+        # Text with no `as` isn't numbered; with it, it is.
+        (_LABEL, _LABEL, {"op": "changed_by", "from": "t0", "band": [-1, 0]}, ["mistyped", "mistyped"]),
+        (_LABEL, _LABEL, {"op": "changed_by", "from": "t0", "band": [-1, 0], "as": "clock"}, []),
+        # changed and unchanged compare any kind.
+        (_COLLIDES, _COLLIDES, {"op": "unchanged", "from": "t0"}, []),
+    ],
+)  # fmt: skip
+def test_a_comparison_is_checked_against_the_map_at_both_its_ends(reading, observe, expect, kinds):
+    """SIP-0117 R5.41 with R5.39. Bugs caught: a reading never checked against the map, so a
+    misspelt reading fails the play; changed_by keyed on a boolean, or on text whose numbering
+    nobody declared, passing the seam."""
+    findings = place_findings(_compared(reading, observe, expect), _labelled_map())
+
+    assert [f.kind for f in findings] == kinds, [f.detail for f in findings]

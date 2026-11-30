@@ -322,6 +322,8 @@ class RefusalKind(StrEnum):
     PRECONDITION_ON_ADDED = "precondition_on_added"
     #: §24ej: a named reading that repeats its own wait after a held key, so time held never counts.
     READING_REPEATS_WAIT = "reading_repeats_wait"
+    #: SIP-0117 R5.41: ``unchanged`` on an element the change adds, absent at both reads.
+    UNCHANGED_ON_ADDED = "unchanged_on_added"
 
 
 @dataclass(frozen=True)
@@ -799,6 +801,13 @@ def _review_observation(observe: Mapping[str, Any]) -> str:
 
 
 def _review_expectation(expect: Mapping[str, Any]) -> str:
+    if "from" in expect:
+        # SIP-0117 R5.41: a comparison with an earlier reading, its band and its numbering.
+        text = f"{expect['op']} from reading `{expect['from']}`"
+        if "band" in expect:
+            lo, hi = expect["band"]
+            text += f" by [{lo}, {hi}]{' a second' if expect.get('per_second') else ''}"
+        return text + (f" as {expect['as']}" if expect.get("as") else "")
     if "value" not in expect:
         return str(expect["op"])
     return f"{expect['op']} `{json.dumps(expect['value'])}`"

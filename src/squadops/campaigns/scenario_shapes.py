@@ -44,8 +44,9 @@ _HOLD, _WAIT = "hold_key", "wait_until"
 
 @dataclass(frozen=True)
 class ShapeFinding:
-    """One shape the seam refuses. ``kind`` is ``not_equals_on_added``, ``setup_needs_added``,
-    ``precondition_on_added`` or ``reading_repeats_wait``."""
+    """One shape the seam refuses. ``kind`` is ``not_equals_on_added``, ``unchanged_on_added``
+    (SIP-0117 R5.41), ``setup_needs_added``, ``precondition_on_added`` or
+    ``reading_repeats_wait``."""
 
     kind: str
     detail: str
@@ -78,6 +79,16 @@ def shape_findings(
                     f"assertion {a.assertion_id} asks {added} not_equals "
                     f"{a.expect.value!r}, and the change adds it: on the baseline it's absent, "
                     "and absent meets not_equals, so it passes there. Assert what it equals",
+                )
+            )
+        if a.expect.op is ExpectOp.UNCHANGED:
+            # SIP-0117 R5.41: absent at both reads is unchanged, so it passes on the baseline.
+            findings.append(
+                ShapeFinding(
+                    "unchanged_on_added",
+                    f"assertion {a.assertion_id} asks {added} unchanged from reading "
+                    f"{a.expect.reading!r}, and the change adds it: on the baseline it's absent "
+                    "at both reads, and absent is unchanged, so it passes there",
                 )
             )
         if a.assertion_id != declaration.named_assertion:

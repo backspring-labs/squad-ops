@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from squadops.remote_execution.scenario import (
+    READING_ACTION,
     Action,
     Expectation,
     ExpectOp,
@@ -294,10 +295,37 @@ def place_findings(
         waited = _waited(action)
         if waited is not None:
             findings.extend(_observation_findings(where, *waited, index, adds))
+        elif action.action == READING_ACTION:
+            # R5.41: a named reading is an observation in its own right; its value's kind is
+            # what a comparison with it is typed by.
+            observe = _observation_of(action)
+            if observe is not None:
+                findings.extend(
+                    _observation_findings(where, observe, Expectation(ExpectOp.ABSENT), index, adds)
+                )
+    readings = {
+        str(action.arguments.get("name")): observe
+        for _where, action in _actions(declaration)
+        if action.action == READING_ACTION and (observe := _observation_of(action)) is not None
+    }
     for a in declaration.assertions:
         findings.extend(
             _observation_findings(f"assertion {a.assertion_id}", a.observe, a.expect, index, adds)
         )
+        earlier = readings.get(a.expect.reading)
+        if a.expect.op is ExpectOp.CHANGED_BY and earlier is not None:
+            # A change needs a number at both ends: the reading's value is typed as well.
+            findings.extend(
+                f
+                for f in _observation_findings(
+                    f"assertion {a.assertion_id}'s reading {a.expect.reading!r}",
+                    earlier,
+                    a.expect,
+                    index,
+                    adds,
+                )  # fmt: skip
+                if f.kind == "mistyped"
+            )
     return findings
 
 
@@ -329,6 +357,19 @@ def _actions(declaration: ScenarioDeclaration) -> Iterable[tuple[str, Action]]:
         yield f"setup {n} ({action.action})", action
     for n, action in enumerate(declaration.steps, 1):
         yield f"step {n} ({action.action})", action
+
+
+def _observation_of(action: Action) -> Observation | None:
+    raw = next(
+        (v for v in action.arguments.values() if isinstance(v, Mapping) and "kind" in v), None
+    )
+    if raw is None:
+        return None
+    return Observation(
+        str(raw["kind"]),
+        str(raw.get("context") or ""),
+        {k: v for k, v in raw.items() if k not in ("kind", "context")},
+    )
 
 
 def _waited(action: Action) -> tuple[Observation, Expectation] | None:
@@ -464,8 +505,28 @@ def _observation_findings(
 
 
 def _type_findings(reads: str, expect: Expectation, types: set[str]) -> list[PlaceFinding]:
-    if expect.op is ExpectOp.ABSENT:
+    if expect.op in (ExpectOp.ABSENT, ExpectOp.CHANGED, ExpectOp.UNCHANGED):
         return []
+    if expect.op is ExpectOp.CHANGED_BY:
+        # R5.41: a change is a number's. Text is numbered only as `as` declares, never inferred.
+        if (
+            NUMBER in types
+            or (TEXT in types and expect.numbering)
+            or (OTHER in types and expect.numbering)
+        ):
+            return []
+        why = (
+            "text with no `as` saying how it's numbered"
+            if TEXT in types
+            else " or ".join(sorted(types))
+        )
+        return [
+            PlaceFinding(
+                "mistyped",
+                f"{reads} with changed_by, and the place holds that value as {why}: a change is "
+                "a number's",
+            )
+        ]
     shown = " or ".join(sorted(types))
     if expect.op in _NUMERIC and NUMBER not in types:
         return [

@@ -41,6 +41,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - on an element the footprint adds, a `not_equals`, a setup action that needs it, or a precondition on it;
   - a named reading that repeats its own wait after a held key.
 
+- **A scenario can compare a reading with an earlier one** (#3331; SIP-0117 R5.41; the 2.10 plan's item 2):
+  - `take_reading` keeps a named reading;
+  - an assertion compares with it as `changed`, `unchanged`, or `changed_by` within a band, per second of the
+    measured elapsed time if asked;
+  - text is numbered only as `as` declares;
+  - the record names both readings, and the elapsed time with its error bound;
+  - two play sessions are never compared.
+
+  A stuck value fails, where a single read at a fixed time passed it.
 - **A scenario can walk the character to a named instance** (#3330; SIP-0117 R5.40; the 2.10 plan's item 1):
   - `move_to_instance` arrives within a stated tolerance in three dimensions, recording the target, where the
     character ended and the distance. A walk that stops short is told apart from a deadline;

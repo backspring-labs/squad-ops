@@ -160,12 +160,24 @@ def start_stop_play(args):
 CONTEXTS = {"Server": "server", "Client": "client"}
 
 
+_STARTED = [None]
 _JITTER = [0]
 
 
 def observe(job, datamodel):
     instances = world.get("play", {}).get(CONTEXTS[datamodel], {})
     instance = instances.get(job["path"])
+    ticking = world.get("ticking")
+    if ticking and (job["path"], job.get("name")) == (ticking["path"], ticking["name"]):
+        # A value that advances with real time, at `rate` a second (a game's clock).
+        import time
+
+        _STARTED[0] = _STARTED[0] or time.time()
+        return {
+            "value": round(
+                ticking.get("from", 0) + ticking.get("rate", 1) * (time.time() - _STARTED[0]), 3
+            )
+        }
     if world.get("root_jitter") and job["path"] == "@player.Character.HumanoidRootPart":
         # A character standing still under physics: its position moves by hundredths of a stud.
         _JITTER[0] += 1
@@ -252,6 +264,11 @@ def play_input(name, args):
                     held.pop(changed, None)
                 else:
                     held[changed] = instance
+    if name == "user_keyboard_input" and world.get("holds_wait"):
+        # A held key takes its time, as Studio's does: each wait action is slept.
+        import time
+
+        time.sleep(sum(a.get("wait_time_ms", 0) for a in args["actions"]) / 1000)
     if name == "character_navigation":
         root = "@player.Character.HumanoidRootPart"
         # A walk that stops short ends where the world says; a transition's effects land.
