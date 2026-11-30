@@ -680,7 +680,16 @@ async def test_the_submission_carries_the_gaps_its_request_declares(
     accepts none passes a proposal that declared some."""
     from unittest.mock import AsyncMock
 
-    declaring = _CHANGE_REQUEST + "gaps:\n- {id: G1, requirement: r, effect: e, why: w}\n"
+    from squadops.campaigns.change_request import (
+        CoverageGap,
+        content_hash,
+        stored_change_request,
+    )
+
+    gapped = dataclasses.replace(_REQUEST, gaps=(CoverageGap("G1", "r", "e", "w"),))
+    declaring = stored_change_request(
+        dataclasses.replace(gapped, content_hash=content_hash(gapped))
+    )
     monkeypatch.setattr(
         executor._workload_gate, "_change_request_document", AsyncMock(return_value=declaring)
     )
