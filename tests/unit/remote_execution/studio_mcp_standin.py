@@ -160,9 +160,23 @@ def start_stop_play(args):
 CONTEXTS = {"Server": "server", "Client": "client"}
 
 
+_STARTED = [None]
+
+
 def observe(job, datamodel):
     instances = world.get("play", {}).get(CONTEXTS[datamodel], {})
     instance = instances.get(job["path"])
+    ticking = world.get("ticking")
+    if ticking and (job["path"], job.get("name")) == (ticking["path"], ticking["name"]):
+        # A value that advances with real time, at `rate` a second (a game's clock).
+        import time
+
+        _STARTED[0] = _STARTED[0] or time.time()
+        return {
+            "value": round(
+                ticking.get("from", 0) + ticking.get("rate", 1) * (time.time() - _STARTED[0]), 3
+            )
+        }
     if instance is None:
         return {"absent": True}
     for why in ("unsupported", "unreadable", "wrong_context"):
