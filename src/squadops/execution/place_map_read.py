@@ -81,6 +81,12 @@ async def place_map_input(
         raise _ExecutionError(f"the place's map can't be read: {e}") from e
     if supplied is None:
         return {}
+    if not tree_identity:
+        # A map is versioned against its tree, so one keyed on none would be reused on any.
+        raise _ExecutionError(
+            "the place's map can't be read: the proposal names no tree it changes",
+            terminal=_INFRASTRUCTURE,
+        )
     if vocabulary is None:
         raise _ExecutionError(
             "the cycle's squad reads the place's map, and keeps no scenario reader's vocabulary "
@@ -205,12 +211,25 @@ async def _read(
                 },
             },  # fmt: skip
             # The reader says which kinds its read lists whole and which actions act on a control.
-            enumerates=reads[0][3]["enumerates"],
-            controls=reads[0][3]["controls"],
+            enumerates=_declared(reads, "enumerates"),
+            controls=_declared(reads, "controls"),
             reads=reads,
         )
     except PlaceMapError as e:
         raise _ExecutionError(f"the place's map can't be assembled: {e}") from e
+
+
+def _declared(reads: list, key: str) -> list[str]:
+    """What every state read declares under ``key``, or ``_ExecutionError`` as infrastructure
+    when two reads disagree: one map can't hold two readers' rules."""
+    said = {tuple(sorted(held[key])) for *_rest, held in reads}
+    if len(said) != 1:
+        raise _ExecutionError(
+            f"the place's state reads disagree on {key} ({sorted(said)}), so they weren't one "
+            "reader's",
+            terminal=_INFRASTRUCTURE,
+        )
+    return list(next(iter(said)))
 
 
 def _state_read(state_id: str, request: RemoteOperationRequest, result: Any) -> dict:

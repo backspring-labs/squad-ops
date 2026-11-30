@@ -94,6 +94,8 @@ class _Port:
 
     answer: str = "reached"
     requests: list = field(default_factory=list)
+    #: Each read's state, in order; ``HELD`` for every read when none is given.
+    held: list = field(default_factory=list)
 
     async def run_operation(self, request, owner):
         self.requests.append((request, owner))
@@ -118,7 +120,9 @@ class _Port:
             else (),
             evidence=tuple(
                 EvidenceItem(name, content, "application/gzip+base64")
-                for name, content in state_evidence_parts(HELD, 200_000)
+                for name, content in state_evidence_parts(
+                    self.held[len(self.requests) - 1] if self.held else HELD, 200_000
+                )
             ),
             reason="" if status is OperationStatus.COMPLETED else "the session ended",
             provider_version="fixture@1",
@@ -287,3 +291,33 @@ async def test_a_map_with_no_vocabulary_to_read_it_by_is_refused(monkeypatch):
     """Bug caught: the states frozen against no reader, so a read is sent that nothing can run."""
     with pytest.raises(_ExecutionError, match="keeps no scenario reader's vocabulary"):
         await _input(monkeypatch, vocabulary=None)
+
+
+async def test_a_proposal_naming_no_tree_is_refused_before_any_read(monkeypatch):
+    """The Spark's review of #3350. Bug caught: a map stored under an empty tree and then reused
+    on every tree, since an empty key matches any proposal that names none."""
+    port, vault = _Port(), _Vault()
+    monkeypatch.setattr(
+        "squadops.execution.place_map_read.map_operation", lambda record, catalog: SUPPLIED
+    )
+
+    with pytest.raises(_ExecutionError, match="names no tree it changes") as raised:
+        await place_map_input(
+            _cycle(), tree_identity="", files={}, vocabulary=VOCABULARY,
+            repository=_Repository(), vault=vault, remote_execution=port,
+            worker_registry=_Registry(),
+        )  # fmt: skip
+
+    assert raised.value.terminal.kind is TerminalKind.INFRASTRUCTURE_FAILED
+    assert (port.requests, vault.stored) == ([], [])
+
+
+async def test_state_reads_that_disagree_on_the_readers_rules_fail_as_infrastructure(monkeypatch):
+    """The Spark's review of #3350. Bug caught: the first read's declarations taken for all, so
+    a map assembled from two readers' reads holds the first's rules for the second's values."""
+    port = _Port(held=[HELD, {**HELD, "controls": ["press"]}])
+
+    with pytest.raises(_ExecutionError, match="disagree on controls") as raised:
+        await _input(monkeypatch, port=port)
+
+    assert raised.value.terminal.kind is TerminalKind.INFRASTRUCTURE_FAILED
