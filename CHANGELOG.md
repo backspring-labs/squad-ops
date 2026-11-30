@@ -91,6 +91,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - screenshots are private evidence, withheld from Release records.
 
 ### Fixed
+
+- **A run cancelled while a hand-off's verdict is read ends the task cancelled, not failed** (#3266):
+  - its task run reads `Cancelled`;
+  - its activity is aborted with the cancel sweep's reason;
+  - no `task.failed` is emitted, so `tasks_failed_total` no longer counts a cancel as a failure;
+  - the cancellation still propagates.
 - **A checkpoint pull or an engine image build can't fill the disk** (#3355, SIP-0111 §9r):
   - **The floor:** `tensorfold_install.py` refuses a download or a build that would leave its filesystem under 50 GiB
     free.
