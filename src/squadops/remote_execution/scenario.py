@@ -25,7 +25,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -69,6 +70,23 @@ class ExpectOp(StrEnum):
     CONTAINS = "contains"
     #: The observed instance isn't there. Takes no value.
     ABSENT = "absent"
+    #: SIP-0117 R5.41 (#3331): compared with an earlier reading (``from``), not with a value.
+    #: The same scalar as the reading took, or not.
+    CHANGED = "changed"
+    UNCHANGED = "unchanged"
+    #: Moved from the reading by an amount within ``band`` ([lo, hi]), per second of the elapsed
+    #: time measured between the two reads when ``per_second``. Numbers; text only when ``as``
+    #: says how it's numbered (``number`` or ``clock``, ``M:SS`` or ``H:MM:SS``), never inferred.
+    CHANGED_BY = "changed_by"
+
+
+#: SIP-0117 R5.41: the comparisons, which read an earlier reading rather than a value.
+COMPARISONS = frozenset({ExpectOp.CHANGED, ExpectOp.UNCHANGED, ExpectOp.CHANGED_BY})
+#: The action that takes a named reading a comparison reads (R5.41). It's the framework's, as
+#: the comparisons are: a reader that supports comparisons declares it in its vocabulary.
+READING_ACTION = "take_reading"
+#: How a text value is numbered for ``changed_by``.
+NUMBERINGS = frozenset({"number", "clock"})
 
 
 class ArgumentKind(StrEnum):
@@ -163,8 +181,14 @@ class ScenarioRefused(ValueError):
 @dataclass(frozen=True)
 class Expectation:
     op: ExpectOp
-    #: A JSON scalar; ``None`` only for ``absent``.
+    #: A JSON scalar; ``None`` for ``absent`` and for a comparison.
     value: str | int | float | bool | None = None
+    #: A comparison's (R5.41): the reading it compares with, its band, whether the band is per
+    #: second, and how a text value is numbered.
+    reading: str = ""
+    band: tuple[float, float] | None = None
+    per_second: bool = False
+    numbering: str = ""
 
 
 @dataclass(frozen=True)
@@ -280,6 +304,7 @@ def read_declaration(document: Any, vocabulary: ScenarioVocabulary) -> ScenarioD
         defects.append("'named_assertion' is non-empty text")
     elif assertions and named not in ids:
         defects.append(f"'named_assertion' is {named!r}, which no assertion declares")
+    _reading_defects((*setup, *steps), assertions, defects)
     if defects:
         raise ScenarioRefused(defects)
     return ScenarioDeclaration(
@@ -290,6 +315,23 @@ def read_declaration(document: Any, vocabulary: ScenarioVocabulary) -> ScenarioD
         assertions=assertions,
         named_assertion=named,
     )
+
+
+def _reading_defects(
+    actions: Sequence[Action], assertions: Sequence[DeclaredAssertion], defects: list[str]
+) -> None:
+    """R5.41: each reading is named once, and each comparison names one the setup or the steps
+    take, so it is read before the assertion that compares with it."""
+    names = [a.arguments.get("name") for a in actions if a.action == READING_ACTION]
+    repeated = sorted({n for n in names if names.count(n) > 1})
+    if repeated:
+        defects.append(f"readings named twice: {repeated}")
+    for a in assertions:
+        if a.expect.op in COMPARISONS and a.expect.reading not in names:
+            defects.append(
+                f"assertion {a.assertion_id} compares with reading {a.expect.reading!r}, which no "
+                f"{READING_ACTION} in the setup or the steps takes"
+            )
 
 
 def frozen_scenario(document: Mapping[str, Any], vocabulary: ScenarioVocabulary) -> Scenario:
@@ -344,7 +386,10 @@ def handed_scenario_defects(
 
 def expectation_met(expect: Expectation, observed: Any) -> bool:
     """Whether ``observed`` meets ``expect``. ``observed`` is a JSON scalar or ``ABSENT``. An
-    ordering or containment against a value of another kind is not met, never coerced."""
+    ordering or containment against a value of another kind is not met, never coerced. A
+    comparison (R5.41) reads an earlier reading, so it's met only by ``comparison_met``."""
+    if expect.op in COMPARISONS:
+        return False
     if expect.op is ExpectOp.ABSENT:
         return observed is ABSENT
     if observed is ABSENT:
@@ -364,6 +409,58 @@ def expectation_met(expect: Expectation, observed: Any) -> bool:
     if expect.op is ExpectOp.GREATER_THAN:
         return observed > expect.value
     return observed < expect.value
+
+
+_CLOCK = re.compile(r"^\s*(?:(\d+):)?(\d+):([0-5]\d)\s*$")
+
+
+def numbered(value: Any, numbering: str) -> float | None:
+    """``value`` as a number for ``changed_by`` (R5.41): a number as it is; text only as ``as``
+    declares it (``number``, or ``clock``: ``M:SS`` or ``H:MM:SS`` in seconds); else ``None``."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str) or not numbering:
+        return None
+    if numbering == "number":
+        try:
+            return float(value.strip())
+        except ValueError:
+            return None
+    match = _CLOCK.match(value)
+    if match is None:
+        return None
+    hours, minutes, seconds = (int(g) if g else 0 for g in match.groups())
+    return float(hours * 3600 + minutes * 60 + seconds)
+
+
+def comparison_met(
+    expect: Expectation, earlier: Any, later: Any, elapsed_s: float
+) -> tuple[bool, str]:
+    """Whether ``later`` meets a comparison with ``earlier``, the reading it names, taken
+    ``elapsed_s`` before (measured, never declared), and what the change was. A value that
+    isn't a number where one is needed doesn't meet it, and says why."""
+    same = earlier is ABSENT and later is ABSENT or (
+        earlier is not ABSENT and later is not ABSENT and _same_kind(earlier, later)
+        and earlier == later
+    )  # fmt: skip
+    if expect.op is ExpectOp.CHANGED:
+        return (not same), ("it didn't change" if same else "it changed")
+    if expect.op is ExpectOp.UNCHANGED:
+        return same, ("it didn't change" if same else "it changed")
+    before, after = numbered(earlier, expect.numbering), numbered(later, expect.numbering)
+    if before is None or after is None:
+        how = f" as {expect.numbering}" if expect.numbering else " (text needs 'as')"
+        return False, f"it isn't a number{how}"
+    change = after - before
+    if expect.per_second:
+        if elapsed_s <= 0:
+            return False, "no time was measured between the two reads"
+        change = change / elapsed_s
+    lo, hi = expect.band or (0.0, 0.0)
+    unit = " a second" if expect.per_second else ""
+    return lo <= change <= hi, f"it changed by {change:g}{unit}"
 
 
 class BaselineVerdict(StrEnum):
@@ -500,7 +597,7 @@ def _assertions(
             defects.append(f"{at}: assertion {assertion_id!r} is declared twice")
         seen.add(assertion_id)
         observe = _observation(raw["observe"], f"{at}.observe", vocabulary, defects)
-        expect = _expectation(raw["expect"], f"{at}.expect", defects)
+        expect = _expectation(raw["expect"], f"{at}.expect", defects, comparisons=True)
         if observe is not None and expect is not None:
             assertions.append(DeclaredAssertion(assertion_id, observe, expect))
     return tuple(assertions)
@@ -528,7 +625,9 @@ def _observation(
     return Observation(kind, str(context), arguments)
 
 
-def _expectation(value: Any, at: str, defects: list[str]) -> Expectation | None:
+def _expectation(
+    value: Any, at: str, defects: list[str], *, comparisons: bool = False
+) -> Expectation | None:
     if not isinstance(value, Mapping) or not isinstance(value.get("op"), str):
         defects.append(f"{at} is an object naming its 'op'")
         return None
@@ -537,6 +636,13 @@ def _expectation(value: Any, at: str, defects: list[str]) -> Expectation | None:
     except ValueError:
         defects.append(f"{at}: 'op' is {value['op']!r}, one of {[o.value for o in ExpectOp]}")
         return None
+    if op in COMPARISONS:
+        if not comparisons:
+            defects.append(
+                f"{at}: {op.value} compares with an earlier reading, which only an assertion does"
+            )
+            return None
+        return _comparison(value, op, at, defects)
     unknown = sorted(set(value) - {"op", "value"})
     if unknown:
         defects.append(f"{at}: unknown keys {unknown}")
@@ -553,6 +659,45 @@ def _expectation(value: Any, at: str, defects: list[str]) -> Expectation | None:
     if op is ExpectOp.CONTAINS and not isinstance(expected, str):
         defects.append(f"{at}: contains looks for text")
     return Expectation(op, expected)
+
+
+def _comparison(value: Mapping[str, Any], op: ExpectOp, at: str, defects: list[str]):
+    """R5.41: a comparison with an earlier reading (``from``). ``changed_by`` names its band,
+    and may divide it per second and name how a text value is numbered."""
+    allowed = {"op", "from"} | (
+        {"band", "per_second", "as"} if op is ExpectOp.CHANGED_BY else set()
+    )
+    unknown = sorted(set(value) - allowed)
+    if unknown:
+        defects.append(f"{at}: unknown keys {unknown} for {op.value}")
+    reading = value.get("from")
+    if not _is_text(reading):
+        defects.append(f"{at}: {op.value} names the reading it compares with in 'from'")
+        return None
+    if op is not ExpectOp.CHANGED_BY:
+        return Expectation(op, reading=reading)
+    band = value.get("band")
+    if not (
+        isinstance(band, list)
+        and len(band) == 2
+        and all(_is_number(b) for b in band)
+        and band[0] <= band[1]
+    ):
+        defects.append(f"{at}: changed_by names its 'band' as [lo, hi], two numbers, lo <= hi")
+        return None
+    per_second = value.get("per_second", False)
+    if not isinstance(per_second, bool):
+        defects.append(f"{at}: 'per_second' is true or false")
+    numbering = value.get("as", "")
+    if numbering and numbering not in NUMBERINGS:
+        defects.append(f"{at}: 'as' is one of {sorted(NUMBERINGS)}")
+    return Expectation(
+        op,
+        reading=reading,
+        band=(float(band[0]), float(band[1])),
+        per_second=per_second is True,
+        numbering=str(numbering),
+    )
 
 
 def _arguments(
