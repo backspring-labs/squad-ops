@@ -1255,3 +1255,19 @@ Now the switch reads which recipe the running container serves before it stops a
 the restoration fails too, it restores Ollama. With no recipe resident, it restores Ollama as before.
 
 **Who ruled.** The Spark lane, as a fix inside §5.6's intent (restore what served). It's recorded here for the owner.
+
+### 9r. A disk floor before a checkpoint is pulled or an engine image built (2026-11-30, §5.7; #3355; the Spark lane's fix, found by 2.10 Phase 0's gap assessment)
+
+**What changed.** The memory floors (§5.6) were checked at load, and disk was only named as an open item. Now
+`tensorfold_install.py` refuses a build or a download that would leave its filesystem with less than 50 GiB free:
+- **A download's size** is read from Hugging Face at the recipe's revision, by the image's own `huggingface_hub`,
+  before anything is fetched. A size that can't be read is refused, because the floor can't be checked on a size
+  nobody knows.
+- **A build** is taken as 40 GiB on Docker's filesystem.
+- **A refusal** names the free space, the size and the reserve.
+- **Nothing is removed to make room.** A qualified checkpoint is removed only by the owner (the 2.10 plan's §0.2, 0A).
+
+**The evidence.** Flash Next's two checkpoints need about 215 GB, against about 288 GB free on 2026-11-28, before a
+native 1.3.7 image (the 2.10 plan's §0.1). Without a floor, Phase 0's screening could fill the disk the deploy runs on.
+
+**Who ruled.** The Spark lane, closing the open item. It's recorded here for the owner.
