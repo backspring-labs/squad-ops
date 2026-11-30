@@ -35,6 +35,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   shown a selection of a whole place's map, within 30,000 characters, and told what it leaves out. The check still
   reads the whole map.
 
+### Added
+- **Held-out replay at N concurrent streams, and a reading of one engine arm against another** (#3352, 2.10 Phase 0):
+  - **`engine_replay.py run --streams N`** sends the plan's calls N at a time, each stream taking the next in order. Each
+    row records its stream and its span on the arm's clock.
+  - **`scripts/dev/engine_arms.py compare`** reads a candidate TensorFold recipe against a reference: speed and validity,
+    under `engine_gates`' rules (every planned call, cache hits left out of the speed median, intervals by envelope).
+  - **`engine_arms.py streams`** reads an N-stream arm against the same calls at one stream: aggregate throughput over the
+    arm's span, each call's latency ratio, time to first token, and each stream's token share.
+  - Every bar is an argument with no default, because the pre-registration sets it. `engine_gates.py` is unchanged, as
+    2.3's reader.
+
 ### Fixed
 - **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
   (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's
