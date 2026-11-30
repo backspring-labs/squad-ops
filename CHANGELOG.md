@@ -14,6 +14,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Fixed
+- **A cycle's model check reads each agent's own LLM port** (#3261, SIP-0095 §15a): each agent's heartbeat now says
+  which LLM its own port binds (the provider and the endpoint, without credentials) and the models that port lists,
+  and a cycle's creation and a Campaign's launch check each enabled agent's model against that agent's own listing.
+  Before, only the runtime's port was asked, so an agent built or recreated with another endpoint, or left on an old
+  one after an engine switch, passed creation and failed at its first generation. A listing that lacks the model
+  blocks, naming the agent, its endpoint, its build and when it said so. An agent that hasn't reported, isn't being
+  heard from, or couldn't list its models warns and allows, as an unreachable backend always has. The listing is
+  asked at most every two minutes, within five seconds. Migration `1162` adds `agent_status.llm`. This is 2.10
+  Phase 0's prerequisite: the provider each agent binds is read on the live path before anything counts.
 - **A setup-failure correction is kept only on a re-run of the same assertions** (SIP-0117 R5.38, after an outside
   review): the re-run's rows must be the round's assertions, each once. A re-run that lost, repeated or added one
   is refused, as any other re-run short of a whole pass is.

@@ -8,6 +8,7 @@ for the runtime-api service. All external HTTP probes use httpx.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from datetime import datetime
@@ -22,6 +23,7 @@ import yaml
 from squadops.api.runtime.agent_labels import get_role_label
 from squadops.api.runtime.host_reading import read_host
 from squadops.capabilities.tool_checks import AgentRemoteExecution
+from squadops.cycles.agent_llm import AgentLLMReport
 from squadops.cycles.deploy_record import revision_matches_deploy
 from squadops.ports.cycles.deploy_registry import DeployRegistryPort
 from squadops.ports.runtime.activity import RuntimeActivityPort
@@ -276,13 +278,13 @@ class HealthChecker:
             await conn.execute(
                 """
                 INSERT INTO agent_status
-                (agent_id, lifecycle_state, last_heartbeat, current_task_id, version, tps, memory_count, updated_at, revision, remote_execution)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                (agent_id, lifecycle_state, last_heartbeat, current_task_id, version, tps, memory_count, updated_at, revision, remote_execution, llm)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
                 ON CONFLICT (agent_id)
                 DO UPDATE SET
                     lifecycle_state = $2, last_heartbeat = $3, current_task_id = $4,
                     version = $5, tps = $6, memory_count = $7, updated_at = $8, revision = $9,
-                    remote_execution = $10
+                    remote_execution = $10, llm = $11::jsonb
                 """,
                 agent_status["agent_id"],
                 agent_status["lifecycle_state"],
@@ -296,6 +298,9 @@ class HealthChecker:
                 # #3235: what the agent says its own port binds. Replaced by every heartbeat, so
                 # one that names none clears what an older build of the agent said.
                 agent_status.get("remote_execution"),
+                # #3261: what the agent's own LLM port binds and lists, replaced by every
+                # heartbeat, as above.
+                json.dumps(agent_status["llm"]) if agent_status.get("llm") else None,
             )
         await self._update_runtime_state_heartbeat(
             agent_status["agent_id"], agent_status["lifecycle_state"]
@@ -316,6 +321,32 @@ class HealthChecker:
             return None
         return AgentRemoteExecution(
             provider=row["remote_execution"],
+            revision=row["revision"],
+            reported_at=row["last_heartbeat"],
+            fresh=self._heartbeat_is_fresh(row["last_heartbeat"]),
+        )
+
+    async def agent_llm(self, agent_id: str) -> AgentLLMReport | None:
+        """What the agent last said of its own LLM port, or ``None`` when it has sent no
+        heartbeat (#3261). A cycle's creation reads it for each agent its squad profile names:
+        the runtime's own LLM port says nothing of an agent's."""
+        async with self.pg_pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT llm, revision, last_heartbeat FROM agent_status WHERE agent_id = $1",
+                agent_id,
+            )
+        if row is None or row["last_heartbeat"] is None:
+            return None
+        said = row["llm"]
+        if isinstance(said, str):  # asyncpg returns JSONB as text without a codec
+            said = json.loads(said)
+        said = said if isinstance(said, dict) else {}
+        models = said.get("models")
+        return AgentLLMReport(
+            provider=said.get("provider"),
+            endpoint=said.get("endpoint"),
+            models=tuple(str(m) for m in models) if isinstance(models, list) else None,
+            listing_error=said.get("listing_error"),
             revision=row["revision"],
             reported_at=row["last_heartbeat"],
             fresh=self._heartbeat_is_fresh(row["last_heartbeat"]),

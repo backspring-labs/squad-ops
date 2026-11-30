@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 import httpx
@@ -57,6 +57,7 @@ class HealthCheckHttpReporter(AgentHeartbeatReporter):
         version: str | None = None,
         revision: str | None = None,
         remote_execution: str | None = None,
+        llm: Mapping[str, Any] | None = None,
         tps: float | None = None,
         memory_count: int | None = None,
     ) -> None:
@@ -68,6 +69,8 @@ class HealthCheckHttpReporter(AgentHeartbeatReporter):
             "version": version,
             "revision": revision,
             "remote_execution": remote_execution,
+            # #3261: what the agent's own LLM port binds and lists.
+            "llm": dict(llm) if llm is not None else None,
             "tps": int(tps) if tps is not None else 0,
             "memory_count": memory_count,
         }

@@ -181,6 +181,34 @@ The two lanes touch different functions on the same cycle-API surface; annotate 
 
 ---
 
+## 15. Post-implementation amendments
+
+### 15a. Each agent's model is checked against the LLM that agent binds (2026-11-29, §6.2, §6.3; #3261; the Spark lane's fix, placed by the 2.10 plan's Phase 0)
+
+**What changed.** §6.2 checks the profile's models against "the backend's set of available models", and the
+backend it asked was the runtime's own LLM port. Each agent binds its own port, from its own container's
+configuration, when its process starts. So §6.2 now checks twice:
+- **the runtime's port,** as before;
+- **each enabled agent's own port,** by what the agent says in its heartbeat: the provider, the endpoint (without
+  credentials) and the models it lists (`agent_status.llm`, migration `1162`). The listing is asked at most every
+  two minutes, within five seconds.
+
+§6.3's rule on evidence holds for the second check as for the first:
+- a fresh report whose listing lacks the model **blocks** (`agent_model_unavailable`), naming the agent, its
+  endpoint, its build and when it said so;
+- an agent that hasn't reported, isn't being heard from, names no LLM (a build from before the report) or couldn't
+  list its models **warns and allows** (`agent_model_unverifiable`), naming which.
+
+It's asked by a cycle's creation and by a Campaign's launch, which creates its cycles by the same path.
+
+**The evidence.** #3261 was found by the same-cause search for #3235 (2026-11-26), where the remote-execution port
+had this shape and failed live: the runtime was switched and rebuilt, the QA agent wasn't, and the cycle was created.
+The LLM shape wasn't seen to fail. It is the one an engine switch makes, and 2.10's Phase 0 switches engines, so the
+2.10 plan made it a prerequisite (§0.2, package 0B).
+
+**Who ruled.** The owner placed #3261 in 2.10 by adopting its plan on 2026-11-29 ("Adopt with your
+recommendations"). The rule on evidence is §6.3's, unchanged.
+
 ## Appendix A — Implementation Notes (non-normative)
 
 Likely seams; the SIP defines the policy, not the patch.
