@@ -13,7 +13,7 @@ skips what is done.
     engine_replay.py run PLAN.json --part panel-start|held-out|panel-end --engine … --out DIR
     engine_replay.py score ARM_DIR [ARM_DIR ...] --out SCORES.jsonl
     engine_replay.py run PLAN.json --part held-out --engine tensorfold --recipe RECIPE.yaml --out DIR \
-        [--max-tokens N] [--first-call-note ASSET [--note-quote TEXT]]
+        [--max-tokens N] [--first-call-note ASSET [--note-quote TEXT]] [--streams N]
 
 Settings: the envelope's ``max_tokens`` (production's registry default, 8,192, where the capture has
 none) and its reasoning level. Sampling is production's: Ollama's model defaults (temperature 1, top_p
@@ -42,6 +42,11 @@ folder and in its ``manifest.json``:
   as the cut-off re-ask delivers its fact (#2149). The note is the asset's text, or the quoted part of
   it, word for word. A quote the asset does not hold is refused, so the note can't drift from it.
 
+``--streams N`` (#3352) sends the calls N at a time: each stream takes the next call in the plan's order, so
+N streams send the same calls in the same order as one. Each row names its stream and its span on the arm's
+own clock (``t_start_s``, ``t_end_s``), which ``engine_arms.py streams`` reads for the arm's aggregate
+throughput and each call's latency against the same call at one stream. The arm is named ``-streamsN``.
+
 An arm's settings are written to its ``manifest.json`` on its first call. A restart with different
 settings is refused: the summary would mix two arms, and the restart would skip the calls the first
 settings already made.
@@ -55,8 +60,10 @@ import json
 import random
 import subprocess
 import sys
+import threading
 import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -512,6 +519,55 @@ def _settled(arm: Path, settings: dict[str, Any]) -> None:
     )
 
 
+def send_in_streams(
+    todo: list[dict[str, Any]],
+    streams: int,
+    one: Any,
+    stop: threading.Event,
+    lock: threading.Lock,
+) -> None:
+    """Each of ``streams`` streams takes the next call in ``todo``'s order and sends it with
+    ``one(call, stream)``, until the calls run out or ``stop`` is set (#3352). N streams send the
+    same calls in the same order as one, N at a time."""
+    queue = iter(todo)
+
+    def worker(stream: int) -> None:
+        while not stop.is_set():
+            with lock:
+                m = next(queue, None)
+            if m is None:
+                return
+            one(m, stream)
+
+    if streams == 1:
+        worker(1)
+        return
+    with ThreadPoolExecutor(max_workers=streams) as pool:
+        list(pool.map(worker, range(1, streams + 1)))
+
+
+def arm_label(
+    engine: str,
+    recipe_name: str | None,
+    draft: bool | None,
+    max_tokens: int | None,
+    note: dict[str, Any] | None,
+    streams: int,
+) -> str:
+    """The arm's folder name: the engine, then each override that changes the call."""
+    label = f"tensorfold-{recipe_name}" if engine == "tensorfold" else engine
+    if draft is not None:
+        label += f"-draft-{'on' if draft else 'off'}"
+    # Named in the folder, so two arms written to one --out stay apart, and ``score`` keys them apart.
+    if max_tokens:
+        label += f"-max{max_tokens}"
+    if note is not None:
+        label += f"-note-{note['text_sha256'][:8]}"
+    if streams > 1:
+        label += f"-streams{streams}"
+    return label
+
+
 def run(
     selection: Path,
     part: str,
@@ -525,21 +581,17 @@ def run(
     greedy: bool = False,
     max_tokens: int | None = None,
     note: dict[str, Any] | None = None,
+    streams: int = 1,
 ) -> int:
+    if streams < 1:
+        raise SystemExit(f"--streams is at least 1, not {streams}")
     doc = json.loads(selection.read_text())
-    served_id = parity_effort = None
-    label = engine
+    served_id = parity_effort = recipe_name = None
     if engine == "tensorfold":
         rec = yaml.safe_load(recipe.read_text())
-        served_id, label = rec["served_id"], f"tensorfold-{rec['name']}"
+        served_id, recipe_name = rec["served_id"], rec["name"]
         parity_effort = rec["parity_effort"]  # required: the level that renders Ollama's prompt
-    if draft is not None:
-        label += f"-draft-{'on' if draft else 'off'}"
-    # Named in the folder, so two arms written to one --out stay apart, and ``score`` keys them apart.
-    if max_tokens:
-        label += f"-max{max_tokens}"
-    if note is not None:
-        label += f"-note-{note['text_sha256'][:8]}"
+    label = arm_label(engine, recipe_name, draft, max_tokens, note, streams)
     picks, folder = calls(doc, part, round_no)
     arm = out / label / folder
     arm.mkdir(parents=True, exist_ok=True)
@@ -560,6 +612,8 @@ def run(
             "max_tokens_cap": max_tokens_cap,
             "max_tokens": max_tokens,
             "first_call_note": note,
+            # #3352: named only when above one, so an arm written before it still resumes.
+            **({"streams": streams} if streams > 1 else {}),
         },
     )
     summary = arm / "summary.jsonl"
@@ -573,11 +627,14 @@ def run(
     )
     if only:
         picks = [m for m in picks if m["envelope_id"] in only]
-    failures = 0
-    for m in picks:
+    todo = [m for m in picks if (m["envelope_id"], m["seed"]) not in done]
+    began = time.monotonic()
+    lock = threading.Lock()
+    failures = [0]
+    stop = threading.Event()
+
+    def one(m: dict[str, Any], stream: int) -> None:
         seed = m["seed"]
-        if (m["envelope_id"], seed) in done:
-            continue
         env = envelope(m["envelope_id"])
         url, body, headers = _request(
             env,
@@ -591,10 +648,12 @@ def run(
             note["text"] if note else None,
         )
         started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        t_start = time.monotonic() - began
         try:
             row = stream_call(url, body, headers, arm / m["raw"], engine)
         except (httpx.HTTPError, OSError, ValueError) as exc:
             row = {"error": transport_error(exc)}
+        t_end = time.monotonic() - began
         captured_max, reasoning = settings(env)
         row = {
             "envelope_id": m["envelope_id"],
@@ -608,6 +667,12 @@ def run(
             "seed": seed,
             "raw": m["raw"],
             "started_at": started,
+            # #3352: the stream that sent the call, and its span on the arm's own clock, so a
+            # reading at N streams can compute the arm's aggregate throughput and each stream's.
+            "stream": stream,
+            "streams": streams,
+            "t_start_s": round(t_start, 3),
+            "t_end_s": round(t_end, 3),
             "max_tokens": body.get("max_tokens") or body.get("options", {}).get("num_predict"),
             "captured_max_tokens": captured_max,
             # Production's deadline for the call (the handler's ``generation_timeout``), which the
@@ -620,32 +685,38 @@ def run(
             "first_call_note_sha256": note["text_sha256"] if note else None,
             **row,
         }
-        with summary.open("a") as f:
-            f.write(json.dumps(row) + "\n")
-        print(
-            json.dumps(
-                {
-                    k: row.get(k)
-                    for k in (
-                        "engine",
-                        "task_type",
-                        "stack",
-                        "wall_s",
-                        "ttft_s",
-                        "completion_tokens",
-                        "client_decode_tps",
-                        "finish",
-                        "error",
-                    )
-                }
-            ),
-            flush=True,
-        )
-        if row.get("error"):
-            failures += 1
-            if engine == "tensorfold" and failures >= 3:
-                print("THREE_FAILURES: stopping the arm", flush=True)
-                return 4
+        with lock:
+            with summary.open("a") as f:
+                f.write(json.dumps(row) + "\n")
+            print(
+                json.dumps(
+                    {
+                        k: row.get(k)
+                        for k in (
+                            "engine",
+                            "stream",
+                            "task_type",
+                            "stack",
+                            "wall_s",
+                            "ttft_s",
+                            "completion_tokens",
+                            "client_decode_tps",
+                            "finish",
+                            "error",
+                        )
+                    }
+                ),
+                flush=True,
+            )
+            if row.get("error"):
+                failures[0] += 1
+                if engine == "tensorfold" and failures[0] >= 3:
+                    stop.set()
+
+    send_in_streams(todo, streams, one, stop, lock)
+    if stop.is_set():
+        print("THREE_FAILURES: stopping the arm", flush=True)
+        return 4
     return 0
 
 
@@ -811,6 +882,12 @@ def main() -> int:
     )
     r.add_argument("--note-quote", help="send only this part of the asset, word for word")
     r.add_argument("--greedy", action="store_true")
+    r.add_argument(
+        "--streams",
+        type=int,
+        default=1,
+        help="send the calls N at a time, each stream taking the next in order (#3352)",
+    )
     c = sub.add_parser("score")
     c.add_argument("arms", type=Path, nargs="+")
     c.add_argument("--out", type=Path, required=True)
@@ -846,6 +923,7 @@ def main() -> int:
         args.greedy,
         args.max_tokens,
         note,
+        args.streams,
     )
 
 
