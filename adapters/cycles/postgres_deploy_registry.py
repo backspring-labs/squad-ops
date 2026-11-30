@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncpg
 
-from squadops.cycles.deploy_record import DeployRecord, ModelWeights, ServiceImage
+from squadops.cycles.deploy_record import DeployRecord, EngineIdentity, ModelWeights, ServiceImage
 from squadops.ports.cycles.deploy_registry import DeployRegistryPort
 
-_COLUMNS = "deploy_id, recorded_at, recorded_by, source_revision, services, models"
+_COLUMNS = "deploy_id, recorded_at, recorded_by, source_revision, services, models, engine"
 
 
 class PostgresDeployRegistry(DeployRegistryPort):
@@ -17,7 +17,7 @@ class PostgresDeployRegistry(DeployRegistryPort):
     async def record(self, record: DeployRecord) -> None:
         async with self._pool.acquire() as conn:
             await conn.execute(
-                f"INSERT INTO deploy_records ({_COLUMNS}) VALUES ($1,$2,$3,$4,$5,$6)",
+                f"INSERT INTO deploy_records ({_COLUMNS}) VALUES ($1,$2,$3,$4,$5,$6,$7)",
                 record.deploy_id,
                 record.recorded_at,
                 record.recorded_by,
@@ -27,6 +27,8 @@ class PostgresDeployRegistry(DeployRegistryPort):
                     for s in record.services
                 ],
                 [{"model": m.model, "digest": m.digest, "served": m.served} for m in record.models],
+                # #3340: the pool's codec encodes the object (never a json.dumps, #3346).
+                _engine_document(record.engine),
             )
 
     async def latest(self) -> DeployRecord | None:
@@ -52,4 +54,34 @@ def _row_to_record(row: asyncpg.Record) -> DeployRecord:
         source_revision=row["source_revision"],
         services=tuple(ServiceImage(**s) for s in row["services"]),
         models=tuple(ModelWeights(**m) for m in row["models"]),
+        engine=_engine(row["engine"]),
+    )
+
+
+def _engine_document(engine: EngineIdentity | None) -> dict | None:
+    if engine is None:
+        return None
+    return {
+        "engine": engine.engine,
+        "image": engine.image,
+        "image_id": engine.image_id,
+        "command_line": list(engine.command_line),
+        "recipe": engine.recipe,
+        "recipe_sha256": engine.recipe_sha256,
+        "served_ids": list(engine.served_ids),
+    }
+
+
+def _engine(value: object) -> EngineIdentity | None:
+    """A record written before #3340 has none."""
+    if not isinstance(value, dict):
+        return None
+    return EngineIdentity(
+        engine=value["engine"],
+        image=value["image"],
+        image_id=value["image_id"],
+        command_line=tuple(value["command_line"]),
+        recipe=value.get("recipe"),
+        recipe_sha256=value.get("recipe_sha256"),
+        served_ids=tuple(value.get("served_ids") or ()),
     )

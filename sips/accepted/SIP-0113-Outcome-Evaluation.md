@@ -2908,3 +2908,16 @@ recommendations".
 
 **Not yet built.** #3340 builds it before Phase 0's isolation work (the 2.10 plan's §0.2, package 0B). Its PR records
 what was built, beside this ruling.
+
+**Built so far (2026-11-30, part 1 of #3340):** the deploy record names the engine as it runs:
+- its image and its whole command line;
+- the recipe whose command line and image are exactly those, and that recipe file's digest;
+- the ids the engine lists.
+
+TensorFold 0.6.6 reports no configuration over HTTP (`/v1/models` names the served id and `/tokenize` the window, and
+nothing else does), so **the container's command line is the effective configuration it serves.** The engine switch
+checks the running command line exactly against the recipe's, and the deploy check calls a record stale when the
+running engine isn't the recorded one.
+
+**Remaining under #3340:** each replay arm records the engine's identity read at its start, `engine_arms` refuses to
+compare arms whose identities differ in anything but the recipe compared, and the verification-set driver freezes it.

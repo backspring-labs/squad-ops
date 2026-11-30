@@ -68,6 +68,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     vocabulary's content digest.
 
 ### Fixed
+- **A deploy record names the inference engine as it runs** (#3340, SIP-0113 §10af, part 1):
+  - **What's recorded:** the TensorFold container's image, its whole command line, the recipe whose command line and
+    image are exactly those, that recipe file's digest, and the ids the engine lists.
+  - **Why the command line:** TensorFold 0.6.6 reports no configuration of its own, so the command line is what it
+    serves. Production's single-stream recipe and its `--parallel 2` candidate share a served id and an image, and a
+    record of images alone couldn't tell them apart.
+  - **The switch's check is exact:** it now requires exactly the recipe's command line. The old subset check took one
+    recipe's flags for the other's.
+  - **The deploy check:** a record whose engine isn't the one running is stale.
+  - Migration `1052` adds `deploy_records.engine`.
 - **An abandoned TensorFold request is confirmed released on a shared engine** (#3351, SIP-0111 §9p): the adapter
   waited for the engine's in-flight count to return to its value before the abandoned call. That count includes every
   client's requests, so on an engine shared with the operator's second client the next call could fail as "state
