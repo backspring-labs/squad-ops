@@ -87,3 +87,34 @@ async def test_a_deploy_id_is_written_once(registry):
         await registry.record(_record("dep_once00000000", 1))
 
     assert (await registry.latest()).recorded_at == _NOW
+
+
+async def test_the_engine_reads_back_whole_and_a_record_without_one_reads_none(registry):
+    """#3340, through the pool's JSONB codec. Bug caught: the engine stored as a JSON string (the
+    #3346 shape) or read back as a list where the record holds a tuple."""
+    from squadops.cycles.deploy_record import EngineIdentity
+
+    engine = EngineIdentity(
+        engine="tensorfold",
+        image="squadops-tensorfold:0.6.6-cb2ebf05",
+        image_id="sha256:tf",
+        command_line=("serve", "/cache/ckpt", "--parallel", "2"),
+        recipe="candidates/qwen27b-nvfp4-parallel2.yaml",
+        recipe_sha256="ab" * 32,
+        served_ids=("qwen3.8-27b-tf-nvfp4",),
+    )
+    import dataclasses
+
+    with_engine = dataclasses.replace(_record("dep_engine000000", 3), engine=engine)
+    await registry.record(_record("dep_noengine0000", 1))
+    await registry.record(with_engine)
+
+    assert await registry.get("dep_engine000000") == with_engine
+    assert (await registry.get("dep_noengine0000")).engine is None
+    async with registry._pool.acquire() as conn:
+        assert (
+            await conn.fetchval(
+                "SELECT jsonb_typeof(engine) FROM deploy_records WHERE deploy_id = 'dep_engine000000'"
+            )
+            == "object"
+        )

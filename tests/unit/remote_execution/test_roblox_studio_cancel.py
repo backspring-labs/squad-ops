@@ -45,7 +45,8 @@ from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
 from tests.unit.remote_execution.worker_harness import RegistryWorkerApi, Serving, sleeping_on
 
 #: The run's own facts, which it holds from the moment the request is read as its own.
-RUN = {"roblox-studio", "reader", "source_revision"}
+# R5.40 (#3330): the vocabulary's content digest, beside the reader's id.
+RUN = {"roblox-studio", "reader", "vocabulary", "source_revision"}
 #: Read once the running Studio is held to its proof (R5.29).
 PROOF = {
     "qualified.studio_version",

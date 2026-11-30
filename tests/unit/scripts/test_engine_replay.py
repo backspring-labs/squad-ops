@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +19,15 @@ _spec = importlib.util.spec_from_file_location(
 er = importlib.util.module_from_spec(_spec)
 sys.modules["engine_replay"] = er
 _spec.loader.exec_module(er)
+#: The real reader, kept before the autouse stub replaces it (#3340).
+_REAL_ENGINE_IDENTITY = er.engine_identity
+
+
+@pytest.fixture(autouse=True)
+def _engine_identity(monkeypatch):
+    """No test reads the box's own TensorFold container (#3340): the engine serves the recipe a
+    test names, unless the test says otherwise."""
+    monkeypatch.setattr(er, "engine_identity", lambda recipe: {"recipe": recipe.name})
 
 
 def envelope(reasoning: str | None, max_tokens: int | None = 12288) -> dict:
@@ -570,3 +580,151 @@ def test_two_arms_under_one_name_are_refused_before_any_is_scored(tmp_path, monk
     monkeypatch.setattr(er.subprocess, "run", no_container)
     with pytest.raises(SystemExit, match="share a key"):
         er.score(arms, tmp_path / "scores.jsonl")
+
+
+def _plan_of(tmp_path, n: int) -> Path:
+    doc = {
+        "held_out": [
+            {
+                "envelope_id": f"e{i}",
+                "task_type": "qa.test",
+                "seam": "build_authoring",
+                "stack": "react",
+            }
+            for i in range(n)
+        ],
+        "order": [[f"e{i}", 1] for i in range(n)],
+        "panel": [],
+        "panel_seed": 1001,
+    }
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(doc))
+    return path
+
+
+def test_two_streams_send_every_call_once_two_at_a_time_in_the_plans_order(tmp_path, monkeypatch):
+    """#3352, entered at ``run``. Bug caught: the 2-stream bar measured on calls sent one at a time,
+    a call sent twice or skipped, or rows that can't say which stream sent them or when."""
+    import threading
+    import time as clock
+
+    plan = _plan_of(tmp_path, 6)
+    lock = threading.Lock()
+    live, peak, starts = [0], [0], []
+
+    def fake_call(url, body, headers, raw_path, engine):
+        with lock:
+            starts.append(body["messages"][0]["content"])
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        clock.sleep(0.05)
+        with lock:
+            live[0] -= 1
+        return {"wall_s": 0.05, "finish": "stop", "completion_tokens": 10}
+
+    monkeypatch.setattr(
+        er,
+        "envelope",
+        lambda eid: envelope("medium") | {"messages": [{"role": "user", "content": eid}]},
+    )
+    monkeypatch.setattr(er, "stream_call", fake_call)
+
+    assert (
+        er.run(plan, "held-out", None, "ollama", None, tmp_path, None, None, None, streams=2) == 0
+    )
+
+    arm = tmp_path / "ollama-streams2" / "held-out"
+    rows = [json.loads(r) for r in (arm / "summary.jsonl").read_text().splitlines()]
+    assert peak[0] == 2
+    assert starts == [f"e{i}" for i in range(6)]
+    assert sorted(r["envelope_id"] for r in rows) == [f"e{i}" for i in range(6)]
+    assert {r["stream"] for r in rows} == {1, 2} and {r["streams"] for r in rows} == {2}
+    assert all(r["t_end_s"] >= r["t_start_s"] >= 0 for r in rows)
+    assert json.loads((arm / "manifest.json").read_text())["settings"]["streams"] == 2
+
+
+def test_three_failures_stop_a_multi_stream_tensorfold_arm_and_zero_streams_is_refused(
+    tmp_path, monkeypatch
+):
+    """The edges: the arm's three-failure stop holds when calls run concurrently, and a stream
+    count below one is refused before anything is sent."""
+    plan = _plan_of(tmp_path, 8)
+    recipe = tmp_path / "recipe.yaml"
+    recipe.write_text("name: r\nserved_id: m\nparity_effort: medium\n")
+    sent: list[str] = []
+
+    def failing_call(url, body, headers, raw_path, engine):
+        sent.append(raw_path.name)
+        return {"error": "HTTP 500: down", "wall_s": 0.0}
+
+    monkeypatch.setattr(er, "api_key", lambda: "k")
+    monkeypatch.setattr(
+        er,
+        "envelope",
+        lambda eid: envelope("medium") | {"messages": [{"role": "user", "content": eid}]},
+    )
+    monkeypatch.setattr(er, "stream_call", failing_call)
+
+    assert (
+        er.run(plan, "held-out", None, "tensorfold", recipe, tmp_path, None, None, None, streams=2)
+        == 4
+    )
+    assert 3 <= len(sent) < 8
+    with pytest.raises(SystemExit, match="at least 1"):
+        er.run(plan, "held-out", None, "ollama", None, tmp_path, None, None, None, streams=0)
+
+
+def test_an_arm_is_refused_when_the_engine_isnt_serving_its_recipe_and_records_it_when_it_is(
+    tmp_path, monkeypatch
+):
+    """#3340. Bug caught: an arm labelled with the recipe its ``--recipe`` names while the engine
+    served another, so a qualification's arms would compare one configuration with itself."""
+    import yaml as _yaml
+
+    from squadops.llm.tensorfold_recipe import serve_args
+
+    root = Path(__file__).resolve().parents[3] / "infra" / "tensorfold" / "recipes"
+    qualified, parallel = (
+        root / "qwen27b-nvfp4.yaml",
+        root / "candidates" / "qwen27b-nvfp4-parallel2.yaml",
+    )
+    doc = _yaml.safe_load(parallel.read_text())
+    inspected = [{"Args": serve_args(doc), "Config": {"Image": doc["image"]}, "Image": "sha256:tf"}]
+    monkeypatch.setattr(
+        er.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(inspected), ""),
+    )
+    identity = _REAL_ENGINE_IDENTITY(parallel)
+    assert identity["recipe"] == "candidates/qwen27b-nvfp4-parallel2.yaml"
+    assert identity["command_line"] == serve_args(doc)
+    with pytest.raises(SystemExit, match="isn't serving"):
+        _REAL_ENGINE_IDENTITY(qualified)
+
+
+def test_a_fresh_split_draws_after_its_date_and_tops_each_seam_up_to_the_floor(
+    tmp_path, monkeypatch
+):
+    """#3340, the pre-registration's §2. Bug caught: a seam with one stratum read on 8 envelopes,
+    where its validity bar can't tell a flip from a regression; or a date read into the query
+    unchecked."""
+    asked: list[str] = []
+    rows = [f"r{i}|development.correction_repair|repair|stack_a|s{i}" for i in range(30)]
+    rows += [f"b{i}|builder.assemble|build_authoring|stack_a|t{i}" for i in range(30)]
+
+    def psql(sql):
+        asked.append(sql)
+        return "\n".join(rows)
+
+    monkeypatch.setattr(er, "psql", psql)
+    out = tmp_path / "split.json"
+
+    er.select(out, 3310, "2026-10-12", 20)
+
+    split = json.loads(out.read_text())
+    held = {k: len(v["held_out"]) for k, v in split["strata"].items()}
+    assert held == {"builder.assemble|stack_a": 20, "development.correction_repair|stack_a": 20}
+    assert "captured_at > '2026-10-12'" in asked[0]
+    assert (split["seam_floor"], split["captured_after"]) == (20, "2026-10-12")
+    with pytest.raises(ValueError):
+        er.select(out, 3310, "2026-10-12' or '1'='1", 20)

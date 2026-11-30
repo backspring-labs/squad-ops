@@ -34,6 +34,7 @@ returns.
 from __future__ import annotations
 
 import asyncio
+import base64
 import dataclasses
 import hashlib
 import json
@@ -69,12 +70,18 @@ from adapters.remote_execution.game_dev_roblox_studio.studio_app import (
     PlaceFiles,
     StudioApp,
 )
-from adapters.remote_execution.game_dev_roblox_studio.vocabulary import VOCABULARY
+from adapters.remote_execution.game_dev_roblox_studio.vocabulary import (
+    VOCABULARY,
+    vocabulary_digest,
+)
 from squadops.ports.remote_execution import OperationRunnerPort
 from squadops.remote_execution.held_lease import current as current_lease
 from squadops.remote_execution.models import (
     EVIDENCE_ITEM_LIMIT_BYTES,
     RAN_WITH_ENVIRONMENT,
+    SCREENSHOT_PREFIX,
+    SCREENSHOTS_INDEX,
+    SCREENSHOTS_SCHEMA,
     AssertionRecord,
     EvidenceItem,
     OperationStatus,
@@ -296,6 +303,7 @@ class RobloxStudioRunner(OperationRunnerPort):
             "studio_channel": channel,
             "studio_tools": f"{check.count}:{check.schema_digest}",
             "reader": VOCABULARY.reader,
+            "vocabulary": vocabulary_digest(),
             **{f"harness.{name}": digest[:16] for name, digest in harness.digests().items()},
         }
 
@@ -339,6 +347,9 @@ class RobloxStudioRunner(OperationRunnerPort):
             {
                 PROVIDER: PROVIDER_VERSION,
                 "reader": VOCABULARY.reader,
+                # R5.40: the vocabulary's content, beside its reader's id, so a play names the
+                # exact actions it was run under. Additive actions keep the id and move this.
+                "vocabulary": vocabulary_digest(),
                 "source_revision": request.source_revision,
                 **{f"harness.{name}": digest[:16] for name, digest in harness.digests().items()},
             }
@@ -559,6 +570,7 @@ class RobloxStudioRunner(OperationRunnerPort):
                 ),
                 EvidenceItem(CONSOLE_NAME, redact(console[-CONSOLE_CHARS:])),
                 *_state_evidence(state_read, redact),
+                *_screenshot_evidence(log, request, self.running_with()),
                 # #3250: how long each stage took, for the certification window's matched sets.
                 EvidenceItem(STAGES_NAME, stages.document(), "application/json"),
             ),  # fmt: skip
@@ -1011,6 +1023,35 @@ class RobloxStudioRunner(OperationRunnerPort):
             return PlayRound(before.digest, len(before.lines))
         finally:
             await session.close()
+
+
+def _screenshot_evidence(
+    log: play.PlayLog, request: RemoteOperationRequest, ran_with: Mapping[str, str]
+) -> tuple[EvidenceItem, ...]:
+    """R5.43 (#3333): each step's screenshot, and an index that ties each to its play: the
+    source revision, the place's pinned baseline, the scenario and the play session, with each
+    image's sha256. ``screenshot_defects`` refuses one whose identifiers aren't its play's."""
+    if not log.screenshots:
+        return ()
+    identity = {
+        "source_revision": request.source_revision,
+        "place_baseline": ran_with.get("place_baseline", ""),
+        "scenario": request.scenario.digest if request.scenario is not None else "",
+        "play_session": log.session_id,
+    }
+    items, entries = [], []
+    for n, (phase, index, action, image) in enumerate(log.screenshots, 1):
+        name = f"{SCREENSHOT_PREFIX}{n}.jpg"
+        items.append(EvidenceItem(name, base64.b64encode(image).decode(), "image/jpeg"))
+        entries.append({
+            "name": name, "phase": phase, "index": index, "action": action,
+            "sha256": hashlib.sha256(image).hexdigest(), **identity,
+        })  # fmt: skip
+    index_document = {"schema": SCREENSHOTS_SCHEMA, **identity, "screenshots": entries}
+    return (
+        *items,
+        EvidenceItem(SCREENSHOTS_INDEX, json.dumps(index_document, indent=2), "application/json"),
+    )
 
 
 def _state_evidence(

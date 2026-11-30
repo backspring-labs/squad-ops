@@ -14,6 +14,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **An experiment's arms and a verification set name the engine they ran on** (#3340, part 2; SIP-0113 §10af):
+  - **The replay arm:** `engine_replay.py run` records the TensorFold container's identity in each arm's manifest, and
+    refuses when the engine isn't serving the recipe its `--recipe` names.
+  - **The reader:** `engine_arms.py` names both arms' identities, refuses a streams reading across two engines, and
+    reads validity paired: the net loss is at most `max(1, ⌊margin · n⌋)`, overall and in each seam.
+  - **The split:** `select` gains `--captured-after` and `--seam-floor`.
+  - **The driver:** the verification-set driver records the running recipe, and a counting roll's preflight refuses
+    an engine its set's `frozen_engine` doesn't name.
 - **The proposal seam reads a map of the place** (#3332, part 1; SIP-0117 R5.39; the 2.10 plan's item 3): a Campaign
   proposal given a place's map is shown it: each declared state, each instance with whether it's shown and
   actionable there, and each value with its type. Its scenarios are checked against it before a person reads
@@ -40,8 +48,92 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - a feature with an empty `prd_delta`;
   - on an element the footprint adds, a `not_equals`, a setup action that needs it, or a precondition on it;
   - a named reading that repeats its own wait after a held key.
+- **Held-out replay at N concurrent streams, and a reading of one engine arm against another** (#3352, 2.10 Phase 0):
+  - **`engine_replay.py run --streams N`** sends the plan's calls N at a time, each stream taking the next in order. Each
+    row records its stream and its span on the arm's clock.
+  - **`scripts/dev/engine_arms.py compare`** reads a candidate TensorFold recipe against a reference: speed and validity,
+    under `engine_gates`' rules (every planned call, cache hits left out of the speed median, intervals by envelope).
+  - **`engine_arms.py streams`** reads an N-stream arm against the same calls at one stream: aggregate throughput over the
+    arm's span, each call's latency ratio, time to first token, and each stream's token share.
+  - Every bar is an argument with no default, because the pre-registration sets it. `engine_gates.py` is unchanged, as
+    2.3's reader.
+
+- **A scenario can compare a reading with an earlier one** (#3331; SIP-0117 R5.41; the 2.10 plan's item 2):
+  - `take_reading` keeps a named reading;
+  - an assertion compares with it as `changed`, `unchanged`, or `changed_by` within a band, per second of the
+    measured elapsed time if asked;
+  - text is numbered only as `as` declares;
+  - the record names both readings, and the elapsed time with its error bound;
+  - two play sessions are never compared.
+
+  A stuck value fails, where a single read at a fixed time passed it.
+- **A scenario can walk the character to a named instance** (#3330; SIP-0117 R5.40; the 2.10 plan's item 1):
+  - `move_to_instance` arrives within a stated tolerance in three dimensions, recording the target, where the
+    character ended and the distance. A walk that stops short is told apart from a deadline;
+  - `move_until` arrives when a declared reading holds, for a target behind a transition such as a teleport, and
+    records where the character stood when it held;
+  - either fails the setup naming its target. The reader stays `roblox-studio/1`, and each play names the
+    vocabulary's content digest.
+
+- **A proposal marks its main outcome, declares what it can't check, and the ruling accepts each gap**
+  (#3335, #3336; SIP-0109 §24ek, SIP-0117 R5.42; the 2.10 plan's items 6 and 7):
+  - a feature marks one requirement as its main outcome, which on a goal set names the request's own backlog item;
+  - effects the checks can't prove are declared as `gaps`, never checked weakly, and a gap on the main outcome is
+    refused;
+  - an approval accepts each gap by id (`--accept-gap`), and the ruler reads the main outcome first;
+  - a criterion that needs more than one player is refused, since no check plays a second client yet.
+
+- **A play keeps a screenshot after each step, tied to its play** (#3333; SIP-0117 R5.43; the 2.10 plan's item 4):
+  - Studio's own view is captured, with the player's GUI, and re-encoded to fit the evidence limit;
+  - an index names each screenshot's source revision, place baseline, scenario, play session and digest, and a
+    screenshot that isn't its play's is refused;
+  - a failed capture never fails the play;
+  - screenshots are private evidence, withheld from Release records.
+
+- **A Campaign's first-pass figure leaves out every proposal a lesson would contaminate, and names it** (#3297;
+  SIP-0110 §5as; the 2.10 plan's item 12):
+  - a lesson counts as contaminating when it was drafted from the proposal's item, replay-checked on it, drafted from
+    or checked on cases no record vouches for, or never evaluated on another item;
+  - `scripts/dev/campaign_first_pass.py <campaign>` prints the figure, its `n`, the all-in count (never the claim)
+    and each exclusion;
+  - an approval's replay check names the runs its cases came from.
 
 ### Fixed
+
+- **A run cancelled while a hand-off's verdict is read ends the task cancelled, not failed** (#3266):
+  - its task run reads `Cancelled`;
+  - its activity is aborted with the cancel sweep's reason;
+  - no `task.failed` is emitted, so `tasks_failed_total` no longer counts a cancel as a failure;
+  - the cancellation still propagates.
+- **A checkpoint pull or an engine image build can't fill the disk** (#3355, SIP-0111 §9r):
+  - **The floor:** `tensorfold_install.py` refuses a download or a build that would leave its filesystem under 50 GiB
+    free.
+  - **The size:** a download's size is read from Hugging Face at the recipe's revision before anything is fetched, and
+    a build is taken as 40 GiB.
+  - **The refusal** names the figures, and nothing is removed to make room.
+- **A private product's play screenshots never reach a Release's records** (#3333, beside #3348): the attach step
+  leaves out, by type, any `play_screenshot.<n>.jpg` and any record holding a `squadops.play_screenshots/1` index. A
+  screenshot shows the product as a player sees it. A web product's own JPEGs aren't matched by their media type, so
+  they stay.
+- **A failed engine switch restores the TensorFold recipe that was serving** (#3353, SIP-0111 §9q): the switch reads
+  the running container's recipe from its own command line before it stops anything, and restores it when a switch
+  to another recipe fails. Ollama is restored only when no recipe was serving, or when that restoration fails too.
+  Production has served on TensorFold since the G4 cutover, so a failed candidate had left it on Ollama.
+- **A deploy record names the inference engine as it runs** (#3340, SIP-0113 §10af, part 1):
+  - **What's recorded:** the TensorFold container's image, its whole command line, the recipe whose command line and
+    image are exactly those, that recipe file's digest, and the ids the engine lists.
+  - **Why the command line:** TensorFold 0.6.6 reports no configuration of its own, so the command line is what it
+    serves. Production's single-stream recipe and its `--parallel 2` candidate share a served id and an image, and a
+    record of images alone couldn't tell them apart.
+  - **The switch's check is exact:** it now requires exactly the recipe's command line. The old subset check took one
+    recipe's flags for the other's.
+  - **The deploy check:** a record whose engine isn't the one running is stale.
+  - Migration `1052` adds `deploy_records.engine`.
+- **An abandoned TensorFold request is confirmed released on a shared engine** (#3351, SIP-0111 §9p): the adapter
+  waited for the engine's in-flight count to return to its value before the abandoned call. That count includes every
+  client's requests, so on an engine shared with the operator's second client the next call could fail as "state
+  unknown" for nothing. A drop below the highest count seen since the abandonment now confirms the release too, and a
+  request still running on an engine with no other client is still refused as unknown.
 - **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
   (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's
   declared states, or a state read's packed evidence (`place_state.<n>-of-<total>.gz.b64`). Each lists a product's

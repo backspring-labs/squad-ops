@@ -32,6 +32,7 @@ prd_delta:
   - id: report-totals
     op: add
     text: "The report ends in a line giving the total of its amounts."
+    main: true
 footprint:
   - "tally/report.py"
 criteria:
@@ -112,6 +113,12 @@ def _inputs(*, product: bool = True) -> dict:
     return inputs
 
 
+def _named(result, name: str) -> dict:
+    """The proposal's artifact named ``name``: the change request, or a review beside it."""
+    [artifact] = [a for a in result.outputs["artifacts"] if a["name"] == name]
+    return artifact
+
+
 def _prompts(ctx) -> list[str]:
     return [
         "\n".join(m.content for m in call.args[0])
@@ -140,7 +147,7 @@ async def test_the_product_proposal_sees_the_product_and_emits_a_placed_change_r
     assert "Tally adds up a ledger and reports it." in prompt
     assert "- `tally/report.py` (812 bytes)" in prompt  # the head's tree view
     assert "interface manifest, exactly as it stands" not in prompt
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     document = yaml.safe_load(artifact["content"])
     assert document["basis"] == "campaign_branch"
     assert document["footprint"] == ["tally/report.py", "checks/check_criterion_R1.py"]
@@ -203,7 +210,7 @@ async def test_a_proposal_reaching_a_reserved_path_is_shown_it_refused_by_path_a
         "cycle's change"
     ) in second
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert yaml.safe_load(artifact["content"])["footprint"][0] == "tally/ledger.py"
 
 
@@ -263,6 +270,7 @@ prd_delta:
   - id: report-totals-page
     op: add
     text: "A totals page shows the ledger's total."
+    main: true
 footprint:
   - "tally/report.py"
 criteria:
@@ -304,7 +312,7 @@ async def test_a_page_the_change_adds_is_returned_for_its_anchor_and_stored_with
     assert "**A criterion on a page this change adds names its view's `anchor`.**" in first
     assert 'anchor: "export-view"' in first  # the example
     assert "[anchor_required]" in second and "/totals, a page this change adds" in second
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     [criterion] = yaml.safe_load(artifact["content"])["criteria"]
     assert (criterion["surface"], criterion["anchor"]) == ("/totals", "totals-view")
 
@@ -319,7 +327,7 @@ async def test_a_page_criterion_on_a_judged_page_is_accepted_without_an_anchor()
     result = await StrategyProposeIncrementHandler().handle(ctx, _with_pages())
 
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert "anchor" not in yaml.safe_load(artifact["content"])["criteria"][0]
 
 
@@ -385,7 +393,7 @@ async def test_an_added_page_reusing_a_pinned_views_anchor_is_returned_and_revis
     assert "[anchor_not_unique]" in second
     assert "anchor 'shelf-list' for /totals, a page this change adds, and / already" in second
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert yaml.safe_load(artifact["content"])["criteria"][0]["anchor"] == "totals-view"
 
 
@@ -428,7 +436,7 @@ async def test_a_page_reusing_an_earlier_increments_anchor_is_returned_and_revis
     assert "[anchor_not_unique]" in second
     assert "anchor 'totals-row' for /summary, a page this change adds, and /totals" in second
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert yaml.safe_load(artifact["content"])["criteria"][0]["anchor"] == "summary-view"
 
 
@@ -510,6 +518,8 @@ def _naming(item: str | None) -> str:
     request = yaml.safe_load(_REQUEST)
     if item is not None:
         request["backlog_item"] = item
+        # §24ek: on a goal set, the main outcome names the item the request serves.
+        request["prd_delta"][0]["main"] = item
     return _fenced(yaml.safe_dump(request, sort_keys=False))
 
 
@@ -559,7 +569,7 @@ async def test_a_goal_set_proposal_is_shown_the_goal_set_and_names_the_next_item
     assert "**Your proposal serves B-3, and only it:** Report totals." in prompt
     assert "backlog_item: B-3" in prompt
     assert "requirements, as `repo:file" not in prompt  # no requirements source is named
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     stored = yaml.safe_load(artifact["content"])
     assert (stored["backlog_item"], stored["goals_revision"]) == ("B-3", 4)
 
@@ -634,7 +644,7 @@ async def test_a_proposal_naming_any_but_the_next_item_is_returned_before_a_cycl
     assert "[not_the_next_backlog_item]" in second
     assert why in second and "backlog_item: B-3" in second
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert yaml.safe_load(artifact["content"])["backlog_item"] == "B-3"
 
 
@@ -681,7 +691,7 @@ async def test_a_scenario_proposal_emits_what_each_scenario_observes_for_its_rul
     result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
 
     assert result.success, result.error
-    request, review = result.outputs["artifacts"]
+    request, review = _named(result, "change_request.yaml"), _named(result, "scenario_review.md")
     assert "scenario_review" not in request["content"]
     assert (review["name"], review["media_type"]) == (SCENARIO_REVIEW_FILENAME, "text/markdown")
     assert "## C-2: Clicking the panel's button opens the door" in review["content"]
@@ -953,3 +963,77 @@ async def test_a_whole_places_map_reaches_the_proposer_as_a_selection_that_says_
     assert left_out and int(left_out.group(1)) > 12_000
     assert re.search(r"- `Workspace\.Yard\.Row\d+`: 100 instances \(Part 100\)", prompt)
     assert len(prompt) < 120_000
+
+
+def _outcomes(edit) -> dict:
+    request = yaml.safe_load(_REQUEST)
+    edit(request)
+    return request
+
+
+def _second_section(r):
+    r["prd_delta"].append({"id": "report-csv", "op": "add", "text": "The report exports as CSV."})
+
+
+@pytest.mark.parametrize(
+    ("edit", "kind"),
+    [
+        (lambda r: r["prd_delta"][0].pop("main"), "main_outcome_unmarked"),
+        (lambda r: (_second_section(r), r["prd_delta"][1].update(main=True)),
+         "main_outcome_unmarked"),
+        (lambda r: r["prd_delta"][0].update(main="B-9"), "main_outcome_not_the_item"),
+        (lambda r: r.update(gaps=[{"id": "G1", "requirement": "nowhere", "effect": "e",
+                                   "why": "w"}]), "gap_unknown_requirement"),
+        (lambda r: r.update(gaps=[{"id": "G1", "requirement": "report-totals",
+                                   "effect": "the total is right", "why": "w"}]),
+         "gap_on_main_outcome"),
+        (lambda r: r["criteria"][0].update(players=2), "multi_client_criterion"),
+    ],
+)  # fmt: skip
+async def test_a_main_outcome_or_gap_the_seam_cant_rule_on_is_returned_by_name(edit, kind):
+    """SIP-0109 §24ek and SIP-0117 R5.42 (#3335, #3336), entered at ``handle()``. Bugs caught: a
+    feature with no main outcome, or two, ruled on as if the ruler knew what it's for; a main
+    mark that names some other item; a gap on nothing, or on the main outcome itself, so the
+    increment's point is accepted unverified; a multi-client effect proposed as checked."""
+    ctx = _ctx(*[_fenced(yaml.safe_dump(_outcomes(edit), sort_keys=False))] * 2)
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    _first, second = _prompts(ctx)
+    kinds = re.findall(r"^- \[(\w+)\]", second, re.M)
+    assert kinds == [kind], kinds
+    assert result.success is False
+
+
+async def test_a_declared_gap_reaches_the_ruler_after_the_main_outcome():
+    """SIP-0109 §24ek, entered at ``handle()``. Bugs caught: the gap stored but never shown, so
+    an approval accepts what nobody read; the main outcome shown after the gaps, so the ruler
+    reads the caveats before the claim."""
+    gap = {"id": "G1", "requirement": "report-csv", "effect": "the file opens in a spreadsheet",
+           "why": "no check here opens another application"}  # fmt: skip
+    request = _outcomes(lambda r: (_second_section(r), r.update(gaps=[gap])))
+    ctx = _ctx(_fenced(yaml.safe_dump(request, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    assert result.success, result.error
+    stored = yaml.safe_load(_named(result, "change_request.yaml")["content"])
+    assert stored["gaps"] == [gap]
+    review = _named(result, "increment_review.md")["content"]
+    assert review.index("## Main outcome") < review.index("## Coverage gaps")
+    assert "- **report-totals:** The report ends in a line giving the total" in review
+    assert "| `G1` | report-csv | the file opens in a spreadsheet |" in review
+
+
+async def test_a_gaps_text_with_a_pipe_stays_in_its_cell():
+    """The Spark's review. Bug caught: a `|` or a line break in a gap's text ends its cell, so
+    the ruler reads the why under the wrong column, or loses it."""
+    gap = {"id": "G1", "requirement": "report-csv", "effect": "opens in A | B",
+           "why": "no check\nopens it"}  # fmt: skip
+    request = _outcomes(lambda r: (_second_section(r), r.update(gaps=[gap])))
+    ctx = _ctx(_fenced(yaml.safe_dump(request, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    review = _named(result, "increment_review.md")["content"]
+    assert "| `G1` | report-csv | opens in A \\| B | no check opens it |" in review

@@ -91,7 +91,7 @@ re-places it.
 | entry points: the legacy agent store retired (§A.4.3), on the owner's OK for its compose change | **shipped** | 2.5.0, PR #2735, issue #2184 (§5am): the eight stores re-inventoried empty first; `MemoryPort`, the LanceDB adapter, the agents' store construction, `lancedb` and the eight volumes removed, on D4 of the 2.5 plan; the volumes kept on the box until the cut |
 | a unit pinned while a revocation or a withdrawal is answered, missed by its answer (§0.7, §A.3.8) | **shipped** | 2.4.0, PRs #2603 (the dispatch half, §5af) and #2551 (the pin half, §5y), issue #2545: found by the second reader on PR #2544 (§5u) |
 | 2.10 item 9: a lesson replay an API client can run, `POST /api/v1/memory/replays`, with least-privilege scope and promotion still a person's (`memory:approve`); the scope is the owner's ruling under SIP-0062 (a numbered amendment in the building PR) | **placed** | 2.10, #3205 |
-| 2.10 item 12: a lesson's drafting and replay-check cases kept apart from the cases it's evaluated on; where a goal set is too small to hold them apart, the lesson or the case is left out of the measurement it would contaminate (the owner's ruling of 2026-11-27; a numbered amendment in the building PR) | **placed** | 2.10, #3297 |
+| 2.10 item 12: a lesson's drafting and replay-check cases kept apart from the cases it's evaluated on; where a goal set is too small to hold them apart, the lesson or the case is left out of the measurement it would contaminate (the owner's ruling of 2026-11-27; §5as) | **shipped** | 2.10 (PR #3374; #3297 stays open for its first ask, a lesson text's literal values checked against the open items) |
 
 **What closes this SIP:** Phase 1's four slices shipped in 2.2.0 with the window's finding recorded (§0.13), Phase 2's
 gate ruled by the owner on that finding (both done, §5h), the next build-side experiment shipped or dropped, and the
@@ -3936,6 +3936,47 @@ with the package counts in CLAUDE.md beside it.
 
 **Who ruled it.** The owner adopted the 2.7 plan on 2026-11-08, whose Track C takes #2736's
 recommendation 2 (remove).
+
+## 5as. A lesson's drafting and replay-check cases kept apart from the cases it's measured on (2026-11-30, §0.11, §0.6; #3297; the 2.10 plan's item 12)
+
+**What changed.** §0.11's rule that development cases stay apart from held-out evaluation cases now reaches the
+measurement a Campaign's record reads: the proposals approved on the first pass.
+- **The figure:** `squadops.campaigns.first_pass`. Each proposal counts once, by its first ruled version.
+- **What's left out:** a counted proposal is left out, with its lesson and reason, when its run was supplied a lesson
+  that is one of the following:
+  - **drafted from the proposal's own item:** an observation the lesson cites came from a cycle that served the item,
+    a repair or retry included;
+  - **replay-checked on it:** a run its approval's replay check names was submitted for the item;
+  - **drafted from an unknown:** an observation it cites names no cycle a ledger shows;
+  - **with replay cases unknown:** its replay check names no runs, or one no ledger shows;
+  - **not evaluated apart:** every item its replay check reached is one it was drafted from.
+
+  An unknown is left out, because an observation nobody can vouch for can't show a lesson clean.
+- **The items are read from the records, never declared.** A cycle's and a run's items come from the project's
+  Campaign ledgers. An approval's replay check gains `runs`: the runs its cases were captured in. An approval made
+  before it names none, and is left out as `replay_cases_unknown`.
+- **The readout:** `scripts/dev/campaign_first_pass.py <campaign>` reads the records through the runtime API. It
+  prints the figure and its `n` after the exclusions, the all-in count beside it (labelled as never the claim), and
+  each exclusion. The certification's pre-registration names that command. Whether `n` is large enough to read is
+  the pre-registration's to say, before the run.
+- **Supply is unchanged.** The lesson still reaches the task, and the measurement leaves its proposal out. A record
+  at supply would repeat what the approval and the exposure already join to.
+
+**The evidence.**
+- **What #3297 saw:** in the 2.9 certification rehearsal (2026-11-27), the one approved lesson was drafted from the
+  two items it was then supplied on. Its worked example was one item's passing check, so a first-pass approval was no
+  evidence that the squad worked the bar out.
+- **The owner's ruling (2026-11-27):** keep the cases apart, and where a goal set is too small, leave the lesson or the
+  case out of the measurement it would contaminate, and say which.
+- **The Spark lane's review** added the replay-checked items (the plan keeps apart the cases a lesson is "drafted *and
+  replay-checked* on"), the all-in count, and the readout as a named command.
+
+**Not built here:** #3297's first ask, a lesson text's literal values checked against the open items at drafting or
+approval. It stays open on #3297. The ruling places the separation, which already stops a lesson drafted from an
+item from counting on that item.
+
+**Who ruled:** the owner, on 2026-11-27, and the 2.10 plan, adopted 2026-11-29 (item 12). The design was agreed with
+the Spark lane on 2026-11-30.
 
 ## 6. Mode neutrality: cycle, duty, and ambient utilization
 

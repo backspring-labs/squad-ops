@@ -37,6 +37,12 @@ RECIPE = {
 _RECORD_DEPLOY = es.record_deploy
 
 
+@pytest.fixture(autouse=True)
+def _no_resident_recipe(monkeypatch):
+    """No test reads the box's own TensorFold container: none runs unless a test says so (#3353)."""
+    monkeypatch.setattr(es, "resident_recipe", lambda: None)
+
+
 @pytest.fixture
 def rec(tmp_path):
     return es.Record(tmp_path / "switch.jsonl")
@@ -156,15 +162,34 @@ def test_verification_refuses_what_the_recipe_did_not_ask_for(
         lambda *a, **k: type(
             "P",
             (),
-            {
-                "stdout": json.dumps(
-                    ["serve", RECIPE["checkpoint"]["container_path"], *RECIPE["serve_flags"]]
-                )
-            },
+            {"stdout": json.dumps(es.serve_args(RECIPE))},
         )(),
     )
     monkeypatch.setattr(es, "mem_available", lambda: available)
     with pytest.raises(es.SwitchFailed, match=match):
+        es.verify_tensorfold(rec, RECIPE)
+
+
+@pytest.mark.parametrize(
+    "running",
+    [
+        [*es.serve_args(RECIPE), "--parallel", "2"],
+        es.serve_args(RECIPE)[:-2],
+    ],
+    ids=["a-flag-the-recipe-lacks", "a-flag-it-has-missing"],
+)
+def test_a_command_line_that_isnt_exactly_the_recipes_is_refused(monkeypatch, rec, running):
+    """#3340. Bug caught: the subset check took the single-stream recipe's flags for a
+    `--parallel 2` container's, so production's two recipes read as one."""
+    monkeypatch.setattr(
+        es, "tf_get", lambda path, **kw: _Resp({"data": [{"id": RECIPE["served_id"]}]})
+    )
+    monkeypatch.setattr(
+        es, "tf_post", lambda path, body, timeout=600: _Resp({"max_model_len": 65536})
+    )
+    monkeypatch.setattr(es, "run", lambda *a, **k: type("P", (), {"stdout": json.dumps(running)})())
+    monkeypatch.setattr(es, "mem_available", lambda: 100 * GIB)
+    with pytest.raises(es.SwitchFailed, match="not the recipe's"):
         es.verify_tensorfold(rec, RECIPE)
 
 
@@ -226,6 +251,56 @@ def test_a_failed_switch_restores_ollama_and_says_so(monkeypatch, tmp_path, reco
     assert calls == ["to_tensorfold", "to_ollama"]
     assert steps == ["failed", "restored", "deploy_recorded"]
     assert recorded.commands == ["to-ollama (restoration)"]
+
+
+@pytest.mark.parametrize(
+    ("previous_restores", "calls", "steps", "commands"),
+    [
+        (
+            True,
+            ["to_tensorfold:new.yaml", "to_tensorfold:qwen27b-nvfp4.yaml"],
+            ["resident", "failed", "restored", "deploy_recorded"],
+            ["to-tensorfold (restoration)"],
+        ),
+        (
+            False,
+            ["to_tensorfold:new.yaml", "to_tensorfold:qwen27b-nvfp4.yaml", "to_ollama"],
+            ["resident", "failed", "restoration_to_previous_failed", "restored", "deploy_recorded"],
+            ["to-ollama (restoration)"],
+        ),
+    ],
+    ids=["back-to-the-recipe-that-served", "then-ollama-if-that-fails"],
+)
+def test_a_failed_switch_restores_the_recipe_that_was_serving_before_ollama(
+    monkeypatch, tmp_path, recorded, previous_restores, calls, steps, commands
+):
+    """#3353, entered at ``main``. Bug caught: a candidate recipe that failed its switch leaving
+    production on Ollama, though the qualified TensorFold recipe had been serving: the rollback
+    Phase 0's 0A asks to show landed on another engine."""
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(es, "RECIPES", tmp_path / "recipes")
+    previous = tmp_path / "recipes" / "qwen27b-nvfp4.yaml"
+    monkeypatch.setattr(es, "resident_recipe", lambda: previous)
+    monkeypatch.setattr(
+        es.sys, "argv", ["engine_switch.py", "to-tensorfold", str(tmp_path / "new.yaml")]
+    )
+    made: list[str] = []
+
+    def switch_to(rec, recipe_path, ready_timeout):
+        made.append(f"to_tensorfold:{recipe_path.name}")
+        if recipe_path.name == "new.yaml" or not previous_restores:
+            raise es.SwitchFailed("tensorfold exited during startup")
+
+    monkeypatch.setattr(es, "to_tensorfold", switch_to)
+    monkeypatch.setattr(es, "to_ollama", lambda rec: made.append("to_ollama"))
+
+    assert es.main() == 2
+    (record,) = tmp_path.glob("*.jsonl")
+    lines = [json.loads(line) for line in record.read_text().splitlines()]
+    assert made == calls
+    assert [line["step"] for line in lines] == steps
+    assert lines[0]["recipe"] == "qwen27b-nvfp4.yaml"
+    assert recorded.commands == commands
 
 
 def test_a_restoration_that_fails_is_reported_loudly(monkeypatch, tmp_path, recorded):

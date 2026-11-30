@@ -215,11 +215,11 @@ phases are in its own ledger.
 | G-1: Godot integration works | **unplaced**, deliberately | — |
 | U-1: Unity integration works: EditMode, PlayMode and player tests apart, results read per test, metadata kept, a worker matched by capability (R2.5); the check that the engine boundary generalizes | **unplaced**, deliberately: after Roblox | — |
 | B-1: GameBench-01 on more than one engine, and governed publishing | **unplaced**, deliberately: later and optional, never a prerequisite for Roblox (R2.10) | — |
-| 2.10 item 1: a play action that moves to a named instance or a declared gameplay state, its arrival read within a stated tolerance in three dimensions and recorded, a transition waited out by a declared reading, and a non-arrival failing the setup by name (a numbered amendment in the building PR) | **placed** | 2.10, #3330 |
-| 2.10 item 2: a reading compared with an earlier step's reading (changed, unchanged, or moved by an amount within a band), carrying both readings' session, each one's age and the elapsed time measured between them (a numbered amendment in the building PR) | **placed** | 2.10, #3331 |
+| 2.10 item 1: a play action that moves to a named instance or a declared gameplay state, its arrival read within a stated tolerance in three dimensions and recorded, a transition waited out by a declared reading, and a non-arrival failing the setup by name (R5.40) | **shipped** | 2.10 (PR #3360; closed #3330) |
+| 2.10 item 2: a reading compared with an earlier step's reading (changed, unchanged, or moved by an amount within a band), carrying both readings' session, each one's age and the elapsed time measured between them (R5.41) | **shipped** | 2.10 (PR #3364; closed #3331) |
 | 2.10 item 3: a map of the place for the proposer, with gameplay states, existence, visibility and actionability kept apart, and value types, read by a check at the proposal seam (R5.39) | **shipped** | 2.10 (PRs #3342, #3347, #3350; closed #3332) |
-| 2.10 item 4: one screenshot per play step, tied to its play's source revision, place pin, scenario and session; never an assertion (a numbered amendment in the building PR) | **placed** | 2.10, #3333 |
-| 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (a numbered amendment in the building PR) | **placed** | 2.10, #3336 |
+| 2.10 item 4: one screenshot per play step, tied to its play's source revision, place pin, scenario and session; never an assertion (R5.43) | **shipped** | 2.10 (PR #3371; closed #3333) |
+| 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (R5.42) | **shipped** | 2.10 (PR #3367; closed #3336) |
 | A private product's place map, declared states and state reads are left out of a Release's records by type, named with their reason, whatever a withhold list says (R5.39's evidence; `attach_release_records.py`) | **shipped** | 2.10 (PR #3349, closing #3348) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
@@ -2328,13 +2328,12 @@ deterministic check at the proposal seam needs a map of the place. 2.9's rehears
 person:
 - **A mistyped key:** in both rehearsals of the certification Campaign, a criterion keyed a rule on strings where
   the game holds a number. A person caught it by reading the source, and no play did.
-- **A menu that exists but isn't shown:** in 2.9.1's hand plays, a walk to the portal arrived, and the floor
-  menu the route expected wasn't shown there: its step's wait timed out, which doesn't stop a scenario. The next
-  click, on a control inside that menu, was refused because the control wasn't shown. #3298's live-proof comment
-  first read this as the menu opening and one of its controls being hidden. The play's log says otherwise, and the
-  comment was corrected on 2026-11-29. A hand play on main that day read the same: the walk arrived, and the menu
-  wasn't shown after 30 s. The map records exactly this: an instance that exists, and whether it's shown, per
-  state.
+- **A menu that exists but isn't shown:** in 2.9.1's hand plays, the route's move arrived, and the menu it expected
+  wasn't shown in that state: its step's wait timed out, which doesn't stop a scenario. The next click, on a control
+  inside that menu, was refused because the control wasn't shown. #3298's live-proof comment first read this as the
+  menu opening and one of its controls being hidden. The play's log says otherwise, and the comment was corrected on
+  2026-11-29. A hand play on main that day read the same: the move arrived, and the menu wasn't shown after 30 s.
+  The map records exactly this: an instance that exists, and whether it's shown, per state.
 - **Unmapped paths:** the 2.9 certification's pre-registration had its ruler read each literal path against the
   baseline tree, by hand.
 
@@ -2376,15 +2375,15 @@ person:
 | **By hand** | `scripts/dev/studio_read_place_map.py <repo> <states> <out>` names the map by the identity of every file committed at the repository's head, as a Campaign names a baseline. It refuses a repository with an uncommitted change, and a map written inside the repository. It prints counts only | The map names the product's structure, so it's kept beside the place, outside the repository |
 
 **The live read** (2026-11-29, on the Mac's pinned Studio, the test place and Tower Ascension's baseline `83efdfe467e8`): three
-states, the start, `lobby` and `floor_1`, each of about 13,300 to 13,500 instances and 17,100 to 17,600 values, and no path
+states, the start and two the declaration names, each of about 13,300 to 13,500 instances and 17,100 to 17,600 values, and no path
 the vocabulary can't address. Read against that map:
 - the qualification scenario has no finding;
-- the 2.9.1 hand play's portal route is refused at its third step, a click, as `not_actionable`. That's the click the play
+- the 2.9.1 hand play's route is refused at its third step, a click, as `not_actionable`. That's the click the play
   failed on, so the check catches before any play what that play spent itself to find.
 
 The first live read refused one declared state: its reading didn't hold after its route. The declaration was wrong
-about where that route leads on the test place, which is the first floor. So the state is declared as `floor_1`, and
-its reading holds. That's the read refusing a state that isn't one, as designed.
+about where that route leads on the test place. So the state is declared as where it does lead, and its reading
+holds. That's the read refusing a state that isn't one, as designed.
 
 **What part 3 owes the proposer's view:** a map of this size can't be shown whole, so the proposer will get a reduced
 view, and the check keeps the whole map:
@@ -2434,6 +2433,169 @@ the types in it. Its type mistakes stay the ruling's to catch, and the map shows
   - a map read on another tree fails the task before the model is asked.
 - **The check,** in `tests/unit/remote_execution/test_place_map.py`: each way a scenario reaches past the map, the
   map document's refusals, and the identity of a request that adds nothing.
+
+## R5.40 A move to a named instance, arriving within a tolerance or by a declared reading (#3330, 2026-11-30; R5.8, R5.39; the 2.10 plan's item 1, D1)
+
+**What changed.** `roblox-studio/1` gains two actions. Each fails the setup, naming its target, when it doesn't
+arrive:
+- **`move_to_instance {path, tolerance, deadline_s}`** walks the character to a named part or model, and arrives
+  when the character's root is within `tolerance` studs of it in three dimensions.
+  - **The target's position** is read from the place: a part's `Position`, or a model's `WorldPivot`, never typed by
+    the scenario.
+  - **The play log records** the target, its position, where the character ended and the distance.
+  - **A walk that stands still short of the target** for 3 s reads as stopped short, apart from a deadline. That's a
+    blocked path, or the engine giving its move up. Motion under 0.1 stud is standing still, since a character
+    idling under physics jitters by hundredths (after the Spark's review).
+- **`move_until {path, observe, expect, deadline_s}`** walks the character to a named instance, and arrives when the
+  declared reading holds.
+  - **What it's for:** a target behind a gameplay transition, such as a teleport that freezes the character, is
+    waited out by its reading, never by a fixed sleep.
+  - **The play log records** where the character stood when the reading first held. That's the transition's
+    evidence: a teleport puts it far from the instance walked to.
+  - **A reading that already holds before the walk** fails the setup: it can't show the arrival, and a criterion
+    meant to show a transition would pass on a play where none happened (after the Spark's review).
+
+**The reader keeps its id.** The two actions are additive: no existing action reads differently, and every frozen
+`roblox-studio/1` scenario stays valid. A cycle's kept vocabulary copy without them refuses a scenario that uses
+them when it's frozen, by name. D1's "the vocabulary's next version" is recorded as the vocabulary's content digest:
+- each play's `ran_with` names it (`vocabulary`), beside the reader's id;
+- a frozen criterion names it through its supplier skillset's digest, which covers the kept vocabulary file.
+
+The Spark lane agreed both, 2026-11-30. Items 2 and 7 move the digest the same way.
+
+**The evidence.**
+- **Why:** #3298's live proof had to type the portal's point, with its height corrected by hand.
+- **Read live on 2026-11-30,** on the Mac's pinned Studio, the local test place and Tower Ascension's baseline, from
+  this branch:
+  - **A walk to a part** (tolerance 5) arrived 1.9 studs from it.
+  - **A `move_until` to an instance behind a teleport** held its reading, and the character then stood several
+    hundred studs from the target: a teleport, not a walk. The scenario's assertion passed.
+  - **A walk with a 0.1-stud tolerance** stopped short 2.6 studs from its target and stood still. The setup failed,
+    naming the target and the distance.
+
+**Where it reaches:** the place map's check (R5.39) treats both as actions that name a path, so only the path must
+be on the map; neither acts on a control. `play-scenario-authoring` lists both, and prefers `move_to_instance` to a
+typed point.
+
+**The tests** are in `tests/unit/remote_execution/test_roblox_studio_move_to_instance.py`, entered at
+`RobloxStudioRunner.run`:
+- an arrival at a part and at a model, with what the log records;
+- a walk that stops short;
+- a target that isn't there;
+- a transition's reading holding, with where it held;
+- a reading that never holds.
+
+## R5.41 Readings compared across steps (#3331, 2026-11-30; R5.8, R5.39; the 2.10 plan's item 2, D1)
+
+**What changed.** An assertion can compare an observation with an earlier step's reading, not only with a
+constant. It's for timers, counters, health and rewards.
+- **The schema (`squadops.scenario/1`, engine-neutral):**
+  - **`take_reading {name, observe}`** takes a named reading. It's the framework's action, as the comparisons are,
+    so a reader that supports comparisons declares it in its vocabulary.
+  - **Three ops name a reading in `from`:**
+    - `changed` and `unchanged`: equality with the reading, for any scalar;
+    - `changed_by {band: [lo, hi]}`: the change from the reading lies within the band. `per_second: true` divides
+      the change by the measured elapsed time.
+  - **`changed_by` needs numbers.** A text value is numbered only as `as` declares: `number`, or `clock` (`M:SS` or
+    `H:MM:SS`, in seconds). It's never inferred from the text's shape, since a `1:05` might be a score (the Spark
+    lane's review).
+  - **What a declaration may say:** a comparison is an assertion's, never a wait's. Each `from` names a reading the
+    setup or the steps take, and no reading name repeats. Old scenarios keep their digest, since the new keys are
+    absent from them.
+- **The Studio executor:**
+  - **A reading** records its value, its play session, and when it was asked for and answered.
+  - **A comparing assertion** reads the later value. The elapsed time is measured between the two reads' midpoints,
+    never the declared hold, and its error bound is half the sum of the two reads' durations.
+  - **The play log carries** both readings, the elapsed time, its bound and the verdict, as numbers, for each
+    comparison. The verdict is decided at the point estimate.
+  - **Two play sessions are never compared:** a reading from another session reads `missing`. It can't happen
+    today, since a play's readings live in its own log. The guard is there for a reading carried across plays.
+  - **The record:** its `observed` names both values, the elapsed time with its bound, and the change. Its
+    `expected` names the op, the reading, the band and the numbering.
+- **The seam:**
+  - **The place map's check (R5.39)** reads `take_reading`'s observation as one in its own right. It types
+    `changed_by` at both ends, so a boolean, or text without `as`, is `value_mistyped`.
+  - **§24ej's shapes** gain `unchanged_on_added`: absent at both reads is unchanged, so it passes on the baseline.
+- **The vocabulary** gains `take_reading`, additively. The reader stays `roblox-studio/1`, and its digest moves
+  (R5.40).
+- **The skill:** `play-scenario-authoring` teaches readings and comparisons, and leaves room for the play's own
+  overhead. A text clock read `as: clock` is a second coarse at each read, so its band widens by that second at
+  each end (the Spark lane's review).
+
+**The evidence.** 2.9 recorded two limits of a single read at a fixed time:
+- a value stuck inside a band passes it;
+- the band's margin is thin, because the value's zero and the hold's start are offset by the play's setup.
+
+Two readings compared with each other are independent of both.
+
+**Read live on 2026-11-30,** on the Mac's pinned Studio, the local test place and Tower Ascension's baseline, from
+this branch, on two engine properties:
+- **The game's clock** (`Workspace.DistributedGameTime`), compared across a hold declared as 3 s. The time measured
+  was 3.29 s (±0.08), and the clock changed by 1.0005 a second, inside the band [0.8, 1.2]: passed.
+- **A constant** (`Workspace.Gravity`) read with `changed` didn't change: failed, as a stuck value must.
+
+**The tests:**
+- `tests/unit/remote_execution/test_scenario_comparisons.py`: the schema's reads and refusals, each op's verdict, and
+  the numbering;
+- `test_roblox_studio_comparisons.py`, entered at the runner:
+  - a clock across a two-second hold, judged on the measured time;
+  - a stuck value failing;
+  - a reading from another session refused;
+- `test_place_map.py`: a comparison checked at both its ends.
+## R5.42 A multi-client effect is a declared gap (#3336, 2026-11-30; SIP-0109 §24ek; the 2.10 plan's item 7, D1)
+
+**What changed.**
+- **A criterion names how many clients its effect needs,** as `players`, 1 by default.
+- **Above 1 is refused at the seam** (`multi_client_criterion`). No vocabulary plays a second client yet, so such an
+  effect can only be declared as a coverage gap (SIP-0109 §24ek), which the ruling accepts by its id.
+- **The multi-client path itself isn't built in 2.10.**
+
+**Why a field and not the text:** matching the words would refuse a correct criterion about "the player's party",
+and pass one that names a second client in a way the match misses (the Spark lane's review). A multi-client effect
+written as single-client fails its play, or is caught by the ruler. The seam can't catch that.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29.
+
+**The tests:** `test_strategy_propose_product_increment.py`, at `handle()`: a criterion with `players: 2` is
+returned by name. `play-scenario-authoring` says a criterion that needs another player sets `players`, and is
+declared as a gap.
+
+## R5.43 One screenshot per play step, tied to its play (#3333, 2026-11-30; R5.18, R5.36; the 2.10 plan's item 4, D1)
+
+**What changed.** After each setup and step action, the Studio executor takes a screenshot.
+- **The capture:** it uses StudioMCP's `screen_capture`, which Studio marks read-only and which answers Studio's own
+  view, never the Mac's desktop. It's called with no camera arguments, so the view never moves. It's re-encoded by
+  macOS `sips` to 1,280 px at quality 60 (about 450 KB raw to under 100 KB) to fit the evidence limit.
+- **The evidence:** each screenshot is an evidence item, `play_screenshot.<n>.jpg` (a base64 JPEG). Beside them is
+  an index, `play_screenshots.json` (`squadops.play_screenshots/1`). Each entry names its phase, step and action,
+  its play's source revision, place baseline, scenario digest and play session, and the image's sha256.
+- **The check:** `screenshot_defects` joins `result_defects`. It refuses a screenshot whose identifiers aren't its
+  play's, one whose bytes aren't its digest, one the index lists that's missing, and one with no index at all.
+- **A capture that fails** is named on its step's log entry (`not taken: …`) and never fails the play. A screenshot
+  is evidence for a visual review, never an assertion.
+
+**What it can't prove.** A visual review reads the screenshots and says what they can't show. Nothing passes or
+fails on them.
+
+**A screenshot is private evidence.** The HUD a play shows can carry the session player's account name. An image
+can't be redacted as text is (R5.18). So screenshots stay in the run's evidence:
+- a Release's records withhold them by their names and the index's schema (#3348, extended by the Spark lane);
+- they're never posted to a pull request or an issue.
+
+**The evidence.**
+- **Why screenshots:** a scenario's assertions read values. What a player sees (a menu hidden for a state, a HUD
+  laid out wrong) had no record of its own, which 2.9.1's hand plays showed.
+- **Read live on 2026-11-30,** on the Mac's pinned Studio and the local test place, from this branch:
+  - the qualification scenario's three setup steps each left a screenshot, taken during play, with the player's
+    GUI on screen;
+  - the index tied each to the play, and `result_defects` read none;
+  - the three were about 46 to 96 KB as base64.
+
+**The tests,** in `tests/unit/remote_execution/test_roblox_studio_screenshots.py`, entered at the runner:
+- a screenshot per step, each naming its play;
+- a failed capture named on its step, with the play going on;
+- four refusals: another session, another scenario, changed bytes and a missing image;
+- an image with no index.
 
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 

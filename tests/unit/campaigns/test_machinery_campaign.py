@@ -80,7 +80,7 @@ def _yaml(document: dict) -> str:
 def _proposal(criterion: str, statement: str, scenario: dict, surface: str) -> str:
     request = {
         "kind": "feature",
-        "prd_delta": [{"id": criterion.lower(), "op": "add", "text": statement}],
+        "prd_delta": [{"id": criterion.lower(), "op": "add", "text": statement, "main": True}],
         "manifest_delta": [],
         "criteria": [
             {

@@ -16,6 +16,9 @@ Three things are kept apart, because each means something different to a verdict
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -39,6 +42,12 @@ REQUEST_TREE_LIMIT_BYTES = 4 * 1024 * 1024
 #: (2026-11-16): a play log of 197 bytes and a console tail of 6,936. The runner keeps at most
 #: 20,000 characters of console, 80,000 bytes at the most, so the limit is about three times that.
 EVIDENCE_ITEM_LIMIT_BYTES = 256 * 1024
+#: SIP-0117 R5.43 (#3333): a play's screenshots, one evidence item each (base64 JPEG), and the
+#: index that ties each to its play. A Release's records withhold both by these names and the
+#: index's schema (#3348): a screenshot is the product's content.
+SCREENSHOT_PREFIX = "play_screenshot."
+SCREENSHOTS_INDEX = "play_screenshots.json"
+SCREENSHOTS_SCHEMA = "squadops.play_screenshots/1"
 
 
 #: #3200: who served a result, as the registry knows it: the worker whose session returned it.
@@ -246,6 +255,66 @@ def evidence_size_defects(result: RemoteOperationResult) -> list[str]:
     ]
 
 
+def screenshot_defects(request: RemoteOperationRequest, result: RemoteOperationResult) -> list[str]:
+    """R5.43 (#3333): each screenshot the index lists, refused when it isn't this play's: its
+    source revision, scenario, place baseline or play session differs from the request's and
+    the result's, its image is missing, or its bytes aren't the digest the index names. ``[]``
+    for a result with no screenshots."""
+    items = {e.name: e for e in result.evidence}
+    index = items.get(SCREENSHOTS_INDEX)
+    if index is None:
+        return [
+            f"evidence item {name!r} is a screenshot with no {SCREENSHOTS_INDEX} to tie it to its play"
+            for name in items
+            if name.startswith(SCREENSHOT_PREFIX)
+        ]
+    try:
+        document = json.loads(index.content)
+        entries = list(document["screenshots"])
+    except (ValueError, KeyError, TypeError):
+        return [f"{SCREENSHOTS_INDEX} can't be read"]
+    expected = {
+        "source_revision": request.source_revision,
+        "scenario": request.scenario.digest if request.scenario is not None else "",
+        "place_baseline": result.ran_with.get("place_baseline", ""),
+        "play_session": _play_session(result),
+    }
+    listed = {str(entry.get("name")) for entry in entries}
+    # A screenshot the index doesn't list is tied to no play, as one with no index is.
+    defects = [
+        f"evidence item {name!r} is a screenshot {SCREENSHOTS_INDEX} doesn't list"
+        for name in items
+        if name.startswith(SCREENSHOT_PREFIX) and name not in listed
+    ]
+    for entry in entries:
+        name = str(entry.get("name"))
+        wrong = [k for k, v in expected.items() if entry.get(k) != v]
+        if wrong:
+            defects.append(f"screenshot {name} names another play's {', '.join(wrong)}")
+            continue
+        item = items.get(name)
+        if item is None:
+            defects.append(f"screenshot {name} is listed and missing")
+            continue
+        try:
+            image = base64.b64decode(item.content, validate=True)
+        except ValueError:
+            defects.append(f"screenshot {name} isn't base64")
+            continue
+        if hashlib.sha256(image).hexdigest() != entry.get("sha256"):
+            defects.append(f"screenshot {name}'s bytes aren't the ones its index names")
+    return defects
+
+
+def _play_session(result: RemoteOperationResult) -> str:
+    """The play session a result's play log names, which the screenshots are taken in."""
+    log = next((e for e in result.evidence if e.name == "play_log.json"), None)
+    try:
+        return str(json.loads(log.content).get("play_session", "")) if log is not None else ""
+    except ValueError:
+        return ""
+
+
 def result_defects(request: RemoteOperationRequest, result: RemoteOperationResult) -> list[str]:
     """Why ``result`` can't be read as the answer to ``request``, or ``[]``.
 
@@ -254,7 +323,7 @@ def result_defects(request: RemoteOperationRequest, result: RemoteOperationResul
     assertion the scenario never declared, two records for one assertion, or an evidence item
     past its limit (#3049).
     """
-    defects: list[str] = evidence_size_defects(result)
+    defects: list[str] = evidence_size_defects(result) + screenshot_defects(request, result)
     if result.dispatch_id != request.dispatch_id:
         defects.append(
             f"the result echoes dispatch {result.dispatch_id!r}, and the request was "

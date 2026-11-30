@@ -116,9 +116,12 @@ can't be addressed. Never name a person's account: `@player` stands for whoever 
 | action | arguments | what it does |
 |---|---|---|
 | `wait_until` | `observe`, `expect`, `deadline_s` | waits for an observation to meet an expectation. In setup, one that times out means the world wasn't established, and nothing is asserted. In steps, the scenario goes on |
+| `take_reading` | `name`, `observe` | reads a value now and keeps it under `name`, so an assertion can compare with it later |
 | `click_gui` | `path` | clicks a visible GUI object with the mouse |
 | `hold_key` | `key` (a `KeyCode` name, such as `W`), `seconds` | holds a key down |
 | `move_to` | `point` (`[x, y, z]`), `deadline_s` | walks the character to within a stud of a point |
+| `move_to_instance` | `path`, `tolerance` (studs), `deadline_s` | walks the character to a named part or model, and arrives within `tolerance` studs of it. Prefer it to `move_to`: the place's own instance says where it is |
+| `move_until` | `path`, `observe`, `expect`, `deadline_s` | walks the character to a named instance, and arrives when the reading holds. Use it for a target behind a transition, such as a teleport: the reading is the arrival, never a fixed wait |
 
 | observation | arguments | reads |
 |---|---|---|
@@ -130,6 +133,28 @@ can't be addressed. Never name a person's account: `@player` stands for whoever 
 Every observation names its `context`: `client` for what the player's device shows (anything under
 `@player.PlayerGui`), and `server` for the server's state (an attribute the server keeps on
 `@player`, a part in `Workspace`).
+
+**To check a value that changes with time** (a timer, a counter, health, a reward), compare it with
+an earlier reading, never with a constant read at a fixed time. Take the reading with
+`take_reading`, let time pass in the steps, then assert with an `expect` that names it in `from`:
+- `{op: changed, from: t0}` or `{op: unchanged, from: t0}`;
+- `{op: changed_by, from: t0, band: [lo, hi]}`, where the change from the reading lies within the band.
+  Add `per_second: true` to judge the change per second of the time measured between the two
+  reads. A countdown judged that way is `band: [-1.1, -0.9]`, `per_second: true`;
+- a value shown as text is numbered only when `as` says how: `as: clock` reads `M:SS` or `H:MM:SS`
+  as seconds, and `as: number` a plain number. Without `as`, text isn't a number.
+
+The elapsed time is measured, never the hold you declare, so leave room for the play's own
+overhead: a band whose edge sits on the hold's length fails a correct value.
+
+A clock read `as: clock` shows whole seconds, so it's a second coarse at each read. A 3 s hold can
+read as a change of 2, 3 or 4, so widen a text clock's band by that second at each end: a countdown
+held for 3 s is `band: [-5, -1]`, never `[-3.5, -2.5]`. Per second over a short hold the error is
+larger still, so judge a text clock by its whole change, not `per_second`.
+
+**An effect that needs another player** (a trade, a duel, a party) can't be played yet: no check here
+plays a second client. Set the criterion's `players: 2`, and it's refused; declare the effect in
+`gaps` instead, with why, and the ruling accepts it by its id.
 
 An instance that isn't there observes absent: it meets `{op: absent}` and `not_equals`, and fails
 every other `op`. So expect the value the effect has, with `equals`, `greater_than`, `less_than` or

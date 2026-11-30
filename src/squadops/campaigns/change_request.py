@@ -155,6 +155,24 @@ class PrdSection:
     id: str
     op: PrdOp
     text: str = ""
+    #: §24ek (the 2.10 plan's item 6, #3335): this section is the increment's main player
+    #: outcome. ``true`` as authored, or on a goal-set Campaign the backlog item it serves.
+    #: Empty for every other section; left out of the document when empty.
+    main: str = ""
+
+
+@dataclass(frozen=True)
+class CoverageGap:
+    """§24ek: an effect of a requirement the scenario vocabulary can't prove, declared rather
+    than checked weakly, and accepted by name in the ruling."""
+
+    id: str
+    #: The ``prd_delta`` section whose effect this is.
+    requirement: str
+    #: What can't be proven.
+    effect: str
+    #: Why the vocabulary can't prove it.
+    why: str
 
 
 @dataclass(frozen=True)
@@ -191,6 +209,10 @@ class Criterion:
     #: placed by the framework as its canonical text. Left out of the document and its hash when
     #: empty, as ``anchor``.
     scenario: Mapping[str, Any] | None = None
+    #: §24ek, SIP-0117 R5.42 (the 2.10 plan's item 7, #3336): how many clients its effect needs.
+    #: No vocabulary plays a second client yet, so one above 1 is refused at the seam: such an
+    #: effect is a declared gap. Left out of the document and its hash at 1.
+    players: int = 1
 
 
 @dataclass(frozen=True)
@@ -250,6 +272,9 @@ class ChangeRequest:
     #: adds to the place, authored, so a scenario may read them although the place's map doesn't
     #: hold them yet. Left out of the document and its hash when empty, as ``moves_goals``.
     adds: tuple[AddedElement, ...] = ()
+    #: §24ek (#3335): the effects the vocabulary can't prove, declared, each accepted by name in
+    #: the ruling. Left out of the document and its hash when empty, as ``moves_goals``.
+    gaps: tuple[CoverageGap, ...] = ()
     content_hash: str = ""
 
 
@@ -322,6 +347,20 @@ class RefusalKind(StrEnum):
     PRECONDITION_ON_ADDED = "precondition_on_added"
     #: §24ej: a named reading that repeats its own wait after a held key, so time held never counts.
     READING_REPEATS_WAIT = "reading_repeats_wait"
+    #: SIP-0117 R5.41: ``unchanged`` on an element the change adds, absent at both reads.
+    UNCHANGED_ON_ADDED = "unchanged_on_added"
+    #: §24ek (#3335): a feature marks no main outcome, or more than one.
+    MAIN_OUTCOME_UNMARKED = "main_outcome_unmarked"
+    #: §24ek: on a goal-set Campaign, the main outcome names another item than the request's.
+    MAIN_OUTCOME_NOT_THE_ITEM = "main_outcome_not_the_item"
+    #: §24ek: a gap that names no section of the request, or an id given twice.
+    GAP_UNKNOWN_REQUIREMENT = "gap_unknown_requirement"
+    #: §24ek: a gap on the main outcome: an increment whose main outcome can't be verified isn't
+    #: proposed as useful.
+    GAP_ON_MAIN_OUTCOME = "gap_on_main_outcome"
+    #: SIP-0117 R5.42 (#3336): a criterion whose effect needs more than one client, which no
+    #: vocabulary can play yet.
+    MULTI_CLIENT_CRITERION = "multi_client_criterion"
 
 
 @dataclass(frozen=True)
@@ -401,7 +440,12 @@ def parse_change_request(
             baseline_tree=baseline_tree,
             kind=ChangeKind(authored["kind"]),
             prd_delta=tuple(
-                PrdSection(id=_text(s, "id"), op=PrdOp(s["op"]), text=str(s.get("text", "")))
+                PrdSection(
+                    id=_text(s, "id"),
+                    op=PrdOp(s["op"]),
+                    text=str(s.get("text", "")),
+                    main=_main_mark(s),
+                )
                 for s in authored.get("prd_delta") or ()
             ),
             manifest_delta=tuple(
@@ -420,6 +464,7 @@ def parse_change_request(
             moves_goals=_goal_ids(authored.get("moves_goals")),
             backlog_item=_backlog_item(authored.get("backlog_item")),
             adds=_adds(authored.get("adds"), basis),
+            gaps=_gaps(authored.get("gaps")),
             basis=basis,
             footprint=() if basis.has_manifest else _paths(authored.get("footprint"), "footprint"),
         )
@@ -452,6 +497,7 @@ def _criterion(raw: Any, basis: IncrementBasis) -> Criterion:
         paths=_paths(raw.get("paths"), f"criterion {raw.get('id')!r} paths"),
         anchor=_anchor(raw, surface_kind, basis),
         scenario=_scenario(raw, surface_kind, basis),
+        players=_players(raw),
     )
 
 
@@ -510,6 +556,52 @@ def _anchor(raw: Any, surface_kind: SurfaceKind, basis: IncrementBasis) -> str:
             "digits, - or _ (at most 64), such as 'totals-view'"
         )
     return value
+
+
+def _main_mark(section: Any) -> str:
+    """§24ek: a section's ``main`` mark, as authored: ``true``, or the backlog item it serves."""
+    value = section.get("main")
+    if value is None or value is False:
+        return ""
+    if value is True:
+        return "true"
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    raise ChangeRequestError(
+        f"prd_delta {section.get('id')!r}: main is true, or the backlog item the section serves"
+    )
+
+
+def _players(raw: Any) -> int:
+    value = raw.get("players", 1)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ChangeRequestError(
+            f"criterion {raw.get('id')!r}: players is how many clients its effect needs, 1 or more"
+        )
+    return value
+
+
+def _gaps(raw: Any) -> tuple[CoverageGap, ...]:
+    """§24ek: the declared coverage gaps, as authored: each ``{id, requirement, effect, why}``."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ChangeRequestError("gaps is a list of {id, requirement, effect, why}")
+    gaps = []
+    for entry in raw:
+        if not isinstance(entry, dict) or set(entry) != {"id", "requirement", "effect", "why"}:
+            raise ChangeRequestError(
+                f"gaps: {entry!r} is an object of id, requirement, effect, why"
+            )
+        gaps.append(
+            CoverageGap(
+                _text(entry, "id"),
+                _text(entry, "requirement"),
+                _text(entry, "effect"),
+                _text(entry, "why"),
+            )
+        )
+    return tuple(gaps)
 
 
 def _adds(raw: Any, basis: IncrementBasis) -> tuple[AddedElement, ...]:
@@ -604,14 +696,24 @@ def _authored_fields(payload: dict) -> dict:
     out = {
         k: v
         for k, v in payload.items()
-        if not (k in ("moves_goals", "criterion_files", "backlog_item", "adds") and not v)
+        if not (k in ("moves_goals", "criterion_files", "backlog_item", "adds", "gaps") and not v)
         and not (k == "goals_revision" and v is None)
         and not (k == "basis" and v == IncrementBasis.MANIFEST)
     }
     if "criteria" in out:
         out["criteria"] = [
-            {k: v for k, v in c.items() if k not in ("paths", "anchor", "scenario") or v}
+            {
+                k: v
+                for k, v in c.items()
+                if (k not in ("paths", "anchor", "scenario") or v)
+                and not (k == "players" and v == 1)
+            }
             for c in out["criteria"]
+        ]
+    if "prd_delta" in out:
+        # §24ek: a section's main mark only where it has one.
+        out["prd_delta"] = [
+            {k: v for k, v in sec.items() if k != "main" or v} for sec in out["prd_delta"]
         ]
     if "adds" in out:
         # SIP-0117 R5.39: as authored, a value's type under ``type``, an instance's path alone.
@@ -752,6 +854,54 @@ def placed_page_loaders(request: ChangeRequest) -> tuple[str, ...]:
 
 #: The review aid a proposal emits beside its change request when it names scenarios (#3044).
 SCENARIO_REVIEW_FILENAME = "scenario_review.md"
+#: §24ek (#3335): the review aid that shows the ruler the main outcome first, then the gaps.
+INCREMENT_REVIEW_FILENAME = "increment_review.md"
+
+
+def _cell(text: str) -> str:
+    """Authored text as one Markdown table cell: a ``|`` would end the cell, and a line break
+    the row (the Spark lane's review)."""
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def increment_review(request: ChangeRequest, item: Mapping[str, Any] | None = None) -> str:
+    """§24ek: what the ruler reads first: the increment's main outcome, beside the backlog item
+    it names when the Campaign has a goal set (``item``, its id, title and description), then
+    each declared coverage gap, which the approval accepts by its id. Empty for a request that
+    marks no main outcome and declares no gap. Derived, never stored in the request."""
+    main = next((s for s in request.prd_delta if s.main), None)
+    if main is None and not request.gaps:
+        return ""
+    lines = ["## Main outcome", ""]
+    if main is None:
+        lines.append("- none marked")
+    else:
+        lines.append(f"- **{main.id}:** {main.text}")
+        if item is not None:
+            lines.append(
+                f"- **Serves backlog item {item.get('id')}:** {item.get('title')}"
+                + (f" — {item['description']}" if item.get("description") else "")
+            )
+            lines.append(
+                "- **For the ruler:** whether this section is what the item asks for is the "
+                "ruling's judgement; the seam checks only that it names the item"
+            )
+    lines += ["", "## Coverage gaps", ""]
+    if not request.gaps:
+        lines.append("- none declared")
+    else:
+        lines += [
+            "Each is accepted by its id in the approval (`--accept-gap`), or the proposal is "
+            "returned.",
+            "",
+            "| gap | requirement | can't be proven | why |",
+            "|---|---|---|---|",
+            *(
+                f"| `{_cell(g.id)}` | {_cell(g.requirement)} | {_cell(g.effect)} | {_cell(g.why)} |"
+                for g in request.gaps
+            ),
+        ]
+    return "\n".join(lines) + "\n"
 
 
 def scenario_review(request: ChangeRequest) -> str:
@@ -799,6 +949,13 @@ def _review_observation(observe: Mapping[str, Any]) -> str:
 
 
 def _review_expectation(expect: Mapping[str, Any]) -> str:
+    if "from" in expect:
+        # SIP-0117 R5.41: a comparison with an earlier reading, its band and its numbering.
+        text = f"{expect['op']} from reading `{expect['from']}`"
+        if "band" in expect:
+            lo, hi = expect["band"]
+            text += f" by [{lo}, {hi}]{' a second' if expect.get('per_second') else ''}"
+        return text + (f" as {expect['as']}" if expect.get("as") else "")
     if "value" not in expect:
         return str(expect["op"])
     return f"{expect['op']} `{json.dumps(expect['value'])}`"
@@ -1321,6 +1478,7 @@ def _validate_product_proposal(
         )
     footprint = request.footprint
     refusals.extend(_delta_refusals(request))
+    refusals.extend(_outcome_refusals(request, context))
     if request.kind is not ChangeKind.REFACTOR and not footprint:
         refusals.append(
             ProposalRefusal(
@@ -1390,6 +1548,77 @@ def _validate_product_proposal(
         goals_revision=context.backlog.revision if context.backlog is not None else None,
     )
     return ProposalVerdict(dataclasses.replace(final, content_hash=content_hash(final)), ())
+
+
+def _outcome_refusals(request: ChangeRequest, context: ProposalContext) -> list[ProposalRefusal]:
+    """§24ek (#3335, #3336): a feature marks exactly one main outcome; on a goal-set Campaign it
+    names the request's own backlog item, the owner's approved text being the outside anchor.
+    Each gap names a section of the request, never the main one. A criterion that needs more
+    than one client is refused: no vocabulary plays a second client yet, so its effect is a
+    declared gap."""
+    refusals: list[ProposalRefusal] = []
+    sections = {s.id: s for s in request.prd_delta}
+    marked = [s for s in request.prd_delta if s.main]
+    if request.kind is ChangeKind.FEATURE:
+        # A feature with no sections is refused as an empty delta (§24ej), which says it.
+        if request.prd_delta and len(marked) != 1:
+            refusals.append(
+                ProposalRefusal(
+                    RefusalKind.MAIN_OUTCOME_UNMARKED,
+                    f"this feature marks {len(marked) or 'no'} main outcome"
+                    f"{'s' if len(marked) > 1 else ''}: mark exactly one prd_delta section with "
+                    "main, the player outcome the increment is for",
+                )
+            )
+        expected = request.backlog_item or "true"
+        for s in marked:
+            if s.main != expected:
+                refusals.append(
+                    ProposalRefusal(
+                        RefusalKind.MAIN_OUTCOME_NOT_THE_ITEM,
+                        f"prd_delta {s.id} is marked main: {s.main}, and this proposal serves "
+                        + (
+                            f"backlog item {request.backlog_item}: mark it main: "
+                            f"{request.backlog_item}"
+                            if request.backlog_item
+                            else "no backlog item: mark it main: true"
+                        ),
+                    )
+                )
+    ids = [g.id for g in request.gaps]
+    for gap in request.gaps:
+        if ids.count(gap.id) > 1 or gap.requirement not in sections:
+            refusals.append(
+                ProposalRefusal(
+                    RefusalKind.GAP_UNKNOWN_REQUIREMENT,
+                    f"gap {gap.id} "
+                    + (
+                        "is declared twice"
+                        if ids.count(gap.id) > 1
+                        else f"names requirement {gap.requirement!r}, which no prd_delta "
+                        "section of this proposal is"
+                    ),
+                )
+            )
+        elif sections[gap.requirement].main:
+            refusals.append(
+                ProposalRefusal(
+                    RefusalKind.GAP_ON_MAIN_OUTCOME,
+                    f"gap {gap.id} is on {gap.requirement}, the main outcome: an increment whose "
+                    "main outcome can't be verified isn't proposed as useful. Split it, or wait "
+                    "for the vocabulary",
+                )
+            )
+    refusals.extend(
+        ProposalRefusal(
+            RefusalKind.MULTI_CLIENT_CRITERION,
+            f"criterion {c.id} needs {c.players} clients, and no vocabulary plays more than one "
+            "yet: declare its effect as a gap instead",
+        )
+        for c in request.criteria
+        if c.players > 1
+    )
+    return refusals
 
 
 def _delta_refusals(request: ChangeRequest) -> list[ProposalRefusal]:

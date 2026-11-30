@@ -623,8 +623,25 @@ def _approved_with(box, tmp_path, monkeypatch, *args) -> str:
             "H4sIAAAAAAAA\n",
             "a state read's packed evidence",
         ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/play_screenshot.3.jpg",
+            "/9j/4AAQSkZJRgABAQ\n",
+            "a play's screenshots",
+        ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/operation.json",
+            '{"evidence": {"play_screenshots.json": {"schema": "squadops.play_screenshots/1"}}}\n',
+            "a play's screenshots",
+        ),
     ],
-    ids=["a-map", "declared-states", "an-operation-holding-packed-evidence", "a-packed-part"],
+    ids=[
+        "a-map",
+        "declared-states",
+        "an-operation-holding-packed-evidence",
+        "a-packed-part",
+        "a-screenshot",
+        "a-record-holding-the-screenshot-index",
+    ],
 )
 def test_a_private_products_structure_is_left_out_by_type_and_recorded(
     box, tmp_path, monkeypatch, member, text, says
@@ -667,3 +684,15 @@ def test_a_withhold_list_cant_put_a_place_map_back_and_prose_about_one_is_kept(
     assert "a withhold entry matched no record: */map.json" in out
     with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
         assert [n for n in tar.getnames() if n.endswith("notes.md")]
+
+
+def test_a_web_products_own_jpeg_isnt_left_out_by_its_media_type(box, tmp_path, capsys):
+    """#3333's edge. Bug caught: every record naming image/jpeg withheld, which would drop a web
+    product's verification screenshots that belong on its Release."""
+    sets = box / "var" / "verification_sets" / "1-8-1-diagnostics"
+    _write(sets / "capture.json", '{"media_type": "image/jpeg", "route": "/runs"}\n')
+
+    assert _run(box, tmp_path) == 0
+
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        assert [n for n in tar.getnames() if n.endswith("capture.json")]

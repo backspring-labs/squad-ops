@@ -58,6 +58,13 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from checkouts import main_checkout  # noqa: E402
 
+from squadops.llm.tensorfold_recipe import (  # noqa: E402
+    RECIPES_DIR,
+    known_recipes,
+    running_recipe,
+    serve_args,
+)
+
 #: The records go under the main checkout, whichever checkout runs the switch (scripts/dev/checkouts.py).
 MAIN = main_checkout(Path(__file__).resolve().parents[3])
 RECORDS = MAIN / "var" / "engine_switch"
@@ -66,6 +73,8 @@ LOCK = RECORDS / ".switch.lock"
 #: A switch to TensorFold takes about 30 s with its kernels cached, and a first start compiles them.
 LOCK_WAIT_SECONDS = 2700
 TF_CONTAINER = "squadops-tensorfold"
+#: The pinned recipes (SIP-0111 §5.6), in the main checkout.
+RECIPES = MAIN / RECIPES_DIR
 TF_PORT = 8090
 TF_URL = f"http://127.0.0.1:{TF_PORT}"
 OLLAMA_URL = "http://127.0.0.1:11434"
@@ -226,6 +235,22 @@ def compose(
     )
 
 
+def resident_recipe() -> Path | None:
+    """The recipe the running TensorFold container serves, read from its own command line and
+    image (#3353), or ``None`` when none runs or no recipe is exactly what runs. A failed switch
+    restores it, so a rollback lands on the recipe that was serving, not on another engine."""
+    if not container_running(TF_CONTAINER):
+        return None
+    proc = run("docker", "inspect", TF_CONTAINER, check=False)
+    if proc.returncode != 0:
+        return None
+    [info] = json.loads(proc.stdout)
+    found = running_recipe(
+        info.get("Args") or [], (info.get("Config") or {}).get("Image", ""), known_recipes(RECIPES)
+    )
+    return RECIPES / found.path if found else None
+
+
 def container_running(name: str) -> bool:
     proc = run("docker", "inspect", "-f", "{{.State.Running}}", name, check=False)
     return proc.returncode == 0 and proc.stdout.strip() == "true"
@@ -351,19 +376,9 @@ def serve_command(recipe: dict[str, Any], network: str | None = None) -> list[st
         # The squad's network, where every model client reaches it as `tensorfold` (§5.6 step 7).
         *(["--network", network, "--network-alias", TF_ALIAS] if network else []),
         recipe["image"],
-        "serve",
-        recipe["checkpoint"]["container_path"],
-        "--name",
-        recipe["served_id"],
-        "--host",
-        "0.0.0.0",
-        "--port",
-        "8080",
-        "--context",
-        str(recipe["context"]),
-        "--api-key-file",
-        "/run/tensorfold_api_key",
-        *[str(f) for f in recipe["serve_flags"]],
+        # #3340: the server's command line is single-sourced, so the deploy record can read which
+        # recipe runs from the container's own.
+        *serve_args(recipe),
     ]
     return cmd
 
@@ -470,10 +485,12 @@ def verify_tensorfold(rec: Record, recipe: dict[str, Any]) -> None:
     if window != recipe["context"]:
         raise SwitchFailed(f"served window {window} != the recipe's {recipe['context']}")
     args = json.loads(run("docker", "inspect", "-f", "{{json .Args}}", TF_CONTAINER).stdout)
-    if args[1] != recipe["checkpoint"]["container_path"] or not all(
-        str(f) in args for f in recipe["serve_flags"]
-    ):
-        raise SwitchFailed("the running command line is not the recipe's")
+    # #3340: exactly the recipe's. A subset check took the single-stream recipe's flags for a
+    # `--parallel 2` container's, so the two read as one.
+    if args != serve_args(recipe):
+        raise SwitchFailed(
+            f"the running command line is not the recipe's: {args} against {serve_args(recipe)}"
+        )
     available = mem_available()
     if available < FLOOR_AFTER_LOAD:
         raise SwitchFailed(
@@ -756,8 +773,10 @@ def main() -> int:
 
 def switch(args: argparse.Namespace, rec: Record) -> int:
     """One command that moves an engine, under the host's lock. Exits 0 when it completed and
-    recorded the deploy, 2 when it failed (a failed switch to TensorFold restores Ollama), 3 when
-    a restoration failed, and 4 when it completed but could not record."""
+    recorded the deploy, 2 when it failed, 3 when a restoration failed, and 4 when it completed but
+    could not record. A failed switch to TensorFold restores the TensorFold recipe that was
+    serving (#3353), and Ollama when there was none or that fails too."""
+    previous: Path | None = None
     try:
         if args.command == "to-ollama":
             # Asked for, not a restoration: the clients are recreated, so nothing may be running.
@@ -770,6 +789,10 @@ def switch(args: argparse.Namespace, rec: Record) -> int:
                 rec.write("done", command=args.command)
                 return 0
         else:
+            # #3353: read before anything stops, so a failure restores what was serving.
+            previous = resident_recipe()
+            if previous is not None:
+                rec.write("resident", recipe=str(previous.relative_to(RECIPES)))
             to_tensorfold(rec, args.recipe, args.ready_timeout)
         recorded = record_deploy(rec, args.command)
         rec.write("done", command=args.command)
@@ -780,6 +803,23 @@ def switch(args: argparse.Namespace, rec: Record) -> int:
             rec.write("RESTORATION_FAILED", error=str(exc)[:500])
             return 3
         if args.command == "to-tensorfold":
+            if previous is not None and previous.resolve() != args.recipe.resolve():
+                # #3353: back to the TensorFold recipe that was serving, before Ollama.
+                try:
+                    to_tensorfold(rec, previous, args.ready_timeout)
+                    rec.write(
+                        "restored", engine="tensorfold", recipe=str(previous.relative_to(RECIPES))
+                    )
+                    record_deploy(rec, "to-tensorfold (restoration)")
+                    return 2
+                except (
+                    SwitchFailed,
+                    httpx.HTTPError,
+                    subprocess.TimeoutExpired,
+                    OSError,
+                    ValueError,
+                ) as again:  # noqa: E501
+                    rec.write("restoration_to_previous_failed", error=str(again)[:500])
             try:
                 to_ollama(rec)
                 rec.write("restored", engine="ollama")

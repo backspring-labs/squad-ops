@@ -8,6 +8,7 @@ host hands over and the ports the runtime image builds.
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 from datetime import UTC, datetime
@@ -403,3 +404,101 @@ async def test_the_check_loads_the_deploys_config_and_reads_the_registry_it_sele
     assert seen.get("secret_provider_factory") is secret_provider_for
     assert (record, stale) == (None, ["no deploy is recorded"])
     pool.close.assert_awaited_once()
+
+
+def _engine_facts(recipe_path: str, extra: list[str] = ()) -> dict:
+    """The host's facts for a TensorFold container started from the repository's recipe."""
+    from pathlib import Path
+
+    import yaml
+
+    from squadops.llm.tensorfold_recipe import RECIPES_DIR, serve_args
+
+    root = Path(__file__).resolve().parents[3] / RECIPES_DIR
+    doc = yaml.safe_load((root / recipe_path).read_text())
+    return {
+        "engine": "tensorfold",
+        "image": doc["image"],
+        "image_id": doc["image_id"],
+        "args": [*serve_args(doc), *extra],
+    }
+
+
+@pytest.mark.parametrize(
+    ("recipe", "extra", "named"),
+    [
+        ("candidates/qwen27b-nvfp4-parallel2.yaml", [], "candidates/qwen27b-nvfp4-parallel2.yaml"),
+        ("qwen27b-nvfp4.yaml", [], "qwen27b-nvfp4.yaml"),
+        ("qwen27b-nvfp4.yaml", ["--seed", "7"], None),
+    ],
+    ids=["parallel-2", "single-stream", "no-recipe"],
+)
+async def test_the_record_names_the_engines_recipe_from_its_own_command_line(recipe, extra, named):
+    """#3340, entered at ``record_deploy`` as the deploy step runs it. Bug caught: production's two
+    recipes recorded as one (they share a served id and an image), or a command line no recipe
+    names recorded as the nearest recipe."""
+    registry = MemoryDeployRegistry()
+    record = await recorder.record_deploy(
+        FACTS | {"engine": _engine_facts(recipe, extra)},
+        registry=registry,
+        profiles=_profiles([]),
+        llm=_llm([ModelInfo(name="qwen3.8-27b-tf-nvfp4"), ModelInfo(name="scripted")]),
+        instances=[],
+        now=NOW,
+    )
+
+    assert record.engine.recipe == named
+    assert (record.engine.recipe_sha256 is None) == (named is None)
+    assert record.engine.command_line[0] == "serve"
+    assert record.engine.served_ids == ("qwen3.8-27b-tf-nvfp4",)
+    assert (await registry.latest()).engine == record.engine
+
+
+async def test_a_deploy_on_no_switched_engine_records_none_and_incomplete_engine_facts_are_refused():
+    record = await recorder.record_deploy(
+        FACTS, registry=MemoryDeployRegistry(), profiles=_profiles([]), llm=_llm([]),
+        instances=[], now=NOW,
+    )  # fmt: skip
+    assert record.engine is None
+    with pytest.raises(DeployFactsError, match="engine's facts are incomplete"):
+        await recorder.record_deploy(
+            FACTS | {"engine": {"engine": "tensorfold"}}, registry=MemoryDeployRegistry(),
+            profiles=_profiles([]), llm=_llm([]), instances=[], now=NOW,
+        )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("running", "why"),
+    [
+        (lambda: _engine_facts("candidates/qwen27b-nvfp4-parallel2.yaml"), []),
+        (
+            lambda: _engine_facts("qwen27b-nvfp4.yaml"),
+            [
+                "tensorfold runs another configuration than dep_e records "
+                "(candidates/qwen27b-nvfp4-parallel2.yaml): its image or command line differs"
+            ],
+        ),
+        (
+            lambda: None,
+            [
+                "dep_e records tensorfold (candidates/qwen27b-nvfp4-parallel2.yaml), which doesn't run"
+            ],
+        ),
+    ],
+    ids=["the-same-engine", "switched-to-the-other-recipe", "engine-stopped"],
+)
+async def test_the_check_names_an_engine_that_isnt_the_recorded_one(running, why):
+    """#3340, entered at ``check_deploy``. Bug caught: a switch between the two recipes, which
+    changes no image, read as the recorded deploy, so every cycle after it referenced a record of
+    the other configuration."""
+    registry = MemoryDeployRegistry()
+    await recorder.record_deploy(
+        FACTS | {"engine": _engine_facts("candidates/qwen27b-nvfp4-parallel2.yaml")},
+        registry=registry, profiles=_profiles([]), llm=_llm([]), instances=[], now=NOW,
+    )  # fmt: skip
+    record = await registry.latest()
+    registry._records = {"dep_e": dataclasses.replace(record, deploy_id="dep_e")}
+
+    _, stale = await recorder.check_deploy(FACTS | {"engine": running()}, registry=registry)
+
+    assert stale == why

@@ -160,9 +160,29 @@ def start_stop_play(args):
 CONTEXTS = {"Server": "server", "Client": "client"}
 
 
+_STARTED = [None]
+_JITTER = [0]
+
+
 def observe(job, datamodel):
     instances = world.get("play", {}).get(CONTEXTS[datamodel], {})
     instance = instances.get(job["path"])
+    ticking = world.get("ticking")
+    if ticking and (job["path"], job.get("name")) == (ticking["path"], ticking["name"]):
+        # A value that advances with real time, at `rate` a second (a game's clock).
+        import time
+
+        _STARTED[0] = _STARTED[0] or time.time()
+        return {
+            "value": round(
+                ticking.get("from", 0) + ticking.get("rate", 1) * (time.time() - _STARTED[0]), 3
+            )
+        }
+    if world.get("root_jitter") and job["path"] == "@player.Character.HumanoidRootPart":
+        # A character standing still under physics: its position moves by hundredths of a stud.
+        _JITTER[0] += 1
+        x, y, z = (float(c) for c in instance["properties"]["Position"].split(","))
+        return {"value": f"{x + 0.01 * (_JITTER[0] % 2)}, {y}, {z}"}
     if instance is None:
         return {"absent": True}
     for why in ("unsupported", "unreadable", "wrong_context"):
@@ -244,11 +264,20 @@ def play_input(name, args):
                     held.pop(changed, None)
                 else:
                     held[changed] = instance
+    if name == "user_keyboard_input" and world.get("holds_wait"):
+        # A held key takes its time, as Studio's does: each wait action is slept.
+        import time
+
+        time.sleep(sum(a.get("wait_time_ms", 0) for a in args["actions"]) / 1000)
     if name == "character_navigation":
         root = "@player.Character.HumanoidRootPart"
+        # A walk that stops short ends where the world says; a transition's effects land.
+        x, y, z = world.get("navigation_stops_at") or (args["x"], args["y"], args["z"])
         world.setdefault("play", {}).setdefault("client", {})[root] = {
-            "properties": {"Position": f"{args['x']}, {args['y']}, {args['z']}"}
+            "properties": {"Position": f"{x}, {y}, {z}"}
         }
+        for context, changes in world.get("on_navigation", {}).items():
+            world["play"].setdefault(context, {}).update(changes)
     return text("Success")
 
 
@@ -288,7 +317,20 @@ def console():
     return world.get("console", "")
 
 
+def screen_capture(args):
+    """Studio's view, as an image: its bytes name the capture and the mode it was taken in."""
+    import base64
+
+    if world.get("captures") == "fail":
+        return text("the viewport can't be captured now", error=True)
+    image = f"JPEG {args.get('capture_id')} in {world.get('mode')}".encode()
+    return {"content": [{"type": "image", "mimeType": "image/jpeg",
+                         "data": base64.b64encode(image).decode()}]}  # fmt: skip
+
+
 def call(name, args):
+    if name == "screen_capture" and world.get("captures"):
+        return screen_capture(args)
     if name in world.get("errors_as_success", ()):
         return text("Error: Could not find any instances at path 'x'")
     if name == "list_roblox_studios":

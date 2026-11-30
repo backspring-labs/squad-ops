@@ -1200,3 +1200,74 @@ is the reference for shared inference. If it fails a bar, production goes back t
 
 The 3.x deferral it replaces was the owner's of 2026-10-30: "tensorfold 1.x is not important to me rn and can be
 pushed furter out to 3.x consideration".
+
+### 9p. On a shared engine, a drop after the abandonment confirms an abandoned request's release (2026-11-30, §5.4, §9n; #3351; the Spark lane's fix, found by 2.10 Phase 0's gap assessment)
+
+**What changed.** §5.4 has the adapter confirm on authenticated metrics that an abandoned request is gone before the next
+one is sent. The adapter read that as "the engine's in-flight count is back to what it was before the abandoned call".
+`/metrics` counts every client's requests, and since §9n the engine is shared with the operator's second client. So on
+a busy shared engine the count may never return to that figure, and the next call failed as "the server's state is
+unknown" after the release window, for nothing.
+
+The release is now confirmed by either of two readings:
+- **the count back to what it was before the abandoned call,** as before, which is exact on an engine with one client;
+- **the count dropping below the highest seen since the abandonment:** some request ended, and TensorFold cancels a
+  request whose stream is closed.
+
+A request still running on an engine with no other client shows neither reading, so it is still unknown, never quiet.
+
+**What it doesn't change:** the release window, the refusal when nothing can be confirmed, and the rule that a
+retry waits for the confirmation.
+
+**The limit, said plainly:** the gauges can't name a request. A drop says that *a* request ended, which on a shared
+engine may be another client's. The engine reports in-flight requests by key label only (`requests_total` counts
+replies by key and status), and every squad agent shares one key. A per-request reading would need the engine to report
+one, which 0.6.6 doesn't. Phase 0's 0B reads what 1.3.7 reports.
+
+**The evidence.**
+- Read on the Spark's live engine on 2026-11-30: `num_requests_running` and `num_requests_waiting` are
+  gauges over all clients.
+- No live occurrence was found in the current containers' logs. The shape is certain on a shared engine, which is
+  production's since 2026-10-30.
+- Tests: two shared-engine cases, where the count never returns to its value before the abandoned call, confirm the
+  release by the drop. Both fail under the old rule. The one-client "never released" case still raises.
+
+**Who ruled.** The Spark lane, as a fix inside §5.4's intent. It is recorded here for the owner, as §9n was.
+### 9q. A failed switch restores the TensorFold recipe that was serving, before Ollama (2026-11-30, §5.6; #3353; the Spark lane's fix, found by 2.10 Phase 0's gap assessment)
+
+**What changed.** §5.6 has a failed switch to TensorFold restore Ollama. That was right while Ollama was production's
+engine. Since the G4 cutover (§9k), TensorFold serves production, so a candidate recipe that failed its switch left
+the deploy on Ollama, not on the recipe that had been serving. Phase 0's 0A asks for "a rollback to Arm A shown".
+
+Now the switch reads which recipe the running container serves before it stops anything:
+- **How it's read:** from the container's own command line and image, exactly (#3340's `running_recipe`).
+- **On a failed switch:** it restores that recipe first, and records the restoration and its deploy.
+- **Ollama:** it's restored only when no recipe was serving, when the failed switch was to that same recipe, or when
+  the restoration to it fails too. Each case is recorded.
+
+**What it doesn't change:**
+- One engine at a time.
+- The release check between them.
+- The memory watchdog's restoration (§9l), which still restores Ollama: TensorFold's own memory is what it acted on.
+
+**The evidence.** Read on the Spark on 2026-11-30, the running container's command line is
+`candidates/qwen27b-nvfp4-parallel2.yaml`'s exactly. Tests: a failed switch with that recipe resident restores it. When
+the restoration fails too, it restores Ollama. With no recipe resident, it restores Ollama as before.
+
+**Who ruled.** The Spark lane, as a fix inside §5.6's intent (restore what served). It's recorded here for the owner.
+
+### 9r. A disk floor before a checkpoint is pulled or an engine image built (2026-11-30, §5.7; #3355; the Spark lane's fix, found by 2.10 Phase 0's gap assessment)
+
+**What changed.** The memory floors (§5.6) were checked at load, and disk was only named as an open item. Now
+`tensorfold_install.py` refuses a build or a download that would leave its filesystem with less than 50 GiB free:
+- **A download's size** is read from Hugging Face at the recipe's revision, by the image's own `huggingface_hub`,
+  before anything is fetched. A size that can't be read is refused, because the floor can't be checked on a size
+  nobody knows.
+- **A build** is taken as 40 GiB on Docker's filesystem.
+- **A refusal** names the free space, the size and the reserve.
+- **Nothing is removed to make room.** A qualified checkpoint is removed only by the owner (the 2.10 plan's §0.2, 0A).
+
+**The evidence.** Flash Next's two checkpoints need about 215 GB, against about 288 GB free on 2026-11-28, before a
+native 1.3.7 image (the 2.10 plan's §0.1). Without a floor, Phase 0's screening could fill the disk the deploy runs on.
+
+**Who ruled.** The Spark lane, closing the open item. It's recorded here for the owner.
