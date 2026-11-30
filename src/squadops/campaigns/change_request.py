@@ -858,6 +858,12 @@ SCENARIO_REVIEW_FILENAME = "scenario_review.md"
 INCREMENT_REVIEW_FILENAME = "increment_review.md"
 
 
+def _cell(text: str) -> str:
+    """Authored text as one Markdown table cell: a ``|`` would end the cell, and a line break
+    the row (the Spark lane's review)."""
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
 def increment_review(request: ChangeRequest, item: Mapping[str, Any] | None = None) -> str:
     """§24ek: what the ruler reads first: the increment's main outcome, beside the backlog item
     it names when the Campaign has a goal set (``item``, its id, title and description), then
@@ -890,7 +896,10 @@ def increment_review(request: ChangeRequest, item: Mapping[str, Any] | None = No
             "",
             "| gap | requirement | can't be proven | why |",
             "|---|---|---|---|",
-            *(f"| `{g.id}` | {g.requirement} | {g.effect} | {g.why} |" for g in request.gaps),
+            *(
+                f"| `{_cell(g.id)}` | {_cell(g.requirement)} | {_cell(g.effect)} | {_cell(g.why)} |"
+                for g in request.gaps
+            ),
         ]
     return "\n".join(lines) + "\n"
 

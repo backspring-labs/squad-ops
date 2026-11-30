@@ -1023,3 +1023,17 @@ async def test_a_declared_gap_reaches_the_ruler_after_the_main_outcome():
     assert review.index("## Main outcome") < review.index("## Coverage gaps")
     assert "- **report-totals:** The report ends in a line giving the total" in review
     assert "| `G1` | report-csv | the file opens in a spreadsheet |" in review
+
+
+async def test_a_gaps_text_with_a_pipe_stays_in_its_cell():
+    """The Spark's review. Bug caught: a `|` or a line break in a gap's text ends its cell, so
+    the ruler reads the why under the wrong column, or loses it."""
+    gap = {"id": "G1", "requirement": "report-csv", "effect": "opens in A | B",
+           "why": "no check\nopens it"}  # fmt: skip
+    request = _outcomes(lambda r: (_second_section(r), r.update(gaps=[gap])))
+    ctx = _ctx(_fenced(yaml.safe_dump(request, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    review = _named(result, "increment_review.md")["content"]
+    assert "| `G1` | report-csv | opens in A \\| B | no check opens it |" in review
