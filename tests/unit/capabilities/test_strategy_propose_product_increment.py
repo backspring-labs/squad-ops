@@ -889,7 +889,7 @@ def _shaped(shape: str) -> dict:
     ],
 )
 async def test_each_shape_2_9_returned_by_hand_is_returned_by_name_at_the_seam(shape):
-    """The 2.10 plan's item 10 (#3338, SIP-0109 §24ee), entered at ``handle()``. Every rehearsal
+    """The 2.10 plan's item 10 (#3338, SIP-0109 §24ej), entered at ``handle()``. Every rehearsal
     of 2.9's certification returned an increment's first proposal on at least one of these, and
     the ruler's first read missed one. Bug caught: any of them reaching a person, or a play,
     before the rails name it to the proposer."""

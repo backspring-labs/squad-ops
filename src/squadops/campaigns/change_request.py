@@ -312,15 +312,15 @@ class RefusalKind(StrEnum):
     NOT_ACTIONABLE = "not_actionable"
     #: SIP-0117 R5.39: the proposal says it adds an instance or a value the place already holds.
     ADDS_WHAT_IS_THERE = "adds_what_is_there"
-    #: §24ee (the 2.10 plan's item 10, #3338): a feature that changes no requirement.
+    #: §24ej (the 2.10 plan's item 10, #3338): a feature that changes no requirement.
     EMPTY_PRD_DELTA = "empty_prd_delta"
-    #: §24ee: a not_equals on an element the change adds, which its absence meets on the baseline.
+    #: §24ej: a not_equals on an element the change adds, which its absence meets on the baseline.
     NOT_EQUALS_ON_ADDED = "not_equals_on_added"
-    #: §24ee: a setup action that needs an element the change adds, so the baseline's setup fails.
+    #: §24ej: a setup action that needs an element the change adds, so the baseline's setup fails.
     SETUP_NEEDS_ADDED = "setup_needs_added"
-    #: §24ee: a precondition on an element the change adds, which the baseline can't hold.
+    #: §24ej: a precondition on an element the change adds, which the baseline can't hold.
     PRECONDITION_ON_ADDED = "precondition_on_added"
-    #: §24ee: a named reading that repeats its own wait after a held key, so time held never counts.
+    #: §24ej: a named reading that repeats its own wait after a held key, so time held never counts.
     READING_REPEATS_WAIT = "reading_repeats_wait"
 
 
@@ -1393,7 +1393,7 @@ def _validate_product_proposal(
 
 
 def _delta_refusals(request: ChangeRequest) -> list[ProposalRefusal]:
-    """§24ee (#3338): a feature that changes no requirement. Every rehearsal of 2.9's
+    """§24ej (#3338): a feature that changes no requirement. Every rehearsal of 2.9's
     certification returned a first proposal on it."""
     if request.kind is not ChangeKind.FEATURE or request.prd_delta:
         return []
@@ -1649,7 +1649,7 @@ def _scenario_refusals(
             ProposalRefusal(_PLACE_REFUSALS[f.kind], f"criterion {c.id}: {f.detail}")
             for f in place_findings(declaration, product.place_map, adds)
         )
-    # §24ee (#3338): the shapes that can't be checked on the baseline, beside the map's paths.
+    # §24ej (#3338): the shapes that can't be checked on the baseline, beside the map's paths.
     refusals.extend(
         ProposalRefusal(RefusalKind(f.kind), f"criterion {c.id}: {f.detail}")
         for f in shape_findings(declaration, adds)

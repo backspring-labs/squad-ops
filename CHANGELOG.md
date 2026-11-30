@@ -28,6 +28,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   the map holds about 13,000 instances in each of three states. Against it, #3298's hand play's failed click is
   refused before any play.
 
+- **The proposal seam refuses the shapes 2.9's rulings returned by hand** (#3338; SIP-0109 §24ej; the 2.10 plan's
+  item 10). Each is returned to the proposer by name, before a person reads the proposal:
+  - a feature with an empty `prd_delta`;
+  - on an element the footprint adds, a `not_equals`, a setup action that needs it, or a precondition on it;
+  - a named reading that repeats its own wait after a held key.
+
 ### Fixed
 - **A cycle's model check reads each agent's own LLM port** (#3261, SIP-0095 §15a): each agent's heartbeat now says
   which LLM its own port binds (the provider and the endpoint, without credentials) and the models that port lists,

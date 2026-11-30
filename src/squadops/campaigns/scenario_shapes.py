@@ -1,4 +1,4 @@
-"""Mechanical checks of a scenario criterion's shape at the proposal seam (SIP-0109 §24ee; the 2.10
+"""Mechanical checks of a scenario criterion's shape at the proposal seam (SIP-0109 §24ej; the 2.10
 plan's item 10, #3338), beside the place map's path check (SIP-0117 R5.39), before a person reads
 the proposal.
 

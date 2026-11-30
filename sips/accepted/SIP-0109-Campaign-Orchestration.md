@@ -7756,3 +7756,45 @@ squad. The MacBook lane built it; the Spark lane reviewed the Campaign's side. T
 - `tests/unit/campaigns/test_progress.py`: `cycle_ending` for both workloads.
 - `tests/integration/cycles/test_postgres_cycle_ends_integration.py`: the detail and the new reason round-trip.
 - `tests/unit/architecture/test_executor_vault_reads_are_declared.py`: its pending list is gone.
+
+### 24ej. The proposal seam refuses the shapes 2.9's rulings returned by hand (2026-11-30, §9.1, §24bv point 5; SIP-0117 R5.39; #3338; the 2.10 plan's item 10, D6)
+
+**What changed.** Five checks join the rails at the proposal seam, beside the place map's path check. Each is
+returned to the proposer by name, with every other refusal, before a person reads the proposal:
+- **`empty_prd_delta`:** a feature whose `prd_delta` changes no requirement. This holds on a goal set too: the
+  handler's goal-set example had dropped its `prd_delta`, and keeps it now;
+- on an element the footprint adds, named in the proposal's `adds` (SIP-0117 R5.39), three shapes:
+  - **`not_equals_on_added`:** a `not_equals` on the element. An absent instance meets `not_equals`, so the check
+    passes on the baseline;
+  - **`setup_needs_added`:** a setup action that needs the element, a click on it or a wait on it. The baseline's
+    setup then fails, and the criterion can't be checked there;
+  - **`precondition_on_added`:** a precondition on the element. What must hold on the baseline can't be the
+    change's;
+- **`reading_repeats_wait`:** the named assertion reads exactly what a step's `wait_until` waited for, after a step
+  that holds a key.
+
+**How the last rule is read.** The 2.10 plan states it as "a named reading that only repeats its own wait's
+condition is refused, since it doesn't depend on the time waited". 2.9's case 1 B-2 is what it names: the scenario
+held a key, waited for the clock's text, and then read the same text. So any clock that reached that text within
+the wait's deadline passed, and the time held never counted. The rule is that shape: a held key, then a wait whose
+condition the named reading repeats. A wait for an untimed effect (a click, then the door, then the door read) is
+the ordinary way to let an effect land. It isn't refused, and a test holds that edge.
+
+**The evidence.** Every rehearsal of 2.9's certification returned an increment's first proposal on at least one of
+these. Its counted window returned all three first proposals for empty `prd_delta`, and one for a timed reading that
+didn't depend on its wait. The ruler's first read missed one in rehearsal 2 (amendment 13g).
+
+**Its limit.** A check that passes doesn't make a proposal sound. The ruling still reads it, and the judgement stays
+the ruling's.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29 (D6).
+
+**As built:**
+- `squadops.campaigns.scenario_shapes.shape_findings`, called from `change_request._scenario_refusals`;
+- `_delta_refusals`, from `_validate_product_proposal`;
+- `place_map.is_added`, the one reading of what `adds` covers, which the place map's check uses too.
+
+**The tests** are in `tests/unit/capabilities/test_strategy_propose_product_increment.py`, entered at the proposal
+handler's `handle()`:
+- each of the five is returned by name, and alone, as its only refusal;
+- an untimed wait for an effect is accepted.
