@@ -1052,7 +1052,9 @@ _TREE = ["tally/report.py", "tally/ledger.py", "checks/check_report.py"]
         (["tally/*.py", "tally/docs/**"], _TREE,
          ["| `tally/*.py` | a pattern matching 2 files |",
           "| `tally/docs/**` | a pattern matching **no file** the product holds |"]),
-        (["tally/l*.py"], _TREE, ["| `tally/l*.py` | a pattern matching 1 file |"]),
+        (["tally/l*.py", "tally/ledge?.py"], _TREE,
+         ["| `tally/l*.py` | a pattern matching 1 file |",
+          "| `tally/ledge?.py` | a pattern matching 1 file |"]),
         # Shown no tree: nothing is said of what the product holds.
         (["tally/report.py"], None, None),
     ],
