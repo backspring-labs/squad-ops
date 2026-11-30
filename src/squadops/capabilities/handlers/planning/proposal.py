@@ -55,11 +55,11 @@ from squadops.outcomes.proposal_evidence import (
 )
 from squadops.projects.derived_profile import SURFACES
 from squadops.remote_execution.place_map import (
+    MapView,
     PlaceMap,
     PlaceMapError,
-    instance_lines,
+    map_view,
     state_lines,
-    value_lines,
 )
 from squadops.remote_execution.scenario import ScenarioVocabulary
 from squadops.stacks.scaffold import InterfaceManifest, frozen_conventions_for
@@ -593,14 +593,18 @@ async def product_sections(
         # SIP-0117 R5.39 (#3332): on the tree's own line in the template, so a product given no
         # map renders the request it always did, to the byte. Its paragraph break is carried here.
         place_map = PlaceMap.from_document(product["place_map"])
+        # Part 3: a whole place's map is far past a request's room, so the proposer is shown a
+        # selection, told what it leaves out. The check still reads the whole map.
+        view = map_view(place_map)
         rendered = await renderer.render(
             "request.proposal_place_map",
             {
                 "baseline_tree": place_map.baseline_tree,
                 "reader": place_map.reader,
                 "state_lines": "\n".join(state_lines(place_map)),
-                "instance_lines": "\n".join(instance_lines(place_map)) or "- none",
-                "value_lines": "\n".join(value_lines(place_map)) or "- none",
+                "instance_lines": "\n".join(view.instance_lines) or "- none",
+                "value_lines": "\n".join(view.value_lines) or "- none",
+                "omitted_section": _omitted_section(view),
             },
         )
         sections["place_map_section"] = "\n\n" + rendered.content.strip("\n")
@@ -626,6 +630,19 @@ async def product_sections(
         ).content,
         **await _source_section(renderer, product),
     }
+
+
+def _omitted_section(view: MapView) -> str:
+    """What the view of the place's map leaves out, as data for its asset: nothing for a map
+    shown whole."""
+    if not view.omitted_lines:
+        return ""
+    return (
+        f"\n\n**What this selection leaves out:** {view.omitted_instances} instances and "
+        f"{view.omitted_values} values, counted below by the container that holds them. The check "
+        "reads the whole map, so a path this selection doesn't list may still be there:\n\n"
+        + "\n".join(view.omitted_lines)
+    )
 
 
 async def _source_section(renderer: Any, product: dict[str, Any]) -> dict[str, str]:

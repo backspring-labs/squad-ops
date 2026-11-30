@@ -29,6 +29,7 @@ import difflib
 import gzip
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -525,16 +526,7 @@ def instance_lines(place_map: PlaceMap) -> list[str]:
     for s in place_map.states:
         for i in s.instances:
             held.setdefault((i.context, i.path), {})[s.state_id] = i
-    lines = []
-    for (context, path), by_state in sorted(held.items()):
-        first = next(iter(by_state.values()))
-        flags = [
-            f"{state} {_flags(by_state[state])}".rstrip() for state in order if state in by_state
-        ]
-        everywhere = len(by_state) == len(order) and all(not _flags(e) for e in by_state.values())
-        where = "" if everywhere else ": " + "; ".join(flags)
-        lines.append(f"- `{path}` {first.class_name}, {context}{where}")
-    return lines
+    return [_instance_line(key, by_state, order) for key, by_state in sorted(held.items())]
 
 
 def value_lines(place_map: PlaceMap) -> list[str]:
@@ -547,12 +539,171 @@ def value_lines(place_map: PlaceMap) -> list[str]:
             types, states = found.setdefault((v.context, v.kind, v.path, v.name), (set(), []))
             types.add(v.value_type)
             states.append(s.state_id)
-    lines = []
-    for (context, kind, path, name), (types, states) in sorted(found.items()):
-        where = "" if len(states) == len(order) else f"; in {', '.join(states)}"
-        named = f" `{name}`" if name else ""
-        lines.append(f"- {kind} `{path}`{named}: {' or '.join(sorted(types))}, {context}{where}")
-    return lines
+    return [_value_line(key, *entry, order) for key, entry in sorted(found.items())]
+
+
+#: The proposer's view's budget, in characters of the instances and values it lists. A map
+#: read from a whole place holds far more (Tower Ascension's, about 13,000 instances a state).
+VIEW_CHARS = 30_000
+#: How many names of a path name the container an instance or value the view leaves out is
+#: counted under, and how many containers it names before it sums the rest.
+CONTAINER_DEPTH = 3
+OMITTED_CONTAINERS = 40
+
+
+@dataclass(frozen=True)
+class MapView:
+    """What the proposer is shown of a map: a selection within ``VIEW_CHARS``, and a count of
+    what it leaves out, by container. The check reads the whole map, never the view."""
+
+    instance_lines: tuple[str, ...]
+    value_lines: tuple[str, ...]
+    omitted_lines: tuple[str, ...]
+    listed_instances: int
+    listed_values: int
+    omitted_instances: int
+    omitted_values: int
+
+
+def map_view(place_map: PlaceMap, budget: int = VIEW_CHARS) -> MapView:
+    """The proposer's view of ``place_map``. It lists, while its lines fit ``budget``, in this
+    order:
+    1. each instance a player can act on in some state;
+    2. each instance shown or not that sits under none that is (a screen);
+    3. each value of a kind the map lists whole, the client's first, shorter paths first;
+    4. every other instance shown or not, shallower first;
+    5. every other value, then every other instance, shallower first.
+    Each is listed once, as ``instance_lines`` and ``value_lines`` write it, sorted. What doesn't
+    fit is counted by its container (its path's first ``CONTAINER_DEPTH`` names), the largest
+    first."""
+    return _Selection(place_map).view(budget)
+
+
+_InstanceKey = tuple[str, str]
+_ValueKey = tuple[str, str, str, str]
+
+
+class _Selection:
+    def __init__(self, place_map: PlaceMap) -> None:
+        self.place_map = place_map
+        self.order = [s.state_id for s in place_map.states]
+        self.held: dict[_InstanceKey, dict[str, MappedInstance]] = {}
+        self.found: dict[_ValueKey, tuple[set[str], list[str]]] = {}
+        for st in place_map.states:
+            for i in st.instances:
+                self.held.setdefault((i.context, i.path), {})[st.state_id] = i
+            for v in st.values:
+                types, states = self.found.setdefault(
+                    (v.context, v.kind, v.path, v.name), (set(), [])
+                )
+                types.add(v.value_type)
+                states.append(st.state_id)
+        self.gui = {
+            k for k, by in self.held.items() if any(e.visible is not None for e in by.values())
+        }
+
+    def _instance_rank(self, key: _InstanceKey) -> tuple:
+        context, path = key
+        parts = path.split(".")
+        if any(e.actionable is not None for e in self.held[key].values()):
+            tier = 0
+        elif key in self.gui:
+            under = any((context, ".".join(parts[:n])) in self.gui for n in range(1, len(parts)))
+            tier = 3 if under else 1
+        else:
+            tier = 5
+        return (tier, len(parts), key)
+
+    def _value_rank(self, key: _ValueKey) -> tuple:
+        context, kind, path, _ = key
+        tier = 2 if kind in self.place_map.enumerates else 4
+        return (tier, context != "client", path.count("."), key)
+
+    def view(self, budget: int) -> MapView:
+        ranked = sorted(
+            [(self._instance_rank(k), _instance_line(k, self.held[k], self.order), k, True)
+             for k in self.held]
+            + [(self._value_rank(k), _value_line(k, *self.found[k], self.order), k, False)
+               for k in self.found]
+        )  # fmt: skip
+        listed_i: dict[Any, str] = {}
+        listed_v: dict[Any, str] = {}
+        used = 0
+        for _, line, key, is_instance in ranked:
+            if used + len(line) + 1 <= budget:
+                used += len(line) + 1
+                (listed_i if is_instance else listed_v)[key] = line
+        return MapView(
+            instance_lines=tuple(listed_i[k] for k in sorted(listed_i)),
+            value_lines=tuple(listed_v[k] for k in sorted(listed_v)),
+            omitted_lines=self._omitted(listed_i, listed_v),
+            listed_instances=len(listed_i),
+            listed_values=len(listed_v),
+            omitted_instances=len(self.held) - len(listed_i),
+            omitted_values=len(self.found) - len(listed_v),
+        )
+
+    def _omitted(self, listed_i: Mapping, listed_v: Mapping) -> tuple[str, ...]:
+        classes: dict[str, Counter[str]] = {}
+        values: Counter[str] = Counter()
+        for key, by in self.held.items():
+            if key not in listed_i:
+                c = classes.setdefault(_container(key[1]), Counter())
+                c[next(iter(by.values())).class_name] += 1
+        for vkey in self.found:
+            if vkey not in listed_v:
+                values[_container(vkey[2])] += 1
+        containers = sorted(
+            set(classes) | set(values),
+            key=lambda c: (-(sum(classes.get(c, Counter()).values()) + values[c]), c),
+        )
+        lines = [
+            _omitted_line(c, classes.get(c, Counter()), values[c])
+            for c in containers[:OMITTED_CONTAINERS]
+        ]
+        rest = containers[OMITTED_CONTAINERS:]
+        if rest:
+            lines.append(
+                f"- and {len(rest)} more containers, holding "
+                f"{sum(sum(classes.get(c, Counter()).values()) for c in rest)} instances and "
+                f"{sum(values[c] for c in rest)} values"
+            )
+        return tuple(lines)
+
+
+def _container(path: str) -> str:
+    return ".".join(path.split(".")[:CONTAINER_DEPTH])
+
+
+def _omitted_line(container: str, classes: Counter[str], values: int) -> str:
+    parts = []
+    if classes:
+        shown = ", ".join(f"{name} {n}" for name, n in classes.most_common(3))
+        more = "" if len(classes) <= 3 else ", …"
+        parts.append(f"{sum(classes.values())} instances ({shown}{more})")
+    if values:
+        parts.append(f"{values} values")
+    return f"- `{container}`: {' and '.join(parts)}"
+
+
+def _instance_line(
+    key: tuple[str, str], by_state: Mapping[str, MappedInstance], order: Sequence[str]
+) -> str:
+    context, path = key
+    first = next(iter(by_state.values()))
+    flags = [f"{state} {_flags(by_state[state])}".rstrip() for state in order if state in by_state]
+    everywhere = len(by_state) == len(order) and all(not _flags(e) for e in by_state.values())
+    where = "" if everywhere else ": " + "; ".join(flags)
+    return f"- `{path}` {first.class_name}, {context}{where}"
+
+
+def _value_line(
+    key: tuple[str, str, str, str], types: set[str], states: list[str], order: Sequence[str]
+) -> str:
+    context, kind, path, name = key
+    where = "" if len(states) == len(order) else f"; in {', '.join(states)}"
+    named = f" `{name}`" if name else ""
+    return f"- {kind} `{path}`{named}: {' or '.join(sorted(types))}, {context}{where}"
 
 
 def _flags(i: MappedInstance) -> str:
@@ -725,7 +876,8 @@ STATE_EVIDENCE_MEDIA_TYPE = "application/gzip+base64"
 
 
 def state_evidence_parts(held: Mapping[str, Any], limit: int) -> list[tuple[str, str]]:
-    """``held`` (a state read's ``instances``, ``values`` and ``skipped``) as evidence parts,
+    """``held`` (a state read's ``instances``, ``values``, ``skipped``, ``enumerates`` and
+    ``controls``) as evidence parts,
     each at most ``limit`` bytes: ``(name, content)``, in order."""
     packed = base64.b64encode(
         gzip.compress(json.dumps(held, separators=(",", ":")).encode(), mtime=0)
@@ -765,11 +917,14 @@ def state_from_evidence(parts: Iterable[tuple[str, str]]) -> dict[str, Any]:
         raise PlaceMapError(f"the state read's evidence doesn't decode: {e}") from None
     if not isinstance(held, dict) or set(held) != _STATE_KEYS:
         raise PlaceMapError(
-            "the state read's evidence isn't a state's instances, values and skipped"
+            "the state read's evidence isn't a state's instances, values, skipped paths and the "
+            "reader's declarations"
         )
     return held
 
 
-#: What a state read holds: its instances, its values, and the paths it couldn't address.
-_STATE_KEYS = frozenset({"instances", "values", "skipped"})
+#: What a state read holds: its instances, its values, the paths it couldn't address, and the
+#: reader's own declarations, the observation kinds its read lists whole (``enumerates``) and its
+#: actions that act on a control (``controls``).
+_STATE_KEYS = frozenset({"instances", "values", "skipped", "enumerates", "controls"})
 _PART = re.compile(re.escape(STATE_EVIDENCE_PREFIX) + r"(\d+)-of-(\d+)\.gz\.b64")

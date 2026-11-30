@@ -29,7 +29,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from adapters.remote_execution.game_dev_roblox_studio import harness, place, worker
+from adapters.remote_execution.game_dev_roblox_studio import harness, worker
 from adapters.remote_execution.game_dev_roblox_studio.runner import (
     IDENTITY_PARTS,
     PROVIDER,
@@ -149,8 +149,8 @@ async def read_map(repo: Path, states_file: Path) -> tuple[dict, list[str]]:
             reader=VOCABULARY.reader,
             baseline_tree=tree,
             provenance={k: v for k, v in provenance.items() if v},
-            enumerates=place.MAP_ENUMERATES,
-            controls=place.MAP_CONTROLS,
+            enumerates=reads[0][3]["enumerates"],
+            controls=reads[0][3]["controls"],
             reads=reads,
         )
     except PlaceMapError as e:

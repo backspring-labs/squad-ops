@@ -582,6 +582,9 @@ def map_entries(entries: Mapping[str, list[dict[str, Any]]]) -> dict[str, list[A
         "instances": [instances[k] for k in sorted(instances)],
         "values": [values[k] for k in sorted(values)],
         "skipped": skipped,
+        # The reader's declarations, which the map carries (SIP-0117 R5.39 part 3).
+        "enumerates": list(MAP_ENUMERATES),
+        "controls": list(MAP_CONTROLS),
     }
 
 

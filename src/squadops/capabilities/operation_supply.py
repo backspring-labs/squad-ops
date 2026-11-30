@@ -25,6 +25,9 @@ from squadops.tasks.task_types import runs_an_operation
 
 #: The mode a frozen scenario runs in. A scenario declares what a player does, so it is played.
 SCENARIO_MODE = VerificationMode.PLAY
+#: SIP-0117 R5.39 (#3332): the contract a place's map is read under, by the runtime before a
+#: proposal. It runs an operation in ``SCENARIO_MODE`` too, and is never a scenario's.
+MAP_CONTRACT = "game.place_map"
 
 
 class OperationSupplyError(ValueError):
@@ -69,6 +72,7 @@ def scenario_operation(
         for row in record.get("offered") or ()
         if runs_an_operation(str(row.get("task_type")))
         and (row.get("mode") or "") == SCENARIO_MODE.value
+        and row["contract"] != MAP_CONTRACT
     }
     if not offers:
         raise OperationSupplyError(
@@ -82,6 +86,25 @@ def scenario_operation(
             f"operation ({named}), and a scenario names none of them"
         )
     return _supplied(record, catalog, next(iter(offers.values())))
+
+
+def map_operation(
+    record: Mapping[str, Any] | None, catalog: Mapping[str, Skillset]
+) -> SuppliedOperation | None:
+    """SIP-0117 R5.39 (#3332): the operation a place's map is read under, ``MAP_CONTRACT`` as the
+    cycle's record offers it, or ``None`` when it offers none (a squad that can't read a map).
+    Raises ``OperationSupplyError`` for more than one supplier, as ``scenario_operation`` does."""
+    record = record if isinstance(record, Mapping) else {}
+    offers = [row for row in record.get("offered") or () if row.get("contract") == MAP_CONTRACT]
+    if not offers:
+        return None
+    if len({(row["role"], row["skillset"]) for row in offers}) > 1:
+        named = ", ".join(sorted(f"{row['skillset']} for {row['role']}" for row in offers))
+        raise OperationSupplyError(
+            f"the cycle's skillset record offers more than one supplier of `{MAP_CONTRACT}` "
+            f"({named}), and the map is read once"
+        )
+    return _supplied(record, catalog, offers[0])
 
 
 def tool_request(catalog: Mapping[str, Skillset], operation: Mapping[str, Any]) -> ToolRequest:

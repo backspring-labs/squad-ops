@@ -23,6 +23,12 @@ _PROJECT_LEVEL = {
     ("src/squadops/api/routes/campaigns/campaigns.py", "read_package"): (
         "the owner's read of the package (campaigns:read); the agent role holds only agents:write"
     ),
+    # SIP-0117 R5.39 part 3 (#3332): the stored place maps, by type. A map holds the place's
+    # structure, read by the worker from the place, and no held-out reading.
+    ("src/squadops/execution/place_map_read.py", "_cached"): (
+        "lists only place_map artifacts, which this module writes from the worker's state reads: "
+        "the place's structure, never a held-out reading"
+    ),
     ("src/squadops/api/routes/cycles/artifacts.py", "list_project_artifacts"): (
         "the artifacts API, read by a person through the CLI (cycles:read); the agent role holds "
         "only agents:write"

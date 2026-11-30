@@ -1687,8 +1687,9 @@ def _adds_refusals(request: ChangeRequest, product: ProductContext) -> list[Prop
             f"adds names {a.kind + ' ' if a.is_value else ''}{a.path}"
             f"{f' {a.name!r}' if a.name else ''}"
             f"{f' in the {a.context}' if a.context else ''}, which the place's map already holds "
-            "there: name only what the footprint adds, and the context it's added in when the "
-            "map holds it in another",
+            "there. The check reads the whole map, which may hold what the selection you were "
+            "shown doesn't list. Name only what the footprint adds, and the context it's added "
+            "in when the map holds it in another",
         )
         for a in request.adds
         if there(a)

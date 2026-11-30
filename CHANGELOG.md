@@ -27,6 +27,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   reads a place's states by hand into a map named by its committed tree. Read live on Tower Ascension's baseline,
   the map holds about 13,000 instances in each of three states. Against it, #3298's hand play's failed click is
   refused before any play.
+- **A proposal on a mapped place is given its map** (#3332, part 3; SIP-0117 R5.39, SIP-0118 R5.9): a new game
+  contract, `game.place_map`, which `roblox-studio-qa` version 2 offers and the Roblox development profile needs.
+  At provisioning, the product's declared states (`.squadops/place_states.json`) are read through the runtime's own
+  port. A stored map is reused only on the same tree, states and worker tools. A state not reached fails the run as
+  infrastructure, and a product that declares no states fails it before the proposal is generated. The proposer is
+  shown a selection of a whole place's map, within 30,000 characters, and told what it leaves out. The check still
+  reads the whole map.
 
 - **The proposal seam refuses the shapes 2.9's rulings returned by hand** (#3338; SIP-0109 §24ej; the 2.10 plan's
   item 10). Each is returned to the proposer by name, before a person reads the proposal:
@@ -35,6 +42,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - a named reading that repeats its own wait after a held key.
 
 ### Fixed
+- **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
+  (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's
+  declared states, or a state read's packed evidence (`place_state.<n>-of-<total>.gz.b64`). Each lists a product's
+  whole structure, which neither the credential scan nor the held-out scan can recognise. Each is named in the preview
+  and recorded in the package with its reason, and a withhold list can't put one back.
 - **A cycle's model check reads each agent's own LLM port** (#3261, SIP-0095 §15a): each agent's heartbeat now says
   which LLM its own port binds (the provider and the endpoint, without credentials) and the models that port lists,
   and a cycle's creation and a Campaign's launch check each enabled agent's model against that agent's own listing.
