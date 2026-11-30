@@ -26,6 +26,7 @@ import sys
 from collections.abc import Awaitable, Iterable
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from squadops import __version__ as SQUADOPS_VERSION
 from squadops._version import resolve_git_sha
@@ -39,6 +40,7 @@ from squadops.config.path_resolver import PathResolver
 from squadops.llm.call_scope import LLMCallScope, use_llm_call_scope
 from squadops.llm.models import LLMRequest
 from squadops.ports.comms.queue import AckPolicy
+from squadops.ports.llm.provider import LLMCapability
 from squadops.prompts.assembler import PromptAssembler
 from squadops.prompts.registry_check import verify_registry_serves_shipped_assets
 from squadops.prompts.renderer import RequestTemplateRenderer
@@ -1378,8 +1380,6 @@ LLM_LISTING_TIMEOUT_S = 5.0
 
 async def _listed_models(port: Any) -> tuple[list[str] | None, str | None]:
     """The model names ``port`` lists, or ``None`` and why it couldn't (#3261)."""
-    from squadops.ports.llm.provider import LLMCapability
-
     try:
         if not port.supports(LLMCapability.MODEL_LISTING):
             return None, "its provider lists no models"
@@ -1395,8 +1395,6 @@ def _endpoint(url: str | None) -> str | None:
     """``url`` without its credentials, query or fragment: where the port sends its calls."""
     if not url:
         return None
-    from urllib.parse import urlsplit
-
     parts = urlsplit(url)
     host = parts.hostname or ""
     port = f":{parts.port}" if parts.port else ""
