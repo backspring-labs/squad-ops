@@ -41,6 +41,7 @@ from squadops.campaigns.gate import (
     INCREMENT_RULING_GATE,
     RETURNED_AS,
     ruling_transition,
+    unaccepted_gaps,
 )
 from squadops.campaigns.models import (
     ControlLogEntry,
@@ -470,6 +471,7 @@ async def _rule_increment(
     cycle = await registry.get_cycle(cycle_id)
     if not cycle.campaign_id:
         raise ValidationError(f"cycle {cycle_id} belongs to no campaign")
+    await _check_accepted_gaps(request, cycle.campaign_id, body)
     actor, role = actor_from(identity)
     # deferred (cycle): as _ruling_instructions' own import
     from squadops.api.routes.memory.interventions import dispatch_turn, turn_of
@@ -519,6 +521,11 @@ async def _rule_increment(
                 classification_rationale=body.classification_rationale,
                 instruction_ids=tuple(r.record_id for r in instructions),
                 goals_revised_from=asked if returned_as_revised is not None else None,
+                accepted_gaps=(
+                    tuple(body.accepted_gaps)
+                    if GateDecisionValue(body.decision) is GateDecisionValue.APPROVED
+                    else ()
+                ),
             )
         except ValueError as e:  # §24bi: a return names what went wrong, or it is refused
             raise ValidationError(str(e)) from e
@@ -526,6 +533,22 @@ async def _rule_increment(
         await _store_ruling_instructions(request, instructions)
     run = await registry.get_run(run_id)
     return not any(d.gate_name == INCREMENT_RULING_GATE for d in run.gate_decisions), body
+
+
+async def _check_accepted_gaps(
+    request: Request, campaign_id: str, body: GateDecisionRequest
+) -> None:
+    """SIP-0109 §24ek (#3335): an approval accepts each coverage gap the proposal at the gate
+    declares, by its id, and no other; any other decision accepts none."""
+    if GateDecisionValue(body.decision) is not GateDecisionValue.APPROVED:
+        if body.accepted_gaps:
+            raise ValidationError("only an approval accepts coverage gaps")
+        return
+    campaign = await get_campaign_registry(request).get_campaign(campaign_id)
+    declared = campaign.proposal.gaps if campaign.proposal is not None else ()
+    why = unaccepted_gaps(declared, body.accepted_gaps)
+    if why is not None:
+        raise ValidationError(why)
 
 
 @router.post("/{run_id}/gates/{gate_name}")
@@ -559,10 +582,11 @@ async def gate_decision(
             )
         )
         or body.task_instructions
+        or body.accepted_gaps
     ):
         raise ValidationError(
-            "binding, idempotency_key, classification and task_instructions belong to the "
-            f"{INCREMENT_RULING_GATE} gate only"
+            "binding, idempotency_key, classification, accepted_gaps and task_instructions "
+            f"belong to the {INCREMENT_RULING_GATE} gate only"
         )
 
     # SIP-0096 §6.5 (#682): accept-with-waiver is explicit, reasoned, and

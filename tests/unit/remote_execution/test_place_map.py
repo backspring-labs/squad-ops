@@ -236,14 +236,24 @@ def test_a_request_that_adds_nothing_keeps_the_identity_it_had_before_adds():
     caught: an empty ``adds`` hashed into every request, so each change request stored before
     R5.39 (2.9's Campaigns among them) is refused on load as content that doesn't match its hash.
     The hash is the door request's, computed on main at 06b7d603, before ``adds`` existed."""
+    import dataclasses
+
     import yaml
 
-    from squadops.campaigns.change_request import stored_change_request, validate_proposal
+    from squadops.campaigns.change_request import (
+        content_hash,
+        stored_change_request,
+        validate_proposal,
+    )
     from tests.unit.campaigns.test_scenario_criterion import _ctx, _request
 
     request = validate_proposal(_request(), _ctx()).change_request
+    # A request stored before §24ek's main mark too: the same request, its mark taken off.
+    unmarked = dataclasses.replace(
+        request, prd_delta=tuple(dataclasses.replace(s, main="") for s in request.prd_delta)
+    )
 
-    assert request.content_hash == (
+    assert content_hash(unmarked) == (
         "68c3deb87222d6b41819f6f0b88528f55ace5a198045b082a7a38633fe82f23e"
     )
     assert "adds" not in yaml.safe_load(stored_change_request(request))

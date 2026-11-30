@@ -219,7 +219,7 @@ phases are in its own ledger.
 | 2.10 item 2: a reading compared with an earlier step's reading (changed, unchanged, or moved by an amount within a band), carrying both readings' session, each one's age and the elapsed time measured between them (R5.41) | **shipped** | 2.10 (PR #3364; closed #3331) |
 | 2.10 item 3: a map of the place for the proposer, with gameplay states, existence, visibility and actionability kept apart, and value types, read by a check at the proposal seam (R5.39) | **shipped** | 2.10 (PRs #3342, #3347, #3350; closed #3332) |
 | 2.10 item 4: one screenshot per play step, tied to its play's source revision, place pin, scenario and session; never an assertion (a numbered amendment in the building PR) | **placed** | 2.10, #3333 |
-| 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (a numbered amendment in the building PR) | **placed** | 2.10, #3336 |
+| 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (R5.42) | **shipped** | 2.10 (PR #3367; closed #3336) |
 | A private product's place map, declared states and state reads are left out of a Release's records by type, named with their reason, whatever a withhold list says (R5.39's evidence; `attach_release_records.py`) | **shipped** | 2.10 (PR #3349, closing #3348) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
@@ -2542,6 +2542,24 @@ this branch, on two engine properties:
   - a stuck value failing;
   - a reading from another session refused;
 - `test_place_map.py`: a comparison checked at both its ends.
+## R5.42 A multi-client effect is a declared gap (#3336, 2026-11-30; SIP-0109 §24ek; the 2.10 plan's item 7, D1)
+
+**What changed.**
+- **A criterion names how many clients its effect needs,** as `players`, 1 by default.
+- **Above 1 is refused at the seam** (`multi_client_criterion`). No vocabulary plays a second client yet, so such an
+  effect can only be declared as a coverage gap (SIP-0109 §24ek), which the ruling accepts by its id.
+- **The multi-client path itself isn't built in 2.10.**
+
+**Why a field and not the text:** matching the words would refuse a correct criterion about "the player's party",
+and pass one that names a second client in a way the match misses (the Spark lane's review). A multi-client effect
+written as single-client fails its play, or is caught by the ruler. The seam can't catch that.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29.
+
+**The tests:** `test_strategy_propose_product_increment.py`, at `handle()`: a criterion with `players: 2` is
+returned by name. `play-scenario-authoring` says a criterion that needs another player sets `players`, and is
+declared as a gap.
+
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed

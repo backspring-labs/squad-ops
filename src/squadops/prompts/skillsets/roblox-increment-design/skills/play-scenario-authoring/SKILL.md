@@ -152,6 +152,10 @@ read as a change of 2, 3 or 4, so widen a text clock's band by that second at ea
 held for 3 s is `band: [-5, -1]`, never `[-3.5, -2.5]`. Per second over a short hold the error is
 larger still, so judge a text clock by its whole change, not `per_second`.
 
+**An effect that needs another player** (a trade, a duel, a party) can't be played yet: no check here
+plays a second client. Set the criterion's `players: 2`, and it's refused; declare the effect in
+`gaps` instead, with why, and the ruling accepts it by its id.
+
 An instance that isn't there observes absent: it meets `{op: absent}` and `not_equals`, and fails
 every other `op`. So expect the value the effect has, with `equals`, `greater_than`, `less_than` or
 `contains`, which a missing instance fails. A `not_equals` passes wherever the thing is missing:

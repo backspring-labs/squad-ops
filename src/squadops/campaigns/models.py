@@ -825,6 +825,9 @@ class SubmittedProposal:
     binding: ProposalBinding
     cycle_id: str
     run_id: str
+    #: SIP-0109 §24ek (#3335): the ids of the coverage gaps the proposal declares, each of which
+    #: an approval must accept by name.
+    gaps: tuple[str, ...] = ()
 
 
 #: The rulings the increment gate takes, and the state each moves the campaign to (§9.2, §17).

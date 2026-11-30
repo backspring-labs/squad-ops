@@ -113,6 +113,33 @@ def binding_from_change_request(document: str) -> ProposalBinding:
     )
 
 
+def gap_ids_from_change_request(document: str) -> tuple[str, ...]:
+    """SIP-0109 §24ek (#3335): the ids of the coverage gaps a stored change request declares,
+    each of which the approval accepts by name. Empty for a request that declares none."""
+    data = yaml.safe_load(document)
+    if not isinstance(data, dict):
+        raise ValueError("the change request is not a mapping")
+    return tuple(str(g["id"]) for g in data.get("gaps") or ())
+
+
+def unaccepted_gaps(declared: Sequence[str], accepted: Sequence[str]) -> str | None:
+    """Why an approval that accepts ``accepted`` of the ``declared`` gaps is refused, or
+    ``None``: each declared gap is accepted by its id, and no other."""
+    missing = [g for g in declared if g not in accepted]
+    extra = [g for g in accepted if g not in declared]
+    if not (missing or extra):
+        return None
+    parts = []
+    if missing:
+        parts.append(f"leaves {', '.join(missing)} unaccepted")
+    if extra:
+        parts.append(f"accepts {', '.join(extra)}, which the proposal doesn't declare")
+    return (
+        "an approval accepts each coverage gap the proposal declares by its id, and it "
+        + " and ".join(parts)
+    )
+
+
 def backlog_binding_from_change_request(document: str) -> dict[str, Any]:
     """What a goal-set Campaign's submission row records of its proposal (SIP-0115 §5.5a, §24cy):
     the backlog item it serves and the goal-set revision it was created under, which the derived
@@ -209,6 +236,7 @@ def ruling_transition(
     classification_rationale: str | None = None,
     instruction_ids: tuple[str, ...] = (),
     goals_revised_from: GateDecisionValue | None = None,
+    accepted_gaps: tuple[str, ...] = (),
 ) -> CampaignTransition:
     """The ``rule`` row. A decision the gate does not take still becomes a row, refused as
     ``illegal_ruling`` and recorded; it moves nothing. A return's classification rides the row
@@ -241,6 +269,8 @@ def ruling_transition(
             # SIP-0110 §3.5 (#2178): the task instructions the approval gave, by record id. Only
             # when it gave any, so every other ruling's row is what it was.
             **({"task_instructions": list(instruction_ids)} if instruction_ids else {}),
+            # §24ek (#3335): the coverage gaps the approval accepted, by id, only when any.
+            **({"accepted_gaps": list(accepted_gaps)} if accepted_gaps else {}),
         },
         ruling=IncrementRuling(decision, binding, run_id),
     )

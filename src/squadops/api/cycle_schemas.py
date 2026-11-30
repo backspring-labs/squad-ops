@@ -148,6 +148,9 @@ class GateDecisionRequest(BaseModel):
     #: the ruled cycle's framing and build, beside the free notes, which reach no prompt. Refused
     #: elsewhere, and for a task that has dispatched.
     task_instructions: list[TaskInstructionDTO] = Field(default_factory=list)
+    #: SIP-0109 §24ek (#3335), the increment gate's approval only: the coverage gaps the proposal
+    #: declares, each accepted by its id. An approval that leaves one unaccepted is refused.
+    accepted_gaps: list[str] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="forbid")
 

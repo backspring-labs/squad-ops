@@ -40,6 +40,7 @@ from squadops.campaigns.gate import (
     INCREMENT_SEED_PRODUCER,
     backlog_binding_from_change_request,
     binding_from_change_request,
+    gap_ids_from_change_request,
     goals_revised_runs,
     submission,
 )
@@ -746,6 +747,8 @@ class WorkloadGate:
             binding=binding_from_change_request(document),
             cycle_id=cycle.cycle_id,
             run_id=run.run_id,
+            # §24ek (#3335): the gaps it declares, each of which the approval accepts by id.
+            gaps=gap_ids_from_change_request(document),
         )
         campaign = await self._campaign_registry.get_campaign(cycle.campaign_id)
         try:
