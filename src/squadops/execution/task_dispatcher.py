@@ -483,6 +483,24 @@ class TaskDispatcher:
         else:
             await self._set_task_run_state(open_task.task_run_id, "FAILED", "Failed")
 
+    async def _settle_cancelled(self, open_task: _OpenTask) -> None:
+        """End a held task whose run was cancelled while its verdict was read (#3266): its
+        activity aborted with the reason the cancel's own sweep gives, and its Prefect task run
+        ``Cancelled``. A cancel is no failure, so nothing is failed or counted as one.
+        Best-effort and never raises, as ``_settle`` is."""
+        if self._activity_port is not None and open_task.activity_id is not None:
+            try:
+                await self._activity_port.abort_activity(
+                    open_task.activity_id, reasons.ACTIVITY_STRANDED_AT_CANCEL
+                )
+            except Exception:
+                logger.warning(
+                    "best-effort abort_activity failed for %s",
+                    open_task.activity_id,
+                    exc_info=True,
+                )
+        await self._set_task_run_state(open_task.task_run_id, "CANCELLED", "Cancelled")
+
     async def _record_envelope(self, run_id: str, envelope: dict[str, Any]) -> None:
         """Record one authoring envelope (SIP-0110 §0.11). Beside execution: a failure to record
         is logged and never fails, holds or changes the task, whose reply is already here."""
@@ -686,7 +704,9 @@ class TaskDispatcher:
 
         The task run is named for the hand-off while the verdict is read. A verdict that can't
         be read ends the task failed and raises, as the read did: an open task run or activity
-        is never left behind.
+        is never left behind. A run cancelled during the read (#3266) ends the task cancelled,
+        never failed: its task run reads ``Cancelled``, its activity is aborted with the cancel's
+        reason, no ``task.failed`` is emitted, and the cancellation propagates.
         """
         bus = self._event_bus
         if bus is None:
@@ -705,6 +725,9 @@ class TaskDispatcher:
         error = result.error or ""
         try:
             accepted = await hand_off.accepted(result)
+        except (asyncio.CancelledError, _CancellationError):
+            await self._settle_cancelled(held)
+            raise
         except BaseException as unread:
             await self._settle(held, accepted=False, reason=f"{type(unread).__name__}: {unread}")
             bus.emit(
