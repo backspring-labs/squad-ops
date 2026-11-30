@@ -2298,6 +2298,88 @@ does:
 - six refusals stand: an assertion still not executed, the attributed error still raised, an executed
   failure's repair, and a re-run whose assertions are missing one, repeat one or add one.
 
+## R5.39 A map of the place, shown to the proposer and read by a check at the proposal seam (#3332, 2026-11-29; R5.8, R5.25; the 2.10 plan's item 3, D1)
+
+**What changed.** A Campaign's proposal on a place now has a map to read, and the seam reads it too:
+- **what the map holds,** for each of the place's declared gameplay states:
+  - each instance a play holds, in the context it was read in;
+  - whether each is shown and whether a player can act on it, kept apart from whether it exists;
+  - each value the read lists, by the observation that reads it, with its type (`number`, `text`, `boolean` or
+    `other`).
+- **what the seam refuses,** before a person reads the proposal:
+  - a path an observation reads, in its context, that no state holds and the proposal doesn't add
+    (`path_unmapped`);
+  - a click on a path that no state holds (`path_unmapped`);
+  - a click on a control that no state lets a player act on (`not_actionable`);
+  - a comparison with a value of another type than the map's (`value_mistyped`);
+  - `greater_than` or `less_than` on a value that isn't a number, or `contains` on one that isn't text
+    (`value_mistyped`);
+  - an addition the map already holds (`adds_what_is_there`).
+- **What a change adds:** a proposal declares it in a new field, `adds`. It names an instance by its path, and a
+  value by the observation that reads it, with its type. Item 10's checks read the same field.
+
+Each refusal is returned to the proposer with every other refusal, as each of the seam's rails is. The refusal
+names the map's nearest paths when the path is close to one. When the map holds the path in another context, it
+names that context.
+
+**The evidence.** 2.8.1 item 4 wrote the reachability rule into the scenario skill as text, and said a
+deterministic check at the proposal seam needs a map of the place. 2.9's rehearsals showed what text leaves to a
+person:
+- **A mistyped key:** in both rehearsals of the certification Campaign, a criterion keyed a rule on strings where
+  the game holds a number. A person caught it by reading the source, and no play did.
+- **A menu that exists but isn't shown:** in 2.9.1's hand plays, a walk to the portal arrived, and the floor
+  menu the route expected wasn't shown there: its step's wait timed out, which doesn't stop a scenario. The next
+  click, on a control inside that menu, was refused because the control wasn't shown. #3298's live-proof comment
+  first read this as the menu opening and one of its controls being hidden. The play's log says otherwise, and the
+  comment was corrected on 2026-11-29. A hand play on main that day read the same: the walk arrived, and the menu
+  wasn't shown after 30 s. The map records exactly this: an instance that exists, and whether it's shown, per
+  state.
+- **Unmapped paths:** the 2.9 certification's pre-registration had its ruler read each literal path against the
+  baseline tree, by hand.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29. Its D1 places the map in this SIP.
+
+**As built** (`squadops.remote_execution.place_map`; the seam is `change_request._scenario_refusals`):
+
+| Point | As built | Why |
+|---|---|---|
+| **The document** | `squadops.place_map/1`, which names the reader that read it, the tree it was read on, its provenance, and the observation kinds it lists whole (`enumerates`). Its states come first at the play's start, with no reading and no route. Every other state names the reading that says a play is in it and its route from the start, in the reader's vocabulary | A state is bounded and declared, so the map says which states it read and how each was reached |
+| **Engine-neutral** | Core reads an observation's or an action's `path` argument as an instance path, and its `name` argument as a value's name, whatever the reader | As the scenario is (R5.8): the reader's vocabulary is data, and so is its map |
+| **Versioned against the baseline** | A map read on another tree, or by another reader than the one that runs the cycle's scenarios, fails the proposal task before the model is asked, naming both | A map of another tree describes another place. Refusing the proposer for the framework's stale input would ask it to fix what it can't |
+| **What's checked** | Every setup and step action's target, every `wait_until`'s observation, and every assertion | A wait on an unmapped path fails the setup on every tree, as an assertion on one does |
+| **Context** | A path is looked up in the context the observation names. An action's target is looked up in any context, since the vocabulary's actions name none | A path the client holds may be absent from the server, and the reverse: the R5.18 `wrong_context` reading, caught before a play |
+| **Which actions need a control** | The map names the reader's actions that act on a control (`controls`; Roblox's is `click_gui`). Only their targets must be actionable in some state. Every other action that names a path needs only the path to be there (added after the Spark's review, 2026-11-29) | A move to a part (item 1, #3330) acts on nothing, and a part's `actionable` doesn't apply, so holding it to one refuses every such move |
+| **Values the read doesn't list** | Of a kind the map `enumerates`, a value it doesn't list is unmapped. Of any other kind, such as a property outside the read's stated set, it's left to the play | A map can list every attribute it read, and can't list every property a class has |
+| **An added instance** | What it holds is added with it, so a child of an added panel is reachable | A scenario that clicks a button on a panel the change adds names the panel once |
+| **An addition's context** | An addition may name the one context it's added in. Without one it's added in every context. `adds_what_is_there` reads the map in that context, so an addition the map holds only in another context is accepted, and reads there (added after the Spark's review) | Without it, a value the map holds in the server and the change adds in the client could be neither added nor read |
+| **The proposer's view** | `request.proposal_place_map`: each state with its reading and route; each instance once, with its class, its context, and what it is in each state where that differs; each value with its type; and how to write `adds`. It goes on the product tree's line, so a product given no map renders the request it always did | The proposer is shown what the check reads, so the check refuses only what the proposer could have seen |
+| **An empty `adds`** | It's left out of the document and its hash, as `moves_goals` is | Every change request stored before this keeps its identity: a test pins one's hash from main |
+
+**Not built in this part, and placed under #3332:**
+- **Part 2, the read itself:** a harness program that walks the play session in the Client and Server datamodels,
+  state by state, and a worker operation that runs each state's route and reads it. The map is built for Tower
+  Ascension's baseline on the Mac's pinned Studio. The map document above is what it writes.
+- **Part 3, the map per baseline:** the Campaign obtains a map on each increment's baseline tree, so each proposal
+  is shown the current one. Until part 3, the check runs only where a cycle's input carries a map. **A
+  scenario proposal on a place with no map isn't refused for the lack of one yet:** that requirement lands with
+  part 3, when a Campaign can supply the map.
+- **A state-aware check:** the check asks whether a clicked control is actionable in some state, not in the state
+  the play has reached at that step. The proposer is shown each state's readings, and a person still rules on the
+  route.
+
+**Its limit.** A scenario that passes the check reads only what is there. That doesn't make it sound: the ruling
+still reads it. A headless criterion's test is written by the build, after the proposal, so the seam can't read
+the types in it. Its type mistakes stay the ruling's to catch, and the map shows the proposer each value's type.
+
+**The tests:**
+- **The seam,** in `tests/unit/capabilities/test_strategy_propose_product_increment.py`, entered at the proposal
+  handler's `handle()`:
+  - an unmapped click is returned by name and revised with `adds`, which is stored with the request;
+  - a key written as text where the place holds a number is returned by name;
+  - a map read on another tree fails the task before the model is asked.
+- **The check,** in `tests/unit/remote_execution/test_place_map.py`: each way a scenario reaches past the map, the
+  map document's refusals, and the identity of a request that adds nothing.
+
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed

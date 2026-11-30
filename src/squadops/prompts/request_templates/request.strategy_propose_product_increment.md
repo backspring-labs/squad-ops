@@ -1,6 +1,6 @@
 ---
 template_id: request.strategy_propose_product_increment
-version: "4"
+version: "5"
 required_variables:
   - objective_statement
   - objective_measurement
@@ -13,6 +13,7 @@ optional_variables:
   - requirements_section
   - goal_set_section
   - product_tree_section
+  - place_map_section
   - approved_manifest_section
   - frozen_conventions_section
   - supervisor_note_section
@@ -72,7 +73,7 @@ on the first half, and its second half guards what the change must leave alone.
 {{abandoned_increment_section}}
 {{qa_proposed_behaviours_section}}
 {{task_instructions_section}}{{project_instructions_section}}{{skills_section}}{{cross_cycle_lessons_section}}
-{{product_tree_section}}
+{{product_tree_section}}{{place_map_section}}
 {{approved_manifest_section}}
 
 ### What you emit

@@ -678,6 +678,8 @@ CONTEXT_CONTRACTS: dict[str, ContextAssemblyContract] = {
             # #2954: the operator's latest assessment of each expected result.
             "request.proposal_latest_assessments",
             "request.proposal_product_tree",
+            # SIP-0117 R5.39 (#3332): the place's map, when the cycle was given one.
+            "request.proposal_place_map",
             "request.proposal_approved_manifest",
             "request.source_repository_instructions_block",
         ),
