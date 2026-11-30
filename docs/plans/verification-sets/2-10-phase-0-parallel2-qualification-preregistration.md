@@ -1,12 +1,13 @@
 # 2.10 Phase 0 — pre-registration of the parallel-2 recipe's qualification (the plan's §0.1, Arm A; 0C; deliverable 12)
 
-**Status: DRAFT, 2026-11-30, by the Spark lane, revised the same day on the MacBook lane's read. Not registered.**
-- **What it needs before it's registered:**
-  - the MacBook lane's read;
-  - the owner's approval of its bars (§5) and of the second client's quiet window (§4).
-- **What happens at registration:** the selection's and the plan's sha256 are posted on #3310, before the first
-  counted call.
-- **Until then:** nothing here is run, except the uncounted dry runs §7 names.
+**Status: APPROVED by the owner, 2026-11-30, about 08:30 ET**, in the Spark session: "Approved. Start when the setup
+is done". The bars (§5), the run (§3, §4) and the decision rule (§1) are approved as revised on the MacBook lane's read.
+- **The quiet window:** today, from the end of setup (about 09:30 ET) until the run ends. Nothing else runs on the
+  Spark, and the operator's crew stays off the engine. The engine's own counters show no crew key has made a request
+  since it last started (2026-11-26).
+- **Registered** when this file, the split and the plan are merged and their sha256 are posted on #3310, before the
+  first counted call.
+- **Not approved here:** the TensorFold 1.3.7 image build and the upgrade comparison, which are each their own.
 
 ## 1. What it decides
 
@@ -40,8 +41,8 @@ Production serves `infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.y
 | what | value |
 |---|---|
 | the envelopes | a fresh stratified selection, by seam and stack, from envelopes captured **after** the 2.3 split (2026-10-12). The 2.3 sets are spent: tuning shaped 2.3's recipe, and its held-out set was 2.3's counted run. 4,637 are stored, about 4,200 of them since then: build authoring 2,137, plan writing 1,508, repair 287, proposal writing 270 (read 2026-11-30) |
-| the split | `engine_replay.py select --seed 3310 --captured-after 2026-10-12 --seam-floor 20` (#3368). Strata are task type × stack, each giving 2 tuning and 8 held-out envelopes. **Each seam is topped up to at least 20 held-out envelopes** from its strata's unused members, so a seam with few strata (repair, proposal writing) is read on 20, not 8 or 16 (the MacBook lane's read). The total is what that gives, and it's recorded with the split's sha256, posted before any call |
-| the plan | `engine_replay.py plan --seed 3310`: the held-out order (one seeded shuffle, no envelope twice in a row) and a drift panel of two envelopes per seam and stack |
+| the split | `2-10-phase-0-split-3310.json`, sha256 `c5270684213127dcd4a62f4ec80297dc0c33a6cb1aff306ec3d7a9d42a7442b8`: `engine_replay.py select --seed 3310 --captured-after 2026-10-12 --seam-floor 20` (#3368). Strata are task type × stack (35), each giving 2 tuning and 8 held-out envelopes (272 held-out) |
+| the plan | `2-10-phase-0-plan-3310.json`, sha256 `af892b5c25fb96c329a958d885d08314974691db7d9291cd58ae60f1f4a8d057`: `engine_replay.py plan --seed 3310 --keep 0.5 --seam-floor 20 --panel-per-cell 1`. **A seeded half of the split, by the owner's ruling of 2026-11-30**, taken before any call: half of each stratum, each seam topped back up to 20. That gives **144 held-out envelopes**: plan writing 68, build authoring 32, repair 24, proposal writing 20. The order is one seeded shuffle, with no envelope twice in a row. **The drift panel is 12**, one per seam and stack |
 | generations | one per envelope per arm, seed 1001, as 2.3 ruled |
 | each call's settings | the envelope's own messages, `max_tokens` and reasoning, at the recipe's `parity_effort`, with production's sampling |
 | a call's deadline | 1,800 s. A timeout enters at its deadline and counts as a failure |
@@ -64,7 +65,7 @@ Production serves `infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.y
 ## 4. The run
 
 1. **The second client's quiet window.** The operator's second client stops sending to the engine for the run, about
-   10–14 h (§6), so the measured streams are the replay's own. The window is the owner's to name. The run doesn't
+   15–17 h (§6), so the measured streams are the replay's own. The window is the owner's to name. The run doesn't
    start without it.
 2. **R1:** the switch to the qualified recipe, its healthy generation, then `panel-start`, `held-out` and
    `panel-end`.
@@ -120,11 +121,13 @@ qualification's TTFT bar is its nearest reading.
 
 ## 6. The estimate
 
-- **Each arm's held-out part:** at about 150 envelopes, about 3 h at one stream, from 2.3's TensorFold arm at 132 calls
-  in about 4 h, scaled. C2 runs in about 60% of C1's time.
-- **The panels:** about 1 h an arm.
+- **Each single-stream arm's held-out part:** 144 calls at about 2 minutes a call (2.3's TensorFold pace): about 5 h.
+- **C2:** about 3 h.
+- **The panels:** 12 calls at each arm's start and end, about 2 h in all.
 - **The switches and scoring:** under 1 h.
-- **In all:** about 10–14 h of the second client's quiet window.
+- **In all:** about 15–17 h.
+- **Why it isn't the whole split:** the full split of 272 would have taken about 30 h. The owner chose the seeded half
+  on 2026-11-30, before any call, to keep the window to one day and night.
 
 ## 7. What's already been run, uncounted
 
