@@ -191,10 +191,11 @@ this skill, is the reader's own declaration of all of this.
 - **Wait for what you then read.** After a step whose effect takes time, add a `wait_until` on it
   before the assertions.
 
-## Six rules, each with an example
+## Seven rules, each with an example
 
-The examples are about two changes this game doesn't have: a shield label that counts down, and a
-low-health warning. Yours is another change. Take the shape, never the values.
+The examples are about three changes this game doesn't have: a shield label that counts down, a
+low-health warning, and a trampoline that makes the player jump higher. Yours is another change. Take the shape, never
+the values.
 
 ### 1. Coverage: every sentence of the item is read by some criterion
 
@@ -398,6 +399,139 @@ today's game. No played check can fail on a warning that never shows, since no p
 health. `P1` fails on it, and says what it doesn't prove. The HUD asks `LowHealthRules` whether to
 show the warning, so the rule `P1` proves is the one the player's screen uses.
 
+### 7. A gameplay change: move the player, and compare what changed
+
+A gameplay change alters what the player can do or what happens to them: a mechanic, an
+interaction, a challenge, a progression. Its outcome is a value the player's own play changes,
+such as how high they jump, their health, their coins or their position. Read that value where the player has it, after
+moving the player to where the change acts.
+
+> While the player stands on a trampoline, their jump power is 100, twice the usual 50. Off the
+> trampoline it's 50 again.
+
+Suppose the game has a trampoline today, `Workspace.Playground.Trampoline`, which does nothing
+yet, and a signpost, `Workspace.Playground.Signpost`, well away from it. The change gives the
+trampoline its effect, so
+every move names an instance the game already has, and the scenario plays on today's game:
+
+```yaml
+criteria:
+  - id: S4
+    statement: On the trampoline the player's jump power is 100
+    surface_kind: scenario
+    surface: "@player.Character.Humanoid"
+    observable: >-
+      Played. After Play, once the player stands on the trampoline, their Humanoid's JumpPower is 100.
+      Reads: "While the player stands on a trampoline, their jump power is 100, twice the usual 50."
+      Fails on: a trampoline that does nothing, which reads 50, and one that sets another power.
+      A trampoline whose power never wears off passes here: S5 is the criterion that fails on it.
+    scenario:
+      schema: squadops.scenario/1
+      scenario_id: S4
+      reader: roblox-studio/1
+      setup:
+        - action: wait_until
+          observe: {kind: gui_state, path: "@player.PlayerGui.TA_Title.Content.Column.Play", state: visible, context: client}
+          expect: {op: equals, value: true}
+          deadline_s: 20
+        - action: click_gui
+          path: "@player.PlayerGui.TA_Title.Content.Column.Play"
+        - action: wait_until
+          observe: {kind: property, path: "@player.PlayerGui.TA_Title", name: Name, context: client}
+          expect: {op: absent}
+          deadline_s: 10
+      steps:
+        - action: move_to_instance
+          path: Workspace.Playground.Trampoline
+          tolerance: 4
+          deadline_s: 20
+        - action: wait_until
+          observe: {kind: property, path: "@player.Character.Humanoid", name: JumpPower, context: server}
+          expect: {op: greater_than, value: 50}
+          deadline_s: 5
+      assertions:
+        - id: hud-shown
+          observe: {kind: property, path: "@player.PlayerGui.TA_HUD", name: Enabled, context: client}
+          expect: {op: equals, value: true}
+        - id: lifted
+          observe: {kind: property, path: "@player.Character.Humanoid", name: JumpPower, context: server}
+          expect: {op: equals, value: 100}
+      named_assertion: lifted
+  - id: S5
+    statement: Stepping off the trampoline gives the player back their jump power of 50
+    surface_kind: scenario
+    surface: "@player.Character.Humanoid"
+    observable: >-
+      Played. The player's JumpPower, read on the trampoline and again by the signpost, fell by 50.
+      Reads: "Off the trampoline it's 50 again."
+      Fails on: a power that never wears off, which reads no change, and today's game, where the
+      power is 50 on and off the trampoline.
+    scenario:
+      schema: squadops.scenario/1
+      scenario_id: S5
+      reader: roblox-studio/1
+      setup:
+        - action: wait_until
+          observe: {kind: gui_state, path: "@player.PlayerGui.TA_Title.Content.Column.Play", state: visible, context: client}
+          expect: {op: equals, value: true}
+          deadline_s: 20
+        - action: click_gui
+          path: "@player.PlayerGui.TA_Title.Content.Column.Play"
+        - action: wait_until
+          observe: {kind: property, path: "@player.PlayerGui.TA_Title", name: Name, context: client}
+          expect: {op: absent}
+          deadline_s: 10
+      steps:
+        - action: move_to_instance
+          path: Workspace.Playground.Trampoline
+          tolerance: 4
+          deadline_s: 20
+        - action: wait_until
+          observe: {kind: property, path: "@player.Character.Humanoid", name: JumpPower, context: server}
+          expect: {op: greater_than, value: 50}
+          deadline_s: 5
+        - action: take_reading
+          name: on_trampoline
+          observe: {kind: property, path: "@player.Character.Humanoid", name: JumpPower, context: server}
+        - action: move_to_instance
+          path: Workspace.Playground.Signpost
+          tolerance: 4
+          deadline_s: 20
+        - action: wait_until
+          observe: {kind: property, path: "@player.Character.Humanoid", name: JumpPower, context: server}
+          expect: {op: equals, value: 50}
+          deadline_s: 5
+      assertions:
+        - id: hud-shown
+          observe: {kind: property, path: "@player.PlayerGui.TA_HUD", name: Enabled, context: client}
+          expect: {op: equals, value: true}
+        - id: power-back
+          observe: {kind: property, path: "@player.Character.Humanoid", name: JumpPower, context: server}
+          expect: {op: changed_by, from: on_trampoline, band: [-50.5, -49.5]}
+      named_assertion: power-back
+```
+
+What the example shows:
+- **The value is the player's own.** `JumpPower` on the player's Humanoid is what lifts them. A
+  setting the change adds, such as a `TrampolinePower` value, passes whether or not the trampoline
+  uses it.
+- **Move to a named instance, and size the tolerance in three dimensions.** The tolerance counts
+  from the part's centre. A character standing on a flat part has its centre about 3 studs above
+  the part's surface, so a tolerance under 4 never arrives. A tolerance of 4 stops the character
+  within about 2 studs of the centre, on the part. A move that doesn't arrive stops the play.
+- **Every move names something today's game has.** A move to a part the change adds can't be done
+  on today's game, so the play stops and nothing is judged.
+- **A return to today's value is read as a change.** "Off the trampoline it's 50 again" is true on
+  today's game too, where the power never leaves 50. So `equals 50` passes there, and the increment
+  is set aside. Take a reading where the change acts, move on, and compare: a fall of 50 from the
+  reading fails on today's game and on a power that never wears off, and passes on correct work.
+- **Wait for the effect, then read it.** The power changes when the character touches the part, a
+  moment after the move arrives, so a `wait_until` comes before the reading. On today's game it
+  times out and the scenario goes on, as it must.
+
+Where the change's effect only happens in a state no move reaches (a later level, low health), the
+reached half is played and the rest is headless, as in rule 6.
+
 ## Before you submit
 
 Answer these in each criterion's `observable`, in these words, as the examples do:
@@ -420,6 +554,9 @@ Then read the item once more, and change the request if an answer is no:
 4. Is anything that must still work read before any long step, and by its own criterion?
 5. Does each band open within 30 s of its count's start, with a wait that allows at least 10 s
    more than that, counted from the wait's own start?
+6. For a gameplay change: does each move name an instance today's game has, with a tolerance of
+   at least 4 to stand on a part? Is a return to today's value read as a change from an earlier
+   reading, not as that value?
 
 ## Saved state
 

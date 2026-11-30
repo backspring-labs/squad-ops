@@ -134,7 +134,7 @@ def test_every_worked_example_in_the_strategy_skill_is_one_the_rails_accept(cata
 
     scenarios = [c for c in _worked_criteria(catalog) if c["surface_kind"] == "scenario"]
 
-    assert [c["id"] for c in scenarios] == ["S1", "S2", "S3"]
+    assert [c["id"] for c in scenarios] == ["S1", "S2", "S3", "S4", "S5"]
     for criterion in scenarios:
         declaration = read_declaration(criterion["scenario"], studio_vocabulary.VOCABULARY)
         named = next(
@@ -194,6 +194,36 @@ def test_the_strategy_skills_coverage_table_and_its_examples_quote_the_items_sen
         assert f'Reads: "{sentence}"' in " ".join(criteria[reader]["observable"].split())
     for criterion in criteria.values():
         assert re.search(r'Reads: ".+?\."', criterion["observable"]), criterion["id"]
+
+
+def test_the_strategy_skills_gameplay_example_moves_to_what_exists_and_reads_a_return_as_a_change(
+    catalog,
+):
+    """#3337: rule 7's gameplay example. The model copies it. Bugs caught: the return to today's
+    value checked as that value (``equals 50``), which passes on today's game, so the increment
+    is set aside; a move to a part the change adds, which can't be done on today's game; a
+    tolerance under the character's height above the part it stands on, which never arrives;
+    and the reading compared with taken anywhere but where the change acts."""
+    criteria = {c["id"]: c for c in _worked_criteria(catalog)}
+    back = criteria["S5"]["scenario"]
+    [named] = [a for a in back["assertions"] if a["id"] == back["named_assertion"]]
+    actions = [(s["action"], s.get("path") or s.get("name")) for s in back["steps"]]
+    moves = [s for s in criteria["S4"]["scenario"]["steps"] + back["steps"] if "tolerance" in s]
+
+    assert named["expect"]["op"] == "changed_by"
+    reading = named["expect"]["from"]
+    # The reading is taken after the move onto the part that acts, and before the move away.
+    assert actions.index(("take_reading", reading)) - 2 == actions.index(
+        ("move_to_instance", "Workspace.Playground.Trampoline")
+    )
+    assert actions.index(("move_to_instance", "Workspace.Playground.Signpost")) == (
+        actions.index(("take_reading", reading)) + 1
+    )
+    # Every move names an instance the example says today's game has, and stands on it.
+    text = catalog["roblox-increment-design"].skill_files["play-scenario-authoring"]["SKILL.md"]
+    rule = text[text.index("### 7.") : text.index("## Before you submit")]
+    assert all(f"`{m['path']}`" in rule.split("```yaml")[0] for m in moves)
+    assert all(m["tolerance"] >= 4 for m in moves)
 
 
 def test_the_strategy_skills_band_example_states_the_margin_its_scenario_has(catalog):
