@@ -35,6 +35,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   shown a selection of a whole place's map, within 30,000 characters, and told what it leaves out. The check still
   reads the whole map.
 
+- **The proposal seam refuses the shapes 2.9's rulings returned by hand** (#3338; SIP-0109 §24ej; the 2.10 plan's
+  item 10). Each is returned to the proposer by name, before a person reads the proposal:
+  - a feature with an empty `prd_delta`;
+  - on an element the footprint adds, a `not_equals`, a setup action that needs it, or a precondition on it;
+  - a named reading that repeats its own wait after a held key.
+
 ### Fixed
 - **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
   (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's

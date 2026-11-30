@@ -10,6 +10,7 @@ invented changes to Tally.
 
 from __future__ import annotations
 
+import re
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -504,8 +505,9 @@ def _on_goals() -> dict:
 
 
 def _naming(item: str | None) -> str:
+    # A feature names the requirement it adds, on a goal set as anywhere (#3338): 2.9's ruler
+    # returned every first proposal that named none.
     request = yaml.safe_load(_REQUEST)
-    del request["prd_delta"]
     if item is not None:
         request["backlog_item"] = item
     return _fenced(yaml.safe_dump(request, sort_keys=False))
@@ -822,6 +824,102 @@ async def test_a_place_map_read_on_another_tree_fails_the_task_before_the_model_
     assert result.success is False
     assert "read on tree eeeeeeeeeeee, and the proposal changes tree ffffffffffff" in result.error
     assert ctx.ports.llm.chat_stream_with_usage.await_count == 0
+
+
+_PANEL_BUTTON = "PlayerGui.DoorPanel.OpenButton"
+
+
+def _shaped(shape: str) -> dict:
+    """The door request, with the panel its click needs added, and one shape of 2.10 item 10."""
+    import copy
+
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+    from tests.unit.remote_execution.scenario_fixture import DOOR_OPENS
+
+    scenario = copy.deepcopy(DOOR_OPENS)
+    shown = {"kind": "gui_state", "path": _PANEL_BUTTON, "state": "visible", "context": "client"}
+    if shape == "not_equals_on_added":
+        scenario["assertions"][1] = {
+            "id": "door-open", "observe": {"kind": "property", "path": "Workspace.Door",
+                                           "name": "CanCollide", "context": "server"},
+            "expect": {"op": "equals", "value": False},
+        }  # fmt: skip
+        # The criterion's own reading: absent on the baseline, so not_equals passes there.
+        scenario["assertions"].append(
+            {"id": "panel", "observe": shown, "expect": {"op": "not_equals", "value": False}}
+        )
+        scenario["named_assertion"] = "panel"
+    elif shape == "setup_needs_added":
+        scenario["setup"].append(
+            {"action": "wait_until", "observe": shown, "expect": {"op": "equals", "value": True},
+             "deadline_s": 5}
+        )  # fmt: skip
+    elif shape == "precondition_on_added":
+        scenario["assertions"].append(
+            {"id": "panel", "observe": shown, "expect": {"op": "equals", "value": True}}
+        )
+    elif shape == "reading_repeats_wait":
+        door = scenario["assertions"][1]
+        scenario["steps"] = [
+            {"action": "hold_key", "key": "E", "seconds": 3},
+            {"action": "wait_until", "observe": door["observe"], "expect": door["expect"],
+             "deadline_s": 20},
+        ]  # fmt: skip
+    elif shape == "untimed_wait":
+        door = scenario["assertions"][1]
+        scenario["steps"].append(
+            {"action": "wait_until", "observe": door["observe"], "expect": door["expect"],
+             "deadline_s": 20}
+        )  # fmt: skip
+    surface = {"surface": _PANEL_BUTTON} if shape == "not_equals_on_added" else {}
+    request = {**scenario_request(scenario, **surface), "adds": [{"path": "PlayerGui.DoorPanel"}]}
+    if shape == "empty_prd_delta":
+        request["prd_delta"] = []
+    return request
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "empty_prd_delta",
+        "not_equals_on_added",
+        "setup_needs_added",
+        "precondition_on_added",
+        "reading_repeats_wait",
+    ],
+)
+async def test_each_shape_2_9_returned_by_hand_is_returned_by_name_at_the_seam(shape):
+    """The 2.10 plan's item 10 (#3338, SIP-0109 §24ej), entered at ``handle()``. Every rehearsal
+    of 2.9's certification returned an increment's first proposal on at least one of these, and
+    the ruler's first read missed one. Bug caught: any of them reaching a person, or a play,
+    before the rails name it to the proposer."""
+    from adapters.remote_execution.fixture_operation_runner import VOCABULARY
+
+    inputs = _inputs()
+    inputs["product_proposal"]["scenario_vocabulary"] = VOCABULARY.to_document()
+    ctx = _ctx(*[_fenced(yaml.safe_dump(_shaped(shape), sort_keys=False))] * 2)
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    _first, second = _prompts(ctx)
+    kinds = re.findall(r"^- \[(\w+)\]", second, re.M)
+    assert kinds == [shape], kinds
+    assert result.success is False
+
+
+async def test_a_wait_for_an_effect_that_isnt_timed_is_not_refused_as_a_repeated_reading():
+    """The rule's edge: a click, a wait for the door, then the door read is the ordinary way to
+    let an effect land. Bug caught: the repeated-wait rule refusing every scenario that waits
+    for its own effect, when only a held key's time is defeated by the wait."""
+    from adapters.remote_execution.fixture_operation_runner import VOCABULARY
+
+    inputs = _inputs()
+    inputs["product_proposal"]["scenario_vocabulary"] = VOCABULARY.to_document()
+    ctx = _ctx(_fenced(yaml.safe_dump(_shaped("untimed_wait"), sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success, result.error
 
 
 async def test_a_whole_places_map_reaches_the_proposer_as_a_selection_that_says_so():
