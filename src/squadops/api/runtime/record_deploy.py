@@ -152,6 +152,22 @@ def stale_engine(record: DeployRecord | None, facts: Mapping[str, Any] | None) -
     if record is None:
         return []
     was = record.engine
+    if not facts:
+        if was is None:
+            return []
+        recipe = was.recipe or "no recipe"
+        return [f"{record.deploy_id} records {was.engine} ({recipe}), which doesn't run"]
+    if was is None:
+        return [f"{facts['engine']} runs, and {record.deploy_id} records no engine"]
+    if was.image_id != facts.get("image_id") or list(was.command_line) != list(
+        facts.get("args") or []
+    ):
+        return [
+            f"{was.engine} runs another configuration than {record.deploy_id} records "
+            f"({was.recipe or 'no recipe'}): its image or command line differs"
+        ]
+    return []
+    was = record.engine
     now = facts or None
     if was is None and now is None:
         return []
