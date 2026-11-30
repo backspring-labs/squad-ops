@@ -266,7 +266,8 @@ async def _do(
             )
         return None
     if action.action in ("move_to_instance", "move_until"):
-        return await _move_to_instance(session, studio_id, action, entry)
+        await _move_to_instance(session, studio_id, action, entry)
+        return None
     if action.action == "wait_until":
         spec = args["observe"]
         observation = Observation(
