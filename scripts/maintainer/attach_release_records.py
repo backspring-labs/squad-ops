@@ -49,9 +49,10 @@ It does three things:
    ``member`` (a glob over the names in the tarball) and ``reason``. The preview prints each
    member withheld and why, and the upload records them in the package.
 
-   **Except a private product's structure, left out by type** (#3348): a file holding a place
-   map, a place's declared states or a state read's packed evidence (SIP-0117 R5.39) lists a
-   product's whole structure, which neither scan can recognise. It is left out whatever the
+   **Except a private product's structure, left out by type** (#3348, #3333): a file holding a
+   place map, a place's declared states, a state read's packed evidence (SIP-0117 R5.39) or a
+   play's screenshots (the 2.10 plan's item 4) lists a product's whole structure or shows its
+   content, which neither scan can recognise. It is left out whatever the
    withhold list says, and named with its reason as a withheld file is.
 3. **Upload** (``--upload`` only) with ``gh release upload``, then write the asset's name,
    sha256, file count and size into the release package, so the page names what the Release
@@ -373,9 +374,10 @@ class Withheld:
     reason: str
 
 
-#: A private product's structure (#3348), by what marks it: each is left out of every Release.
-#: A place map and a place's declared states name their schema; a state read's evidence names
-#: its media type, and each of its parts is named ``place_state.<n>-of-<total>.gz.b64``.
+#: A private product's structure and content (#3348, #3333), by what marks it: each is left out
+#: of every Release. A place map, a place's declared states and a play's screenshot index name
+#: their schema; a state read's evidence names its media type; and each state part and each
+#: screenshot is named for what it is.
 PRODUCT_STRUCTURE = (
     ("squadops.place_map/1", "a place map: the product's whole structure (SIP-0117 R5.39)"),
     (
@@ -386,8 +388,17 @@ PRODUCT_STRUCTURE = (
         "application/gzip+base64",
         "a state read's packed evidence: the product's whole structure (SIP-0117 R5.39)",
     ),
+    (
+        "squadops.play_screenshots/1",
+        "a play's screenshots: the product as a player sees it (the 2.10 plan's item 4)",
+    ),
 )
-_STATE_PART = re.compile(r"place_state\.\d+-of-\d+\.gz\.b64$")
+#: Each file left out by its name, and why (#3348, #3333). A screenshot's media type,
+#: ``image/jpeg``, isn't matched alone: a web product's own verification records carry JPEGs.
+_BY_NAME = (
+    (re.compile(r"place_state\.\d+-of-\d+\.gz\.b64$"), PRODUCT_STRUCTURE[2][1]),
+    (re.compile(r"play_screenshot\.[^/]+\.jpg$"), PRODUCT_STRUCTURE[3][1]),
+)
 
 
 def _text_of(name: str, path: Path) -> str:
@@ -408,8 +419,9 @@ def product_structure(
     kept: list[tuple[str, Path]] = []
     left: list[Withheld] = []
     for name, path in members:
-        if _STATE_PART.search(name):
-            left.append(Withheld(name, PRODUCT_STRUCTURE[2][1]))
+        named = next((why for pattern, why in _BY_NAME if pattern.search(name)), None)
+        if named is not None:
+            left.append(Withheld(name, named))
             continue
         text = _text_of(name, path)
         reason = next((why for marker, why in PRODUCT_STRUCTURE if marker in text), None)
