@@ -21,7 +21,9 @@ Speed is the median wall-clock ratio, candidate over reference, against ``--spee
 truncation no higher than the reference's. Validity is read paired, on the same envelopes: the
 **net loss** (envelopes the reference passed and the candidate failed, less the reverse) is at most
 ``max(1, ⌊margin · n⌋)``, overall and in each seam, so a small seam isn't failed by one flip (#3340).
-Each arm's engine identity, recorded at its start, is named in the reading.
+Each arm's engine identity, recorded at its start, is named in the reading, and the cache-free pairs'
+90th-percentile ratio (``p90_ratio``) beside the median: the tail against a reference on another recipe,
+which a streams reading refuses as two engines.
 
 **``streams``:** an arm at N streams against the same calls at one stream:
 - **aggregate throughput:** completion tokens over the arm's span, ``max(t_end_s) - min(t_start_s)``, the
@@ -154,12 +156,16 @@ def gate(ps: list[dict], speed_bar: float, margin: float, resamples: int = RESAM
     point = _readings(ps)
     envelopes = len({p["envelope_id"] for p in ps})
     timed = point["median_ratio"] == point["median_ratio"]
+    # The tail of the paired ratio (the parallel-2 pre-registration's C2-against-R1 bar): two
+    # recipes' arms compared call by call, which a streams reading refuses as two engines.
+    tail = _p90([p["ratio"] for p in ps if not p["cache_hit"]])
     reading: dict[str, Any] = {
         "envelopes": envelopes,
         "calls": len(ps),
         "cache_hits": sum(p["cache_hit"] for p in ps),
         **point,
         "median_ratio": point["median_ratio"] if timed else None,
+        "p90_ratio": tail,
         "reference_pass_rate": _rate(ps, "ref_pass"),
         "candidate_pass_rate": _rate(ps, "cand_pass"),
         "speed_observed": timed

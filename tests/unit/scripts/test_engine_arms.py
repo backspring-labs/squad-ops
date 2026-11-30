@@ -218,3 +218,15 @@ def test_a_streams_reading_of_two_arms_on_different_engines_is_refused(tmp_path)
 
     with pytest.raises(SystemExit, match="ran on different engines"):
         ea.streams(_plan(["a"]), single, multi, throughput_bar=1.0, latency_bar=2.0)
+
+
+def test_compare_reads_the_tail_of_the_paired_ratio_across_two_recipes(tmp_path):
+    """The parallel-2 pre-registration's C2-against-R1 p90. Bug caught: the tail read from a
+    streams reading, which refuses two recipes' arms, so the bar couldn't be taken at all."""
+    envs = [f"e{i}" for i in range(10)]
+    ref = _arm(tmp_path, "r1", {e: {"wall_s": 10.0} for e in envs})
+    cand = _arm(tmp_path, "c2", {e: {"wall_s": 10.0 + 2 * i} for i, e in enumerate(envs)})
+
+    reading = ea.compare(_plan(envs), ref, cand, [], speed_bar=3.0, margin=0.05, resamples=50)
+
+    assert reading["overall"]["p90_ratio"] == pytest.approx(2.8)
