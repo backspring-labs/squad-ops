@@ -83,6 +83,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - an approval accepts each gap by id (`--accept-gap`), and the ruler reads the main outcome first;
   - a criterion that needs more than one player is refused, since no check plays a second client yet.
 
+- **The strategy skill works through a gameplay change** (#3337; SIP-0118 R5.10; the 2.10 plan's item 8):
+  - an invented example moves the player to where the change acts and reads the player's own value;
+  - a return to today's value is read as a change from an earlier reading, since the value alone passes on
+    today's game;
+  - the skill replay judges a check that compares two readings on pairs of readings;
+  - the cases `roblox-skills@4` add two invented gameplay cases.
+
 ### Fixed
 - **A checkpoint pull or an engine image build can't fill the disk** (#3355, SIP-0111 §9r):
   - **The floor:** `tensorfold_install.py` refuses a download or a build that would leave its filesystem under 50 GiB

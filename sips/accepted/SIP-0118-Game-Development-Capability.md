@@ -489,6 +489,56 @@ Spark lane.
 
 **What to watch:** `roblox-studio-qa`'s version moves, so a replay whose arms pin different versions of it differ in
 that skillset. The certification freezes the version with this contract.
+
+### R5.10 The strategy skill reaches a gameplay change (2026-11-30; R5.8; #3337; the 2.10 plan's item 8)
+
+**What changed.** `play-scenario-authoring` gains rule 7, a gameplay change worked through. A gameplay change
+alters what the player can do or what happens to them: a mechanic, an interaction, a challenge or a progression.
+Its outcome is a value the player's own play changes. The example is invented: a trampoline that doubles the
+player's `JumpPower`.
+- **S4** moves the player onto the trampoline and reads the player's own `JumpPower`.
+- **S5** takes a reading there, moves the player away, and compares. "Off the trampoline it's 50 again" is true on
+  today's game too, so `equals 50` passes there and the increment is set aside. A fall of 50 from the reading
+  fails on today's game and on a power that never wears off.
+- **What the example teaches besides:**
+  - every move names an instance today's game has;
+  - a move's tolerance is sized in three dimensions: a character's centre stands about 3 studs above the part it
+    stands on, so under 4 never arrives;
+  - a wait on the effect comes before the reading.
+- The self-review gains a sixth question.
+
+**The second skill named.** The plan names "the strategy and scenario skills". The strategy role loads one skill,
+and it's both of them: R4.3 calls it the strategy skill, and R5.8 the scenario-writing skill. `studio-play-scenario`
+(`roblox-studio-qa`) is the other skill that writes about scenarios, and it's unchanged. Only the play operation
+loads it, and that operation runs no model, so no replay can reach it. The Spark lane, which drafted the plan,
+agreed on 2026-11-30.
+
+**The example's nouns are invented.** A first draft (mud that slows the player's walk speed) was withdrawn
+because its nouns appear in the product's files. The trampoline, `JumpPower`, the playground and the signpost have
+no match in the product or in the held-out sets. The Spark lane counted the held-out sets and the MacBook lane the
+product, counting only and copying nothing. An example that shares a product's nouns teaches the shape of its
+mechanics.
+
+**Replayed as R5.8 was,** under the cases `roblox-skills@4` (experiment `roblox-skills-v5`), before the profile
+requires the changed skill:
+- **The cases:** every version-3 case unchanged, and two invented gameplay cases, neither the example. One is a
+  windmill that charges the player's battery, a rate. The other is a valve whose turns a gauge counts, with a
+  twentieth turn no scenario's steps reach.
+- **The judge reads a comparison.** A named check that compares two readings (SIP-0117 R5.41) met no single
+  reading, so the replay would have refused a skill for following rule 7. A case now states what a play shows as
+  pairs, `{from, to, elapsed_s}`, judged by the reader's own `comparison_met`, and any other check on the later
+  reading. A misstated pair is refused when the cases are read.
+- **Judged by rule only.** There's no by-play half: invented objectives have no accepted trees to play, and a case
+  is never drawn from the product, whichever goal set holds it (the Spark lane, 2026-11-30). A by-play half, if
+  built later, runs on a fixture place.
+- **Not judged:** whether a move names an instance the game has, since every path in an invented objective is the
+  proposal's own choice.
+- **The record:** the replay's record, with both arms' answers, is added to this section by the PR that ships it.
+  A prediction that fails is reported as failed, and the skill doesn't ship on that version.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 8 (D1). The scope and the cases were
+agreed with the Spark lane.
+
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed
