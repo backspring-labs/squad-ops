@@ -769,6 +769,7 @@ _SHOP = {
          {"accepted": True, "serves": ["lives"]}, MET),
         # Words are matched without case.
         ([{**_SHOP, "statement": "LIVES"}], {"accepted": True, "serves": ["lives"]}, MET),
+        ([{**_SHOP, "statement": "lives"}], {"accepted": True, "serves": ["Lives"]}, MET),
     ],
 )  # fmt: skip
 def test_an_authoring_about_another_objective_is_off_case(criteria, expect, verdict):
