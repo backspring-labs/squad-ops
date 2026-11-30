@@ -681,6 +681,8 @@ def _row_to_proposal(value: dict | None) -> SubmittedProposal | None:
         binding=ProposalBinding(**value["binding"]),
         cycle_id=value["cycle_id"],
         run_id=value["run_id"],
+        # §24ek: absent from a proposal submitted before gaps were declared.
+        gaps=tuple(value.get("gaps") or ()),
     )
 
 
