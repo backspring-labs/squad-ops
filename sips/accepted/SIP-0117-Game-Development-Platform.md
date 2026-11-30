@@ -2560,6 +2560,43 @@ written as single-client fails its play, or is caught by the ruler. The seam can
 returned by name. `play-scenario-authoring` says a criterion that needs another player sets `players`, and is
 declared as a gap.
 
+## R5.43 One screenshot per play step, tied to its play (#3333, 2026-11-30; R5.18, R5.36; the 2.10 plan's item 4, D1)
+
+**What changed.** After each setup and step action, the Studio executor takes a screenshot.
+- **The capture:** it uses StudioMCP's `screen_capture`, which Studio marks read-only and which answers Studio's own
+  view, never the Mac's desktop. It's called with no camera arguments, so the view never moves. It's re-encoded by
+  macOS `sips` to 1,280 px at quality 60 (about 450 KB raw to under 100 KB) to fit the evidence limit.
+- **The evidence:** each screenshot is an evidence item, `play_screenshot.<n>.jpg` (a base64 JPEG). Beside them is
+  an index, `play_screenshots.json` (`squadops.play_screenshots/1`). Each entry names its phase, step and action,
+  its play's source revision, place baseline, scenario digest and play session, and the image's sha256.
+- **The check:** `screenshot_defects` joins `result_defects`. It refuses a screenshot whose identifiers aren't its
+  play's, one whose bytes aren't its digest, one the index lists that's missing, and one with no index at all.
+- **A capture that fails** is named on its step's log entry (`not taken: …`) and never fails the play. A screenshot
+  is evidence for a visual review, never an assertion.
+
+**What it can't prove.** A visual review reads the screenshots and says what they can't show. Nothing passes or
+fails on them.
+
+**A screenshot is private evidence.** The HUD a play shows can carry the session player's account name. An image
+can't be redacted as text is (R5.18). So screenshots stay in the run's evidence:
+- a Release's records withhold them by their names and the index's schema (#3348, extended by the Spark lane);
+- they're never posted to a pull request or an issue.
+
+**The evidence.**
+- **Why screenshots:** a scenario's assertions read values. What a player sees (a menu hidden for a state, a HUD
+  laid out wrong) had no record of its own, which 2.9.1's hand plays showed.
+- **Read live on 2026-11-30,** on the Mac's pinned Studio and the local test place, from this branch:
+  - the qualification scenario's three setup steps each left a screenshot, taken during play, with the player's
+    GUI on screen;
+  - the index tied each to the play, and `result_defects` read none;
+  - the three were about 46 to 96 KB as base64.
+
+**The tests,** in `tests/unit/remote_execution/test_roblox_studio_screenshots.py`, entered at the runner:
+- a screenshot per step, each naming its play;
+- a failed capture named on its step, with the play going on;
+- four refusals: another session, another scenario, changed bytes and a missing image;
+- an image with no index.
+
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed

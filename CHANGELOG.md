@@ -83,6 +83,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - an approval accepts each gap by id (`--accept-gap`), and the ruler reads the main outcome first;
   - a criterion that needs more than one player is refused, since no check plays a second client yet.
 
+- **A play keeps a screenshot after each step, tied to its play** (#3333; SIP-0117 R5.43; the 2.10 plan's item 4):
+  - Studio's own view is captured, with the player's GUI, and re-encoded to fit the evidence limit;
+  - an index names each screenshot's source revision, place baseline, scenario, play session and digest, and a
+    screenshot that isn't its play's is refused;
+  - a failed capture never fails the play;
+  - screenshots are private evidence, withheld from Release records.
+
 ### Fixed
 - **A failed engine switch restores the TensorFold recipe that was serving** (#3353, SIP-0111 §9q): the switch reads
   the running container's recipe from its own command line before it stops anything, and restores it when a switch
