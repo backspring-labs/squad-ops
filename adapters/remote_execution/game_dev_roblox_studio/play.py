@@ -35,10 +35,13 @@ import asyncio
 import json
 import math
 import re
+import subprocess
+import tempfile
 import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from adapters.remote_execution.game_dev_roblox_studio.session import (
@@ -103,6 +106,9 @@ class PlayLog:
     stopped: str = ""
     #: R5.41: each comparison an assertion made, with both readings and the elapsed time.
     comparisons: list[dict[str, Any]] = field(default_factory=list)
+    #: R5.43 (#3333): each step's screenshot, as (phase, its index in the phase, the action,
+    #: the image's bytes): evidence for a visual review, never an assertion.
+    screenshots: list[tuple[str, int, str, bytes]] = field(default_factory=list)
 
     #: This play session's id: each transaction's own, so a log is never read as another's.
     session_id: str = ""
@@ -175,6 +181,7 @@ async def run_scenario(
                 entry["failed"] = str(e)
                 stopped = f"{phase} {index + 1} ({action.action}) couldn't be done: {e}"
                 break
+            await _screenshot(session, studio_id, log, phase, index + 1, action.action, entry)
             if phase == "setup" and met is False:
                 stopped = f"setup {index + 1} (wait_until) wasn't met within its deadline"
                 break
@@ -191,6 +198,48 @@ async def run_scenario(
             for a in declaration.assertions
         ), log
     return await _assertions(session, studio_id, declaration, readings, log, clock), log
+
+
+#: R5.43: a screenshot is re-encoded to fit the evidence limit: its longest side and quality.
+SCREENSHOT_PIXELS = 1280
+SCREENSHOT_QUALITY = 60
+
+
+async def _screenshot(
+    session: StudioMcpSession,
+    studio_id: str,
+    log: PlayLog,
+    phase: str,
+    index: int,
+    action: str,
+    entry: dict[str, Any],
+) -> None:
+    """R5.43 (#3333): Studio's view once a step has been taken, kept on the log. A capture that
+    can't be taken is named on the step's entry and never fails the play: a screenshot is
+    evidence for a visual review, never an assertion."""
+    try:
+        raw = await session.capture(studio_id, f"ScreenCapture_{phase}_{index}")
+        image = await asyncio.to_thread(_reencoded, raw)
+    except (StudioSessionError, OSError, subprocess.SubprocessError) as e:
+        entry["screenshot"] = f"not taken: {e}"
+        return
+    log.screenshots.append((phase, index, action, image))
+    entry["screenshot"] = len(log.screenshots)
+
+
+def _reencoded(raw: bytes) -> bytes:
+    """``raw`` as a JPEG whose longest side is ``SCREENSHOT_PIXELS``, at
+    ``SCREENSHOT_QUALITY``, by macOS's own ``sips``: Studio's capture is about 450 KB, past the
+    evidence limit, and this is about 120 KB."""
+    with tempfile.TemporaryDirectory() as directory:
+        source, target = Path(directory) / "capture.jpg", Path(directory) / "smaller.jpg"
+        source.write_bytes(raw)
+        subprocess.run(
+            ["sips", "-s", "format", "jpeg", "-s", "formatOptions", str(SCREENSHOT_QUALITY),
+             "-Z", str(SCREENSHOT_PIXELS), str(source), "--out", str(target)],
+            capture_output=True, check=True, timeout=30,
+        )  # fmt: skip
+        return target.read_bytes()
 
 
 @dataclass(frozen=True)
