@@ -1,6 +1,6 @@
 # 2.10 Phase 0 — pre-registration of the parallel-2 recipe's qualification (the plan's §0.1, Arm A; 0C; deliverable 12)
 
-**Status: DRAFT, 2026-11-30, by the Spark lane. Not registered.**
+**Status: DRAFT, 2026-11-30, by the Spark lane, revised the same day on the MacBook lane's read. Not registered.**
 - **What it needs before it's registered:**
   - the MacBook lane's read;
   - the owner's approval of its bars (§5) and of the second client's quiet window (§4).
@@ -40,7 +40,7 @@ Production serves `infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.y
 | what | value |
 |---|---|
 | the envelopes | a fresh stratified selection, by seam and stack, from envelopes captured **after** the 2.3 split (2026-10-12). The 2.3 sets are spent: tuning shaped 2.3's recipe, and its held-out set was 2.3's counted run. 4,637 are stored, about 4,200 of them since then: build authoring 2,137, plan writing 1,508, repair 287, proposal writing 270 (read 2026-11-30) |
-| the split | tuning and held-out, by `engine_replay.py select --seed 3310`, written and its sha256 posted before any call |
+| the split | tuning and held-out, by `engine_replay.py select --seed 3310`, written and its sha256 posted before any call. **Each seam gets at least 20 held-out envelopes,** and the rest follow the stored mix: about 160 in all, with repair and proposal writing at 20 each, not the 10 and 9 the mix alone would give (the MacBook lane's read) |
 | the plan | `engine_replay.py plan --seed 3310`: the held-out order (one seeded shuffle, no envelope twice in a row) and a drift panel of two envelopes per seam and stack |
 | generations | one per envelope per arm, seed 1001, as 2.3 ruled |
 | each call's settings | the envelope's own messages, `max_tokens` and reasoning, at the recipe's `parity_effort`, with production's sampling |
@@ -89,15 +89,21 @@ Production serves `infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.y
 | reading | bar | why this value |
 |---|---|---|
 | **Q1 speed:** C1 over R1, the median paired wall-clock ratio (cache-free pairs) | **≤ 1.10**, at a truncation rate no worse than R1's | `--parallel 2` reserves a second lane's KV cache. A single stream may pay something, and a tenth is the most a squad's serial work should give up |
-| **Q1 validity:** C1's first-answer pass rate against R1's | **within 0.05 below**, overall and in each seam | the same model and checkpoint. A larger drop means the second lane changes outputs, which would disqualify it |
+| **Q1 validity:** paired, on the same envelopes at the same seed. The **net loss** is the envelopes R1 passed and C1 failed, less the reverse | overall, **net loss ≤ 0.05·n**. In each seam, **net loss ≤ max(1, ⌊0.05·n⌋)** | the same model and checkpoint. A margin read as a rate fails a 20-envelope seam on one flip, and a paired count reads the same evidence without that noise |
 | **Q2 throughput:** C2's aggregate tokens per second over its span, against C1's | **≥ 1.25** | below that, a second lane doesn't pay for its memory. The uncounted dry run of 2026-11-30 read 1.43 on four tuning envelopes (#3362) |
-| **Q2 latency:** C2's per-call wall-clock against the same call in C1 | **median ≤ 1.75, p90 ≤ 2.25** | each call shares the GPU, so it's slower. More than about 1.75 at the median makes a squad's serial critical path the cost. The dry run read 1.41, p90 1.48 |
+| **Q2 latency:** C2's per-call wall-clock against the same call in C1 | **median ≤ 1.75, p90 ≤ 2.25** | each call shares the GPU, so it's slower. A single-stream engine with a second client queues the squad's call behind the other's, up to about 2× for long calls, so these say sharing is no worse than queueing. **The median bar doesn't bind:** with both streams busy, throughput ≈ 2 ÷ the median slowdown, so Q2's throughput bar already holds the median to about 1.6. It's recorded, not tested. The dry run read 1.41, p90 1.48 |
+| **Q2 latency against today:** C2's p90 per-call wall-clock against the same call in R1 | **≤ 2.5** | R1 is what a squad gets today when it's alone. This is the honest baseline for the critical path |
+| **Q2 truncation:** C2's truncation rate against C1's | **no higher** | two lanes share the KV budget, so a long generation under contention is where truncation would rise |
 | **Q2 first token:** the median TTFT ratio, C2 over C1 | **≤ 2.0** | a supervisor's short request reads its first token first. The dry run read 1.64 |
-| **Q2 validity:** C2's pass rate against C1's | **within 0.05 below**, overall and in each seam | concurrency must not change what comes back |
+| **Q2 validity:** C2 against C1, paired as Q1 is | the same net-loss bars as Q1 | concurrency must not change what comes back |
 | **Q2 fairness:** each stream's share of C2's completion tokens | **between 0.35 and 0.65** | one stream starving the other is the shared-inference failure. The dry run read 0.56 and 0.44 |
 | **Q2 failures:** calls failed or not run in C2 | **no more than C1's** | concurrency must not add failures |
 | **Q2 memory:** MemAvailable during C2, sampled each minute | **≥ 16 GiB throughout** | SIP-0111's floor after load, with two lanes' KV caches |
 | **The drift panel**, each arm, start against end | all but one reply identical, median wall-clock change within 10% | 2.3's rule. An arm that drifts is re-run, not read |
+
+**Across arms, replies are judged by the validators, never by identity.** C1 may run another batching kernel than R1
+even at one stream, so a reply can differ at seed 1001 by numerics alone. The drift panel reads repeatability within
+an arm, not across arms.
 
 **How the bars are read:**
 - **Each bar is read at the point estimate** and recorded with its interval where `engine_arms` bounds it.
@@ -129,7 +135,8 @@ qualification's TTFT bar is its nearest reading.
 
 1. **#3359:** the adapter's release check on a shared engine. Without it, a cancelled call on the shared engine fails the
    next for nothing.
-2. **#3362:** the replay at N streams and `engine_arms`.
+2. **#3362:** the replay at N streams and `engine_arms`. `engine_arms` then gains the paired net-loss reading, the
+   seam floor in the selection, and the C2-against-R1 p90 (a streams reading with R1 as its single arm).
 3. **#3363 and #3340's part 2:** the deploy record names the engine's recipe, and each arm's manifest records the
    engine's identity at its start. `engine_arms` refuses arms that differ in anything but the recipe or the stream
    count compared.
