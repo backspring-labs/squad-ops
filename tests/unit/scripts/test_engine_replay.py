@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import hashlib
 import importlib.util
 import json
@@ -728,3 +729,34 @@ def test_a_fresh_split_draws_after_its_date_and_tops_each_seam_up_to_the_floor(
     assert (split["seam_floor"], split["captured_after"]) == (20, "2026-10-12")
     with pytest.raises(ValueError):
         er.select(out, 3310, "2026-10-12' or '1'='1", 20)
+
+
+def test_a_seeded_half_keeps_each_stratum_half_and_tops_a_small_seam_back_to_its_floor(
+    tmp_path, monkeypatch
+):
+    """2.10 Phase 0, the owner's ruling of 2026-11-30 (a seeded half, at least 20 a seam). Bug
+    caught: a half that leaves a one-stratum seam on 4 envelopes, where its validity bar can't
+    tell a flip from a regression; or a share that differs between two runs of one seed."""
+    split = {
+        "sha256": "s",
+        "strata": {
+            "builder.assemble|a": {"held_out": [f"b{i}" for i in range(40)]},
+            "development.correction_repair|a": {"held_out": [f"r{i}" for i in range(24)]},
+        },
+    }
+    selection = tmp_path / "split.json"
+    selection.write_text(json.dumps(split))
+    seam = {"b": "build_authoring", "r": "repair"}
+    rows = [f"{e}|t|{seam[e[0]]}|a" for s in split["strata"].values() for e in s["held_out"]]
+    monkeypatch.setattr(er, "psql", lambda sql: "\n".join(rows))
+
+    er.plan(selection, tmp_path / "plan.json", 3310, keep=0.5, seam_floor=20, panel_per_cell=1)
+    first = json.loads((tmp_path / "plan.json").read_text())
+    er.plan(selection, tmp_path / "again.json", 3310, keep=0.5, seam_floor=20, panel_per_cell=1)
+
+    by_seam = collections.Counter(m["seam"] for m in first["held_out"])
+    assert by_seam == {"build_authoring": 20, "repair": 20}  # repair's 12 topped up to 20
+    assert len(first["panel"]) == 2  # one per seam and stack
+    assert first["sha256"] == json.loads((tmp_path / "again.json").read_text())["sha256"]
+    with pytest.raises(SystemExit, match="--keep"):
+        er.plan(selection, tmp_path / "x.json", 3310, keep=0)

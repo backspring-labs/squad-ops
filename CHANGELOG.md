@@ -14,6 +14,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **A held-out plan can run a seeded share of its split** (2.10 Phase 0): `engine_replay.py plan --keep 0.5 --seam-floor 20
+  --panel-per-cell 1` keeps a seeded share of each stratum, tops each seam back up to its floor, and sizes the drift
+  panel. All of it is recorded in the plan, whose sha256 is posted before the first call. It's the owner's seeded-half
+  ruling for the parallel-2 qualification.
 - **An experiment's arms and a verification set name the engine they ran on** (#3340, part 2; SIP-0113 §10af):
   - **The replay arm:** `engine_replay.py run` records the TensorFold container's identity in each arm's manifest, and
     refuses when the engine isn't serving the recipe its `--recipe` names.
