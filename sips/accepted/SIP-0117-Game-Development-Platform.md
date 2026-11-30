@@ -2327,8 +2327,13 @@ deterministic check at the proposal seam needs a map of the place. 2.9's rehears
 person:
 - **A mistyped key:** in both rehearsals of the certification Campaign, a criterion keyed a rule on strings where
   the game holds a number. A person caught it by reading the source, and no play did.
-- **A control that exists but isn't shown:** 2.9.1's hand plays reached a menu, then stopped at a control that
-  existed but wasn't shown for the state the play was in.
+- **A menu that exists but isn't shown:** in 2.9.1's hand plays, a walk to the portal arrived, and the floor
+  menu the route expected wasn't shown there: its step's wait timed out, which doesn't stop a scenario. The next
+  click, on a control inside that menu, was refused because the control wasn't shown. #3298's live-proof comment
+  first read this as the menu opening and one of its controls being hidden. The play's log says otherwise, and the
+  comment was corrected on 2026-11-29. A hand play on main that day read the same: the walk arrived, and the menu
+  wasn't shown after 30 s. The map records exactly this: an instance that exists, and whether it's shown, per
+  state.
 - **Unmapped paths:** the 2.9 certification's pre-registration had its ruler read each literal path against the
   baseline tree, by hand.
 
