@@ -533,8 +533,23 @@ requires the changed skill:
   built later, runs on a fixture place.
 - **Not judged:** whether a move names an instance the game has, since every path in an invented objective is the
   proposal's own choice.
-- **The record:** the replay's record, with both arms' answers, is added to this section by the PR that ships it.
-  A prediction that fails is reported as failed, and the skill doesn't ship on that version.
+- **The first pair measured the envelope, not the skill** (the Spark lane, 2026-11-30, from both arms' records):
+  - **The runs:** `roblox-skills-v5-today` and `roblox-skills-v5-revised` ran on 2.8.1's proposal envelope af11d43c,
+    3 generations each, seed 7.
+  - **The verdicts:** identical. Every strategy case was not met, and the development cases and saved-state were met.
+  - **Why:** every strategy generation in both arms proposed the envelope's own requirement, a shop rule, as a
+    headless criterion, whatever objective the case swapped in. The swaps didn't take on that capture.
+  - **The contrast:** 2.8.1's met runs of the same cases were on another envelope, 8fac8adb, where the proposal
+    followed its swapped objective.
+  - **What it doesn't show:** the record shows nothing about the skill text. Predictions 1 and 2 read as failed on
+    it and are reported so. saved-state's "met" was the shop rule accepted, since that case expected only acceptance.
+  - **A third run, `roblox-skills-v5-revised-vocab` on c37aa86d, was void:** its envelope already held the skills.
+- **The judge now names such a run.** A case says what an authoring about it holds (`serves`). An accepted request
+  holding none of those words reads `off_case`, apart from met and not met. The five invented strategy cases carry
+  `serves`, and the cases are re-frozen with it.
+- **The record:** both arms are re-run on 8fac8adb after the Spark's qualification window. That record, with both
+  arms' answers, is added here by the PR that ships the skill. A prediction that fails there is reported as failed,
+  and the skill doesn't ship on that version.
 
 **Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 8 (D1). The scope and the cases were
 agreed with the Spark lane.
