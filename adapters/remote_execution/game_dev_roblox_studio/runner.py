@@ -73,6 +73,7 @@ from adapters.remote_execution.game_dev_roblox_studio.vocabulary import VOCABULA
 from squadops.ports.remote_execution import OperationRunnerPort
 from squadops.remote_execution.held_lease import current as current_lease
 from squadops.remote_execution.models import (
+    EVIDENCE_ITEM_LIMIT_BYTES,
     RAN_WITH_ENVIRONMENT,
     AssertionRecord,
     EvidenceItem,
@@ -80,6 +81,10 @@ from squadops.remote_execution.models import (
     RemoteOperationRequest,
     RemoteOperationResult,
     ScriptError,
+)
+from squadops.remote_execution.place_map import (
+    STATE_EVIDENCE_MEDIA_TYPE,
+    state_evidence_parts,
 )
 from squadops.remote_execution.scenario import (
     Observation,
@@ -104,7 +109,8 @@ OPERATION = "play_scenario"
 #: route and a wait on its reading, and its one assertion that reading. After the setup, the
 #: harness's ``map`` program reads what the session holds in the server and the client.
 READ_STATE_OPERATION = "read_place_state"
-STATE_NAME = "place_state.json"
+#: Each part of a state read's evidence, a little under the evidence limit (#3049).
+STATE_PART_BYTES = EVIDENCE_ITEM_LIMIT_BYTES - 1024
 RUN_LOG_NAME = "play_log.json"
 CONSOLE_NAME = "console.txt"
 #: The console's tail kept as evidence: the end is where a run's errors are.
@@ -552,11 +558,7 @@ class RobloxStudioRunner(OperationRunnerPort):
                     "application/json",
                 ),
                 EvidenceItem(CONSOLE_NAME, redact(console[-CONSOLE_CHARS:])),
-                *(
-                    (EvidenceItem(STATE_NAME, redact(json.dumps(state_read)), "application/json"),)
-                    if state_read is not None
-                    else ()
-                ),
+                *_state_evidence(state_read, redact),
                 # #3250: how long each stage took, for the certification window's matched sets.
                 EvidenceItem(STAGES_NAME, stages.document(), "application/json"),
             ),  # fmt: skip
@@ -1009,6 +1011,20 @@ class RobloxStudioRunner(OperationRunnerPort):
             return PlayRound(before.digest, len(before.lines))
         finally:
             await session.close()
+
+
+def _state_evidence(
+    state_read: Mapping[str, Any] | None, redact: Callable[[str], str]
+) -> tuple[EvidenceItem, ...]:
+    """A state read as evidence parts within the evidence limit (R5.39), redacted before it is
+    packed: a packed part can't be redacted."""
+    if state_read is None:
+        return ()
+    held = json.loads(redact(json.dumps(state_read)))
+    return tuple(
+        EvidenceItem(name, content, STATE_EVIDENCE_MEDIA_TYPE)
+        for name, content in state_evidence_parts(held, STATE_PART_BYTES)
+    )
 
 
 async def _state_read(

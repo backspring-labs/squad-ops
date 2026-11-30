@@ -184,6 +184,18 @@ def _type(value):
     return "text" if isinstance(value, str) else "other"
 
 
+def _page(entries, index, max_chars):
+    """One entry from ``index``, or as many as ``max_chars`` holds (at least one)."""
+    out, used = [], 0
+    while index + len(out) < len(entries):
+        line = entries[index + len(out)]
+        if out and used + len(line) + 1 > max_chars:
+            break
+        out.append(line)
+        used += len(line) + 1
+    return out
+
+
 def map_page(job, datamodel):
     """The harness's map program (SIP-0117 R5.39): the play's instances in ``datamodel``, each
     with its class and its gui flags, and its attributes as values, paged as the program pages."""
@@ -210,7 +222,7 @@ def map_page(job, datamodel):
     if job["release"]:
         return {"total": len(entries), "next": 0, "lines": []}
     index = job["offset"]
-    out = entries[index : index + 1] if entries else []
+    out = _page(entries, index, job["max_chars"] if world.get("map_pages_by_size") else 0)
     if world.get("map_stall"):
         return {"total": len(entries), "next": index, "lines": out}
     return {"total": len(entries), "next": index + len(out), "lines": out}

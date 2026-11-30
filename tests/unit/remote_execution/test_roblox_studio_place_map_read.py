@@ -14,7 +14,6 @@ import pytest
 
 from adapters.remote_execution.game_dev_roblox_studio.runner import (
     READ_STATE_OPERATION,
-    STATE_NAME,
 )
 from adapters.remote_execution.game_dev_roblox_studio.vocabulary import VOCABULARY
 from squadops.remote_execution.models import OperationStatus
@@ -22,6 +21,7 @@ from squadops.remote_execution.place_map import (
     PlaceMap,
     PlaceStates,
     assembled_map,
+    state_from_evidence,
 )
 from squadops.remote_execution.scenario import frozen_scenario
 from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
@@ -62,8 +62,7 @@ def _state_request(index: int):
 
 
 def _held(result) -> dict:
-    [item] = [e for e in result.evidence if e.name == STATE_NAME]
-    return json.loads(item.content)
+    return state_from_evidence((e.name, e.content) for e in result.evidence)
 
 
 async def test_a_state_read_plays_its_route_and_reads_both_contexts_once_it_holds(tmp_path):
@@ -140,7 +139,7 @@ async def test_a_play_of_a_scenario_reads_no_map(tmp_path):
     result = await _runner(_played(tmp_path)).run(_request())
 
     assert result.status is OperationStatus.COMPLETED, result.reason
-    assert STATE_NAME not in [e.name for e in result.evidence]
+    assert not [e.name for e in result.evidence if e.name.startswith("place_state.")]
     calls = (tmp_path / "calls.log").read_text().split()
     assert "execute_luau:map" not in calls
 
@@ -182,3 +181,40 @@ async def test_a_map_page_that_cant_be_read_interrupts_the_read_and_stops_play(
     assert result.status is OperationStatus.INTERRUPTED
     assert says in result.reason
     assert (tmp_path / "calls.log").read_text().split().count("start_stop_play") == 2
+
+
+async def test_a_whole_places_state_read_travels_within_the_evidence_limit(tmp_path):
+    """The wiring a worker's result goes through. Bug caught: a whole place's state read
+    returned as one JSON item of about 4 MB (Tower Ascension's, read live), which
+    ``result_defects`` refuses at the requester past the 256 KiB limit (#3049). So no map
+    could be read through a worker, only by hand."""
+    import hashlib
+
+    from squadops.remote_execution.models import EVIDENCE_ITEM_LIMIT_BYTES, result_defects
+
+    def name(n: int) -> str:
+        # Names a compressor can't fold together, as a real place's are.
+        return hashlib.sha256(str(n).encode()).hexdigest()[:20]
+
+    client = {
+        f"@player.PlayerGui.Deck.R{name(n // 50)}.C{name(n)}": {
+            "class": "TextLabel", "gui": {"visible": n % 2 == 0},
+            "attributes": {f"A{name(-n)}": n},
+        }
+        for n in range(20_000)
+    }  # fmt: skip
+    client["@player"] = {"properties": {"Character": "Workspace.PlayerOne", "Name": "PlayerOne"}}
+    client[PLAY_BUTTON] = {"class": "TextButton", "gui": {"visible": True}, "actionable": True}
+    world = _played(tmp_path, map_pages_by_size=True, play={"client": client, "server": {}})
+    request = _state_request(0)
+
+    result = await _runner(world).run(request)
+
+    assert result.status is OperationStatus.COMPLETED, result.reason
+    parts = [e for e in result.evidence if e.name.startswith("place_state.")]
+    assert len(parts) > 1
+    assert all(len(e.content.encode()) <= EVIDENCE_ITEM_LIMIT_BYTES for e in parts)
+    assert result_defects(request, result) == []
+    held = _held(result)
+    assert len(held["instances"]) == 20_002
+    assert "PlayerOne" not in json.dumps(held)

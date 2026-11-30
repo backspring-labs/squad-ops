@@ -8,6 +8,7 @@ is the fixture's (``place_map_fixture``). The seam itself is entered at the prop
 from __future__ import annotations
 
 import copy
+import re
 
 import pytest
 
@@ -388,3 +389,39 @@ def test_an_addition_that_cant_be_read_is_refused_by_name(entry, says):
     [refusal] = verdict.refusals
     assert refusal.kind is RefusalKind.MALFORMED
     assert says in refusal.detail
+
+
+def test_a_state_read_travels_in_parts_and_comes_back_whole():
+    """Bug caught: a part dropped or reordered on the way, so the map is read from part of a
+    state and every path past the gap reads as unmapped."""
+    from squadops.remote_execution.place_map import state_evidence_parts, state_from_evidence
+
+    held = {"instances": DOOR_MAP["states"][0]["instances"], "values": [], "skipped": ["x"]}
+
+    parts = state_evidence_parts(held, limit=64)
+
+    assert len(parts) > 3 and all(len(c) <= 64 for _, c in parts)
+    assert state_from_evidence([("console.txt", "noise"), *reversed(parts)]) == held
+
+
+@pytest.mark.parametrize(
+    ("edit", "says"),
+    [
+        (lambda parts: parts[1:], "don't add up"),
+        (lambda parts: [*parts, parts[0]], "came twice"),
+        (lambda parts: [(parts[0][0].replace("-of-", "-of-9"), parts[0][1]), *parts[1:]],
+         "don't add up"),
+        (lambda parts: [(n, "AAAA" + c) for n, c in parts], "doesn't decode"),
+        (lambda parts: [], "parts [] of none"),
+    ],
+)  # fmt: skip
+def test_a_state_reads_evidence_that_doesnt_add_up_is_refused_by_name(edit, says):
+    """Bug caught: a missing, repeated or foreign part read as a smaller state, so the map
+    silently holds less than the place does."""
+    from squadops.remote_execution.place_map import state_evidence_parts, state_from_evidence
+
+    held = {"instances": DOOR_MAP["states"][0]["instances"], "values": [], "skipped": []}
+    parts = state_evidence_parts(held, limit=64)
+
+    with pytest.raises(PlaceMapError, match=re.escape(says)):
+        state_from_evidence(edit(parts))
