@@ -147,6 +147,15 @@ def proposal_context_from(
         raise ProposalContextMissing(f"campaign_proposal is incomplete: {e!r}") from e
 
 
+def _product_paths(inputs: dict[str, Any]) -> list[str] | None:
+    """#3181: every path at the head the proposal was shown (its ``source_repository`` view),
+    or ``None`` for a proposal shown no tree."""
+    repository = inputs.get("source_repository")
+    if not isinstance(repository, dict) or not isinstance(repository.get("paths"), list):
+        return None
+    return [str(p) for p in repository["paths"]]
+
+
 def _backlog_item(inputs: dict[str, Any], request: Any) -> dict[str, Any] | None:
     """The goal set's backlog item the request names, as its proposal was shown it, or ``None``
     on a Campaign without a goal set (§24ek)."""
@@ -498,7 +507,11 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
                             "type": "document",
                         }
                     ]
-                    if (outcome := increment_review(request, _backlog_item(inputs, request)))
+                    if (
+                        outcome := increment_review(
+                            request, _backlog_item(inputs, request), _product_paths(inputs)
+                        )
+                    )
                     else []
                 ),
             ],

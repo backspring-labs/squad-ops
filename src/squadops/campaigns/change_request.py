@@ -864,14 +864,23 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-def increment_review(request: ChangeRequest, item: Mapping[str, Any] | None = None) -> str:
+def increment_review(
+    request: ChangeRequest,
+    item: Mapping[str, Any] | None = None,
+    product_paths: Sequence[str] | None = None,
+) -> str:
     """§24ek: what the ruler reads first: the increment's main outcome, beside the backlog item
     it names when the Campaign has a goal set (``item``, its id, title and description), then
-    each declared coverage gap, which the approval accepts by its id. Empty for a request that
-    marks no main outcome and declares no gap. Derived, never stored in the request."""
+    each declared coverage gap, which the approval accepts by its id. #3181: then the
+    footprint, read against the paths the product holds (``product_paths``, every path at the
+    head the proposal was shown), when they're given. Empty for a request with none of the
+    three. Derived, never stored in the request."""
     main = next((s for s in request.prd_delta if s.main), None)
-    if main is None and not request.gaps:
+    footprint = footprint_against(request.footprint, product_paths)
+    if main is None and not request.gaps and not footprint:
         return ""
+    if main is None and not request.gaps:
+        return "\n".join(footprint) + "\n"
     lines = ["## Main outcome", ""]
     if main is None:
         lines.append("- none marked")
@@ -901,7 +910,42 @@ def increment_review(request: ChangeRequest, item: Mapping[str, Any] | None = No
                 for g in request.gaps
             ),
         ]
+    if footprint:
+        lines += ["", *footprint]
     return "\n".join(lines) + "\n"
+
+
+def footprint_against(footprint: Sequence[str], product_paths: Sequence[str] | None) -> list[str]:
+    """#3181: each footprint entry as the product holds it, for the ruler: a literal path is
+    held or new, and a glob reads with the count of files it matches. ``[]`` with no footprint,
+    or no paths to read it against. A new file is no refusal: it's an ordinary change, and so is
+    one sharing its name with a file elsewhere. The ruler reads whether a new path is the one
+    meant, as #3178's two approved footprints named a HUD that lived one directory deeper."""
+    if not footprint or product_paths is None:
+        return []
+    held = set(product_paths)
+    rows = []
+    for entry in footprint:
+        if "*" in entry or "?" in entry:
+            count = sum(1 for p in held if _path_match(p, entry))
+            where = (
+                f"a pattern matching {count} file{'s' * (count != 1)}"
+                if count
+                else ("a pattern matching **no file** the product holds")
+            )
+        else:
+            where = "held" if entry in held else "**new**: the product holds no file at this path"
+        rows.append(f"| `{_cell(entry)}` | {where} |")
+    return [
+        "## Footprint against the product",
+        "",
+        "A new path is an ordinary change. Read whether it's the one meant, beside the files the "
+        "product holds.",
+        "",
+        "| path | in the product |",
+        "|---|---|",
+        *rows,
+    ]
 
 
 def scenario_review(request: ChangeRequest) -> str:
