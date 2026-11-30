@@ -246,6 +246,17 @@ def cancel_run(
         print_success(f"Run {run_id} cancelled")
 
 
+def _approval_fields(task_instructions: Path | None, accept_gap: list[str]) -> dict[str, Any]:
+    """The increment gate approval's own fields: its task instructions (SIP-0110 Appendix A
+    §3.5) and the coverage gaps it accepts by id (SIP-0109 §24ek), each only when given."""
+    fields: dict[str, Any] = {}
+    if task_instructions is not None:
+        fields["task_instructions"] = _instructions_file(task_instructions)
+    if accept_gap:
+        fields["accepted_gaps"] = list(accept_gap)
+    return fields
+
+
 @app.command("gate")
 def gate_decision(
     ctx: typer.Context,
@@ -312,6 +323,13 @@ def gate_decision(
         "{text, task_types, carries_into?} for the ruled cycle's framing and build. Unlike "
         "--notes, these reach the tasks they name.",
     ),
+    accept_gap: list[str] = typer.Option(
+        [],
+        "--accept-gap",
+        help="The increment gate's approval only (SIP-0109 §24ek): a coverage gap the proposal "
+        "declares, accepted by its id. Repeat it for each; an approval that leaves one unaccepted "
+        "is refused.",
+    ),
 ):
     """Record a gate decision.
 
@@ -361,8 +379,7 @@ def gate_decision(
             gate_name, change_request, idempotency_key, classification, classification_rationale
         )
     )
-    if task_instructions is not None:
-        body["task_instructions"] = _instructions_file(task_instructions)
+    body.update(_approval_fields(task_instructions, accept_gap))
 
     try:
         client = _get_client(ctx)
