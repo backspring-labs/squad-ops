@@ -84,6 +84,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - a criterion that needs more than one player is refused, since no check plays a second client yet.
 
 ### Fixed
+- **A private product's play screenshots never reach a Release's records** (#3333, beside #3348): the attach step
+  leaves out, by type, any `play_screenshot.<n>.jpg` and any record holding a `squadops.play_screenshots/1` index. A
+  screenshot shows the product as a player sees it. A web product's own JPEGs aren't matched by their media type, so
+  they stay.
 - **A failed engine switch restores the TensorFold recipe that was serving** (#3353, SIP-0111 §9q): the switch reads
   the running container's recipe from its own command line before it stops anything, and restores it when a switch
   to another recipe fails. Ollama is restored only when no recipe was serving, or when that restoration fails too.
