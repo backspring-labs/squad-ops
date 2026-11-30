@@ -175,3 +175,46 @@ def test_a_call_the_multi_stream_arm_never_ran_is_counted_and_every_bar_is_requi
     assert reading["not_run_or_failed"] == 1
     with pytest.raises(SystemExit):
         ea.main(["streams", "plan.json", "--single", "x", "--multi", "y", "--out", "o.json"])
+
+
+def test_validity_is_read_paired_so_a_gain_offsets_a_loss_and_one_flip_in_a_small_seam_passes(
+    tmp_path,
+):
+    """#3340, the pre-registration's §5. Bug caught: a rate margin failing a 10-envelope seam on
+    one flip, or a candidate that lost one envelope and gained another read as a loss."""
+    envs = [f"e{i}" for i in range(10)]
+    ref = _arm(tmp_path, "ref", {e: {"wall_s": 1.0} for e in envs})
+    cand = _arm(tmp_path, "cand", {e: {"wall_s": 1.0} for e in envs})
+    ref_passed = dict.fromkeys(envs, True) | {"e9": False}
+    cand_passed = dict.fromkeys(envs, True) | {"e0": False}  # lost e0, gained e9
+    scores = _scores("ref", ref_passed) + _scores("cand", cand_passed)
+
+    reading = ea.compare(_plan(envs), ref, cand, scores, speed_bar=2.0, margin=0.05, resamples=50)
+
+    assert reading["overall"]["net_loss"] == 0
+    assert reading["overall"]["allowed_loss"] == 1
+    assert reading["validity_gate"] is True
+
+    cand_lost_two = dict.fromkeys(envs, True) | {"e0": False, "e1": False}
+    scores = _scores("ref", dict.fromkeys(envs, True)) + _scores("cand", cand_lost_two)
+    reading = ea.compare(_plan(envs), ref, cand, scores, speed_bar=2.0, margin=0.05, resamples=50)
+    assert reading["overall"]["net_loss"] == 2 and reading["validity_gate"] is False
+
+
+def test_a_streams_reading_of_two_arms_on_different_engines_is_refused(tmp_path):
+    """#3340. Bug caught: a 2-stream arm on one recipe read against a 1-stream arm on another, so
+    the throughput gain measured the recipe change, not the second stream."""
+    single = _arm(tmp_path, "one", {"a": {"wall_s": 1.0, "completion_tokens": 10}})
+    multi = _arm(tmp_path, "one-streams2", {"a": {"wall_s": 1.0, "completion_tokens": 10}})
+    for arm, recipe in (
+        (single, "qwen27b-nvfp4.yaml"),
+        (multi, "candidates/qwen27b-nvfp4-parallel2.yaml"),
+    ):
+        (arm / "held-out" / "manifest.json").write_text(
+            json.dumps(
+                {"settings": {"engine_identity": {"recipe": recipe, "command_line": [recipe]}}}
+            )
+        )
+
+    with pytest.raises(SystemExit, match="ran on different engines"):
+        ea.streams(_plan(["a"]), single, multi, throughput_bar=1.0, latency_bar=2.0)

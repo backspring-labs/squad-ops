@@ -675,6 +675,10 @@ class SetConfig:
     expected_squad_snapshot_prefix: str = ""
     frozen_deploy_commit: str = ""
     frozen_image_ids: dict[str, str] = field(default_factory=dict)
+    #: #3340: the TensorFold recipe the set is frozen on, by its path under the recipes' directory
+    #: (``candidates/qwen27b-nvfp4-parallel2.yaml``). Production's recipes share one image, so
+    #: the image ids can't say which configuration served. Empty on a set with no switched engine.
+    frozen_engine: str = ""
     #: ``{service: python_source}`` — "loaded, not built": run inside the container and
     #: recorded with the deploy identity (the pre-registration's own list, as data).
     loaded_checks: tuple[LoadedCheck, ...] = ()
@@ -863,6 +867,7 @@ def load_set_config(path: Path) -> SetConfig:
         expected_squad_snapshot_prefix=str(raw.get("expected_squad_snapshot_prefix") or ""),
         frozen_deploy_commit=str(raw.get("frozen_deploy_commit") or ""),
         frozen_image_ids=image_ids,
+        frozen_engine=str(raw.get("frozen_engine") or ""),
         loaded_checks=tuple(checks),
         records_dir=records_dir,
         pre_registration=str(raw.get("pre_registration") or ""),
@@ -1064,8 +1069,47 @@ def set_agent_services(cfg: SetConfig) -> tuple[str, ...]:
     return tuple(s for s in named_services(cfg) if s != "runtime-api")
 
 
+def running_engine() -> str:
+    """The recipe the running TensorFold container serves, read from its own command line
+    (#3340); ``"none"`` when no switched engine runs; ``"unrecognised"`` when it runs a command
+    line no recipe is exactly."""
+    from squadops.llm.tensorfold_recipe import RECIPES_DIR, known_recipes, running_recipe
+
+    proc = subprocess.run(
+        ["docker", "inspect", "squadops-tensorfold"], capture_output=True, text=True, check=False
+    )
+    if proc.returncode != 0:
+        return "none"
+    [info] = json.loads(proc.stdout)
+    found = running_recipe(
+        info.get("Args") or [],
+        (info.get("Config") or {}).get("Image", ""),
+        known_recipes(REPO / RECIPES_DIR),
+    )
+    return found.path if found else "unrecognised"
+
+
+def engine_problems(cfg: SetConfig, running: str) -> list[str]:
+    """A counting roll's engine (#3340): the set names the recipe it's frozen on whenever a
+    switched engine serves, and the engine serves exactly that one."""
+    if running == "none" and not cfg.frozen_engine:
+        return []
+    if not cfg.frozen_engine:
+        return [
+            f"counting roll with no frozen_engine in the set config, while TensorFold serves "
+            f"{running}: pre-register the recipe the set is frozen on"
+        ]
+    if running != cfg.frozen_engine:
+        return [
+            f"§7 ENGINE CHANGED: TensorFold serves {running}, the set is frozen on "
+            f"{cfg.frozen_engine}. Another configuration voids comparability."
+        ]
+    return []
+
+
 def deploy_identity(cfg: SetConfig) -> dict[str, str]:
     ids = {s: image_id(s) for s in named_services(cfg)}
+    ids["engine"] = running_engine()
     ids["head"] = sh(f"git -C {REPO} rev-parse --short HEAD")
     for check in cfg.loaded_checks:
         # A failed check must say WHY: an ImportError here is the "rebuild exited 0 with
@@ -1268,6 +1312,7 @@ def preflight(cfg: SetConfig, *, counting: bool, identity: dict[str, str]) -> li
     # SIP-0108 §4.4: the arms are compared BEFORE either is observed. A substrate that
     # drifted after the first roll cannot be undone, so this refuses the launch.
     problems.extend(comparison_problems(cfg))
+    problems.extend(engine_problems(cfg, running_engine()))
     for service, expected in cfg.frozen_image_ids.items():
         actual = image_id(service)
         if actual != expected:

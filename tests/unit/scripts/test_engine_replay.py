@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +19,15 @@ _spec = importlib.util.spec_from_file_location(
 er = importlib.util.module_from_spec(_spec)
 sys.modules["engine_replay"] = er
 _spec.loader.exec_module(er)
+#: The real reader, kept before the autouse stub replaces it (#3340).
+_REAL_ENGINE_IDENTITY = er.engine_identity
+
+
+@pytest.fixture(autouse=True)
+def _engine_identity(monkeypatch):
+    """No test reads the box's own TensorFold container (#3340): the engine serves the recipe a
+    test names, unless the test says otherwise."""
+    monkeypatch.setattr(er, "engine_identity", lambda recipe: {"recipe": recipe.name})
 
 
 def envelope(reasoning: str | None, max_tokens: int | None = 12288) -> dict:
@@ -662,3 +672,59 @@ def test_three_failures_stop_a_multi_stream_tensorfold_arm_and_zero_streams_is_r
     assert 3 <= len(sent) < 8
     with pytest.raises(SystemExit, match="at least 1"):
         er.run(plan, "held-out", None, "ollama", None, tmp_path, None, None, None, streams=0)
+
+
+def test_an_arm_is_refused_when_the_engine_isnt_serving_its_recipe_and_records_it_when_it_is(
+    tmp_path, monkeypatch
+):
+    """#3340. Bug caught: an arm labelled with the recipe its ``--recipe`` names while the engine
+    served another, so a qualification's arms would compare one configuration with itself."""
+    import yaml as _yaml
+
+    from squadops.llm.tensorfold_recipe import serve_args
+
+    root = Path(__file__).resolve().parents[3] / "infra" / "tensorfold" / "recipes"
+    qualified, parallel = (
+        root / "qwen27b-nvfp4.yaml",
+        root / "candidates" / "qwen27b-nvfp4-parallel2.yaml",
+    )
+    doc = _yaml.safe_load(parallel.read_text())
+    inspected = [{"Args": serve_args(doc), "Config": {"Image": doc["image"]}, "Image": "sha256:tf"}]
+    monkeypatch.setattr(
+        er.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(inspected), ""),
+    )
+    identity = _REAL_ENGINE_IDENTITY(parallel)
+    assert identity["recipe"] == "candidates/qwen27b-nvfp4-parallel2.yaml"
+    assert identity["command_line"] == serve_args(doc)
+    with pytest.raises(SystemExit, match="isn't serving"):
+        _REAL_ENGINE_IDENTITY(qualified)
+
+
+def test_a_fresh_split_draws_after_its_date_and_tops_each_seam_up_to_the_floor(
+    tmp_path, monkeypatch
+):
+    """#3340, the pre-registration's §2. Bug caught: a seam with one stratum read on 8 envelopes,
+    where its validity bar can't tell a flip from a regression; or a date read into the query
+    unchecked."""
+    asked: list[str] = []
+    rows = [f"r{i}|development.correction_repair|repair|stack_a|s{i}" for i in range(30)]
+    rows += [f"b{i}|builder.assemble|build_authoring|stack_a|t{i}" for i in range(30)]
+
+    def psql(sql):
+        asked.append(sql)
+        return "\n".join(rows)
+
+    monkeypatch.setattr(er, "psql", psql)
+    out = tmp_path / "split.json"
+
+    er.select(out, 3310, "2026-10-12", 20)
+
+    split = json.loads(out.read_text())
+    held = {k: len(v["held_out"]) for k, v in split["strata"].items()}
+    assert held == {"builder.assemble|stack_a": 20, "development.correction_repair|stack_a": 20}
+    assert "captured_at > '2026-10-12'" in asked[0]
+    assert (split["seam_floor"], split["captured_after"]) == (20, "2026-10-12")
+    with pytest.raises(ValueError):
+        er.select(out, 3310, "2026-10-12' or '1'='1", 20)

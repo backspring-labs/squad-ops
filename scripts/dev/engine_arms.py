@@ -18,8 +18,10 @@ order. The rules are ``engine_gates``':
   ``MIN_ENVELOPES`` envelopes is unbounded.
 
 Speed is the median wall-clock ratio, candidate over reference, against ``--speed-bar``, with
-truncation no higher than the reference's. Validity is the first-answer pass rate against the
-reference's, within ``--validity-margin``, overall and in each seam.
+truncation no higher than the reference's. Validity is read paired, on the same envelopes: the
+**net loss** (envelopes the reference passed and the candidate failed, less the reverse) is at most
+``max(1, ⌊margin · n⌋)``, overall and in each seam, so a small seam isn't failed by one flip (#3340).
+Each arm's engine identity, recorded at its start, is named in the reading.
 
 **``streams``:** an arm at N streams against the same calls at one stream:
 - **aggregate throughput:** completion tokens over the arm's span, ``max(t_end_s) - min(t_start_s)``, the
@@ -27,6 +29,9 @@ reference's, within ``--validity-margin``, overall and in each seam.
 - **each call's latency:** its wall-clock at N streams over the same call's at one, the median against
   ``--latency-bar``, with the 90th percentile and the time-to-first-token ratio beside it;
 - **fairness:** each stream's share of the completion tokens.
+
+Two arms recorded on different engines (their identities, #3340) are refused: a streams reading
+compares one engine at two stream counts.
 
 Every bar is an argument and none has a default. The bars are the pre-registration's (the plan's §0.7,
 deliverables 12 and 13), written before the run, never this script's.
@@ -130,6 +135,20 @@ def interval(ps: list[dict], resamples: int = RESAMPLES, seed: int = BOOT_SEED) 
     return out
 
 
+def net_loss(ps: list[dict]) -> int:
+    """Validity read paired (#3340; the parallel-2 pre-registration's §5): the envelopes the
+    reference passed and the candidate failed, less the reverse, on the same envelopes."""
+    return sum(p["ref_pass"] and not p["cand_pass"] for p in ps) - sum(
+        p["cand_pass"] and not p["ref_pass"] for p in ps
+    )
+
+
+def allowed_loss(n: int, margin: float) -> int:
+    """The net loss a group of ``n`` may carry: ``margin`` of it, and never fewer than one, so a
+    small group isn't failed by a single flip."""
+    return max(1, int(margin * n))
+
+
 def gate(ps: list[dict], speed_bar: float, margin: float, resamples: int = RESAMPLES) -> dict:
     """One group's readings and verdicts: observed, and bounded where the interval allows."""
     point = _readings(ps)
@@ -146,7 +165,9 @@ def gate(ps: list[dict], speed_bar: float, margin: float, resamples: int = RESAM
         "speed_observed": timed
         and point["median_ratio"] <= speed_bar
         and point["truncation_diff"] <= 0,
-        "validity_observed": point["pass_diff"] >= -margin,
+        "net_loss": net_loss(ps),
+        "allowed_loss": allowed_loss(len(ps), margin),
+        "validity_observed": net_loss(ps) <= allowed_loss(len(ps), margin),
     }
     if envelopes < MIN_ENVELOPES:
         return reading | {"bounded": False}
@@ -196,6 +217,8 @@ def compare(
         "plan_sha256": plan.get("sha256"),
         "reference": reference.name,
         "candidate": candidate.name,
+        "reference_engine": identity(reference),
+        "candidate_engine": identity(candidate),
         "bars": {"speed": speed_bar, "validity_margin": margin},
         "overall": overall,
         "by_seam": by_seam,
@@ -203,6 +226,15 @@ def compare(
         "validity_gate": overall["validity_observed"]
         and all(g["validity_observed"] for g in by_seam.values()),
     }
+
+
+def identity(arm: Path) -> dict | None:
+    """The engine's identity the arm recorded at its start (#3340), or ``None`` for an arm
+    recorded before it, or on an engine that records none."""
+    manifest = arm / "held-out" / "manifest.json"
+    if not manifest.exists():
+        return None
+    return (json.loads(manifest.read_text()).get("settings") or {}).get("engine_identity")
 
 
 def _span(arm: dict) -> float:
@@ -226,6 +258,13 @@ def _p90(values: list[float]) -> float | None:
 def streams(
     plan: dict, single: Path, multi: Path, throughput_bar: float, latency_bar: float
 ) -> dict:
+    engines = identity(single), identity(multi)
+    if engines[0] is not None and engines[1] is not None and engines[0] != engines[1]:
+        raise SystemExit(
+            f"{single.name} and {multi.name} ran on different engines "
+            f"({engines[0]['recipe']}, {engines[1]['recipe']}): a streams reading compares one "
+            "engine at two stream counts"
+        )
     one, many = rows(single / "held-out"), rows(multi / "held-out")
     seeds = {int(g): s for g, s in plan["seeds"].items()}
     keys = [(eid, seeds[g]) for eid, g in plan["order"]]
@@ -250,6 +289,7 @@ def streams(
         "plan_sha256": plan.get("sha256"),
         "single": single.name,
         "multi": multi.name,
+        "engine": engines[1] or engines[0],
         "streams": max((int(r.get("streams") or 1) for r in many.values()), default=1),
         "bars": {"throughput": throughput_bar, "latency": latency_bar},
         "calls": len(keys),
