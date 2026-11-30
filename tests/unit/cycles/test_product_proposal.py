@@ -586,3 +586,5 @@ async def test_a_proposal_on_a_mapped_place_is_given_its_map(tmp_path, monkeypat
     assert asked == [repo.second_commit]
     assert [r.scenario.scenario_id for r, _ in port.requests] == ["start", "crate_open"]
     assert "tally/report.py" in port.requests[0][0].source_files
+    owner = port.requests[0][1]
+    assert (owner.cycle_id, owner.campaign_id) == ("cyc_inc", "cmp_tally00001")

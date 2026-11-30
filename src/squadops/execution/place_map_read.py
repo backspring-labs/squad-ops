@@ -159,7 +159,8 @@ async def _read(
             staged[path] = content.decode("utf-8")
         except UnicodeDecodeError:
             continue
-    owner = OperationOwner(cycle.cycle_id, _campaign_of(cycle))
+    # As the baseline's plays are owned (#3236): the cycle's cancel and its Campaign's abort stop it.
+    owner = OperationOwner(cycle.cycle_id, cycle.campaign_id or None)
     dispatch = uuid4().hex[:12]
     reads = []
     provenance: dict[str, str] = {}
@@ -256,8 +257,3 @@ async def _store(cycle: Cycle, vault: Any, document: Mapping[str, Any], key: Map
         ),
         content,
     )
-
-
-def _campaign_of(cycle: Cycle) -> str | None:
-    block = cycle.resolved_config().get("campaign_proposal") or {}
-    return str(block.get("campaign_id") or "") or None

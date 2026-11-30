@@ -157,10 +157,10 @@ class _Vault:
 def _cycle():
     return SimpleNamespace(
         cycle_id="cyc_inc",
+        campaign_id="cmp_1",
         project_id="proj_place",
         skillset_record={},
         source_context=SimpleNamespace(pinned_commit="c" * 40),
-        resolved_config=lambda: {"campaign_proposal": {"campaign_id": "cmp_1"}},
     )
 
 
