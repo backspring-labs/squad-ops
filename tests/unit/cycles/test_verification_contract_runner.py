@@ -64,6 +64,12 @@ def _env_gap(criterion: dict, outcome) -> bool:
     )
 
 
+def _named(criterion: dict, outcome) -> str:
+    """#3375: a check that didn't pass, with what the runner recorded of it, such as an
+    install's stderr tail, so a CI flake names its cause and reads apart from a defect."""
+    return f"{criterion['id']} -> {outcome.status} ({outcome.reason}): {outcome.actual}"
+
+
 def test_structural_criteria_selects_only_evaluator_backed_checks():
     checks = {c["check"] for c, _ in structural_criteria(_contract())}
     assert checks == {
@@ -95,9 +101,7 @@ def test_every_structural_criterion_passes_on_bare_skeleton(tmp_path):
         outcome = evaluate_structural(criterion, tmp_path, fill_file=fill_file)
         if _env_gap(criterion, outcome):
             continue  # #462: node-requiring checks skip where npm is absent
-        assert outcome.status == "passed", (
-            f"{criterion['id']} -> {outcome.status} ({outcome.reason})"
-        )
+        assert outcome.status == "passed", _named(criterion, outcome)
 
 
 def test_structural_criteria_still_pass_with_reference_fill(tmp_path):
@@ -111,7 +115,7 @@ def test_structural_criteria_still_pass_with_reference_fill(tmp_path):
         outcome = evaluate_structural(criterion, tmp_path, fill_file=fill_file)
         if _env_gap(criterion, outcome):
             continue  # #462: node-requiring checks skip where npm is absent
-        assert outcome.status == "passed"
+        assert outcome.status == "passed", _named(criterion, outcome)
 
 
 def test_endpoint_defined_fails_when_routes_file_missing(tmp_path):
