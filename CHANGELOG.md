@@ -28,6 +28,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   the map holds about 13,000 instances in each of three states. Against it, #3298's hand play's failed click is
   refused before any play.
 
+- **A scenario can walk the character to a named instance** (#3330; SIP-0117 R5.40; the 2.10 plan's item 1):
+  - `move_to_instance` arrives within a stated tolerance in three dimensions, recording the target, where the
+    character ended and the distance. A walk that stops short is told apart from a deadline;
+  - `move_until` arrives when a declared reading holds, for a target behind a transition such as a teleport, and
+    records where the character stood when it held;
+  - either fails the setup naming its target. The reader stays `roblox-studio/1`, and each play names the
+    vocabulary's content digest.
+
 ### Fixed
 - **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
   (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's

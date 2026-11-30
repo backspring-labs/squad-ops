@@ -2408,6 +2408,55 @@ the types in it. Its type mistakes stay the ruling's to catch, and the map shows
 - **The check,** in `tests/unit/remote_execution/test_place_map.py`: each way a scenario reaches past the map, the
   map document's refusals, and the identity of a request that adds nothing.
 
+## R5.40 A move to a named instance, arriving within a tolerance or by a declared reading (#3330, 2026-11-30; R5.8, R5.39; the 2.10 plan's item 1, D1)
+
+**What changed.** `roblox-studio/1` gains two actions. Each fails the setup, naming its target, when it doesn't
+arrive:
+- **`move_to_instance {path, tolerance, deadline_s}`** walks the character to a named part or model, and arrives
+  when the character's root is within `tolerance` studs of it in three dimensions.
+  - **The target's position** is read from the place: a part's `Position`, or a model's `WorldPivot`, never typed by
+    the scenario.
+  - **The play log records** the target, its position, where the character ended and the distance.
+  - **A walk that stands still short of the target** for 3 s reads as stopped short, apart from a deadline. That's a
+    blocked path, or the engine giving its move up.
+- **`move_until {path, observe, expect, deadline_s}`** walks the character to a named instance, and arrives when the
+  declared reading holds.
+  - **What it's for:** a target behind a gameplay transition, such as a teleport that freezes the character, is
+    waited out by its reading, never by a fixed sleep.
+  - **The play log records** where the character stood when the reading first held. That's the transition's
+    evidence: a teleport puts it far from the instance walked to.
+
+**The reader keeps its id.** The two actions are additive: no existing action reads differently, and every frozen
+`roblox-studio/1` scenario stays valid. A cycle's kept vocabulary copy without them refuses a scenario that uses
+them when it's frozen, by name. D1's "the vocabulary's next version" is recorded as the vocabulary's content digest:
+- each play's `ran_with` names it (`vocabulary`), beside the reader's id;
+- a frozen criterion names it through its supplier skillset's digest, which covers the kept vocabulary file.
+
+The Spark lane agreed both, 2026-11-30. Items 2 and 7 move the digest the same way.
+
+**The evidence.**
+- **Why:** #3298's live proof had to type the portal's point, with its height corrected by hand.
+- **Read live on 2026-11-30,** on the Mac's pinned Studio, the local test place and Tower Ascension's baseline, from
+  this branch:
+  - **A walk to a shop's anchor part** (tolerance 5) arrived 1.9 studs from it.
+  - **A walk to the tower's portal** (`move_until` on the floor title's text) arrived when the reading held. The
+    character then stood about 600 studs from the portal, on the first floor, which is a teleport and not a walk.
+    The scenario's assertion on the floor's title passed.
+  - **A walk with a 0.1-stud tolerance** stopped short 2.6 studs from its target and stood still. The setup failed,
+    naming the target and the distance.
+
+**Where it reaches:** the place map's check (R5.39) treats both as actions that name a path, so only the path must
+be on the map; neither acts on a control. `play-scenario-authoring` lists both, and prefers `move_to_instance` to a
+typed point.
+
+**The tests** are in `tests/unit/remote_execution/test_roblox_studio_move_to_instance.py`, entered at
+`RobloxStudioRunner.run`:
+- an arrival at a part and at a model, with what the log records;
+- a walk that stops short;
+- a target that isn't there;
+- a transition's reading holding, with where it held;
+- a reading that never holds.
+
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed

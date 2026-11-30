@@ -119,6 +119,8 @@ can't be addressed. Never name a person's account: `@player` stands for whoever 
 | `click_gui` | `path` | clicks a visible GUI object with the mouse |
 | `hold_key` | `key` (a `KeyCode` name, such as `W`), `seconds` | holds a key down |
 | `move_to` | `point` (`[x, y, z]`), `deadline_s` | walks the character to within a stud of a point |
+| `move_to_instance` | `path`, `tolerance` (studs), `deadline_s` | walks the character to a named part or model, and arrives within `tolerance` studs of it. Prefer it to `move_to`: the place's own instance says where it is |
+| `move_until` | `path`, `observe`, `expect`, `deadline_s` | walks the character to a named instance, and arrives when the reading holds. Use it for a target behind a transition, such as a teleport: the reading is the arrival, never a fixed wait |
 
 | observation | arguments | reads |
 |---|---|---|
