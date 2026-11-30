@@ -1,12 +1,14 @@
 ---
 template_id: request.proposal_place_map
-version: "1"
+version: "2"
 required_variables:
   - baseline_tree
   - reader
   - state_lines
   - instance_lines
   - value_lines
+optional_variables:
+  - omitted_section
 ---
 ### The place's map, read on tree `{{baseline_tree}}`
 
@@ -28,7 +30,7 @@ exists isn't always shown, and one that is shown isn't always active:
 **Its values,** each by the observation that reads it, with the type it holds. Compare a value only
 with one of its type: a number with a number, text with text:
 
-{{value_lines}}
+{{value_lines}}{{omitted_section}}
 
 **What your change adds.** A scenario may read an instance or a value your change adds, which the
 map can't hold yet. Name each one in `adds`, beside `footprint`: an instance by its path, a value by

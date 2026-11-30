@@ -274,6 +274,8 @@ async def test_the_roblox_squad_covers_what_the_first_milestone_requires(catalog
         ("game.gameplay_implementation", "", "neo"),
         ("game.unit_tests", "headless", "eve"),
         (SCENARIO, "play", "eve"),
+        # SIP-0117 R5.39 (#3332): the place's map, read by the runtime before a proposal.
+        ("game.place_map", "play", "eve"),
     ]
 
 
@@ -308,3 +310,28 @@ async def test_the_roblox_squad_is_the_tensorfold_roster_without_its_builder():
 
     assert roster(squad) == roster(served)
     assert [a.agent_id for a in squad.agents if a.role == "builder"] == []
+
+
+async def test_the_roblox_record_resolves_a_scenarios_operation_and_the_maps_apart(catalog):
+    """SIP-0117 R5.39 (#3332), on the record the deploy's squad gets. Bug caught: the map's
+    contract runs an operation in play mode too, so the scenario's resolver, which took the one
+    such contract, read two suppliers and refused every Roblox scenario; or the map read
+    resolved to the scenario's tool."""
+    from squadops.capabilities.operation_supply import map_operation, scenario_operation
+    from squadops.cycles.skillset_record import skillset_record_and_content
+
+    squad = await ConfigSquadProfile(yaml_path=SQUAD_PROFILES).get_profile(SQUAD)
+    record, _content = skillset_record_and_content(squad, "roster", NAMED, catalog)
+
+    scenario = scenario_operation(record, catalog)
+    place = map_operation(record, catalog)
+
+    assert (scenario.contract, scenario.mode, scenario.role) == (
+        "game.scenario_verification",
+        "play",
+        "qa",
+    )
+    assert place is not None
+    assert (place.contract, place.mode, place.role) == ("game.place_map", "play", "qa")
+    assert (place.provider, place.operation) == (PROVIDER, "read_place_state")
+    assert (scenario.provider, scenario.operation) == (PROVIDER, OPERATION)

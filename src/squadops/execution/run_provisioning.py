@@ -84,12 +84,16 @@ class RunProvisioning:
         "_prepare_cycle_for_run",
         "_project_registry",
         "_proposal_evidence",
+        # SIP-0117 R5.39 part 3 (#3332): the place's map is read before a proposal, through the
+        # runtime's own port, and keyed on the tools of the worker that serves it.
+        "_remote_execution",
         "_seed_checkout_artifacts",
         "_seed_skeleton_artifacts",
         "_seed_verification_scaffold_artifacts",
         "_seeded_manifest_for_authoring",
         "_source_repository",
         "_squad_profile",
+        "_worker_registry",
     )
 
     def __init__(self, *, executor: Callable[[], Any]) -> None:
@@ -216,6 +220,8 @@ class RunProvisioning:
             # SIP-0115 §5.2: a goal-set Campaign's goal set and its backlog, as it stands on it.
             goal_sets=self._goal_set_registry,
             campaigns=self._campaign_registry,
+            remote_execution=self._remote_execution,
+            worker_registry=self._worker_registry,
         )
         # SIP-0112 H.8: a source-backed plan's authors are shown where a blocking gap stops the
         # work, before either plan gate refuses a plan that goes there.

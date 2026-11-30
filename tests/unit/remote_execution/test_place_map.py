@@ -391,6 +391,134 @@ def test_an_addition_that_cant_be_read_is_refused_by_name(entry, says):
     assert says in refusal.detail
 
 
+def _large_map(parts: int = 13_000) -> PlaceMap:
+    """A map the size of the live read of Tower Ascension (about 13,000 instances a state):
+    the fixture's controls, buried under a deep screen, among ``parts`` plain parts, each with a
+    stated property, and a few hundred attributes."""
+    document = door_map()
+    start = document["states"][0]
+    start["instances"] = [
+        *start["instances"],
+        {"path": "PlayerGui.Deck.Crate.Rack.Dial.Lever2", "class": "TextButton",
+         "context": "client", "visible": True, "actionable": True},
+        *({"path": f"Workspace.Yard.Row{n // 100}.Part{n}", "class": "Part",
+           "context": "server"} for n in range(parts)),
+    ]  # fmt: skip
+    start["values"] = [
+        *start["values"],
+        *({"kind": "property", "path": f"Workspace.Yard.Row{n // 100}.Part{n}",
+           "name": "Transparency", "type": "number", "context": "server"} for n in range(parts)),
+        *({"kind": "attribute", "path": f"Workspace.Yard.Row{n}", "name": "Gauge",
+           "type": "number", "context": "server"} for n in range(300)),
+    ]  # fmt: skip
+    document["states"] = [start]
+    return PlaceMap.from_document(document)
+
+
+def test_the_view_of_a_whole_places_map_fits_its_budget_and_says_what_it_leaves_out():
+    """Part 3, the Spark's two asks. Bugs caught: a whole place's map rendered into the request,
+    past any model's room (the live read is about 13,000 instances a state); a selection the
+    proposer can't tell is one; counts that don't add up to the map."""
+    from squadops.remote_execution.place_map import OMITTED_CONTAINERS, VIEW_CHARS, map_view
+
+    place_map = _large_map()
+    view = map_view(place_map)
+
+    listed = "\n".join((*view.instance_lines, *view.value_lines))
+    assert len(listed) <= VIEW_CHARS
+    assert len("\n".join(view.omitted_lines)) < 4_000
+    assert len(view.omitted_lines) <= OMITTED_CONTAINERS + 1
+    held = {(i.context, i.path) for i in place_map.states[0].instances}
+    values = {(v.context, v.kind, v.path, v.name) for v in place_map.states[0].values}
+    assert view.listed_instances + view.omitted_instances == len(held)
+    assert view.listed_values + view.omitted_values == len(values)
+    assert view.omitted_instances > 12_000
+    assert any(line.startswith("- `Workspace.Yard.Row") for line in view.omitted_lines)
+
+
+def test_the_view_lists_what_a_scenario_acts_on_and_reads_before_plain_parts():
+    """Bug caught: the selection cut by path order, so a control deep under a screen, or an
+    attribute a scenario keys a rule on, is left out while plain parts fill the budget."""
+    from squadops.remote_execution.place_map import map_view
+
+    view = map_view(_large_map())
+
+    assert any("`PlayerGui.Deck.Crate.Rack.Dial.Lever2` TextButton" in line
+               for line in view.instance_lines)  # fmt: skip
+    assert "- attribute `Workspace.Door` `Gauge`: number, server" in view.value_lines
+    # Every attribute is listed before the budget is spent on plain parts' properties.
+    assert sum(" `Gauge`: number" in line for line in view.value_lines) == 301
+    assert view.omitted_values > 0 and view.omitted_instances > 12_000
+
+
+def test_a_map_that_fits_is_shown_whole_and_says_nothing_is_left_out():
+    """Bug caught: a small place's map reduced for no reason, or told it's a selection when the
+    proposer was shown all of it."""
+    from squadops.remote_execution.place_map import map_view
+
+    view = map_view(_MAP)
+
+    assert list(view.instance_lines) == instance_lines(_MAP)
+    assert list(view.value_lines) == value_lines(_MAP)
+    assert (view.omitted_lines, view.omitted_instances, view.omitted_values) == ((), 0, 0)
+
+
+def test_the_view_fills_its_budget_tier_by_tier():
+    """Each budget one line larger lists the next item in the view's order: a control, then a
+    screen, then a value the map lists whole, then the rest of the GUI, then a property, then a
+    plain part. Bugs caught: a tier dropped or reordered, so under a tight budget a screen's
+    decoration crowds out the control a scenario clicks or the attribute it reads."""
+    from squadops.remote_execution.place_map import map_view
+
+    document = door_map(enumerates=["attribute"])
+    start = document["states"][0]
+    start["instances"] = [
+        {"path": "PlayerGui.DeckOfTheLongestScreenName", "class": "ScreenGui", "context": "client", "visible": True},
+        {"path": "PlayerGui.DeckOfTheLongestScreenName.Frame", "class": "Frame", "context": "client", "visible": True},
+        {"path": "PlayerGui.DeckOfTheLongestScreenName.Frame.Lever", "class": "TextButton", "context": "client",
+         "visible": True, "actionable": True},
+        {"path": "Workspace.Yard", "class": "Part", "context": "server"},
+    ]  # fmt: skip
+    start["values"] = [
+        {"kind": "property", "path": "Workspace.Yard", "name": "Transparency", "type": "number",
+         "context": "server"},
+        {"kind": "attribute", "path": "Workspace.Yard", "name": "Gauge", "type": "number",
+         "context": "server"},
+    ]  # fmt: skip
+    document["states"] = [start]
+    place_map = PlaceMap.from_document(document)
+    inst, vals = instance_lines(place_map), value_lines(place_map)
+    by_text = {line: line for line in (*inst, *vals)}
+    order = [
+        next(line for line in inst if "Frame.Lever`" in line),
+        next(line for line in inst if "`PlayerGui.DeckOfTheLongestScreenName` " in line),
+        next(line for line in vals if "`Gauge`" in line),
+        next(line for line in inst if "`PlayerGui.DeckOfTheLongestScreenName.Frame` " in line),
+        next(line for line in vals if "`Transparency`" in line),
+        next(line for line in inst if "`Workspace.Yard` " in line),
+    ]
+    assert set(order) == set(by_text)
+    # The screen's line is longer than the value's, so a value ranked above the screen would fit
+    # in the screen's room, and the order is visible in what's listed.
+    assert len(order[1]) > len(order[2])
+
+    for n in range(1, len(order) + 1):
+        view = map_view(place_map, budget=sum(len(line) + 1 for line in order[:n]))
+        assert set((*view.instance_lines, *view.value_lines)) == set(order[:n]), n
+
+
+def test_the_view_sums_the_containers_past_the_ones_it_names():
+    """Bug caught: past ``OMITTED_CONTAINERS``, the remaining containers dropped from the count,
+    so the proposer is told less is left out than is."""
+    from squadops.remote_execution.place_map import OMITTED_CONTAINERS, map_view
+
+    view = map_view(_large_map())
+
+    assert len(view.omitted_lines) == OMITTED_CONTAINERS + 1
+    assert view.omitted_lines[-1].startswith("- and ")
+    assert "more containers, holding" in view.omitted_lines[-1]
+
+
 def _packed(held: dict) -> list[tuple[str, str]]:
     from squadops.remote_execution.place_map import state_evidence_parts
 
@@ -402,7 +530,13 @@ def test_a_state_read_travels_in_parts_and_comes_back_whole():
     state and every path past the gap reads as unmapped."""
     from squadops.remote_execution.place_map import state_evidence_parts, state_from_evidence
 
-    held = {"instances": DOOR_MAP["states"][0]["instances"], "values": [], "skipped": ["x"]}
+    held = {
+        "instances": DOOR_MAP["states"][0]["instances"],
+        "values": [],
+        "skipped": ["x"],
+        "enumerates": ["attribute"],
+        "controls": ["click_gui"],
+    }
 
     parts = state_evidence_parts(held, limit=64)
 
@@ -428,8 +562,43 @@ def test_a_state_reads_evidence_that_doesnt_add_up_is_refused_by_name(edit, says
     silently holds less than the place does."""
     from squadops.remote_execution.place_map import state_evidence_parts, state_from_evidence
 
-    held = {"instances": DOOR_MAP["states"][0]["instances"], "values": [], "skipped": []}
+    held = {
+        "instances": DOOR_MAP["states"][0]["instances"],
+        "values": [],
+        "skipped": [],
+        "enumerates": ["attribute"],
+        "controls": ["click_gui"],
+    }
     parts = state_evidence_parts(held, limit=64)
 
     with pytest.raises(PlaceMapError, match=re.escape(says)):
         state_from_evidence(edit(parts))
+
+
+def test_a_value_the_map_lists_whole_comes_before_a_screens_inner_gui():
+    """Bug caught: values of a kind the map lists whole (the attributes a scenario keys rules
+    on) ranked with plain properties, below every screen's inner frames, so a GUI-heavy place
+    spends the budget on frames and drops the attributes."""
+    from squadops.remote_execution.place_map import map_view
+
+    document = door_map(enumerates=["attribute"])
+    start = document["states"][0]
+    start["instances"] = [
+        {"path": "PlayerGui.S", "class": "ScreenGui", "context": "client", "visible": True},
+        {"path": "PlayerGui.S.F", "class": "Frame", "context": "client", "visible": True},
+        {"path": "Workspace.AVeryLongContainerName", "class": "Part", "context": "server"},
+    ]  # fmt: skip
+    start["values"] = [
+        {"kind": "attribute", "path": "Workspace.AVeryLongContainerName", "name": "Gauge",
+         "type": "number", "context": "server"},
+    ]  # fmt: skip
+    document["states"] = [start]
+    place_map = PlaceMap.from_document(document)
+    screen = next(line for line in instance_lines(place_map) if "`PlayerGui.S` " in line)
+    inner = next(line for line in instance_lines(place_map) if "`PlayerGui.S.F` " in line)
+    [value] = value_lines(place_map)
+    assert len(inner) < len(value)
+
+    view = map_view(place_map, budget=len(screen) + len(value) + 2)
+
+    assert set((*view.instance_lines, *view.value_lines)) == {screen, value}

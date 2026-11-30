@@ -217,7 +217,7 @@ phases are in its own ledger.
 | B-1: GameBench-01 on more than one engine, and governed publishing | **unplaced**, deliberately: later and optional, never a prerequisite for Roblox (R2.10) | — |
 | 2.10 item 1: a play action that moves to a named instance or a declared gameplay state, its arrival read within a stated tolerance in three dimensions and recorded, a transition waited out by a declared reading, and a non-arrival failing the setup by name (R5.40) | **shipped** | 2.10 (PR #3360; closed #3330) |
 | 2.10 item 2: a reading compared with an earlier step's reading (changed, unchanged, or moved by an amount within a band), carrying both readings' session, each one's age and the elapsed time measured between them (a numbered amendment in the building PR) | **placed** | 2.10, #3331 |
-| 2.10 item 3: a map of the place for the proposer, with gameplay states, existence, visibility and actionability kept apart, and value types, read by a check at the proposal seam (a numbered amendment in the building PR) | **placed** | 2.10, #3332 |
+| 2.10 item 3: a map of the place for the proposer, with gameplay states, existence, visibility and actionability kept apart, and value types, read by a check at the proposal seam (R5.39) | **shipped** | 2.10 (PRs #3342, #3347, #3350; closed #3332) |
 | 2.10 item 4: one screenshot per play step, tied to its play's source revision, place pin, scenario and session; never an assertion (a numbered amendment in the building PR) | **placed** | 2.10, #3333 |
 | 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (a numbered amendment in the building PR) | **placed** | 2.10, #3336 |
 | A private product's place map, declared states and state reads are left out of a Release's records by type, named with their reason, whatever a withhold list says (R5.39's evidence; `attach_release_records.py`) | **shipped** | 2.10 (PR #3349, closing #3348) |
@@ -2358,10 +2358,8 @@ person:
 
 **Not built in this part, and placed under #3332:**
 - **Part 2, the read itself:** built, below.
-- **Part 3, the map per baseline:** the Campaign obtains a map on each increment's baseline tree, so each proposal
-  is shown the current one. Until part 3, the check runs only where a cycle's input carries a map. **A
-  scenario proposal on a place with no map isn't refused for the lack of one yet:** that requirement lands with
-  part 3, when a Campaign can supply the map.
+- **Part 3, the map per baseline:** built, below. A cycle whose squad reads a map is given one, or fails before
+  its proposal is generated.
 - **A state-aware check:** the check asks whether a clicked control is actionable in some state, not in the state
   the play has reached at that step. The proposer is shown each state's readings, and a person still rules on the
   route.
@@ -2394,6 +2392,35 @@ view, and the check keeps the whole map:
 - it says what it leaves out;
 - a test pins its size on a map this large;
 - an addition the view leaves out and the map holds is refused naming the full map.
+
+**Part 3 as built: a map per baseline, and the proposer's view** (2026-11-30, #3332; with SIP-0118 R5.9). Part 3's
+design was agreed with the Spark lane before it was built, after five points of its review:
+
+| Point | As built | Why |
+|---|---|---|
+| **The contract** | `game.place_map` (mode `play`, over `qa.run_remote_operation`). `roblox-studio-qa` version 2 declares it, with the tool `read_place_state`, and the Roblox development profile needs it of the qa role (SIP-0118 R5.9). `scenario_operation` leaves it out, and `map_operation` resolves it | One contract gives one tool (`tool_request`). Both contracts run an operation in `play` mode, so without the exclusion every Roblox scenario read two suppliers and was refused. A test on the record the deploy's squad gets pins both |
+| **Required at creation** | Creation's tool check reads every offered contract's tools, so a Roblox cycle whose worker can't serve `read_place_state` is refused at creation | A proposal now depends on the worker being online, and a missing worker must be found at creation, not 75 s into a read |
+| **The states** | The product's declaration, `.squadops/place_states.json` at the pinned commit. Its owner can reserve the path from a cycle's change. A cycle whose record offers the map, on a product that declares none, fails at provisioning, before the proposal's generation | A refusal at validation would spend a whole generation to refuse every scenario criterion |
+| **Where it's read** | `product_proposal_input`, at `RunProvisioning.prepare`, through the runtime's own port (`RegistryRemoteExecution`). The read is owned by the cycle and its Campaign, as a baseline's play is, so a cancel stops it | Before the proposal is composed, so the map reaches its input |
+| **The cache** | A map is stored in the vault (`place_map`) under (project, tree, the states' digest, the digest of the serving worker's tools), and is reused only on all four. When the live workers that serve the read hold different tools, the map is read fresh and never reused. The map's provenance carries the key | A changed states file, or a harness fix that moves the worker's tools, would otherwise reuse a map nobody read on them (the Spark's review) |
+| **A state not reached** | A read that doesn't complete, that the requester can't read, or whose reading didn't hold after its route fails the run as infrastructure (`INFRASTRUCTURE_FAILED`). Nothing is stored | A setup wait that times out doesn't stop a scenario, so without the check a map labelled with one state could hold another. Infrastructure, so the certification's record counts it apart from the squad's attempts |
+| **The reader's declarations** | Each state read carries the kinds its read lists whole and its actions that act on a control. The map takes them from the read | Core names no engine, so the reader says which of its kinds and actions these are |
+| **The proposer's view** | `map_view`: within 30,000 characters it lists the controls a player can act on, then the screens, then each value of a kind the map lists whole (the client's first), then the rest of the GUI, then other values, then the rest. What it leaves out is counted by container, the largest first, and the prompt says it's a selection and that the check reads the whole map. An addition the view leaves out and the map holds is refused naming the whole map | A whole place's map is about 13,000 instances a state. Shown whole, it would be far past a request's room. On Tower Ascension's map the view lists 138 instances and 103 values and counts the rest in 41 lines |
+
+**Its tests:**
+- **The wiring:** `test_a_proposal_on_a_mapped_place_is_given_its_map`, entered at `RunProvisioning.prepare` on the real
+  clone at the record's head.
+- **The read:** `tests/unit/cycles/test_place_map_read.py` covers each state being read, owned and keyed; the cache's
+  four keys; workers with different tools; a state not read or not reached; no declared states; a squad that reads no
+  map; and no vocabulary.
+- **The view:** its size on a map of 13,000 instances, its tier order under a tight budget, its container sums, and a
+  small map shown whole.
+
+**Not built:**
+- **A state-aware check:** a click is held to actionable in some state, not in the state the play has reached at that
+  step.
+- **The certification copy's states file:** the Spark lane drafts it from the MacBook lane's declaration, and the
+  owner rules on it, as the goal set was ruled.
 
 **Its limit.** A scenario that passes the check reads only what is there. That doesn't make it sound: the ruling
 still reads it. A headless criterion's test is written by the build, after the proposal, so the seam can't read

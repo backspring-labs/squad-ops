@@ -676,10 +676,12 @@ DEVELOPMENT_PROFILES[GAME_DEV_ROBLOX] = dataclasses.replace(
             (
                 SkillsetRequirement(
                     "roblox-studio-qa",
-                    version=">=1",
+                    # 2 since SIP-0117 R5.39 (#3332): the place's map before a proposal.
+                    version=">=2",
                     needs=(
                         ContractNeed("game.unit_tests", "headless"),
                         ContractNeed("game.scenario_verification", "play"),
+                        ContractNeed("game.place_map", "play"),
                     ),
                 ),
             ),

@@ -27,6 +27,19 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   reads a place's states by hand into a map named by its committed tree. Read live on Tower Ascension's baseline,
   the map holds about 13,000 instances in each of three states. Against it, #3298's hand play's failed click is
   refused before any play.
+- **A proposal on a mapped place is given its map** (#3332, part 3; SIP-0117 R5.39, SIP-0118 R5.9): a new game
+  contract, `game.place_map`, which `roblox-studio-qa` version 2 offers and the Roblox development profile needs.
+  At provisioning, the product's declared states (`.squadops/place_states.json`) are read through the runtime's own
+  port. A stored map is reused only on the same tree, states and worker tools. A state not reached fails the run as
+  infrastructure, and a product that declares no states fails it before the proposal is generated. The proposer is
+  shown a selection of a whole place's map, within 30,000 characters, and told what it leaves out. The check still
+  reads the whole map.
+
+- **The proposal seam refuses the shapes 2.9's rulings returned by hand** (#3338; SIP-0109 §24ej; the 2.10 plan's
+  item 10). Each is returned to the proposer by name, before a person reads the proposal:
+  - a feature with an empty `prd_delta`;
+  - on an element the footprint adds, a `not_equals`, a setup action that needs it, or a precondition on it;
+  - a named reading that repeats its own wait after a held key.
 
 - **A scenario can walk the character to a named instance** (#3330; SIP-0117 R5.40; the 2.10 plan's item 1):
   - `move_to_instance` arrives within a stated tolerance in three dimensions, recording the target, where the

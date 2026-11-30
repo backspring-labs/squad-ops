@@ -89,6 +89,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 2g, its eligibility rules: the `roblox-studio` authority over the product's Script Sync layout and a change's footprint, with "no attributes or tags on scripts" checked at the worker (R5.3) | **shipped** | 2.8, PR #3111 |
 | Phase 2g: the product: `z_tower-ascension`'s registration, Development Configuration, baseline and goal set, and the copy compared with the live game; its copy, sweep and place file already exist | **shipped** | 2.8.0 (closing #3042: registered 2026-11-15, goal set revision 1 on 2026-11-17, the live-game comparison S1's of 2026-11-08; every 2.8 Campaign on it passed creation preflight) |
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
+| 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
 | 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (a numbered amendment in the building PR) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (a numbered amendment in the building PR) | **placed** | 2.10, #3337 |
@@ -468,6 +469,26 @@ after `Reads:` by the criterion the table names; the band example's stated wait 
 and the replay. The owner's three rules and two timing notes are on #3199. The MacBook lane wrote the text, under
 the owner's 2026-11-15 word on Roblox skill drafts (Q47).
 
+
+### R5.9 A fifth game contract: the place's map (2026-11-30; SIP-0117 R5.39; #3332; the 2.10 plan's item 3)
+
+**What changed.** R4.2 defined four game contracts. A fifth is added, `game.place_map` (mode `play`, over
+`qa.run_remote_operation`): the place's map, read by the runtime before a proposal, state by state.
+`roblox-studio-qa` is version 2: it declares the contract, with the tool `read_place_state` on the Studio worker. The
+`game_dev_roblox` development profile needs it of the qa role (`>=2`).
+
+**The evidence:** SIP-0117 R5.39. The proposal seam checks a scenario against the place's map, and the map is read
+from the place by its reader. One contract gives one tool, so the map's read needs a contract of its own.
+
+**The boundary:** like `game.scenario_verification`, it runs on the one task type the first needed, so no new task
+type is added (R4.2's rule). A planner can't plan it, because the plan gate refuses a planned operation (SIP-0117
+R5.14). `scenario_operation` leaves it out when it resolves a scenario's operation.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 3 (D1). The design was agreed with the
+Spark lane.
+
+**What to watch:** `roblox-studio-qa`'s version moves, so a replay whose arms pin different versions of it differ in
+that skillset. The certification freezes the version with this contract.
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed
