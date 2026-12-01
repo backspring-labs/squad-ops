@@ -127,6 +127,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   stays frozen as the control (SIP-0111 §9s).
 
 ### Fixed
+- **An engine switch to a recipe it can't read changes nothing** (SIP-0111 §9q): a recipe that is missing, isn't
+  YAML or lacks a pin is now refused before anything stops. Before, the failure path restored the recipe that was
+  serving, stopping and restarting a healthy engine. That happened on 2026-12-01, from a checkout one merge behind.
 - **An engine switch refused for a busy box changes nothing** (SIP-0111 §9q): the refusal is now recorded as `refused`,
   with nothing stopped or restored. Before, its failure path fell back to Ollama and stopped the TensorFold that was
   serving. That happened on 2026-11-30, when an escalated Campaign held the box.
