@@ -6,6 +6,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Security
+- **cross-spawn 7.0.6 → 7.1.2 in the evaluator's lock** (GHSA-ghv9-86vm-4v8m, critical, published 2026-12-01): a
+  command injection when spawning batch files on Windows. It's a development dependency of eslint in
+  `infra/evaluator/package-lock.json`, and the image is Linux, so nothing here was exposed. The lock is updated rather
+  than the advisory accepted, because a fixed version exists. The update used the image's own pinned Node.
 - **An outside account's comment lure is hidden** (#3328): `.github/workflows/comment-moderation.yml` hides, as
   spam, an issue or pull request comment from an account with no connection to the repository when it links to a file
   host, a link shortener, or an archive or executable, and labels the issue `moderation: hidden comment`. It reads the
