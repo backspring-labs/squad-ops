@@ -871,3 +871,52 @@ def test_the_rest_of_a_split_refuses_another_splits_plan_and_a_share(tmp_path, m
         er.plan(split, tmp_path / "x.json", 1, excluding=other)
     with pytest.raises(SystemExit, match="no --keep"):
         er.plan(split, tmp_path / "x.json", 1, keep=0.5, excluding=other)
+
+
+#: 1.3.7's own account, as its first serve on the Spark returned it (2026-12-01).
+_TF_1X_TIMES = {
+    "engine": "lanes",
+    "tokens_per_second": 67.8,
+    "seconds": 5.884,
+    "prefill_seconds": 0.126,
+    "time_to_first_token": 0.127,
+    "drafts": True,
+    "token_sha": "58ac88fc2aff",
+    "min_rows": 1,
+}
+_TF_1X_COUNTS = {"rounds": 64, "drafted": 915, "accepted": 337, "acceptance_rate": 0.368}
+
+
+@pytest.mark.parametrize("counts_on", ["the closing chunk", "the usage chunk"])
+def test_a_1x_engines_drafting_account_is_read_under_the_same_names_wherever_it_arrives(
+    tmp_path, monkeypatch, counts_on
+):
+    """TensorFold 1.x sends its drafting counts as ``speculative`` and its times as ``seconds`` and
+    ``prefill_seconds``. Bug caught: the reader keeping 0.6.6's names only, so a 1.x arm's rows
+    carry no rounds and the engine comparison reads its drafting as zero calls, with no error."""
+    closing = {
+        "choices": [{"delta": {}, "finish_reason": "stop"}],
+        "tensorfold": _TF_1X_TIMES,
+    }
+    usage = {"choices": [], "usage": {"completion_tokens": 400}}
+    (closing if counts_on == "the closing chunk" else usage)["speculative"] = _TF_1X_COUNTS
+    lines = [
+        "data: " + json.dumps({"choices": [{"delta": {"content": "x"}}]}),
+        "data: " + json.dumps(closing),
+        "data: " + json.dumps(usage),
+        "data: [DONE]",
+    ]
+    monkeypatch.setattr(er.httpx, "stream", lambda *a, **k: _Stream(lines))
+
+    row = er.stream_call(
+        "http://engine", {"messages": []}, {}, tmp_path / "raw.jsonl", "tensorfold"
+    )
+
+    assert row["drafting"] == {
+        "rounds": 64,
+        "drafted": 915,
+        "accepted": 337,
+        "drafts": True,
+        "prefill_s": 0.126,
+        "decode_s": 5.884,
+    }

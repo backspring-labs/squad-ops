@@ -24,6 +24,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **The engine comparison's readings** (2.10 Phase 0, #3310, #3392): `engine_replay.py plan --excluding` plans the
+  held-out envelopes an earlier plan didn't run and names any it reuses. Each TensorFold row keeps the engine's own
+  drafting account, and `engine_arms.py compare` reads each arm's accepted share, tokens and milliseconds per round,
+  and two engines' aggregate rates. The account is read in both engine lines' shapes: 0.6.6 sends one `tensorfold`
+  object, and 1.x sends its counts as `speculative` and its times as `seconds` and `prefill_seconds`. As first
+  merged, the reader knew 0.6.6's names only, so a 1.x arm would have read as no drafting at all.
 - **Flash Next's candidate recipe** (2.10 Phase 0, Arm C; SIP-0111 §9u):
   `infra/tensorfold/recipes/candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`, the MLX 4-bit checkpoint with its MTP
   head on TensorFold 1.3.7, served id `flash-next-tf-mlx4`. It's upstream's measured native-CUDA path on a GB10, at
