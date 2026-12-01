@@ -213,7 +213,7 @@ This is orientation, not a reading. No bar was set from it. It shaped §3's matr
 4. **A cross-engine throughput reading:** `engine_arms streams` refuses two engines by design, so `compare` reads each
    arm's completion tokens over its span and their ratio. In #3392.
 5. **`engine_arms compare` across engines:** it already reads two arms on different images and names each identity.
-6. **A tuning reading:** `compare` reads a plan's held-out part only. The tuning stage needs the same paired reading
-   over a tuning round's envelopes that both arms ran. Not built yet.
-7. **A drift reading as a command:** the qualification read each arm's panels by hand, with `engine_gates.drift`. This
-   run reads them with a command that takes the two panel folders. Not built yet.
+6. **A tuning reading:** `compare` reads a plan's held-out part only. `engine_arms.py tuning` gives the same paired
+   reading over a tuning round's envelopes that both arms ran. In #3397.
+7. **A drift reading as a command:** the qualification read each arm's panels by hand, with `engine_gates.drift`.
+   `engine_arms.py drift` takes the two panel folders. In #3397.
