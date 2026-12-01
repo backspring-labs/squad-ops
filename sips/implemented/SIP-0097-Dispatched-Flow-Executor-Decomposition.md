@@ -256,3 +256,36 @@ package is an import line once the module path is normalized), the direction gua
 unchanged, and the composition-roots guard (no module in `src/` imports `adapters` outside the roots).
 
 **Ruled by** the owner, 2026-10-15 (#1992, comment 6188687208).
+
+## 15. Post-implementation amendment (2026-11-30): the residual regrew, and a ratchet holds it
+
+**What changed.** §6.7 sets the executor's residual at "≤ ~1,100 lines" and says it "must shrink
+monotonically, never grow". It grew:
+
+| date | lines of the executor |
+|---|---|
+| this SIP promoted, 2026-07-07 | 1,989 |
+| 2026-08-15 | 4,106 |
+| 2026-09-15 | 4,875 |
+| 2026-11-15 | 5,813 |
+| 2026-11-30 | 6,047, with 104 methods |
+
+Nothing guarded the rule, so nothing refused a line. Most of the growth is domain concerns that were
+added to the executor rather than given a collaborator: source delivery and verification, patch
+acceptance routing, scaffold and manifest binding, proposals, wrap-up evidence and correction routing.
+
+**What follows:**
+- **A size ratchet on the file, in CI** (in the manner of `scripts/dev/mypy_ratchet.py`). It refuses
+  growth past the size at which it lands and tightens as code leaves. It ships in its own PR, ahead of
+  any move.
+- **The run mechanics leave through a port,** by `sips/proposed/SIP-Execution-Mechanics-Port.md`
+  (2026-11-30), when it's accepted.
+- **The domain concerns leave by this SIP's own pattern:** one collaborator per concern, one
+  behaviour-preserving PR each, under §7.
+
+**Evidence.** `git show <commit>:<path> | wc -l` at the last commit before each date. The path was
+`adapters/cycles/dispatched_flow_executor.py` until #1992 (§14).
+
+**Ruled by** nobody yet. The ratchet is a guard on this SIP's own rule. The moves wait for the
+proposal's acceptance.
+
