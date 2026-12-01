@@ -19,6 +19,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **A native TensorFold image can be installed beside the qualified one** (2.10 Phase 0, #3310): a recipe naming
+  `native: {version, source}` is built from upstream's own Dockerfile at its pinned commit. That build installs the
+  signed 1.x release archive and stops on any checksum or signature mismatch. The recipe's `fetch_image` fetches the
+  checkpoint, since the native image has no Python. The first such recipe,
+  `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, mirrors production's except for the engine (SIP-0111 §9t).
 - **A held-out plan can run a seeded share of its split** (2.10 Phase 0): `engine_replay.py plan --keep 0.5 --seam-floor 20
   --panel-per-cell 1` keeps a seeded share of each stratum, tops each seam back up to its floor, and sizes the drift
   panel. All of it is recorded in the plan, whose sha256 is posted before the first call. It's the owner's seeded-half
