@@ -111,6 +111,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   reads held or new, and a glob reads the count of files it matches. A new file isn't refused. A new path names the
   held files that share its file name (#3382).
 
+### Changed
+- **Production's parallel-2 recipe is qualified, frozen and pinned** (2.10 Phase 0, #3353): it passed every bar of
+  the approved pre-registration at one stream and at two. At one stream it was 1.007× the single-stream recipe's
+  median time with no task lost. At two streams it gave 1.63× the aggregate throughput, at 1.21× each call's median
+  time, with no task lost, an even split between streams and at least 76.6 GiB free. The record is
+  `docs/plans/verification-sets/2-10-phase-0-parallel2-qualification-record.md`, including one deviation in the
+  drift panel and how it was read. `candidates/qwen27b-nvfp4-parallel2.yaml` is frozen in place, and the Spark's
+  bootstrap now pins it, so a re-bootstrap no longer moves production back to one stream. The single-stream recipe
+  stays frozen as the control (SIP-0111 §9s).
+
 ### Fixed
 - **An engine switch refused for a busy box changes nothing** (SIP-0111 §9q): the refusal is now recorded as `refused`,
   with nothing stopped or restored. Before, its failure path fell back to Ollama and stopped the TensorFold that was
