@@ -24,6 +24,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **A measure-only engine switch** (2.10 Phase 0, SIP-0111 §5.6): `engine_switch.py to-tensorfold RECIPE --measure-only`
+  holds the box, stops the old engine, then starts and verifies the candidate: its served id, window, command line
+  and a healthy generation. The clients aren't moved, so it skips step 7's generation through an agent's adapter.
+  The adapter refuses an unfrozen candidate's served id, so step 7 would fail Flash Next's screening for being
+  unfrozen, not for how it serves. The record says `clients_held`. A failure restores the recipe that served, clients
+  and all, and the switch back moves the clients as usual.
 - **A native TensorFold image can be installed beside the qualified one** (2.10 Phase 0, #3310): a recipe naming
   `native: {version, source}` is built from upstream's own Dockerfile at its pinned commit. That build installs the
   signed 1.x release archive and stops on any checksum or signature mismatch. The recipe's `fetch_image` fetches the

@@ -238,7 +238,7 @@ def test_a_failed_switch_restores_ollama_and_says_so(monkeypatch, tmp_path, reco
     )
     calls = []
 
-    def fail(rec, recipe_path, ready_timeout):
+    def fail(rec, recipe_path, ready_timeout, *, move_clients):
         calls.append("to_tensorfold")
         raise es.SwitchFailed("tensorfold exited during startup")
 
@@ -286,7 +286,7 @@ def test_a_failed_switch_restores_the_recipe_that_was_serving_before_ollama(
     )
     made: list[str] = []
 
-    def switch_to(rec, recipe_path, ready_timeout):
+    def switch_to(rec, recipe_path, ready_timeout, *, move_clients):
         made.append(f"to_tensorfold:{recipe_path.name}")
         if recipe_path.name == "new.yaml" or not previous_restores:
             raise es.SwitchFailed("tensorfold exited during startup")
@@ -309,7 +309,7 @@ def test_a_restoration_that_fails_is_reported_loudly(monkeypatch, tmp_path, reco
         es.sys, "argv", ["engine_switch.py", "to-tensorfold", str(tmp_path / "r.yaml")]
     )
     monkeypatch.setattr(
-        es, "to_tensorfold", lambda *a: (_ for _ in ()).throw(es.SwitchFailed("no"))
+        es, "to_tensorfold", lambda *a, **k: (_ for _ in ()).throw(es.SwitchFailed("no"))
     )
     monkeypatch.setattr(
         es, "to_ollama", lambda rec: (_ for _ in ()).throw(es.SwitchFailed("still held"))
@@ -343,7 +343,7 @@ def test_a_completed_switch_records_the_deploy_it_leaves(
     monkeypatch.setattr(es, "RECORDS", tmp_path)
     monkeypatch.setattr(es.sys, "argv", ["engine_switch.py", *argv])
     monkeypatch.setattr(es, "box_work", lambda: [])
-    monkeypatch.setattr(es, direction, lambda *a: None)
+    monkeypatch.setattr(es, direction, lambda *a, **k: None)
     recorded.ok = ok
 
     assert es.main() == code
@@ -571,7 +571,7 @@ def test_the_clients_move_only_after_the_engine_is_verified(monkeypatch, rec, tm
         es, "switch_clients", lambda rec, engine, model: order.append(("clients", engine, model))
     )
 
-    es.to_tensorfold(rec, recipe, 60)
+    es.to_tensorfold(rec, recipe, 60, move_clients=True)
 
     assert order[-2:] == ["verify_tensorfold", ("clients", "tensorfold", RECIPE["served_id"])]
 
@@ -800,3 +800,59 @@ def test_a_recipe_the_switch_cannot_read_stops_nothing_and_restores_nothing(
     assert [line["step"] for line in lines] == ["resident", "refused"]
     assert said in lines[1]["error"]
     assert recorded.commands == []
+
+
+def test_a_measure_only_switch_serves_and_verifies_the_candidate_and_leaves_the_clients(
+    monkeypatch, tmp_path, recorded
+):
+    """2.10 Phase 0, Flash Next's screening: the adapter refuses an unfrozen candidate's served id, so
+    step 7 would fail the switch for that alone and restore production. Bugs caught: the clients
+    moved to a served id no client can call; the candidate never verified, so the measurement reads
+    an engine nobody checked; or the deploy record not saying the clients weren't moved."""
+    order = []
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(
+        es.sys,
+        "argv",
+        ["engine_switch.py", "to-tensorfold", str(tmp_path / "r.yaml"), "--measure-only"],
+    )
+    monkeypatch.setattr(es, "load_recipe", lambda path: RECIPE)
+    monkeypatch.setattr(es, "box_work", lambda: [])
+    for step in ("stop_ollama", "stop_tensorfold"):
+        monkeypatch.setattr(es, step, lambda rec, step=step: order.append(step))
+    monkeypatch.setattr(es, "wait_released", lambda rec, step: order.append("wait_released"))
+    monkeypatch.setattr(es, "start_tensorfold", lambda rec, r, t: order.append("start_tensorfold"))
+    monkeypatch.setattr(es, "verify_tensorfold", lambda rec, r: order.append("verify_tensorfold"))
+    monkeypatch.setattr(es, "switch_clients", lambda *a: pytest.fail("the clients were moved"))
+
+    assert es.main() == 0
+
+    assert order[-2:] == ["start_tensorfold", "verify_tensorfold"]
+    (record,) = tmp_path.glob("*.jsonl")
+    steps = [json.loads(line) for line in record.read_text().splitlines()]
+    held = next(s for s in steps if s["step"] == "clients_held")
+    assert held["served_id"] == RECIPE["served_id"]
+    assert recorded.commands == ["to-tensorfold --measure-only"]
+
+
+def test_a_failed_measure_only_switch_restores_what_served_clients_and_all(monkeypatch, tmp_path):
+    """Bug caught: a candidate's failed serve restoring production without its clients, which a
+    measure-only switch never moved but whose engine it stopped."""
+    calls = []
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(
+        es.sys,
+        "argv",
+        ["engine_switch.py", "to-tensorfold", str(tmp_path / "cand.yaml"), "--measure-only"],
+    )
+    monkeypatch.setattr(es, "resident_recipe", lambda: es.RECIPES / "serving.yaml")
+
+    def fake(rec, path, timeout, *, move_clients):
+        calls.append((path.name, move_clients))
+        if path.name == "cand.yaml":
+            raise es.SwitchFailed("never answered")
+
+    monkeypatch.setattr(es, "to_tensorfold", fake)
+
+    assert es.main() == 2
+    assert calls == [("cand.yaml", False), ("serving.yaml", True)]
