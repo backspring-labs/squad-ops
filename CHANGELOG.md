@@ -25,9 +25,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ### Added
 - **Flash Next's candidate recipe** (2.10 Phase 0, Arm C; SIP-0111 §9u):
-  `infra/tensorfold/recipes/candidates/flash-next-tfq3-tf137-parallel2.yaml`, Flash Next's TFQ-Balanced checkpoint on
-  TensorFold 1.3.7, served id `flash-next-tf-tfq3`. Neither checkpoint approved earlier fits the Spark with SIP-0111's
-  16 GiB floor, so the owner chose this one on 2026-12-01. It's a candidate, screened by a measure-only switch.
+  `infra/tensorfold/recipes/candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`, the MLX 4-bit checkpoint with its MTP
+  head on TensorFold 1.3.7, served id `flash-next-tf-mlx4`. It's upstream's measured native-CUDA path on a GB10, at
+  75.8 GiB. It's a candidate, screened by a measure-only switch.
+- **A measure-only engine switch** (2.10 Phase 0, SIP-0111 §5.6): `engine_switch.py to-tensorfold RECIPE --measure-only`
+  holds the box, stops the old engine, then starts and verifies the candidate: its served id, window, command line
+  and a healthy generation. The clients aren't moved, so it skips step 7's generation through an agent's adapter.
+  The adapter refuses an unfrozen candidate's served id, so step 7 would fail Flash Next's screening for being
+  unfrozen, not for how it serves. The record says `clients_held`. A failure restores the recipe that served, clients
+  and all, and the switch back moves the clients as usual.
 - **A native TensorFold image can be installed beside the qualified one** (2.10 Phase 0, #3310): a recipe naming
   `native: {version, source}` is built from upstream's own Dockerfile at its pinned commit. That build installs the
   signed 1.x release archive and stops on any checksum or signature mismatch. The recipe's `fetch_image` fetches the

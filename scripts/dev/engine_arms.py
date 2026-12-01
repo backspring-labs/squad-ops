@@ -206,14 +206,8 @@ def compare(
         for r in scores
         if r.get("part") == "held-out"
     }
-    ps = pairs(
-        plan,
-        rows(reference / "held-out"),
-        rows(candidate / "held-out"),
-        verdicts,
-        reference.name,
-        candidate.name,
-    )
+    ref_rows, cand_rows = rows(reference / "held-out"), rows(candidate / "held-out")
+    ps = pairs(plan, ref_rows, cand_rows, verdicts, reference.name, candidate.name)
     by_seam = {
         s: gate([p for p in ps if p["seam"] == s], speed_bar, margin, resamples)
         for s in sorted({p["seam"] for p in ps})
@@ -228,6 +222,8 @@ def compare(
         "bars": {"speed": speed_bar, "validity_margin": margin},
         "overall": overall,
         "by_seam": by_seam,
+        "throughput": throughput(ref_rows, cand_rows),
+        "drafting": {"reference": drafting(ref_rows), "candidate": drafting(cand_rows)},
         "speed_gate": overall["speed_observed"],
         "validity_gate": overall["validity_observed"]
         and all(g["validity_observed"] for g in by_seam.values()),
@@ -259,6 +255,47 @@ def _p90(values: list[float]) -> float | None:
         return None
     values = sorted(values)
     return values[min(len(values) - 1, int(0.9 * len(values)))]
+
+
+def throughput(reference: dict, candidate: dict) -> dict[str, float | None]:
+    """Each arm's completion tokens over its span, and the candidate's over the reference's: two
+    engines' aggregate rates at one stream count, which a streams reading refuses (the 2.10 Phase 0
+    engine comparison). A reading, not a gate: the bands are the pre-registration's."""
+    ref = _tokens(reference) / _span(reference) if _span(reference) else None
+    cand = _tokens(candidate) / _span(candidate) if _span(candidate) else None
+    return {
+        "reference_tokens_per_s": ref,
+        "candidate_tokens_per_s": cand,
+        "ratio": cand / ref if ref and cand else None,
+    }
+
+
+def drafting(arm: dict) -> dict[str, Any]:
+    """The engine's own account of its drafting, over the arm's calls that carry one: the share of
+    drafted tokens accepted, and the medians of tokens a round and decode milliseconds a round. A
+    speed gap reads as fewer tokens a round or a dearer round; the two have different remedies."""
+    calls = [
+        (r, r["drafting"])
+        for r in arm.values()
+        if not r.get("error")
+        and (r.get("drafting") or {}).get("rounds")
+        and r.get("completion_tokens")
+    ]
+    drafted = sum(int(d.get("drafted") or 0) for _, d in calls)
+    timed = [d["decode_s"] * 1000 / d["rounds"] for _, d in calls if d.get("decode_s") is not None]
+    return {
+        "calls": len(calls),
+        "of": len(arm),
+        "accepted_share": sum(int(d.get("accepted") or 0) for _, d in calls) / drafted
+        if drafted
+        else None,
+        "median_tokens_per_round": statistics.median(
+            r["completion_tokens"] / d["rounds"] for r, d in calls
+        )
+        if calls
+        else None,
+        "median_ms_per_round": statistics.median(timed) if timed else None,
+    }
 
 
 def streams(
