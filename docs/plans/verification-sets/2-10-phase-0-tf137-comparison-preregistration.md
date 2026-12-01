@@ -34,7 +34,7 @@ delivery (0E).
 | what | value |
 |---|---|
 | the envelopes | **the unspent half of the 3310 split.** The qualification's plan (`2-10-phase-0-plan-3310.json`) took a seeded half of the split's 272 held-out envelopes and its 12-envelope panel. The other half, 128, has been read by no arm: build authoring 32, plan writing 68, repair 24, proposal writing 4 (read 2026-12-01). **Proposal writing is topped up to 20** with 16 envelopes from the qualification's half, by a seeded draw. Those 16 were read only to qualify Arm A's recipe, never to choose 1.3.7's, and they're named as reused in the record. That gives **144 held-out envelopes** |
-| the plan | `2-10-phase-0-plan-3310-b.json`, written by `engine_replay.py plan` with the complement option (§8), seed 3311, before any call. Its order is one seeded shuffle, with no envelope twice in a row. **The drift panel is a new 12**, one per seam and stack, from the tuning set (§3) |
+| the plan | `2-10-phase-0-plan-3310-b.json`, written before any call by `engine_replay.py plan --seed 3311 --seam-floor 20 --panel-per-cell 1 --excluding 2-10-phase-0-plan-3310.json` (§8). It names the reused envelopes and the earlier plan's sha256. Its order is one seeded shuffle, with no envelope twice in a row. **The drift panel is 12** of the plan's held-out envelopes, one per seam and stack, drawn as the qualification's was |
 | generations | one per envelope per arm, seed 1001, as 2.3 ruled and the qualification ran |
 | each call's settings | the envelope's own messages, `max_tokens` and reasoning, at the recipe's `parity_effort`, with production's sampling |
 | a call's deadline | 1,800 s. A timeout enters at its deadline and counts as a failure |
@@ -163,11 +163,13 @@ This is orientation, not a reading. No bar was set from it. It shaped §3's matr
 ## 8. What has to land first
 
 1. **#3390:** the switch refuses a recipe it can't read before anything stops.
-2. **`engine_replay.py plan` takes a complement:** the held-out envelopes a previous plan didn't run, and a seeded
-   top-up of a thin seam from that plan, each named in the plan file.
-3. **The per-call drafting reading:** each call's rounds and accepted drafts, read from the engine's own `done` line by
-   request id. Both engines print them. Predictions 1 and 2 need it.
-4. **A cross-engine throughput reading:** `engine_arms streams` refuses two engines by design, so B2 against A2's
-   aggregate throughput gets its own reading, each arm's completion tokens over its span.
-5. **`engine_arms compare` across engines:** a reading of two arms on different images. Its identities are named in the
-   reading. It's checked on the tuning stage's readings before the counted run.
+2. **`engine_replay.py plan --excluding`:** the held-out envelopes an earlier plan didn't run, and a seeded top-up of a
+   thin seam from that plan, each named in the plan file. In #3392.
+3. **The per-call drafting reading:** each call's rounds, drafted and accepted tokens and decode time, from the
+   engine's own account on its stream's closing chunk, read by `engine_arms compare` as each arm's accepted share and
+   median tokens and milliseconds a round. Predictions 1 and 2 need it. In #3392. 0.6.6 sends the account; that 1.3.7
+   sends it too is checked in the tuning stage, and if it doesn't, its log's per-request line is read instead.
+4. **A cross-engine throughput reading:** `engine_arms streams` refuses two engines by design, so `compare` reads each
+   arm's completion tokens over its span and their ratio. In #3392.
+5. **`engine_arms compare` across engines:** it already reads two arms on different images and names each identity.
+   It's run on the tuning stage's readings before the counted run.
