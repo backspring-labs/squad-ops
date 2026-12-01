@@ -178,8 +178,8 @@ checkpoints and gate polling. So the port alone doesn't fix the file. §3.6 says
 **These figures are provisional:** 54 of 144 two-stream tasks, read before scoring. The qualification's
 own reading supersedes them, and Phase 0C's 4- and 8-stream runs say how far it goes.
 
-**What the second lane serves today:** it's held for the operator's crew sharing the engine. A squad
-that fills both lanes competes with the crew. §3.4's lane cap answers that.
+**What the second lane serves today:** it's held for the operator, who shares the engine. A squad
+that fills both lanes competes with the operator. §3.4's lane cap answers that.
 
 ## 3. Design
 
@@ -235,7 +235,7 @@ for one run.
    disagree, the ledger wins and the adapter's view is corrected.
 4. **Lane limits are required, not defaulted.** Each lane tag has a limit the run's configuration
    names. The `engine` lane's limit is read against the active deploy record's engine identity (#3340):
-   its recipe's `--parallel`, less the lanes reserved for the operator's crew. A run that names no limit
+   its recipe's `--parallel`, less the lanes reserved for the operator. A run that names no limit
    is refused at `open`.
 5. **The meaning stays outside.** The executor builds the graph and interprets each result: routing,
    corrections, evidence, gates. No domain type crosses into an adapter. `work` is opaque to it.
@@ -294,7 +294,7 @@ qa:          [test 1][test 2][test 3]   …then the full suite on the finished t
    - needs a recipe with a third lane (Phase 0C's evidence), or
    - runs with the `engine` lane at 1 and gains only the hand-off ordering.
 
-   Rule 4 of §3.2 makes this a configuration the run states, never a silent contention with the crew.
+   Rule 4 of §3.2 makes this a configuration the run states, never a silent contention with the operator.
 6. **Counted runs stay sequential** until a ruling says how pipelined evidence is read.
 
 **Part F, independent items concurrently.** The developer works build items with no dependency link
@@ -370,7 +370,7 @@ The upgrade from the 2.14 server to Prefect 3 is part of D, not of B.
 2. **Part A in 2.10 as hardening.** It changes no execution, and the 2.10 plan keeps parallel
    orchestration out (`docs/plans/2-10-0-plan.md:462`), which Part A isn't.
 3. **The pipeline's lane:** a third engine lane (a Phase 0C question), or the pipeline yielding to the
-   crew by a priority rule.
+   operator by a priority rule.
 4. **Durable resume:** wanted at all, given #1929's deliberate choice. If wanted, for which runs.
 
 ## 7. Recommended placement
