@@ -4,7 +4,7 @@ status: "frozen 2026-12-01: production's recipe, qualified at 1 and 2 streams by
   \ under candidates/ because every deploy record since 2026-10 names this path. Any change\
   \ re-runs the qualification."
 why: Same pinned weights, image, sampling and context as qwen27b-nvfp4.yaml (the frozen
-  single-stream control); two CUDA lanes, for the squad and the operator's crew sharing
+  single-stream control); two CUDA lanes, for the squad and the operator sharing
   the engine.
 served_id: qwen3.8-27b-tf-nvfp4
 image: squadops-tensorfold:0.6.6-cb2ebf05
