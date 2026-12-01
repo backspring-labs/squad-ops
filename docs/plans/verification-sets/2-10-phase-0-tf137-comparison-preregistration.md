@@ -1,0 +1,173 @@
+# 2.10 Phase 0 — pre-registration of the engine comparison: TensorFold 1.3.7 against 0.6.6 on the 27B (the plan's §0.1, Arm B; 0D)
+
+**Status: DRAFT, 2026-12-01, for the MacBook lane's read and the owner's approval.** Nothing in §3–§5 runs before the
+owner approves it.
+- **Registered** when this file and its plan file (§2) are merged and their sha256 are posted on #3310, before the
+  first counted call.
+- **Not approved here:** Flash Next (Arm C), 4 and 8 streams (0C), and Group Run (0E). Each has its own
+  pre-registration.
+
+## 1. What it decides
+
+Production serves TensorFold 0.6.6 with `candidates/qwen27b-nvfp4-parallel2.yaml`, which qualified at 1 and 2 streams
+on 2026-11-30 (the qualification record). Arm B is TensorFold 1.3.7 serving the same checkpoint, drafter, context,
+sampling and served id from its own native image (`candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, #3389). Only the
+engine changes.
+
+**The question:** does 1.3.7 serve the squad at least as well as 0.6.6 does, at 1 and 2 streams? The plan holds Arm B to
+Arm A's bars (§0.2, 0D): "No candidate goes on because it's faster alone."
+
+**What it decides:**
+- **Passing every bar:** 1.3.7's recipe is frozen and eligible. It goes on to G2 (the adapter, the registry and the
+  live tier) and to Group Run (0E), and it's the engine Flash Next (Arm C) is measured on.
+- **Passing with a tradeoff** (a bar in its tradeoff band, §5): the owner rules on it explicitly, with what 1.3.7 buys
+  stated beside what it costs. Nothing is adopted by default.
+- **Failing a bar:** 1.3.7 isn't eligible on this recipe. The lanes bring the decision to the owner (the plan's §0.6).
+  Path C, keeping 0.6.6 with the 27B, is a complete ending of Phase 0.
+
+**What it doesn't measure:** application quality (validity is emission validity, read by each task type's own
+handler, as in 2.3 and the qualification), 4 and 8 streams, the supervisor's latency probe (0C's), or the squad's
+delivery (0E).
+
+## 2. The fixed parts
+
+| what | value |
+|---|---|
+| the envelopes | **the unspent half of the 3310 split.** The qualification's plan (`2-10-phase-0-plan-3310.json`) took a seeded half of the split's 272 held-out envelopes and its 12-envelope panel. The other half, 128, has been read by no arm: build authoring 32, plan writing 68, repair 24, proposal writing 4 (read 2026-12-01). **Proposal writing is topped up to 20** with 16 envelopes from the qualification's half, by a seeded draw. Those 16 were read only to qualify Arm A's recipe, never to choose 1.3.7's, and they're named as reused in the record. That gives **144 held-out envelopes** |
+| the plan | `2-10-phase-0-plan-3310-b.json`, written by `engine_replay.py plan` with the complement option (§8), seed 3311, before any call. Its order is one seeded shuffle, with no envelope twice in a row. **The drift panel is a new 12**, one per seam and stack, from the tuning set (§3) |
+| generations | one per envelope per arm, seed 1001, as 2.3 ruled and the qualification ran |
+| each call's settings | the envelope's own messages, `max_tokens` and reasoning, at the recipe's `parity_effort`, with production's sampling |
+| a call's deadline | 1,800 s. A timeout enters at its deadline and counts as a failure |
+| the validators | each task type's own handler on the deploy, through `engine_replay.py score`, with every arm's answers scored on one framework SHA |
+| the deploy | one deploy for every arm, recorded by its deploy record, which names the engine's image and recipe (#3340). A rebuild between arms voids the arms after it |
+| exclusivity | the second client stays off the engine for the counted run (§4) |
+
+## 3. Tuning, uncounted, then freezing
+
+The merged 1.3.7 recipe copies 0.6.6's flags. 1.3.7 has settings 0.6.6 doesn't: `--speed-up`, `--profile stable`,
+`--prompt-cache-gib`, `--drafter-bits` and `--thinking-budget` (its `serve --help`, recorded with its capabilities).
+SIP-0111 §4 chooses a recipe on tuning envelopes only and then freezes it. This is that step.
+
+- **The tuning subset:** 16 of the split's 69 tuning envelopes, 4 per seam, by a seeded draw. They're never held-out.
+- **The matrix:** the merged recipe, then at most three variants, each changing one setting the smoke reading (§7)
+  points at: the drafting settings (`--speed-up`), the drafter's bits, and the prompt cache's size. Each variant is a
+  recipe file and an engine switch. 0.6.6's recipe runs the same 16 as the reference.
+- **The choice:** the variant with the lowest median paired wall-clock ratio against 0.6.6, among those losing no
+  validity on the 16. It's then frozen: image, checkpoint and drafter revisions, every flag, and the sampling
+  defaults. The recipe file's status says so, and its sha256 goes on #3310.
+- **The stop before the counted run:** if the best variant's median ratio on the tuning subset is **above 1.25**, the
+  counted run doesn't start. The tuning readings go to the owner with path C beside them. A counted run of about 18 h
+  isn't spent on a candidate its own tuning already rules out.
+- **Its cost:** 5 recipes × 16 calls, about 2.5–3 h.
+
+## 4. The arms and the run
+
+| arm | engine and recipe | streams |
+|---|---|---|
+| A1 | 0.6.6, `candidates/qwen27b-nvfp4-parallel2.yaml` (frozen) | 1 |
+| A2 | the same engine, no restart | 2 |
+| B1 | 1.3.7, the recipe frozen in §3 | 1 |
+| B2 | the same engine, no restart | 2 |
+
+1. **The quiet window.** The operator's second client stops sending to the engine for the run, about 18–20 h (§6). The
+   window is the owner's to name. The run doesn't start without it.
+2. **A1:** the switch to 0.6.6's recipe and its healthy generation, then `panel-start`, `held-out` and `panel-end`.
+3. **A2:** `held-out --streams 2`, then `panel-end` **at one stream**. The qualification's C2 panel ran at two
+   streams, which was its deviation; this one is written into the run.
+4. **B1 and B2:** the switch to 1.3.7's frozen recipe, then the same as A1 and A2.
+5. **Scoring:** `engine_replay.py score` on all four arms, on one framework SHA.
+6. **Production after the run:** 0.6.6's parallel-2 recipe, by a switch, whatever the result. A change of production's
+   engine is the owner's ruling (§1), never this run's. Then the second client is told it can resume.
+
+The order is A then B. The two engines can't alternate per call, since only one is resident (S). Drift across the run
+is read by each arm's panels.
+
+**What stops it:**
+- the memory watchdog's floors (16 GiB after load, and swap);
+- three failed calls in a part (`THREE_FAILURES`), which stops the part and is reported;
+- a thermal reading over the host's ceiling, or MemAvailable under 16 GiB during A2 or B2, which stops the arm and
+  fails its memory bar.
+
+## 5. The bars, the Spark lane's recommendation for the owner
+
+Each speed bar has three bands. **Pass** means 1.3.7 costs nothing. **Tradeoff** means the owner rules on it, with what
+it buys. **Fail** means it isn't eligible.
+
+| reading | pass | tradeoff | fail | why |
+|---|---|---|---|---|
+| **1 stream, speed:** B1 over A1, the median paired wall-clock ratio, cache-free pairs | ≤ 1.00 | 1.00–1.10 | > 1.10 | an upgrade that's slower needs a reason. 1.10 is Arm A's own Q1 bar, the most serial work should give up |
+| **1 stream, truncation:** B1's rate against A1's | no higher | — | higher | the same checkpoint and cap |
+| **1 stream, validity:** paired net loss, B1 against A1 | ≤ max(1, ⌊0.05·n⌋), overall and each seam | — | above | Arm A's Q1 bar, `engine_arms.py compare --validity-margin 0.05` |
+| **1 stream, first token:** the median TTFT ratio, B1 over A1, every pair | ≤ 1.10 | 1.10–1.25 | > 1.25 | a short supervisory request feels the first token. Cache hits count here, since a prompt cache that keeps less is a real cost |
+| **2 streams, throughput:** B2's aggregate tokens per second over its span, against A2's | ≥ 1.00 | 0.90–1.00 | < 0.90 | today's two clients share the engine; 1.3.7 must carry them as well |
+| **2 streams, latency:** B2's p90 per-call wall-clock against the same call in A2 | ≤ 1.00 | 1.00–1.10 | > 1.10 | the tail under sharing |
+| **2 streams, 1.3.7's own sharing:** B2 against B1, by Arm A's Q2 bars | throughput ≥ 1.25; first token ≤ 2.0; fairness 0.35–0.65; failures and truncation no more than B1's; validity as above | — | any missed | Arm B is held to the bars Arm A passed |
+| **2 streams, validity:** paired net loss, B2 against A2 | as at 1 stream | — | above | concurrency mustn't change what comes back |
+| **memory:** MemAvailable during B2, sampled each minute | ≥ 16 GiB throughout | — | under | SIP-0111's floor after load |
+| **the drift panel**, each arm, start against end | all but one reply identical, median wall-clock change within 10% | — | otherwise | 2.3's rule. An arm that drifts is re-run, not read |
+
+**Across engines, replies are judged by the validators, never by identity.** The two engines' kernels differ, so a
+reply differs at seed 1001 by numerics alone (§7).
+
+**How the bars are read:**
+- **Each bar is read at the point estimate,** with its interval where `engine_arms` bounds it.
+- **Every bar is read and recorded,** whatever an earlier one showed.
+- **No re-running a passed or failed arm.** An arm is re-run only for a drift or a stop, and a re-run is recorded as
+  one.
+
+**The mechanism predictions,** written now from the smoke reading (§7), so the result explains itself and isn't only
+a rate:
+1. **Time per drafting round** is the same on both engines, within 5%, at 1 stream.
+2. **1.3.7 keeps fewer drafted tokens per round** than 0.6.6 on the untuned recipe. A speed gap, if there is one,
+   comes from this and not from the round's cost. Tuning (§3) is aimed at it.
+3. **1.3.7's prompt cache reuses fewer prefix tokens** on repeated prefixes, so its TTFT ratio on cache-eligible
+   pairs is worse than on cache-free pairs.
+4. **1.3.7 leaves about 7–8 GiB less MemAvailable** after load (its 8 GiB prompt cache is budgeted as host memory).
+   B2's minimum stays above 16 GiB.
+5. **Validity doesn't move:** the same checkpoint passes within the net-loss bar on both engines.
+
+A prediction that fails is recorded as failed. None is a bar.
+
+## 6. The estimate
+
+- **Tuning (§3):** about 2.5–3 h.
+- **Each single-stream arm's held-out part:** 144 calls at about 2 minutes a call: about 5 h. Two of them, 10 h.
+- **Each two-stream arm:** about 3 h. Two of them, 6 h.
+- **The panels:** 6 panels of 12 calls, about 2.5 h.
+- **The switches and scoring:** under 1 h.
+- **In all:** about 22 h, tuning included, or about 19 h for the counted run alone.
+
+## 7. What's already been run, uncounted
+
+**1.3.7's first serve (2026-12-01, `var/engine_replay/2026-12-01-tensorfold-1.3.7-first-serve/`).** The switch to 1.3.7
+and back passed every step:
+- the served id and the 65,536-token window were verified;
+- `/tokenize` answered;
+- the clients moved and generated through an agent's adapter.
+
+It loaded in 64 s on its first start (0.6.6: 15 s), with 76.6 GiB MemAvailable after the load (0.6.6: about 84).
+
+**One invented prompt, twice per engine,** at temperature 0 with 400 tokens:
+
+| engine | tok/s | rounds | drafts accepted |
+|---|---|---|---|
+| 1.3.7 | 67–69 | 62–64 | 37% |
+| 0.6.6 | 88–89 | 47 | 50% |
+
+- Each engine repeated itself exactly. The two engines' outputs differed.
+- Time per round was about 93 ms on both.
+- 1.3.7's prompt cache kept nothing on the repeat; 0.6.6 reused 71 of 72 tokens.
+
+This is orientation, not a reading. No bar was set from it. It shaped §3's matrix and §5's predictions.
+
+## 8. What has to land first
+
+1. **#3390:** the switch refuses a recipe it can't read before anything stops.
+2. **`engine_replay.py plan` takes a complement:** the held-out envelopes a previous plan didn't run, and a seeded
+   top-up of a thin seam from that plan, each named in the plan file.
+3. **The per-call drafting reading:** each call's rounds and accepted drafts, read from the engine's own `done` line by
+   request id. Both engines print them. Predictions 1 and 2 need it.
+4. **A cross-engine throughput reading:** `engine_arms streams` refuses two engines by design, so B2 against A2's
+   aggregate throughput gets its own reading, each arm's completion tokens over its span.
+5. **`engine_arms compare` across engines:** a reading of two arms on different images. Its identities are named in the
+   reading. It's checked on the tuning stage's readings before the counted run.
