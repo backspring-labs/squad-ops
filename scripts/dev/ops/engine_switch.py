@@ -721,7 +721,13 @@ def restore(rec: Record) -> bool:
 
 
 def to_tensorfold(rec: Record, recipe_path: Path, ready_timeout: float) -> None:
-    recipe = load_recipe(recipe_path)
+    try:
+        recipe = load_recipe(recipe_path)
+    except (OSError, yaml.YAMLError, SwitchFailed) as exc:
+        # Read before anything stops: a recipe that isn't there or isn't whole changes nothing, so
+        # nothing is restored (2026-12-01: a path missing from a stale checkout stopped and
+        # restarted the engine that served).
+        raise SwitchRefused(f"recipe {recipe_path}: {exc}") from exc
     held = box_work()
     if held:
         raise SwitchRefused(f"the box is not free: {'; '.join(held)}")
