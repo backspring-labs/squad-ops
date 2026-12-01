@@ -1340,3 +1340,33 @@ runs with the box free and before Arm B's pre-registration.
 **Who ruled.** The owner delegated the build on 2026-11-30 ("Go with your best judgment on these"). The design is
 the Spark lane's, recorded here for review.
 
+### 9u. Flash Next's checkpoint for 2.10 is TFQ-Balanced: neither approved checkpoint fits the Spark (RULED 2026-12-01, §5.6, §9m; #3310; 2.10 Phase 0's Arm C)
+
+**What changed.** §9m and the 2.10 plan's §0.1 approved two Flash Next checkpoints for screening:
+`TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP` and `nvidia/Qwen3.8-Flash-Next-FP4-Local`. Neither fits the Spark with
+§5.6's floor of 16 GiB MemAvailable after the load. The owner chose a third, and it replaces them for 2.10:
+- **`TensorFold/Qwen3.8-Flash-Next-TFQ-Balanced`** at revision `c1f7d48d`: TensorFold's TFQ3 format, 78.99 GiB with
+  its MTP head (its model card).
+- **Its recipe** is `candidates/flash-next-tfq3-tf137-parallel2.yaml`: 1.3.7's native image, served id
+  `flash-next-tf-tfq3` (a family of its own, never `qwen3.8`, as §9a item 5 requires), and production's context,
+  streams and sampling. Its MTP head drafts natively, so it names no drafter. It's a candidate, screened by a
+  measure-only switch, since the adapter serves no unfrozen id.
+
+**The evidence, read on 2026-12-01.**
+- **The memory free for an engine:** 106.7 GiB MemAvailable with the deploy running and no engine loaded (the switch
+  record's `released_for_tensorfold`, 20:18 UTC). The floor leaves about 90 GiB for weights, KV caches and the prompt
+  cache.
+- **MLX-4bit-MTP:** 105.43 GiB of weights (its model card: 113.209 GB). 1.3.7's `info` gives its floor as the
+  weights plus a 2.00 GiB margin, more than is free. Its download was stopped at 22 GB.
+- **FP4-Local:** 95.2 GiB (the Hub's file sizes at revision `b9ce18a6`), which leaves about 11 GiB before any cache.
+- **TFQ-Balanced:** 78.99 GiB, which leaves about 28 GiB. Its card's perplexity, 5.996 combined over 2,004 tokens,
+  is below the MLX 4-bit's 6.644 and the 8-bit source's 6.007, as measured by its publisher on Apple silicon.
+- **1.3.7 on this GB10:** `capabilities --json` reports only the `cuda` backend, and lists `mlx-q4g32`,
+  `modelopt-mixed` and `tfq3` for `qwen4_exp`. The card describes the Metal build. Whether the CUDA build serves it
+  is the first thing its first serve reads.
+
+**Not changed.** Arm C's terms (§9a item 5, §9m): its own frozen recipe, registry identity and model family; S, G0 and
+G1 at Arm B's bars; one Flash Next recipe goes on to the counted comparison.
+
+**Who ruled.** The owner, 2026-12-01, in the Spark session, choosing "TFQ-Balanced" over MLX-3bit-MTP (84.6 GiB),
+screening both, or dropping Flash Next.

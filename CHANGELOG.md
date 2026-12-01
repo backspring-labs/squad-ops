@@ -24,6 +24,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **Flash Next's candidate recipe** (2.10 Phase 0, Arm C; SIP-0111 §9u):
+  `infra/tensorfold/recipes/candidates/flash-next-tfq3-tf137-parallel2.yaml`, Flash Next's TFQ-Balanced checkpoint on
+  TensorFold 1.3.7, served id `flash-next-tf-tfq3`. Neither checkpoint approved earlier fits the Spark with SIP-0111's
+  16 GiB floor, so the owner chose this one on 2026-12-01. It's a candidate, screened by a measure-only switch.
 - **A native TensorFold image can be installed beside the qualified one** (2.10 Phase 0, #3310): a recipe naming
   `native: {version, source}` is built from upstream's own Dockerfile at its pinned commit. That build installs the
   signed 1.x release archive and stops on any checksum or signature mismatch. The recipe's `fetch_image` fetches the

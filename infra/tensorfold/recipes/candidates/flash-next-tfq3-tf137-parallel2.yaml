@@ -1,0 +1,32 @@
+name: flash-next-tfq3-tf137-parallel2
+status: "candidate (2.10 Phase 0, Arm C): Flash Next on TensorFold 1.3.7, for screening by a\
+  \ measure-only switch. Not frozen; the adapter doesn't serve it, and no counted run does."
+why: The model changes, on Arm B's engine (the 2.10 plan's §0.1, Arm C). The checkpoint is the
+  owner's choice of 2026-12-01 (SIP-0111 §9u), the one Flash Next checkpoint that fits the Spark's
+  memory with §5.6's 16 GiB floor. 1.3.7's capabilities list tfq3 for qwen4_exp on this GB10's cuda
+  backend. Its MTP head drafts natively, so no drafter is named. Context, streams and sampling are
+  production's 27B recipe's and the checkpoint's generation_config.json, so only the model differs.
+served_id: flash-next-tf-tfq3
+image: squadops-tensorfold-native:1.3.7-7ad9c145
+image_id: sha256:b5d311a61a596fdf2124fbc15ce9d522fe13e44588b178de6173e935515cd580
+tensorfold_commit: 7ad9c1456bec75fa340b44d6e6c27fcea43f538c
+native:
+  version: 1.3.7
+  source: https://github.com/ashhart/TensorFold.git
+fetch_image: squadops-tensorfold:0.6.6-cb2ebf05
+checkpoint:
+  repo: TensorFold/Qwen3.8-Flash-Next-TFQ-Balanced
+  revision: c1f7d48dc09a58968ed97710c284913e16af5eee
+  container_path: /cache/hf/hub/models--TensorFold--Qwen3.8-Flash-Next-TFQ-Balanced/snapshots/c1f7d48dc09a58968ed97710c284913e16af5eee
+parity_effort: medium
+context: 65536
+memory_reserve_gib: 20
+serve_flags:
+- --parallel
+- '2'
+- --no-update-check
+sampling:
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
