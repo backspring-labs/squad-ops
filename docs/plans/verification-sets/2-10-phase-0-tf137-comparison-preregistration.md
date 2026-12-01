@@ -52,9 +52,19 @@ The merged 1.3.7 recipe copies 0.6.6's flags. 1.3.7 has settings 0.6.6 doesn't: 
 SIP-0111 §4 chooses a recipe on tuning envelopes only and then freezes it. This is that step.
 
 - **The tuning subset:** 16 of the split's 69 tuning envelopes, 4 per seam, by a seeded draw. They're never held-out.
-- **The matrix:** the merged recipe, then at most three variants, each changing one setting the smoke reading (§7)
-  points at: the drafting settings (`--speed-up`), the drafter's bits, and the prompt cache's size. Each variant is a
-  recipe file and an engine switch. 0.6.6's recipe runs the same 16 as the reference.
+- **The matrix:** the merged recipe, then at most three variants, each changing one setting:
+  - **the thinking budget** (`--thinking-budget 4096`): upstream's 27B recipe at v1.3.7 measured it on one GB10.
+    Correct answers on GPQA Diamond went from 58.1% to 82.8%, and the run finished 3.2 times sooner, because no
+    reply was cut at its limit.
+  - **the drafting settings** (`--speed-up`), which the smoke reading (§7) points at;
+  - **the prompt cache's size** (`--prompt-cache-gib`).
+
+  Each variant is a recipe file and an engine switch. 0.6.6's recipe runs the same 16 as the reference. A thinking
+  budget that 0.6.6 can't set is a difference in the recipe, not in the engine, and the readout says so.
+- **Not in the matrix:** the checkpoint. Upstream's table has the MLX 4-bit 27B checkpoint decoding faster than NVFP4
+  on a GB10 (a later fix brought NVFP4's verify about level). Changing it would compare checkpoints, not engines,
+  which Arm B exists to avoid. If tuning leaves a gap that only the checkpoint could close, it goes to the owner as a
+  matched-checkpoint comparison (the plan's §0.1).
 - **The choice:** the variant with the lowest median paired wall-clock ratio against 0.6.6, among those losing no
   validity on the 16. It's then frozen: image, checkpoint and drafter revisions, every flag, and the sampling
   defaults. The recipe file's status says so, and its sha256 goes on #3310.
