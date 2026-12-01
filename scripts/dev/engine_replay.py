@@ -408,8 +408,32 @@ def tensorfold_request(
     return f"{TF_URL}/v1/chat/completions", body
 
 
-#: The fields of TensorFold's closing chunk a row keeps: its own account of drafting and timing.
-DRAFTING_FIELDS = ("rounds", "drafted", "accepted", "drafts", "prefill_s", "decode_s", "cached")
+#: TensorFold's own account of a call's drafting and timing, as a row keeps it, and where each
+#: engine line sends each field. 0.6.6 sends one ``tensorfold`` object; 1.x sends the drafting
+#: counts in a ``speculative`` object beside it and names its times ``seconds`` and
+#: ``prefill_seconds`` (read from 1.3.7's first serve, 2026-12-01). A row's names are 0.6.6's.
+DRAFTING_SOURCES: dict[str, tuple[tuple[str, str], ...]] = {
+    "rounds": (("tensorfold", "rounds"), ("speculative", "rounds")),
+    "drafted": (("tensorfold", "drafted"), ("speculative", "drafted")),
+    "accepted": (("tensorfold", "accepted"), ("speculative", "accepted")),
+    "drafts": (("tensorfold", "drafts"),),
+    "prefill_s": (("tensorfold", "prefill_s"), ("tensorfold", "prefill_seconds")),
+    "decode_s": (("tensorfold", "decode_s"), ("tensorfold", "seconds")),
+    "cached": (("tensorfold", "cached"),),
+}
+
+
+def drafting_account(event: dict[str, Any]) -> dict[str, Any]:
+    """The fields of ``DRAFTING_SOURCES`` an event carries, under a row's names: either engine
+    line's shape, and nothing for an event with neither object."""
+    out: dict[str, Any] = {}
+    for name, sources in DRAFTING_SOURCES.items():
+        for obj, key in sources:
+            value = (event.get(obj) or {}).get(key)
+            if value is not None:
+                out[name] = value
+                break
+    return out
 
 
 def read_event(engine: str, line: str) -> dict[str, Any] | None:
@@ -443,8 +467,9 @@ def read_event(engine: str, line: str) -> dict[str, Any] | None:
         "finish": choice.get("finish_reason"),
         "usage": event.get("usage"),
     }
-    if event.get("tensorfold"):
-        out["drafting"] = event["tensorfold"]
+    account = drafting_account(event)
+    if account:
+        out["drafting"] = account
     return out
 
 
@@ -530,7 +555,8 @@ def stream_call(url: str, body: dict, headers: dict, raw_path: Path, engine: str
             if "error" in event:
                 return {"error": f"stream error: {event['error']}", "wall_s": round(now - t0, 2)}
             usage = event.get("usage") or usage
-            drafting = event.get("drafting") or drafting
+            # Merged, not replaced: an engine may send its counts and its times on different chunks.
+            drafting |= event.get("drafting") or {}
             final = event.get("final") or final
             finish = event.get("finish") or finish
             if event["piece"] or event["think"]:
@@ -553,9 +579,9 @@ def stream_call(url: str, body: dict, headers: dict, raw_path: Path, engine: str
         span = last - first
         row["client_decode_tps"] = round(row["completion_tokens"] / span, 2) if span > 0 else None
     if drafting:
-        # TensorFold's own account of the call, on its closing chunk: the drafting rounds, the drafted
-        # and accepted tokens, and its prefill and decode times (the 2.10 Phase 0 engine comparison).
-        row["drafting"] = {k: drafting.get(k) for k in DRAFTING_FIELDS if k in drafting}
+        # TensorFold's own account of the call: the drafting rounds, the drafted and accepted tokens,
+        # and its prefill and decode times (the 2.10 Phase 0 engine comparison).
+        row["drafting"] = drafting
     return row
 
 

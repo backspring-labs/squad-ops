@@ -63,3 +63,20 @@ def test_a_yaml_file_that_isnt_a_recipe_is_skipped(tmp_path):
     )
 
     assert [k.path for k in known_recipes(tmp_path)] == ["r.yaml"]
+
+
+@pytest.mark.parametrize(
+    "path", [k.path for k in known_recipes(ROOT / RECIPES_DIR)], ids=lambda p: p.rsplit("/", 1)[-1]
+)
+def test_every_repository_recipe_reads_as_itself_and_no_other(path):
+    """2.10 Phase 0 adds a candidate per arm (1.3.7's, Flash Next's). Bug caught: a new recipe whose
+    command line and image match another's, so the deploy record and each replay arm's identity
+    name the wrong engine; or one the reader skips as not a recipe, so its arms read as no recipe."""
+    known = _by_path(known_recipes(ROOT / RECIPES_DIR))
+    recipe = known[path]
+
+    found = running_recipe(
+        serve_args(recipe.document), str(recipe.document["image"]), known.values()
+    )
+
+    assert found is recipe
