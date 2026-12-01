@@ -24,6 +24,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **A tuning reading and a drift reading for engine arms** (2.10 Phase 0, #3310): `engine_arms.py tuning` reads a
+  tuning round across two arms, paired over the envelopes both ran: the median wall-clock and first-token ratios,
+  truncations, failures, and validity when every pair was scored. An envelope only one arm ran is named.
+  `engine_arms.py drift` reads one arm's panel, start against end, from its two folders. The qualification read its
+  drift by hand.
 - **The engine comparison's readings** (2.10 Phase 0, #3310, #3392): `engine_replay.py plan --excluding` plans the
   held-out envelopes an earlier plan didn't run and names any it reuses. Each TensorFold row keeps the engine's own
   drafting account, and `engine_arms.py compare` reads each arm's accepted share, tokens and milliseconds per round,
