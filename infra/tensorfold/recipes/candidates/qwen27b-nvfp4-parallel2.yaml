@@ -1,9 +1,11 @@
 name: qwen27b-nvfp4-parallel2
-status: candidate for ordinary shared inference; not the frozen counted-verification
-  recipe
-why: Same pinned weights, image, sampling and context; two CUDA lanes for squad and
-  operator sharing. Requires post-cycle long-context/memory/overlap validation before
-  use.
+status: "frozen 2026-12-01: production's recipe, qualified at 1 and 2 streams by 2.10 Phase 0\
+  \ (docs/plans/verification-sets/2-10-phase-0-parallel2-qualification-record.md). It stays\
+  \ under candidates/ because every deploy record since 2026-10 names this path. Any change\
+  \ re-runs the qualification."
+why: Same pinned weights, image, sampling and context as qwen27b-nvfp4.yaml (the frozen
+  single-stream control); two CUDA lanes, for the squad and the operator's crew sharing
+  the engine.
 served_id: qwen3.8-27b-tf-nvfp4
 image: squadops-tensorfold:0.6.6-cb2ebf05
 image_id: sha256:b62567b8d89fca5ca126e614162d65b4a6eecaacd63d75699fdf70ff268f45f8

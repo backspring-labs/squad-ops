@@ -1276,3 +1276,36 @@ restored Ollama anyway, stopping the TensorFold that was serving.
 native 1.3.7 image (the 2.10 plan's §0.1). Without a floor, Phase 0's screening could fill the disk the deploy runs on.
 
 **Who ruled.** The Spark lane, closing the open item. It's recorded here for the owner.
+
+### 9s. Production's recipe is the parallel-2 recipe, frozen and pinned (2026-12-01, §5.6, §9k; #3353; 2.10 Phase 0's first reading)
+
+**What changed.** Since the 2.5 line, production had served `candidates/qwen27b-nvfp4-parallel2.yaml`
+(`--parallel 2`). The Spark's bootstrap pinned the single-stream `qwen27b-nvfp4.yaml` and refused any recipe that
+isn't frozen, so the tracked configuration didn't describe production, and a re-bootstrap would have moved it back
+to one stream. Now:
+- **The parallel-2 recipe is frozen in place.** It stays under `candidates/`, because every deploy record since
+  2026-10 names that path. Moving it would break their lookups for nothing.
+- **The Spark's bootstrap pins it.** `config/profiles/bootstrap/local-spark.yaml` and `docs/ops/inference_engine.md`
+  name it.
+- **The single-stream recipe stays frozen,** as the control.
+
+**The evidence.** `docs/plans/verification-sets/2-10-phase-0-parallel2-qualification-record.md`. It passed every bar
+of the approved pre-registration, on 144 held-out envelopes, at one stream and at two:
+- **at one stream:** 1.007× the single-stream recipe's median time, with net loss 0 in every seam;
+- **at two streams:**
+  - 1.63× the aggregate throughput, at 1.21× each call's median time;
+  - first-token time 1.33×;
+  - net loss 0;
+  - streams at 0.49/0.51;
+  - at least 76.6 GiB free.
+
+The record sets out one deviation, a drift panel run at two streams, and its one-stream recheck.
+
+**What remains of #3353:** the live rollback demonstration. A switch to a candidate, made to fail, must restore this
+recipe (§9q), recorded in `var/engine_switch/`. The switch has no way yet to fail only the attempted recipe's
+readiness: the restoration shares its timeout.
+
+**Who ruled.** The owner approved the pre-registration and its decision rule ("Approved. Start when the setup is
+done", 2026-11-30, with the seeded half). The rule applied here is its "passing both" branch. The drift deviation's
+reading is the Spark lane's, recorded for the owner.
+

@@ -21,7 +21,7 @@ Nobody edits `COMPOSE_FILE` for this by hand. The switch writes it.
 
 ```bash
 # To TensorFold: the engine, then every model client, recorded in .env
-.venv/bin/python scripts/dev/ops/engine_switch.py to-tensorfold infra/tensorfold/recipes/qwen27b-nvfp4.yaml
+.venv/bin/python scripts/dev/ops/engine_switch.py to-tensorfold infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.yaml
 
 # Back to Ollama (the rollback): TensorFold released first, then Ollama, then the clients
 .venv/bin/python scripts/dev/ops/engine_switch.py to-ollama
@@ -58,7 +58,7 @@ Bootstrap reads the engine from the profile (`config/profiles/bootstrap/<profile
 ```yaml
 inference_engine:
   engine: tensorfold
-  recipe: infra/tensorfold/recipes/qwen27b-nvfp4.yaml   # must be a frozen recipe
+  recipe: infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.yaml   # must be a frozen recipe
 ```
 
 **On `tensorfold`, bootstrap does three things:**
