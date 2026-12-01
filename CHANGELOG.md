@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Security
+- **ws and minimatch in the evaluator's lock** (GHSA-37g9-w4hg-h9qr, high; GHSA-cf2h-pxjq-68xw, high;
+  GHSA-c859-jr93-m5j4, moderate): ws 7.5.13 → 7.5.14 and 8.22.0 → 8.23.1, and the `minimatch` override 11.0.1 →
+  11.0.10 in `infra/evaluator/package.json`. The audit failed every pull request on 2026-12-01 when they were
+  published. Fixed versions exist, so the lock moves rather than the advisories being accepted; the update used the
+  image's own pinned Node. The evaluator's tag moves to `…-eslint10.12-11`, with nothing else in the image changed.
 - **cross-spawn 7.0.6 → 7.1.2 in the evaluator's lock** (GHSA-ghv9-86vm-4v8m, critical, published 2026-12-01): a
   command injection when spawning batch files on Windows. It's a development dependency of eslint in
   `infra/evaluator/package-lock.json`, and the image is Linux, so nothing here was exposed. The lock is updated rather
@@ -19,6 +24,27 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **A tuning reading and a drift reading for engine arms** (2.10 Phase 0, #3310): `engine_arms.py tuning` reads a
+  tuning round across two arms, paired over the envelopes both ran: the median wall-clock and first-token ratios,
+  truncations, failures, and validity when every pair was scored. An envelope only one arm ran is named.
+  `engine_arms.py drift` reads one arm's panel, start against end, from its two folders. The qualification read its
+  drift by hand.
+- **The engine comparison's readings** (2.10 Phase 0, #3310, #3392): `engine_replay.py plan --excluding` plans the
+  held-out envelopes an earlier plan didn't run and names any it reuses. Each TensorFold row keeps the engine's own
+  drafting account, and `engine_arms.py compare` reads each arm's accepted share, tokens and milliseconds per round,
+  and two engines' aggregate rates. The account is read in both engine lines' shapes: 0.6.6 sends one `tensorfold`
+  object, and 1.x sends its counts as `speculative` and its times as `seconds` and `prefill_seconds`. As first
+  merged, the reader knew 0.6.6's names only, so a 1.x arm would have read as no drafting at all.
+- **Flash Next's candidate recipe** (2.10 Phase 0, Arm C; SIP-0111 §9u):
+  `infra/tensorfold/recipes/candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`, the MLX 4-bit checkpoint with its MTP
+  head on TensorFold 1.3.7, served id `flash-next-tf-mlx4`. It's upstream's measured native-CUDA path on a GB10, at
+  75.8 GiB. It's a candidate, screened by a measure-only switch.
+- **A measure-only engine switch** (2.10 Phase 0, SIP-0111 §5.6): `engine_switch.py to-tensorfold RECIPE --measure-only`
+  holds the box, stops the old engine, then starts and verifies the candidate: its served id, window, command line
+  and a healthy generation. The clients aren't moved, so it skips step 7's generation through an agent's adapter.
+  The adapter refuses an unfrozen candidate's served id, so step 7 would fail Flash Next's screening for being
+  unfrozen, not for how it serves. The record says `clients_held`. A failure restores the recipe that served, clients
+  and all, and the switch back moves the clients as usual.
 - **A native TensorFold image can be installed beside the qualified one** (2.10 Phase 0, #3310): a recipe naming
   `native: {version, source}` is built from upstream's own Dockerfile at its pinned commit. That build installs the
   signed 1.x release archive and stops on any checksum or signature mismatch. The recipe's `fetch_image` fetches the
@@ -127,6 +153,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   stays frozen as the control (SIP-0111 §9s).
 
 ### Fixed
+- **An engine switch to a recipe it can't read changes nothing** (SIP-0111 §9q): a recipe that is missing, isn't
+  YAML or lacks a pin is now refused before anything stops. Before, the failure path restored the recipe that was
+  serving, stopping and restarting a healthy engine. That happened on 2026-12-01, from a checkout one merge behind.
 - **An engine switch refused for a busy box changes nothing** (SIP-0111 §9q): the refusal is now recorded as `refused`,
   with nothing stopped or restored. Before, its failure path fell back to Ollama and stopped the TensorFold that was
   serving. That happened on 2026-11-30, when an escalated Campaign held the box.

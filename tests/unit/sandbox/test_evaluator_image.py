@@ -54,6 +54,10 @@ _CUT = {
     # GHSA-ghv9-86vm-4v8m: cross-spawn 7.0.6 to 7.1.2 in the lock, a development dependency of
     # ESLint (#3388). Lighthouse, axe, ruff, ESLint, the driver and the Chromium pin are -9's.
     "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-10": "de72bf90b6660cc3",
+    # GHSA-37g9-w4hg-h9qr, GHSA-cf2h-pxjq-68xw and GHSA-c859-jr93-m5j4: ws 7.5.14 and 8.23.1, and
+    # the minimatch override 11.0.1 to 11.0.10. Lighthouse, axe, ruff, ESLint, the driver and the
+    # Chromium pin are -10's.
+    "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-11": "26910dfc161f333f",
 }
 
 

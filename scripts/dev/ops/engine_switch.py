@@ -4,7 +4,10 @@
 Both engines are containers (#2249): Ollama is the deploy's ``ollama`` service, TensorFold is started here
 from a pinned recipe (``infra/tensorfold/recipes/*.yaml``). Only one is ever resident.
 
-    engine_switch.py to-tensorfold RECIPE   the switch, steps 1-7; any failure restores Ollama
+    engine_switch.py to-tensorfold RECIPE   the switch, steps 1-7; a failure restores what served (#3353)
+    engine_switch.py to-tensorfold RECIPE --measure-only
+                                            steps 1-6, the clients left where they are: a candidate's
+                                            measurement, whose served id the adapter refuses
     engine_switch.py to-ollama              restoration: TensorFold stopped and released, then Ollama
     engine_switch.py restore                the same, for the memory watchdog after it killed TensorFold:
                                             no refusal for work on the box, nothing done if Ollama serves
@@ -720,8 +723,20 @@ def restore(rec: Record) -> bool:
     return True
 
 
-def to_tensorfold(rec: Record, recipe_path: Path, ready_timeout: float) -> None:
-    recipe = load_recipe(recipe_path)
+def to_tensorfold(
+    rec: Record, recipe_path: Path, ready_timeout: float, *, move_clients: bool
+) -> None:
+    """Steps 1-7. With ``move_clients`` false, a measurement's serve: steps 1-6, and the clients stay
+    where they are. An unfrozen candidate's served id is refused by the adapter (``RECIPES``), so
+    step 7 would fail it for being unfrozen, not for how it serves (2.10 Phase 0, Flash Next's
+    screening). The box stays held: no client can use the engine, and the switch back moves them."""
+    try:
+        recipe = load_recipe(recipe_path)
+    except (OSError, yaml.YAMLError, SwitchFailed) as exc:
+        # Read before anything stops: a recipe that isn't there or isn't whole changes nothing, so
+        # nothing is restored (2026-12-01: a path missing from a stale checkout stopped and
+        # restarted the engine that served).
+        raise SwitchRefused(f"recipe {recipe_path}: {exc}") from exc
     held = box_work()
     if held:
         raise SwitchRefused(f"the box is not free: {'; '.join(held)}")
@@ -731,7 +746,10 @@ def to_tensorfold(rec: Record, recipe_path: Path, ready_timeout: float) -> None:
     wait_released(rec, "released_for_tensorfold")
     start_tensorfold(rec, recipe, ready_timeout)
     verify_tensorfold(rec, recipe)
-    switch_clients(rec, "tensorfold", recipe["served_id"])
+    if move_clients:
+        switch_clients(rec, "tensorfold", recipe["served_id"])
+    else:
+        rec.write("clients_held", served_id=recipe["served_id"], reason="measure-only")
 
 
 def main() -> int:
@@ -746,6 +764,12 @@ def main() -> int:
         type=float,
         default=2400,
         help="seconds for the first answer (a first start compiles TensorFold's kernels)",
+    )
+    tf.add_argument(
+        "--measure-only",
+        action="store_true",
+        help="steps 1-6 only, the clients left where they are: a candidate's measurement, whose "
+        "served id the adapter refuses until its recipe is frozen. The switch back moves them",
     )
     sub.add_parser("to-ollama")
     sub.add_parser("restore")
@@ -788,7 +812,7 @@ def restore_after_failed_switch(
     2 when restored, 3 when nothing could be."""
     if previous is not None and previous.resolve() != attempted.resolve():
         try:
-            to_tensorfold(rec, previous, ready_timeout)
+            to_tensorfold(rec, previous, ready_timeout, move_clients=True)
             rec.write("restored", engine="tensorfold", recipe=str(previous.relative_to(RECIPES)))
             record_deploy(rec, "to-tensorfold (restoration)")
             return 2
@@ -826,8 +850,9 @@ def switch(args: argparse.Namespace, rec: Record) -> int:
             previous = resident_recipe()
             if previous is not None:
                 rec.write("resident", recipe=str(previous.relative_to(RECIPES)))
-            to_tensorfold(rec, args.recipe, args.ready_timeout)
-        recorded = record_deploy(rec, args.command)
+            to_tensorfold(rec, args.recipe, args.ready_timeout, move_clients=not args.measure_only)
+        command = args.command + (" --measure-only" if getattr(args, "measure_only", False) else "")
+        recorded = record_deploy(rec, command)
         rec.write("done", command=args.command)
         return 0 if recorded else 4
     except SwitchRefused as exc:
