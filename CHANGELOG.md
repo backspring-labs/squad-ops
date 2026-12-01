@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Security
+- **cross-spawn 7.0.6 → 7.1.2 in the evaluator's lock** (GHSA-ghv9-86vm-4v8m, critical, published 2026-12-01): a
+  command injection when spawning batch files on Windows. It's a development dependency of eslint in
+  `infra/evaluator/package-lock.json`, and the image is Linux, so nothing here was exposed. The lock is updated rather
+  than the advisory accepted, because a fixed version exists. The update used the image's own pinned Node. The evaluator's tag moves to
+  `…-eslint10.12-10`, with nothing else in the image changed.
 - **An outside account's comment lure is hidden** (#3328): `.github/workflows/comment-moderation.yml` hides, as
   spam, an issue or pull request comment from an account with no connection to the repository when it links to a file
   host, a link shortener, or an archive or executable, and labels the issue `moderation: hidden comment`. It reads the
@@ -110,6 +115,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **The increment's ruler reads each footprint path against the product** (#3181; SIP-0109 §24el): a literal path
   reads held or new, and a glob reads the count of files it matches. A new file isn't refused. A new path names the
   held files that share its file name (#3382).
+
+### Changed
+- **Production's parallel-2 recipe is qualified, frozen and pinned** (2.10 Phase 0, #3353): it passed every bar of
+  the approved pre-registration at one stream and at two. At one stream it was 1.007× the single-stream recipe's
+  median time with no task lost. At two streams it gave 1.63× the aggregate throughput, at 1.21× each call's median
+  time, with no task lost, an even split between streams and at least 76.6 GiB free. The record is
+  `docs/plans/verification-sets/2-10-phase-0-parallel2-qualification-record.md`, including one deviation in the
+  drift panel and how it was read. `candidates/qwen27b-nvfp4-parallel2.yaml` is frozen in place, and the Spark's
+  bootstrap now pins it, so a re-bootstrap no longer moves production back to one stream. The single-stream recipe
+  stays frozen as the control (SIP-0111 §9s).
 
 ### Fixed
 - **An engine switch refused for a busy box changes nothing** (SIP-0111 §9q): the refusal is now recorded as `refused`,
