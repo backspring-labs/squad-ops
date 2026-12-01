@@ -51,6 +51,9 @@ _CUT = {
     # together. Lighthouse, axe, ESLint, the driver and the Chromium pin are -8's. The lint
     # series on -8 or earlier stays its own.
     "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-9": "866d593d1d292544",
+    # GHSA-ghv9-86vm-4v8m: cross-spawn 7.0.6 to 7.1.2 in the lock, a development dependency of
+    # ESLint (#3388). Lighthouse, axe, ruff, ESLint, the driver and the Chromium pin are -9's.
+    "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-10": "de72bf90b6660cc3",
 }
 
 
