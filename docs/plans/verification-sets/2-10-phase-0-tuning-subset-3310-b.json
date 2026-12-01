@@ -1,0 +1,98 @@
+{
+  "seed": 3311,
+  "round": 1,
+  "per_seam": 4,
+  "split_sha256": "c5270684213127dcd4a62f4ec80297dc0c33a6cb1aff306ec3d7a9d42a7442b8",
+  "envelopes": [
+    {
+      "envelope_id": "ec21465b5e8d4f6c1bf101b2c70024164b90e0efdda50849233bc1066bae1d18",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "cc86c411e59094230d1ab7863cc78d074e50c37466afe173e54270fd290e3d74",
+      "task_type": "qa.test",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "a506f511f15c444b76275c18a80cda9982488e2763758d8e1b72df2b92862945",
+      "task_type": "builder.assemble",
+      "seam": "build_authoring",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "95978cabbfcbab44f57ef4b097d092e4980aaffa66d22b27498e15b8d94efdc8",
+      "task_type": "development.develop",
+      "seam": "build_authoring",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "5d9cc9b26eb470b64798c8bca75890b1d34d185b862835b001a114c0fa0555df",
+      "task_type": "development.author_manifest",
+      "seam": "plan_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "514920f5bf6691fbea7a81e955c0f98d8e4859aa7bed1b9fc9d3cf4f641c515b",
+      "task_type": "development.propose_plan_tasks",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "fe8c3c021d83a8a1769f069773728665f744ff08399b50956c659f6d8d368920",
+      "task_type": "development.design_plan",
+      "seam": "plan_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "43e3578e17dada6d74b6e2a93db8a707d53998fc91844017a6771b10a41ba4a6",
+      "task_type": "development.author_manifest",
+      "seam": "plan_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "2ab71d584e0f51ec4bb4fac8261f72db574d4a825aea4210df76f1a119c14a3d",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "37f5b70b76a1399c5a5c782f061529d8ff5d24ca39c777e57e359cf383262fa5",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "d93b7552f720381d8f355de84c2175d1b1ad3cd30cc33820cf8e611825755825",
+      "task_type": "strategy.propose_increment",
+      "seam": "proposal_writing",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "29a01139d76fc58c06622d5397ac03fc6293977d77296fc54b1156be9eef353d",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "none"
+    },
+    {
+      "envelope_id": "6bd9973ca60bd0a6cbe39f3289379c6b469295c73a529754f29fd91e908ee534",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "fullstack_fastapi_react"
+    },
+    {
+      "envelope_id": "fabb6a720526cc3a595d48ed77b0adf490fb2a444750e2a0032a1351ffd4861e",
+      "task_type": "builder.assemble_repair",
+      "seam": "repair",
+      "stack": "nextjs_ts"
+    },
+    {
+      "envelope_id": "2efb314b48ddb02e5f4ef87aabcbf3f08adb05731188db551f1173e7b15937d7",
+      "task_type": "development.correction_repair",
+      "seam": "repair",
+      "stack": "nextjs_ts"
+    }
+  ]
+}

@@ -47,50 +47,76 @@ delivery (0E).
 
 ## 3. Tuning, uncounted, then freezing
 
-The merged 1.3.7 recipe copies 0.6.6's flags. 1.3.7 has settings 0.6.6 doesn't: `--speed-up`, `--profile stable`,
-`--prompt-cache-gib`, `--drafter-bits` and `--thinking-budget` (its `serve --help`, recorded with its capabilities).
-SIP-0111 §4 chooses a recipe on tuning envelopes only and then freezes it. This is that step.
+The merged 1.3.7 recipe copies 0.6.6's flags. SIP-0111 §4 chooses a recipe on tuning envelopes only and then freezes
+it. This is that step.
 
-- **The tuning subset:** 16 of the split's 69 tuning envelopes, 4 per seam, by a seeded draw. They're never held-out.
-- **The matrix:** the merged recipe, then at most three variants, each changing one setting:
-  - **the thinking budget** (`--thinking-budget 4096`): upstream's 27B recipe at v1.3.7 measured it on one GB10.
-    Correct answers on GPQA Diamond went from 58.1% to 82.8%, and the run finished 3.2 times sooner, because no
-    reply was cut at its limit.
-  - **the drafting settings** (`--speed-up`), which the smoke reading (§7) points at;
-  - **the prompt cache's size** (`--prompt-cache-gib`).
+- **First, a wire check.** One tuning envelope goes through the replay to 1.3.7, and its raw stream is read before
+  anything else runs:
+  - the thinking deltas and the usage chunk arrive as the replay reads them;
+  - the reply says the effort it rendered is the recipe's `medium`;
+  - the drafting counts arrive in the stream. 1.3.7's `docs/api.md` documents them on a whole reply and doesn't say
+    which chunk of a stream carries them. If none does, they're read from the engine's own per-request log line.
 
-  Each variant is a recipe file and an engine switch. 0.6.6's recipe runs the same 16 as the reference. A thinking
-  budget that 0.6.6 can't set is a difference in the recipe, not in the engine, and the readout says so.
-- **Not in the matrix:** the checkpoint. Upstream's table has the MLX 4-bit 27B checkpoint decoding faster than NVFP4
-  on a GB10 (a later fix brought NVFP4's verify about level). Changing it would compare checkpoints, not engines,
-  which Arm B exists to avoid. If tuning leaves a gap that only the checkpoint could close, it goes to the owner as a
-  matched-checkpoint comparison (the plan's §0.1).
+  A harness fault found here is fixed before any reading, and the check is run again.
+- **The tuning subset:** 15 of the split's tuning envelopes, named in `2-10-phase-0-tuning-subset-3310-b.json`: from
+  round 1's 35, a seeded draw (seed 3311) of 4 per seam, and all 3 of proposal writing's. They're never held-out.
+  Each run is `engine_replay.py run <split> --part tuning --round 1 --only <the 15>`.
+- **The matrix:** 0.6.6's recipe as the reference, the merged 1.3.7 recipe, then **at most three variants, each
+  changing one setting from this closed list.** Which, and at what values, is decided by where the merged recipe's
+  reading puts the gap: drafting, or the prompt.
+  - **The checkpoint's own MTP head as the drafter,** in place of DFlash2: `--drafter` naming the checkpoint, with
+    `--mtp-drafts` setting its depth (3 by default). Upstream's 27B recipe at v1.3.7 documents it for this
+    checkpoint.
+  - **The prompt cache's size** (`--prompt-cache-gib`).
+
+  Both flags are in 1.3.7's `capabilities --json` for this box. By upstream's account neither changes a reply: its
+  recipes report drafted replies equal to undrafted ones, and resumed prompts equal to fresh ones. Each variant is
+  a recipe file and an engine switch.
+- **Not in the matrix, and why:**
+  - **Anything that changes the replies or their numerics:** `--thinking-budget`, `--kv-cache fp8` and
+    `--prompt-precision int8`. Arm B changes the engine alone (§1). With one of these, a difference in validity
+    could no longer be put down to the engine.
+  - **The checkpoint.** Upstream's table has the MLX 4-bit 27B checkpoint decoding faster than NVFP4 on a GB10 (a
+    later fix brought NVFP4's verify about level). Changing it would compare checkpoints. If tuning leaves a gap that
+    only the checkpoint could close, it goes to the owner as a matched-checkpoint comparison (the plan's §0.1).
+- **One side reading, never a candidate:** the merged recipe with `--thinking-budget 4096`, on the same 15.
+  Upstream measured that budget with this model on one GB10 (GPQA Diamond, its issue 3323): correct answers went
+  from 58.1% to 82.8% and the run finished 3.2 times sooner, because no reply was cut at its limit. The squad's
+  envelopes rarely hit their cap (2 of 144 in the qualification), so the gain here may be small. It's read as
+  orientation for a later recipe question, on whichever engine is kept, and it can't become Arm B's recipe.
 - **The choice:** the variant with the lowest median paired wall-clock ratio against 0.6.6, among those losing no
-  validity on the 16. It's then frozen: image, checkpoint and drafter revisions, every flag, and the sampling
+  validity on the 15. It's then frozen: image, checkpoint and drafter revisions, every flag, and the sampling
   defaults. The recipe file's status says so, and its sha256 goes on #3310.
 - **The stop before the counted run:** if the best variant's median ratio on the tuning subset is **above 1.25**, A1, A2,
   B1 and B2 don't start. The tuning readings go to the owner with paths B and C beside them: Flash Next on 1.3.7 is
   screened either way, and the owner chooses whether the 27B's counted run is still wanted as Arm C's reference. A
-  counted run of about 19 h isn't spent on a candidate its own tuning already rules out, without the owner's word.
-- **Its cost:** 5 recipes × 16 calls, about 2.5–3 h.
+  counted run of about 20 h isn't spent on a candidate its own tuning already rules out, without the owner's word.
+- **Its cost:** the wire check, then 6 runs of 15 calls (the reference, the merged recipe, three variants and the side
+  reading): about 3.5 h.
 
 ## 4. The arms and the run
 
 | arm | engine and recipe | streams |
 |---|---|---|
 | A1 | 0.6.6, `candidates/qwen27b-nvfp4-parallel2.yaml` (frozen) | 1 |
-| A2 | the same engine, no restart | 2 |
+| A2 | the same recipe, from a fresh start | 2 |
 | B1 | 1.3.7, the recipe frozen in §3 | 1 |
-| B2 | the same engine, no restart | 2 |
+| B2 | the same recipe, from a fresh start | 2 |
 
-1. **The quiet window.** The operator's second client stops sending to the engine for the run, about 18–20 h (§6). The
-   window is the owner's to name. The run doesn't start without it.
-2. **A1:** the switch to 0.6.6's recipe and its healthy generation, then `panel-start`, `held-out` and `panel-end`.
-3. **A2:** `held-out --streams 2`, then `panel-end` **at one stream**. The qualification's C2 panel ran at two
-   streams, which was its deviation; this one is written into the run.
-4. **B1 and B2:** the switch to 1.3.7's frozen recipe, then the same as A1 and A2.
-5. **Scoring:** `engine_replay.py score` on all four arms, on one framework SHA.
-6. **Production after the run:** 0.6.6's parallel-2 recipe, by a switch, whatever the result. A change of production's
+1. **The quiet window.** The operator's second client stops sending to the engine for the run, about 20–21 h, or
+   about 24 h with tuning (§6). The window is the owner's to name. The run doesn't start without it.
+2. **Every arm starts from an engine switch,** which empties the prompt cache. The 2-stream arms send the same
+   envelopes as the 1-stream arms before them. 0.6.6 kept none of them across arms in the qualification (12 cache
+   hits of 144 in both its arms), but 1.3.7 has an 8 GiB prompt-state cache that might, and that would hand B2 a
+   start A2 doesn't get.
+3. **A1:** the switch to 0.6.6's recipe and its healthy generation, then `panel-start`, `held-out` and `panel-end`.
+4. **A2:** the switch again, then `panel-start`, `held-out --streams 2` and `panel-end`. Both panels run **at one
+   stream**, recorded under the arm's own output directory, since a one-stream panel would otherwise land in A1's
+   folder and read as already run. The qualification's C2 panel ran at two streams, which was its deviation; this
+   one is written into the run.
+5. **B1 and B2:** the same as A1 and A2, on 1.3.7's frozen recipe.
+6. **Scoring:** `engine_replay.py score` on all four arms, on one framework SHA.
+7. **Production after the run:** 0.6.6's parallel-2 recipe, by a switch, whatever the result. A change of production's
    engine is the owner's ruling (§1), never this run's. Then the second client is told it can resume.
 
 The order is A then B. The two engines can't alternate per call, since only one is resident (S). Drift across the run
@@ -144,12 +170,12 @@ A prediction that fails is recorded as failed. None is a bar.
 
 ## 6. The estimate
 
-- **Tuning (§3):** about 2.5–3 h.
+- **Tuning (§3):** about 3.5 h.
 - **Each single-stream arm's held-out part:** 144 calls at about 2 minutes a call: about 5 h. Two of them, 10 h.
 - **Each two-stream arm:** about 3 h. Two of them, 6 h.
-- **The panels:** 6 panels of 12 calls, about 2.5 h.
-- **The switches and scoring:** under 1 h.
-- **In all:** about 22 h, tuning included, or about 19 h for the counted run alone.
+- **The panels:** 8 panels of 12 calls, about 3.5 h.
+- **The switches and scoring:** about 1 h.
+- **In all:** about 20–21 h for the counted run, or about 24 h with tuning.
 
 ## 7. What's already been run, uncounted
 
@@ -180,10 +206,14 @@ This is orientation, not a reading. No bar was set from it. It shaped §3's matr
 2. **`engine_replay.py plan --excluding`:** the held-out envelopes an earlier plan didn't run, and a seeded top-up of a
    thin seam from that plan, each named in the plan file. In #3392.
 3. **The per-call drafting reading:** each call's rounds, drafted and accepted tokens and decode time, from the
-   engine's own account on its stream's closing chunk, read by `engine_arms compare` as each arm's accepted share and
-   median tokens and milliseconds a round. Predictions 1 and 2 need it. In #3392. 0.6.6 sends the account; that 1.3.7
-   sends it too is checked in the tuning stage, and if it doesn't, its log's per-request line is read instead.
+   engine's own account, read by `engine_arms compare` as each arm's accepted share and median tokens and
+   milliseconds a round. Predictions 1 and 2 need it. In #3392 and its fix, #3396. 1.3.7
+   sends the account under other names than 0.6.6's (`speculative`, `seconds`), and #3392 read 0.6.6's only, so the
+   1.3.7 arm would have read as no drafting. Where a 1.3.7 stream carries it is §3's wire check.
 4. **A cross-engine throughput reading:** `engine_arms streams` refuses two engines by design, so `compare` reads each
    arm's completion tokens over its span and their ratio. In #3392.
 5. **`engine_arms compare` across engines:** it already reads two arms on different images and names each identity.
-   It's run on the tuning stage's readings before the counted run.
+6. **A tuning reading:** `compare` reads a plan's held-out part only. The tuning stage needs the same paired reading
+   over a tuning round's envelopes that both arms ran. Not built yet.
+7. **A drift reading as a command:** the qualification read each arm's panels by hand, with `engine_gates.drift`. This
+   run reads them with a command that takes the two panel folders. Not built yet.
