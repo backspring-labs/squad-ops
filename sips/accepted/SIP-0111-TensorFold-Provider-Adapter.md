@@ -1276,3 +1276,35 @@ restored Ollama anyway, stopping the TensorFold that was serving.
 native 1.3.7 image (the 2.10 plan's §0.1). Without a floor, Phase 0's screening could fill the disk the deploy runs on.
 
 **Who ruled.** The Spark lane, closing the open item. It's recorded here for the owner.
+
+### 9t. A native TensorFold image beside the qualified one (2026-12-01, §5.7, §9o; #3310; 2.10 Phase 0's 0A)
+
+**What changed.** §5.7's installer built one kind of image: SquadOps' `infra/tensorfold/Dockerfile`, which installs
+TensorFold from a commit on NVIDIA's PyTorch image. TensorFold 1.x ships a native, signed release archive instead,
+with its own Dockerfile. The gap assessment recorded "no native CUDA build for 1.3.7". Now:
+- **A native recipe names `native: {version, source}`.** The installer builds it from upstream's Dockerfile at
+  `source#tensorfold_commit`. That build installs the release's signed archive for `version`, and stops unless the
+  archive's checksum, its signature and every unpacked file's checksum match. The commit is set as the image's
+  revision label, so §5.7's check holds: an image built from another commit is refused.
+- **A native recipe names a `fetch_image`.** The native image has no Python, so the checkpoint and the drafter are
+  sized and fetched in an image that has, which must already be on the box. A native recipe without one is refused.
+- **A 0.6.x recipe builds exactly as before.**
+- **The first native recipe** is `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, for Phase 0's Arm B. It mirrors
+  production's parallel-2 recipe except for the engine, adds `--no-update-check`, and is a candidate, not frozen.
+
+**The evidence, read on the Spark on 2026-12-01** (`var/engine_replay/2026-12-01-tensorfold-1.3.7-capabilities/`):
+- **The image** `squadops-tensorfold-native:1.3.7-7ad9c145` (`sha256:b5d311a6…`, 1.62 GB) was built in 119 s from
+  tag v1.3.7's commit `7ad9c145`.
+- **`capabilities --json`** reports `nvidia-sm121` on the `cuda` backend, and lists `modelopt-nvfp4` for `qwen3_5`,
+  the format of the checkpoint production serves.
+- **`serve --help`** accepts every flag the switch passes: `--name`, `--host`, `--port`, `--context`,
+  `--api-key-file`, `--drafter` and `--parallel`.
+- **Its environment list** includes `HF_HOME` and `TENSORFOLD_MEMORY_RESERVE_GIB`, which the switch sets.
+
+**Not yet read:** whether 1.3.7 serves this checkpoint and drafter, and answers the switch's readiness probe
+(`/v1/models`, and `/tokenize`'s `max_model_len`). That's the first serve, which stops production's engine, so it
+runs with the box free and before Arm B's pre-registration.
+
+**Who ruled.** The owner delegated the build on 2026-11-30 ("Go with your best judgment on these"). The design is
+the Spark lane's, recorded here for review.
+
