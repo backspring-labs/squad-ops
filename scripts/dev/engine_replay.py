@@ -237,6 +237,27 @@ def _kept(
     return kept
 
 
+def _rest(
+    ids: list[str],
+    earlier: dict[str, Any],
+    seam_of: dict[str, str],
+    floor: int,
+    rng: random.Random,
+) -> tuple[list[str], list[str]]:
+    """The split's held-out envelopes ``earlier`` didn't run, then each seam below ``floor`` topped
+    up from ``earlier``'s own, in a seeded order. Those are returned apart, to be named as reused:
+    an earlier arm has read them."""
+    ran = {m["envelope_id"] for m in earlier["held_out"]}
+    rest = [eid for eid in ids if eid not in ran]
+    reused: list[str] = []
+    for seam in sorted(set(seam_of[e] for e in ids)):
+        have = sum(1 for eid in rest if seam_of[eid] == seam)
+        spare = sorted(eid for eid in ran if seam_of.get(eid) == seam)
+        rng.shuffle(spare)
+        reused += spare[: max(0, floor - have)]
+    return rest + reused, reused
+
+
 def plan(
     selection: Path,
     out: Path,
@@ -244,14 +265,20 @@ def plan(
     keep: float = 1.0,
     seam_floor: int = 0,
     panel_per_cell: int = 0,
+    excluding: Path | None = None,
 ) -> None:
     """The held-out run, fixed before any call: its envelopes, order and drift panel.
 
     ``keep`` (below 1) runs a seeded share of the split's held-out envelopes, each seam topped back
     up to ``seam_floor``; ``panel_per_cell`` sets the drift panel's size (``PANEL_PER_CELL`` by
-    default). Each is recorded in the plan, whose sha256 is posted before the first call."""
+    default). ``excluding`` runs the held-out envelopes an earlier plan of the same split didn't,
+    each seam topped back up to ``seam_floor`` from that plan's own, which are named as reused (the
+    2.10 Phase 0 engine comparison). Each is recorded in the plan, whose sha256 is posted before
+    the first call."""
     if not 0 < keep <= 1:
         raise SystemExit(f"--keep is a share in (0, 1], not {keep}")
+    if excluding is not None and keep < 1:
+        raise SystemExit("--excluding runs the rest of the split: it takes no --keep")
     split = json.loads(selection.read_text())
     ids = [eid for key in sorted(split["strata"]) for eid in split["strata"][key]["held_out"]]
     quoted = ", ".join(f"'{eid}'" for eid in ids)
@@ -271,8 +298,17 @@ def plan(
     if missing:
         raise SystemExit(f"held-out envelopes the store does not hold: {missing}")
     rng = random.Random(seed)
+    reused: list[str] = []
+    earlier: dict[str, Any] = {}
     if keep < 1:
         ids = _kept(split, {e: m["seam"] for e, m in meta.items()}, keep, seam_floor, rng)
+    elif excluding is not None:
+        earlier = json.loads(excluding.read_text())
+        if earlier.get("selection_sha256") != split["sha256"]:
+            raise SystemExit(
+                f"{excluding.name} was planned from another split: its envelopes can't be told apart"
+            )
+        ids, reused = _rest(ids, earlier, {e: m["seam"] for e, m in meta.items()}, seam_floor, rng)
     order = _no_repeats([[eid, g] for eid in ids for g in GENERATIONS], rng)
     cells: dict[tuple[str, str], list[str]] = defaultdict(list)
     for eid in ids:
@@ -293,6 +329,11 @@ def plan(
         "panel": panel,
         "panel_seed": SEEDS[1],
         **({"keep": keep, "seam_floor": seam_floor} if keep < 1 else {}),
+        **(
+            {"excluding_sha256": earlier["sha256"], "seam_floor": seam_floor, "reused": reused}
+            if excluding is not None
+            else {}
+        ),
         **({"panel_per_cell": panel_per_cell} if panel_per_cell else {}),
     }
     doc["sha256"] = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
@@ -367,6 +408,10 @@ def tensorfold_request(
     return f"{TF_URL}/v1/chat/completions", body
 
 
+#: The fields of TensorFold's closing chunk a row keeps: its own account of drafting and timing.
+DRAFTING_FIELDS = ("rounds", "drafted", "accepted", "drafts", "prefill_s", "decode_s", "cached")
+
+
 def read_event(engine: str, line: str) -> dict[str, Any] | None:
     """One streamed line, read the same way for both engines: the answer and thinking it adds, the finish
     reason, and Ollama's closing event or the OpenAI usage block when it carries one. ``{"end": True}`` is
@@ -392,12 +437,15 @@ def read_event(engine: str, line: str) -> dict[str, Any] | None:
         return {"error": str(event["error"])[:300]}
     choice = (event.get("choices") or [{}])[0]
     delta = choice.get("delta") or {}
-    return {
+    out = {
         "piece": delta.get("content") or "",
         "think": delta.get("reasoning_content") or "",
         "finish": choice.get("finish_reason"),
         "usage": event.get("usage"),
     }
+    if event.get("tensorfold"):
+        out["drafting"] = event["tensorfold"]
+    return out
 
 
 def engine_counts(engine: str, final: dict[str, Any], usage: dict[str, Any]) -> dict[str, Any]:
@@ -450,6 +498,7 @@ def stream_call(url: str, body: dict, headers: dict, raw_path: Path, engine: str
     text, thinking = [], []
     final: dict[str, Any] = {}
     usage: dict[str, Any] = {}
+    drafting: dict[str, Any] = {}
     finish = None
     with (
         raw_path.open("w") as raw,
@@ -481,6 +530,7 @@ def stream_call(url: str, body: dict, headers: dict, raw_path: Path, engine: str
             if "error" in event:
                 return {"error": f"stream error: {event['error']}", "wall_s": round(now - t0, 2)}
             usage = event.get("usage") or usage
+            drafting = event.get("drafting") or drafting
             final = event.get("final") or final
             finish = event.get("finish") or finish
             if event["piece"] or event["think"]:
@@ -502,6 +552,10 @@ def stream_call(url: str, body: dict, headers: dict, raw_path: Path, engine: str
     if first is not None and last is not None and row.get("completion_tokens"):
         span = last - first
         row["client_decode_tps"] = round(row["completion_tokens"] / span, 2) if span > 0 else None
+    if drafting:
+        # TensorFold's own account of the call, on its closing chunk: the drafting rounds, the drafted
+        # and accepted tokens, and its prefill and decode times (the 2.10 Phase 0 engine comparison).
+        row["drafting"] = {k: drafting.get(k) for k in DRAFTING_FIELDS if k in drafting}
     return row
 
 
@@ -981,6 +1035,11 @@ def main() -> int:
     pl.add_argument(
         "--panel-per-cell", type=int, default=0, help="drift panel envelopes per seam and stack"
     )
+    pl.add_argument(
+        "--excluding",
+        type=Path,
+        help="an earlier plan of the same split: run the held-out envelopes it didn't",
+    )
     r = sub.add_parser("run")
     r.add_argument("selection", type=Path, help="the split (tuning) or the plan (held-out)")
     r.add_argument("--part", choices=PARTS, default="tuning")
@@ -1019,7 +1078,15 @@ def main() -> int:
         select(args.out, args.seed, args.captured_after, args.seam_floor)
         return 0
     if args.command == "plan":
-        plan(args.selection, args.out, args.seed, args.keep, args.seam_floor, args.panel_per_cell)
+        plan(
+            args.selection,
+            args.out,
+            args.seed,
+            args.keep,
+            args.seam_floor,
+            args.panel_per_cell,
+            args.excluding,
+        )
         return 0
     if (args.part == "tuning") != (args.round is not None):
         parser.error("--round goes with the tuning part, and only with it")
