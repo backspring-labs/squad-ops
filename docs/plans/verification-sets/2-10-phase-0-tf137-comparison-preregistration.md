@@ -22,8 +22,11 @@ Arm A's bars (§0.2, 0D): "No candidate goes on because it's faster alone."
   live tier) and to Group Run (0E), and it's the engine Flash Next (Arm C) is measured on.
 - **Passing with a tradeoff** (a bar in its tradeoff band, §5): the owner rules on it explicitly, with what 1.3.7 buys
   stated beside what it costs. Nothing is adopted by default.
-- **Failing a bar:** 1.3.7 isn't eligible on this recipe. The lanes bring the decision to the owner (the plan's §0.6).
-  Path C, keeping 0.6.6 with the 27B, is a complete ending of Phase 0.
+- **Failing a bar:** the 27B on 1.3.7 (path A) isn't eligible on this recipe. The lanes bring the decision to the owner
+  (the plan's §0.6). **Flash Next isn't decided by it:** it runs only on 1.x, so path B, Flash Next on 1.3.7, stays open
+  and is read by Arm C. Path C, keeping 0.6.6 with the 27B, is a complete ending of Phase 0 if the owner chooses it.
+- **B1 and B2 are Arm C's reference:** the plan holds Flash Next to Arm B's bars on Arm B's engine. If Arm C runs on this
+  plan and this deploy, B1 and B2 are read against it without being run again.
 
 **What it doesn't measure:** application quality (validity is emission validity, read by each task type's own
 handler, as in 2.3 and the qualification), 4 and 8 streams, the supervisor's latency probe (0C's), or the squad's
@@ -55,9 +58,10 @@ SIP-0111 §4 chooses a recipe on tuning envelopes only and then freezes it. This
 - **The choice:** the variant with the lowest median paired wall-clock ratio against 0.6.6, among those losing no
   validity on the 16. It's then frozen: image, checkpoint and drafter revisions, every flag, and the sampling
   defaults. The recipe file's status says so, and its sha256 goes on #3310.
-- **The stop before the counted run:** if the best variant's median ratio on the tuning subset is **above 1.25**, the
-  counted run doesn't start. The tuning readings go to the owner with path C beside them. A counted run of about 18 h
-  isn't spent on a candidate its own tuning already rules out.
+- **The stop before the counted run:** if the best variant's median ratio on the tuning subset is **above 1.25**, A1, A2,
+  B1 and B2 don't start. The tuning readings go to the owner with paths B and C beside them: Flash Next on 1.3.7 is
+  screened either way, and the owner chooses whether the 27B's counted run is still wanted as Arm C's reference. A
+  counted run of about 19 h isn't spent on a candidate its own tuning already rules out, without the owner's word.
 - **Its cost:** 5 recipes × 16 calls, about 2.5–3 h.
 
 ## 4. The arms and the run
