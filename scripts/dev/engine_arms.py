@@ -35,6 +35,10 @@ which a streams reading refuses as two engines.
 Two arms recorded on different engines (their identities, #3340) are refused: a streams reading
 compares one engine at two stream counts.
 
+**``tuning``:** a tuning round across two arms: ``compare``'s paired readings over the envelopes both
+ran in ``round<N>``, with no gate. **``drift``:** one arm's panel, start against end, by
+``engine_gates.drift``'s rule.
+
 Every bar is an argument and none has a default. The bars are the pre-registration's (the plan's §0.7,
 deliverables 12 and 13), written before the run, never this script's.
 """
@@ -230,10 +234,10 @@ def compare(
     }
 
 
-def identity(arm: Path) -> dict | None:
-    """The engine's identity the arm recorded at its start (#3340), or ``None`` for an arm
-    recorded before it, or on an engine that records none."""
-    manifest = arm / "held-out" / "manifest.json"
+def identity(arm: Path, part: str = "held-out") -> dict | None:
+    """The engine's identity the arm recorded at the start of ``part`` (#3340), or ``None`` for an
+    arm recorded before it, or on an engine that records none."""
+    manifest = arm / part / "manifest.json"
     if not manifest.exists():
         return None
     return (json.loads(manifest.read_text()).get("settings") or {}).get("engine_identity")
@@ -351,6 +355,106 @@ def streams(
     }
 
 
+def tuning(reference: Path, candidate: Path, round_no: int, scores: list[dict]) -> dict:
+    """A tuning round read across two arms (the engine comparison's tuning stage): ``compare``'s
+    paired readings over the envelopes both arms ran in ``round<N>``. No gate: the choice among
+    variants and the stop are the pre-registration's. An envelope only one arm ran is named, and
+    validity is read only when every pair was scored, so an unscored arm never reads as failing."""
+    if reference.name == candidate.name:
+        raise SystemExit(
+            f"both arms are named {reference.name}: the scores can't tell their answers apart"
+        )
+    folder = f"round{round_no}"
+    ref, cand = rows(reference / folder), rows(candidate / folder)
+    both = sorted(set(ref) & set(cand))
+    if not both:
+        raise SystemExit(f"no envelope ran in both arms' {folder}: nothing to pair")
+    verdicts = {
+        (r["arm"], r["envelope_id"], r["seed"]): r["verdict"]
+        for r in scores
+        if r.get("part") == folder
+    }
+    ps, unscored = [], 0
+    for key in both:
+        r, c = ref[key], cand[key]
+        rv, cv = verdicts.get((reference.name, *key)), verdicts.get((candidate.name, *key))
+        unscored += rv is None or cv is None
+        ps.append(
+            {
+                "envelope_id": key[0],
+                "seam": r.get("seam"),
+                "ratio": _wall(c) / _wall(r),
+                "cache_hit": _cached(r, c),
+                "ref_truncated": _truncated(r),
+                "cand_truncated": _truncated(c),
+                "ref_pass": rv == "pass",
+                "cand_pass": cv == "pass",
+            }
+        )
+    point = _readings(ps)
+    timed = point["median_ratio"] == point["median_ratio"]
+    ttft = [
+        cand[k]["ttft_s"] / ref[k]["ttft_s"]
+        for k in both
+        if not ref[k].get("error")
+        and not cand[k].get("error")
+        and ref[k].get("ttft_s")
+        and cand[k].get("ttft_s")
+    ]
+    scored = unscored == 0
+    return {
+        "round": round_no,
+        "reference": reference.name,
+        "candidate": candidate.name,
+        "reference_engine": identity(reference, folder),
+        "candidate_engine": identity(candidate, folder),
+        "pairs": len(ps),
+        "only_reference": sorted(k[0] for k in set(ref) - set(cand)),
+        "only_candidate": sorted(k[0] for k in set(cand) - set(ref)),
+        "cache_hits": sum(p["cache_hit"] for p in ps),
+        "failed": {
+            "reference": sum(bool(ref[k].get("error")) for k in both),
+            "candidate": sum(bool(cand[k].get("error")) for k in both),
+        },
+        "median_ratio": point["median_ratio"] if timed else None,
+        "ratios": {p["envelope_id"]: p["ratio"] for p in ps},
+        "median_ttft_ratio": statistics.median(ttft) if ttft else None,
+        "truncated": {
+            "reference": sum(p["ref_truncated"] for p in ps),
+            "candidate": sum(p["cand_truncated"] for p in ps),
+        },
+        "unscored_pairs": unscored,
+        "passed": {
+            "reference": sum(p["ref_pass"] for p in ps),
+            "candidate": sum(p["cand_pass"] for p in ps),
+        }
+        if scored
+        else None,
+        "net_loss": net_loss(ps) if scored else None,
+        "drafting": {
+            "reference": drafting({k: ref[k] for k in both}),
+            "candidate": drafting({k: cand[k] for k in both}),
+        },
+    }
+
+
+def panel_drift(start: Path, end: Path) -> dict:
+    """One arm's drift panel, start against end, by the gates' own rule (``engine_gates.drift``):
+    all but one reply identical, and the median wall-clock change within a tenth. The two folders
+    are named, since a 2-stream arm's one-stream panels are recorded under a directory of their own."""
+    first, last = rows(start), rows(end)
+    for folder, read in ((start, first), (end, last)):
+        if not read:
+            raise SystemExit(f"{folder} holds no panel calls")
+    return {
+        "start": str(start),
+        "end": str(end),
+        "only_start": len(set(first) - set(last)),
+        "only_end": len(set(last) - set(first)),
+        **eg.drift(first, last),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -369,7 +473,35 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--throughput-bar", type=float, required=True)
     s.add_argument("--latency-bar", type=float, required=True)
     s.add_argument("--out", type=Path, required=True)
+    t = sub.add_parser("tuning")
+    t.add_argument("--reference", type=Path, required=True)
+    t.add_argument("--candidate", type=Path, required=True)
+    t.add_argument("--round", type=int, required=True)
+    t.add_argument("--scores", type=Path, required=True)
+    t.add_argument("--out", type=Path, required=True)
+    d = sub.add_parser("drift")
+    d.add_argument("--start", type=Path, required=True, help="the arm's panel-start folder")
+    d.add_argument("--end", type=Path, required=True, help="the arm's panel-end folder")
+    d.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
+    if args.cmd == "drift":
+        reading = panel_drift(args.start, args.end)
+        args.out.write_text(json.dumps(reading, indent=2))
+        print(
+            json.dumps(
+                {
+                    k: reading[k]
+                    for k in ("calls", "identical", "median_wall_change", "within_guide")
+                }
+            )
+        )
+        return 0
+    if args.cmd == "tuning":
+        scores = [json.loads(line) for line in args.scores.read_text().splitlines() if line.strip()]
+        reading = tuning(args.reference, args.candidate, args.round, scores)
+        args.out.write_text(json.dumps(reading, indent=2))
+        print(json.dumps({k: reading[k] for k in ("pairs", "median_ratio", "net_loss")}))
+        return 0
     plan = json.loads(args.plan.read_text())
     if args.cmd == "compare":
         scores = [json.loads(line) for line in args.scores.read_text().splitlines() if line.strip()]

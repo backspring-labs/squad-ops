@@ -278,3 +278,139 @@ def test_an_arm_whose_engine_sends_no_drafting_account_reads_none_not_zero(tmp_p
         "median_tokens_per_round": None,
         "median_ms_per_round": None,
     }
+
+
+def _part(tmp_path: Path, arm: str, part: str, calls: dict[str, dict]) -> Path:
+    folder = tmp_path / arm / part
+    folder.mkdir(parents=True)
+    (folder / "summary.jsonl").write_text(
+        "".join(json.dumps({"envelope_id": e, "seed": 1001, **c}) + "\n" for e, c in calls.items())
+    )
+    return tmp_path / arm
+
+
+def _round_scores(arm: str, passed: dict[str, bool]) -> list[dict]:
+    return [dict(s, part="round1") for s in _scores(arm, passed)]
+
+
+def test_a_tuning_round_is_read_paired_over_what_both_arms_ran_and_names_the_rest(tmp_path):
+    """The engine comparison's tuning stage picks a variant, or stops the counted run, on this
+    reading. Bugs caught: a cache hit counted as speed; an envelope one arm never ran dropped
+    without a word, so two variants are ranked on different envelopes; a failed call left out
+    instead of entering at its deadline."""
+    ref = _part(
+        tmp_path,
+        "a",
+        "round1",
+        {
+            "e0": {"wall_s": 10.0, "ttft_s": 1.0, "seam": "repair"},
+            "e1": {"wall_s": 10.0, "ttft_s": 1.0, "seam": "repair"},
+            "e2": {"wall_s": 10.0, "ttft_s": 1.0, "cached_tokens": 900},
+            "e3": {"wall_s": 10.0, "ttft_s": 1.0},
+            "only-a": {"wall_s": 10.0},
+        },
+    )
+    cand = _part(
+        tmp_path,
+        "b",
+        "round1",
+        {
+            "e0": {"wall_s": 12.0, "ttft_s": 2.0, "finish": "length"},
+            "e1": {"wall_s": 14.0, "ttft_s": 1.0},
+            "e2": {"wall_s": 1.0, "ttft_s": 0.1},
+            "e3": {"error": "ReadTimeout", "wall_s": 3.0},
+        },
+    )
+    scores = _round_scores("a", dict.fromkeys(["e0", "e1", "e2", "e3"], True)) + _round_scores(
+        "b", {"e0": True, "e1": False, "e2": True, "e3": False}
+    )
+
+    reading = ea.tuning(ref, cand, 1, scores)
+
+    assert reading["pairs"] == 4
+    assert reading["only_reference"] == ["only-a"] and reading["only_candidate"] == []
+    assert reading["cache_hits"] == 1
+    # e2's cache hit is left out; e3's failure enters at the deadline: median of 1.2, 1.4, 180.
+    assert reading["median_ratio"] == pytest.approx(1.4)
+    assert reading["median_ttft_ratio"] == pytest.approx(1.0)  # 2.0, 1.0, 0.1; e3 failed
+    assert reading["failed"] == {"reference": 0, "candidate": 1}
+    assert reading["truncated"] == {"reference": 0, "candidate": 1}
+    assert reading["passed"] == {"reference": 4, "candidate": 2}
+    assert reading["net_loss"] == 2
+
+
+def test_a_tuning_round_nobody_scored_reads_no_validity_and_refuses_what_it_cant_pair(tmp_path):
+    """Bug caught: an arm whose answers were never scored reading as failing every envelope, so a
+    variant is dropped for losing validity it was never asked about."""
+    ref = _part(tmp_path, "a", "round1", {"e0": {"wall_s": 10.0}})
+    cand = _part(tmp_path, "b", "round1", {"e0": {"wall_s": 9.0}})
+
+    reading = ea.tuning(ref, cand, 1, _round_scores("a", {"e0": True}))
+
+    assert (reading["unscored_pairs"], reading["passed"], reading["net_loss"]) == (1, None, None)
+    assert reading["median_ratio"] == pytest.approx(0.9)
+    with pytest.raises(SystemExit, match="nothing to pair"):
+        ea.tuning(ref, cand, 2, [])
+    with pytest.raises(SystemExit, match="both arms are named"):
+        ea.tuning(ref, ref, 1, [])
+
+
+@pytest.mark.parametrize(
+    ("end_walls", "end_shas", "within"),
+    [
+        ([10.5, 10.5, 10.5], ["s0", "s1", "other"], True),
+        ([10.5, 10.5, 10.5], ["s0", "x", "y"], False),
+        ([12.0, 12.0, 12.0], ["s0", "s1", "s2"], False),
+    ],
+    ids=["one reply differs", "two replies differ", "a fifth slower"],
+)
+def test_an_arms_drift_is_read_from_its_two_panel_folders(tmp_path, end_walls, end_shas, within):
+    """The 2-stream arms' one-stream panels live under a directory of their own, so the reader
+    takes the two folders. Bug caught: an arm that slowed, or whose replies changed, read as
+    steady; or a missing panel read as no drift."""
+    arm = _part(
+        tmp_path,
+        "a",
+        "panel-start",
+        {f"e{i}": {"wall_s": 10.0, "text_sha": f"s{i}"} for i in range(3)},
+    )
+    _part(
+        tmp_path,
+        "a",
+        "panel-end",
+        {
+            f"e{i}": {"wall_s": w, "text_sha": s}
+            for i, (w, s) in enumerate(zip(end_walls, end_shas))
+        },
+    )
+
+    reading = ea.panel_drift(arm / "panel-start", arm / "panel-end")
+
+    assert (reading["calls"], reading["within_guide"]) == (3, within)
+    with pytest.raises(SystemExit, match="holds no panel calls"):
+        ea.panel_drift(arm / "panel-start", arm / "never-run")
+
+
+def test_the_tuning_and_drift_commands_write_their_readings_without_a_plan(tmp_path, capsys):
+    """Entered at ``main``, as the run's script calls them. Bug caught: either command still
+    requiring ``compare``'s plan argument, which a tuning round and a panel don't have."""
+    ref = _part(tmp_path, "a", "round1", {"e0": {"wall_s": 10.0}})
+    cand = _part(tmp_path, "b", "round1", {"e0": {"wall_s": 11.0}})
+    scores = tmp_path / "scores.jsonl"
+    scores.write_text(
+        "".join(
+            json.dumps(s) + "\n"
+            for s in _round_scores("a", {"e0": True}) + _round_scores("b", {"e0": True})
+        )
+    )
+    _part(tmp_path, "a", "panel-start", {"e0": {"wall_s": 10.0, "text_sha": "s"}})
+    _part(tmp_path, "a", "panel-end", {"e0": {"wall_s": 10.2, "text_sha": "s"}})
+
+    tuned = ["tuning", "--reference", str(ref), "--candidate", str(cand), "--round", "1"]
+    assert ea.main([*tuned, "--scores", str(scores), "--out", str(tmp_path / "t.json")]) == 0
+    panels = ["--start", str(ref / "panel-start"), "--end", str(ref / "panel-end")]
+    assert ea.main(["drift", *panels, "--out", str(tmp_path / "d.json")]) == 0
+
+    assert json.loads((tmp_path / "t.json").read_text())["median_ratio"] == pytest.approx(1.1)
+    assert json.loads((tmp_path / "d.json").read_text())["within_guide"] is True
+    assert '"net_loss": 0' in capsys.readouterr().out
