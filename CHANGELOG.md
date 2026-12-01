@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Security
+- **ws and minimatch in the evaluator's lock** (GHSA-37g9-w4hg-h9qr, high; GHSA-cf2h-pxjq-68xw, high;
+  GHSA-c859-jr93-m5j4, moderate): ws 7.5.13 → 7.5.14 and 8.22.0 → 8.23.1, and the `minimatch` override 11.0.1 →
+  11.0.10 in `infra/evaluator/package.json`. The audit failed every pull request on 2026-12-01 when they were
+  published. Fixed versions exist, so the lock moves rather than the advisories being accepted; the update used the
+  image's own pinned Node. The evaluator's tag moves to `…-eslint10.12-11`, with nothing else in the image changed.
 - **cross-spawn 7.0.6 → 7.1.2 in the evaluator's lock** (GHSA-ghv9-86vm-4v8m, critical, published 2026-12-01): a
   command injection when spawning batch files on Windows. It's a development dependency of eslint in
   `infra/evaluator/package-lock.json`, and the image is Linux, so nothing here was exposed. The lock is updated rather
