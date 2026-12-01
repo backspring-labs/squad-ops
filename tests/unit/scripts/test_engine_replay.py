@@ -760,3 +760,114 @@ def test_a_seeded_half_keeps_each_stratum_half_and_tops_a_small_seam_back_to_its
     assert first["sha256"] == json.loads((tmp_path / "again.json").read_text())["sha256"]
     with pytest.raises(SystemExit, match="--keep"):
         er.plan(selection, tmp_path / "x.json", 3310, keep=0)
+
+
+class _Stream:
+    """``httpx.stream``'s context manager over a fixed list of lines, answering 200."""
+
+    status_code = 200
+
+    def __init__(self, lines: list[str]):
+        self._lines = lines
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def iter_lines(self):
+        yield from self._lines
+
+
+@pytest.mark.parametrize("with_account", [True, False])
+def test_a_call_keeps_tensorfolds_own_drafting_account_only_when_it_sends_one(
+    tmp_path, monkeypatch, with_account
+):
+    """The 2.10 Phase 0 engine comparison predicts where a speed gap comes from: fewer tokens a
+    round, or a dearer round. Bug caught: the closing chunk's account dropped, so the gap can only
+    be read as a rate; or a missing account recorded as zero rounds, which reads as no drafting."""
+    closing = {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+    if with_account:
+        closing["tensorfold"] = {
+            "prefill_s": 0.5,
+            "decode_s": 4.4,
+            "rounds": 47,
+            "drafts": True,
+            "cached": 0,
+            "drafted": 705,
+            "accepted": 352,
+            "token_sha": "4e48658b7514",
+        }
+    lines = [
+        "data: " + json.dumps({"choices": [{"delta": {"content": "x"}}]}),
+        "data: " + json.dumps(closing),
+        "data: " + json.dumps({"choices": [], "usage": {"completion_tokens": 400}}),
+        "data: [DONE]",
+    ]
+    monkeypatch.setattr(er.httpx, "stream", lambda *a, **k: _Stream(lines))
+
+    row = er.stream_call(
+        "http://engine", {"messages": []}, {}, tmp_path / "raw.jsonl", "tensorfold"
+    )
+
+    if with_account:
+        assert row["drafting"] == {
+            "rounds": 47,
+            "drafted": 705,
+            "accepted": 352,
+            "drafts": True,
+            "prefill_s": 0.5,
+            "decode_s": 4.4,
+            "cached": 0,
+        }
+    else:
+        assert "drafting" not in row
+    assert row["completion_tokens"] == 400
+
+
+def _split_by_seam(tmp_path, seams: dict[str, int]) -> tuple[Path, str]:
+    strata, rows = {}, []
+    for seam, n in seams.items():
+        ids = [f"{seam}-{i}" for i in range(n)]
+        strata[f"t|{seam}"] = {"tuning": [], "held_out": ids}
+        rows += [f"{eid}|t|{seam}|a" for eid in ids]
+    path = tmp_path / "split.json"
+    path.write_text(json.dumps({"sha256": "s", "strata": strata}))
+    return path, "\n".join(rows)
+
+
+def test_the_rest_of_a_split_runs_what_an_earlier_plan_didnt_and_names_what_it_reuses(
+    tmp_path, monkeypatch
+):
+    """The engine comparison runs the 3310 split's unspent half. Bug caught: an envelope an earlier
+    arm read run again unnamed, so a held-out reading isn't held out; or a thin seam left at 4,
+    where its validity bar can't tell a flip from a regression."""
+    split, rows = _split_by_seam(tmp_path, {"build_authoring": 40, "proposal_writing": 24})
+    monkeypatch.setattr(er, "psql", lambda sql: rows)
+    er.plan(split, tmp_path / "first.json", 3310, keep=0.5, seam_floor=20, panel_per_cell=1)
+    first = json.loads((tmp_path / "first.json").read_text())
+    ran = {m["envelope_id"] for m in first["held_out"]}
+
+    er.plan(split, tmp_path / "rest.json", 3311, seam_floor=20, excluding=tmp_path / "first.json")
+    rest = json.loads((tmp_path / "rest.json").read_text())
+    ids = [m["envelope_id"] for m in rest["held_out"]]
+
+    by_seam = collections.Counter(m["seam"] for m in rest["held_out"])
+    assert by_seam == {"build_authoring": 20, "proposal_writing": 20}
+    assert set(ids) & ran == set(rest["reused"])  # every envelope read before is named
+    assert len(rest["reused"]) == 16  # proposal writing's 4 unread, topped up from the 20 read
+    assert rest["excluding_sha256"] == first["sha256"]
+    assert len(ids) == len(set(ids))
+
+
+def test_the_rest_of_a_split_refuses_another_splits_plan_and_a_share(tmp_path, monkeypatch):
+    split, rows = _split_by_seam(tmp_path, {"repair": 8})
+    monkeypatch.setattr(er, "psql", lambda sql: rows)
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps({"selection_sha256": "another", "sha256": "o", "held_out": []}))
+
+    with pytest.raises(SystemExit, match="another split"):
+        er.plan(split, tmp_path / "x.json", 1, excluding=other)
+    with pytest.raises(SystemExit, match="no --keep"):
+        er.plan(split, tmp_path / "x.json", 1, keep=0.5, excluding=other)

@@ -230,3 +230,51 @@ def test_compare_reads_the_tail_of_the_paired_ratio_across_two_recipes(tmp_path)
     reading = ea.compare(_plan(envs), ref, cand, [], speed_bar=3.0, margin=0.05, resamples=50)
 
     assert reading["overall"]["p90_ratio"] == pytest.approx(2.8)
+
+
+def test_compare_reads_two_engines_drafting_and_their_aggregate_rates(tmp_path):
+    """The 2.10 Phase 0 engine comparison (1.3.7 against 0.6.6). Bug caught: a speed gap with no
+    account of whether rounds kept fewer tokens or cost more, so tuning aims at the wrong setting;
+    or two engines' throughput unreadable, since a streams reading refuses two engines."""
+    envs = ["e0", "e1", "e2"]
+
+    def call(i, rounds, accepted, decode_s):
+        return {
+            "wall_s": decode_s + 0.1,
+            "t_start_s": 10.0 * i,
+            "t_end_s": 10.0 * i + decode_s,
+            "completion_tokens": 400,
+            "drafting": {
+                "rounds": rounds,
+                "drafted": 15 * rounds,
+                "accepted": accepted,
+                "decode_s": decode_s,
+            },
+        }
+
+    ref = _arm(tmp_path, "a1", {e: call(i, 47, 352, 4.4) for i, e in enumerate(envs)})
+    cand = _arm(tmp_path, "b1", {e: call(i, 64, 336, 5.9) for i, e in enumerate(envs)})
+
+    reading = ea.compare(_plan(envs), ref, cand, [], speed_bar=1.1, margin=0.05, resamples=50)
+
+    a, b = reading["drafting"]["reference"], reading["drafting"]["candidate"]
+    assert (a["calls"], a["accepted_share"]) == (3, pytest.approx(352 / 705))
+    assert b["median_tokens_per_round"] == pytest.approx(400 / 64)
+    assert b["median_ms_per_round"] == pytest.approx(5900 / 64)
+    assert reading["throughput"]["reference_tokens_per_s"] == pytest.approx(1200 / 24.4)
+    assert reading["throughput"]["ratio"] == pytest.approx(24.4 / 25.9)
+
+
+def test_an_arm_whose_engine_sends_no_drafting_account_reads_none_not_zero(tmp_path):
+    arm = {
+        ("e0", 1001): {"wall_s": 3.0, "completion_tokens": 10},
+        ("e1", 1001): {"error": "timeout", "wall_s": 1800},
+    }
+
+    assert ea.drafting(arm) == {
+        "calls": 0,
+        "of": 2,
+        "accepted_share": None,
+        "median_tokens_per_round": None,
+        "median_ms_per_round": None,
+    }
