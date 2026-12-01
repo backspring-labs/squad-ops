@@ -27,6 +27,10 @@ Nobody edits `COMPOSE_FILE` for this by hand. The switch writes it.
 .venv/bin/python scripts/dev/ops/engine_switch.py to-ollama
 ```
 
+A candidate that isn't frozen yet, for a measurement only: `--measure-only` runs steps 1-6 and leaves the clients
+where they are, since the adapter refuses a served id with no frozen recipe. The box stays held until the switch back.
+
+
 **What a switch does:**
 - **It holds the box,** and refuses with a run or campaign on it.
 - **It stops the old engine, then confirms the release** (no GPU process, 90 GiB `MemAvailable`) before
