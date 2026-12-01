@@ -767,3 +767,36 @@ def test_a_switch_refused_for_a_held_box_stops_nothing_and_restores_nothing(
     assert [line["step"] for line in lines] == ["refused"]
     assert "the box is not free: 1 campaign(s) open" in lines[0]["error"]
     assert recorded.commands == []
+
+
+@pytest.mark.parametrize(
+    "content, said",
+    [
+        (None, "No such file"),
+        ("name: half\n", "lacks served_id"),
+        ("name: [unclosed\n", "recipe"),
+    ],
+)
+def test_a_recipe_the_switch_cannot_read_stops_nothing_and_restores_nothing(
+    monkeypatch, tmp_path, recorded, content, said
+):
+    """2026-12-01, entered at ``main``: a recipe path missing from a stale checkout failed the switch
+    with TensorFold serving, and the failure path stopped that engine and started it again. Bug
+    caught: an unreadable or partial recipe changing the engine instead of being refused."""
+    path = tmp_path / "r.yaml"
+    if content is not None:
+        path.write_text(content)
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(es.sys, "argv", ["engine_switch.py", "to-tensorfold", str(path)])
+    monkeypatch.setattr(es, "resident_recipe", lambda: es.RECIPES / "serving.yaml")
+    monkeypatch.setattr(es, "box_work", lambda: [])
+    for step in ("stop_ollama", "stop_tensorfold", "to_ollama", "start_tensorfold"):
+        monkeypatch.setattr(es, step, lambda *a, _s=step, **k: pytest.fail(f"{_s} ran"))
+
+    assert es.main() == 2
+
+    (record,) = tmp_path.glob("*.jsonl")
+    lines = [json.loads(line) for line in record.read_text().splitlines()]
+    assert [line["step"] for line in lines] == ["resident", "refused"]
+    assert said in lines[1]["error"]
+    assert recorded.commands == []
