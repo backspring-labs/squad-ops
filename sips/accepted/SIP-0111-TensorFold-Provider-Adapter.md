@@ -1276,3 +1276,119 @@ restored Ollama anyway, stopping the TensorFold that was serving.
 native 1.3.7 image (the 2.10 plan's §0.1). Without a floor, Phase 0's screening could fill the disk the deploy runs on.
 
 **Who ruled.** The Spark lane, closing the open item. It's recorded here for the owner.
+
+### 9s. Production's recipe is the parallel-2 recipe, frozen and pinned (2026-12-01, §5.6, §9k; #3353; 2.10 Phase 0's first reading)
+
+**What changed.** Since the 2.5 line, production had served `candidates/qwen27b-nvfp4-parallel2.yaml`
+(`--parallel 2`). The Spark's bootstrap pinned the single-stream `qwen27b-nvfp4.yaml` and refused any recipe that
+isn't frozen, so the tracked configuration didn't describe production, and a re-bootstrap would have moved it back
+to one stream. Now:
+- **The parallel-2 recipe is frozen in place.** It stays under `candidates/`, because every deploy record since
+  2026-10 names that path. Moving it would break their lookups for nothing.
+- **The Spark's bootstrap pins it.** `config/profiles/bootstrap/local-spark.yaml` and `docs/ops/inference_engine.md`
+  name it.
+- **The single-stream recipe stays frozen,** as the control.
+
+**The evidence.** `docs/plans/verification-sets/2-10-phase-0-parallel2-qualification-record.md`. It passed every bar
+of the approved pre-registration, on 144 held-out envelopes, at one stream and at two:
+- **at one stream:** 1.007× the single-stream recipe's median time, with net loss 0 in every seam;
+- **at two streams:**
+  - 1.63× the aggregate throughput, at 1.21× each call's median time;
+  - first-token time 1.33×;
+  - net loss 0;
+  - streams at 0.49/0.51;
+  - at least 76.6 GiB free.
+
+The record sets out one deviation, a drift panel run at two streams, and its one-stream recheck.
+
+**What remains of #3353:** the live rollback demonstration. A switch to a candidate, made to fail, must restore this
+recipe (§9q), recorded in `var/engine_switch/`. The switch has no way yet to fail only the attempted recipe's
+readiness: the restoration shares its timeout.
+
+**Who ruled.** The owner approved the pre-registration and its decision rule ("Approved. Start when the setup is
+done", 2026-11-30, with the seeded half). The rule applied here is its "passing both" branch. The drift deviation's
+reading is the Spark lane's, recorded for the owner.
+
+### 9t. A native TensorFold image beside the qualified one (2026-12-01, §5.7, §9o; #3310; 2.10 Phase 0's 0A)
+
+**What changed.** §5.7's installer built one kind of image: SquadOps' `infra/tensorfold/Dockerfile`, which installs
+TensorFold from a commit on NVIDIA's PyTorch image. TensorFold 1.x ships a native, signed release archive instead,
+with its own Dockerfile. The gap assessment recorded "no native CUDA build for 1.3.7". Now:
+- **A native recipe names `native: {version, source}`.** The installer builds it from upstream's Dockerfile at
+  `source#tensorfold_commit`. That build installs the release's signed archive for `version`, and stops unless the
+  archive's checksum, its signature and every unpacked file's checksum match. The commit is set as the image's
+  revision label, so §5.7's check holds: an image built from another commit is refused.
+- **A native recipe names a `fetch_image`.** The native image has no Python, so the checkpoint and the drafter are
+  sized and fetched in an image that has, which must already be on the box. A native recipe without one is refused.
+- **A 0.6.x recipe builds exactly as before.**
+- **The first native recipe** is `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, for Phase 0's Arm B. It mirrors
+  production's parallel-2 recipe except for the engine, adds `--no-update-check`, and is a candidate, not frozen.
+
+**The evidence, read on the Spark on 2026-12-01** (`var/engine_replay/2026-12-01-tensorfold-1.3.7-capabilities/`):
+- **The image** `squadops-tensorfold-native:1.3.7-7ad9c145` (`sha256:b5d311a6…`, 1.62 GB) was built in 119 s from
+  tag v1.3.7's commit `7ad9c145`.
+- **`capabilities --json`** reports `nvidia-sm121` on the `cuda` backend, and lists `modelopt-nvfp4` for `qwen3_5`,
+  the format of the checkpoint production serves.
+- **`serve --help`** accepts every flag the switch passes: `--name`, `--host`, `--port`, `--context`,
+  `--api-key-file`, `--drafter` and `--parallel`.
+- **Its environment list** includes `HF_HOME` and `TENSORFOLD_MEMORY_RESERVE_GIB`, which the switch sets.
+
+**Not yet read:** whether 1.3.7 serves this checkpoint and drafter, and answers the switch's readiness probe
+(`/v1/models`, and `/tokenize`'s `max_model_len`). That's the first serve, which stops production's engine, so it
+runs with the box free and before Arm B's pre-registration.
+
+**Who ruled.** The owner delegated the build on 2026-11-30 ("Go with your best judgment on these"). The design is
+the Spark lane's, recorded here for review.
+
+### 9u. Flash Next is screened first on the MLX 4-bit checkpoint, and a misread of its memory is corrected (2026-12-01, §5.6, §9m; #3310; 2.10 Phase 0's Arm C)
+
+**What changed.** §9m and the 2.10 plan's §0.1 approved two Flash Next checkpoints, to be screened one at a time.
+The first screened is `TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP` at revision `2b170fa6`. Its recipe is
+`candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`:
+- 1.3.7's native image;
+- served id `flash-next-tf-mlx4`: a family of its own, never `qwen3.8`, as §9a item 5 requires;
+- production's context, streams and sampling;
+- no drafter named, because its MTP head drafts natively.
+
+It's a candidate, screened by a measure-only switch, since the adapter serves no unfrozen id. NVIDIA's `FP4-Local`
+stays approved. Upstream calls its CUDA path experimental, so it isn't screened first.
+
+**The correction, the same day.** The Spark lane first told the owner that neither approved checkpoint fit the Spark
+with §5.6's 16 GiB floor:
+- **What it read:** the MLX checkpoint's 105.43 GiB from its model card, and 1.3.7's `info` floor of the weights
+  plus 2 GiB, against 106.7 GiB free with the deploy running.
+- **What followed:** on that reading the owner chose a third checkpoint, TFQ-Balanced (78.99 GiB, TFQ3).
+- **What was wrong:** within the hour, upstream's own GB10 measurements showed the reading was wrong.
+  - **`docs/recipes/flash-next-cuda.md` at v1.3.7:** the native CUDA engine serves this MLX 4-bit group-32
+    checkpoint with its MTP head on one GB10. "The download is 105.5 GiB; the engine uploads 73.3 GiB of it to the
+    GPU", and "the n-gram tables stay mapped from the shards". Its model and scratch take 75.8 to 79.0 GiB at
+    startup, by the prompt chunk (`--parallel 1`, a 73,728-token window, no prompt cache; 79.0 at that setting's
+    default chunk). One stream drafts at 84.2 tok/s on code and 62.6 on chat.
+  - **The same file:** `FP4-Local` holds 73.2 GiB on one GB10, with a 12.2 GiB reserve.
+  - **TFQ3:** its CUDA path appears in 1.3.7's `capabilities --json` but in none of upstream's CUDA measurements.
+    Its model card describes the Metal build.
+
+The owner then chose this checkpoint. TFQ-Balanced's download was stopped at 29 GB, and nothing was served from it.
+
+**Not yet read, and the first serve reads it.** The allocation fits; whether the mapped tables stay in memory beside
+it isn't known.
+- **Upstream's caution** (`docs/recipes/qwen3.8-flash-next.md` at v1.3.7): "N-gram tables are file-backed host data.
+  On unified-memory GPUs they compete with weights and cache allocations for RAM, so a checkpoint's GPU allocation
+  alone does not describe its memory requirement." When they have no room, "their lookups then page from disk, a
+  cost of about 1.3x on prompts."
+- **On this Spark:** about 32 GiB of the download isn't uploaded (105.5 less 73.3), most of it the tables. With
+  106.7 GiB free before the load, 76 to 79 GiB allocated and two streams' caches, about 25 GiB is left for them and
+  for the 16 GiB floor. MemAvailable counts a mapped file's pages as available, so the floor can read as met while
+  the tables page.
+- **So the first serve reads,** beside the switch's own checks: the engine's startup memory plan, the streams it
+  admits at the recipe's 65,536-token window and 20 GiB reserve, MemAvailable, and a long prompt's first-token time
+  cold and repeated. Upstream measured on a GB10 with nothing else running; this one runs the deploy beside the
+  engine.
+
+**Not changed.** Arm C's terms (§9a item 5, §9m):
+- its own frozen recipe, registry identity and model family;
+- S, G0 and G1 at Arm B's bars;
+- one Flash Next recipe goes on to the counted comparison.
+
+**Who ruled.** The owner, 2026-12-01, in the Spark session. They first chose TFQ-Balanced on the misread, then the
+MLX-4bit-MTP once the correction was put to them.

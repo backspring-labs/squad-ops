@@ -6,13 +6,19 @@
 Idempotent: each part already present is checked and left alone.
 1. **The caches** under ``~/tensorfold`` (``TF_HOME``): the Hugging Face store, TensorFold's home, and
    the compiled-kernel caches the switch mounts (the first start compiles; later ones reuse them).
-2. **The image** the recipe names, built from ``infra/tensorfold/Dockerfile`` at the recipe's
-   ``tensorfold_commit``. Its revision label must be that commit. A fresh build gets a new image id:
-   what runs is pinned by the base image's digest and the TensorFold commit, and the recipe's
-   ``image_id`` stays the record of the image the gates measured.
-3. **The checkpoint and the drafter** at the recipe's revisions, fetched by the image itself
-   (``huggingface_hub``), so the host needs nothing but Docker. ``HF_TOKEN`` is passed through
-   when set, for a gated repository.
+2. **The image** the recipe names. Its revision label must be the recipe's ``tensorfold_commit``. A
+   fresh build gets a new image id: what runs is pinned by the base image's digest and the TensorFold
+   commit, and the recipe's ``image_id`` stays the record of the image the gates measured.
+   - **A 0.6.x recipe** is built from ``infra/tensorfold/Dockerfile`` at that commit.
+   - **A native recipe** (TensorFold 1.x, 2.10 Phase 0) names ``native: {version, source}``. It's
+     built from upstream's own Dockerfile at ``source#tensorfold_commit``, which installs the
+     release's signed archive for ``version`` and stops unless its checksum, its signature and
+     every unpacked file's checksum match. The commit is set as the revision label.
+3. **The checkpoint and the drafter** at the recipe's revisions, fetched with ``huggingface_hub`` in
+   the recipe's ``fetch_image``, so the host needs nothing but Docker. A 0.6.x image fetches for
+   itself. A native image has no Python, so a native recipe must name the image that fetches, and
+   that image must already be on the box. ``HF_TOKEN`` is passed through when set, for a gated
+   repository.
 
 It never starts TensorFold: ``engine_switch.py to-tensorfold`` does, with the box held.
 
@@ -48,6 +54,8 @@ DISK_RESERVE_GIB = 50
 #: What building TensorFold's image takes on Docker's filesystem: NVIDIA's PyTorch base and
 #: TensorFold's install, with room for the layers built beside them.
 IMAGE_BUILD_GIB = 40
+#: A native image: CUDA's base runtime and the release archive. 1.3.7's was 1.62 GB (2026-12-01).
+NATIVE_IMAGE_BUILD_GIB = 4
 GIB = 2**30
 
 
@@ -85,7 +93,7 @@ def download_gib(recipe: dict[str, Any], spec: dict[str, Any]) -> float:
     asked = docker(
         "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
         *(["-e", "HF_TOKEN"] if os.environ.get("HF_TOKEN") else []),
-        "--entrypoint", "python", recipe["image"], "-c",
+        "--entrypoint", "python", fetch_image(recipe), "-c",
         "import sys; from huggingface_hub import HfApi; "
         "i = HfApi().model_info(sys.argv[1], revision=sys.argv[2], files_metadata=True); "
         "print(sum(s.size or 0 for s in i.siblings))",
@@ -137,6 +145,41 @@ def image_revision(image: str) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def fetch_image(recipe: dict[str, Any]) -> str:
+    """The image whose ``huggingface_hub`` sizes and fetches the recipe's snapshots: its own, or for
+    a native recipe the ``fetch_image`` it must name."""
+    if "native" not in recipe:
+        return recipe["image"]
+    if not recipe.get("fetch_image"):
+        raise InstallFailed(
+            f"native recipe {recipe['name']} names no fetch_image: its image has no Python to fetch with"
+        )
+    if image_revision(recipe["fetch_image"]) is None:
+        raise InstallFailed(
+            f"{recipe['name']}'s fetch_image {recipe['fetch_image']} isn't on this box: "
+            "install the recipe that builds it first"
+        )
+    return recipe["fetch_image"]
+
+
+def build_command(recipe: dict[str, Any]) -> tuple[list[str], float]:
+    """The ``docker build`` for the recipe's image, and what it takes on disk."""
+    image, commit = recipe["image"], recipe["tensorfold_commit"]
+    native = recipe.get("native")
+    if native is None:
+        return [
+            "build", "-t", image, "--build-arg", f"TENSORFOLD_COMMIT={commit}", str(DOCKERFILE_DIR)
+        ], IMAGE_BUILD_GIB  # fmt: skip
+    if not native.get("version") or not native.get("source"):
+        raise InstallFailed(f"recipe {recipe['name']}'s native block needs its version and source")
+    return [
+        "build", "-t", image,
+        "--label", f"org.opencontainers.image.revision={commit}",
+        "--build-arg", f"TENSORFOLD_VERSION={native['version']}",
+        f"{native['source']}#{commit}",
+    ], NATIVE_IMAGE_BUILD_GIB  # fmt: skip
+
+
 def ensure_image(recipe: dict[str, Any], dry_run: bool) -> str:
     image, commit = recipe["image"], recipe["tensorfold_commit"]
     found = image_revision(image)
@@ -144,12 +187,11 @@ def ensure_image(recipe: dict[str, Any], dry_run: bool) -> str:
         return "present"
     if found is not None:
         raise InstallFailed(f"{image} exists but was built from {found}, not the recipe's {commit}")
+    command, needed = build_command(recipe)
     if dry_run:
         return "would build"
-    disk_floor(IMAGE_BUILD_GIB, docker_root(), f"building {image}")
-    built = docker(
-        "build", "-t", image, "--build-arg", f"TENSORFOLD_COMMIT={commit}", str(DOCKERFILE_DIR)
-    )
+    disk_floor(needed, docker_root(), f"building {image}")
+    built = docker(*command)
     if built.returncode != 0:
         raise InstallFailed(f"docker build {image}: {built.stderr.strip()[-400:]}")
     if image_revision(image) != commit:
@@ -180,7 +222,7 @@ def ensure_snapshot(recipe: dict[str, Any], part: str, dry_run: bool) -> str:
         f"{TF_HOME}:{CACHE}",
         "--entrypoint",
         "python",
-        recipe["image"],
+        fetch_image(recipe),
         "-c",
         "import sys; from huggingface_hub import snapshot_download; "
         "print(snapshot_download(sys.argv[1], revision=sys.argv[2]))",
