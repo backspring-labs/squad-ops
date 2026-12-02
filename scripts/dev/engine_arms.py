@@ -89,6 +89,15 @@ def _truncated(row: dict | None) -> bool:
     return bool(row) and row.get("finish") == "length"
 
 
+def _runaway(row: dict | None) -> bool:
+    """Runaway thinking (SIP-0111 §4): a reply cut at its cap with every token spent on thinking,
+    so nothing was answered. An engine that reports no reasoning count reads as not runaway."""
+    if not _truncated(row):
+        return False
+    reasoning = row.get("reasoning_tokens")
+    return reasoning is not None and reasoning == row.get("completion_tokens")
+
+
 def pairs(
     plan: dict, ref: dict, cand: dict, verdicts: dict[tuple, str], ref_arm: str, cand_arm: str
 ) -> list[dict]:
@@ -107,6 +116,8 @@ def pairs(
                 "cache_hit": _cached(r, c),
                 "ref_truncated": _truncated(r),
                 "cand_truncated": _truncated(c),
+                "ref_runaway": _runaway(r),
+                "cand_runaway": _runaway(c),
                 "ref_pass": verdicts.get((ref_arm, *key)) == "pass",
                 "cand_pass": verdicts.get((cand_arm, *key)) == "pass",
             }
@@ -178,6 +189,16 @@ def gate(ps: list[dict], speed_bar: float, margin: float, resamples: int = RESAM
         "p90_ratio": tail,
         "reference_pass_rate": _rate(ps, "ref_pass"),
         "candidate_pass_rate": _rate(ps, "cand_pass"),
+        # Counts, beside the rates: the selection guide (SIP-0111 §9a item 6) asks for a
+        # candidate's truncations and thinking runaways to be no higher than the reference's.
+        "truncated": {
+            "reference": sum(p["ref_truncated"] for p in ps),
+            "candidate": sum(p["cand_truncated"] for p in ps),
+        },
+        "runaway": {
+            "reference": sum(p["ref_runaway"] for p in ps),
+            "candidate": sum(p["cand_runaway"] for p in ps),
+        },
         "speed_observed": timed
         and point["median_ratio"] <= speed_bar
         and point["truncation_diff"] <= 0,
@@ -434,6 +455,8 @@ def tuning(reference: Path, candidate: Path, round_no: int, scores: list[dict]) 
                 "cache_hit": _cached(r, c),
                 "ref_truncated": _truncated(r),
                 "cand_truncated": _truncated(c),
+                "ref_runaway": _runaway(r),
+                "cand_runaway": _runaway(c),
                 "ref_pass": rv == "pass",
                 "cand_pass": cv == "pass",
             }
@@ -469,6 +492,26 @@ def tuning(reference: Path, candidate: Path, round_no: int, scores: list[dict]) 
         "truncated": {
             "reference": sum(p["ref_truncated"] for p in ps),
             "candidate": sum(p["cand_truncated"] for p in ps),
+        },
+        "runaway": {
+            "reference": sum(p["ref_runaway"] for p in ps),
+            "candidate": sum(p["cand_runaway"] for p in ps),
+        },
+        "by_seam": {
+            seam: {
+                "pairs": len(group),
+                "net_loss": net_loss(group) if scored else None,
+                "truncated": {
+                    "reference": sum(p["ref_truncated"] for p in group),
+                    "candidate": sum(p["cand_truncated"] for p in group),
+                },
+                "runaway": {
+                    "reference": sum(p["ref_runaway"] for p in group),
+                    "candidate": sum(p["cand_runaway"] for p in group),
+                },
+            }
+            for seam in sorted({str(p["seam"]) for p in ps})
+            for group in [[p for p in ps if str(p["seam"]) == seam]]
         },
         "unscored_pairs": unscored,
         "passed": {
