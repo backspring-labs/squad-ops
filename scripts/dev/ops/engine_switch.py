@@ -264,6 +264,32 @@ def container_running(name: str) -> bool:
     return proc.returncode == 0 and proc.stdout.strip() == "true"
 
 
+def startup_failure(name: str) -> str | None:
+    """Why a starting container can't come up, or None while it still may. Docker reports a
+    container in a restart loop as running between attempts, so its restart count is what tells an
+    engine that refused its command line from one still loading (#3405: a refused flag
+    restart-looped for the whole 2,400 s ready timeout, 2026-12-02). The engine's last lines go in
+    the failure, since they are the reason."""
+    proc = run(
+        "docker",
+        "inspect",
+        "-f",
+        "{{.State.Running}} {{.State.Restarting}} {{.RestartCount}}",
+        name,
+        check=False,
+    )
+    fields = proc.stdout.split()
+    if proc.returncode != 0 or len(fields) != 3 or fields[0] != "true":
+        why = "tensorfold exited during startup"
+    elif fields[1] == "true" or fields[2] != "0":
+        why = f"tensorfold exited during startup and Docker restarted it ({fields[2]} restarts)"
+    else:
+        return None
+    logs = run("docker", "logs", "--tail", "20", name, check=False)
+    said = [line.strip() for line in (logs.stdout + logs.stderr).splitlines() if line.strip()]
+    return f"{why}: {' | '.join(said[-3:])[-350:]}" if said else f"{why} (its log is empty)"
+
+
 def wait_released(rec: Record, step: str, timeout: float = 180) -> None:
     """Step 4: nothing on the GPU and the before-load floor met, or the switch fails."""
     deadline = time.monotonic() + timeout
@@ -463,8 +489,9 @@ def start_tensorfold(rec: Record, recipe: dict[str, Any], ready_timeout: float) 
     deadline = time.monotonic() + ready_timeout
     unauthorized = 0
     while time.monotonic() < deadline:
-        if not container_running(TF_CONTAINER):
-            raise SwitchFailed("tensorfold exited during startup (see the record's log)")
+        failure = startup_failure(TF_CONTAINER)
+        if failure:
+            raise SwitchFailed(failure)
         try:
             resp = tf_get("/v1/models")
             if resp.status_code == 200:
