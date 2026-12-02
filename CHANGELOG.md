@@ -156,6 +156,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   held files that share its file name (#3382).
 
 ### Changed
+- **The engine comparison's counted run is recorded: the 27B on TensorFold 1.3.7 isn't eligible on its frozen
+  recipe** (2.10 Phase 0, Arm B; SIP-0111 §9w). On 144 held-out envelopes against 0.6.6, its first token is 1.84
+  times slower, which fails that bar; it's 1.037 times at one stream and 0.953 of the throughput at two, both
+  tradeoffs; and three more bars failed as registered, each on a handful of answers. Its sharing, memory and
+  drift panels passed. Production is unchanged, and Flash Next is read by its own run. The record is
+  `docs/plans/verification-sets/2-10-phase-0-tf137-comparison-record.md`.
 - **TensorFold 1.3.7's recipe for the 27B is frozen for the engine comparison's counted run** (2.10 Phase 0, Arm B;
   SIP-0111 §9v): `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, with no flag changed. On 15 tuning envelopes it
   took the same total time as 0.6.6 (a median ratio of 1.050) and lost no validity; a prompt-cache variant read the
