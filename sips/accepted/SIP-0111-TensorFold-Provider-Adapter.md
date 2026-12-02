@@ -1425,3 +1425,35 @@ arm, the one sampled, so it would have had nothing to act on. Installing the uni
 
 **Who ruled.** The owner approved the engine comparison's pre-registration on 2026-12-01 and gave the Spark lane
 Phase 0's sequencing. The recipe's choice is that pre-registration's rule applied to its tuning readings.
+
+### 9w. The engine comparison's result: the 27B on TensorFold 1.3.7 isn't eligible on its frozen recipe (2026-12-02, §4, §5.6, §9v; #3310; 2.10 Phase 0's Arm B)
+
+**What this records.** The engine comparison's counted run ended on 2026-12-02
+(`docs/plans/verification-sets/2-10-phase-0-tf137-comparison-record.md`): 1.3.7 against 0.6.6 on the 27B, each at 1
+and 2 streams, on 144 held-out envelopes. No design changes here. It records a result and two measured facts that
+§5.6 and §9v didn't have.
+
+**The result, by the pre-registration's own rule:**
+- **A failed bar ends path A on this recipe.** The first token is 1.84 times 0.6.6's, where the bar fails above
+  1.25. Three more bars failed as registered, each on a handful of answers: truncation (5 of 144 against 1),
+  validity in proposal writing (a paired net loss of 2 where 1 is allowed), and the two-stream tail.
+- **Speed is in its tradeoff band:** 1.037 times at one stream, and 0.953 of 0.6.6's throughput at two.
+- **1.3.7's own sharing, memory and all four drift panels passed.** Overall validity didn't move: 120 of 144 passed
+  against 118.
+- **`candidates/qwen27b-nvfp4-tf137-parallel2.yaml` stays frozen.** Its arms are the reference for Flash Next's
+  comparison (§9u). It isn't production's recipe, and this result doesn't make it a candidate for it.
+
+**Two facts for §5.6's budget, measured on this run:**
+- **1.3.7's prompt cache for the 27B is 27.3 GiB** at a 65,536-token window and 2 streams, by the engine's startup
+  plan, budgeted as host memory. §9v's first serve read 6.5 GiB less MemAvailable after load, which is before the
+  cache fills. It filled in the first hour of each arm, and MemAvailable then sat at 47 to 48 GiB against 0.6.6's
+  78. The lowest sample was 46.9 GiB, above the 16 GiB floor.
+- **1.3.7's prompt pass is the whole of its cost on this checkpoint:** 1,469 tokens a second against 0.6.6's 2,732.
+  Drafting and decoding are level with 0.6.6's. No flag on the tuning list changes the prompt pass.
+
+**Not decided here.** Flash Next (§9u) is read by its own counted run on 1.3.7 (the owner, 2026-12-01: "With the
+test of 1.3.7 dont drop flash next based on its performance on 0.6.6"). The choice among keeping 0.6.6 with the 27B,
+1.x with the 27B and 1.x with Flash Next is the owner's, at Phase 0's decision.
+
+**Who ruled.** Nobody had to: the reading is the registered bars applied to the counted run. The Spark lane ran it
+under the owner's grant of 2026-12-01 for Phase 0's sequencing.
