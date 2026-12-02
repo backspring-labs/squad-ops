@@ -457,3 +457,16 @@ The SIP is successful when:
 - Signals/Queries/Updates — https://docs.temporal.io/encyclopedia/workflow-message-passing
 - Schedules — https://docs.temporal.io/schedules
 - Related: SIP-0066 (Distributed Cycle Execution Pipeline — Prefect coexistence), SIP-0061 (LangFuse — observability seam)
+
+## 18. Boundary note (2026-11-30): the Execution Mechanics Port
+
+`sips/proposed/SIP-Execution-Mechanics-Port.md` proposes a port for the mechanics *inside one run*
+(dependencies, lane limits, timeouts and cancellation), with an in-process adapter and a Prefect one.
+- **The boundary:** this SIP is a duty's long-lived timers, schedules and signals across cycles. That
+  one is one run's task graph. Neither owns the other's state.
+- **The same shape:** a port, an in-process adapter first, and an engine behind configuration. Phase 1
+  here is the same pattern.
+- **Where they meet:** this SIP's engine is re-decided at 3.0's plan (ruled 2026-10-04). If the
+  proposal's Prefect adapter is built, its record is evidence for that decision, not a pre-emption of
+  it.
+
