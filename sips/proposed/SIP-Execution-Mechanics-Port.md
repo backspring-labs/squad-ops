@@ -12,7 +12,14 @@ original_filename: SIP-Execution-Mechanics-Port.md
 
 # SIP: Execution Mechanics Port
 
-**Status:** Proposed (revision 1, drafted 2026-11-30 at the owner's request, for review)
+**Status:** Proposed (revision 2, 2026-12-01, for the owner's review; revision 1 was drafted 2026-11-30 at the
+owner's request)
+**Revision 2 changed,** after a line-by-line check of revision 1 against the repository:
+- §2.4 quotes the qualification's final readings, where revision 1 quoted provisional ones;
+- §1 and §3.4 say plainly what the pipeline gains under today's two-lane recipe;
+- §3.5 adds a sixth question to the trial, about the Prefect SDK in the runtime's image;
+- §7 places Part D in 2.12, since a new adapter is a feature;
+- §2.2's first row, a mislabelled reference to SIP-0086, and several line references are corrected.
 **Target:** unplaced. The recommendation (§7) is the trial and the port in 2.11, an odd release, and
 the dev/QA pipeline in 2.12, a feature release.
 **Authors:** jladd, drafted by the Spark lane
@@ -62,13 +69,14 @@ covered §1, §2, §3's clusters 8 and 9, and the intake log, plus the SIPs name
     - Two squads at once is **not** this SIP (§5).
   - **SIP-0096 (implemented), verification evidence integrity.** The fan-out path's evidence gap was
     closed by #1148, "before anyone reaches for parallelism"
-    (`src/squadops/execution/dispatched_flow_executor.py:5136`). The pipeline (§3.4) records per-item
+    (the #1148 note in `src/squadops/execution/dispatched_flow_executor.py`, `_execute_fan_out`'s evidence path). The pipeline (§3.4) records per-item
     evidence through the same seam. The verdict-bearing reading stays the final full-suite pass on the
     finished tree.
-  - **SIP-0086 (implemented), build decomposition.** Phase 5 (independent items concurrently) reads the
-    plan's `depends_on_focus` links (`src/squadops/capabilities/handlers/_plan_merger.py`). It doesn't
+  - **SIP-0086 (implemented), build decomposition.** This SIP's Part F (independent items concurrently)
+    reads the plan's `depends_on_focus` links (`src/squadops/capabilities/handlers/_plan_merger.py`). It doesn't
     change how they're authored.
-  - **The 2.10 plan** keeps "parallel orchestration" outside 2.10 (`docs/plans/2-10-0-plan.md:462`).
+  - **The 2.10 plan** keeps "parallel orchestration" outside 2.10 (`docs/plans/2-10-0-plan.md`, "Kept
+    outside 2.10").
     Nothing here asks to change that. Part A (§3.1) is observability, not orchestration.
 - **Conflicts:** none found. §4.2 of SIP-0079 is narrowed, not contradicted: the port keeps Prefect
   where §4.2 put it, while making it replaceable.
@@ -96,7 +104,7 @@ or dropped by an amendment that cites B. F shipped or dropped.
 
 SquadOps runs every task of a cycle in one chain:
 - QA starts only after every item is built;
-- one engine lane sits idle;
+- a squad sends the engine one call at a time, though the engine serves two (§2.4);
 - the run's own engine (dispatch, ordering, timeouts, cancellation, restart checkpoints) is
   hand-maintained inside a 6,047-line executor;
 - Prefect, already in the stack, is used only to display what already happened.
@@ -112,6 +120,11 @@ This SIP adds an **execution-mechanics port**, a task-graph runner:
 On that port it builds the owner's **dev/QA pipeline**: the developer hands each finished item to QA and
 starts the next, so the two roles work in parallel. In Prefect's UI the run shows as the dependency
 graph it really is.
+
+**What that gains depends on the engine's lanes** (§3.4, point 5). Production's recipe serves two calls
+at once, and the second lane is kept for the operator. Until a third lane is qualified, or the
+operator's lane is given to the squad (§6, question 3), the pipeline delivers the hand-off order and the
+graph, and QA's model calls wait their turn behind the developer's.
 
 ## 2. Motivation
 
@@ -140,11 +153,11 @@ graph it really is.
 
 | date | lines |
 |---|---|
-| SIP-0097 promoted, 2026-07-07 | 1,989 (target about 1,100) |
+| SIP-0097 promoted, 2026-07-07 | 1,805, from 3,358 (target about 1,100) |
 | 2026-08-15 | 4,106 |
 | 2026-09-15 | 4,875 |
 | 2026-11-15 | 5,813 |
-| 2026-11-30 | 6,047, with 104 methods |
+| 2026-11-30 | 6,047, with 96 methods on the executor class |
 
 **Most of the growth is domain concerns,** not mechanics:
 - source delivery and its verification;
@@ -160,7 +173,8 @@ checkpoints and gate polling. So the port alone doesn't fix the file. §3.6 says
 ### 2.3 The work is sequential where it needn't be
 
 - **A strict chain:** an implementation run is define done → develop → assemble (with a builder) → QA
-  (`src/squadops/cycles/task_plan.py:120`, `:250`).
+  (`src/squadops/cycles/task_plan.py`: `IMPLEMENTATION_TASK_STEPS`, with `BUILDER_ASSEMBLY_TASK_STEPS`
+  when the squad has a builder).
 - **One task at a time:** each agent takes one (`prefetch_count=1`,
   `src/squadops/agents/entrypoint.py:623`), with one container per role.
 - **A fan-out mode exists but isn't used.** `FlowMode.FAN_OUT_FAN_IN`
@@ -169,14 +183,16 @@ checkpoints and gate polling. So the port alone doesn't fix the file. §3.6 says
 
 ### 2.4 The engine has room for a second call
 
-**2.10 Phase 0's qualification of production's parallel-2 recipe** (approved pre-registration
-`docs/plans/verification-sets/2-10-phase-0-parallel2-qualification-preregistration.md`; running on
-2026-11-30). On the same 144 held-out tasks:
-- **one stream on parallel-2:** 51.2 tokens/s in aggregate, against 52.2 on the single-stream recipe;
-- **two streams:** **81.5 tokens/s** in aggregate, about 1.6×, with each call slower.
+**2.10 Phase 0 qualified production's parallel-2 recipe** on 2026-11-30
+(`docs/plans/verification-sets/2-10-phase-0-parallel2-qualification-record.md`). On the same 144 held-out
+tasks, on one engine:
+- **one stream:** 51.2 tokens/s in aggregate;
+- **two streams:** **83.5 tokens/s** in aggregate, 1.63×;
+- **what each call pays:** a median 1.21× its time alone, 1.27× at the 90th percentile, and 1.33× to its
+  first token;
+- **what comes back:** no task's validity was lost at two streams.
 
-**These figures are provisional:** 54 of 144 two-stream tasks, read before scoring. The qualification's
-own reading supersedes them, and Phase 0C's 4- and 8-stream runs say how far it goes.
+Phase 0C's 4- and 8-stream runs say how far it goes beyond two.
 
 **What the second lane serves today:** it's held for the operator, who shares the engine. A squad
 that fills both lanes competes with the operator. §3.4's lane cap answers that.
@@ -306,16 +322,21 @@ files) are harder than Part E's.
 ### 3.5 Part B: the trial before the Prefect adapter
 
 A time-boxed branch, not merged. One real implementation run's graph runs on Prefect 3 through a
-prototype of the port, dispatching to the real agents over RabbitMQ. Its record answers five questions:
+prototype of the port, dispatching to the real agents over RabbitMQ. Its record answers six questions:
 
-1. Do dispatch and await work with the agents unchanged?
+1. Do dispatch and await work with the agents unchanged? §3.2's `work` is an awaitable the runtime supplies,
+   so the prototype runs the graph inside the runtime's own process, reporting to the Prefect server. No
+   Prefect worker is introduced.
 2. Does a cancellation reach a running agent's task?
 3. Is a dispatch never duplicated, with the adapter's retries at zero and a forced mechanical failure?
 4. Does the ledger stay the authority? A disagreement is injected and the ledger's outcome stands.
 5. Does the UI draw the graph, with corrections as branches?
+6. Does the Prefect 3 SDK install into the runtime's image beside its locked dependencies
+   (`requirements/api.lock`) without moving a pinned package, and what does it add to the image? Today no
+   Prefect package is installed anywhere: the tracker speaks REST.
 
 **The decision:**
-- **All five pass:** Part D is built.
+- **All six pass:** Part D is built.
 - **Any fails:** an amendment records it, Part D is dropped or re-scoped, and the in-process adapter
   still delivers Parts C, E and F.
 
@@ -368,7 +389,7 @@ The upgrade from the 2.14 server to Prefect 3 is part of D, not of B.
 
 1. **The placement:** §7's recommendation, or otherwise.
 2. **Part A in 2.10 as hardening.** It changes no execution, and the 2.10 plan keeps parallel
-   orchestration out (`docs/plans/2-10-0-plan.md:462`), which Part A isn't.
+   orchestration out (`docs/plans/2-10-0-plan.md`, "Kept outside 2.10"), which Part A isn't.
 3. **The pipeline's lane:** a third engine lane (a Phase 0C question), or the pipeline yielding to the
    operator by a priority rule.
 4. **Durable resume:** wanted at all, given #1929's deliberate choice. If wanted, for which runs.
@@ -380,7 +401,7 @@ The upgrade from the 2.14 server to Prefect 3 is part of D, not of B.
 | A | 2.10, as hardening | no execution change; the owner wants the graph |
 | B | 2.11, first | its verdict decides D before C's port shape is frozen |
 | C | 2.11 | a large structural refactor: odd releases exist for this (CLAUDE.md, "Versioning") |
-| D | 2.11 or 2.12, by B's verdict | |
+| D | 2.12, if B's verdict builds it | a new adapter is a feature, and an odd release is feature-free (CLAUDE.md, "Versioning") |
 | E | 2.12 | a feature, so an even release, built on C's seams rather than added to the executor |
 | F | after E, on Phase 0C's evidence | |
 
