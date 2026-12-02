@@ -485,3 +485,71 @@ def test_compare_says_how_many_planned_calls_each_arm_never_ran_and_how_many_run
 
     assert reading["not_run"] == {"reference": 0, "candidate": 2}
     assert reading["runs"] == {"reference": 1, "candidate": 1}
+
+
+@pytest.mark.parametrize(
+    ("row", "runaway"),
+    [
+        ({"finish": "length", "completion_tokens": 12288, "reasoning_tokens": 12288}, True),
+        ({"finish": "length", "completion_tokens": 12288, "reasoning_tokens": 9000}, False),
+        ({"finish": "stop", "completion_tokens": 500, "reasoning_tokens": 500}, False),
+        ({"finish": "length", "completion_tokens": 12288}, False),
+        (None, False),
+    ],
+    ids=["cut while thinking", "cut while answering", "ended on its own", "no count", "never ran"],
+)
+def test_runaway_thinking_is_a_reply_cut_at_its_cap_with_every_token_spent_thinking(row, runaway):
+    """SIP-0111 §4's class, which the Flash Next selection guide counts. Bug caught: every
+    truncation read as a runaway, or a reply that ended on its own while thinking read as one."""
+    assert ea._runaway(row) is runaway
+
+
+def test_compare_counts_each_arms_truncations_and_runaways(tmp_path):
+    """The model comparison's bar: a candidate's truncations and thinking runaways no higher than
+    the reference's. Bug caught: only the difference in truncation rates read, so two runaways
+    against two ordinary truncations read as no change."""
+    envs = ["e0", "e1", "e2", "e3"]
+    cut = {"finish": "length", "completion_tokens": 100, "reasoning_tokens": 40}
+    ran_away = {"finish": "length", "completion_tokens": 100, "reasoning_tokens": 100}
+    ref = _arm(
+        tmp_path, "a1", {e: {"wall_s": 10.0, **(cut if e in ("e0", "e1") else {})} for e in envs}
+    )
+    cand = _arm(
+        tmp_path,
+        "c1",
+        {e: {"wall_s": 10.0, **(ran_away if e in ("e0", "e1") else {})} for e in envs},
+    )
+
+    reading = ea.compare(_plan(envs), ref, cand, [], speed_bar=1.1, margin=0.05, resamples=50)
+
+    assert reading["overall"]["truncated"] == {"reference": 2, "candidate": 2}
+    assert reading["overall"]["runaway"] == {"reference": 0, "candidate": 2}
+    assert reading["overall"]["truncation_diff"] == 0.0
+
+
+def test_a_tuning_round_is_read_by_seam_for_the_screening_bar(tmp_path):
+    """The model comparison's screening reads the plan-writing seam alone. Bug caught: a loss in
+    one seam hidden by a gain in another, or a seam's runaways counted across the round."""
+    seams = {"e0": "plan_writing", "e1": "plan_writing", "e2": "repair"}
+    ran_away = {"finish": "length", "completion_tokens": 100, "reasoning_tokens": 100}
+    ref = _part(tmp_path, "a", "round1", {e: {"wall_s": 10.0, "seam": s} for e, s in seams.items()})
+    cand = _part(
+        tmp_path,
+        "c",
+        "round1",
+        {
+            e: {"wall_s": 9.0, "seam": s, **(ran_away if e == "e1" else {})}
+            for e, s in seams.items()
+        },
+    )
+    scores = _round_scores("a", {"e0": True, "e1": True, "e2": False}) + _round_scores(
+        "c", {"e0": True, "e1": False, "e2": True}
+    )
+
+    reading = ea.tuning(ref, cand, 1, scores)
+
+    assert reading["net_loss"] == 0  # the round as a whole hides it
+    plan_writing = reading["by_seam"]["plan_writing"]
+    assert (plan_writing["pairs"], plan_writing["net_loss"]) == (2, 1)
+    assert plan_writing["runaway"] == {"reference": 0, "candidate": 1}
+    assert reading["by_seam"]["repair"]["net_loss"] == -1
