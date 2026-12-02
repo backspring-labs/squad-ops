@@ -157,6 +157,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   stays frozen as the control (SIP-0111 §9s).
 
 ### Fixed
+- **A resumed replay arm's throughput is read over each run's own clock** (2.10 Phase 0, #3310): a call's times are
+  on its run's clock, which starts again when an arm is stopped and resumed. `engine_arms.py` read the span as the
+  last end less the first start across all rows, so a resumed arm's tokens were divided by one run's span and its
+  throughput overstated. Runs are now told apart by where their clock began, and each run's span is summed. A
+  reading says how many runs each arm had, and how many planned calls each never ran. No recorded arm was
+  resumed: the parallel-2 qualification's readings are unchanged.
 - **An engine switch to a recipe it can't read changes nothing** (SIP-0111 §9q): a recipe that is missing, isn't
   YAML or lacks a pin is now refused before anything stops. Before, the failure path restored the recipe that was
   serving, stopping and restarting a healthy engine. That happened on 2026-12-01, from a checkout one merge behind.

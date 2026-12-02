@@ -52,6 +52,7 @@ import random
 import statistics
 import sys
 from collections import defaultdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +70,11 @@ rows, DEADLINE_S, RESAMPLES, BOOT_SEED, MIN_ENVELOPES = (
     eg.BOOT_SEED,
     eg.MIN_ENVELOPES,
 )
+
+
+#: Two calls whose run clocks began within this many seconds are one run's: ``started_at`` is
+#: whole seconds, and a resume can't follow a run's start that closely.
+SAME_RUN_S = 2.0
 
 
 def _wall(row: dict | None) -> float:
@@ -226,6 +232,14 @@ def compare(
         "bars": {"speed": speed_bar, "validity_margin": margin},
         "overall": overall,
         "by_seam": by_seam,
+        # A planned call an arm never ran enters every reading at its deadline and as a fail; its
+        # count is said, so an arm short of its plan isn't read as a slow, failing one. ``runs``
+        # above one is a resumed arm.
+        "not_run": {
+            "reference": sum(1 for k in _planned(plan) if k not in ref_rows),
+            "candidate": sum(1 for k in _planned(plan) if k not in cand_rows),
+        },
+        "runs": {"reference": len(_sessions(ref_rows)), "candidate": len(_sessions(cand_rows))},
         "throughput": throughput(ref_rows, cand_rows),
         "drafting": {"reference": drafting(ref_rows), "candidate": drafting(cand_rows)},
         "speed_gate": overall["speed_observed"],
@@ -243,11 +257,38 @@ def identity(arm: Path, part: str = "held-out") -> dict | None:
     return (json.loads(manifest.read_text()).get("settings") or {}).get("engine_identity")
 
 
-def _span(arm: dict) -> float:
+def _sessions(arm: dict) -> list[list[dict]]:
+    """The arm's timed rows, grouped by the run that sent them. A call's ``t_start_s`` and
+    ``t_end_s`` are on its own run's clock, which starts again when an arm is resumed, so two runs'
+    times can't be subtracted. A run is known by where its clock began: the call's ``started_at``
+    less its ``t_start_s``, the same for every call of one run to within a second or two."""
     timed = [r for r in arm.values() if "t_start_s" in r and "t_end_s" in r]
-    if not timed:
+    if not all(r.get("started_at") for r in timed):
+        return [timed] if timed else []  # rows from before the stamp: one run, as they were read
+
+    def origin(r: dict) -> float:
+        stamp = datetime.strptime(r["started_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        return stamp.timestamp() - r["t_start_s"]
+
+    out: list[list[dict]] = []
+    first = None
+    for r in sorted(timed, key=origin):
+        if first is None or origin(r) - first > SAME_RUN_S:
+            out.append([])
+            first = origin(r)
+        out[-1].append(r)
+    return out
+
+
+def _span(arm: dict) -> float:
+    """The time the arm spent sending: each run's last end less its first start, summed over its
+    runs, so a resumed arm's idle gap and its restarted clock are both left out."""
+    sessions = _sessions(arm)
+    if not sessions:
         return sum(_wall(r) for r in arm.values())
-    return max(r["t_end_s"] for r in timed) - min(r["t_start_s"] for r in timed)
+    return sum(
+        max(r["t_end_s"] for r in run) - min(r["t_start_s"] for r in run) for run in sessions
+    )
 
 
 def _tokens(arm: dict) -> int:
@@ -259,6 +300,11 @@ def _p90(values: list[float]) -> float | None:
         return None
     values = sorted(values)
     return values[min(len(values) - 1, int(0.9 * len(values)))]
+
+
+def _planned(plan: dict) -> list[tuple[str, int]]:
+    seeds = {int(g): s for g, s in plan["seeds"].items()}
+    return [(eid, seeds[g]) for eid, g in plan["order"]]
 
 
 def throughput(reference: dict, candidate: dict) -> dict[str, float | None]:
@@ -341,6 +387,7 @@ def streams(
         "bars": {"throughput": throughput_bar, "latency": latency_bar},
         "calls": len(keys),
         "not_run_or_failed": len(missing) + sum(1 for r in many.values() if r.get("error")),
+        "runs": {"single": len(_sessions(one)), "multi": len(_sessions(many))},
         "single_tokens_per_s": one_tps,
         "multi_tokens_per_s": many_tps,
         "throughput_gain": gain,
