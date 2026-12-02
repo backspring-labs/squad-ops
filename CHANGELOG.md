@@ -183,6 +183,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   stays frozen as the control (SIP-0111 §9s).
 
 ### Fixed
+- **The engine switch fails at once when the engine refuses its command line** (#3405): Docker reports a container
+  in a restart loop as running, so on 2026-12-02 a recipe whose flag TensorFold 1.3.7 refused held the switch for its
+  whole 2,400-second ready timeout, with production's engine down. The ready wait now reads the container's restart
+  count, fails on the first poll, and puts the engine's own last lines in the failure.
 - **A resumed replay arm's throughput is read over each run's own clock** (2.10 Phase 0, #3310): a call's times are
   on its run's clock, which starts again when an arm is stopped and resumed. `engine_arms.py` read the span as the
   last end less the first start across all rows, so a resumed arm's tokens were divided by one run's span and its
