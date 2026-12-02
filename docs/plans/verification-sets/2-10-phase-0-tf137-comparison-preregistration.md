@@ -1,9 +1,16 @@
 # 2.10 Phase 0 — pre-registration of the engine comparison: TensorFold 1.3.7 against 0.6.6 on the 27B (the plan's §0.1, Arm B; 0D)
 
-**Status: DRAFT, 2026-12-01, for the MacBook lane's read and the owner's approval.** Nothing in §3–§5 runs before the
-owner approves it.
+**Status: APPROVED by the owner, 2026-12-01, about 18:55 ET**, in the Spark session: "It can run when it's ready.
+The full focus of this box is your work and coordinated activity with the MacBook session, so you can decided what
+runs when. The goal is to get 2.10 phase 0 complete and not be pausing for my approval. We built a plan for this and
+you should only ping me for critical surprises."
+- **The quiet window** is the Spark lane's to name under that ruling. The MacBook lane is told before it starts, and
+  nothing else runs on the Spark's engine until it ends.
+- **The MacBook lane's read** was asked for on 2026-12-01 and hadn't come back when the owner approved. It's still
+  wanted before the counted run, which follows about 4 h of tuning. A finding from it is taken before B1 starts.
 - **Registered** when this file and its plan file (§2) are merged and their sha256 are posted on #3310, before the
   first counted call.
+- **Still the owner's:** a bar that lands in its tradeoff band (§5), and the decision that ends Phase 0.
 - **Not approved here:** Flash Next (Arm C), 4 and 8 streams (0C), and Group Run (0E). Each has its own
   pre-registration.
 
@@ -103,8 +110,10 @@ it. This is that step.
 | B1 | 1.3.7, the recipe frozen in §3 | 1 |
 | B2 | the same recipe, from a fresh start | 2 |
 
-1. **The quiet window.** The operator's second client stops sending to the engine for the run, about 20–21 h, or
-   about 24 h with tuning (§6). The window is the owner's to name. The run doesn't start without it.
+1. **The quiet window.** The operator's second client stays off the engine for the run, about 20–21 h, or about
+   24 h with tuning (§6). The Spark lane names it (the owner's ruling above). The engine's own request log is read
+   after each part, against the part's calls. A part that holds a request the replay didn't send is run again, and
+   recorded as a re-run.
 2. **Every arm starts from an engine switch,** which empties the prompt cache. The 2-stream arms send the same
    envelopes as the 1-stream arms before them. 0.6.6 kept none of them across arms in the qualification (12 cache
    hits of 144 in both its arms), but 1.3.7 has an 8 GiB prompt-state cache that might, and that would hand B2 a
@@ -166,6 +175,12 @@ a rate:
    B2's minimum stays above 16 GiB.
 5. **Validity doesn't move:** the same checkpoint passes within the net-loss bar on both engines.
 
+6. **1.3.7's prompt pass is the slower one,** added from the wire check (§7) before any tuning call: about 1,450
+   tokens a second against 0.6.6's about 2,700 on prompts of 11,000 to 18,000 tokens. So its wall-clock ratio is
+   worse on envelopes with long prompts and short replies than on the others, and its first-token ratio is above
+   its wall-clock ratio. No flag on §3's list changes the prompt pass: upstream's CUDA guide says the native engine
+   runs this checkpoint's prompts at full precision only.
+
 A prediction that fails is recorded as failed. None is a bar.
 
 ## 6. The estimate
@@ -199,6 +214,18 @@ It loaded in 64 s on its first start (0.6.6: 15 s), with 76.6 GiB MemAvailable a
 - 1.3.7's prompt cache kept nothing on the repeat; 0.6.6 reused 71 of 72 tokens.
 
 This is orientation, not a reading. No bar was set from it. It shaped §3's matrix and §5's predictions.
+
+**The wire check (2026-12-01, 19:00 ET, `var/engine_replay/2026-12-01-tf137-comparison/wire-check/`).** Two tuning
+envelopes went through the replay to 1.3.7, one at `medium` and one with thinking off. It passed without a change
+to the harness:
+- the thinking deltas and the usage chunk were read;
+- the engine reported the effort it rendered as `medium`, and accepted thinking off;
+- the drafting counts arrive on the stream's finish chunk, and the rows carry them;
+- the seed was honoured, and the engine's request count matched the calls.
+
+It ran beside a checkpoint download, so its timings are orientation: the prompt pass at about 1,450 tokens a second
+(0.6.6 read a prompt of the same size at about 2,700 an hour before), and the prompt cache keeping a state for each
+prompt, which is why every arm starts from a fresh engine (§4).
 
 ## 8. What has to land first
 
