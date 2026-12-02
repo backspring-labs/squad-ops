@@ -414,3 +414,74 @@ def test_the_tuning_and_drift_commands_write_their_readings_without_a_plan(tmp_p
     assert json.loads((tmp_path / "t.json").read_text())["median_ratio"] == pytest.approx(1.1)
     assert json.loads((tmp_path / "d.json").read_text())["within_guide"] is True
     assert '"net_loss": 0' in capsys.readouterr().out
+
+
+def _timed(start_iso: str, t_start: float, t_end: float, tokens: int = 100, **more) -> dict:
+    return {
+        "wall_s": t_end - t_start,
+        "started_at": start_iso,
+        "t_start_s": t_start,
+        "t_end_s": t_end,
+        "completion_tokens": tokens,
+        **more,
+    }
+
+
+def test_a_resumed_arms_throughput_is_read_over_each_runs_own_clock(tmp_path):
+    """A call's times are on its run's clock, which starts again on a resume. Bug caught: a
+    stopped and resumed arm read over the longer run's span alone with both runs' tokens, so its
+    throughput is overstated (here 400 tokens over 100 s instead of over 180 s); or the idle gap
+    between the runs counted as sending time."""
+    resumed = {
+        ("e0", 1001): _timed("2026-12-02T01:00:00Z", 0.0, 50.0),
+        ("e1", 1001): _timed("2026-12-02T01:00:50Z", 50.0, 100.0),
+        # Stopped; resumed two hours later, the clock back at zero.
+        ("e2", 1001): _timed("2026-12-02T03:00:00Z", 0.0, 30.0),
+        ("e3", 1001): _timed("2026-12-02T03:00:30Z", 30.0, 80.0),
+    }
+    unbroken = {k: _timed("2026-12-02T01:00:00Z", 0.0, 180.0) for k in list(resumed)[:1]}
+
+    assert len(ea._sessions(resumed)) == 2
+    assert ea._span(resumed) == pytest.approx(180.0)
+    assert ea.throughput(unbroken, resumed)["candidate_tokens_per_s"] == pytest.approx(400 / 180)
+
+
+def test_two_streams_of_one_run_are_one_run_whatever_order_their_rows_were_written(tmp_path):
+    """Bug caught: two streams' interleaved rows read as several runs, each stream's span counted
+    again, so a 2-stream arm's throughput is understated. ``started_at`` is whole seconds, so one
+    run's clock origins differ by up to a second."""
+    run = {
+        ("long", 1001): _timed("2026-12-02T01:00:00Z", 0.4, 90.0, stream=1),
+        ("b", 1001): _timed("2026-12-02T01:00:00Z", 0.9, 40.0, stream=2),
+        ("c", 1001): _timed("2026-12-02T01:00:40Z", 40.2, 100.0, stream=2),
+    }
+
+    assert len(ea._sessions(run)) == 1
+    assert ea._span(run) == pytest.approx(99.6)
+
+
+def test_rows_from_before_the_start_stamp_are_read_as_one_run(tmp_path):
+    old = {("e0", 1001): {"wall_s": 5.0, "t_start_s": 0.0, "t_end_s": 5.0}}
+    assert ea._span(old) == pytest.approx(5.0)
+    assert ea._span({("e0", 1001): {"wall_s": 7.0}}) == pytest.approx(7.0)  # no clock at all
+
+
+def test_compare_says_how_many_planned_calls_each_arm_never_ran_and_how_many_runs(tmp_path):
+    """Bug caught: an arm two calls short of its plan read as two slow, failing calls with no
+    word that they never ran; or a resumed arm compared with nothing saying it was resumed."""
+    envs = ["e0", "e1", "e2"]
+    # One unbroken run: each call's stamp is the run's start plus its own start.
+    ref = _arm(
+        tmp_path,
+        "a1",
+        {
+            e: _timed(f"2026-12-02T01:00:{10 * i:02d}Z", 10.0 * i, 10.0 * i + 9)
+            for i, e in enumerate(envs)
+        },
+    )
+    cand = _arm(tmp_path, "b1", {"e0": _timed("2026-12-02T05:00:00Z", 0.0, 9.0)})
+
+    reading = ea.compare(_plan(envs), ref, cand, [], speed_bar=1.1, margin=0.05, resamples=50)
+
+    assert reading["not_run"] == {"reference": 0, "candidate": 2}
+    assert reading["runs"] == {"reference": 1, "candidate": 1}
