@@ -53,7 +53,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `native: {version, source}` is built from upstream's own Dockerfile at its pinned commit. That build installs the
   signed 1.x release archive and stops on any checksum or signature mismatch. The recipe's `fetch_image` fetches the
   checkpoint, since the native image has no Python. The first such recipe,
-  `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, mirrors production's except for the engine (SIP-0111 §9t).
+  `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, mirrors production's except for the engine and one flag,
+  `--no-update-check` (SIP-0111 §9t).
 - **A held-out plan can run a seeded share of its split** (2.10 Phase 0): `engine_replay.py plan --keep 0.5 --seam-floor 20
   --panel-per-cell 1` keeps a seeded share of each stratum, tops each seam back up to its floor, and sizes the drift
   panel. All of it is recorded in the plan, whose sha256 is posted before the first call. It's the owner's seeded-half
@@ -147,6 +148,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   held files that share its file name (#3382).
 
 ### Changed
+- **TensorFold 1.3.7's recipe for the 27B is frozen for the engine comparison's counted run** (2.10 Phase 0, Arm B;
+  SIP-0111 §9v): `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, with no flag changed. On 15 tuning envelopes it
+  took the same total time as 0.6.6 (a median ratio of 1.050) and lost no validity; a prompt-cache variant read the
+  same and an MTP-drafter variant was 1.7 times slower. It isn't production's recipe. The tuning record is
+  `docs/plans/verification-sets/2-10-phase-0-tf137-comparison-tuning-record.md`.
 - **Production's parallel-2 recipe is qualified, frozen and pinned** (2.10 Phase 0, #3353): it passed every bar of
   the approved pre-registration at one stream and at two. At one stream it was 1.007× the single-stream recipe's
   median time with no task lost. At two streams it gave 1.63× the aggregate throughput, at 1.21× each call's median

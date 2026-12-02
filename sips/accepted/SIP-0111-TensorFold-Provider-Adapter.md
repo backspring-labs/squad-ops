@@ -1392,3 +1392,36 @@ it isn't known.
 
 **Who ruled.** The owner, 2026-12-01, in the Spark session. They first chose TFQ-Balanced on the misread, then the
 MLX-4bit-MTP once the correction was put to them.
+
+### 9v. TensorFold 1.3.7's first serves and its frozen recipe for the engine comparison (2026-12-01, §4, §5.6, §9t, §9u; #3310; 2.10 Phase 0)
+
+**What changed.**
+- **§9t's "Not yet read" is read.** 1.3.7 serves production's checkpoint and drafter and answers the switch's
+  probe: the served id and the 65,536-token window verified, `/tokenize` answered, and the clients generated
+  through an agent's adapter (15:18 ET, `var/engine_replay/2026-12-01-tensorfold-1.3.7-first-serve/`).
+- **Arm B's recipe is frozen:** `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, chosen on tuning envelopes by the
+  engine comparison's pre-registration, with no flag changed
+  (`docs/plans/verification-sets/2-10-phase-0-tf137-comparison-tuning-record.md`). It's frozen for the counted run.
+  It isn't production's recipe: that's the owner's ruling at Phase 0's decision. §9t's recipe differs from
+  production's in the engine and in one flag, `--no-update-check`.
+- **Flash Next's first serve is read** (§9u's "Not yet read"), at 20:03 ET, by a measure-only switch
+  (`var/engine_replay/2026-12-01-flash-next-first-serve/`):
+  - **The allocation:** the engine's own plan is "model 76.62 GiB; 2 streams at once, 2.26 GiB each at a
+    65536-token window, of 8.4 GiB left after a 20.0 GiB reserve", with a 3.9 GiB prompt cache. A third stream
+    doesn't fit at this window and reserve.
+  - **MemAvailable** was 28.3 GiB after the load and 24.3 at its lowest, above §5.6's 16 GiB floor. Swap wasn't
+    used.
+  - **The mapped tables:** two cold prompts of 11,502 and 47,502 tokens ran at the same rate (about 1,820 tokens a
+    second), so no paging showed. A long run isn't read yet.
+- **Three tuning recipes** sit beside Arm B's (`…-mtp3-…`, `…-cache0-…`, `…-think4096-…`). None is frozen.
+
+**A gap found: the memory watchdog isn't installed on the Spark.** §5.6 has it run always, as the host service
+`squadops-memory-watchdog`. On 2026-12-01 systemd had no such unit there, and the last watchdog record is
+2026-10-14: nothing shows it running since, while TensorFold served production. The parallel-2 qualification's
+pre-registration named it as a stop condition; MemAvailable never fell under 76.6 GiB in that run's two-stream
+arm, the one sampled, so it would have had nothing to act on. Installing the unit needs sudo, which is the owner's
+(`scripts/dev/ops/install_host_unit.sh squadops-memory-watchdog`). Until it's installed, each Phase 0 run starts
+`scripts/dev/ops/memory_watchdog.py` itself and stops it at its end.
+
+**Who ruled.** The owner approved the engine comparison's pre-registration on 2026-12-01 and gave the Spark lane
+Phase 0's sequencing. The recipe's choice is that pre-registration's rule applied to its tuning readings.
