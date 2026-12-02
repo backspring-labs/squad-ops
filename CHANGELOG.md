@@ -156,6 +156,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   held files that share its file name (#3382).
 
 ### Changed
+- **Flash Next's recipe is frozen for the model comparison's counted run** (2.10 Phase 0, Arm C; SIP-0111 §9x):
+  `candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`, with no flag changed. Its plan-writing screening passed (16
+  of 17 against the 27B's 15 on 0.6.6). On all 35 tuning envelopes it passed the same 28, at a median wall-clock
+  ratio of 0.919 and a first token 1.37 times slower. The draft-depth variant's recipe is removed: 1.3.7 refuses
+  `--mtp-drafts` for this checkpoint family. It isn't production's recipe, and the adapter doesn't serve its id. The
+  record is `docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-tuning-record.md`.
 - **The engine comparison's counted run is recorded: the 27B on TensorFold 1.3.7 isn't eligible on its frozen
   recipe** (2.10 Phase 0, Arm B; SIP-0111 §9w). On 144 held-out envelopes against 0.6.6, its first token is 1.84
   times slower, which fails that bar; it's 1.037 times at one stream and 0.953 of the throughput at two, both

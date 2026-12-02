@@ -1457,3 +1457,38 @@ test of 1.3.7 dont drop flash next based on its performance on 0.6.6"). The choi
 
 **Who ruled.** Nobody had to: the reading is the registered bars applied to the counted run. The Spark lane ran it
 under the owner's grant of 2026-12-01 for Phase 0's sequencing.
+
+### 9x. Flash Next's recipe is frozen for the model comparison's counted run, and its draft depth isn't a setting on this engine (2026-12-02, §4, §5.6, §9a, §9u, §9w; #3310; 2.10 Phase 0's Arm C)
+
+**What this records.** The model comparison's screening and tuning ran on 2026-12-02
+(`docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-tuning-record.md`). No design changes here. It
+records a freeze, one thing the engine refuses and one measured fact for §5.6's budget.
+
+**The freeze.**
+- **`candidates/flash-next-mlx4mtp-tf137-parallel2.yaml` is frozen, with no flag changed,** for Flash Next's counted
+  run on 1.3.7. §9a item 5's plan-authoring screening passed: 16 of the 17 plan-writing envelopes against the
+  27B's 15 on 0.6.6, with no answer cut at the cap and none lost to runaway thinking on either side.
+- **On all 35 tuning envelopes it's level with the 27B on 0.6.6:** 28 passed on each, a median wall-clock ratio of
+  0.919, and a first token 1.37 times slower.
+- **It's served by a measure-only switch.** The adapter's table (§5.7) doesn't name its served id, so the squad's
+  clients can't be moved onto it. Naming it there is part of adopting it, which is the owner's ruling at Phase 0's
+  decision.
+
+**What the engine refuses.** 1.3.7 doesn't take `--mtp-drafts` for this checkpoint family: "this CUDA family's
+drafts are not tunable". The pre-registration's tuning list named the draft depth as one of two settings. So the
+variant was never served, its recipe file is removed, and the tuning matrix was the candidate recipe alone. The
+setting stands for the 27B's NVFP4 checkpoint, where §9v's tuning stage ran it.
+
+**A fact for §5.6's budget, measured on tuning.** With Flash Next resident, MemAvailable sat between 23.7 and 28.8
+GiB, above the 16 GiB floor, and swap climbed while it served: from 0.01 to 1.13 GiB over a 47-minute replay. The
+27B's arms on either engine left swap flat (§9w). The counted run's memory bar reads both.
+
+**Found on the way.** The refused start restarted in a loop, which the switch's ready wait read as still starting
+for its whole 2,400-second deadline (#3405).
+
+**Not decided here.** Whether Flash Next is adopted. Its counted run reads it against the 27B on 0.6.6 and on
+1.3.7, and the choice among the three paths is the owner's.
+
+**Who ruled.** The owner approved the checkpoint (§9u) and ruled that Flash Next gets its own counted run on 1.3.7
+(§9w). The freeze is the pre-registration's rule applied to the tuning stage's readings, by the Spark lane under the
+owner's grant of 2026-12-01 for Phase 0's sequencing.
