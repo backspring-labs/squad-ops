@@ -245,6 +245,7 @@ def judge(
     if EXPECT_SCENARIO_RULES in expect:
         rules = expect[EXPECT_SCENARIO_RULES]
         findings.extend(scenario_rule_findings(rules, record, baseline_attributes))
+        unjudged.extend(scenario_rule_unjudged(rules, record))
         if rules.get(BASELINE_ATTRIBUTES) and baseline_attributes is None:
             unjudged.append(
                 "scenario_rules: the baseline's attributes were not read (no product checkout)"
@@ -452,6 +453,17 @@ def _named_entry_errors(named: Any) -> list[str]:
     if not isinstance(named, dict) or not isinstance(named.get("match"), dict):
         return ["is {match, fails_on, passes_on}"]
     errors = []
+    if set(named) - {"match", "fails_on", "passes_on", "compares"}:
+        errors.append(
+            f"has unknown keys {sorted(set(named) - {'match', 'fails_on', 'passes_on', 'compares'})}"
+        )
+    if "compares" in named and named["compares"] is not True:
+        errors.append("compares is true, or left out")
+    if named.get("compares") and not all(
+        isinstance(r, Mapping)
+        for r in [*(named.get("fails_on") or []), *(named.get("passes_on") or [])]
+    ):
+        errors.append("compares judges pairs: each reading is {from, to, elapsed_s}")
     if set(named["match"]) - _MATCH_KEYS:
         errors.append(f"matches by {', '.join(sorted(_MATCH_KEYS))}")
     for key, what in (("fails_on", "broken"), ("passes_on", "correct")):
@@ -633,18 +645,18 @@ def _changing_findings(
 
 def _named_findings(rules: Mapping[str, Any], criteria: Sequence[Mapping[str, Any]]) -> list[str]:
     """Each named check the case states readings for rejects every broken reading and accepts a
-    correct one; and some criterion's named check reads each such surface."""
+    correct one; and some criterion's named check reads each such surface. #3337: an entry with
+    ``compares: true`` judges only the named checks that compare two readings, and a comparing
+    check against an entry of single readings is left to ``scenario_rule_unjudged``."""
     findings: list[str] = []
     for entry in rules.get("named") or ():
-        readers = []
-        for c in criteria:
-            scenario = c.get("scenario") if isinstance(c.get("scenario"), dict) else None
-            named = _named(scenario) if scenario else None
-            if named and _matches(entry["match"], named.get("observe") or {}):
-                readers.append((c.get("id"), named.get("expect") or {}))
+        readers = _readers(entry, criteria)
         if not readers:
-            findings.append(f"no criterion's named check reads {_described(entry['match'])}")
-        for cid, expect in readers:
+            compares = "compares two readings of" if entry.get("compares") else "reads"
+            findings.append(f"no criterion's named check {compares} {_described(entry['match'])}")
+        for cid, expect, unread in readers:
+            if unread:
+                continue
             passed = [r for r in entry["fails_on"] if meets(expect, r)]
             if passed:
                 findings.append(
@@ -656,6 +668,44 @@ def _named_findings(rules: Mapping[str, Any], criteria: Sequence[Mapping[str, An
                     f"{cid}: its named check passes on no reading a correct build shows"
                 )
     return findings
+
+
+def scenario_rule_unjudged(rules: Mapping[str, Any], record: Mapping[str, Any]) -> list[str]:
+    """#3337: each named check the case's readings can't judge: one that compares two readings
+    (SIP-0117 R5.41), against an entry that states single readings. A comparison meets no single
+    reading, so judging it there would read a check that follows the skill as failing."""
+    request, _missing = _accepted_request(record)
+    if request is None:
+        return []
+    criteria = [c for c in request.get("criteria") or () if isinstance(c, dict)]
+    return [
+        f"{cid}: its named check compares two readings, and the case states single readings for "
+        f"{_described(entry['match'])}, so it isn't judged"
+        for entry in rules.get("named") or ()
+        for cid, _expect, unread in _readers(entry, criteria)
+        if unread
+    ]
+
+
+def _readers(
+    entry: Mapping[str, Any], criteria: Sequence[Mapping[str, Any]]
+) -> list[tuple[Any, Mapping[str, Any], bool]]:
+    """Each criterion whose named check an entry reads, as ``(id, expect, unread)``. With
+    ``compares``, only a check that compares two readings is one. Without it, a comparing check
+    is one, unread when every reading the entry states is single."""
+    found = []
+    single = not any(isinstance(r, Mapping) for r in [*entry["fails_on"], *entry["passes_on"]])
+    for c in criteria:
+        scenario = c.get("scenario") if isinstance(c.get("scenario"), dict) else None
+        named = _named(scenario) if scenario else None
+        if not named or not _matches(entry["match"], named.get("observe") or {}):
+            continue
+        expect = named.get("expect") or {}
+        compares = str(expect.get("op")) in {op.value for op in COMPARISONS}
+        if entry.get("compares") and not compares:
+            continue
+        found.append((c.get("id"), expect, compares and single and not entry.get("compares")))
+    return found
 
 
 def _coverage_findings(
