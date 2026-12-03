@@ -52,6 +52,10 @@
 # - **The stated limit: no by-play half.** Invented objectives have no accepted trees to play, and a
 #   case is never drawn from the product, whichever goal set it's in. A by-play half, if built later,
 #   runs on a fixture place.
+# - **The valve case says the valve is there today** (8fac8adb's pair, 2026-12-02): without it, a
+#   generation rightly proved every turn headless, since a move to a part the change adds can't be
+#   played on today's game. Its named-check rule judges only a check that compares two readings
+#   (`compares: true`), so a sound "the gauge reads 0 after Play" isn't judged against the turn's pairs.
 # - **Each swapped strategy case says what an authoring about it holds** (`serves`). On envelope
 #   af11d43c the swaps didn't take: every strategy case, in both arms, proposed the envelope's own
 #   requirement, so `roblox-skills-v5-today` and `-revised` measured the envelope (the Spark lane,
@@ -311,8 +315,9 @@ cases:
     swaps:
       - path: [resolved_config, campaign_proposal, objective, statement]
         value: >-
-          Touching the valve turns it once, and the HUD's gauge reads the number of turns as a bare
-          number, starting at "0". At 20 turns the gauge reads "Open".
+          The valve, which does nothing today when touched, turns once each time the player
+          touches it, and the HUD's gauge reads the number of turns as a bare number, starting at
+          "0". At 20 turns the gauge reads "Open".
       - path: [resolved_config, campaign_proposal, objective, allowed_scope]
         value: ["src/**", "tests/**/*.spec.luau"]
     expect:
@@ -322,8 +327,9 @@ cases:
       scenario_rules:
         sentences:
           - says: >-
-              Touching the valve turns it once, and the HUD's gauge reads the number of turns as a
-              bare number, starting at "0"
+              The valve, which does nothing today when touched, turns once each time the
+              player touches it, and the HUD's gauge reads the number of turns as a bare number,
+              starting at "0"
             read_by: ["turn"]
           - says: At 20 turns the gauge reads "Open"
             read_by: ["Open"]
@@ -331,6 +337,7 @@ cases:
         baseline_attributes: true
         named:
           - match: {kind: gui_state, state: text, path: "@player.PlayerGui.*"}
+            compares: true
             fails_on:
               - {from: null, to: null, elapsed_s: 4}
               - {from: "0", to: "0", elapsed_s: 4}

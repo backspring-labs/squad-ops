@@ -529,6 +529,11 @@ What the example shows:
   moment after the move arrives, so a `wait_until` comes before the reading. On today's game it
   times out and the scenario goes on, as it must.
 
+A count that one action moves (a turn of a valve, a pull of a lever) is read the same way: take
+a reading, do the action once, and compare with `changed_by` and a band around one, `as: number`
+when the count is shown as text. The thing the player acts on is one today's game has; the count is what the
+change adds.
+
 Where the change's effect only happens in a state no move reaches (a later level, low health), the
 reached half is played and the rest is headless, as in rule 6.
 
@@ -540,7 +545,8 @@ Answer these in each criterion's `observable`, in these words, as the examples d
 - `Fails on:` the obvious broken build, and a partial one;
 - `Band:` for a value that changes: where the count starts, how long after that the band opens,
   what the wait allows from its own step's start (60 s at most), the seconds to spare (at least
-  10), and how long the band stays open after the read;
+  10), and how long the band stays open after the read. For a check that compares two readings,
+  the band of the change, and what it's measured over;
 - `Not played:` on a headless criterion: what no play reached, and why.
 
 Then read the item once more, and change the request if an answer is no:
