@@ -24,6 +24,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **The runtime can run a lesson's replay itself** (SIP-0110 §5av; #3205's third slice, the 2.10 plan's item 9). A
+  request names its cases by envelope id, its lessons by revision id, a held rubric and its generations; the lesson
+  texts and their evidence are read from the store. The runtime plans it by evidence time, records it, and sends
+  each scheduled authoring as a `memory.replay_authoring` task to the agent of the case's role, which runs it on its
+  own handlers. It settles `completed`, `interrupted` (an agent stopped answering, or the runtime stopped or
+  restarted) or `failed`. The rubrics are now package data. No route starts a replay yet.
 - **A store for replays an API client asks for** (SIP-0110 §5au; #3205's second slice, the 2.10 plan's item 9):
   `memory_replays` (migration `1795`) and five methods on the memory store's port. A replay keeps its frozen
   manifest, who asked, its records and how it ended: `completed`, `interrupted` (the runtime restarted or the agent
