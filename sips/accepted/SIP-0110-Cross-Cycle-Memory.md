@@ -4001,6 +4001,8 @@ dispatched run, with a replay left running by a restart settled as interrupted; 
 `/api/v1/projects/{project_id}/replays` beside the lessons they test; and an approval that cites a replay by id. The
 scope that starts and reads a replay is the owner's ruling under SIP-0062, and the routes wait for it.
 
+**Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9. The Spark lane built this slice.
+
 ## 5au. A replay the runtime runs is kept by the store, as built (2026-12-03, §0.6, §0.11; #3205, the 2.10 plan's item 9, its second slice; the Spark lane)
 
 **What this adds.** §0.11's replay writes its records to a directory on the box that ran it. A replay an API client
