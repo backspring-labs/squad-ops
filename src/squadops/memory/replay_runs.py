@@ -138,3 +138,51 @@ def settle(
     return replace(
         run, state=state, records=tuple(dict(r) for r in records), settled_at=at, reason=reason
     )
+
+
+#: How an approval's replay check names a replay the store holds (§5ax). Any other reference
+#: is free text, as before: a replay run on the box stays citable by where its records are.
+REPLAY_REFERENCE_PREFIX = "replay:"
+
+#: The arm a lesson is handed in. A replay with no authoring under it showed nothing of the
+#: lesson: every case failed its instrument, or none could have been handed it.
+_LESSON_ARM = "scoped_memory"
+
+
+def cited_replay_id(reference: str) -> str | None:
+    """The replay id ``reference`` names, or ``None`` for a free-text reference."""
+    reference = str(reference or "").strip()
+    if not reference.startswith(REPLAY_REFERENCE_PREFIX):
+        return None
+    return reference[len(REPLAY_REFERENCE_PREFIX) :].strip()
+
+
+def citation_errors(
+    run: ReplayRun | None, *, replay_id: str, project_id: str, revision_id: str
+) -> list[str]:
+    """Why ``run`` can't stand as the replay check of ``revision_id``'s approval in
+    ``project_id``, every reason at once; empty when it can. ``run`` is the store's replay
+    under ``replay_id``, or ``None`` when it holds none.
+
+    A check is a replay that ran to its end, on this revision, and authored at least once with
+    the lesson handed in. An interrupted or failed replay says nothing about the lesson, and a
+    running one hasn't said anything yet."""
+    if run is None or run.project_id != project_id:
+        return [f"no replay {replay_id or '(none)'} in {project_id}"]
+    errors = []
+    if run.state is not ReplayState.COMPLETED:
+        why = f": {run.reason}" if run.reason else ""
+        errors.append(f"replay {replay_id} is {run.state.value}, not completed{why}")
+    ran = {str(lesson.get("revision_id")) for lesson in run.manifest.get("lessons") or ()}
+    if revision_id not in ran:
+        errors.append(
+            f"replay {replay_id} ran {', '.join(sorted(ran)) or 'no lesson'}, not {revision_id}"
+        )
+    elif run.state is ReplayState.COMPLETED and not any(
+        r.get("record") == "authoring" and r.get("arm") == _LESSON_ARM for r in run.records
+    ):
+        errors.append(
+            f"replay {replay_id} authored nothing with the lesson handed in: every case failed "
+            "its instrument, or none could have been handed it"
+        )
+    return errors

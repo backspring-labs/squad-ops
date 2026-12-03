@@ -19,6 +19,8 @@ from squadops.memory.replay_runs import (
     ReplayRun,
     ReplayState,
     begin,
+    citation_errors,
+    cited_replay_id,
     settle,
 )
 
@@ -167,3 +169,100 @@ async def test_the_store_lists_a_projects_replays_in_order_and_only_the_running_
     assert [r.replay_id for r in await store.list_replays("group_run")] == ["rpl_b", "rpl_a"]
     assert await store.list_replays("no_such_project") == []
     assert [r.replay_id for r in await store.list_running_replays()] == ["rpl_b", "rpl_c"]
+
+
+# --- an approval that cites a replay by id (§5ax) ---------------------------------------------
+
+_LESSON_MANIFEST = {**MANIFEST, "lessons": [{"revision_id": "pat_a@1", "text_sha256": "x"}]}
+_WITH_LESSON = [
+    *RECORDS,
+    {"record": "authoring", "envelope_id": "env_a", "arm": "scoped_memory", "generation": 0},
+]
+
+
+def _replay(state=ReplayState.COMPLETED, records=_WITH_LESSON, reason="", project_id="group_run"):
+    run = begin(
+        project_id=project_id,
+        requested_by="campaign-supervisor",
+        requested_at=T0,
+        manifest=_LESSON_MANIFEST,
+        replay_id="rpl_1",
+    )
+    if state is ReplayState.RUNNING:
+        return run
+    return settle(run, state, at=T0, records=records, reason=reason)
+
+
+@pytest.mark.parametrize(
+    ("reference", "replay_id"),
+    [
+        ("replay:rpl_1", "rpl_1"),
+        ("  replay: rpl_1 ", "rpl_1"),
+        ("replay:", ""),
+        ("replay/arm-a-vs-b", None),
+        ("var/replays/lesson-check-1 on the Spark", None),
+        ("", None),
+    ],
+)
+def test_a_reference_names_a_stored_replay_only_by_its_prefix(reference, replay_id):
+    """Bug caught: a box replay's free-text reference read as a stored replay's id and refused
+    for not being found, or a stored replay's id read as free text and never checked."""
+    assert cited_replay_id(reference) == replay_id
+
+
+def test_a_completed_replay_of_the_revision_that_authored_with_the_lesson_stands():
+    assert (
+        citation_errors(_replay(), replay_id="rpl_1", project_id="group_run", revision_id="pat_a@1")
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("run", "revision_id", "says"),
+    [
+        (None, "pat_a@1", ["no replay rpl_1 in group_run"]),
+        (_replay(project_id="other_project"), "pat_a@1", ["no replay rpl_1 in group_run"]),
+        (
+            _replay(ReplayState.RUNNING),
+            "pat_a@1",
+            ["replay rpl_1 is running, not completed"],
+        ),
+        (
+            _replay(ReplayState.INTERRUPTED, RECORDS[:1], "the runtime restarted while it ran"),
+            "pat_a@1",
+            ["replay rpl_1 is interrupted, not completed: the runtime restarted while it ran"],
+        ),
+        (
+            _replay(ReplayState.FAILED, (), "agent nat couldn't run task 1"),
+            "pat_b@2",
+            [
+                "replay rpl_1 is failed, not completed: agent nat couldn't run task 1",
+                "replay rpl_1 ran pat_a@1, not pat_b@2",
+            ],
+        ),
+        (
+            _replay(records=RECORDS),
+            "pat_a@1",
+            [
+                "replay rpl_1 authored nothing with the lesson handed in: every case failed its "
+                "instrument, or none could have been handed it"
+            ],
+        ),
+    ],
+    ids=[
+        "the store holds none",
+        "another project's",
+        "still running",
+        "interrupted",
+        "failed, and of another revision",
+        "completed with no authoring under the lesson's arm",
+    ],
+)
+def test_a_replay_that_cant_stand_as_the_check_says_every_reason(run, revision_id, says):
+    """Bugs caught: an interrupted replay, or one of another lesson or another project, cited as
+    the check an approval rests on; and a replay whose every case failed its instrument read as
+    evidence about the lesson."""
+    assert (
+        citation_errors(run, replay_id="rpl_1", project_id="group_run", revision_id=revision_id)
+        == says
+    )

@@ -36,6 +36,7 @@ from squadops.memory.lessons import (
     Snapshot,
     pattern_id_for,
 )
+from squadops.memory.replay_runs import ReplayRun, citation_errors, cited_replay_id
 
 if TYPE_CHECKING:
     from squadops.memory.exposures import Exposure
@@ -226,8 +227,14 @@ def approve(
     revisions: Iterable[PatternRevision],
     approvals: Iterable[Approval],
     now: datetime,
+    cited_replay: ReplayRun | None = None,
 ) -> Approval:
-    """The owner's approval of ``revision`` for ``applicability``, or :class:`LessonRefused`."""
+    """The owner's approval of ``revision`` for ``applicability``, or :class:`LessonRefused`.
+
+    ``cited_replay`` is the store's replay when the replay check's reference names one by id
+    (``replay:<id>``, §5ax), or ``None`` when the store holds none under it. Such a reference
+    is checked: the replay is this project's, ran to its end, and ran this revision. Any other
+    reference is free text and is recorded as given."""
     if not applicability.within(revision.applicability):
         raise LessonRefused(
             "an approval may narrow its revision's applicability, never widen it: a wider one is "
@@ -240,6 +247,18 @@ def approve(
         or not str(replay_check.get("result") or "").strip()
     ):
         raise LessonRefused("an approval records the replay check the draft was given (§0.6)")
+    replay_id = cited_replay_id(str(replay_check["reference"]))
+    if replay_id is not None:
+        unfit = citation_errors(
+            cited_replay,
+            replay_id=replay_id,
+            project_id=applicability.project_id,
+            revision_id=revision.revision_id,
+        )
+        if unfit:
+            raise LessonRefused(
+                "the replay check cites a replay that can't stand as it: " + "; ".join(unfit)
+            )
     together = supplied_together(
         applicability,
         pattern_id=revision.pattern_id,

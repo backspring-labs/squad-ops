@@ -4034,6 +4034,31 @@ approval's slice.
 
 **Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9. The Spark lane built this slice.
 
+## 5ax. An approval that cites a stored replay is checked against it (2026-12-03, §0.6, §5au; #3205, the 2.10 plan's item 9, its last slice; the Spark lane)
+
+**What changed.** §0.6 has an approval record the replay check its draft was given, as a `reference` and a
+`result`. Both were free text, and nothing read the reference. A reference of the form `replay:<id>` now names a
+replay the store holds (§5au), and the approval is refused unless that replay can stand as the check:
+- **it is this project's;**
+- **it completed.** An interrupted or failed replay says nothing about the lesson, and a running one hasn't said
+  anything yet. The refusal carries the replay's own reason;
+- **it ran this revision.** A replay of another lesson, or of another revision of this one, isn't this draft's;
+- **it authored at least once with the lesson handed in.** A replay whose every case failed its instrument, or
+  whose lesson no case could have been handed, shows nothing of the lesson.
+
+Every reason is named at once.
+
+**What doesn't change.** Any other reference is free text and is recorded as given, so a replay run on the box
+stays citable by where its records are. The `result` is still the approver's own reading, in their words: the store
+keeps the replay's records, and the blind scoring that reads them stays outside the runtime. Approving is still
+`memory:approve`, the owner's alone.
+
+**Not built.** The runs a cited replay's cases were captured in (#3297's `runs`) are still given by the approver;
+they aren't read from the replay.
+
+**Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9 ("the approval then cites the
+replay by id, not a path on one box", #3205). The Spark lane built this slice.
+
 ## 6. Mode neutrality: cycle, duty, and ambient utilization
 
 Phase 1 implements the cycle-mode loop, but the substrate is designed so duty- and
