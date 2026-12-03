@@ -156,6 +156,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   held files that share its file name (#3382).
 
 ### Changed
+- **2.10's Phase 0 ended at the owner's decision: production keeps the 27B on TensorFold 0.6.6** (SIP-0111 §9z,
+  ruled 2026-12-03: "let's stick with 27b on 0.6.6; we can revisit later"). Neither candidate was eligible on its
+  frozen recipe (§9w, §9y). The upgrade to TensorFold 1.x is unplaced on SIP-0111's ledger, and the 2.10 plan, the
+  portfolio and the ROADMAP say so. Nothing is switched: production served throughout. 4 and 8 streams and the Group
+  Run comparison didn't run.
 - **The model comparison's counted run is recorded: Flash Next on TensorFold 1.3.7 isn't eligible on its frozen
   recipe** (2.10 Phase 0, Arm C; SIP-0111 §9y). On 144 held-out envelopes against the 27B on 0.6.6: 13 answers cut
   at the cap against 1 (11 of them with every token spent on thinking), 110 first answers passed against 118, a
