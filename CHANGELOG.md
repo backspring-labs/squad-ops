@@ -172,6 +172,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   held files that share its file name (#3382).
 
 ### Changed
+- **An approval that cites a stored replay is checked against it** (SIP-0110 §5ax; #3205's last slice, the 2.10
+  plan's item 9): a replay check whose reference is `replay:<id>` is refused unless that replay is the project's,
+  completed, ran the revision being approved and authored at least once with the lesson handed in. An interrupted
+  or failed replay can't stand as the check. Any other reference is free text, as before.
 - **The authoring replay's agent-side code is the framework's** (SIP-0110 §5at; #3205's first slice, the 2.10 plan's
   item 9): `squadops.capabilities.handlers.authoring_replay` and `authoring_reconstruct`, in every agent image, where
   it was two scripts copied into the container. The scripts stay as the host tools' entry points and import the

@@ -225,6 +225,77 @@ async def test_a_draft_is_approved_only_with_a_combined_check_of_what_it_would_b
     assert len(listed[draft["revision_id"]]["approvals"]) == 1
 
 
+async def test_an_approval_that_cites_a_stored_replay_is_checked_against_it(world):
+    """SIP-0110 §5ax (#3205). Wiring, entered at the approval route over the store. Bugs caught:
+    a replay's id written into an approval and never read, so an interrupted replay, or one of
+    another lesson, stands as the check a promoted lesson rests on; and a box replay's free-text
+    reference refused for not being a stored replay."""
+    from squadops.memory.replay_runs import ReplayState, begin, settle
+
+    revision_id = world.draft().json()["revision_id"]
+    manifest = {
+        "experiment_id": "lesson-check-1",
+        "cases": [{"envelope_id": "env_a"}],
+        "lessons": [{"revision_id": revision_id, "text_sha256": "x"}],
+    }
+    lesson_arm = {"record": "authoring", "envelope_id": "env_a", "arm": "scoped_memory"}
+
+    async def stored(replay_id, state, records=(), reason="", **change):
+        run = begin(
+            project_id="group_run",
+            requested_by="user-campaign-supervisor",
+            requested_at=T0,
+            manifest={**manifest, **change},
+            replay_id=replay_id,
+        )
+        await world.store.record_replay(run)
+        if state is not ReplayState.RUNNING:
+            await world.store.record_replay_settled(
+                settle(run, state, at=T0, records=records, reason=reason)
+            )
+
+    await stored("rpl_done", ReplayState.COMPLETED, [lesson_arm])
+    await stored("rpl_cut", ReplayState.INTERRUPTED, reason="the runtime restarted while it ran")
+    await stored(
+        "rpl_other",
+        ReplayState.COMPLETED,
+        [lesson_arm],
+        lessons=[{"revision_id": "pat_other@1", "text_sha256": "y"}],
+    )
+
+    def citing(reference):
+        return world.approve(
+            revision_id, replay_check={"reference": reference, "result": "absent 5/6 vs 1/6"}
+        )
+
+    cut, other, missing = citing("replay:rpl_cut"), citing("replay:rpl_other"), citing("replay:x")
+    assert (cut.status_code, other.status_code, missing.status_code) == (422, 422, 422)
+    assert (
+        "replay rpl_cut is interrupted, not completed: the runtime restarted while it ran"
+        in cut.json()["detail"]["error"]["message"]
+    )
+    assert (
+        f"replay rpl_other ran pat_other@1, not {revision_id}"
+        in other.json()["detail"]["error"]["message"]
+    )
+    assert "no replay x in group_run" in missing.json()["detail"]["error"]["message"]
+    assert await world.store.list_approvals("group_run") == []
+
+    approved = citing("replay:rpl_done")
+    assert approved.status_code == 201, approved.text
+    assert approved.json()["replay_check"]["reference"] == "replay:rpl_done"
+
+    # A replay run on the box is cited by where its records are, as before.
+    world.identity = _identity(Role.ADMIN)
+    again = world.draft("another_behavior").json()["revision_id"]
+    boxed = world.approve(
+        again,
+        checked=[revision_id],
+        replay_check={"reference": "var/replays/lesson-check-2", "result": "absent 6/6 vs 2/6"},
+    )
+    assert boxed.status_code == 201, boxed.text
+
+
 async def test_a_revocation_names_the_running_units_that_hold_it_and_stands_once(world):
     """§0.7, D9. Bugs caught: a revocation that says nothing of the units running with the lesson
     pinned, so their measurements are read as if it never happened; or a second revocation
