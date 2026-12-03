@@ -194,6 +194,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   stays frozen as the control (SIP-0111 §9s).
 
 ### Fixed
+- **The skills replay's public cases file no longer names the private product's structure** (#3378; SIP-0116
+  §17ab). Three cases that name one of the product's source files or one of its screens moved, unchanged, to a
+  cases file held outside the repository, run with `--private-skill-cases <path>` and pinned in the manifest by its
+  text. The repository's file is `roblox-skills@5`. Given `--product-checkout`, the runner now stops before anything
+  runs when the repository's cases file carries one of the product's file paths, a name its code gives by a
+  literal, or a line its code holds, and names the cases by count, never the fact. Git history still holds what
+  was removed.
 - **The engine switch fails at once when the engine refuses its command line** (#3405): Docker reports a container
   in a restart loop as running, so on 2026-12-02 a recipe whose flag TensorFold 1.3.7 refused held the switch for its
   whole 2,400-second ready timeout, with production's engine down. The ready wait now reads the container's restart
