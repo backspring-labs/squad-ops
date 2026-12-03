@@ -229,9 +229,11 @@ def box_work() -> list[str]:
         held.append(f"the {lease} holds the box's lease")
     # SIP-0110 §5av (#3205): a replay the runtime is running authors on the engine, in no run
     # and no campaign. A switch under it would end it interrupted.
-    replays = psql("select count(*) from memory_replays where state = 'running'")
-    if replays != "0":
-        held.append(f"{replays} replay(s) running")
+    # A database migrated before the replay store holds no such table, and so no replay.
+    if psql("select to_regclass('public.memory_replays') is not null") == "t":
+        replays = psql("select count(*) from memory_replays where state = 'running'")
+        if replays != "0":
+            held.append(f"{replays} replay(s) running")
     return held
 
 
