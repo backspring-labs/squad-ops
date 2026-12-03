@@ -4096,6 +4096,43 @@ owner's ruling under SIP-0062.
 
 **Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9. The Spark lane built this slice.
 
+## 5aw. A lesson's replay is started and read over the API (2026-12-03, §0.6, §0.11, §5av; SIP-0062; #3205, the 2.10 plan's item 9, its fourth slice; the Spark lane)
+
+**What this adds.** Three routes, beside the lessons they test:
+
+| route | what it does | answers |
+|---|---|---|
+| `POST /api/v1/projects/{project_id}/replays` | plans the replay from the stores (§5av), records it as running and begins it | 201 with the replay's id and the manifest it was frozen with; 422 with every defect for a request that can't be planned, and nothing recorded or sent |
+| `GET /api/v1/projects/{project_id}/replays` | the project's replays, oldest first | each without its manifest or records |
+| `GET /api/v1/projects/{project_id}/replays/{replay_id}` | one replay: its manifest, its state and, once it has ended, its records | 404 for another project's replay |
+
+**One divergence from the plan's wording, to conform to the surface.** The 2.10 plan's item 9 and #3205 write
+`POST /api/v1/memory/replays`. No `/api/v1/memory` prefix exists: lessons, observations, annotations and approvals
+are all under `/api/v1/projects/{project_id}/…`. A replay belongs to a project as a lesson does, so it lives there
+(the route-lane standard: conform to a lane, and read the whole surface before adding).
+
+**The request names ids, never text.** Its cases by envelope id, its lessons by revision id, a held rubric, its
+generations and its seed. A field it doesn't take is refused by its shape, so a lesson's text can't be pasted in.
+
+**The scope: `memory:replay`.** It starts a replay and reads one.
+- **Held by** the admin role and the campaign supervisor's role.
+- **It doesn't draft and doesn't approve.** Drafting a lesson is `memory:draft` and promoting one is
+  `memory:approve`, the owner's alone, as before. The supervisor's role holds neither.
+- **Not held by** the operator, viewer and triage roles, which read lessons: a replay spends the deploy's model
+  time, and its records hold whole prompts and replies.
+- **Why its own scope, and not `memory:draft`:** least privilege, as item 9 asks. One who may draft a lesson need
+  not be able to spend model time on the box, and one who may test a lesson need not be able to write one.
+
+**The ruling this rests on.** The scope is an auth-boundary change, so it is the owner's ruling under SIP-0062
+(the 2.10 plan's item 9). SCOPE_RULING
+
+**The first live replay** is read on the deploy once this merges, through the route (§5av's limit).
+
+**Still to build for item 9:** an approval that cites a replay by id.
+
+**Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9, and rules on its scope. The Spark
+lane built this slice.
+
 ## 6. Mode neutrality: cycle, duty, and ambient utilization
 
 Phase 1 implements the cycle-mode loop, but the substrate is designed so duty- and

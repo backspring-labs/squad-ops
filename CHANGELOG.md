@@ -24,6 +24,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **A lesson's replay check runs over the API** (SIP-0110 §5aw; #3205's fourth slice, the 2.10 plan's item 9):
+  `POST /api/v1/projects/{project_id}/replays` starts one from envelope ids, lesson revision ids, a held rubric and
+  the generations, and `GET …/replays` and `GET …/replays/{replay_id}` read them. A new scope, `memory:replay`,
+  guards all three; the admin and campaign-supervisor roles hold it. It drafts no lesson and approves none:
+  promoting a lesson stays `memory:approve`, the owner's alone.
 - **The runtime can run a lesson's replay itself** (SIP-0110 §5av; #3205's third slice, the 2.10 plan's item 9). A
   request names its cases by envelope id, its lessons by revision id, a held rubric and its generations; the lesson
   texts and their evidence are read from the store. The runtime plans it by evidence time, records it, and sends

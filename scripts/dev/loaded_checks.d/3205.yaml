@@ -25,3 +25,17 @@ checks:
           held_rubric_text("lesson.criterion_already_satisfied@3") is not None,
       )
     expect: "True True True True"
+  - id: "3205-replay-routes-guarded-by-memory-replay"
+    what: the runtime serves a lesson's replay under /api/v1/projects/{project_id}/replays, each route guarded by memory:replay, which the supervisor's role holds without memory:draft or memory:approve (SIP-0110 §5aw)
+    container: squadops-runtime-api
+    code: |
+      from squadops.api.runtime.main import app
+      from squadops.auth.models import Role, scopes_for_roles
+      routes = sorted(
+          (sorted(r.methods)[0], r.path)
+          for r in app.routes
+          if getattr(r, "path", "").startswith("/api/v1/projects/{project_id}/replays")
+      )
+      held = scopes_for_roles((Role.CAMPAIGN_SUPERVISOR,))
+      print(len(routes), [m for m, _ in routes], "memory:replay" in held, "memory:draft" in held, "memory:approve" in held)
+    expect: "3 ['GET', 'GET', 'POST'] True False False"
