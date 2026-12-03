@@ -232,6 +232,12 @@ def get_memory_store(request: Request):
     return _slot(request, "memory_store")
 
 
+def get_replay_runner(request: Request):
+    """SIP-0110 §5av (#3205): the runner of replays an API client asks for
+    (``main._replay_runner``)."""
+    return _slot(request, "replay_runner")
+
+
 def get_memory_records(request: Request):
     """SIP-0110 Appendix A (#2177): the typed memory records' store (``main._init_memory``)."""
     return _slot(request, "memory_records")
