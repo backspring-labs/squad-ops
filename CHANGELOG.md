@@ -203,6 +203,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   stays frozen as the control (SIP-0111 §9s).
 
 ### Fixed
+- **The skills replay's public cases file no longer names the private product's structure** (#3378; SIP-0116
+  §17ab). Three cases that name one of the product's source files or one of its screens moved, unchanged, to a
+  cases file held outside the repository, run with `--private-skill-cases <path>` and pinned in the manifest by its
+  text. The repository's file is `roblox-skills@5`. Given `--product-checkout`, the runner now stops before anything
+  runs when the repository's cases file carries one of the product's file paths, a name its code gives by a
+  literal, or a line its code holds, and names the cases by count, never the fact. Git history still holds what
+  was removed.
 - **A repair cycle is shown what stopped the failed cycle's plays at setup** (#3272; SIP-0109 §24em). Its brief said
   only that those checks were unverified (`evaluator_gap:setup_failed`). It now carries, for each play that stopped
   at setup, every script error the play's reading named, with file and line, and what the run's attribution read:
