@@ -156,6 +156,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   held files that share its file name (#3382).
 
 ### Changed
+- **The model comparison's counted run is recorded: Flash Next on TensorFold 1.3.7 isn't eligible on its frozen
+  recipe** (2.10 Phase 0, Arm C; SIP-0111 §9y). On 144 held-out envelopes against the 27B on 0.6.6: 13 answers cut
+  at the cap against 1 (11 of them with every token spent on thinking), 110 first answers passed against 118, a
+  first token 1.36 times slower, and a median wall-clock ratio of 1.003. The selection guide prefers the 27B.
+  Production is unchanged, and the choice among the three paths is the owner's. The record is
+  `docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-record.md`.
 - **Flash Next's recipe is frozen for the model comparison's counted run** (2.10 Phase 0, Arm C; SIP-0111 §9x):
   `candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`, with no flag changed. Its plan-writing screening passed (16
   of 17 against the 27B's 15 on 0.6.6). On all 35 tuning envelopes it passed the same 28, at a median wall-clock

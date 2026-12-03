@@ -1492,3 +1492,50 @@ for its whole 2,400-second deadline (#3405).
 **Who ruled.** The owner approved the checkpoint (§9u) and ruled that Flash Next gets its own counted run on 1.3.7
 (§9w). The freeze is the pre-registration's rule applied to the tuning stage's readings, by the Spark lane under the
 owner's grant of 2026-12-01 for Phase 0's sequencing.
+
+### 9y. The model comparison's result: Flash Next on TensorFold 1.3.7 isn't eligible on its frozen recipe (2026-12-03, §4, §5.6, §9a, §9w, §9x; #3310; 2.10 Phase 0's Arm C)
+
+**What this records.** The model comparison's counted run ended on 2026-12-02
+(`docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-record.md`): Flash Next on 1.3.7 at 1 and 2
+streams, on the 144 held-out envelopes, against the engine comparison's four arms (§9w), which were reused after
+their drift panels passed again. No design changes here. It records a result, §9a item 6's guide as read, and three
+measured facts.
+
+**The result, by the pre-registration's own rule:**
+- **A failed bar ends path B on this recipe.** Against the 27B on 0.6.6:
+  - **truncation and runaway thinking:** 13 of 144 answers cut at the cap against 1, and 11 against 1 with every
+    token spent on thinking;
+  - **validity:** 110 first answers passed against 118, a paired net loss of 8 where 7 are allowed, and outside
+    the allowance in plan writing, repair and proposal writing. Nine of the 14 answers lost were cut at the cap;
+  - **first token:** 1.357 times, where the bar fails above 1.25;
+  - **the two-stream tail:** 2.13 as registered, and above the bar on every other reading of it;
+  - **swap:** it rose 0.23 GiB through the one-stream arm's first two and a half hours, then stopped.
+- **Speed is level:** a median wall-clock ratio of 1.003 at one stream, in the tradeoff band by 0.003.
+- **The two-stream throughput bar passed on tokens a second** (1.019), and the same envelopes took 1.25 times as
+  long, because Flash Next wrote 27.5% more tokens.
+- **Its own sharing, the memory floor and both drift panels passed.**
+- **`candidates/flash-next-mlx4mtp-tf137-parallel2.yaml` stays frozen** as the recipe this result was read on. It
+  isn't production's recipe, and the adapter's table (§5.7) still doesn't name its served id.
+
+**§9a item 6's guide, read:** it prefers the 27B, against production and against the 27B on 1.3.7. Flash Next's
+ratio isn't 0.15 lower than either, its pass rate is lower in three of the four seams, and its truncation and
+runaway counts are higher.
+
+**Three measured facts:**
+- **What Flash Next costs is its thinking.** It decodes at a median 68.0 tokens a second against the 27B's 51.4 on
+  0.6.6, and its visible output is the same size. Its thinking is 1.40 times the 27B's. The screening (§9x) saw one
+  runaway answer in 35 tuning envelopes; the held-out set saw 11 in 144.
+- **For §5.6's budget:** with Flash Next resident, MemAvailable's lowest sample was 22.7 GiB at one stream and
+  20.2 GiB at two, above the 16 GiB floor. Swap rose from 1.15 to 1.39 GiB and then held.
+- **1.3.7's slow prompt pass (§9w) belongs to the 27B's checkpoint, not to the engine.** Flash Next's prompt pass on
+  the same engine runs at 1,950 tokens a second against the 27B's 1,469, and its arms ran no hotter than 0.6.6's.
+
+**Not measured.** A recipe that bounds Flash Next's thinking. That is a different recipe, and it would need its own
+registration.
+
+**Not decided here.** Both comparisons are read. Path A (§9w) and path B aren't eligible on their frozen recipes;
+keeping 0.6.6 with the 27B is the only path with no failed bar. The choice is the owner's (the 2.10 plan's §0.6),
+and it ends Phase 0.
+
+**Who ruled.** Nobody had to: the reading is the registered bars applied to the counted run. The Spark lane ran it
+under the owner's grant of 2026-12-01 for Phase 0's sequencing.
