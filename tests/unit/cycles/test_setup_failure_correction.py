@@ -393,3 +393,155 @@ def test_the_reading_this_reads_is_the_file_the_handler_writes():
     )
 
     assert seam._CANDIDATE_READING == ASSERTION_RECORDS_FILENAME
+
+
+# --- #3309: a correction that changes nothing in the candidate isn't followed by a replay ------
+
+
+def _live_router(vault, protocols, *, budget: int = 1):
+    """The router over real run state, with the correction protocol answering ``protocols`` in
+    turn. Everything between the dispatcher's two calls and the protocol is the executor's own:
+    the screen, the gate, the budget, the refund and the route."""
+    from squadops.execution.dispatched_flow_executor import RunState, _Budget
+
+    router, executor, _state, cycle = _router(vault, budget=budget)
+    asked: list[int] = []
+
+    async def run_correction_protocol(**kwargs):
+        asked.append(kwargs["correction_attempts"])
+        return protocols[len(asked) - 1]
+
+    async def admit(result, *_a, **_k):
+        return result
+
+    executor._correction_runner = SimpleNamespace(run_correction_protocol=run_correction_protocol)
+    executor._contents_within_limit = _returning(None)
+    executor._admit_failed_emission = admit
+    state = RunState(budget=_Budget(seconds=None, started=0.0))
+    router = dataclasses.replace(router, state=state)
+    object.__setattr__(router, "record_evidence", lambda _result: None)
+    return router, state, cycle, asked
+
+
+def _empty_repair(signature: str = "cap_exhausted"):
+    from squadops.execution.correction_runner import CorrectionProtocolResult
+
+    return CorrectionProtocolResult(
+        correction_path="patch", emission_empty=True, empty_emission_signatures=(signature,)
+    )
+
+
+async def test_a_setup_failure_whose_repair_wrote_nothing_is_given_back_without_a_replay(world):
+    """Wiring: enters at the two calls the dispatcher makes for a play, ``screen`` then
+    ``route``, and only "continue" makes the dispatcher play again. Bug caught (#3309, the 2.9
+    window's case 1): the refund answered "continue", so the candidate was played again on a
+    byte-identical tree, read the same error, and the record never said the repair wrote no
+    file."""
+    router, state, _cycle, asked = _live_router(_Vault(BASELINE), [_empty_repair()])
+    played = _played(CANDIDATE)
+    refused = await router.screen(played)
+    assert refused.status == TaskResultStatus.FAILED
+
+    action = await router.route(refused)
+
+    assert action == "accept_patch"
+    assert asked == [0]
+    standing = router.held["patched_result"]
+    assert (standing.status, standing.error) == (TaskResultStatus.SUCCEEDED, None)
+    assert standing.outputs["validation_result"] == played.outputs["validation_result"]
+    assert "outcome_class" not in standing.outputs
+    assert "setup_attribution" not in standing.outputs
+    kept = _kept(standing)
+    assert (kept["attributed"], kept["repair"]) == (True, "dispatched")
+    assert kept["repair_not_applied"] == (
+        "correction attempt 0: the repair emitted no content (cap_exhausted) — nothing was "
+        "applied, verified or retested"
+    )
+    # The play's own artifacts are all still there, once each.
+    assert sorted(a["name"] for a in standing.outputs["artifacts"]) == [
+        "operation_assertions.json",
+        "setup_attribution.json",
+    ]
+    # No repair was accepted, and the round the repair never used went back to the run.
+    assert state.correction.accepted_repair_task_ids == set()
+    assert state.correction.counter == {"n": 0, "round_seq": 1, "empty_refunds": 1}
+
+
+async def test_an_executed_failure_whose_repair_wrote_nothing_goes_to_the_next_round_unplayed(
+    world,
+):
+    """Bug caught: an executed failure's empty repair replaying the unchanged tree before its
+    next round. The reading in hand is the next round's, and the budget still ends it: one
+    refund, then the round is counted and the run stops as exhausted."""
+    router, state, _cycle, asked = _live_router(_Vault(), [_empty_repair(), _empty_repair("empty")])
+    played = _played(CANDIDATE)
+    rows = [
+        {**played.outputs["validation_result"]["checks"][0], "status": "failed", "reason": "no"},
+        *played.outputs["validation_result"]["checks"][1:],
+    ]
+    failed = dataclasses.replace(
+        played,
+        status=TaskResultStatus.FAILED,
+        outputs={
+            **played.outputs,
+            "validation_result": {"checks": rows},
+            "outcome_class": TaskOutcome.SEMANTIC_FAILURE,
+        },
+        error="scenario: an assertion failed",
+    )
+
+    with pytest.raises(_ExecutionError, match=r"Max correction attempts \(1\) exhausted"):
+        await router.route(failed)
+
+    assert asked == [0, 0]
+    assert "patched_result" not in router.held
+    assert state.correction.rejection_carry[TASK_ID] == [
+        "correction attempt 0: the repair emitted no content (cap_exhausted) — nothing was "
+        "applied, verified or retested",
+        "correction attempt 0: the repair emitted no content (empty) — nothing was applied, "
+        "verified or retested",
+    ]
+
+
+async def test_a_task_that_authors_its_own_work_is_still_retaken_after_an_empty_repair(world):
+    """The control. A generative task's re-dispatch writes something new, so "continue" stands
+    for it. Bug caught: the no-replay route taken for every task type, so a qa suite whose
+    repair wrote nothing is never re-authored."""
+    router, _state, _cycle, asked = _live_router(_Vault(), [_empty_repair()])
+    envelope = dataclasses.replace(_envelope(), task_type="qa.test")
+    router = dataclasses.replace(router, envelope=envelope, enriched=envelope)
+    object.__setattr__(router, "record_evidence", lambda _result: None)
+    router.executor._skill_supply = SimpleNamespace(hand=_returning(None))
+    router.executor._binding_holds = SimpleNamespace(supplied=_returning(None))
+    failed = TaskResult(
+        task_id=TASK_ID,
+        status=TaskResultStatus.FAILED,
+        outputs={"outcome_class": TaskOutcome.SEMANTIC_FAILURE, "artifacts": []},
+        error="suite failed",
+    )
+
+    assert await router.route(failed) == "continue"
+    assert asked == [0]
+
+
+def test_a_reading_given_back_with_no_sentence_of_its_own_still_says_the_repair_wasnt_applied():
+    """Edge: the round recorded nothing for the task (a carry the caller didn't keep)."""
+    refused = TaskResult(
+        task_id=TASK_ID,
+        status=TaskResultStatus.FAILED,
+        outputs={
+            "artifacts": [],
+            "outcome_class": TaskOutcome.SEMANTIC_FAILURE,
+            "setup_attribution": {"attributed": True, "repair": "dispatched"},
+        },
+        error="its setup failed on the candidate",
+    )
+
+    standing = seam.unrepaired_reading(refused)
+
+    assert standing.status == TaskResultStatus.SUCCEEDED
+    assert _kept(standing) == {
+        "attributed": True,
+        "repair": "dispatched",
+        "repair_not_applied": "the correction's repair was not applied to the candidate",
+    }

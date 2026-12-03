@@ -246,6 +246,9 @@ def blocked_plays(
                     if isinstance(c, Mapping) and c.get("holds") is not True
                 ],
             }
+            if kept.get("repair_not_applied"):
+                # #3309: what became of the run's own correction of it, when it changed nothing.
+                play["attribution"]["repair_not_applied"] = _bounded(kept["repair_not_applied"])
         plays.append(play)
     return plays
 
@@ -309,7 +312,14 @@ def _attribution_line(attribution: Any) -> str:
     if not isinstance(attribution, Mapping):
         return "The run recorded no attribution for it, so the record doesn't say what caused it."
     if attribution.get("attributed"):
-        return "The run attributed it to this change: every condition of the attribution held."
+        held = "The run attributed it to this change: every condition of the attribution held."
+        unapplied = str(attribution.get("repair_not_applied") or "")
+        if not unapplied:
+            return held
+        return (
+            f"{held} The run's own correction of it changed no file of the candidate. What the "
+            f"run recorded of that repair: {unapplied}"
+        )
     missed = "; ".join(
         f"`{c.get('condition')}` ({c.get('evidence') or 'no evidence recorded'})"
         for c in attribution.get("not_held") or ()

@@ -2597,6 +2597,68 @@ can't be redacted as text is (R5.18). So screenshots stay in the run's evidence:
 - four refusals: another session, another scenario, changed bytes and a missing image;
 - an image with no index.
 
+## R5.44 A correction that leaves the candidate as it was isn't followed by a replay (#3309, 2026-12-03; R4.4, R5.1, R5.32, R5.38; the 2.10 plan's item 11, taken with it)
+
+**What changed.** A played task is no longer dispatched again by a correction round. When a round's repair isn't
+in the candidate's tree, the reading in hand is routed as a replay's would have been, and the candidate isn't
+played a second time on the same tree.
+
+**The evidence.** The 2.9 certification window's case 1, 2026-11-28, read again on the deploy's records on
+2026-12-03:
+- two played tasks of one run each had a setup failure that R5.32 attributed, and each got its one correction;
+- each repair wrote no file. The first was `cap_exhausted` on its call and on its one retry, and the second read
+  `empty`. Every completion token of the three calls was reasoning;
+- each round was refunded as an empty emission, and the route answered "continue", which re-dispatches the failed
+  task. The run's four `play_scenario` operations are two per task, and each task's second followed its empty
+  repair;
+- each replay's screen then read "this task's one setup-failure correction was already spent" and accepted the play
+  unverified. So the replay could change nothing, and the record of the repair said only that one was dispatched.
+
+**The gap.** "Continue" is right for a task that authors its own work: its re-dispatch writes something new. A
+step that runs an operation authors nothing (R4.4). The tree it would read changes only when a repair is accepted
+or kept, and each of those comes with its own re-run (R4.4, R5.38). So every "continue" a correction round answers
+for a played task replays a tree that has already been read. An empty repair is the plainest case. A refused
+re-run, a repair whose files were dropped and a failed repair step are the same.
+
+**As built** (`dispatched_flow_executor.NOT_REPLAYED`, answered by `_handle_task_outcome` and taken by
+`_TaskOutcomeRouter.route`; `setup_failure_correction.unrepaired_reading`):
+
+| Point | As built | Why |
+|---|---|---|
+| **Which rounds** | Every correction round of a task that runs an operation whose answer was "continue": an empty repair, a refused or failed one, and a re-run short of what keeps it | None of them changed the tree a replay would read |
+| **Which tasks** | Only a task that runs an operation (`TaskType.runs_an_operation`). A task that authors a suite or source is re-dispatched as before | Its re-dispatch is a new authoring, which is what the refund is for |
+| **A retry before any correction** | Unchanged: a play that returned no reading is dispatched again | Nothing was read, so nothing would be repeated |
+| **A setup failure's round** (R5.32) | The refused play is given back as it was before the refusal: succeeded, every assertion not executed, no row touched. It is what the replay's screen returned | R5.32 spends one correction per task, and this was it |
+| **What its record says** | The kept `setup_attribution.json` gains `repair_not_applied`, the round's own sentence: for an empty repair, that it emitted no content, with its signature | Before, the record said a repair was dispatched and nothing of what became of it |
+| **An executed failure's round** (R5.1) | The same failed reading goes to the next round, which is told what became of the last repair. The budget and the refund allowance end it, as before | A replay would have failed the same way and reached the same round |
+| **What the repair cycle is told** | SIP-0109 §24em's brief adds, for an attributed play whose own correction changed nothing, that it changed no file and the sentence the run recorded | Item 11's "a repair's provenance reaches the row-8 repair cycle": the successor can tell a failure nobody repaired from one whose repair wrote nothing |
+
+**Not changed.** R5.32's six conditions and its one correction per task, the correction budget, the refund's
+allowance, and what a refunded round hands back to the run. No repair is recorded as accepted for a play given back.
+
+**Not built.**
+- **A larger completion budget for a repair that ran out.** The issue's second option names it. The handler
+  already retries a `cap_exhausted` call once with the fact (`_cap_exhausted_fact`). A budget sized to the file is a
+  change to the repair's own call, and it isn't made here.
+- **A second sample of a flaky play.** A replay on an unchanged tree was also a second reading of the same tree.
+  No rule read it as one, and a provider's own attempts are where a play that didn't settle is tried again.
+
+**The tests**, in `tests/unit/cycles/test_setup_failure_correction.py`, enter at the two calls the dispatcher makes
+for a play, `screen` then `route`, over real run state, with only the correction protocol's answer supplied:
+- a setup failure whose repair wrote nothing is given back without a "continue", with its rows untouched, the
+  attribution saying what became of the repair, no repair recorded as accepted and the round refunded;
+- an executed failure whose repair wrote nothing goes to its next round on the same reading and ends as exhausted
+  after one refund;
+- a task that authors a suite is still re-dispatched after an empty repair;
+- a play given back with no sentence recorded still says its repair wasn't applied.
+
+The first two fail on main `b0ee87c1`, where the route goes on to the re-dispatch's supply.
+`tests/unit/campaigns/test_prior_cycle.py` holds the brief's sentence.
+
+**Who ruled.** The 2.10 plan, adopted by the owner on 2026-11-29: "#3309, a correction that emits nothing is not
+retested", taken with item 11. The Spark lane, which owns this code, widened it from an empty repair to every round
+that leaves the tree as it was, for the reason in "The gap".
+
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed

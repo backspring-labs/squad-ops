@@ -213,6 +213,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   stays frozen as the control (SIP-0111 §9s).
 
 ### Fixed
+- **A correction that leaves a played candidate as it was isn't followed by a replay** (#3309; SIP-0117 R5.44; the
+  2.10 plan's item 11, taken with it). A correction round used to answer "continue" for a played task, which
+  dispatches the play again on the same tree. In the 2.9 window's case 1, two repairs wrote no file and each was
+  followed by a replay that read the same error. Now a setup failure's play is given back unverified, with
+  `repair_not_applied` in its kept `setup_attribution.json`, and an executed failure goes to its next round on the
+  reading in hand. The Campaign's repair cycle is told when the run's own correction changed no file. A task that
+  authors its own work is re-dispatched as before.
 - **The skills replay's public cases file no longer names the private product's structure** (#3378; SIP-0116
   §17ab). Three cases that name one of the product's source files or one of its screens moved, unchanged, to a
   cases file held outside the repository, run with `--private-skill-cases <path>` and pinned in the manifest by its
