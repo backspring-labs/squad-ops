@@ -79,6 +79,7 @@ from squadops.memory.lessons import (
 )
 from squadops.memory.record_uses import handed_instructions, withdrawn_uses
 from squadops.memory.records import MemoryRecord
+from squadops.memory.replay_runs import cited_replay_id
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}", tags=["memory"])
 logger = logging.getLogger(__name__)
@@ -234,6 +235,7 @@ async def approve_lesson(
         if body.applicability is not None
         else revision.applicability
     )
+    replay_id = cited_replay_id(body.replay_check.reference)
     try:
         approval = approve(
             revision,
@@ -241,6 +243,7 @@ async def approve_lesson(
             approved_by=approved_by,
             ruling=body.ruling,
             replay_check=body.replay_check.model_dump(),
+            cited_replay=await store.get_replay(replay_id) if replay_id is not None else None,
             combined_check=CombinedCheck(
                 tuple(body.combined_check.revision_ids),
                 body.combined_check.verdict,
