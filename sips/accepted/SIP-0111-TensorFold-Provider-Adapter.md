@@ -123,7 +123,7 @@ Placed by the owner's Q1 ruling (2026-10-09). The rows are ordered as the work r
 | a seed on every TensorFold call, G3's finding (§9j) | **shipped** | 2.3.0, #2283, closing #2281 |
 | G4: cutover | **shipped** | 2.3.0, #2285, closing #2229 and #2284 (the switch records the deploy, §9k): adopted by the owner on G3's evidence on 2026-10-13 (§9j). The Spark serves on TensorFold from 2026-10-13 20:01 ET (dep_1724f586cc3a), and its cutover pair passed (§9k) |
 | the memory watchdog as a host service that restores Ollama after a kill (§9l) | **shipped** | 2.3.0, #2289, closing #2288 |
-| the upgrade to TensorFold 1.x, measured two ways: the engine, 1.x against 0.6.6 on the 27B; and the model, the 27B against Flash-Next on 1.x. S, G0 and G1 per checkpoint, then G2 to G4 for what is selected (§9m, which replaces §9a item 5's second candidate) | **placed** in 2.10, as its Phase 0 (§9o): brought forward from its 3.x deferral (the owner, 2026-10-30: "tensorfold 1.x is not important to me rn and can be pushed furter out to 3.x consideration") by the owner's proposal of 2026-11-28 and the 2.10 plan's adoption of 2026-11-29. Production's `--parallel 2` recipe is qualified first. Phase 0 ends at the decision on the engine and the model, and keeping the current stack ends it | #3310, which supersedes #2230 (closed at the 2.7 plan's adoption under the deferral, R4, the owner, 2026-11-08; its evidence and rulings stand). Earlier: the owner on 2026-10-18, "I will want to tackle this move to 1.1.0 - but not just yet", and on its sequencing, "I think this model change will come after 2.4 and the outcome evaluation work". The second candidate it replaces was unplaced by the owner on 2026-10-15 ("no second tensorfold candidate at this time") and kept so by the 2.4 plan's D9 (ruled 2026-10-17). 2.3 ran only an exploratory measure of Flash-Next, and not measuring it is not a negative |
+| the upgrade to TensorFold 1.x, measured two ways: the engine, 1.x against 0.6.6 on the 27B; and the model, the 27B against Flash-Next on 1.x. S, G0 and G1 per checkpoint, then G2 to G4 for what is selected (§9m, which replaces §9a item 5's second candidate) | **unplaced, deliberately** (§9z; the owner, 2026-12-03: "let's stick with 27b on 0.6.6; we can revisit later"). It was measured in 2.10 as that line's Phase 0 (§9o), and neither candidate was eligible on its frozen recipe: the 27B on 1.3.7 (§9w) and Flash Next on 1.3.7 (§9y). Production keeps the 27B on 0.6.6 at `--parallel 2`, qualified in the same phase (§9s). No line is named for the revisit | #3310, closed by the ruling; it superseded #2230 (closed at the 2.7 plan's adoption under the deferral, R4, the owner, 2026-11-08; its evidence and rulings stand). The records a revisit starts from: `docs/plans/verification-sets/2-10-phase-0-tf137-comparison-record.md` and `2-10-phase-0-flash-next-comparison-record.md`. Earlier: placed in 2.10 by the owner's proposal of 2026-11-28 and the plan's adoption of 2026-11-29, from a 3.x deferral (the owner, 2026-10-30: "tensorfold 1.x is not important to me rn and can be pushed furter out to 3.x consideration"); the owner on 2026-10-18, "I will want to tackle this move to 1.1.0 - but not just yet", and on its sequencing, "I think this model change will come after 2.4 and the outcome evaluation work". The second candidate it replaces was unplaced by the owner on 2026-10-15 ("no second tensorfold candidate at this time") and kept so by the 2.4 plan's D9 (ruled 2026-10-17) |
 
 **What closes this SIP:** G4 decided (adopted, or parked with its record), with each earlier row shipped or its negative
 recorded.
@@ -1539,3 +1539,46 @@ and it ends Phase 0.
 
 **Who ruled.** Nobody had to: the reading is the registered bars applied to the counted run. The Spark lane ran it
 under the owner's grant of 2026-12-01 for Phase 0's sequencing.
+
+### 9z. Phase 0's decision: production keeps the 27B on TensorFold 0.6.6, and the 1.x upgrade is unplaced (RULED 2026-12-03, §9m, §9o, §9s, §9w, §9y; #3310; 2.10 Phase 0's 0F)
+
+**The ruling.** The owner, 2026-12-03, with both comparisons' records and the three paths in front of them (the
+summary on #3310): "Ok let's stick with 27b on 0.6.6; we can revisit later. Let's keep moving".
+
+**What it decides.**
+- **Path C.** Production stays the 27B on TensorFold 0.6.6, on `candidates/qwen27b-nvfp4-parallel2.yaml` at
+  `--parallel 2`, the recipe §9s qualified. It served throughout Phase 0, so nothing is switched.
+- **Phase 0 of 2.10 ends here** (the 2.10 plan's §0.6: it ends at the decision, and keeping the current stack is a
+  complete ending). The rest of 2.10 runs on this stack.
+- **The upgrade to TensorFold 1.x is unplaced,** deliberately. The owner named no line for the revisit. The ledger's
+  row moves from placed to unplaced, and #3310 closes.
+
+**The evidence it was ruled on.**
+- **The 27B on 1.3.7** (§9w) wasn't eligible on its frozen recipe: a first token 1.84 times slower, and nothing
+  measured read better than 0.6.6.
+- **Flash Next on 1.3.7** (§9y) wasn't eligible on its frozen recipe: 13 answers cut at the cap against 1, a net 8
+  first answers lost where 7 are allowed, and no gain in wall-clock.
+- **The 27B on 0.6.6** was the only arm of the six with no failed bar.
+
+**What stays as it is.**
+- **Both candidate recipes stay in `candidates/`, frozen,** as the recipes their results were read on:
+  `qwen27b-nvfp4-tf137-parallel2.yaml` and `flash-next-mlx4mtp-tf137-parallel2.yaml`. Neither is production's, and
+  the adapter's table (§5.7) names neither's served id.
+- **The 1.3.7 image and Flash Next's checkpoint stay on the Spark.** Removing a checkpoint is the owner's (the 2.10
+  plan's §0.6), and it hasn't been asked for.
+- **The engine switch's work from Phase 0 stands:** the measure-only switch, the restore of the parallel-2 recipe
+  (§9q) and the restart-loop reading (#3407).
+
+**Deliberately not done in Phase 0, so silence doesn't read as done.**
+- **4 and 8 streams** (the 2.10 plan's 0C) weren't measured, on either engine. Production's concurrency is the
+  qualified 2 streams.
+- **The Group Run software-delivery comparison** (0E) didn't run: only an arm that qualified in 0D would have run
+  it, and neither candidate did.
+- **G2 to G4 for a 1.x recipe** weren't started: no recipe was selected.
+- **A recipe that bounds Flash Next's thinking** wasn't measured (§9y).
+
+**What a revisit starts from.** The two counted records and their held-out plan, the two frozen recipes, and two
+measured facts: on this checkpoint 1.3.7's cost for the 27B is its prompt pass (§9w), and Flash Next's cost is its
+thinking (§9y). A revisit is a new placement by the owner, with its own pre-registration.
+
+**Who ruled.** The owner, in the Spark session on 2026-12-03, as quoted.
