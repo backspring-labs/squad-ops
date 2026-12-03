@@ -6,6 +6,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Security
+- **ws and minimatch in the evaluator's lock** (GHSA-37g9-w4hg-h9qr, high; GHSA-cf2h-pxjq-68xw, high;
+  GHSA-c859-jr93-m5j4, moderate): ws 7.5.13 → 7.5.14 and 8.22.0 → 8.23.1, and the `minimatch` override 11.0.1 →
+  11.0.10 in `infra/evaluator/package.json`. The audit failed every pull request on 2026-12-01 when they were
+  published. Fixed versions exist, so the lock moves rather than the advisories being accepted; the update used the
+  image's own pinned Node. The evaluator's tag moves to `…-eslint10.12-11`, with nothing else in the image changed.
+- **cross-spawn 7.0.6 → 7.1.2 in the evaluator's lock** (GHSA-ghv9-86vm-4v8m, critical, published 2026-12-01): a
+  command injection when spawning batch files on Windows. It's a development dependency of eslint in
+  `infra/evaluator/package-lock.json`, and the image is Linux, so nothing here was exposed. The lock is updated rather
+  than the advisory accepted, because a fixed version exists. The update used the image's own pinned Node. The evaluator's tag moves to
+  `…-eslint10.12-10`, with nothing else in the image changed.
 - **An outside account's comment lure is hidden** (#3328): `.github/workflows/comment-moderation.yml` hides, as
   spam, an issue or pull request comment from an account with no connection to the repository when it links to a file
   host, a link shortener, or an archive or executable, and labels the issue `moderation: hidden comment`. It reads the
@@ -14,6 +24,50 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **A store for replays an API client asks for** (SIP-0110 §5au; #3205's second slice, the 2.10 plan's item 9):
+  `memory_replays` (migration `1795`) and five methods on the memory store's port. A replay keeps its frozen
+  manifest, who asked, its records and how it ended: `completed`, `interrupted` (the runtime restarted or the agent
+  was recreated: never the model's answer) or `failed`. It settles once, so a late answer can't overwrite an
+  interruption. Nothing writes one yet: the dispatched run and the routes follow.
+- **Engine-arm readings count thinking runaways, and a tuning round is read by seam** (2.10 Phase 0, #3310):
+  `engine_arms.py compare` reports each arm's truncations and its runaways (a reply cut at its cap with every token
+  spent on thinking, SIP-0111 §4), which the Flash Next selection guide compares. `engine_arms.py tuning` reports
+  each seam's pairs, net validity loss, truncations and runaways, for the model comparison's plan-writing screen.
+- **Three tuning recipes for TensorFold 1.3.7 on the 27B** (2.10 Phase 0, Arm B's tuning stage): each changes one
+  setting of `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`. `…-mtp3-…` drafts with the checkpoint's own MTP head,
+  `…-cache0-…` turns the prompt cache off, and `…-think4096-…` sets a thinking budget, as a side reading only. None
+  is frozen, and no counted run serves one.
+- **Three tuning recipes for Flash Next on TensorFold 1.3.7** (2.10 Phase 0, Arm C's tuning stage): each changes one
+  setting of `candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`. `…-mtp3-…` sets the MTP head's draft depth to 3,
+  `…-cache0-…` turns the prompt cache off, and `…-think4096-…` sets a thinking budget, as a side reading only. None
+  is frozen, and no counted run serves one.
+- **A tuning reading and a drift reading for engine arms** (2.10 Phase 0, #3310): `engine_arms.py tuning` reads a
+  tuning round across two arms, paired over the envelopes both ran: the median wall-clock and first-token ratios,
+  truncations, failures, and validity when every pair was scored. An envelope only one arm ran is named.
+  `engine_arms.py drift` reads one arm's panel, start against end, from its two folders. The qualification read its
+  drift by hand.
+- **The engine comparison's readings** (2.10 Phase 0, #3310, #3392): `engine_replay.py plan --excluding` plans the
+  held-out envelopes an earlier plan didn't run and names any it reuses. Each TensorFold row keeps the engine's own
+  drafting account, and `engine_arms.py compare` reads each arm's accepted share, tokens and milliseconds per round,
+  and two engines' aggregate rates. The account is read in both engine lines' shapes: 0.6.6 sends one `tensorfold`
+  object, and 1.x sends its counts as `speculative` and its times as `seconds` and `prefill_seconds`. As first
+  merged, the reader knew 0.6.6's names only, so a 1.x arm would have read as no drafting at all.
+- **Flash Next's candidate recipe** (2.10 Phase 0, Arm C; SIP-0111 §9u):
+  `infra/tensorfold/recipes/candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`, the MLX 4-bit checkpoint with its MTP
+  head on TensorFold 1.3.7, served id `flash-next-tf-mlx4`. It's upstream's measured native-CUDA path on a GB10, at
+  75.8 GiB. It's a candidate, screened by a measure-only switch.
+- **A measure-only engine switch** (2.10 Phase 0, SIP-0111 §5.6): `engine_switch.py to-tensorfold RECIPE --measure-only`
+  holds the box, stops the old engine, then starts and verifies the candidate: its served id, window, command line
+  and a healthy generation. The clients aren't moved, so it skips step 7's generation through an agent's adapter.
+  The adapter refuses an unfrozen candidate's served id, so step 7 would fail Flash Next's screening for being
+  unfrozen, not for how it serves. The record says `clients_held`. A failure restores the recipe that served, clients
+  and all, and the switch back moves the clients as usual.
+- **A native TensorFold image can be installed beside the qualified one** (2.10 Phase 0, #3310): a recipe naming
+  `native: {version, source}` is built from upstream's own Dockerfile at its pinned commit. That build installs the
+  signed 1.x release archive and stops on any checksum or signature mismatch. The recipe's `fetch_image` fetches the
+  checkpoint, since the native image has no Python. The first such recipe,
+  `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, mirrors production's except for the engine and one flag,
+  `--no-update-check` (SIP-0111 §9t).
 - **A held-out plan can run a seeded share of its split** (2.10 Phase 0): `engine_replay.py plan --keep 0.5 --seam-floor 20
   --panel-per-cell 1` keeps a seeded share of each stratum, tops each seam back up to its floor, and sizes the drift
   panel. All of it is recorded in the plan, whose sha256 is posted before the first call. It's the owner's seeded-half
@@ -102,6 +156,52 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     and each exclusion;
   - an approval's replay check names the runs its cases came from.
 
+- **The increment's ruler reads each footprint path against the product** (#3181; SIP-0109 §24el): a literal path
+  reads held or new, and a glob reads the count of files it matches. A new file isn't refused. A new path names the
+  held files that share its file name (#3382).
+
+### Changed
+- **The authoring replay's agent-side code is the framework's** (SIP-0110 §5at; #3205's first slice, the 2.10 plan's
+  item 9): `squadops.capabilities.handlers.authoring_replay` and `authoring_reconstruct`, in every agent image, where
+  it was two scripts copied into the container. The scripts stay as the host tools' entry points and import the
+  framework's functions, so they need an image built from this commit or later. No behaviour changes.
+- **2.10's Phase 0 ended at the owner's decision: production keeps the 27B on TensorFold 0.6.6** (SIP-0111 §9z,
+  ruled 2026-12-03: "let's stick with 27b on 0.6.6; we can revisit later"). Neither candidate was eligible on its
+  frozen recipe (§9w, §9y). The upgrade to TensorFold 1.x is unplaced on SIP-0111's ledger, and the 2.10 plan, the
+  portfolio and the ROADMAP say so. Nothing is switched: production served throughout. 4 and 8 streams and the Group
+  Run comparison didn't run.
+- **The model comparison's counted run is recorded: Flash Next on TensorFold 1.3.7 isn't eligible on its frozen
+  recipe** (2.10 Phase 0, Arm C; SIP-0111 §9y). On 144 held-out envelopes against the 27B on 0.6.6: 13 answers cut
+  at the cap against 1 (11 of them with every token spent on thinking), 110 first answers passed against 118, a
+  first token 1.36 times slower, and a median wall-clock ratio of 1.003. The selection guide prefers the 27B.
+  Production is unchanged, and the choice among the three paths is the owner's. The record is
+  `docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-record.md`.
+- **Flash Next's recipe is frozen for the model comparison's counted run** (2.10 Phase 0, Arm C; SIP-0111 §9x):
+  `candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`, with no flag changed. Its plan-writing screening passed (16
+  of 17 against the 27B's 15 on 0.6.6). On all 35 tuning envelopes it passed the same 28, at a median wall-clock
+  ratio of 0.919 and a first token 1.37 times slower. The draft-depth variant's recipe is removed: 1.3.7 refuses
+  `--mtp-drafts` for this checkpoint family. It isn't production's recipe, and the adapter doesn't serve its id. The
+  record is `docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-tuning-record.md`.
+- **The engine comparison's counted run is recorded: the 27B on TensorFold 1.3.7 isn't eligible on its frozen
+  recipe** (2.10 Phase 0, Arm B; SIP-0111 §9w). On 144 held-out envelopes against 0.6.6, its first token is 1.84
+  times slower, which fails that bar; it's 1.037 times at one stream and 0.953 of the throughput at two, both
+  tradeoffs; and three more bars failed as registered, each on a handful of answers. Its sharing, memory and
+  drift panels passed. Production is unchanged, and Flash Next is read by its own run. The record is
+  `docs/plans/verification-sets/2-10-phase-0-tf137-comparison-record.md`.
+- **TensorFold 1.3.7's recipe for the 27B is frozen for the engine comparison's counted run** (2.10 Phase 0, Arm B;
+  SIP-0111 §9v): `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, with no flag changed. On 15 tuning envelopes it
+  took the same total time as 0.6.6 (a median ratio of 1.050) and lost no validity; a prompt-cache variant read the
+  same and an MTP-drafter variant was 1.7 times slower. It isn't production's recipe. The tuning record is
+  `docs/plans/verification-sets/2-10-phase-0-tf137-comparison-tuning-record.md`.
+- **Production's parallel-2 recipe is qualified, frozen and pinned** (2.10 Phase 0, #3353): it passed every bar of
+  the approved pre-registration at one stream and at two. At one stream it was 1.007× the single-stream recipe's
+  median time with no task lost. At two streams it gave 1.63× the aggregate throughput, at 1.21× each call's median
+  time, with no task lost, an even split between streams and at least 76.6 GiB free. The record is
+  `docs/plans/verification-sets/2-10-phase-0-parallel2-qualification-record.md`, including one deviation in the
+  drift panel and how it was read. `candidates/qwen27b-nvfp4-parallel2.yaml` is frozen in place, and the Spark's
+  bootstrap now pins it, so a re-bootstrap no longer moves production back to one stream. The single-stream recipe
+  stays frozen as the control (SIP-0111 §9s).
+
 - **The strategy skill works through a gameplay change** (#3337; SIP-0118 R5.10; the 2.10 plan's item 8):
   - an invented example moves the player to where the change acts and reads the player's own value;
   - a return to today's value is read as a change from an earlier reading, since the value alone passes on
@@ -111,6 +211,31 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     its case reads `off_case`.
 
 ### Fixed
+- **The skills replay's public cases file no longer names the private product's structure** (#3378; SIP-0116
+  §17ab). Three cases that name one of the product's source files or one of its screens moved, unchanged, to a
+  cases file held outside the repository, run with `--private-skill-cases <path>` and pinned in the manifest by its
+  text. The repository's file is `roblox-skills@5`. Given `--product-checkout`, the runner now stops before anything
+  runs when the repository's cases file carries one of the product's file paths, a name its code gives by a
+  literal, or a line its code holds, and names the cases by count, never the fact. Git history still holds what
+  was removed.
+- **A repair cycle is shown what stopped the failed cycle's plays at setup** (#3272; SIP-0109 §24em). Its brief said
+  only that those checks were unverified (`evaluator_gap:setup_failed`). It now carries, for each play that stopped
+  at setup, every script error the play's reading named, with file and line, and what the run's attribution read:
+  held, or each condition that didn't. An attribution that didn't hold is shown as not holding, never as the
+  change's fault. The played proof, a repair fixing a fault left in its own candidate, hasn't been run.
+- **The engine switch fails at once when the engine refuses its command line** (#3405): Docker reports a container
+  in a restart loop as running, so on 2026-12-02 a recipe whose flag TensorFold 1.3.7 refused held the switch for its
+  whole 2,400-second ready timeout, with production's engine down. The ready wait now reads the container's restart
+  count, fails on the first poll, and puts the engine's own last lines in the failure.
+- **A resumed replay arm's throughput is read over each run's own clock** (2.10 Phase 0, #3310): a call's times are
+  on its run's clock, which starts again when an arm is stopped and resumed. `engine_arms.py` read the span as the
+  last end less the first start across all rows, so a resumed arm's tokens were divided by one run's span and its
+  throughput overstated. Runs are now told apart by where their clock began, and each run's span is summed. A
+  reading says how many runs each arm had, and how many planned calls each never ran. No recorded arm was
+  resumed: the parallel-2 qualification's readings are unchanged.
+- **An engine switch to a recipe it can't read changes nothing** (SIP-0111 §9q): a recipe that is missing, isn't
+  YAML or lacks a pin is now refused before anything stops. Before, the failure path restored the recipe that was
+  serving, stopping and restarting a healthy engine. That happened on 2026-12-01, from a checkout one merge behind.
 - **An engine switch refused for a busy box changes nothing** (SIP-0111 §9q): the refusal is now recorded as `refused`,
   with nothing stopped or restored. Before, its failure path fell back to Ollama and stopped the TensorFold that was
   serving. That happened on 2026-11-30, when an escalated Campaign held the box.

@@ -53,7 +53,9 @@ class _Docker:
                 return subprocess.CompletedProcess(args, 1, "", "401 Unauthorized")
             return subprocess.CompletedProcess(args, 0, f"{self.size}\n", "")
         if args[0] == "build":
-            self.revision = args[args.index("--build-arg") + 1].split("=", 1)[1]
+            label = [a for a in args if a.startswith("org.opencontainers.image.revision=")]
+            source = label[0] if label else args[args.index("--build-arg") + 1]
+            self.revision = source.split("=", 1)[1]
             return subprocess.CompletedProcess(args, 0, "", "")
         if args[0] == "run":
             repo, revision = args[-2], args[-1]
@@ -158,3 +160,83 @@ def test_a_build_or_download_that_would_breach_the_disk_floor_is_refused_before_
     pulled = [c for c in docker.calls if c[0] == "run" and not any("model_info" in a for a in c)]
     assert pulled == []  # nothing fetched
     assert ("build" in [c[0] for c in docker.calls]) is False
+
+
+NATIVE = (
+    ROOT / "infra" / "tensorfold" / "recipes" / "candidates" / "qwen27b-nvfp4-tf137-parallel2.yaml"
+)
+NATIVE_COMMIT = "7ad9c1456bec75fa340b44d6e6c27fcea43f538c"
+
+
+class _NativeDocker(_Docker):
+    """The box with the 0.6.6 image present (the fetch image) and the native one as ``revision``
+    says, keyed by image name, so a fetch run is told apart from a build."""
+
+    def __init__(self, tf_home, revision, fetch_present=True):
+        super().__init__(tf_home, revision)
+        self.fetch_present = fetch_present
+
+    def __call__(self, *args, timeout=7200, env=None):
+        if args[:2] == ("image", "inspect") and args[-1].startswith("squadops-tensorfold:"):
+            self.calls.append(list(args))
+            ok = self.fetch_present
+            return subprocess.CompletedProcess(
+                args, 0 if ok else 1, f"{COMMIT}\n" if ok else "", ""
+            )
+        return super().__call__(*args, timeout=timeout, env=env)
+
+
+def test_a_native_recipe_builds_upstreams_signed_release_at_its_commit_and_fetches_with_its_fetch_image(
+    tmp_path, monkeypatch
+):
+    """What bug would this catch? A 1.x image built from SquadOps' 0.6 Dockerfile (pip from a commit,
+    not the signed archive), or labelled with no commit so any build passes as the recipe's; and a
+    snapshot fetch run in the native image, which has no Python."""
+    monkeypatch.setattr(ti, "TF_HOME", tmp_path)
+    monkeypatch.setattr(ti, "free_gib", lambda path: 500.0)
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    docker = _NativeDocker(tmp_path, None)
+    monkeypatch.setattr(ti, "docker", docker)
+
+    done = ti.install(NATIVE)
+
+    assert (done["image"], done["checkpoint"], done["drafter"]) == (
+        "built",
+        "downloaded",
+        "downloaded",
+    )
+    build = next(c for c in docker.calls if c[0] == "build")
+    assert build[-1] == f"https://github.com/ashhart/TensorFold.git#{NATIVE_COMMIT}"
+    assert "TENSORFOLD_VERSION=1.3.7" in build
+    assert f"org.opencontainers.image.revision={NATIVE_COMMIT}" in build
+    fetches = [c for c in docker.calls if c[0] == "run"]
+    assert fetches and all("squadops-tensorfold:0.6.6-cb2ebf05" in c for c in fetches)
+    assert not any("squadops-tensorfold-native:1.3.7-7ad9c145" in c for c in fetches)
+
+
+@pytest.mark.parametrize(
+    ("edit", "fetch_present", "said"),
+    [
+        (lambda r: r.pop("fetch_image"), True, "names no fetch_image"),
+        (lambda r: None, False, "isn't on this box"),
+        (lambda r: r["native"].pop("version"), True, "needs its version and source"),
+    ],
+    ids=["no fetch image", "a fetch image not installed", "no release version"],
+)
+def test_a_native_recipe_that_cannot_be_built_or_fetched_as_pinned_is_refused(
+    tmp_path, monkeypatch, edit, fetch_present, said
+):
+    import yaml
+
+    recipe = yaml.safe_load(NATIVE.read_text())
+    edit(recipe)
+    path = tmp_path / "native.yaml"
+    path.write_text(yaml.safe_dump(recipe))
+    monkeypatch.setattr(ti, "TF_HOME", tmp_path / "tf")
+    monkeypatch.setattr(ti, "free_gib", lambda path: 500.0)
+    docker = _NativeDocker(tmp_path / "tf", None, fetch_present)
+    monkeypatch.setattr(ti, "docker", docker)
+
+    with pytest.raises(ti.InstallFailed, match=said):
+        ti.install(path)
+    assert not any(c[0] == "run" and "model_info" not in " ".join(c) for c in docker.calls)

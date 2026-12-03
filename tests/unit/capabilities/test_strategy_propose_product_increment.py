@@ -1037,3 +1037,65 @@ async def test_a_gaps_text_with_a_pipe_stays_in_its_cell():
 
     review = _named(result, "increment_review.md")["content"]
     assert "| `G1` | report-csv | opens in A \\| B | no check opens it |" in review
+
+
+_TREE = ["tally/report.py", "tally/ledger.py", "checks/check_report.py"]
+
+
+@pytest.mark.parametrize(
+    ("footprint", "paths", "rows"),
+    [
+        # #3178's shape: a path one directory off the file the product holds.
+        (["tally/report.py", "tally/ui/report.py"], _TREE,
+         ["| `tally/report.py` | held |",
+          "| `tally/ui/report.py` | **new**: the product holds no file at this path; nearest "
+          "held: `tally/report.py` |"]),
+        # #3382: a common name held in many places names the first three, in order.
+        (["tally/new/__init__.py"],
+         [*_TREE, "tally/d/__init__.py", "tally/a/__init__.py", "tally/c/__init__.py",
+          "tally/b/__init__.py"],
+         ["| `tally/new/__init__.py` | **new**: the product holds no file at this path; nearest "
+          "held: `tally/a/__init__.py`, `tally/b/__init__.py`, `tally/c/__init__.py` |"]),
+        # #3382: a new file no held file shares a name with names no neighbour.
+        (["tally/summary.py"], _TREE,
+         ["| `tally/summary.py` | **new**: the product holds no file at this path |"]),
+        (["tally/*.py", "tally/docs/**"], _TREE,
+         ["| `tally/*.py` | a pattern matching 2 files |",
+          "| `tally/docs/**` | a pattern matching **no file** the product holds |"]),
+        (["tally/l*.py", "tally/ledge?.py"], _TREE,
+         ["| `tally/l*.py` | a pattern matching 1 file |",
+          "| `tally/ledge?.py` | a pattern matching 1 file |"]),
+        # Shown no tree: nothing is said of what the product holds.
+        (["tally/report.py"], None, None),
+    ],
+)  # fmt: skip
+async def test_the_ruler_reads_each_footprint_path_against_the_product(footprint, paths, rows):
+    """#3181, entered at ``handle()`` with the ``source_repository`` view a source-backed run
+    gives. Bugs caught: a footprint approved with a path the product doesn't hold, unread
+    against the tree (#3178: two approved footprints named a HUD one directory off the one the
+    product held); a glob that matches nothing read as covering something; and a section
+    written for a proposal shown no tree, claiming what the product holds."""
+    request = _outcomes(lambda r: r.update(footprint=footprint))
+    inputs = _inputs()
+    if paths is None:
+        inputs["source_repository"].pop("paths", None)
+    else:
+        inputs["source_repository"]["paths"] = paths
+    ctx = _ctx(_fenced(yaml.safe_dump(request, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success, result.error
+    review = _named(result, "increment_review.md")["content"]
+    if rows is None:
+        assert "## Footprint against the product" not in review
+        return
+    section = review[review.index("## Footprint against the product") :]
+    shown = [line for line in section.splitlines() if line.startswith("| `")]
+    # The authored entries, then the criterion's own test file the framework adds, which is new.
+    assert shown == [
+        *rows,
+        "| `checks/check_criterion_R1.py` | **new**: the product holds no file at this path |",
+    ]
+    # After the claim and its caveats: the ruler reads what the change is before where it lands.
+    assert review.index("## Main outcome") < review.index("## Footprint against the product")

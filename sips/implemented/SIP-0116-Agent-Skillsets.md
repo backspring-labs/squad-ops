@@ -1949,6 +1949,45 @@ certification window's case 1 is where a strategy task does.
 **Who ruled.** The owner adopted the 2.9 plan on 2026-11-26, whose item 9 and ruling D4 state the rule. The Spark
 lane built it.
 
+### 17ab. A case that names a private product's structure is held outside the repository (2026-12-03, §17p, §17y; #3378)
+
+**What changed.** §17p's cases are "a file under `scripts/dev/skill_replay_cases/`". That stops being the whole of
+it: a skills replay may also be given a cases file held outside the repository, by `--private-skill-cases <path>`.
+- Its cases run after the repository's, in the same experiment and under the same judging.
+- The manifest pins both texts as one, names both files in its rubric, and each private case's notes carry its
+  file's id and sha256. A private file edited under its version is a different experiment, as a public one is.
+- A path inside the repository is refused, and so is a case id both files give.
+
+**What the runner refuses.** Given `--product-checkout`, a skills replay stops before anything runs when the
+repository's cases file carries a fact of the product, read from the checkout:
+- one of its files' paths (the stack's own runner path apart);
+- a name its code gives by a literal, when the name's form is the product's own: a prefix or a part joined by an
+  underscore. A plain word any game uses isn't one;
+- a line of three words or more its code holds as a literal.
+
+The refusal names each case and a count by kind, never the fact, since it's read in a terminal and a log.
+
+**The evidence.** `roblox-skills@3` (§17y) held three cases that fail that reading against the product's checkout:
+`dev-saved-field` names one of the product's source files and its fields, and the two 2.8-window cases name one of
+its screens. The rule since 2026-11-07 is that a private product's facts stay out of this repository.
+
+**What moved.** Those three cases, unchanged, to a private cases file on the Spark (`roblox-skills-private@1`).
+The repository's file is `roblox-skills@5` with the other seven. Every case of version 3 reads the same from the
+two files together.
+- **Version 3's text isn't kept in the repository,** unlike versions 1 and 2: it's held beside the private file.
+  Its sha256, which the `roblox-skills-v4` experiments' manifests pin, is in the new file's header.
+- **No version 4 is on main:** that number is the 2.10 plan's item 8 on its branch (#3372), whose pair ran on it.
+
+**Deliberately not done here, so silence doesn't read as done.**
+- **Versions 1 and 2 stay in the repository as they ran,** and each holds `dev-saved-field`. Their texts are pinned
+  by earlier experiments' manifests.
+- **The check reads the cases file only.** Other tracked files that name the product's structure aren't read by
+  it.
+- **Git history still holds what was removed.** Rewriting it is the owner's decision, never a lane's.
+
+**Who ruled.** The owner's rule of 2026-11-07 (a private product's facts are read from a checkout at run time and
+never copied into this repository). The Spark lane applied it to the cases file.
+
 ## Appendix A. A paper compatibility matrix
 
 Paper only: it commits nothing for Unity, Minecraft or The Sandbox, and changes no 2.7 scope. It checks one claim: each

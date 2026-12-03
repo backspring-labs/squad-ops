@@ -166,7 +166,12 @@ def test_a_skills_validity_pass_leaves_the_run_free_to_freeze_its_own_manifest(
         _typed("env_q", "qa.test", "qa"),
     ]
     containers = {"strat": "nat", "qa": "eve"}
-    common = {"skill_cases": "fixture-skills@2", "product_checkout": None, "spec_argv": []}
+    common = {
+        "skill_cases": "fixture-skills@2",
+        "private_skill_cases": None,
+        "product_checkout": None,
+        "spec_argv": [],
+    }
 
     runner._skills_main(
         _args(generations=1, seed=0, validity_only=True, **common), envelopes, containers
@@ -263,6 +268,211 @@ def test_a_skills_experiment_pins_its_cases_by_text_and_gives_each_case_its_own_
     assert notes["env_q#qa-capture"]["expect"] == {"accepted": True, "specs_pass": True}
     older, older_text = runner.skill_cases_text("fixture-skills@1")
     assert older.version == "1" and older_text != text
+
+
+_PRIVATE_CASES = """\
+# Skill cases `fixture-private@1`
+cases:
+  - id: {case_id}
+    task_type: qa.test
+    skillset: fixture-qa
+    expect: {{accepted: true}}
+"""
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_private_cases_run_after_the_repositorys_and_the_manifest_pins_their_file(
+    cases_dir, tmp_path
+):
+    """#3378. Bugs caught: a private cases file edited under its version reading an experiment
+    frozen with the earlier text, and a private case whose record can't be traced to its file."""
+    outside = tmp_path / "outside" / "fixture-private.yaml"
+    outside.parent.mkdir()
+    outside.write_text(_PRIVATE_CASES.format(case_id="qa-own-file"))
+    envelopes = [
+        _typed("env_s", "strategy.propose_increment", "strat"),
+        _typed("env_q", "qa.test", "qa"),
+    ]
+    cases, text = runner.skill_cases_text("fixture-skills@2")
+    private, private_text = runner.private_cases_text(outside)
+
+    joined, joined_text, pins = runner.with_private_cases(cases, text, private, private_text)
+    frozen, case_envelopes, notes = runner.skill_plan(_args(), envelopes, joined, joined_text, pins)
+
+    assert [e["envelope_id"] for e in case_envelopes] == [
+        "env_s#strategy-unobservable",
+        "env_s#strategy-capture",
+        "env_q#qa-capture",
+        "env_q#qa-own-file",
+    ]
+    assert frozen["rubric"] == "skill-cases.fixture-skills@2+fixture-private@1"
+    assert frozen["rubric_sha256"] == _sha(text + private_text)
+    assert notes["env_q#qa-own-file"]["cases_file"] == "fixture-private@1"
+    assert notes["env_q#qa-own-file"]["cases_file_sha256"] == _sha(private_text)
+    assert "cases_file" not in notes["env_q#qa-capture"]
+
+
+def test_a_private_case_under_an_id_the_repository_holds_is_refused(cases_dir, tmp_path):
+    """Bug caught: two cases under one id, so one's records overwrite the other's."""
+    outside = tmp_path / "fixture-private.yaml"
+    outside.write_text(_PRIVATE_CASES.format(case_id="qa-capture"))
+    cases, text = runner.skill_cases_text("fixture-skills@2")
+    private, private_text = runner.private_cases_text(outside)
+
+    with pytest.raises(
+        SystemExit, match="fixture-private@1 gives qa-capture, which fixture-skills@2"
+    ):
+        runner.with_private_cases(cases, text, private, private_text)
+
+
+def test_a_private_cases_file_inside_the_repository_or_missing_is_refused(tmp_path, monkeypatch):
+    """Bug caught: the private file committed beside the public one, which is the leak #3378
+    moved it away from; and a mistyped path read as no private cases."""
+    monkeypatch.setattr(runner, "_REPO", tmp_path / "repo")
+    inside = tmp_path / "repo" / "scripts" / "private.yaml"
+    inside.parent.mkdir(parents=True)
+    inside.write_text(_PRIVATE_CASES.format(case_id="qa-own-file"))
+
+    with pytest.raises(SystemExit, match="held outside the repository"):
+        runner.private_cases_text(inside)
+    with pytest.raises(SystemExit, match="No such file"):
+        runner.private_cases_text(tmp_path / "nowhere.yaml")
+
+
+@pytest.fixture
+def product(tmp_path):
+    """A product checkout whose code names a screen and a label of its own, and shows a line."""
+    root = tmp_path / "product"
+    (root / "src" / "Client").mkdir(parents=True)
+    (root / "tests").mkdir()
+    (root / "src" / "Client" / "Dock.luau").write_text(
+        'local gui = newScreenGui("HB_Dock", 0)\n'
+        'label.Name = "HB_TideLabel"\n'
+        'label.Text = "The tide turns at noon"\n'
+        'plain.Name = "HUD"\n'
+        'print("ok")\n'
+    )
+    (root / "tests" / "run.luau").write_text("")
+    (root / "README.md").write_text("a game")
+    return root
+
+
+def test_a_products_own_facts_are_read_from_its_checkout(product):
+    """Bug caught: a plain word any game uses (`HUD`), a root file's name or the stack's own
+    runner path counted as the product's, so every invented case would be refused."""
+    assert runner.product_facts(product) == {
+        "path": {"src/Client/Dock.luau"},
+        "name": {"HB_Dock", "HB_TideLabel"},
+        "line": {"The tide turns at noon"},
+    }
+
+
+def _public_case(statement: str, comment: str = "") -> str:
+    return (
+        "# Skill cases `fixture-skills@2`\n"
+        f"# {comment}\n"
+        "cases:\n"
+        "  - id: own-case\n"
+        "    task_type: strategy.propose_increment\n"
+        "    skillset: fixture-design\n"
+        "    swaps:\n"
+        "      - path: [resolved_config, campaign_proposal, objective, statement]\n"
+        f"        value: {json.dumps(statement)}\n"
+        '    expect: {stop: "no scenario:"}\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("statement", "comment", "found"),
+    [
+        ("Change src/Client/Dock.luau so the dock floats.", "", ["own-case: 1 of its paths"]),
+        ("The label at @player.PlayerGui.HB_Dock.* reads.", "", ["own-case: 1 of its names"]),
+        ("The sign says: The tide turns at noon.", "", ["own-case: 1 of its lines"]),
+        (
+            "HB_TideLabel in src/Client/Dock.luau shows it.",
+            "",
+            ["own-case: 1 of its paths, 1 of its names"],
+        ),
+        ("A chime plays.", "read on HB_Dock", ["its comments: 1 of its names"]),
+        ("The HUD shows a tide clock under tests/run.luau; HB_Docks is another's.", "", []),
+    ],
+)
+def test_a_public_case_that_carries_a_product_fact_is_found_by_count(
+    product, statement, comment, found
+):
+    """#3378. Bugs caught: a fact in a case's swap or the file's comments passing unseen; a
+    longer name that only contains the product's read as it; and the finding printing the fact
+    it found, into a terminal and a CI log."""
+    findings = runner.product_fact_findings(
+        _public_case(statement, comment), runner.product_facts(product)
+    )
+
+    assert findings == found
+    assert not any(fact in " ".join(findings) for fact in ("Dock", "HB_", "tide"))
+
+
+def test_a_skills_replay_stops_before_anything_runs_when_its_public_cases_name_the_product(
+    cases_dir, product, tmp_path, monkeypatch
+):
+    """Wiring, entered at the skills replay's main path. Bug caught: the check written and never
+    called, or called after the manifest is frozen and the containers have run."""
+    monkeypatch.setattr(runner, "_REPO", tmp_path)
+    ran = []
+    monkeypatch.setattr(runner, "_run_in", lambda container, payload: ran.append(container) or [])
+    (cases_dir / "fixture-skills.yaml").write_text(
+        _public_case("The label at @player.PlayerGui.HB_Dock.* reads.")
+    )
+    args = _args(
+        skill_cases="fixture-skills@2",
+        private_skill_cases=None,
+        product_checkout=product,
+        spec_argv=[],
+        validity_only=False,
+    )
+
+    with pytest.raises(SystemExit) as stopped:
+        runner._skills_main(
+            args, [_typed("env_s", "strategy.propose_increment", "strat")], {"strat": "nat"}
+        )
+
+    assert "fixture-skills@2 carries the product's own structure" in str(stopped.value)
+    assert "own-case: 1 of its names" in str(stopped.value)
+    assert "--private-skill-cases" in str(stopped.value) and "HB_Dock" not in str(stopped.value)
+    assert ran == [] and not (tmp_path / "var").exists()
+
+
+def test_a_skills_replay_given_private_cases_freezes_both_files_in_its_manifest(
+    cases_dir, tmp_path, monkeypatch
+):
+    """Wiring, entered at the skills replay's main path. Bug caught: the flag parsed and never
+    read, so the private cases silently don't run."""
+    monkeypatch.setattr(runner, "_REPO", tmp_path / "repo")
+    monkeypatch.setattr(runner, "_run_in", lambda container, payload: [])
+    outside = tmp_path / "outside.yaml"
+    outside.write_text(_PRIVATE_CASES.format(case_id="qa-own-file"))
+    envelopes = [
+        _typed("env_s", "strategy.propose_increment", "strat"),
+        _typed("env_q", "qa.test", "qa"),
+    ]
+    args = _args(
+        skill_cases="fixture-skills@2",
+        private_skill_cases=outside,
+        product_checkout=None,
+        spec_argv=[],
+        validity_only=False,
+    )
+
+    runner._skills_main(args, envelopes, {"strat": "nat", "qa": "eve"})
+
+    frozen = json.loads(
+        (tmp_path / "repo" / "var" / "replays" / "e1" / "manifest.json").read_text()
+    )
+    assert frozen["rubric"] == "skill-cases.fixture-skills@2+fixture-private@1"
+    assert [c["case"] for c in frozen["cases"]][-1] == "qa-own-file"
+    assert frozen["cases"][-1]["cases_file_sha256"] == _sha(outside.read_text())
 
 
 @pytest.mark.parametrize(
@@ -697,6 +907,18 @@ def test_every_packaged_case_can_be_built_on_the_captures_shape():
         "dev-saved-field": (2, True, True),
         "qa-capture": (2, False, True),
     }
+
+
+def test_the_repositorys_head_cases_hold_no_case_that_moved_to_the_private_file():
+    """#3378. Bug caught: a rebase or a new version carrying a moved case back into the public
+    file. CI has no product checkout, so the runner's own refusal can't catch it there."""
+    from squadops.memory.skill_replay import read_cases
+
+    head = read_cases((runner._SKILL_CASES / "roblox-skills.yaml").read_text(encoding="utf-8"))
+
+    moved = {"dev-saved-field", "b1-lobby-hint", "b2-session-clock"}
+    assert moved & {c.id for c in head.cases} == set()
+    assert int(head.version) >= 5
 
 
 def test_the_first_cases_file_is_kept_as_roblox_skills_v1_ran_it():

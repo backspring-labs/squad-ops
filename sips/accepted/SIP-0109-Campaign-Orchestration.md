@@ -178,7 +178,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a product proposal is shown that what the product already does stays inside the criterion that changes it (§24di); whether row 19 re-queues a goal-set item waits for the owner (SIP-0115 §5.3) | **shipped** | 2.6.0, PR #2936, refs #2935 |
 | 2.10 item 6: a declared coverage gap is a structured field the increment gate shows and the ruling accepts explicitly; a gap never covers the main player outcome (§24ek) | **shipped** | 2.10 (PR #3367; closed #3335) |
 | 2.10 item 10: mechanical checks at the proposal seam, beside item 3's path check: an empty `prd_delta` on a feature, three shapes on an element the footprint adds, and a named reading that only repeats its wait (a numbered amendment in the building PR) | **shipped** | 2.10 (PR #3358; closed #3338) |
-| 2.10: the increment's approver is shown which of the footprint's literal paths the product holds and which it doesn't, from the same reading as the place map's check at the proposal seam (placed by the owner on 2026-11-29) | **placed** | 2.10, #3181 |
+| 2.10: the increment's approver is shown which of the footprint's literal paths the product holds and which it doesn't, from the same reading as the place map's check at the proposal seam (placed by the owner on 2026-11-29; §24el) | **shipped** | 2.10 (PR #3381; closed #3181) |
 
 **What closes this SIP:** Its 2.1.0 rows closing, #1710's remainder ruled, and #1708's remainder shipped in 2.2.0 or ruled out of scope. §24at, the consolidated status at the v2.0.0 cut, replaces the 2.0 plan's §5a as the permanent record. Promotion follows at the sweep after the last placed row closes.
 
@@ -7848,3 +7848,61 @@ undeclared.
   unaccepted, accepting one the proposal doesn't declare, accepting each, and a return carrying gaps. It also
   covers the submission's ids, and a proposal stored before gaps reading back.
 - **The submission:** `test_increment_gate_wiring.py` checks the gate's submission carries the declared gaps.
+
+### 24el. The ruler reads each footprint path against the paths the product holds (2026-11-30, §9.2, §24ek; #3181)
+
+**What changed.** `increment_review.md`, which the ruler reads at the increment gate (§24ek), gains a section after the
+main outcome and the gaps: the footprint against the product.
+- **A literal path** reads `held`, or **new**: the product holds no file at that path. A new path names the held files
+  that share its file name, at most three (#3382, from the Spark lane's review). Close spellings aren't named, since a
+  genuinely new file beside its neighbours, such as a criterion's own test, would point the ruler at the wrong one.
+- **A glob** reads with the count of the product's files it matches, and one matching none says so.
+- **The paths** are every path at the head the proposal was shown: its `source_repository` view, the same reading
+  the proposer's tree comes from. A proposal shown no tree gets no section, so nothing is claimed about what the
+  product holds.
+- **No refusal.** A new file is an ordinary change, and so is one sharing its name with a file elsewhere
+  (`init.luau`, `index.ts`, `__init__.py`). Whether a new path is the one meant is the ruling's judgement.
+
+**The evidence.** On the 2.8 demonstration's full-path gate, two approved footprints named a client HUD module one
+directory off the one the product held (#3178). Both were approved without the path being read against the tree.
+#3178 fixed the squad's side, which is shown which of its files are new. This is the ruler's side.
+
+**Who ruled:** the owner placed #3181 in 2.10 on 2026-11-29, and approved building it in the MacBook lane's session on
+2026-11-30 ("Yes").
+
+### 24em. A repair's brief carries what stopped the failed cycle's plays at setup (2026-12-03, §10 row 8, §10a; SIP-0117 R5.32; #3272)
+
+**What changed.** §10a gives a repair and a retry the failed cycle's brief. For a cycle whose plays stopped at setup,
+that brief said only that their checks were unverified, with the reason `evaluator_gap:setup_failed`. It now also
+carries `blocked_plays`: for each scenario whose newest candidate reading stopped at setup,
+- **every script error that reading named,** with its file, its line and its message. The reading has carried the
+  tool's log since SIP-0117 R5.32;
+- **what the run's attribution read,** when it kept one beside the play: that every condition held, or each condition
+  that didn't, with its evidence.
+
+**How it's shown.** The brief's text gains a section after the evaluation's findings. Each error is shown verbatim.
+Plays that named the same errors and read the same attribution are shown once, under all their scenarios. A play
+whose log named no error says so, so the list isn't read as complete when it isn't.
+
+**What it never says.** An attribution that didn't hold is shown as not holding, with the condition. A play with no
+attribution kept says the record doesn't say what caused it. The successor is told what was read, and is never told
+the change is at fault when the record doesn't say so.
+
+**Where it's read from.** The failed cycle's own stored artifacts, at the launch that builds the brief: its play
+readings and the `setup_attribution.json` documents beside them. A scenario's newest candidate reading is the one
+read, an attribution is its scenario's only on that reading's revision, and a play a correction later got past isn't
+shown. A document that can't be read is left out with a warning, and the rest of the brief still goes.
+
+**The evidence.** The 2.8.1 row-8 diagnostic (`cmp_2c451478218f`, 2026-11-19): its repair cycle's prompt had no match
+for the fault's error or its line, though every candidate play's log named both. Its candidate passed because the
+injected fault is held out of repair cycles, so the diagnostic proved the routing and didn't prove a repair can fix
+a real client-start error. 2.9's second rehearsal showed the same: the repair cycle repeated the candidate's fault.
+SIP-0117's R5.32 amendment named this as not done.
+
+**Deliberately not done here, so silence doesn't read as done.**
+- **The played proof.** #3272's done-when asks for a repair cycle, run with the fault left in its own candidate, that
+  fixes it. That needs a play on the Studio worker, and it hasn't been run.
+- **No routing changes.** Row 8 is reached as before, and an in-run correction still takes an attributed failure
+  first.
+
+**Who ruled.** The 2.10 plan, adopted by the owner on 2026-11-29, takes #3272 with its item 11. The Spark lane built it.

@@ -35,6 +35,10 @@ which a streams reading refuses as two engines.
 Two arms recorded on different engines (their identities, #3340) are refused: a streams reading
 compares one engine at two stream counts.
 
+**``tuning``:** a tuning round across two arms: ``compare``'s paired readings over the envelopes both
+ran in ``round<N>``, with no gate. **``drift``:** one arm's panel, start against end, by
+``engine_gates.drift``'s rule.
+
 Every bar is an argument and none has a default. The bars are the pre-registration's (the plan's §0.7,
 deliverables 12 and 13), written before the run, never this script's.
 """
@@ -48,6 +52,7 @@ import random
 import statistics
 import sys
 from collections import defaultdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +72,11 @@ rows, DEADLINE_S, RESAMPLES, BOOT_SEED, MIN_ENVELOPES = (
 )
 
 
+#: Two calls whose run clocks began within this many seconds are one run's: ``started_at`` is
+#: whole seconds, and a resume can't follow a run's start that closely.
+SAME_RUN_S = 2.0
+
+
 def _wall(row: dict | None) -> float:
     return DEADLINE_S if row is None or row.get("error") else float(row["wall_s"])
 
@@ -77,6 +87,15 @@ def _cached(*calls: dict | None) -> bool:
 
 def _truncated(row: dict | None) -> bool:
     return bool(row) and row.get("finish") == "length"
+
+
+def _runaway(row: dict | None) -> bool:
+    """Runaway thinking (SIP-0111 §4): a reply cut at its cap with every token spent on thinking,
+    so nothing was answered. An engine that reports no reasoning count reads as not runaway."""
+    if not _truncated(row):
+        return False
+    reasoning = row.get("reasoning_tokens")
+    return reasoning is not None and reasoning == row.get("completion_tokens")
 
 
 def pairs(
@@ -97,6 +116,8 @@ def pairs(
                 "cache_hit": _cached(r, c),
                 "ref_truncated": _truncated(r),
                 "cand_truncated": _truncated(c),
+                "ref_runaway": _runaway(r),
+                "cand_runaway": _runaway(c),
                 "ref_pass": verdicts.get((ref_arm, *key)) == "pass",
                 "cand_pass": verdicts.get((cand_arm, *key)) == "pass",
             }
@@ -168,6 +189,16 @@ def gate(ps: list[dict], speed_bar: float, margin: float, resamples: int = RESAM
         "p90_ratio": tail,
         "reference_pass_rate": _rate(ps, "ref_pass"),
         "candidate_pass_rate": _rate(ps, "cand_pass"),
+        # Counts, beside the rates: the selection guide (SIP-0111 §9a item 6) asks for a
+        # candidate's truncations and thinking runaways to be no higher than the reference's.
+        "truncated": {
+            "reference": sum(p["ref_truncated"] for p in ps),
+            "candidate": sum(p["cand_truncated"] for p in ps),
+        },
+        "runaway": {
+            "reference": sum(p["ref_runaway"] for p in ps),
+            "candidate": sum(p["cand_runaway"] for p in ps),
+        },
         "speed_observed": timed
         and point["median_ratio"] <= speed_bar
         and point["truncation_diff"] <= 0,
@@ -206,14 +237,8 @@ def compare(
         for r in scores
         if r.get("part") == "held-out"
     }
-    ps = pairs(
-        plan,
-        rows(reference / "held-out"),
-        rows(candidate / "held-out"),
-        verdicts,
-        reference.name,
-        candidate.name,
-    )
+    ref_rows, cand_rows = rows(reference / "held-out"), rows(candidate / "held-out")
+    ps = pairs(plan, ref_rows, cand_rows, verdicts, reference.name, candidate.name)
     by_seam = {
         s: gate([p for p in ps if p["seam"] == s], speed_bar, margin, resamples)
         for s in sorted({p["seam"] for p in ps})
@@ -228,26 +253,63 @@ def compare(
         "bars": {"speed": speed_bar, "validity_margin": margin},
         "overall": overall,
         "by_seam": by_seam,
+        # A planned call an arm never ran enters every reading at its deadline and as a fail; its
+        # count is said, so an arm short of its plan isn't read as a slow, failing one. ``runs``
+        # above one is a resumed arm.
+        "not_run": {
+            "reference": sum(1 for k in _planned(plan) if k not in ref_rows),
+            "candidate": sum(1 for k in _planned(plan) if k not in cand_rows),
+        },
+        "runs": {"reference": len(_sessions(ref_rows)), "candidate": len(_sessions(cand_rows))},
+        "throughput": throughput(ref_rows, cand_rows),
+        "drafting": {"reference": drafting(ref_rows), "candidate": drafting(cand_rows)},
         "speed_gate": overall["speed_observed"],
         "validity_gate": overall["validity_observed"]
         and all(g["validity_observed"] for g in by_seam.values()),
     }
 
 
-def identity(arm: Path) -> dict | None:
-    """The engine's identity the arm recorded at its start (#3340), or ``None`` for an arm
-    recorded before it, or on an engine that records none."""
-    manifest = arm / "held-out" / "manifest.json"
+def identity(arm: Path, part: str = "held-out") -> dict | None:
+    """The engine's identity the arm recorded at the start of ``part`` (#3340), or ``None`` for an
+    arm recorded before it, or on an engine that records none."""
+    manifest = arm / part / "manifest.json"
     if not manifest.exists():
         return None
     return (json.loads(manifest.read_text()).get("settings") or {}).get("engine_identity")
 
 
-def _span(arm: dict) -> float:
+def _sessions(arm: dict) -> list[list[dict]]:
+    """The arm's timed rows, grouped by the run that sent them. A call's ``t_start_s`` and
+    ``t_end_s`` are on its own run's clock, which starts again when an arm is resumed, so two runs'
+    times can't be subtracted. A run is known by where its clock began: the call's ``started_at``
+    less its ``t_start_s``, the same for every call of one run to within a second or two."""
     timed = [r for r in arm.values() if "t_start_s" in r and "t_end_s" in r]
-    if not timed:
+    if not all(r.get("started_at") for r in timed):
+        return [timed] if timed else []  # rows from before the stamp: one run, as they were read
+
+    def origin(r: dict) -> float:
+        stamp = datetime.strptime(r["started_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        return stamp.timestamp() - r["t_start_s"]
+
+    out: list[list[dict]] = []
+    first = None
+    for r in sorted(timed, key=origin):
+        if first is None or origin(r) - first > SAME_RUN_S:
+            out.append([])
+            first = origin(r)
+        out[-1].append(r)
+    return out
+
+
+def _span(arm: dict) -> float:
+    """The time the arm spent sending: each run's last end less its first start, summed over its
+    runs, so a resumed arm's idle gap and its restarted clock are both left out."""
+    sessions = _sessions(arm)
+    if not sessions:
         return sum(_wall(r) for r in arm.values())
-    return max(r["t_end_s"] for r in timed) - min(r["t_start_s"] for r in timed)
+    return sum(
+        max(r["t_end_s"] for r in run) - min(r["t_start_s"] for r in run) for run in sessions
+    )
 
 
 def _tokens(arm: dict) -> int:
@@ -259,6 +321,52 @@ def _p90(values: list[float]) -> float | None:
         return None
     values = sorted(values)
     return values[min(len(values) - 1, int(0.9 * len(values)))]
+
+
+def _planned(plan: dict) -> list[tuple[str, int]]:
+    seeds = {int(g): s for g, s in plan["seeds"].items()}
+    return [(eid, seeds[g]) for eid, g in plan["order"]]
+
+
+def throughput(reference: dict, candidate: dict) -> dict[str, float | None]:
+    """Each arm's completion tokens over its span, and the candidate's over the reference's: two
+    engines' aggregate rates at one stream count, which a streams reading refuses (the 2.10 Phase 0
+    engine comparison). A reading, not a gate: the bands are the pre-registration's."""
+    ref = _tokens(reference) / _span(reference) if _span(reference) else None
+    cand = _tokens(candidate) / _span(candidate) if _span(candidate) else None
+    return {
+        "reference_tokens_per_s": ref,
+        "candidate_tokens_per_s": cand,
+        "ratio": cand / ref if ref and cand else None,
+    }
+
+
+def drafting(arm: dict) -> dict[str, Any]:
+    """The engine's own account of its drafting, over the arm's calls that carry one: the share of
+    drafted tokens accepted, and the medians of tokens a round and decode milliseconds a round. A
+    speed gap reads as fewer tokens a round or a dearer round; the two have different remedies."""
+    calls = [
+        (r, r["drafting"])
+        for r in arm.values()
+        if not r.get("error")
+        and (r.get("drafting") or {}).get("rounds")
+        and r.get("completion_tokens")
+    ]
+    drafted = sum(int(d.get("drafted") or 0) for _, d in calls)
+    timed = [d["decode_s"] * 1000 / d["rounds"] for _, d in calls if d.get("decode_s") is not None]
+    return {
+        "calls": len(calls),
+        "of": len(arm),
+        "accepted_share": sum(int(d.get("accepted") or 0) for _, d in calls) / drafted
+        if drafted
+        else None,
+        "median_tokens_per_round": statistics.median(
+            r["completion_tokens"] / d["rounds"] for r, d in calls
+        )
+        if calls
+        else None,
+        "median_ms_per_round": statistics.median(timed) if timed else None,
+    }
 
 
 def streams(
@@ -300,6 +408,7 @@ def streams(
         "bars": {"throughput": throughput_bar, "latency": latency_bar},
         "calls": len(keys),
         "not_run_or_failed": len(missing) + sum(1 for r in many.values() if r.get("error")),
+        "runs": {"single": len(_sessions(one)), "multi": len(_sessions(many))},
         "single_tokens_per_s": one_tps,
         "multi_tokens_per_s": many_tps,
         "throughput_gain": gain,
@@ -311,6 +420,128 @@ def streams(
         else {},
         "throughput_gate": gain is not None and gain >= throughput_bar,
         "latency_gate": median_latency is not None and median_latency <= latency_bar,
+    }
+
+
+def tuning(reference: Path, candidate: Path, round_no: int, scores: list[dict]) -> dict:
+    """A tuning round read across two arms (the engine comparison's tuning stage): ``compare``'s
+    paired readings over the envelopes both arms ran in ``round<N>``. No gate: the choice among
+    variants and the stop are the pre-registration's. An envelope only one arm ran is named, and
+    validity is read only when every pair was scored, so an unscored arm never reads as failing."""
+    if reference.name == candidate.name:
+        raise SystemExit(
+            f"both arms are named {reference.name}: the scores can't tell their answers apart"
+        )
+    folder = f"round{round_no}"
+    ref, cand = rows(reference / folder), rows(candidate / folder)
+    both = sorted(set(ref) & set(cand))
+    if not both:
+        raise SystemExit(f"no envelope ran in both arms' {folder}: nothing to pair")
+    verdicts = {
+        (r["arm"], r["envelope_id"], r["seed"]): r["verdict"]
+        for r in scores
+        if r.get("part") == folder
+    }
+    ps, unscored = [], 0
+    for key in both:
+        r, c = ref[key], cand[key]
+        rv, cv = verdicts.get((reference.name, *key)), verdicts.get((candidate.name, *key))
+        unscored += rv is None or cv is None
+        ps.append(
+            {
+                "envelope_id": key[0],
+                "seam": r.get("seam"),
+                "ratio": _wall(c) / _wall(r),
+                "cache_hit": _cached(r, c),
+                "ref_truncated": _truncated(r),
+                "cand_truncated": _truncated(c),
+                "ref_runaway": _runaway(r),
+                "cand_runaway": _runaway(c),
+                "ref_pass": rv == "pass",
+                "cand_pass": cv == "pass",
+            }
+        )
+    point = _readings(ps)
+    timed = point["median_ratio"] == point["median_ratio"]
+    ttft = [
+        cand[k]["ttft_s"] / ref[k]["ttft_s"]
+        for k in both
+        if not ref[k].get("error")
+        and not cand[k].get("error")
+        and ref[k].get("ttft_s")
+        and cand[k].get("ttft_s")
+    ]
+    scored = unscored == 0
+    return {
+        "round": round_no,
+        "reference": reference.name,
+        "candidate": candidate.name,
+        "reference_engine": identity(reference, folder),
+        "candidate_engine": identity(candidate, folder),
+        "pairs": len(ps),
+        "only_reference": sorted(k[0] for k in set(ref) - set(cand)),
+        "only_candidate": sorted(k[0] for k in set(cand) - set(ref)),
+        "cache_hits": sum(p["cache_hit"] for p in ps),
+        "failed": {
+            "reference": sum(bool(ref[k].get("error")) for k in both),
+            "candidate": sum(bool(cand[k].get("error")) for k in both),
+        },
+        "median_ratio": point["median_ratio"] if timed else None,
+        "ratios": {p["envelope_id"]: p["ratio"] for p in ps},
+        "median_ttft_ratio": statistics.median(ttft) if ttft else None,
+        "truncated": {
+            "reference": sum(p["ref_truncated"] for p in ps),
+            "candidate": sum(p["cand_truncated"] for p in ps),
+        },
+        "runaway": {
+            "reference": sum(p["ref_runaway"] for p in ps),
+            "candidate": sum(p["cand_runaway"] for p in ps),
+        },
+        "by_seam": {
+            seam: {
+                "pairs": len(group),
+                "net_loss": net_loss(group) if scored else None,
+                "truncated": {
+                    "reference": sum(p["ref_truncated"] for p in group),
+                    "candidate": sum(p["cand_truncated"] for p in group),
+                },
+                "runaway": {
+                    "reference": sum(p["ref_runaway"] for p in group),
+                    "candidate": sum(p["cand_runaway"] for p in group),
+                },
+            }
+            for seam in sorted({str(p["seam"]) for p in ps})
+            for group in [[p for p in ps if str(p["seam"]) == seam]]
+        },
+        "unscored_pairs": unscored,
+        "passed": {
+            "reference": sum(p["ref_pass"] for p in ps),
+            "candidate": sum(p["cand_pass"] for p in ps),
+        }
+        if scored
+        else None,
+        "net_loss": net_loss(ps) if scored else None,
+        "drafting": {
+            "reference": drafting({k: ref[k] for k in both}),
+            "candidate": drafting({k: cand[k] for k in both}),
+        },
+    }
+
+
+def panel_drift(start: Path, end: Path) -> dict:
+    """One arm's drift panel, start against end, by the gates' own rule (``engine_gates.drift``):
+    all but one reply identical, and the median wall-clock change within a tenth. The two folders
+    are named, since a 2-stream arm's one-stream panels are recorded under a directory of their own."""
+    first, last = rows(start), rows(end)
+    for folder, read in ((start, first), (end, last)):
+        if not read:
+            raise SystemExit(f"{folder} holds no panel calls")
+    return {
+        "start": str(start),
+        "end": str(end),
+        "only_start": len(set(first) - set(last)),
+        "only_end": len(set(last) - set(first)),
+        **eg.drift(first, last),
     }
 
 
@@ -332,7 +563,35 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--throughput-bar", type=float, required=True)
     s.add_argument("--latency-bar", type=float, required=True)
     s.add_argument("--out", type=Path, required=True)
+    t = sub.add_parser("tuning")
+    t.add_argument("--reference", type=Path, required=True)
+    t.add_argument("--candidate", type=Path, required=True)
+    t.add_argument("--round", type=int, required=True)
+    t.add_argument("--scores", type=Path, required=True)
+    t.add_argument("--out", type=Path, required=True)
+    d = sub.add_parser("drift")
+    d.add_argument("--start", type=Path, required=True, help="the arm's panel-start folder")
+    d.add_argument("--end", type=Path, required=True, help="the arm's panel-end folder")
+    d.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
+    if args.cmd == "drift":
+        reading = panel_drift(args.start, args.end)
+        args.out.write_text(json.dumps(reading, indent=2))
+        print(
+            json.dumps(
+                {
+                    k: reading[k]
+                    for k in ("calls", "identical", "median_wall_change", "within_guide")
+                }
+            )
+        )
+        return 0
+    if args.cmd == "tuning":
+        scores = [json.loads(line) for line in args.scores.read_text().splitlines() if line.strip()]
+        reading = tuning(args.reference, args.candidate, args.round, scores)
+        args.out.write_text(json.dumps(reading, indent=2))
+        print(json.dumps({k: reading[k] for k in ("pairs", "median_ratio", "net_loss")}))
+        return 0
     plan = json.loads(args.plan.read_text())
     if args.cmd == "compare":
         scores = [json.loads(line) for line in args.scores.read_text().splitlines() if line.strip()]
