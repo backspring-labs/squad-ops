@@ -22,7 +22,7 @@ any development profile requires them:
 
     python scripts/dev/run_authoring_replay.py --experiment roblox-skills-v1 \
         --envelope env_… --envelope env_… --envelope env_… --skill-cases roblox-skills@1 \
-        [--generations 3] [--seed 7] [--validity-only] \
+        [--generations 3] [--seed 7] [--validity-only] [--private-skill-cases FILE] \
         [--product-checkout DIR [--spec-argv .tools/lune run tests/run.luau]]
 
 The envelopes are the capture: a cycle with no skills loaded, holding one envelope of each task
@@ -37,11 +37,19 @@ was written against (``under_test``). A case that expects its spec to discrimina
 run alone there twice, without those files and with them, and the two readings judged by the
 Campaign's own rule (``spec_discrimination``). Without a checkout those expectations read
 ``not_judged``.
+
+The repository is public and a product may not be (#3378). A case that has to name the product's
+own structure is held in a cases file outside the repository, named by ``--private-skill-cases``:
+its cases run after the repository's, and the manifest pins both texts. Given a checkout, the
+replay stops before anything runs when the repository's cases file carries one of the product's
+file paths, a name its code gives by a literal, or a line its code holds, and says which cases by
+count, never the fact.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -261,8 +269,111 @@ def skill_cases_text(cases_id: str) -> tuple[object, str]:
     return held[version]
 
 
+def private_cases_text(path: Path) -> tuple[object, str]:
+    """A cases file held outside the repository, read by path (#3378): the cases that have to
+    name a private product's own structure. The repository is public, so a path inside it is
+    refused."""
+    from squadops.memory.skill_replay import SkillCasesError, read_cases
+
+    if _REPO.resolve() in path.resolve().parents:
+        raise SystemExit(
+            f"--private-skill-cases {path}: a private cases file is held outside the repository"
+        )
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise SystemExit(f"--private-skill-cases {path}: {exc.strerror}") from exc
+    try:
+        return read_cases(text), text
+    except SkillCasesError as exc:
+        raise SystemExit(f"{path.name}: {exc}") from exc
+
+
+def with_private_cases(cases, text: str, private, private_text: str) -> tuple[object, str, dict]:
+    """The repository's cases with a private file's after them, the two texts as one for the
+    manifest's pin, and what each private case's notes add: the file it came from and that
+    file's sha256, so a private file edited under its version is a different experiment."""
+    from squadops.memory.skill_replay import SkillCases
+
+    twice = sorted({c.id for c in cases.cases} & {c.id for c in private.cases})
+    if twice:
+        raise SystemExit(
+            f"{private.id} gives {', '.join(twice)}, which {cases.id} already holds: a case has one file"
+        )
+    pin = {
+        "cases_file": private.id,
+        "cases_file_sha256": hashlib.sha256(private_text.encode()).hexdigest(),
+    }
+    joined = SkillCases(f"{cases.id}+{private.name}", private.version, cases.cases + private.cases)
+    return joined, text + private_text, {c.id: pin for c in private.cases}
+
+
+#: A name the product's code gives an instance or passes by a literal, when its form is the
+#: product's own: a prefix or a part joined by an underscore. A plain word (`HUD`, `Play`) is
+#: any game's, and an invented case may say it.
+_OWN_NAME = re.compile(r'(?:\.Name\s*=\s*|\(\s*)"([A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)"')
+_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.){12,200})"')
+_PRODUCT_SOURCE = (".luau", ".lua")
+
+
+def product_facts(checkout: Path) -> dict[str, frozenset[str]]:
+    """What a public cases file mustn't carry of the product (#3378), read from its checkout:
+    its files' paths, the names of that form its code gives by a literal, and the lines of three
+    words or more its code holds as literals."""
+    paths, names, lines = set(), set(), set()
+    for path in sorted(checkout.rglob("*")):
+        relative = path.relative_to(checkout)
+        if not path.is_file() or relative.parts[0].startswith("."):
+            continue
+        if len(relative.parts) > 1:
+            paths.add(relative.as_posix())
+        if path.suffix in _PRODUCT_SOURCE:
+            source = path.read_text(encoding="utf-8", errors="replace")
+            names.update(_OWN_NAME.findall(source))
+            lines.update(line for line in _LITERAL.findall(source) if len(line.split()) >= 3)
+    # The runner's own default spec command names the stack's runner path: any product's.
+    paths -= set(_SPEC_ARGV)
+    return {"path": frozenset(paths), "name": frozenset(names), "line": frozenset(lines)}
+
+
+def product_fact_findings(cases_text: str, facts: dict[str, frozenset[str]]) -> list[str]:
+    """Each case of a public cases file that carries a fact of the product, by count and kind.
+    The facts themselves are never printed: the finding is read in a terminal and a log."""
+    import yaml
+
+    document = yaml.safe_load(cases_text)
+    blocks = [(str(c.get("id")), json.dumps(c, sort_keys=True)) for c in document["cases"]]
+    comments = "\n".join(ln for ln in cases_text.splitlines() if ln.lstrip().startswith("#"))
+    findings = []
+    for where, text in [*blocks, ("its comments", comments)]:
+        counts = {
+            "path": sum(1 for p in facts["path"] if p in text),
+            "name": sum(
+                1
+                for n in facts["name"]
+                if re.search(rf"(?<![A-Za-z0-9_]){re.escape(n)}(?![A-Za-z0-9_])", text)
+            ),
+            "line": sum(1 for line in facts["line"] if line in text),
+        }
+        said = [f"{n} of its {kind}s" for kind, n in counts.items() if n]
+        if said:
+            findings.append(f"{where}: {', '.join(said)}")
+    return findings
+
+
+def refuse_product_facts(cases_id: str, cases_text: str, checkout: Path) -> None:
+    """Stop a skills replay whose public cases file names the product's own structure."""
+    findings = product_fact_findings(cases_text, product_facts(checkout))
+    if findings:
+        raise SystemExit(
+            f"--skill-cases {cases_id} carries the product's own structure, and the repository "
+            f"is public: {'; '.join(findings)}. Move those cases to a file outside the "
+            "repository and name it with --private-skill-cases."
+        )
+
+
 def skill_plan(
-    args, envelopes: list[dict], cases, cases_text: str
+    args, envelopes: list[dict], cases, cases_text: str, private_pins: dict | None = None
 ) -> tuple[dict, list[dict], dict]:
     """The frozen manifest, each case's envelope, and each case's notes by its envelope's id.
 
@@ -284,7 +395,7 @@ def skill_plan(
             )
         envelope = {**found[0], "envelope_id": f"{found[0]['envelope_id']}#{case.id}"}
         case_envelopes.append(envelope)
-        notes[envelope["envelope_id"]] = case.notes()
+        notes[envelope["envelope_id"]] = {**case.notes(), **(private_pins or {}).get(case.id, {})}
     frozen = manifest(
         experiment_id=args.experiment,
         created_at=datetime.now(UTC),
@@ -532,7 +643,13 @@ def _skills_main(args, envelopes: list[dict], containers: dict[str, str]) -> int
     from squadops.memory.replay import Arm, schedule
 
     cases, text = skill_cases_text(args.skill_cases)
-    frozen, case_envelopes, notes = skill_plan(args, envelopes, cases, text)
+    if args.product_checkout:
+        refuse_product_facts(args.skill_cases, text, args.product_checkout)
+    private_pins = None
+    if args.private_skill_cases:
+        private, private_text = private_cases_text(args.private_skill_cases)
+        cases, text, private_pins = with_private_cases(cases, text, private, private_text)
+    frozen, case_envelopes, notes = skill_plan(args, envelopes, cases, text, private_pins)
     directory = _REPO / "var" / "replays" / args.experiment
     _freeze(directory, frozen, validity_only=args.validity_only)
     order = schedule(
@@ -615,6 +732,11 @@ def main() -> int:
     ap.add_argument("--rubric")
     ap.add_argument("--validity-only", action="store_true")
     ap.add_argument("--skill-cases", help="a skills replay's cases, as <name>@<version>")
+    ap.add_argument(
+        "--private-skill-cases",
+        type=Path,
+        help="a cases file outside the repository, run after --skill-cases' own (#3378)",
+    )
     ap.add_argument("--product-checkout", type=Path)
     ap.add_argument("--spec-argv", nargs="+", default=list(_SPEC_ARGV))
     args = ap.parse_args()
@@ -622,6 +744,8 @@ def main() -> int:
         ap.error("name the cases: --envelope, or --run")
     if args.skill_cases and (args.lessons or args.static_guidance or args.rubric):
         ap.error("--skill-cases is its own experiment: no --lessons, --static-guidance or --rubric")
+    if args.private_skill_cases and not args.skill_cases:
+        ap.error("--private-skill-cases adds to --skill-cases: name the repository's cases too")
     if not args.skill_cases and not args.rubric:
         ap.error("--rubric is required")
     if args.product_checkout and not args.product_checkout.is_dir():
