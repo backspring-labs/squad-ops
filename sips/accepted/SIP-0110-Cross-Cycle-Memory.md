@@ -3978,6 +3978,29 @@ item from counting on that item.
 **Who ruled:** the owner, on 2026-11-27, and the 2.10 plan, adopted 2026-11-29 (item 12). The design was agreed with
 the Spark lane on 2026-11-30.
 
+## 5at. The replay's agent-side code is the framework's, as built (2026-12-03, §0.11; #3205, the 2.10 plan's item 9, its first slice; the Spark lane)
+
+**What changed.** §0.11's replay ran in the agent's container from two files the host script copied into its `/tmp`
+(`scripts/dev/authoring_replay.py`, `authoring_reconstruct.py`). Their code is now the framework's:
+`squadops.capabilities.handlers.authoring_replay` and `squadops.capabilities.handlers.authoring_reconstruct`, in
+every agent image. The two scripts stay as the entry points the host tools copy in and pipe to, and they import the
+framework's functions.
+
+**Why.** Item 9 gives an API client a replay the runtime dispatches to the role's agent. A dispatched task can only
+run code the agent's image carries, so the replay has to be the image's before it can be dispatched.
+
+**What it doesn't change.** The same functions run, on the same inputs, with the same records: the host tools
+(`run_authoring_replay.py`, `verify_authoring_envelopes.py`, the engine replay's scorer) and their protocol on stdin
+and stdout are as they were. No route, store or scope is added here.
+
+**One consequence.** The entry-point scripts need an image that carries the two modules. A deploy built before this
+answers them with an import error, and is rebuilt.
+
+**Still to build for item 9, each in its own PR** (#3205's build note of 2026-12-03): a store for replays; the
+dispatched run, with a replay left running by a restart settled as interrupted; the routes, under
+`/api/v1/projects/{project_id}/replays` beside the lessons they test; and an approval that cites a replay by id. The
+scope that starts and reads a replay is the owner's ruling under SIP-0062, and the routes wait for it.
+
 ## 5au. A replay the runtime runs is kept by the store, as built (2026-12-03, §0.6, §0.11; #3205, the 2.10 plan's item 9, its second slice; the Spark lane)
 
 **What this adds.** §0.11's replay writes its records to a directory on the box that ran it. A replay an API client
