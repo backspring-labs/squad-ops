@@ -7870,3 +7870,39 @@ directory off the one the product held (#3178). Both were approved without the p
 **Who ruled:** the owner placed #3181 in 2.10 on 2026-11-29, and approved building it in the MacBook lane's session on
 2026-11-30 ("Yes").
 
+### 24em. A repair's brief carries what stopped the failed cycle's plays at setup (2026-12-03, §10 row 8, §10a; SIP-0117 R5.32; #3272)
+
+**What changed.** §10a gives a repair and a retry the failed cycle's brief. For a cycle whose plays stopped at setup,
+that brief said only that their checks were unverified, with the reason `evaluator_gap:setup_failed`. It now also
+carries `blocked_plays`: for each scenario whose newest candidate reading stopped at setup,
+- **every script error that reading named,** with its file, its line and its message. The reading has carried the
+  tool's log since SIP-0117 R5.32;
+- **what the run's attribution read,** when it kept one beside the play: that every condition held, or each condition
+  that didn't, with its evidence.
+
+**How it's shown.** The brief's text gains a section after the evaluation's findings. Each error is shown verbatim.
+Plays that named the same errors and read the same attribution are shown once, under all their scenarios. A play
+whose log named no error says so, so the list isn't read as complete when it isn't.
+
+**What it never says.** An attribution that didn't hold is shown as not holding, with the condition. A play with no
+attribution kept says the record doesn't say what caused it. The successor is told what was read, and is never told
+the change is at fault when the record doesn't say so.
+
+**Where it's read from.** The failed cycle's own stored artifacts, at the launch that builds the brief: its play
+readings and the `setup_attribution.json` documents beside them. A scenario's newest candidate reading is the one
+read, an attribution is its scenario's only on that reading's revision, and a play a correction later got past isn't
+shown. A document that can't be read is left out with a warning, and the rest of the brief still goes.
+
+**The evidence.** The 2.8.1 row-8 diagnostic (`cmp_2c451478218f`, 2026-11-19): its repair cycle's prompt had no match
+for the fault's error or its line, though every candidate play's log named both. Its candidate passed because the
+injected fault is held out of repair cycles, so the diagnostic proved the routing and didn't prove a repair can fix
+a real client-start error. 2.9's second rehearsal showed the same: the repair cycle repeated the candidate's fault.
+SIP-0117's R5.32 amendment named this as not done.
+
+**Deliberately not done here, so silence doesn't read as done.**
+- **The played proof.** #3272's done-when asks for a repair cycle, run with the fault left in its own candidate, that
+  fixes it. That needs a play on the Studio worker, and it hasn't been run.
+- **No routing changes.** Row 8 is reached as before, and an in-run correction still takes an attributed failure
+  first.
+
+**Who ruled.** The 2.10 plan, adopted by the owner on 2026-11-29, takes #3272 with its item 11. The Spark lane built it.

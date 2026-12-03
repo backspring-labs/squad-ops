@@ -1816,6 +1816,90 @@ async def test_a_retry_whose_failed_cycle_cant_be_read_carries_no_brief_not_an_o
     assert "prior_cycle" not in block
 
 
+async def test_a_repairs_launch_carries_what_stopped_the_failed_cycles_plays_at_setup(
+    calibrating, stored
+):
+    """#3272. Wiring, entered at the cycle's end, where the Campaign decides the repair and
+    builds its launch. Bugs caught: the repair's brief built from the assessment alone, so it
+    says a play was unverified and never what broke; a stored document of another type read as
+    a play; and one unreadable reading costing the repair its whole brief."""
+    import dataclasses
+
+    def held(art_id, filename, kind, created, document):
+        ref = dataclasses.replace(_ref(art_id, filename, kind, created), cycle_id="cyc_inc")
+        content = document if isinstance(document, bytes) else json.dumps(document).encode()
+        stored[art_id] = (ref, content)
+
+    reading = {
+        "side": "candidate",
+        "source_revision": "rev_c",
+        "status": "completed",
+        "scenario": {"scenario_id": "S1"},
+        "script_errors": [
+            {"path": "src/Client/Dock.luau", "line": 12, "message": "attempt to call a nil value"}
+        ],
+        "assertions": [{"assertion_id": "a1", "outcome": "setup_failed"}],
+    }
+    held("art_play", "operation_assertions.json", "remote_operation_assertions", 10, reading)
+    held("art_torn", "operation_assertions.json", "remote_operation_assertions", 11, b"{not json")
+    held(
+        "art_attr",
+        "setup_attribution.json",
+        "remote_operation_evidence",
+        12,
+        {
+            "scenario_id": "S1",
+            "candidate_revision": "rev_c",
+            "attributed": False,
+            "conditions": [
+                {"condition": "baseline_setup_met", "holds": True, "evidence": "it passed"},
+                {
+                    "condition": "error_absent_from_baseline",
+                    "holds": False,
+                    "evidence": "the baseline's log names the same error",
+                },
+            ],
+            "errors": [],
+        },
+    )
+    held("art_shot", "play.json", "remote_operation_evidence", 13, {"scenario_id": "S1"})
+    # A repair re-runs the approved plan, so the failed cycle holds one.
+    stored["art_plan"] = (
+        dataclasses.replace(
+            _ref("art_plan", "implementation_plan.yaml", "control_implementation_plan", 5),
+            promotion_status="promoted",
+        ),
+        b"version: 1",
+    )
+
+    w = await _increment_failed_by_the_environment(calibrating, stored, environment=False)
+
+    *_, repair = await w.campaigns.launch_intents(CID)
+    brief = repair.cycle_request["body"]["execution_overrides"]["campaign_proposal"]["prior_cycle"]
+    assert repair.cycle_kind is CycleKind.REPAIR and brief["cycle_id"] == "cyc_inc"
+    assert brief["blocked_plays"] == [
+        {
+            "scenario_id": "S1",
+            "errors": [
+                {
+                    "path": "src/Client/Dock.luau",
+                    "line": 12,
+                    "message": "attempt to call a nil value",
+                }
+            ],
+            "attribution": {
+                "attributed": False,
+                "not_held": [
+                    {
+                        "condition": "error_absent_from_baseline",
+                        "evidence": "the baseline's log names the same error",
+                    }
+                ],
+            },
+        }
+    ]
+
+
 @pytest.mark.parametrize(
     ("kwargs", "reason"),
     [
