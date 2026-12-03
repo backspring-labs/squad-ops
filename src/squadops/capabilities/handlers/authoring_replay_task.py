@@ -31,16 +31,21 @@ class AuthoringReplayHandler(CapabilityHandler):
     which no handler's context holds, so the registry binds itself here once it is built
     (``bind_handlers``)."""
 
+    # Class-level, as the cycle handlers declare theirs: the registry's readers take a
+    # handler's type from its class, without building one.
+    _handler_name = "authoring_replay_handler"
+    _task_type = TaskType.MEMORY_REPLAY_AUTHORING
+
     def __init__(self) -> None:
         self._handlers: _Handlers | None = None
 
     @property
     def name(self) -> str:
-        return "authoring_replay_handler"
+        return self._handler_name
 
     @property
     def task_type(self) -> str:
-        return TaskType.MEMORY_REPLAY_AUTHORING
+        return self._task_type
 
     def bind_handlers(self, handlers: _Handlers) -> None:
         self._handlers = handlers
