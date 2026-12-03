@@ -201,6 +201,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   runs when the repository's cases file carries one of the product's file paths, a name its code gives by a
   literal, or a line its code holds, and names the cases by count, never the fact. Git history still holds what
   was removed.
+- **A repair cycle is shown what stopped the failed cycle's plays at setup** (#3272; SIP-0109 §24em). Its brief said
+  only that those checks were unverified (`evaluator_gap:setup_failed`). It now carries, for each play that stopped
+  at setup, every script error the play's reading named, with file and line, and what the run's attribution read:
+  held, or each condition that didn't. An attribution that didn't hold is shown as not holding, never as the
+  change's fault. The played proof, a repair fixing a fault left in its own candidate, hasn't been run.
 - **The engine switch fails at once when the engine refuses its command line** (#3405): Docker reports a container
   in a restart loop as running, so on 2026-12-02 a recipe whose flag TensorFold 1.3.7 refused held the switch for its
   whole 2,400-second ready timeout, with production's engine down. The ready wait now reads the container's restart
