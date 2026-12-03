@@ -1,0 +1,24 @@
+# SIP-0117 R5.44 (#3309): a correction that leaves a played candidate as it was isn't followed by a replay.
+checks:
+  - id: "3309-unchanged-tree-not-replayed"
+    what: the runtime routes a played task's unapplied correction round without dispatching the play again, and gives a setup failure's play back with what became of its repair (SIP-0117 R5.44)
+    container: squadops-runtime-api
+    code: |
+      from squadops.execution import dispatched_flow_executor as executor
+      from squadops.execution.setup_failure_correction import unrepaired_reading
+      from squadops.tasks.models import TaskResult
+      import inspect, json
+      route = inspect.getsource(executor._TaskOutcomeRouter.route)
+      handle = inspect.getsource(executor.DispatchedFlowExecutor._handle_task_outcome)
+      refused = TaskResult(task_id="t", status="FAILED", error="e", outputs={
+          "artifacts": [], "outcome_class": "semantic_failure",
+          "setup_attribution": {"attributed": True, "repair": "dispatched"}})
+      standing = unrepaired_reading(refused, "the repair emitted no content")
+      kept = json.loads(standing.outputs["artifacts"][0]["content"])
+      print(
+          executor.NOT_REPLAYED,
+          "while action in (KEEP_PROGRESS, NOT_REPLAYED):" in route,
+          "runs_an_operation(envelope.task_type)" in handle and "return NOT_REPLAYED" in handle,
+          standing.status.value, kept["repair_not_applied"],
+      )
+    expect: "not_replayed True True SUCCEEDED the repair emitted no content"

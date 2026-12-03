@@ -254,6 +254,33 @@ def test_the_brief_shows_each_blocked_play_its_errors_verbatim_and_what_was_attr
     assert "Plays that stopped at setup" not in brief_lines(prior_cycle_brief(_failed()))
 
 
+def test_a_blocked_play_says_when_the_runs_own_correction_left_the_candidate_as_it_was():
+    """#3309. Bug caught: the successor told only that the failure was attributed, so it can't
+    tell a failure nobody tried to repair from one whose repair never reached the tree. A play whose
+    correction was never dispatched, or was applied, carries no such sentence."""
+    told = (
+        "correction attempt 0: the repair emitted no content (cap_exhausted) — nothing was "
+        "applied, verified or retested"
+    )
+    brief = prior_cycle_brief(_failed())
+    brief["blocked_plays"] = blocked_plays(
+        [_play("S1", "setup_failed", errors=[_THROW]), _play("S2", "setup_failed")],
+        [{**_attribution("S1"), "repair_not_applied": told}, _attribution("S2")],
+    )
+
+    assert [p["attribution"] for p in brief["blocked_plays"]] == [
+        {"attributed": True, "not_held": [], "repair_not_applied": told},
+        {"attributed": True, "not_held": []},
+    ]
+    lines = brief_lines(brief)
+    assert (
+        "The run attributed it to this change: every condition of the attribution held. The "
+        "run's own correction of it left the candidate's files as they were. What the run "
+        f"recorded of that repair: {told}"
+    ) in lines
+    assert lines.count("left the candidate's files as they were") == 1
+
+
 async def _rendered(handler, inputs):
     from adapters.prompts.factory import create_prompt_asset_source
     from squadops.prompts.renderer import RequestTemplateRenderer

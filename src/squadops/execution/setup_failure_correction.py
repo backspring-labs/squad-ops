@@ -10,7 +10,11 @@ conditions, and it does two things with the answer:
 - **it spends one correction, when all six hold.** The task's result is refused as a failure
   the correction loop repairs, carrying the error the provider named. Once per task, and only
   while the run has a correction left. The task's check rows are not touched: an unexecuted
-  assertion stays unexecuted.
+  assertion stays unexecuted;
+- **it gives the play back when that correction left the candidate as it was** (#3309). A repair that wrote
+  no file, or one that was refused, leaves the candidate's tree the one this play read. The
+  candidate isn't played again: the refused reading is accepted as the unverified play it is,
+  and the kept attribution says what became of the repair.
 
 Everything it reads is a record: the task's own reading, this cycle's stored baseline reading
 of the same criterion, the pinned checkout, and the approved change request's footprint.
@@ -55,6 +59,12 @@ SETUP_ATTRIBUTION_KEY = "setup_attribution"
 #: The candidate reading's file among the task's artifacts
 #: (``run_remote_operation.ASSERTION_RECORDS_FILENAME``; held equal by a test).
 _CANDIDATE_READING = "operation_assertions.json"
+
+#: The kept attribution's field for what became of a dispatched repair that left the candidate's
+#: tree as it was (#3309): the round's own sentence, as the next round would have been told it.
+REPAIR_NOT_APPLIED_KEY = "repair_not_applied"
+#: That field's value when the round recorded no sentence of its own.
+REPAIR_NOT_APPLIED = "the correction's repair was not applied to the candidate"
 
 #: Why an attributed failure wasn't sent to correction, as the kept reading says it.
 NOT_REPAIRED_ALREADY = "this task's one setup-failure correction was already spent"
@@ -208,6 +218,32 @@ async def screen_setup_failure(
         return kept
     spent.add(task_id)
     return _refused(kept, attribution, document)
+
+
+def unrepaired_reading(refused: TaskResult, not_applied: str = "") -> TaskResult:
+    """A refused play as it stands once its one correction has left the candidate's tree as it
+    was (#3309): the reading the refusal held back, succeeded and unverified, as a second play
+    of the same tree would have returned it. ``not_applied`` is the round's own sentence for
+    what became of the repair, and the kept attribution carries it.
+
+    The inverse of ``_refused``: the status, the error and the two output keys it set. The
+    check rows were never touched, so every assertion still reads not executed."""
+    outputs = dict(refused.outputs or {})
+    document = {
+        **(outputs.pop(SETUP_ATTRIBUTION_KEY, None) or {}),
+        REPAIR_NOT_APPLIED_KEY: str(not_applied or REPAIR_NOT_APPLIED),
+    }
+    outputs.pop("outcome_class", None)
+    standing = dataclasses.replace(
+        refused, status=TaskResultStatus.SUCCEEDED, outputs=outputs, error=None
+    )
+    logger.info(
+        "setup_failure_attribution task=%s: its correction left the candidate's tree as it "
+        "was, so it isn't played again and its reading stands unverified (#3309): %s",
+        refused.task_id,
+        document[REPAIR_NOT_APPLIED_KEY],
+    )
+    return _with_attribution(standing, document)
 
 
 def _candidate_reading(result: TaskResult) -> dict[str, Any] | None:
