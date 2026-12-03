@@ -254,9 +254,9 @@ def test_the_brief_shows_each_blocked_play_its_errors_verbatim_and_what_was_attr
     assert "Plays that stopped at setup" not in brief_lines(prior_cycle_brief(_failed()))
 
 
-def test_a_blocked_play_says_when_the_runs_own_correction_of_it_changed_nothing():
+def test_a_blocked_play_says_when_the_runs_own_correction_left_the_candidate_as_it_was():
     """#3309. Bug caught: the successor told only that the failure was attributed, so it can't
-    tell a failure nobody tried to repair from one whose repair wrote no file. A play whose
+    tell a failure nobody tried to repair from one whose repair never reached the tree. A play whose
     correction was never dispatched, or was applied, carries no such sentence."""
     told = (
         "correction attempt 0: the repair emitted no content (cap_exhausted) — nothing was "
@@ -275,10 +275,10 @@ def test_a_blocked_play_says_when_the_runs_own_correction_of_it_changed_nothing(
     lines = brief_lines(brief)
     assert (
         "The run attributed it to this change: every condition of the attribution held. The "
-        "run's own correction of it changed no file of the candidate. What the run recorded of "
-        f"that repair: {told}"
+        "run's own correction of it left the candidate's files as they were. What the run "
+        f"recorded of that repair: {told}"
     ) in lines
-    assert lines.count("changed no file of the candidate") == 1
+    assert lines.count("left the candidate's files as they were") == 1
 
 
 async def _rendered(handler, inputs):

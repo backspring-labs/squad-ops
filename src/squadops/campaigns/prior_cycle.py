@@ -247,7 +247,7 @@ def blocked_plays(
                 ],
             }
             if kept.get("repair_not_applied"):
-                # #3309: what became of the run's own correction of it, when it changed nothing.
+                # #3309: what became of the run's own correction of it, when it left the tree as it was.
                 play["attribution"]["repair_not_applied"] = _bounded(kept["repair_not_applied"])
         plays.append(play)
     return plays
@@ -317,8 +317,8 @@ def _attribution_line(attribution: Any) -> str:
         if not unapplied:
             return held
         return (
-            f"{held} The run's own correction of it changed no file of the candidate. What the "
-            f"run recorded of that repair: {unapplied}"
+            f"{held} The run's own correction of it left the candidate's files as they were. "
+            f"What the run recorded of that repair: {unapplied}"
         )
     missed = "; ".join(
         f"`{c.get('condition')}` ({c.get('evidence') or 'no evidence recorded'})"

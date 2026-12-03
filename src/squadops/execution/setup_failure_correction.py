@@ -11,7 +11,7 @@ conditions, and it does two things with the answer:
   the correction loop repairs, carrying the error the provider named. Once per task, and only
   while the run has a correction left. The task's check rows are not touched: an unexecuted
   assertion stays unexecuted;
-- **it gives the play back when that correction changed nothing** (#3309). A repair that wrote
+- **it gives the play back when that correction left the candidate as it was** (#3309). A repair that wrote
   no file, or one that was refused, leaves the candidate's tree the one this play read. The
   candidate isn't played again: the refused reading is accepted as the unverified play it is,
   and the kept attribution says what became of the repair.
@@ -238,8 +238,8 @@ def unrepaired_reading(refused: TaskResult, not_applied: str = "") -> TaskResult
         refused, status=TaskResultStatus.SUCCEEDED, outputs=outputs, error=None
     )
     logger.info(
-        "setup_failure_attribution task=%s: its correction changed no file of the candidate, "
-        "so it isn't played again and its reading stands unverified (#3309): %s",
+        "setup_failure_attribution task=%s: its correction left the candidate's tree as it "
+        "was, so it isn't played again and its reading stands unverified (#3309): %s",
         refused.task_id,
         document[REPAIR_NOT_APPLIED_KEY],
     )

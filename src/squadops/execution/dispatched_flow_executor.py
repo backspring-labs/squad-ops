@@ -4037,8 +4037,8 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             "break_correction" — correction handled without re-run (governance
                 "continue": advance without repair), advance to next task.
             ``NOT_REPLAYED`` — (#3309) a correction round that left the tree of a task that
-                runs an operation as it was. ``_route_outcome`` gives a setup failure's play
-                back unverified and routes an executed failure as the next round's, so the
+                runs an operation as it was. ``_TaskOutcomeRouter.route`` gives a setup failure's
+                play back unverified and routes an executed failure as the next round's, so the
                 dispatcher never sees this token and the candidate is not played again.
             ``KEEP_PROGRESS`` — (#1522) a ``patch`` correction whose retest made progress
                 and broke nothing (``retest_reduction``, #2306); ``_route_outcome`` stores the kept
