@@ -547,9 +547,32 @@ requires the changed skill:
 - **The judge now names such a run.** A case says what an authoring about it holds (`serves`). An accepted request
   holding none of those words reads `off_case`, apart from met and not met. The five invented strategy cases carry
   `serves`, and the cases are re-frozen with it.
-- **The record:** both arms are re-run on 8fac8adb after the Spark's qualification window. That record, with both
-  arms' answers, is added here by the PR that ships the skill. A prediction that fails there is reported as failed,
-  and the skill doesn't ship on that version.
+- **The second pair, on 8fac8adb** (`roblox-skills-v5-today-8fac` and `-revised-8fac`, the Spark lane, 2026-12-02,
+  text at cad9e8d0; 3 generations, seed 7; re-judged with the copy's baseline attributes). Met, today then revised:
+  - gameplay-rate 0 → 2 of 3, and gameplay-progression 0 → 0;
+  - b1 2 → 3, and b2 2 → 1;
+  - hud-text, title-screen, unobservable, saved-state and both development cases 3 of 3 in both;
+  - none off case. strategy-capture was not valid in both arms: today's prompt no longer reproduces a 2.8-era capture.
+
+  **Read against the predictions:**
+  - **1 failed:** progression's named check held a stuck gauge in both arms.
+  - **2 failed:** one generation in each arm left the twentieth turn unread.
+  - **3 held.**
+  - **So the text at cad9e8d0 doesn't ship.**
+- **What the records showed was partly the case's and the judge's:**
+  - **The valve case never said the valve exists today.** One generation rightly proved every turn headless, since
+    a move to a part the change adds can't be played on today's game, as rule 7 says.
+  - **The rule judged a sound check against the wrong readings.** Its named-check rule judged "the gauge reads 0
+    after Play" against the turn's before-and-after pairs.
+  - **b2's lost generation** compared two readings, as the skill teaches for a value that changes, against a case
+    stating single readings, which no comparison meets. It also gave no `Band:`, which is the skill's miss.
+- **The revision:**
+  - **The case:** the valve case says the valve is there today and does nothing.
+  - **The judge:** a named-check rule may say `compares: true`, and then judges only checks that compare two
+    readings. A comparing check against single readings reads `not_judged`, with why, never not met.
+  - **Rule 7** reads a count one action moves as a change from a reading taken before it.
+  - **The self-review** asks a comparison for its band.
+  - **The re-run:** the pair is re-run on 8fac8adb with the same settings, on the next frozen commit.
 
 **Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 8 (D1). The scope and the cases were
 agreed with the Spark lane.
