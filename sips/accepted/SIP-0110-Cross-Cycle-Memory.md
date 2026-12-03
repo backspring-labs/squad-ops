@@ -4085,7 +4085,11 @@ instrument is recorded and never authored.
   recorded as running, beside runs, campaigns and the lease. A replay doesn't take the box's lease, and a cycle can
   be created while one runs: the two then share the engine's streams.
 - **No live replay has run through this path yet.** The tests run it through the agent-side handler in process,
-  from the request to the stored records. A replay on the deploy is read after this merges.
+  from the request to the stored records. A replay on the deploy needs a way to start one inside the runtime's
+  own process: the runtime's reply router is the one consumer of each agent's reply queue, so a second process
+  can't run a replay beside it. That way is the routes' slice, and the first live replay is read there. Two
+  loaded checks hold what a deploy can show until then: the agent's registry holds the task, bound to its
+  handlers, and the runtime builds, sweeps and stops its runner.
 
 **Still to build for item 9:** the routes and the approval that cites a replay by id (§5at). The scope is the
 owner's ruling under SIP-0062.
