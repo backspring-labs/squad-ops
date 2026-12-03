@@ -82,6 +82,10 @@ class ReplayPlan:
         their eligible lessons, and the scheduled authorings among ``scheduled`` that are its
         own. With ``validity_only`` it checks each case's instrument and authors nothing."""
         ids = [e for e, r in self.role_of.items() if r == role]
+        if scheduled:
+            # A scheduled part carries only the cases it authors: the agent checks a case's
+            # instrument before each authoring, and the others' aren't its to check again.
+            ids = [e for e in ids if any(e == s[0] for s in scheduled)]
         return {
             "experiment_id": self.manifest["experiment_id"],
             "cases": [dict(self._cases[e]) for e in ids],
