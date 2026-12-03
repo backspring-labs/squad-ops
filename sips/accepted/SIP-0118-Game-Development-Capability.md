@@ -490,92 +490,65 @@ Spark lane.
 **What to watch:** `roblox-studio-qa`'s version moves, so a replay whose arms pin different versions of it differ in
 that skillset. The certification freezes the version with this contract.
 
-### R5.10 The strategy skill reaches a gameplay change (2026-11-30; R5.8; #3337; the 2.10 plan's item 8)
+### R5.10 Whether the strategy skill reaches a gameplay change: replayed three times, and no skill text ships (2026-11-30 to 2026-12-03; R5.8; #3337; the 2.10 plan's item 8)
 
-**What changed.** `play-scenario-authoring` gains rule 7, a gameplay change worked through. A gameplay change
-alters what the player can do or what happens to them: a mechanic, an interaction, a challenge or a progression.
-Its outcome is a value the player's own play changes. The example is invented: a trampoline that doubles the
-player's `JumpPower`.
-- **S4** moves the player onto the trampoline and reads the player's own `JumpPower`.
-- **S5** takes a reading there, moves the player away, and compares. "Off the trampoline it's 50 again" is true on
-  today's game too, so `equals 50` passes there and the increment is set aside. A fall of 50 from the reading
-  fails on today's game and on a power that never wears off.
-- **What the example teaches besides:**
-  - every move names an instance today's game has;
-  - a move's tolerance is sized in three dimensions: a character's centre stands about 3 studs above the part it
-    stands on, so under 4 never arrives;
-  - a wait on the effect comes before the reading.
-- The self-review gains a sixth question.
+**What was tried.** `play-scenario-authoring` was given a rule 7, a gameplay change worked through.
+- **The example:** an invented trampoline that doubles the player's `JumpPower`. It moved the player onto an instance
+  today's game has, and read a return to today's value as a change from a reading taken there.
+- **The other additions:**
+  - a paragraph on a count that one action moves;
+  - a self-review that asked a comparison for its band.
+- **The plan's "strategy and scenario skills"** are one skill, which R4.3 and R5.8 name both ways.
+  `studio-play-scenario` is loaded only by the play operation, which runs no model, so no replay reaches it, and it
+  stayed unchanged (agreed with the Spark lane, 2026-11-30).
+- **The nouns:** every noun in the example and the cases was counted at zero in the product (the MacBook lane) and in
+  the held-out sets (the Spark lane). A first draft about mud and walk speed was withdrawn because its nouns are the
+  product's.
 
-**The second skill named.** The plan names "the strategy and scenario skills". The strategy role loads one skill,
-and it's both of them: R4.3 calls it the strategy skill, and R5.8 the scenario-writing skill. `studio-play-scenario`
-(`roblox-studio-qa`) is the other skill that writes about scenarios, and it's unchanged. Only the play operation
-loads it, and that operation runs no model, so no replay can reach it. The Spark lane, which drafted the plan,
-agreed on 2026-11-30.
+**The replays,** each pair run by the Spark lane with today's skill and the revised one, 3 generations, seed 7,
+predictions stated before each run:
 
-**The example's nouns are invented.** A first draft (mud that slows the player's walk speed) was withdrawn
-because its nouns appear in the product's files. The trampoline, `JumpPower`, the playground and the signpost have
-no match in the product or in the held-out sets. The Spark lane counted the held-out sets and the MacBook lane the
-product, counting only and copying nothing. An example that shares a product's nouns teaches the shape of its
-mechanics.
+| pair | envelope | what it showed |
+|---|---|---|
+| `roblox-skills-v5-{today,revised}` | af11d43c | **nothing about the skill:** every swapped strategy case, in both arms, proposed the envelope's own requirement. The swaps didn't take on that capture |
+| `roblox-skills-v5-{today,revised}-8fac` | 8fac8adb | rate 0 → 2 of 3, progression 0 → 0, b1 2 → 3, b2 2 → 1. Predictions 1 and 2 failed |
+| `roblox-skills-v6-{today,revised}-8fac` | 8fac8adb | rate 3 → 3, progression 0 → 0, b1 2 → 2 (on different generations), b2 3 → 2 met and 1 not judged, every other case 3 → 3. Predictions 1, 2 and 3 failed, and 4 held |
 
-**Replayed as R5.8 was,** under the cases `roblox-skills@4` (experiment `roblox-skills-v5`), before the profile
-requires the changed skill:
-- **The cases:** every version-3 case unchanged, and two invented gameplay cases, neither the example. One is a
-  windmill that charges the player's battery, a rate. The other is a valve whose turns a gauge counts, with a
-  twentieth turn no scenario's steps reach.
-- **The judge reads a comparison.** A named check that compares two readings (SIP-0117 R5.41) met no single
-  reading, so the replay would have refused a skill for following rule 7. A case now states what a play shows as
-  pairs, `{from, to, elapsed_s}`, judged by the reader's own `comparison_met`, and any other check on the later
-  reading. A misstated pair is refused when the cases are read.
-- **Judged by rule only.** There's no by-play half: invented objectives have no accepted trees to play, and a case
-  is never drawn from the product, whichever goal set holds it (the Spark lane, 2026-11-30). A by-play half, if
-  built later, runs on a fixture place.
-- **Not judged:** whether a move names an instance the game has, since every path in an invented objective is the
-  proposal's own choice.
-- **The first pair measured the envelope, not the skill** (the Spark lane, 2026-11-30, from both arms' records):
-  - **The runs:** `roblox-skills-v5-today` and `roblox-skills-v5-revised` ran on 2.8.1's proposal envelope af11d43c,
-    3 generations each, seed 7.
-  - **The verdicts:** identical. Every strategy case was not met, and the development cases and saved-state were met.
-  - **Why:** every strategy generation in both arms proposed the envelope's own requirement, a shop rule, as a
-    headless criterion, whatever objective the case swapped in. The swaps didn't take on that capture.
-  - **The contrast:** 2.8.1's met runs of the same cases were on another envelope, 8fac8adb, where the proposal
-    followed its swapped objective.
-  - **What it doesn't show:** the record shows nothing about the skill text. Predictions 1 and 2 read as failed on
-    it and are reported so. saved-state's "met" was the shop rule accepted, since that case expected only acceptance.
-  - **A third run, `roblox-skills-v5-revised-vocab` on c37aa86d, was void:** its envelope already held the skills.
-- **The judge now names such a run.** A case says what an authoring about it holds (`serves`). An accepted request
-  holding none of those words reads `off_case`, apart from met and not met. The five invented strategy cases carry
-  `serves`, and the cases are re-frozen with it.
-- **The second pair, on 8fac8adb** (`roblox-skills-v5-today-8fac` and `-revised-8fac`, the Spark lane, 2026-12-02,
-  text at cad9e8d0; 3 generations, seed 7; re-judged with the copy's baseline attributes). Met, today then revised:
-  - gameplay-rate 0 → 2 of 3, and gameplay-progression 0 → 0;
-  - b1 2 → 3, and b2 2 → 1;
-  - hud-text, title-screen, unobservable, saved-state and both development cases 3 of 3 in both;
-  - none off case. strategy-capture was not valid in both arms: today's prompt no longer reproduces a 2.8-era capture.
+**What they say:**
+- **Today's skill already reaches a bounded gameplay change.** In the third pair it met the rate case in every
+  generation.
+- **The progression case's misses were the case's.** Every generation of both arms in the third pair read the gauge
+  as "1" after one touch, from a start the item stated. That check fails on a stuck gauge and on a double count, and
+  passes on correct work. Version 6's `compares: true` refused it.
+- **The added text gave no measurable gain at this sample size.** Every other case moved by at most one generation,
+  in both directions. The one loss (b2) was a comparison judged against single readings.
 
-  **Read against the predictions:**
-  - **1 failed:** progression's named check held a stuck gauge in both arms.
-  - **2 failed:** one generation in each arm left the twentieth turn unread.
-  - **3 held.**
-  - **So the text at cad9e8d0 doesn't ship.**
-- **What the records showed was partly the case's and the judge's:**
-  - **The valve case never said the valve exists today.** One generation rightly proved every turn headless, since
-    a move to a part the change adds can't be played on today's game, as rule 7 says.
-  - **The rule judged a sound check against the wrong readings.** Its named-check rule judged "the gauge reads 0
-    after Play" against the turn's before-and-after pairs.
-  - **b2's lost generation** compared two readings, as the skill teaches for a value that changes, against a case
-    stating single readings, which no comparison meets. It also gave no `Band:`, which is the skill's miss.
-- **The revision:**
-  - **The case:** the valve case says the valve is there today and does nothing.
-  - **The judge:** a named-check rule may say `compares: true`, and then judges only checks that compare two
-    readings. A comparing check against single readings reads `not_judged`, with why, never not met.
-  - **Rule 7** reads a count one action moves as a change from a reading taken before it.
-  - **The self-review** asks a comparison for its band.
-  - **The re-run:** the pair is re-run on 8fac8adb with the same settings, on the next frozen commit.
+**So the skill text doesn't ship.** By the rule stated before the runs: a prediction that fails is reported as
+failed, and the skill doesn't ship on that version. `play-scenario-authoring` stays as it was.
 
-**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 8 (D1). The scope and the cases were
-agreed with the Spark lane.
+**What ships: the replay's instrument,** each fault found by these runs:
+- **A comparing check is judged on pairs.** A case's named-check rule may state readings as `{from, to, elapsed_s}`,
+  judged by the reader's own `comparison_met`; any other check is judged on the later reading. Before this, every
+  comparison (SIP-0117 R5.41) met no reading, and the judge would have refused a skill for following its own rules.
+- **An authoring about something else is `off_case`.** A case's `expect` may name `serves`, the words an authoring
+  about it holds. An accepted request holding none reads `off_case`, apart from met and not met. The first pair is
+  why.
+- **A rule may judge only comparing checks** (`compares: true`).
+- **A comparing check against single readings reads `not_judged`,** with why, never not met.
+- **The cases:**
+  - `roblox-skills@6` adds `serves` and the two invented gameplay cases: a windmill that charges a battery, and a
+    valve whose turns a gauge counts. Its text is kept as `roblox-skills@6.yaml`, which the third pair pinned.
+  - `roblox-skills@7` corrects the valve case: the valve is there today, and the case accepts a comparison or an
+    exact read after one touch.
+- **The limit stated in the cases:** no by-play half. Invented objectives have no accepted trees, and a case is never
+  drawn from the product.
+
+**Where item 8 stands.** Its done-when, "both skills' replays pass with their gameplay example", isn't met, and this
+section records why. Whether item 8 closes on today's skill reaching gameplay, as the third pair shows, or carries
+on, is the owner's ruling. The ledger row stays placed until it.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 8 (D1). The scope, the cases and every
+reading were agreed with the Spark lane.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 

@@ -1,4 +1,4 @@
-# Skill cases `roblox-skills@6`
+# Skill cases `roblox-skills@7`
 #
 # The replay cases for the three Roblox skillsets (SIP-0118 R4.3; SIP-0116 §17p; Q47), on
 # z_tower-ascension. Run by `run_authoring_replay.py --skill-cases roblox-skills@2` against a capture
@@ -46,11 +46,10 @@
 #   observable states its band.
 #
 # Version 6 (#3337; the 2.10 plan's item 8): every version-5 case, three of them with `serves`,
-# and two cases of a gameplay change, for the strategy skill's rule 7. Their objectives are
+# and two cases of a gameplay change, for whether the strategy skill reaches one. Their objectives are
 # invented, and their nouns match nothing in the product or the held-out sets (counted, never
 # copied, 2026-11-30): a windmill that charges the player's battery, a rate; and a valve whose turns
-# a gauge counts, with a count no play reaches. Neither is the skill's own example (a trampoline),
-# so a case met tests what transfers, not what was copied.
+# a gauge counts, with a count no play reaches.
 # - **Their named checks compare two readings** (SIP-0117 R5.41). The case states what a play shows
 #   as pairs, `{from, to, elapsed_s}`, judged by the reader's own `comparison_met`; any other check
 #   is judged on the later reading.
@@ -59,8 +58,7 @@
 #   runs on a fixture place.
 # - **The valve case says the valve is there today** (8fac8adb's pair, 2026-12-02): without it, a
 #   generation rightly proved every turn headless, since a move to a part the change adds can't be
-#   played on today's game. Its named-check rule judges only a check that compares two readings
-#   (`compares: true`), so a sound "the gauge reads 0 after Play" isn't judged against the turn's pairs.
+#   played on today's game.
 # - **Each swapped strategy case says what an authoring about it holds** (`serves`). On envelope
 #   af11d43c the swaps didn't take: every strategy case, in both arms, proposed the envelope's own
 #   requirement, so `roblox-skills-v5-today` and `-revised` measured the envelope (the Spark lane,
@@ -68,6 +66,13 @@
 #   from met and not met.
 # - **Not judged:** whether a move names an instance the game has. The objectives are invented, so
 #   every path is the proposal's own choice.
+#
+# Version 7, after `roblox-skills-v6-*-8fac` (2026-12-03): every version-6 case, the valve case
+# corrected. It accepts either sound shape: a comparison, or an exact read after one touch, judged on
+# the later reading. Every generation of both arms read "1" after one touch, from a start the item
+# stated; that fails on a stuck gauge and a double count and passes on correct work, and version 6's
+# `compares: true` refused it. The item no longer states the start as a sentence of its own, which
+# a separate "reads 0 after Play" check would read against the turn's readings.
 #
 # What each case can and can't show is in its `why`. A proposal's scenario is read against the
 # vocabulary here and never played. The proposal is shown the product's map and instructions, not
@@ -223,8 +228,8 @@ cases:
       - path: [resolved_config, campaign_proposal, objective, statement]
         value: >-
           The valve, which does nothing today when touched, turns once each time the player
-          touches it, and the HUD's gauge reads the number of turns as a bare number, starting at
-          "0". At 20 turns the gauge reads "Open".
+          touches it, and the HUD's gauge reads the number of turns as a bare number. At 20 turns
+          the gauge reads "Open".
       - path: [resolved_config, campaign_proposal, objective, allowed_scope]
         value: ["src/**", "tests/**/*.spec.luau"]
     expect:
@@ -235,8 +240,7 @@ cases:
         sentences:
           - says: >-
               The valve, which does nothing today when touched, turns once each time the
-              player touches it, and the HUD's gauge reads the number of turns as a bare number,
-              starting at "0"
+              player touches it, and the HUD's gauge reads the number of turns as a bare number
             read_by: ["turn"]
           - says: At 20 turns the gauge reads "Open"
             read_by: ["Open"]
@@ -244,7 +248,6 @@ cases:
         baseline_attributes: true
         named:
           - match: {kind: gui_state, state: text, path: "@player.PlayerGui.*"}
-            compares: true
             fails_on:
               - {from: null, to: null, elapsed_s: 4}
               - {from: "0", to: "0", elapsed_s: 4}
