@@ -4081,8 +4081,9 @@ instrument is recorded and never authored.
 **Limits, said so they aren't read as done.**
 - **Records are kept at the settlement.** A replay the runtime's own restart interrupts keeps none: the startup
   sweep knows only that it was running.
-- **Nothing holds the box for a replay.** A measurement window's exclusivity is still the operator's to keep: the
-  engine switch's check doesn't read a running replay.
+- **A running replay holds the box against an engine switch, and nothing else.** The switch's check reads replays
+  recorded as running, beside runs, campaigns and the lease. A replay doesn't take the box's lease, and a cycle can
+  be created while one runs: the two then share the engine's streams.
 - **No live replay has run through this path yet.** The tests run it through the agent-side handler in process,
   from the request to the stored records. A replay on the deploy is read after this merges.
 

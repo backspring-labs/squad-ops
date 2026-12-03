@@ -210,7 +210,8 @@ def psql(sql: str) -> str:
 
 
 def box_work() -> list[str]:
-    """What holds the box: runs in flight and open campaigns. Empty means the switch may hold it."""
+    """What holds the box: runs in flight, open campaigns, a lease and running replays. Empty
+    means the switch may hold it."""
     held = []
     runs = psql("select count(*) from cycle_runs where status in ('running','queued','paused')")
     if runs != "0":
@@ -226,6 +227,11 @@ def box_work() -> list[str]:
     )
     if lease:
         held.append(f"the {lease} holds the box's lease")
+    # SIP-0110 §5av (#3205): a replay the runtime is running authors on the engine, in no run
+    # and no campaign. A switch under it would end it interrupted.
+    replays = psql("select count(*) from memory_replays where state = 'running'")
+    if replays != "0":
+        held.append(f"{replays} replay(s) running")
     return held
 
 

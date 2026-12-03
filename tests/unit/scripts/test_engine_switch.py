@@ -735,7 +735,7 @@ def test_a_switch_waits_for_the_one_in_progress_and_touches_nothing_past_the_wai
 def test_the_switch_reads_a_held_lease_as_work_on_the_box(monkeypatch, lease, held):
     """SIP-0109 §24dw (#2287). Bug caught: a switch moving the engine an operator's lease holds
     the box for, mid-session, because only runs and campaigns were read."""
-    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": lease}
+    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": lease, "memory_replays": "0"}
 
     def psql(sql):
         return next(v for table, v in answers.items() if f"from {table}" in sql)
@@ -743,6 +743,27 @@ def test_the_switch_reads_a_held_lease_as_work_on_the_box(monkeypatch, lease, he
     monkeypatch.setattr(es, "psql", psql)
 
     assert es.box_work() == held
+
+
+@pytest.mark.parametrize(
+    ("running", "held"),
+    [("2", ["2 replay(s) running"]), ("0", [])],
+    ids=["replays are running", "none is"],
+)
+def test_the_switch_reads_a_running_replay_as_work_on_the_box(monkeypatch, running, held):
+    """SIP-0110 §5av (#3205). Bug caught: a switch stopping the engine under a replay the
+    runtime is running, which belongs to no run and no campaign, so nothing else reads it."""
+    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": "", "memory_replays": running}
+    asked = []
+
+    def psql(sql):
+        asked.append(sql)
+        return next(v for table, v in answers.items() if f"from {table}" in sql)
+
+    monkeypatch.setattr(es, "psql", psql)
+
+    assert es.box_work() == held
+    assert any("from memory_replays where state = 'running'" in sql for sql in asked)
 
 
 def test_a_switch_refused_for_a_held_box_stops_nothing_and_restores_nothing(
