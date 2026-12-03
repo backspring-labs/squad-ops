@@ -24,6 +24,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **A store for replays an API client asks for** (SIP-0110 §5au; #3205's second slice, the 2.10 plan's item 9):
+  `memory_replays` (migration `1795`) and five methods on the memory store's port. A replay keeps its frozen
+  manifest, who asked, its records and how it ended: `completed`, `interrupted` (the runtime restarted or the agent
+  was recreated: never the model's answer) or `failed`. It settles once, so a late answer can't overwrite an
+  interruption. Nothing writes one yet: the dispatched run and the routes follow.
 - **Engine-arm readings count thinking runaways, and a tuning round is read by seam** (2.10 Phase 0, #3310):
   `engine_arms.py compare` reports each arm's truncations and its runaways (a reply cut at its cap with every token
   spent on thinking, SIP-0111 §4), which the Flash Next selection guide compares. `engine_arms.py tuning` reports

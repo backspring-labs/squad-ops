@@ -3978,6 +3978,37 @@ item from counting on that item.
 **Who ruled:** the owner, on 2026-11-27, and the 2.10 plan, adopted 2026-11-29 (item 12). The design was agreed with
 the Spark lane on 2026-11-30.
 
+## 5au. A replay the runtime runs is kept by the store, as built (2026-12-03, §0.6, §0.11; #3205, the 2.10 plan's item 9, its second slice; the Spark lane)
+
+**What this adds.** §0.11's replay writes its records to a directory on the box that ran it. A replay an API client
+asks for is kept by the memory store instead (`squadops.memory.replay_runs`; migration `1795`'s `memory_replays`):
+- **what it holds:** the replay's id, its project, the principal that asked and when, the manifest it was frozen
+  with, its state, its records, and when and why it ended;
+- **the manifest never changes** after the replay is recorded;
+- **its state** is `running`, then exactly one of three endings, kept apart:
+  - `completed`: every scheduled authoring ran and its records are whole. A case that fails its instrument validity
+    is a record of a completed replay;
+  - `interrupted`: the runtime restarted, or the role's agent was recreated, while it ran. It says nothing about the
+    lesson, and is never read as the model's answer;
+  - `failed`: it couldn't run.
+
+**A replay settles once.** The first settlement stands, in the domain function and in the store's write, so an
+agent's late answer can't turn an interrupted replay into a completed one. An interruption or a failure says why;
+a completed replay carries no reason.
+
+**What's refused at the start:** a replay with no project, no principal, or a manifest that names no experiment or
+no case. Such a row is one an approval could cite.
+
+**The port** (`CrossCycleMemoryStorePort`) gains `record_replay`, `record_replay_settled`, `get_replay`,
+`list_replays` and `list_running_replays`. The last is what a restarted runtime reads to settle what a dead process
+left running.
+
+**Not built here.** Nothing writes a replay yet: the dispatched run, the routes and the approval that cites a replay
+by id are the next slices (§5at). An approval may cite only a `completed` replay, and that check is built with the
+approval's slice.
+
+**Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9. The Spark lane built this slice.
+
 ## 6. Mode neutrality: cycle, duty, and ambient utilization
 
 Phase 1 implements the cycle-mode loop, but the substrate is designed so duty- and
