@@ -4124,7 +4124,8 @@ generations and its seed. A field it doesn't take is refused by its shape, so a 
   not be able to spend model time on the box, and one who may test a lesson need not be able to write one.
 
 **The ruling this rests on.** The scope is an auth-boundary change, so it is the owner's ruling under SIP-0062
-(the 2.10 plan's item 9). SCOPE_RULING
+(the 2.10 plan's item 9). **Pending:** this paragraph is completed with the owner's own words before the PR that
+carries it merges, and the scope's holders above are changed to match if the ruling differs.
 
 **The first live replay** is read on the deploy once this merges, through the route (§5av's limit).
 
