@@ -271,6 +271,12 @@ class CycleRegistryPort(ABC):
         """A run's recorded envelopes, in capture order (empty for a run with none)."""
         raise NotImplementedError(f"{type(self).__name__} does not record authoring envelopes")
 
+    async def get_authoring_envelopes(self, envelope_ids: Sequence[str]) -> list[dict[str, Any]]:
+        """The recorded envelopes among ``envelope_ids``, in capture order, whichever run each
+        belongs to (SIP-0110 §5av; #3205). An id no row holds is simply absent from the answer:
+        the caller compares what it asked for with what came back, and names what's missing."""
+        raise NotImplementedError(f"{type(self).__name__} does not record authoring envelopes")
+
     @abstractmethod
     async def get_run_verification_summary(self, run_id: str) -> RunVerificationSummary | None:
         """One run's persisted verification roll-up, or None (#682 waiver validation)."""

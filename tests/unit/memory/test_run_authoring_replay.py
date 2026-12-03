@@ -110,7 +110,7 @@ def test_a_held_rubric_is_pinned_by_the_text_its_version_names():
     """#2274 edited the rubric from @2 to @3 in place, so an experiment naming @2 was read by @3's
     text. Each version names its own file's text, and @2's is kept for the results scored with it."""
     envelopes = [_envelope("env_1", T, "cyc_a")]
-    rubrics = _SCRIPT.parent / "replay_rubrics"
+    rubrics = _SCRIPT.parents[2] / "src" / "squadops" / "memory" / "replay_rubrics"
 
     pinned = {
         version: runner.plan(

@@ -1,0 +1,27 @@
+# SIP-0110 §5at–§5av (#3205, the 2.10 plan's item 9): a replay the runtime dispatches.
+checks:
+  - id: "3205-agent-holds-the-replay-bound-to-its-handlers"
+    what: the strategy agent's registry holds the replay task, bound to the registry it sits in, so a dispatched replay runs on the agent's own handlers (SIP-0110 §5av)
+    container: squadops-nat
+    code: |
+      from squadops.bootstrap.handlers import create_handler_registry
+      registry = create_handler_registry(roles=["strat"])
+      handler = registry.get("memory.replay_authoring")
+      print(type(handler).__name__, handler._handlers is registry, "strategy.propose_increment" in registry.list_task_types())
+    expect: "AuthoringReplayHandler True True"
+  - id: "3205-runtime-runs-replays"
+    what: the runtime builds its replay runner at startup, settles what a restart left running, stops it before the pool closes, and reads the packaged rubrics (SIP-0110 §5av)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.runtime import main
+      from squadops.memory.rubrics import held_rubric_text
+      start = inspect.getsource(main._init_cycle_subsystem)
+      stop = inspect.getsource(main._stop_work)
+      print(
+          "state.replay_runner = _replay_runner(" in start,
+          "await interrupt_replays_left_running(state.memory_store)" in start,
+          "await state.replay_runner.stop()" in stop,
+          held_rubric_text("lesson.criterion_already_satisfied@3") is not None,
+      )
+    expect: "True True True True"
