@@ -803,3 +803,95 @@ def test_a_misstated_serves_is_refused_when_the_cases_are_read(serves):
 
     with pytest.raises(SkillCasesError, match="serves is a list"):
         read_cases(text)
+
+
+# #3337, from 8fac8adb's records: a rule on pairs judged a check of something else, and a rule on
+# single readings judged a check that compares two. Invented values: a gauge a valve's turns count.
+
+_GAUGE_PATH = {"kind": "gui_state", "path": "@player.PlayerGui.HUD.Gauge", "state": "text"}
+
+
+def _gauge(expect, cid="S1"):
+    return {
+        "id": cid,
+        "statement": "The gauge counts the valve's turns",
+        "surface_kind": "scenario",
+        "observable": "Played. The gauge rose by one. Fails on: a gauge that never counts.",
+        "scenario": {
+            "setup": [],
+            "steps": [{"action": "take_reading", "name": "g0", "observe": _GAUGE_PATH}],
+            "assertions": [{"id": "g", "observe": _GAUGE_PATH, "expect": expect}],
+            "named_assertion": "g",
+        },
+    }
+
+
+_TURN = {"op": "changed_by", "from": "g0", "band": [0.5, 1.5], "as": "number"}
+_COMPARED = {
+    "match": {"kind": "gui_state", "path": "@player.PlayerGui.*"},
+    "compares": True,
+    "fails_on": [
+        {"from": "0", "to": "0", "elapsed_s": 4},
+        {"from": "0", "to": "2", "elapsed_s": 4},
+    ],
+    "passes_on": [{"from": "0", "to": "1", "elapsed_s": 4}],
+}
+
+
+@pytest.mark.parametrize(
+    ("criteria", "verdict", "says"),
+    [
+        # A start check beside the comparing one: the rule reads only the comparison.
+        ([_gauge({"op": "equals", "value": "0"}, "S0"), _gauge(_TURN)], MET, None),
+        # The start check alone: no criterion compares, and that's named.
+        ([_gauge({"op": "equals", "value": "0"}, "S0")], NOT_MET,
+         "no criterion's named check compares two readings of"),
+        # A comparison that holds a stuck gauge is still caught.
+        ([_gauge({"op": "changed_by", "from": "g0", "band": [0, 1.5], "as": "number"})], NOT_MET,
+         "passes on a broken build reading {'from': '0', 'to': '0'"),
+    ],
+)  # fmt: skip
+def test_a_rule_that_compares_judges_only_the_checks_that_compare(criteria, verdict, says):
+    """Bugs caught: a sound check of another sentence (the gauge reads 0 after Play) failed
+    against post-touch pairs; a case with no comparing check read as met; and a loose comparison
+    let through."""
+    judged = judge({"scenario_rules": {"named": [_COMPARED]}}, _record(*criteria))
+
+    assert judged["verdict"] == verdict, judged
+    if says:
+        assert any(says in f for f in judged["findings"]), judged["findings"]
+
+
+def test_a_comparing_check_against_single_readings_isnt_judged():
+    """b2's lost generation on 8fac8adb. Bug caught: a check that follows the skill's 'compare
+    with an earlier reading' read as passing on no correct build, when the case's readings are
+    single values a comparison can never meet."""
+    single = {**_COMPARED, "fails_on": ["0", None], "passes_on": ["1"]}
+    single.pop("compares")
+
+    judged = judge({"scenario_rules": {"named": [single]}}, _record(_gauge(_TURN)))
+
+    assert judged["verdict"] == NOT_JUDGED
+    assert judged["findings"] == [
+        "S1: its named check compares two readings, and the case states single readings for "
+        "kind=gui_state path=@player.PlayerGui.*, so it isn't judged"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("entry", "says"),
+    [
+        ({**_COMPARED, "compares": "yes"}, "compares is true"),
+        ({**_COMPARED, "passes_on": ["1"]}, "compares judges pairs"),
+        ({**_COMPARED, "colour": "red"}, "has unknown keys"),
+    ],
+)
+def test_a_misstated_compares_rule_is_refused(entry, says):
+    """Bug caught: a rule that can't be read as written silently judging nothing."""
+    text = _CASES.replace(
+        'expect: {stop: "no scenario:"}',
+        "expect: " + __import__("json").dumps({"scenario_rules": {"named": [entry]}}),
+    )
+
+    with pytest.raises(SkillCasesError, match=says):
+        read_cases(text)
