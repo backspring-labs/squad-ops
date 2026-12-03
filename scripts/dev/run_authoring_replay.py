@@ -14,7 +14,7 @@ freezes the experiment manifest, and runs each case in the agent container of it
 
 ``lessons.yaml`` is a list of ``{revision_id, text, cited_observations: [source ids]}``. A manifest is
 frozen: rerunning a named experiment with anything changed is refused; name a new one. A rubric the
-repository holds (``replay_rubrics/``, each file headed by its id and version) is pinned by its text:
+repository holds (``src/squadops/memory/replay_rubrics/``, each file headed by its id and version) is pinned by its text:
 the manifest records the named version's hash, and a version no file holds is refused (#2313).
 
 **A skills replay** (SIP-0116 §17p; Q47) tests a skillset's skills on the deploy's own models before
@@ -63,11 +63,10 @@ from pathlib import Path, PurePosixPath
 _HERE = Path(__file__).resolve().parent
 _REPO = _HERE.parents[1]
 _POSTGRES = "squadops-postgres"
-_RUBRICS = _HERE / "replay_rubrics"
+_RUBRICS = _HERE.parents[1] / "src" / "squadops" / "memory" / "replay_rubrics"
 _SKILL_CASES = _HERE / "skill_replay_cases"
 _SPEC_ARGV = (".tools/lune", "run", "tests/run.luau")
 _SPEC_TIMEOUT_SECONDS = 300
-_RUBRIC_HEADER = re.compile(r"# Rubric `(?P<name>[^`@]+)@(?P<version>[^`]+)`")
 sys.path.insert(0, str(_HERE))
 from verify_authoring_envelopes import _container_for  # noqa: E402
 
@@ -188,23 +187,19 @@ def _run_in(container: str, payload: dict) -> list[dict]:
 def rubric_text(rubric_id: str) -> str | None:
     """The text a rubric id's version names, or None for a label no rubric file holds (#2313).
 
-    Each file's first line names the rubric and the version it holds, so an id names a text, not a
-    label: a held rubric named at a version no file holds is refused, since its outputs would be
-    read by another version's text."""
-    name, _, version = rubric_id.rpartition("@")
-    held: dict[str, Path] = {}
-    for path in sorted(_RUBRICS.glob("*.md")):
-        header = _RUBRIC_HEADER.fullmatch(path.read_text(encoding="utf-8").partition("\n")[0])
-        if header and header["name"] == name:
-            held[header["version"]] = path
-    if not held:
-        return None
-    if version not in held:
+    The rubrics are the package's (``squadops.memory.rubrics``, SIP-0110 §5av), each file headed
+    by its id and version, so an id names a text, not a label: a held rubric named at a version
+    no file holds is refused, since its outputs would be read by another version's text."""
+    from squadops.memory.rubrics import RubricVersionNotHeld, held_rubric_text
+
+    try:
+        return held_rubric_text(rubric_id, _RUBRICS)
+    except RubricVersionNotHeld as exc:
+        held = ", ".join("@" + v for v in exc.versions)
         raise SystemExit(
-            f"--rubric {rubric_id}: the repository holds {name} at "
-            f"{', '.join('@' + v for v in sorted(held))}; a version is read by its own text"
-        )
-    return held[version].read_text(encoding="utf-8")
+            f"--rubric {rubric_id}: the repository holds {exc.name} at {held}; "
+            "a version is read by its own text"
+        ) from exc
 
 
 def plan(args, envelopes: list[dict], lessons: list) -> tuple[dict, dict]:

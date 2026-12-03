@@ -735,10 +735,40 @@ def test_a_switch_waits_for_the_one_in_progress_and_touches_nothing_past_the_wai
 def test_the_switch_reads_a_held_lease_as_work_on_the_box(monkeypatch, lease, held):
     """SIP-0109 §24dw (#2287). Bug caught: a switch moving the engine an operator's lease holds
     the box for, mid-session, because only runs and campaigns were read."""
-    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": lease}
+    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": lease, "memory_replays": "0"}
 
     def psql(sql):
+        if "to_regclass" in sql:
+            return "t"
         return next(v for table, v in answers.items() if f"from {table}" in sql)
+
+    monkeypatch.setattr(es, "psql", psql)
+
+    assert es.box_work() == held
+
+
+@pytest.mark.parametrize(
+    ("table", "running", "held"),
+    [
+        ("t", "2", ["2 replay(s) running"]),
+        ("t", "0", []),
+        ("f", None, []),
+    ],
+    ids=["replays are running", "none is", "the database predates the replay store"],
+)
+def test_the_switch_reads_a_running_replay_as_work_on_the_box(monkeypatch, table, running, held):
+    """SIP-0110 §5av (#3205). Bugs caught: a switch stopping the engine under a replay the
+    runtime is running, which belongs to no run and no campaign, so nothing else reads it; and
+    a database migrated before the replay store failing every switch on a table it lacks."""
+    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": ""}
+
+    def psql(sql):
+        if "to_regclass('public.memory_replays')" in sql:
+            return table
+        if "from memory_replays where state = 'running'" in sql:
+            assert running is not None, "the count was asked of a table the database lacks"
+            return running
+        return next(v for name, v in answers.items() if f"from {name}" in sql)
 
     monkeypatch.setattr(es, "psql", psql)
 

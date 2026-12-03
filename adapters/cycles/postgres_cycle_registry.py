@@ -746,6 +746,18 @@ class PostgresCycleRegistry(CycleRegistryPort):
             )
         return [dict(row["envelope"]) for row in rows]
 
+    async def get_authoring_envelopes(self, envelope_ids: Sequence[str]) -> list[dict[str, Any]]:
+        """The recorded envelopes among ``envelope_ids``, in capture order."""
+        if not envelope_ids:
+            return []
+        async with self._retry.acquire(self._pool) as conn:
+            rows = await conn.fetch(
+                "SELECT envelope FROM authoring_envelopes WHERE envelope_id = ANY($1::text[]) "
+                "ORDER BY captured_at, envelope_id",
+                list(envelope_ids),
+            )
+        return [dict(row["envelope"]) for row in rows]
+
     async def record_failure_records(
         self, cycle_id: str, last_run_id: str, records: tuple[FailureRecord, ...]
     ) -> int:
