@@ -10,6 +10,7 @@ already had once, in the other direction (#1256).
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from squadops.capabilities.handlers.fault_injection import (
     FAULTS,
     INJECTED_TASKS,
     LUAU_CLIENT_THROW,
+    RUN_MARK_UNSET,
     RUNTIME_SEAMS,
     FaultScope,
     UnknownFault,
@@ -28,6 +30,7 @@ from squadops.capabilities.handlers.fault_injection import (
     declared_faults,
     held_through_pass,
     inject,
+    run_mark,
     validate_declaration,
 )
 
@@ -1931,6 +1934,23 @@ class TestTheClientThatStopsAtStart:
         ``"Instance"``."""
         assert LUAU_CLIENT_THROW.startswith('if typeof(game) == "Instance" then error(')
         assert "__squadops_injected_fault__" in LUAU_CLIENT_THROW
+
+    def test_the_thrown_error_names_the_run_it_was_injected_in(self):
+        """#3272. Bugs caught: the mark left unset where a cycle's emission is really faulted, so
+        two runs throw the same text and a repair's prompt that quotes an older run's error
+        reads as told about this one; a mark that differs between two tasks of one run, which a
+        reader working it out from a task id couldn't match; the squad's own text rewritten."""
+        first = _inject(_LUAU_EMISSION, "task-run_0a1b-m003-development.develop", [_CLIENT_STOPS])
+        again = _inject(_LUAU_EMISSION, "task-run_0a1b-m004-development.develop", [_CLIENT_STOPS])
+        other = _inject(_LUAU_EMISSION, "task-run_9f9f-m003-development.develop", [_CLIENT_STOPS])
+
+        mark = run_mark("task-run_0a1b-m000-qa.run_remote_operation")
+        assert re.fullmatch(r"run mark [0-9a-f]{12}", mark)
+        thrown = LUAU_CLIENT_THROW.replace(RUN_MARK_UNSET, mark)
+        assert first.replace(thrown + "\n", "", 1) == _LUAU_EMISSION
+        assert again == first
+        assert run_mark("task-run_9f9f-m003-development.develop") != mark
+        assert mark not in other and RUN_MARK_UNSET not in other
 
     def test_a_change_with_no_client_script_is_unchanged(self):
         """Inert, not mis-aimed: with no client script the fault reads unapplied, which the

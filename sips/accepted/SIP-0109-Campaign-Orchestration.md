@@ -7906,3 +7906,35 @@ SIP-0117's R5.32 amendment named this as not done.
   first.
 
 **Who ruled.** The 2.10 plan, adopted by the owner on 2026-11-29, takes #3272 with its item 11. The Spark lane built it.
+
+### 24en. The instrument for §24em's played proof: a run's own mark, and a reader of the repair's prompt (2026-12-04, §10 row 8; #3272)
+
+**What changed.** Two things, so that §24em can be shown on a live Campaign. Neither changes what a Campaign does.
+- **The diagnostic's thrown error carries its run's own mark.** `luau_client_throws_at_start` throws
+  `… the client stops at start [run mark <12 hex digits>]`, the digits taken from the run id
+  (`fault_injection.run_mark`). Every task of a run gives the same mark, and no other run's does.
+- **A reader** (`scripts/dev/repair_prompt_proof.py`) takes a failed run and its repair run. It reads the failed
+  run's stored plays for the script errors that carry the mark, and the repair run's stored developer prompts for
+  three things, each looked for on its own: the mark, the error's file and its line.
+
+**Why a mark.** Without one, a generic sentence or an older Campaign's brief satisfies "the prompt names the
+error". The mark ties the failed run's play reading to the repair's prompt exactly. The three are matched apart so
+that a change in how the brief words an error fails nothing (both points are the MacBook lane's, from its review of
+the design).
+
+**What the reader's pass means:** every play of the failed run named the marked error, and one developer prompt of
+the repair run holds the mark, the file and the line. It prints counts, offsets and lengths, and never a file's name
+or a prompt's text.
+
+**What it doesn't show.** #3272's done-when has a second clause: a repair cycle "run with the fault left in its own
+candidate" fixes it. A repair builds afresh on the increment's bound baseline, with the failed cycle's record as its
+brief and none of its files (`bound_launch`, `prior_cycle`). So a fault is in a repair's candidate only when the
+model writes it again, and that clause is a measurement of a model, which no planted fault can stand in for. Whether
+#3272 closes on the first clause is the owner's ruling, asked on 2026-12-04.
+
+**Not yet run.** The proof needs two cycles' plays on the Studio worker. Its prediction, written before any launch:
+the failed cycle's plays each read `setup_failed` with the marked error among their script errors; the repair
+cycle's developer prompt holds the mark, the file and the line; the repair cycle's plays execute.
+
+**Who ruled:** the 2.10 plan takes #3272 with item 11. The Spark lane built the instrument; the design was reviewed by
+the MacBook lane.
