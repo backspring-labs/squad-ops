@@ -545,3 +545,106 @@ def test_a_reading_given_back_with_no_sentence_of_its_own_still_says_the_repair_
         "repair": "dispatched",
         "repair_not_applied": "the correction's repair was not applied to the candidate",
     }
+
+
+# --- #3430: a repair whose own script doesn't compile isn't replayed -----------------------------
+
+_FOUND = f"syntax: {SCREEN}:3: Expected ')' (to close '(' at line 2), got 'return'"
+
+
+def _repair_with_its_compile(status: str, reason: str):
+    """A setup correction's repair of the screen's script, with the row its own compile banked."""
+    from squadops.execution.correction_runner import CorrectionProtocolResult
+
+    return CorrectionProtocolResult(
+        correction_path="patch",
+        repair_artifacts=[{"name": SCREEN, "content": "local p = {}\nreturn p\n", "type": "code"}],
+        repair_typed_checks=(
+            {
+                "environment": "agent:dev",
+                "checks": [
+                    {
+                        "check": "acceptance:luau_compiles",
+                        "severity": "error",
+                        "status": status,
+                        "reason": reason,
+                        "params": {"file": SCREEN},
+                        "actual": {"stage": "syntax", "diagnostics": [_FOUND]},
+                    }
+                ],
+            },
+        ),
+    )
+
+
+def _accepting(executor, replays: list):
+    """The executor's own patch acceptance, with the play's rerun recorded in ``replays``. What
+    is stood in is what comes before the verifier: the repair's write authorization and the
+    tree it is laid over."""
+    from squadops.execution.patch_acceptance import PatchAcceptance, _PatchSubject
+
+    async def reexecute_operation(*args, **kwargs):
+        replays.append(kwargs.get("repair_artifacts") or args)
+        raise _Replayed
+
+    acceptance = PatchAcceptance(
+        reexecute_repaired_suite=None,
+        reexecute_operation=reexecute_operation,
+        enforce_frozen_ownership=None,
+        emit_integrity_evidence=None,
+        enforce_compliance_budget=None,
+        read_repaired_suite_on_head=None,
+    )
+    acceptance._authorize_repair_artifacts = lambda artifacts, *a, **k: artifacts
+    acceptance._build_patch_subject = lambda _e, _r, artifacts, **k: _PatchSubject(
+        resolved_config={},
+        criteria=[],
+        patched_artifacts=artifacts,
+        workspace_files={},
+        file_owned=[],
+        runners=(),
+    )
+    executor._patch_acceptance = acceptance
+
+
+class _Replayed(Exception):
+    """The play was dispatched again."""
+
+
+async def test_a_setup_correction_whose_script_doesnt_compile_is_given_back_unplayed(world):
+    """Wiring: ``screen`` then ``route``, as the dispatcher calls them for a play, through the
+    executor's own patch acceptance and the verifier. Bug caught (#3430): the play's task has no
+    typed criterion, so the retest decided, and the retest is a second play that reads the same
+    setup failure. The run's record never said the repair didn't compile."""
+    router, state, _cycle, asked = _live_router(
+        _Vault(BASELINE), [_repair_with_its_compile("failed", "syntax")]
+    )
+    replays: list = []
+    _accepting(router.executor, replays)
+    refused = await router.screen(_played(CANDIDATE))
+
+    action = await router.route(refused)
+
+    assert (action, asked, replays) == ("accept_patch", [0], [])
+    kept = _kept(router.held["patched_result"])
+    assert kept["repair_not_applied"] == (
+        "correction attempt 0: repair REJECTED by patch verification (repaired_file_check) "
+        f"— luau_compiles: syntax ({_FOUND})"
+    )
+    assert state.correction.accepted_repair_task_ids == set()
+
+
+async def test_a_setup_correction_whose_script_compiles_goes_on_to_its_play(world):
+    """Bug caught: the rule refusing every repair of a play, so no setup failure is ever
+    corrected in the run."""
+    router, _state, _cycle, _asked = _live_router(
+        _Vault(BASELINE), [_repair_with_its_compile("passed", "ok")]
+    )
+    replays: list = []
+    _accepting(router.executor, replays)
+    refused = await router.screen(_played(CANDIDATE))
+
+    with pytest.raises(_Replayed):
+        await router.route(refused)
+
+    assert len(replays) == 1

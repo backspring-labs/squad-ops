@@ -659,9 +659,8 @@ at syntax, and an unchanged dependant of a module whose return the change droppe
 mutations of the new code are each caught.
 
 **Its limits:**
-- **A repair that doesn't compile still reaches its retest** (#3430). The repair's failing row is evidence the
-  verifier records and rejects nothing on, as for every injected check. So a setup correction whose patch doesn't
-  parse is retested by a play.
+- **A repair that doesn't compile still reached its retest** when this section was written (#3430): the repair's
+  failing row was evidence the verifier recorded and rejected nothing on. R5.15 closes it.
 - **Types aren't checked.** The plan's "syntax and types" would need `luau-analyze` and the engine's type
   definitions, a second pinned binary. It isn't built, and no row claims it.
 - **A deleted or renamed module** isn't a dependant's failure here: an emission adds and replaces files, and the old
@@ -729,6 +728,41 @@ ignored, a remove that takes a folder, a key renamed, and so on). Each fails a t
 GUI, the local player). The ledger row stays placed for it.
 
 **Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 5 (D1). The Spark lane built this part.
+
+### R5.15 A repair is held to the compile of the scripts it wrote (2026-12-04; R5.13; SIP-0117 R5.38, R5.44; #3430)
+
+**What changed.** A check's spec can declare that it holds a repair to its own files (`CheckSpec.repair_gate`), and
+`luau_compiles` does. When a repair's own run of such a check fails, on a file the repair itself wrote, the verifier
+rejects the patch (`repaired_file_check`) and the refusal carries every finding the row held: the stage, the file and
+the line.
+
+**The evidence.** Read while building R5.13, then run. A framework-injected check is no criterion of the failed
+task and no file-owned contract criterion, so the verifier recorded a repair's failing row and decided nothing on
+it. A play's task carries no typed criterion at all, so its repair read `unverifiable: no_typed_criteria`, "the
+retest decides", and the retest is a play. A setup correction (SIP-0117 R5.38) whose patch didn't compile was
+therefore played again, to read the setup failure it was sent to repair. That is the play R5.13 set out to save.
+
+**As built:**
+
+| Part | As built | Why |
+|---|---|---|
+| **Which checks** | Only one that declares `repair_gate`. `luau_compiles` is the only one | For every other injected check the retest finds the fault at no greater cost. Turning each into a gate changes what every stack's repairs are accepted on, which wants a replay over stored repairs first |
+| **Which rows** | An executed failure, at blocking severity, on a file the repair itself wrote | Monotone, as the file-owned gate is (#870, #1229): a pass, a skip (no Lune where it ran) or the tool's own failure changes nothing. A file another role wrote is never charged to this repair (#1259) |
+| **Where it is read** | Before the verifier's "nothing to evaluate" answer, from the repair's rows alone | That answer is what handed a play's repair to its retest |
+| **What the refusal says** | The check, the stage, and each finding: `luau_compiles: syntax (syntax: <file>:<line>: <message>)` | A stage alone tells the next round nothing it can act on |
+| **What follows for a play** | R5.44's routing: the play isn't dispatched again. A setup failure's play is given back as it was read, and its record says the repair wasn't applied and why, which the next cycle's repair brief carries (SIP-0109 §24em) | The route already existed for a repair that wrote nothing |
+
+**The tests:** `test_patch_verification_repair_gate.py` at the verifier (the rejection, and six rows that must not
+reject), and two in `test_setup_failure_correction.py` that enter at the dispatcher's two calls for a play, `screen`
+then `route`, through the executor's own patch acceptance: a correction whose script doesn't compile is given back
+unplayed with the compiler's finding in its record, and one whose script compiles goes on to its play. Seven
+mutations of the rule are each caught.
+
+**Its limit.** The rule reads the repair's own row, so it holds only where the repairing role's image has Lune
+(R5.13). Where it doesn't, the row is skipped and the repair goes to its retest, as before.
+
+**Who ruled:** found and built by the Spark lane under the 2.10 plan's item 11, whose purpose it completes. The
+MacBook lane agreed the fix was the Spark's.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 

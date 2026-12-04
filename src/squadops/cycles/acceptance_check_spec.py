@@ -185,6 +185,12 @@ class CheckSpec:
     applicable_extensions: frozenset[str] = frozenset()
     framework_injected: bool = False
     injection_scope: str = "file"
+    #: #3430: an executed failure of this injected check, on a file a repair itself wrote,
+    #: rejects the repair's patch at verification, with what the check found. For a check whose
+    #: fault the retest can only find by spending what the check exists to save: a script that
+    #: doesn't compile is found by a play, on the Studio worker. Every other injected check's
+    #: failing row stays evidence, and its repair goes to the retest as it always did.
+    repair_gate: bool = False
     failure_ownership: str = field(kw_only=True)
     qa_available: bool = field(kw_only=True)
     signature_participation: bool = field(kw_only=True)
@@ -844,6 +850,7 @@ CHECK_SPECS: dict[str, CheckSpec] = {
         path_params=frozenset({"file"}),
         framework_injected=True,
         example={"file": "src/Shared/Modules/Pricing.luau"},
+        repair_gate=True,
         notes=(
             "Applied by the framework to every .luau file a task emits; never authored. It "
             "names the stage that failed: syntax (the file doesn't compile), static "
