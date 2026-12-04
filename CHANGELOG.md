@@ -30,6 +30,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   or the script itself when another requires it, doesn't compile or returns nothing). Lune compiles and nothing is
   run. The dev and qa agent images install the pinned Lune from a per-role `pinned-tools.txt`. A require the reader
   can't follow is left unread and never fails.
+- **The harness's other five programs run under Lune** (#3334; SIP-0118 R5.14; the 2.10 plan's item 5, its second
+  part): `identity`, `script_marks`, `sync`, `baseline` and `map` are run by the regression suite, entered at the
+  `place` functions the worker calls them through, so each program's answer is read by its own reader. The stand-in
+  datamodel can be written to and keeps a place, and its `_G`, between calls.
 - **The harness's observe program is run under Lune by the regression suite** (SIP-0118 R5.11; #3334, the 2.10
   plan's item 5, its first part). The text the worker sends to Studio is run unchanged against a stand-in
   datamodel (`tests/luau/`), in 20 cases over the observer's whole answer vocabulary. One case puts #3298's defect

@@ -91,7 +91,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
-| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part is built; a product's client module and the other harness programs remain) | **placed** | 2.10, #3334 |
+| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; a product's client module remains) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (R5.13: the check; #3309 is SIP-0117 R5.44, and #3272's played proof stays open on its own issue) | **shipped** | 2.10 (PR #3431; closed #3339) |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
@@ -676,6 +676,59 @@ SIP-0109 §24em (PR #3412), and its played proof stays open on #3272.
 
 **Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 11 (D1, D6). The owner agreed to Lune
 inside an agent image, pinned and checked by digest, on 2026-12-04 in the Spark session. The Spark lane built it.
+
+### R5.14 The harness's other five programs run under Lune, from the functions the worker calls them through (2026-12-04; R5.11; SIP-0117 R3.6, R5.39; #3334; the 2.10 plan's item 5, its second part)
+
+**What changed.** `identity`, `script_marks`, `sync`, `baseline` and `map` are run by the regression suite, as
+R5.11 runs `observe`. With them, every Luau program the worker sends is run by a test.
+
+**Where a test enters.** At the `place` function the worker calls: `confirm_unpublished`, `marked_scripts`,
+`_run_sync`, `baseline`, `read_map` and `map_entries`. The session it is handed (`lune_studio.LuneStudio`) renders
+the program as the real session does and runs that text under Lune against a described world. So the program's
+answer is read by that function's own reader. That seam, between the two languages, is the one no test crossed: the
+Python tests stand in for Studio above the programs, and R5.11 read `observe`'s answer directly.
+
+**As built:**
+
+| Part | As built | Why |
+|---|---|---|
+| **Several calls into one place** | The driver takes a third file. After a call it writes the world as the program left it, and the program's `_G`, and the next call starts from both | `baseline` and `map` keep a snapshot in `_G` between pages, and `sync` writes the place. Studio keeps both between calls |
+| **A world per datamodel** | The edit place, a play session's Server and its Client are separate worlds, each with its own `_G`. A program asked for in a datamodel it doesn't run in is refused before it is run, as the session refuses it | A play session's two datamodels hold different trees |
+| **The stand-in can be written to** | A `Name`, a `Parent` or a property can be set, `Instance.new` makes an instance, and `Destroy` removes one | `sync` does all four |
+| **More of what a program reads** | Tags (`CollectionService:GetTags`), `GetDescendants`, `GetAttributes`, `RunService:IsEdit` and `IsRunning`, `game.PlaceId` and `GameId`, and the engine's `Vector3`, `Color3` and `CFrame` as `typeof` names them | Each is read by one of the five |
+| **JSON as the engine writes it** | The stand-in's `HttpService` writes an empty table as `[]` | Lune's own encoder writes `{}`. `marked_scripts` reads a list, and on a place with no marked script the first run of its test failed on exactly that |
+
+**The tests,** `test_roblox_studio_harness_programs_under_lune.py`, 17 cases:
+- **identity:** an unpublished place in edit is confirmed; a published one, or one with a play running, is never
+  written to;
+- **script marks:** only scripts in the three synced folders are named, the client's folder three deep; a place
+  without the folders names none;
+- **sync:** a write makes its folders and sets the source; a script whose class changed keeps the scripts inside it;
+  a remove takes a script and never a folder, and the short count refuses the sync; anything but a script class is
+  refused by the program;
+- **baseline:** one exact line per instance, same-named siblings told apart, a synced folder's contents and the
+  camera left out; small pages add up to the one read; a place that changes between pages is still one snapshot; a
+  part moved a hundredth of a stud is named with what changed;
+- **map:** what a scenario can address and how (a control behind a hidden panel isn't actionable; the character is
+  walked once, as the player's); a server with two players walks neither as the session's; the wrong datamodel is
+  refused by name; small pages add up.
+
+**Do the tests catch a defect in a program?** 21 defects were put into the five programs' text, one at a time (a
+sibling's index dropped, a page's `next` one too far, the snapshot walked again on every page, a hidden ancestor
+ignored, a remove that takes a folder, a key renamed, and so on). Each fails a test.
+
+**Its limits:**
+- **The stand-in is not the engine** (R5.11's limit stands). A part here holds only the properties its world
+  describes, and the others read `unreadable`; in Studio every part has them all.
+- **Numbers are doubles here.** The engine holds a `CFrame`'s components as 32-bit floats, so a value's last shown
+  digits differ from Studio's. The tests read that a small move is shown, never what Studio would print for it.
+- **`sync` is entered at `_run_sync`,** below `place.sync`. The read-back around it uses StudioMCP's own tools, whose
+  answers this stand-in doesn't model.
+
+**Still owed by item 5:** a product's client module tested under Lune, with stand-ins for the client services (input,
+GUI, the local player). The ledger row stays placed for it.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 5 (D1). The Spark lane built this part.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
