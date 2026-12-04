@@ -13,7 +13,14 @@ from __future__ import annotations
 
 import dataclasses
 
-from adapters.remote_execution.game_dev_roblox_studio.session import CALLED_TOOLS, tool_check
+import pytest
+
+from adapters.remote_execution.game_dev_roblox_studio.session import (
+    CALLED_TOOLS,
+    READ_ONLY_TOOLS,
+    StudioMcpSession,
+    tool_check,
+)
 from squadops.remote_execution.models import OperationStatus
 from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
     PROVED,
@@ -82,3 +89,13 @@ async def test_a_play_runs_after_studio_rewrites_a_tool_it_never_calls(tmp_path)
     result = await _runner(_played(tmp_path, tools=live_tools), proved_on=proved).run(_request())
 
     assert result.status is OperationStatus.COMPLETED, result.reason
+
+
+def test_a_session_that_could_send_a_tool_the_proof_doesnt_cover_is_refused():
+    """The Spark lane's review of #3427. Bug caught: a tool given a send path (as screen_capture
+    once was) while CALLED_TOOLS isn't updated, so it goes out under a pin that never read its
+    definition. The set is the one place a sendable tool is named."""
+    with pytest.raises(ValueError, match="http_get would be sent under a proof"):
+        StudioMcpSession(["x"], allowed=READ_ONLY_TOOLS | {"http_get"})
+
+    StudioMcpSession(["x"], allowed=READ_ONLY_TOOLS)  # every default tool is covered

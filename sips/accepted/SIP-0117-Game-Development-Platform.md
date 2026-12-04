@@ -2690,6 +2690,12 @@ things:
 
 A definition change in a tool it never sends no longer moves the pin. Each tool's own digest (#3230) still names
 every change, in the qualification record's `tools_changed` and in a refusal.
+- **What a sendable tool needs:** a session refuses, at construction, a tool it could send outside `CALLED_TOOLS`,
+  so the set is the one place one is named. A new send path (as `screen_capture` once was) has to add its tool there
+  first (the Spark lane's review).
+- **Every earlier proof reads `NotProved` once after this ships.** It was written in the old digest. The refusal then
+  says the tools were proved on another digest "(no tool was added, removed or changed)", because the per-tool digests
+  and names all match. That is the change of digest, and one requalification per worker writes the new one.
 
 **The evidence.** Studio updated itself to 0.749.0.7491426. Requalifying the Mac's worker on it (2026-12-04, the
 owner's "go"), play 1 completed with both assertions passing. Play 2 then read `not_executed: NotProved`: the reset

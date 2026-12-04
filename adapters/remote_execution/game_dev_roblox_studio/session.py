@@ -182,6 +182,14 @@ class StudioMcpSession:
             raise ValueError(
                 f"{HARNESS_TOOL} runs only the harness's programs, never a direct call"
             )
+        # #3425: the worker's proof covers whole only the tools it can send, so a tool this
+        # session could call outside them would go out under a pin that never read it.
+        uncovered = sorted(allowed - CALLED_TOOLS)
+        if uncovered:
+            raise ValueError(
+                f"{', '.join(uncovered)} would be sent under a proof that doesn't cover "
+                "it: add it to CALLED_TOOLS first"
+            )
         self._harness = harness
         self._command = tuple(command)
         self._allowed = allowed
