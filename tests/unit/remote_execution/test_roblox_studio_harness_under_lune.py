@@ -15,8 +15,6 @@ shown, and ``@player`` naming one of several players.
 from __future__ import annotations
 
 import json
-import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -28,18 +26,6 @@ pytestmark = [pytest.mark.domain_orchestration]
 
 _REPO = Path(__file__).resolve().parents[3]
 _DRIVER = _REPO / "tests" / "luau" / "run_harness_program.luau"
-
-
-@pytest.fixture(scope="module")
-def lune() -> str:
-    """Lune's path. CI installs it (``scripts/dev/install_lune.py``), so its absence there fails;
-    a box without it skips, naming the install."""
-    found = shutil.which("lune")
-    if found:
-        return found
-    if os.environ.get("CI"):
-        pytest.fail("Lune isn't installed in CI: run scripts/dev/install_lune.py before the suite")
-    pytest.skip("Lune isn't installed: python scripts/dev/install_lune.py")
 
 
 def _character(*children: dict) -> dict:

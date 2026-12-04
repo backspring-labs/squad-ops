@@ -284,11 +284,11 @@ def is_check_applicable(check_name: str, file_path: str) -> bool:
 #: ``pytest``/``npm``/``npx``/``tsc`` are provisioned but reach no safelisted form. They
 #: stay because this set describes the environment, not the vocabulary; the subset rule
 #: runs one way only. This set is the UNION over the agent images; the per-role truth is
-#: the provisioning data itself (``agents/instances/<role>/system-packages.txt`` and
-#: ``npm-global-packages.txt``), which ``required_tooling`` below is checked against role
+#: the provisioning data itself (``agents/instances/<role>/system-packages.txt``,
+#: ``npm-global-packages.txt`` and ``pinned-tools.txt``), which ``required_tooling`` below is checked against role
 #: by role — ``tsc`` was added 2026-09-01 after the rebuild that provisioned it (#939).
 CHECK_ENV_TOOLS: frozenset[str] = frozenset(
-    {"python", "python3", "pytest", "node", "npm", "npx", "pyflakes", "tsc"}
+    {"python", "python3", "pytest", "node", "npm", "npx", "pyflakes", "tsc", "lune"}
 )
 
 
@@ -513,6 +513,13 @@ CHECK_UNDEFINED_NAMES = "undefined_names"
 #: task that wrote it.
 CHECK_UNTERMINATED_SOURCE = "unterminated_source"
 
+#: SIP-0118 R5.13 (#3339): a changed Luau script compiles, its requires name modules the
+#: tree holds, and what it requires, and what requires it, would load. In 2.9's second
+#: rehearsal a candidate's client module didn't parse; every play read ``setup_failed`` and
+#: the repair cycle repeated the fault (#3304). The play names the file and line since #3306,
+#: but only after a play is spent. This is the producing task's own check, before any play.
+CHECK_LUAU_COMPILES = "luau_compiles"
+
 #: #1217: a bare-specifier import naming a package the workspace never declares.
 #: `unresolved_imports` (#591) deliberately ignores anything outside the workspace,
 #: so nothing covered this boundary and a qa test importing
@@ -675,6 +682,14 @@ EMISSION_LANGUAGES: frozenset[str] = frozenset({".py", ".js", ".jsx", ".ts", ".t
 #: An entry whose gap no longer exists fails too, so the list stays exactly as large
 #: as reality — the same two-sided shape as requirements/constraint-exceptions.txt.
 DECLARED_COVERAGE_GAPS: dict[str, dict[str, str]] = {
+    CHECK_LUAU_COMPILES: dict.fromkeys(
+        (".py", ".js", ".jsx", ".ts", ".tsx"),
+        "It compiles Luau, with Luau's own compiler, and reads Luau's requires. Each of "
+        "these languages has its own gates for the same faults: undefined_names and "
+        "unterminated_source on all five, module_imports on Python and frontend_compiles "
+        "on the frontend's four. No emission in them is checked less for this check's "
+        "not reading it.",
+    ),
     CHECK_DOM_ANCHOR_QUERIES: dict.fromkeys(
         (".py",),
         "A pytest suite exercises HTTP endpoints through TestClient and renders no DOM; "
@@ -810,6 +825,34 @@ CHECK_SPECS: dict[str, CheckSpec] = {
             "Applied by the framework to JS/TS emissions: every bare-specifier "
             "import must be declared in the nearest package.json, or be a Node "
             "builtin. Relative and absolute paths are unresolved_imports' business."
+        ),
+        failure_ownership=OWNERSHIP_PRODUCT,
+        qa_available=True,
+        signature_participation=True,
+        outcome_contribution=True,
+        replayable=True,
+        blocking_default="error",
+    ),
+    CHECK_LUAU_COMPILES: CheckSpec(
+        name=CHECK_LUAU_COMPILES,
+        # Lune, one pinned release (scripts/dev/install_lune.py), declared per role in
+        # agents/instances/<role>/pinned-tools.txt.
+        required_tooling=frozenset({"lune"}),
+        applicable_extensions=frozenset({".luau"}),
+        required_params=frozenset({"file"}),
+        param_types={"file": str},
+        path_params=frozenset({"file"}),
+        framework_injected=True,
+        example={"file": "src/Shared/Modules/Pricing.luau"},
+        notes=(
+            "Applied by the framework to every .luau file a task emits; never authored. It "
+            "names the stage that failed: syntax (the file doesn't compile), static "
+            "analysis (a require in it names a module the tree doesn't hold) or module "
+            "loading (a module it requires, or the file itself when another script "
+            "requires it, doesn't compile or returns no value). It compiles under Lune and "
+            "runs nothing, so what a script does when it runs is the play's to report. A "
+            "require it can't follow is left unread and never fails. Where Lune isn't "
+            "installed the check skips (missing_tooling)."
         ),
         failure_ownership=OWNERSHIP_PRODUCT,
         qa_available=True,
@@ -1429,6 +1472,11 @@ DECLARED_TOOLING_GAPS: dict[tuple[str, str], str] = {
         "Same as npm: no frontend emission from the builder, so undefined_names' tsc half "
         "never runs there. Declared rather than provisioned so the image stays what the "
         "role needs."
+    ),
+    ("builder", "lune"): (
+        "The builder assembles packaging and emits no Luau, and a game squad has no "
+        "builder (SIP-0118 R4.3), so luau_compiles never applies to its artifacts. The day "
+        "an assemble emits a .luau file this entry must go and the role must provision it."
     ),
 }
 

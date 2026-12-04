@@ -45,6 +45,7 @@ from squadops.cycles.acceptance_check_spec import (
     CHECK_DOM_ANCHOR_QUERIES,
     CHECK_ENDPOINT_DEFINED,
     CHECK_FILL_SLOT_SIGNATURE,
+    CHECK_LUAU_COMPILES,
     CHECK_SPECS,
     CHECK_UNDEFINED_NAMES,
     CHECK_UNTERMINATED_SOURCE,
@@ -58,6 +59,7 @@ from squadops.cycles.acceptance_check_spec import (
 )
 from squadops.cycles.container_packaging import packaging_findings
 from squadops.cycles.fill_slot_integrity import signature_divergences
+from squadops.cycles.luau_compile_check import LUNE, LuneFailed, LuneUnavailable, read_compile
 from squadops.cycles.source_termination import (
     SCANNABLE_EXTENSIONS,
     check_termination,
@@ -450,6 +452,68 @@ class UnterminatedSourceCheck(BaseCheck):
                 size_bytes=len(source),
             )
         return CheckOutcome.passed(file=str(params["file"]))
+
+
+#: How many findings a failed ``luau_compiles`` row carries to the pass that repairs it. The
+#: rest are counted (``diagnostic_count``): one module that returns nothing can break every
+#: script that requires it.
+LUAU_COMPILE_DIAGNOSTICS_SHOWN = 20
+
+
+@register_check(CHECK_LUAU_COMPILES)
+class LuauCompilesCheck(BaseCheck):
+    """A changed Luau script compiles, and what it requires and what requires it would load
+    (SIP-0118 R5.13, #3339).
+
+    The failure's ``reason`` is the stage that failed: ``syntax``, ``static_analysis`` or
+    ``module_loading`` (``luau_compile_check``). Injected onto the producer's own ``.luau``
+    files, so a script that doesn't parse is charged to the task that wrote it, before a play
+    is spent finding it out.
+
+    **It runs nothing.** Lune compiles the files and the requires are read from their text, so
+    a script that compiles and fails when it runs is still the play's to report. Where Lune
+    isn't installed the row is skipped (``missing_tooling``): the runtime's cross-check has no
+    stack toolchain, and the producing role's own row is the executed one (#1229).
+    """
+
+    async def evaluate(
+        self,
+        params: dict[str, Any],
+        workspace_root: Path,
+        *,
+        stack: str | None = None,
+    ) -> CheckOutcome:
+        try:
+            file_path = _safe_resolve(params["file"], workspace_root)
+        except _SafetyError as exc:
+            return CheckOutcome.error(reason=exc.reason)
+        if not file_path.is_file():
+            return CheckOutcome.failed(reason="file_not_found", file=str(params["file"]))
+        if file_path.suffix.lower() not in self.spec.applicable_extensions:
+            return CheckOutcome.skipped(reason="unsupported_file_extension")
+        root = workspace_root.resolve()
+        file = file_path.relative_to(root).as_posix()
+        try:
+            reading = await read_compile(file, root)
+        except LuneUnavailable:
+            return CheckOutcome.skipped(reason="missing_tooling", tool=LUNE)
+        except LuneFailed as exc:
+            return CheckOutcome.error(reason=str(exc))
+        reached = {
+            "file": file,
+            "requires": reading.requires,
+            "requires_unread": reading.unread,
+            "dependants": reading.dependants,
+        }
+        if reading.stage is None:
+            return CheckOutcome.passed(**reached)
+        return CheckOutcome.failed(
+            reason=reading.stage,
+            stage=reading.stage,
+            diagnostics=list(reading.diagnostics[:LUAU_COMPILE_DIAGNOSTICS_SHOWN]),
+            diagnostic_count=len(reading.diagnostics),
+            **reached,
+        )
 
 
 # --- undefined_names on JS/TS (#939) ---------------------------------------------------
