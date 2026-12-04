@@ -217,6 +217,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   bootstrap now pins it, so a re-bootstrap no longer moves production back to one stream. The single-stream recipe
   stays frozen as the control (SIP-0111 §9s).
 
+- **The skill replay's judge reads what the gameplay replays needed** (#3337; SIP-0118 R5.10; the 2.10 plan's item 8):
+  - a check that compares two readings is judged on before-and-after pairs, and one compared against single readings
+    reads not judged, with why;
+  - an authoring about something other than its case reads `off_case`;
+  - the cases `roblox-skills@6` and `@7` add two invented gameplay cases;
+  - three replays found the strategy skill's proposed gameplay text gave no measurable gain, so the skill is
+    unchanged.
+
 ### Fixed
 - **A correction that leaves a played candidate as it was isn't followed by a replay** (#3309; SIP-0117 R5.44; the
   2.10 plan's item 11, taken with it). A correction round used to answer "continue" for a played task, which

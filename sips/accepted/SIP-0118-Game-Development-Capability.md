@@ -489,6 +489,75 @@ Spark lane.
 
 **What to watch:** `roblox-studio-qa`'s version moves, so a replay whose arms pin different versions of it differ in
 that skillset. The certification freezes the version with this contract.
+
+### R5.10 Whether the strategy skill reaches a gameplay change: replayed three times, and no skill text ships (2026-11-30 to 2026-12-03; R5.8; #3337; the 2.10 plan's item 8)
+
+**What was tried.** `play-scenario-authoring` was given a rule 7, a gameplay change worked through.
+- **The example:** an invented trampoline that doubles the player's `JumpPower`. It moved the player onto an instance
+  today's game has, and read a return to today's value as a change from a reading taken there.
+- **The other additions:**
+  - a paragraph on a count that one action moves;
+  - a self-review that asked a comparison for its band.
+- **The plan's "strategy and scenario skills"** are one skill, which R4.3 and R5.8 name both ways.
+  `studio-play-scenario` is loaded only by the play operation, which runs no model, so no replay reaches it, and it
+  stayed unchanged (agreed with the Spark lane, 2026-11-30).
+- **The nouns:** every noun in the example and the cases was counted at zero in the product (the MacBook lane) and in
+  the held-out sets (the Spark lane). A first draft about mud and walk speed was withdrawn because its nouns are the
+  product's.
+
+**The replays,** each pair run by the Spark lane with today's skill and the revised one, 3 generations, seed 7,
+predictions stated before each run:
+
+| pair | envelope | what it showed |
+|---|---|---|
+| `roblox-skills-v5-{today,revised}` | af11d43c | **nothing about the skill:** every swapped strategy case, in both arms, proposed the envelope's own requirement. The swaps didn't take on that capture |
+| `roblox-skills-v5-{today,revised}-8fac` | 8fac8adb | rate 0 → 2 of 3, progression 0 → 0, b1 2 → 3, b2 2 → 1. Predictions 1 and 2 failed |
+| `roblox-skills-v6-{today,revised}-8fac` | 8fac8adb | rate 3 → 3, progression 0 → 0, b1 2 → 2 (on different generations), b2 3 → 2 met and 1 not judged, qa-capture not judged in both (its specs weren't run on the product), every other case 3 → 3. Predictions 1, 2 and 3 failed, and 4 held |
+
+b1 and b2 are the two cases held outside the repository since #3378 (`roblox-skills-private@1`, on the Spark),
+because they carry the product's own text.
+
+**What they say,** from the stored change requests and findings (the Spark lane's review of #3372):
+- **Today's skill reaches a bounded gameplay change on the rate case.** In the third pair it met it in every
+  generation.
+- **The progression case's misses were partly the case's.**
+  - **Five of its six authorings** in the third pair read the gauge as "1" after one touch: today g0 and g2, revised
+    g0, g1 and g2. That check fails on a stuck gauge and on a double count, and passes on correct work. Version 6's
+    `compares: true` refused it.
+  - **Today g1** wrote no scenario at all.
+  - **With only that refusal removed,** progression would read 1 of 3 under today's skill and 2 of 3 under the
+    revised one. That's read from the stored findings, and nothing was re-judged. Today's skill also left the
+    twentieth turn undeclared in two of three generations.
+- **The added text gave no measurable gain at this sample size.** Every other case moved by at most one generation,
+  in both directions. The one loss (b2) was a comparison judged against single readings.
+
+**So the skill text doesn't ship.** By the rule stated before the runs: a prediction that fails is reported as
+failed, and the skill doesn't ship on that version. `play-scenario-authoring` stays as it was.
+
+**What ships: the replay's instrument,** each fault found by these runs:
+- **A comparing check is judged on pairs.** A case's named-check rule may state readings as `{from, to, elapsed_s}`,
+  judged by the reader's own `comparison_met`; any other check is judged on the later reading. Before this, every
+  comparison (SIP-0117 R5.41) met no reading, and the judge would have refused a skill for following its own rules.
+- **An authoring about something else is `off_case`.** A case's `expect` may name `serves`, the words an authoring
+  about it holds. An accepted request holding none reads `off_case`, apart from met and not met. The first pair is
+  why.
+- **A rule may judge only comparing checks** (`compares: true`).
+- **A comparing check against single readings reads `not_judged`,** with why, never not met.
+- **The cases:**
+  - `roblox-skills@6` adds `serves` and the two invented gameplay cases: a windmill that charges a battery, and a
+    valve whose turns a gauge counts. Its text is kept as `roblox-skills@6.yaml`, which the third pair pinned.
+  - `roblox-skills@7` corrects the valve case: the valve is there today, and the case accepts a comparison or an
+    exact read after one touch.
+- **The limit stated in the cases:** no by-play half. Invented objectives have no accepted trees, and a case is never
+  drawn from the product.
+
+**Where item 8 stands.** Its done-when, "both skills' replays pass with their gameplay example", isn't met, and this
+section records why. Whether item 8 closes on today's skill reaching gameplay, as the third pair shows, or carries
+on, is the owner's ruling. The ledger row stays placed until it.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 8 (D1). The scope, the cases and every
+reading were agreed with the Spark lane.
+
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed
