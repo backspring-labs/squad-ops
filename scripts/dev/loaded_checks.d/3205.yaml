@@ -42,3 +42,18 @@ checks:
           ("POST", "/api/v1/projects/{project_id}/replays"),
       ], "memory:replay" in held, "memory:draft" in held, "memory:approve" in held)
     expect: "True True True False False"
+  - id: "3205-replay-goes-to-the-capturing-agent"
+    what: the runtime's replay runner takes no agent resolver and reads no squad profile; a plan carries each role's agent from its envelopes, and refuses an envelope that names none (SIP-0110 §5ay)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.runtime import main
+      from squadops.execution.replay_runner import ReplayRunner
+      from squadops.memory import replay_plan
+      print(
+          "agent_for_role" in inspect.signature(ReplayRunner.__init__).parameters,
+          "squad_profile" in inspect.getsource(main._replay_runner),
+          "agent_of" in replay_plan.ReplayPlan.__dataclass_fields__,
+          "envelopes that name no agent" in inspect.getsource(replay_plan._cases),
+      )
+    expect: "False False True True"

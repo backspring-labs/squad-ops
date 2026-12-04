@@ -73,7 +73,7 @@ class _Agent:
         )
 
 
-async def _world(envelope: dict, dispatch=None, agent_for_role=lambda role: "nat"):
+async def _world(envelope: dict, dispatch=None):
     store = InMemoryCrossCycleMemoryStore()
     captured = datetime.fromisoformat(envelope["captured_at"])
     await store.record_observations(
@@ -108,7 +108,6 @@ async def _world(envelope: dict, dispatch=None, agent_for_role=lambda role: "nat
         store=store,
         cycle_registry=_Cycles(envelope),
         dispatch=dispatch or agent.dispatch,
-        agent_for_role=agent_for_role,
         framework_git_sha="afdc2be48",
         rubric_text=lambda rubric_id: RUBRIC if rubric_id == "lesson.check@1" else None,
         clock=lambda: NOW,
@@ -231,25 +230,22 @@ async def test_a_case_that_fails_its_instrument_is_recorded_and_never_authored()
 
 
 @pytest.mark.parametrize(
-    ("change", "unserved", "says"),
+    ("change", "stored", "says"),
     [
-        ({"envelope_ids": ("sha256:nowhere",)}, False, "no stored envelope is sha256:nowhere"),
-        ({"revision_ids": ("pat_none@1",)}, False, "not this project's lesson revisions"),
-        ({"rubric": "lesson.other@1"}, False, "no held rubric is named lesson.other@1"),
-        ({}, True, "no agent serves role"),
+        ({"envelope_ids": ("sha256:nowhere",)}, {}, "no stored envelope is sha256:nowhere"),
+        ({"revision_ids": ("pat_none@1",)}, {}, "not this project's lesson revisions"),
+        ({"rubric": "lesson.other@1"}, {}, "no held rubric is named lesson.other@1"),
+        ({}, {"agent_id": ""}, "envelopes that name no agent"),
     ],
+    ids=["no such envelope", "another project's lesson", "a rubric not held", "no capturing agent"],
 )
 async def test_a_request_that_cant_be_planned_records_nothing_and_sends_nothing(
-    change, unserved, says
+    change, stored, says
 ):
-    envelope = await _captured_envelope()
-
-    def nobody(role):
-        raise LookupError(f"no enabled agent serves {role}")
-
-    store, runner, agent = await _world(
-        envelope, agent_for_role=nobody if unserved else (lambda role: "nat")
-    )
+    """The last case is §5ay's: a case is replayed on the agent that captured it, so an envelope
+    that names none can't be sent anywhere."""
+    envelope = {**await _captured_envelope(), **stored}
+    store, runner, agent = await _world(envelope)
 
     with pytest.raises(ReplayPlanRefused, match=says):
         await runner.start(envelope["project_id"], "admin", _request(envelope, **change))
