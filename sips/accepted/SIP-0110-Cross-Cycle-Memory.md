@@ -4162,6 +4162,43 @@ they aren't read from the replay.
 **Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9 ("the approval then cites the
 replay by id, not a path on one box", #3205). The Spark lane built this slice.
 
+## 5ay. A case is replayed on the agent that captured it (2026-12-04, §0.11, §5av, §5aw; #3205, the 2.10 plan's item 9; the Spark lane)
+
+**What changed.** §5av sent each role's cases to "the agent of its role", found in "the deploy's squad profile",
+and refused "a role no agent of the deploy's squad profile serves". The deploy has no one squad profile, so that
+is withdrawn. A role's cases now go to the agent their envelopes say authored them (`agent_id`, which every
+envelope records), and the replay reads no squad profile.
+
+**The evidence.** The first live replay, through the route, on 2026-12-04 (deploy `dep_ecbf00f4c6b8`, as the
+campaign supervisor): `POST /api/v1/projects/group_run/replays` answered 422, "no agent serves role strat:
+'PostgresSquadProfile' object has no attribute 'agents'". Two things were wrong:
+- **The wiring.** The runtime's state holds the squad-profile port, and the runner's resolver was handed it as a
+  profile. Slice 3's wiring test built its own state, with a profile in that place, so it passed.
+- **The design under it.** With the port read correctly there is still no right profile to ask. A cycle names its
+  squad profile at creation. The store's "active" profile is the one a cycle that names none would get, and on this
+  deploy it is the five-agent plumbing squad on a small model, while every stored envelope of the example project
+  was captured under one of two other profiles.
+
+**As built:**
+
+| Point | As built | Why |
+|---|---|---|
+| **The agent** | `ReplayPlan.agent_of`: each role's agent, read from its envelopes' `agent_id` | It is the agent the capture ran on. Of 4,637 stored envelopes on the deploy, all name one |
+| **The model** | Unchanged: the captured inputs carry the cycle's model for the agent (`agent_model`), and the replay runs the handler on those inputs | So the baseline arm asks the model the capture asked, whatever the agent's own default is |
+| **Refused at planning** | An envelope that names no agent, and a role whose envelopes were authored by more than one agent | A replay sends a role's cases as one experiment to one agent |
+| **An agent the deploy no longer runs** | Not checked at planning. Its task is never answered, the dispatcher's wait ends it, and the replay settles `interrupted` (§5av) | The runtime's state doesn't say which agents are listening, and a guess would refuse a replay an agent could run |
+| **`ReplayRunner`** | Takes no agent resolver. `main._replay_runner` reads nothing of the squad-profile port | Nothing is left for it to resolve |
+
+**The tests:**
+- `tests/unit/api/test_replay_runner_wiring.py` enters at `main._replay_runner` with the state as the runtime
+  builds it: a squad-profile port, here one that fails if anything of it is read. The task is published to the
+  capturing agent's queue;
+- `tests/unit/memory/test_replay_plan.py` holds `agent_of` and the two refusals, and `test_replay_runner.py` that
+  an envelope naming no agent records nothing and sends nothing.
+
+**Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9. The Spark lane built this, on
+what its own first live replay showed.
+
 ## 6. Mode neutrality: cycle, duty, and ambient utilization
 
 Phase 1 implements the cycle-mode loop, but the substrate is designed so duty- and

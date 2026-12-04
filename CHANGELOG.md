@@ -226,6 +226,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A lesson's replay goes to the agent that captured its case** (SIP-0110 §5ay; #3205, the 2.10 plan's item 9).
+  The first live replay through the route was refused, "no agent serves role strat": the runner asked the deploy's
+  squad profile for the role's agent, was handed the squad-profile store in its place, and no one profile would
+  have been right anyway, since each cycle names its own. Each role's cases now go to the agent their envelopes
+  name, and an envelope that names none is refused at planning.
 - **A correction that leaves a played candidate as it was isn't followed by a replay** (#3309; SIP-0117 R5.44; the
   2.10 plan's item 11, taken with it). A correction round used to answer "continue" for a played task, which
   dispatches the play again on the same tree. In the 2.9 window's case 1, two repairs wrote no file and each was

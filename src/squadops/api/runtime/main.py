@@ -84,7 +84,6 @@ from squadops.campaigns.progress import CampaignProgress
 from squadops.campaigns.projection import ProjectingCampaignRegistry
 from squadops.config import config_fingerprint, load_config, redact_config
 from squadops.config.schema import AppConfig
-from squadops.cycles.agent_config import resolve_agent_config
 from squadops.cycles.cycle_assessment import AssessorIdentity
 from squadops.execution.cycle_evidence import assess_cycle
 from squadops.execution.replay_runner import ReplayRunner, interrupt_replays_left_running
@@ -1084,7 +1083,6 @@ def _replay_runner(state, config, queue_adapter, cycle_registry) -> ReplayRunner
         store=state.memory_store,
         cycle_registry=cycle_registry,
         dispatch=dispatcher.dispatch_task,
-        agent_for_role=lambda role: resolve_agent_config(role, state.squad_profile).agent_id,
         framework_git_sha=resolve_git_sha() or "unknown",
     )
 

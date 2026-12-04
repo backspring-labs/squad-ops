@@ -133,6 +133,8 @@ def test_a_plan_freezes_the_experiment_from_the_stores_in_the_requests_order():
     }
     assert plan.role_of == {envelope_id(LATE): "qa", envelope_id(EARLY): "strat"}
     assert plan.roles == ("qa", "strat")
+    # §5ay: each role's cases go to the agent their envelopes say captured them.
+    assert plan.agent_of == {"qa": "eve", "strat": "nat"}
 
 
 def test_a_lesson_reaches_only_the_cases_its_evidence_predates_and_the_rest_is_recorded():
@@ -211,6 +213,17 @@ def test_an_agent_is_sent_its_own_roles_cases_the_stored_lesson_texts_and_its_pa
             {},
             {"envelopes": [EARLY, {**LATE, "role": ""}]},
             "envelopes that name no role",
+        ),
+        (
+            {},
+            {"envelopes": [EARLY, {**LATE, "agent_id": ""}]},
+            f"envelopes that name no agent: {envelope_id(LATE)}",
+        ),
+        (
+            {},
+            {"envelopes": [EARLY, {**LATE, "role": "strat"}]},
+            "role strat's envelopes were authored by more than one agent (eve, nat): a replay "
+            "sends a role's cases to one",
         ),
     ],
 )
