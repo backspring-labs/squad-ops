@@ -58,7 +58,6 @@ class ReplayRunner:
         store: CrossCycleMemoryStorePort,
         cycle_registry: CycleRegistryPort,
         dispatch: Dispatch,
-        agent_for_role: Callable[[str], str],
         framework_git_sha: str,
         rubric_text: Callable[[str], str | None] = held_rubric_text,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -66,7 +65,6 @@ class ReplayRunner:
         self._store = store
         self._cycles = cycle_registry
         self._dispatch = dispatch
-        self._agent_for_role = agent_for_role
         self._sha = framework_git_sha
         self._rubric_text = rubric_text
         self._clock = clock
@@ -92,14 +90,9 @@ class ReplayRunner:
             framework_git_sha=self._sha,
             now=self._clock(),
         )
-        agents, unserved = {}, []
-        for role in plan.roles:
-            try:
-                agents[role] = self._agent_for_role(role)
-            except Exception as exc:  # noqa: BLE001 - named with the role, whatever the resolver raised
-                unserved.append(f"no agent serves role {role}: {exc}")
-        if unserved:
-            raise ReplayPlanRefused(unserved)
+        # §5ay: each role's agent is the one its envelopes were captured on, which the plan
+        # read from them and refused when they name none.
+        agents = dict(plan.agent_of)
         run = begin(
             project_id=project_id,
             requested_by=requested_by,

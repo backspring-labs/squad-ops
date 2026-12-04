@@ -63,6 +63,9 @@ class ReplayPlan:
     schedule: tuple[tuple[str, str, int], ...]
     #: The role of each case's envelope: its agent is the one sent the case.
     role_of: Mapping[str, str]
+    #: Each role's agent: the one its envelopes say authored them (§5ay). A case is replayed on
+    #: the agent it was captured on, with the model its captured inputs name.
+    agent_of: Mapping[str, str] = field(default_factory=dict)
     _cases: Mapping[str, Mapping[str, Any]] = field(repr=False, default_factory=dict)
     _lessons: tuple[Mapping[str, str], ...] = field(repr=False, default=())
     _case_lessons: Mapping[str, tuple[str, ...]] = field(repr=False, default_factory=dict)
@@ -124,7 +127,8 @@ def _cases(
     request: ReplayRequest, envelopes: Sequence[Mapping[str, Any]], project_id: str
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """The stored envelopes by id, each carrying its id as the store computed it, and what's
-    wrong with the ids asked for: absent, another project's, or naming no role."""
+    wrong with the ids asked for: absent, another project's, naming no role or no agent, or
+    one role's captured by more than one agent."""
     cases: dict[str, dict[str, Any]] = {}
     for stored in envelopes:
         case = {**stored, "envelope_id": envelope_id(stored)}
@@ -140,6 +144,19 @@ def _cases(
     unroled = sorted(e for e in asked if not cases[e].get("role"))
     if unroled:
         errors.append(f"envelopes that name no role: {', '.join(unroled)}")
+    unauthored = sorted(e for e in asked if cases[e].get("role") and not cases[e].get("agent_id"))
+    if unauthored:
+        errors.append(f"envelopes that name no agent: {', '.join(unauthored)}")
+    agents: dict[str, set[str]] = {}
+    for e in asked:
+        if cases[e].get("role") and cases[e].get("agent_id"):
+            agents.setdefault(str(cases[e]["role"]), set()).add(str(cases[e]["agent_id"]))
+    for role, named in sorted(agents.items()):
+        if len(named) > 1:
+            errors.append(
+                f"role {role}'s envelopes were authored by more than one agent "
+                f"({', '.join(sorted(named))}): a replay sends a role's cases to one"
+            )
     return cases, errors
 
 
@@ -254,6 +271,7 @@ def plan_replay(
         manifest=frozen.to_dict(),
         schedule=tuple((e, arm.value, g) for e, arm, g in order),
         role_of={c["envelope_id"]: str(c["role"]) for c in ordered},
+        agent_of={str(c["role"]): str(c["agent_id"]) for c in ordered},
         _cases={c["envelope_id"]: c for c in ordered},
         _lessons=tuple({"revision_id": x.revision_id, "text": x.text} for x in lessons),
         _case_lessons=case_lessons,

@@ -90,7 +90,7 @@ re-places it.
 | entry points: the acceptance matrix, T1–T17, live on a deploy (§A.5) | **shipped** | 2.4.0, #2183: every case passed, each with its evidence on the issue (the summary is issuecomment-6376996254). T1–T11 and T13–T17 ran on the Mac's deploys of main from `dc7f3324` to `b3acbc82` with `lite-14b` (T17's re-run on #2693's branch before it merged), and T12 with T6's campaign half ran on the Spark's cut deploy (`dep_d7ff50b9b39c`, `full-38-tf`, issuecomment-6376598961). Five sub-cases are held by unit tests instead, each named with why in the summary: T8's failing records store and its two optional failures, which would fail the run's own Postgres reads; T14's session used with another agent, since only Joi has messaging enabled; and T12's continuation without `carries_into`, which the campaign didn't make. What it found was fixed before it closed: a `qa.test` that showed no instructions (#2674, PR #2675), a task composed and measured at the run's start rather than at its own dispatch (#2681 and #2684, PR #2693), a pair whose arms nothing read (PR #2702, §5al), and a calibration stopped at its plan gate promoted as an empty accepted tree (#2704, PR #2705, SIP-0109 §24cb) |
 | entry points: the legacy agent store retired (§A.4.3), on the owner's OK for its compose change | **shipped** | 2.5.0, PR #2735, issue #2184 (§5am): the eight stores re-inventoried empty first; `MemoryPort`, the LanceDB adapter, the agents' store construction, `lancedb` and the eight volumes removed, on D4 of the 2.5 plan; the volumes kept on the box until the cut |
 | a unit pinned while a revocation or a withdrawal is answered, missed by its answer (§0.7, §A.3.8) | **shipped** | 2.4.0, PRs #2603 (the dispatch half, §5af) and #2551 (the pin half, §5y), issue #2545: found by the second reader on PR #2544 (§5u) |
-| 2.10 item 9: a lesson replay an API client can run, `POST /api/v1/memory/replays`, with least-privilege scope and promotion still a person's (`memory:approve`); the scope is the owner's ruling under SIP-0062 (a numbered amendment in the building PR) | **placed** | 2.10, #3205 |
+| 2.10 item 9: a lesson replay an API client can run, as built `POST /api/v1/projects/{project_id}/replays` under `memory:replay` (the owner's ruling of 2026-12-04, §5aw), with promotion still a person's (`memory:approve`); §5at to §5az | **shipped** | 2.10 (PRs #3413, #3414, #3415, #3416, #3417, #3421; closed #3205) |
 | 2.10 item 12: a lesson's drafting and replay-check cases kept apart from the cases it's evaluated on; where a goal set is too small to hold them apart, the lesson or the case is left out of the measurement it would contaminate (the owner's ruling of 2026-11-27; §5as) | **shipped** | 2.10 (PR #3374; #3297 stays open for its first ask, a lesson text's literal values checked against the open items) |
 
 **What closes this SIP:** Phase 1's four slices shipped in 2.2.0 with the window's finding recorded (§0.13), Phase 2's
@@ -4161,6 +4161,73 @@ they aren't read from the replay.
 
 **Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9 ("the approval then cites the
 replay by id, not a path on one box", #3205). The Spark lane built this slice.
+
+## 5ay. A case is replayed on the agent that captured it (2026-12-04, §0.11, §5av, §5aw; #3205, the 2.10 plan's item 9; the Spark lane)
+
+**What changed.** §5av sent each role's cases to "the agent of its role", found in "the deploy's squad profile",
+and refused "a role no agent of the deploy's squad profile serves". The deploy has no one squad profile, so that
+is withdrawn. A role's cases now go to the agent their envelopes say authored them (`agent_id`, which every
+envelope records), and the replay reads no squad profile.
+
+**The evidence.** The first live replay, through the route, on 2026-12-04 (deploy `dep_ecbf00f4c6b8`, as the
+campaign supervisor): `POST /api/v1/projects/group_run/replays` answered 422, "no agent serves role strat:
+'PostgresSquadProfile' object has no attribute 'agents'". Two things were wrong:
+- **The wiring.** The runtime's state holds the squad-profile port, and the runner's resolver was handed it as a
+  profile. Slice 3's wiring test built its own state, with a profile in that place, so it passed.
+- **The design under it.** With the port read correctly there is still no right profile to ask. A cycle names its
+  squad profile at creation. The store's "active" profile is the one a cycle that names none would get, and on this
+  deploy it is the five-agent plumbing squad on a small model, while every stored envelope of the example project
+  was captured under one of two other profiles.
+
+**As built:**
+
+| Point | As built | Why |
+|---|---|---|
+| **The agent** | `ReplayPlan.agent_of`: each role's agent, read from its envelopes' `agent_id` | It is the agent the capture ran on. Of 4,637 stored envelopes on the deploy, all name one |
+| **The model** | Unchanged: the captured inputs carry the cycle's model for the agent (`agent_model`), and the replay runs the handler on those inputs | So the baseline arm asks the model the capture asked, whatever the agent's own default is |
+| **Refused at planning** | An envelope that names no agent, and a role whose envelopes were authored by more than one agent | A replay sends a role's cases as one experiment to one agent |
+| **An agent the deploy no longer runs** | Not checked at planning. Its task is never answered, the dispatcher's wait ends it, and the replay settles `interrupted` (§5av) | The runtime's state doesn't say which agents are listening, and a guess would refuse a replay an agent could run |
+| **`ReplayRunner`** | Takes no agent resolver. `main._replay_runner` reads nothing of the squad-profile port | Nothing is left for it to resolve |
+
+**The tests:**
+- `tests/unit/api/test_replay_runner_wiring.py` enters at `main._replay_runner` with the state as the runtime
+  builds it: a squad-profile port, here one that fails if anything of it is read. The task is published to the
+  capturing agent's queue;
+- `tests/unit/memory/test_replay_plan.py` holds `agent_of` and the two refusals, and `test_replay_runner.py` that
+  an envelope naming no agent records nothing and sends nothing.
+
+**Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9. The Spark lane built this, on
+what its own first live replay showed.
+
+## 5az. The first live replay through the route, and item 9 shipped (2026-12-04, §5av to §5ay; #3205, the 2.10 plan's item 9; the Spark lane)
+
+**What this records.** No design change. Item 9's parts (§5at to §5ay) are on main and deployed, and a replay was
+started and read over the API on the Spark's deploy. The ledger's item 9 row moves to shipped.
+
+**The replay,** on deploy `dep_da54f072adbc` (main `a9340fbe`), 2026-12-04, 09:41 to 09:43 ET:
+
+| Point | What was read |
+|---|---|
+| **Who asked** | The deploy's campaign supervisor, whose token carries that one role |
+| **What was asked** | The example project `group_run`: one stored proposal envelope (captured 2026-10-30), the lesson revision `pat_0b4aef8aea974e06@2`, the held rubric `lesson.criterion_already_satisfied@3`, one generation, seed 7 |
+| **The start** | `POST /api/v1/projects/group_run/replays` answered with the replay `rpl_fbf562297e124502`, `running`, its frozen manifest, and the supervisor's own id as the principal that asked |
+| **The settlement** | `completed`, with no reason, 1 minute 57 seconds after it was asked |
+| **Its records** | Three: the case's instrument check (valid, with the baseline's prompt byte for byte the capture's), and one authoring in each arm, `baseline` and `scoped_memory`. Each authoring succeeded on one model call, and the baseline's call is the capture's |
+| **Reading it** | `GET …/replays` lists it as `completed`; `GET /api/v1/projects/hello_squad/replays/rpl_fbf562297e124502` answers 404 |
+
+It went to the agent that captured the case (§5ay). The request before it, on the deploy before, was the one §5ay
+records as refused.
+
+**Not exercised on the deploy**, each held by a test and none by this replay:
+- a role without `memory:replay` being refused (§5aw's route tests, on the real authorization adapter);
+- a replay interrupted by a deploy or a stop (§5av's runner and startup tests);
+- an approval that cites this replay by id (§5ax). Approving a lesson is the owner's.
+
+**What it doesn't say.** Whether the lesson helps. A replay's records are what a reader, or a judge under the
+rubric, reads next; one generation of one case is a check that the path works, not a measurement.
+
+**Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9, and ruled on its scope on
+2026-12-04 (§5aw). The Spark lane built the item and ran the replay.
 
 ## 6. Mode neutrality: cycle, duty, and ambient utilization
 

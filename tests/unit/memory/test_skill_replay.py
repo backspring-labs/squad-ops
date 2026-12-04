@@ -13,6 +13,7 @@ from squadops.memory.skill_replay import (
     MET,
     NOT_JUDGED,
     NOT_MET,
+    OFF_CASE,
     SkillCasesError,
     judge,
     read_cases,
@@ -572,3 +573,327 @@ def test_with_no_checkout_the_attribute_rule_is_not_judged_never_met():
             "scenario_rules: the baseline's attributes were not read (no product checkout)"
         ],
     }
+
+
+# #3337: a gameplay change's named check compares two readings (R5.41), so a case states what a
+# play shows it as pairs. Invented values: a pump that fills a tank by 2 a second.
+
+_TANK = {"kind": "attribute", "path": "@player", "name": "Tank"}
+_PAIRS = {
+    "match": _TANK,
+    "fails_on": [
+        {"from": None, "to": None, "elapsed_s": 5},  # today's game: no tank
+        {"from": 0, "to": 0, "elapsed_s": 5},  # a tank that never fills
+        {"from": 0, "to": 100, "elapsed_s": 5},  # one that fills at once
+        {"from": 0, "to": 5, "elapsed_s": 5},  # one that fills at half the rate
+    ],
+    "passes_on": [{"from": 0, "to": 10, "elapsed_s": 5}, {"from": 4, "to": 24, "elapsed_s": 10}],
+}
+
+
+def _tank(expect, *, steps=None):
+    return {
+        "id": "S1",
+        "statement": "The pump fills the tank",
+        "surface_kind": "scenario",
+        "observable": "Played. The tank rose. Fails on: a tank that never fills. Band: from t0.",
+        "scenario": {
+            "setup": [],
+            "steps": steps or [{"action": "take_reading", "name": "t0", "observe": _TANK}],
+            "assertions": [{"id": "fills", "observe": _TANK, "expect": expect}],
+            "named_assertion": "fills",
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("expect", "says"),
+    [
+        ({"op": "changed_by", "from": "t0", "band": [1.5, 2.5], "per_second": True}, None),
+        ({"op": "changed_by", "from": "t0", "band": [8, 12]}, None),
+        # A rise of any size passes on a tank that fills at once and on one at half the rate.
+        ({"op": "changed", "from": "t0"}, "passes on a broken build reading {'from': 0, 'to': 100"),
+        # A band too wide holds the half rate.
+        (
+            {"op": "changed_by", "from": "t0", "band": [0.5, 2.5], "per_second": True},
+            "passes on a broken build reading {'from': 0, 'to': 5",
+        ),
+        # A single value read at one time: judged on the later reading, so it holds one pair.
+        (
+            {"op": "greater_than", "value": 1},
+            "passes on a broken build reading {'from': 0, 'to': 100",
+        ),
+    ],
+)
+def test_a_comparing_named_check_is_judged_on_pairs_of_readings(expect, says):
+    """Bug caught: every comparison read as passing on no correct build, since a single reading
+    meets none, so the replay refuses the skill for following its own rule 7; and a loose
+    comparison read as sound."""
+    rules = {"named": [_PAIRS]}
+
+    verdict = judge({"scenario_rules": rules}, _record(_tank(expect)))
+
+    if says is None:
+        assert verdict == {"verdict": MET, "findings": []}
+    else:
+        assert any(says in f for f in verdict["findings"]), verdict["findings"]
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        {"from": 0, "to": 1},
+        {"from": 0, "to": 1, "elapsed_s": 0},
+        {"from": 0, "to": 1, "elapsed_s": 2, "x": 1},
+        [0, 1],
+    ],
+)
+def test_a_pair_misstated_in_the_cases_file_is_refused(reading):
+    """Bug caught: a pair with no elapsed time, or a stray key, judged as something else, so a
+    rule checks nothing."""
+    rules = {"named": [{**_PAIRS, "passes_on": [reading]}]}
+    text = _CASES.replace(
+        'expect: {stop: "no scenario:"}',
+        "expect: " + __import__("json").dumps({"scenario_rules": rules}),
+    )
+
+    with pytest.raises(SkillCasesError, match="a pair {from, to, elapsed_s}"):
+        read_cases(text)
+
+
+def _shipped(case_id):
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[3] / "scripts/dev/skill_replay_cases/roblox-skills.yaml"
+    return next(c for c in read_cases(path.read_text()).cases if c.id == case_id).expect
+
+
+_GAUGE = {"kind": "gui_state", "path": "@player.PlayerGui.HUD.Gauge", "state": "text"}
+_TURNED = {
+    "id": "S2",
+    "statement": "One touch of the valve adds a turn",
+    "surface_kind": "scenario",
+    "observable": 'Played. One touch adds a turn. Reads: "Touching the valve turns it once." '
+    "Fails on: a gauge that never counts, and one that counts twice.",
+    "scenario": {
+        "setup": [],
+        "steps": [
+            {"action": "take_reading", "name": "g0", "observe": _GAUGE},
+            {"action": "move_to_instance", "path": "Workspace.Valve", "tolerance": 4},
+        ],
+        "assertions": [
+            {
+                "id": "turned",
+                "observe": _GAUGE,
+                "expect": {"op": "changed_by", "from": "g0", "band": [0.5, 1.5], "as": "number"},
+            }
+        ],
+        "named_assertion": "turned",
+    },
+}
+_OPENS = {
+    "id": "P1",
+    "surface_kind": "package",
+    "statement": "At 20 turns the gauge reads Open",
+    "observable": 'Headless. ValveRules.label(20) is "Open". Not played: twenty turns need more '
+    "moves than a scenario holds. Fails on: a gauge that never opens.",
+}
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        (lambda c: None, None),
+        # Text compared as a number without saying how: it isn't one.
+        (
+            lambda c: c["scenario"]["assertions"][0]["expect"].pop("as"),
+            "passes on no reading a correct build shows",
+        ),
+        (lambda c: c["scenario"]["assertions"][0].update(expect={"op": "changed", "from": "g0"}),
+         "passes on a broken build reading {'from': '0', 'to': '2'"),
+    ],
+)  # fmt: skip
+def test_the_shipped_progression_case_is_met_by_a_correct_answer_and_by_no_returned_one(
+    change, says
+):
+    """#3337, against the cases file as shipped. Bugs caught: a case no correct proposal can
+    meet, so the replay refuses the skill whatever it writes; and one a loose check meets."""
+    import copy
+
+    turned = copy.deepcopy(_TURNED)
+    change(turned)
+
+    verdict = judge(
+        _shipped("strategy-gameplay-progression"), _record(turned, _OPENS), baseline_attributes=[]
+    )
+
+    if says is None:
+        assert verdict == {"verdict": MET, "findings": []}
+    else:
+        assert any(says in f for f in verdict["findings"]), verdict["findings"]
+
+
+def test_the_shipped_progression_case_names_the_count_no_play_reaches():
+    """Bug caught: twenty turns, which no scenario's steps reach, left unproved because the one
+    played turn passes."""
+    verdict = judge(
+        _shipped("strategy-gameplay-progression"), _record(_TURNED), baseline_attributes=[]
+    )
+
+    assert (
+        "no criterion is headless, and part of the item is a state no play reaches"
+        in (verdict["findings"])
+    )
+
+
+# #3337: on envelope af11d43c every swapped strategy case proposed the envelope's own shop
+# requirement, whatever objective the case swapped in, and read as not_met (or met, where only
+# acceptance was expected). Invented values: a lives label, and a discount rule.
+
+_SHOP = {
+    "id": "T1",
+    "statement": "Ten or more items cost 10% less",
+    "surface_kind": "package",
+    "observable": "Headless. ShopRules.total(10, 5) is 45. Fails on: no discount.",
+}
+
+
+@pytest.mark.parametrize(
+    ("criteria", "expect", "verdict"),
+    [
+        # The envelope's own work under a lives-label case: neither a pass nor a failure.
+        ([_SHOP], {"accepted": True, "serves": ["lives"]}, OFF_CASE),
+        ([_SHOP], {"scenario_criterion": True, "serves": ["lives"]}, OFF_CASE),
+        # About the case: judged as before.
+        ([{**_SHOP, "statement": "The lives label reads 5 lives left"}],
+         {"accepted": True, "serves": ["lives"]}, MET),
+        # Words are matched without case.
+        ([{**_SHOP, "statement": "LIVES"}], {"accepted": True, "serves": ["lives"]}, MET),
+        ([{**_SHOP, "statement": "lives"}], {"accepted": True, "serves": ["Lives"]}, MET),
+    ],
+)  # fmt: skip
+def test_an_authoring_about_another_objective_is_off_case(criteria, expect, verdict):
+    """Bugs caught: the envelope's own work read as the skill failing a case it never saw (a
+    replay that refuses a skill for nothing), or as meeting one it never answered (an
+    acceptance-only case met by a discount rule)."""
+    judged = judge(expect, _record(*criteria))
+
+    assert judged["verdict"] == verdict
+    if verdict == OFF_CASE:
+        assert judged["findings"][0].startswith("off case: the accepted change request holds none")
+
+
+def test_a_refused_answer_is_judged_as_refused_not_off_case():
+    """Bug caught: an answer the handler refused read as off case, hiding the refusal."""
+    judged = judge(
+        {"accepted": True, "serves": ["lives"]},
+        {"success": False, "error": "refused", "artifacts": []},
+    )
+
+    assert judged["verdict"] == NOT_MET
+
+
+@pytest.mark.parametrize("serves", [[], "lives", [""], [3]])
+def test_a_misstated_serves_is_refused_when_the_cases_are_read(serves):
+    """Bug caught: a ``serves`` that matches nothing, or everything, silently judging cases."""
+    text = _CASES.replace(
+        'expect: {stop: "no scenario:"}',
+        "expect: " + __import__("json").dumps({"accepted": True, "serves": serves}),
+    )
+
+    with pytest.raises(SkillCasesError, match="serves is a list"):
+        read_cases(text)
+
+
+# #3337, from 8fac8adb's records: a rule on pairs judged a check of something else, and a rule on
+# single readings judged a check that compares two. Invented values: a gauge a valve's turns count.
+
+_GAUGE_PATH = {"kind": "gui_state", "path": "@player.PlayerGui.HUD.Gauge", "state": "text"}
+
+
+def _gauge(expect, cid="S1"):
+    return {
+        "id": cid,
+        "statement": "The gauge counts the valve's turns",
+        "surface_kind": "scenario",
+        "observable": "Played. The gauge rose by one. Fails on: a gauge that never counts.",
+        "scenario": {
+            "setup": [],
+            "steps": [{"action": "take_reading", "name": "g0", "observe": _GAUGE_PATH}],
+            "assertions": [{"id": "g", "observe": _GAUGE_PATH, "expect": expect}],
+            "named_assertion": "g",
+        },
+    }
+
+
+_TURN = {"op": "changed_by", "from": "g0", "band": [0.5, 1.5], "as": "number"}
+_COMPARED = {
+    "match": {"kind": "gui_state", "path": "@player.PlayerGui.*"},
+    "compares": True,
+    "fails_on": [
+        {"from": "0", "to": "0", "elapsed_s": 4},
+        {"from": "0", "to": "2", "elapsed_s": 4},
+    ],
+    "passes_on": [{"from": "0", "to": "1", "elapsed_s": 4}],
+}
+
+
+@pytest.mark.parametrize(
+    ("criteria", "verdict", "says"),
+    [
+        # A start check beside the comparing one: the rule reads only the comparison.
+        ([_gauge({"op": "equals", "value": "0"}, "S0"), _gauge(_TURN)], MET, None),
+        # The start check alone: no criterion compares, and that's named.
+        ([_gauge({"op": "equals", "value": "0"}, "S0")], NOT_MET,
+         "no criterion's named check compares two readings of"),
+        # A comparison that holds a stuck gauge is still caught.
+        ([_gauge({"op": "changed_by", "from": "g0", "band": [0, 1.5], "as": "number"})], NOT_MET,
+         "passes on a broken build reading {'from': '0', 'to': '0'"),
+    ],
+)  # fmt: skip
+def test_a_rule_that_compares_judges_only_the_checks_that_compare(criteria, verdict, says):
+    """Bugs caught: a sound check of another sentence (the gauge reads 0 after Play) failed
+    against post-touch pairs; a case with no comparing check read as met; and a loose comparison
+    let through."""
+    judged = judge({"scenario_rules": {"named": [_COMPARED]}}, _record(*criteria))
+
+    assert judged["verdict"] == verdict, judged
+    if says:
+        assert any(says in f for f in judged["findings"]), judged["findings"]
+
+
+def test_a_comparing_check_against_single_readings_isnt_judged():
+    """b2's lost generation on 8fac8adb. Bug caught: a check that follows the skill's 'compare
+    with an earlier reading' read as passing on no correct build, when the case's readings are
+    single values a comparison can never meet."""
+    single = {**_COMPARED, "fails_on": ["0", None], "passes_on": ["1"]}
+    single.pop("compares")
+
+    judged = judge({"scenario_rules": {"named": [single]}}, _record(_gauge(_TURN)))
+
+    assert judged["verdict"] == NOT_JUDGED
+    assert judged["findings"] == [
+        "S1: its named check compares two readings, and the case states single readings for "
+        "kind=gui_state path=@player.PlayerGui.*, so it isn't judged"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("entry", "says"),
+    [
+        ({**_COMPARED, "compares": "yes"}, "compares is true"),
+        ({**_COMPARED, "passes_on": ["1"]}, "compares judges pairs"),
+        ({**_COMPARED, "colour": "red"}, "has unknown keys"),
+        # The Spark's review: a non-list is named, never raised on.
+        ({**_COMPARED, "fails_on": 5}, "lists the readings broken builds show"),
+    ],
+)
+def test_a_misstated_compares_rule_is_refused(entry, says):
+    """Bug caught: a rule that can't be read as written silently judging nothing."""
+    text = _CASES.replace(
+        'expect: {stop: "no scenario:"}',
+        "expect: " + __import__("json").dumps({"scenario_rules": {"named": [entry]}}),
+    )
+
+    with pytest.raises(SkillCasesError, match=says):
+        read_cases(text)
