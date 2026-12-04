@@ -93,7 +93,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
 | 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; a product's client module remains) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
-| 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (a numbered amendment in the building PR) | **placed** | 2.10, #3339 |
+| 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (R5.13: the check; #3309 is SIP-0117 R5.44, and #3272's played proof stays open on its own issue) | **shipped** | 2.10 (PR #3431; closed #3339) |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
 
 **What closes this SIP:** phases 2a, 2f, 2g and 3 shipped, with §8's "the squad can build and improve a playable
@@ -599,6 +599,83 @@ a class's own behaviour is still the play's to show.
 Lune on the Spark on 2026-12-04, in the Spark session, and later that day agreed there to Lune in CI and in the
 bootstrap profiles, pinned to one version and checked by digest, and to Lune inside an agent image for the compile
 check (#3339, the plan's item 11), which this part doesn't build. The Spark lane built this part.
+
+### R5.13 A changed Luau script is compiled, and its requires read, before any play (2026-12-04; SIP-0117 R5.32, R5.38; #3339; the 2.10 plan's item 11)
+
+**What changed.** Every `.luau` file a task emits gets a framework-injected typed check, `luau_compiles`, at the
+task's own validation. It names the stage that failed:
+
+| Stage | What fails it |
+|---|---|
+| **syntax** | the script doesn't compile |
+| **static analysis** | a `require` in it names a module the tree doesn't hold |
+| **module loading** | a module it requires doesn't compile or returns no value; or the script itself returns no value and another script requires it |
+
+Before this, nothing read a Luau emission before its play: the injected checks covered Python and the frontend's
+four languages only.
+
+**The evidence.** 2.9's second rehearsal, case 1 (#3304): a candidate's client module didn't parse, every play read
+`setup_failed`, and the Campaign's repair cycle repeated the fault. Since #3306 the play names the file and line
+(SIP-0117 R5.32), but only after a play is spent on the Studio worker.
+
+**As built:**
+
+| Part | As built | Why |
+|---|---|---|
+| **Where it runs** | The producing task's own validation (`_validate_output`), in the producing role's container, on the accepted tree with the emission laid over it | A fault is charged to the task that wrote it, in its own round. The plan appends every play after the tasks that build the candidate (`generate_task_plan`), so the check is before any play |
+| **What compiles** | Lune 0.11.2, the release R5.11 pins, through one fixed program (`luau_compile.luau`) that compiles the files it is given | The compiler is Luau's own |
+| **Nothing is run** | The program compiles and never loads a chunk | What a script does when it runs is the play's to report (R5.32's attribution stays the play's). The check never claims it |
+| **A module's return** | Read from the grammar: a `return` ends its block, so a chunk that still compiles with a statement added after it doesn't end in one | A module that returns nothing fails every `require` of it, and it parses |
+| **The requires** | Read from the text (`luau_requires`): `script.Parent` walks, paths from `game`, lookups by name, the file's own locals followed to a service, and string requires relative to the file | A tree synced by folder holds an instance at the same path as its file |
+| **Dependants** | Every script whose require leads to the changed file. They are reached for one thing: the changed file must still load for them | A change can break a script that didn't change. Their other requires aren't judged, so a fault the change didn't make is never charged to it |
+| **Lune in the images** | `agents/instances/<role>/pinned-tools.txt` names it for the dev and qa roles, and `agents/Dockerfile` installs it with R5.11's installer (one version, each platform's sha256). The provisioning guard reads the file, and a name with no installer fails the build | Typed checks run in the producing role's container (#1229). The builder declares the gap: it emits no Luau |
+| **Where Lune is absent** | The row is `skipped: missing_tooling`. It blocks nothing and is no evidence gap, since the check is never authored | The runtime's cross-check has no stack toolchain, by rule |
+
+**The reader is one-sided.** A require is *missing* only when the folder it names is in the tree and holds nothing by
+that name. A computed name, a local it can't see one value for, a folder the tree doesn't hold (a package in the
+place), a name that leads to a data file or a bare folder, and a `script.Parent` walk above the synced folder (where
+the parent is a service) are *unread*. Unread never fails, and each pass records how many it left. A module whose
+last statement is an `if` or a `do` with a `return` inside isn't called empty.
+
+**Every seam that evaluates the task's criteria:**
+
+| Seam | Where | The tree | `luau_compiles` there |
+|---|---|---|---|
+| Emission | the producing role's container | the accepted tree and the task's emission | injected on each `.luau` the task emits, and executed. The file is the task's own, so it is always there |
+| A repair's own rows | the repairing role's container | the accepted tree, the failed task's files and the patch | injected on each `.luau` the repair emits, and executed. Never on a file the repair didn't write |
+| The verifier | the runtime | the same tree | not one of its criteria: it reads the failed task's authored criteria and the contract's file-owned ones, and an injected check is neither. An authored one would read `skipped` there (no Lune), never a failure |
+| The retest | the failed task again | the patched candidate | unchanged: the suite, or the play |
+
+**Read on real emissions,** counts only:
+- a private game product's checkout, 142 scripts and 638 requires: 611 followed to a file, 27 unread, none read as
+  missing, and the whole check passes on all 142;
+- a stored dev task's own workspace from the deploy (202 files, 144 scripts), run inside an agent image built from
+  this branch: 144 passed, 640 requires, 27 unread, 48 seconds for the lot.
+
+**The tests:** `test_luau_requires.py` (what is followed, and each kind of require left unread),
+`test_luau_compile_check.py` (each stage, on the pinned Lune) and `test_luau_compile_at_the_build_seam.py`, which
+enters at `DevelopmentDevelopHandler._validate_output` with the plan's two cases: a script that doesn't parse fails
+at syntax, and an unchanged dependant of a module whose return the change dropped fails at module loading. Twelve
+mutations of the new code are each caught.
+
+**Its limits:**
+- **A repair that doesn't compile still reaches its retest** (#3430). The repair's failing row is evidence the
+  verifier records and rejects nothing on, as for every injected check. So a setup correction whose patch doesn't
+  parse is retested by a play.
+- **Types aren't checked.** The plan's "syntax and types" would need `luau-analyze` and the engine's type
+  definitions, a second pinned binary. It isn't built, and no row claims it.
+- **A deleted or renamed module** isn't a dependant's failure here: an emission adds and replaces files, and the old
+  file stays in the tree the check reads.
+- **A product that maps its tree by a project file** is read by the same folder rules, with no reading of the file's
+  own mapping. More of its requires are unread; none is read as missing for it.
+- **`.luau` isn't in the coverage table's emission languages** (`EMISSION_LANGUAGES`), so the other injected checks
+  don't declare that they skip it.
+
+**Taken with it,** as the plan lists: #3309 shipped as SIP-0117 R5.44 (PR #3419). #3272's first half shipped as
+SIP-0109 §24em (PR #3412), and its played proof stays open on #3272.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 11 (D1, D6). The owner agreed to Lune
+inside an agent image, pinned and checked by digest, on 2026-12-04 in the Spark session. The Spark lane built it.
 
 ### R5.14 The harness's other five programs run under Lune, from the functions the worker calls them through (2026-12-04; R5.11; SIP-0117 R3.6, R5.39; #3334; the 2.10 plan's item 5, its second part)
 

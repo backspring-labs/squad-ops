@@ -24,6 +24,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **A changed Luau script is compiled, and its requires read, before any play** (#3339; SIP-0118 R5.13; the 2.10
+  plan's item 11): `luau_compiles` is injected on every `.luau` file a task emits and names the stage that failed:
+  syntax, static analysis (a require names a module the tree doesn't hold) or module loading (a module it requires,
+  or the script itself when another requires it, doesn't compile or returns nothing). Lune compiles and nothing is
+  run. The dev and qa agent images install the pinned Lune from a per-role `pinned-tools.txt`. A require the reader
+  can't follow is left unread and never fails.
 - **The harness's other five programs run under Lune** (#3334; SIP-0118 R5.14; the 2.10 plan's item 5, its second
   part): `identity`, `script_marks`, `sync`, `baseline` and `map` are run by the regression suite, entered at the
   `place` functions the worker calls them through, so each program's answer is read by its own reader. The stand-in

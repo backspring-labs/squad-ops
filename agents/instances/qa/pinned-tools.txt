@@ -1,0 +1,6 @@
+# Pinned tools for the qa role: one name per line, installed by agents/Dockerfile from a
+# release whose digest is pinned. Read by the provisioning guard
+# (tests/unit/architecture/test_typed_check_tooling_is_provisioned_where_checks_run.py).
+#
+# lune: the Luau compile check (`luau_compiles`, SIP-0118 R5.13, #3339); the qa role emits a Luau product's specs.
+lune
