@@ -238,6 +238,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+
+- **A Studio relaunch no longer unproves the worker over tools it never calls** (#3425; SIP-0117 R5.45): the proof's
+  tool digest covers every tool's name and the definitions of the tools the worker sends. On 0.749 four unused tools
+  changed between two launches, with nothing installed.
 - **A lesson's replay goes to the agent that captured its case** (SIP-0110 §5ay; #3205, the 2.10 plan's item 9).
   The first live replay through the route was refused, "no agent serves role strat": the runner asked the deploy's
   squad profile for the role's agent, was handed the squad-profile store in its place, and no one profile would
