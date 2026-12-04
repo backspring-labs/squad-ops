@@ -191,6 +191,7 @@ from squadops.execution.scenario_baseline import (
 from squadops.execution.setup_failure_correction import (
     attributed_setup_failure,
     screen_setup_failure,
+    unrepaired_reading,
 )
 from squadops.execution.skill_supply import SkillSupply
 from squadops.execution.source_checkout import seed_checkout_artifacts, task_source_repository
@@ -275,6 +276,14 @@ logger = logging.getLogger(__name__)
 #: #870: per-entry and per-task bounds on the rejected-repair record — evidence for a
 #: prompt block, not a transcript. Three entries covers every correction attempt any
 #: profile currently budgets; 500 chars keeps a verbose check reason from bloating it.
+
+
+#: The route's answer for a played task whose correction round left its tree as it was
+#: (#3309): the task is not dispatched again. A step that runs an operation authors nothing,
+#: so its re-dispatch reads the tree it has already read. Only an accepted or kept repair
+#: changes that tree, and each of those comes with its own re-run. ``_TaskOutcomeRouter.route``
+#: takes it from there, and the dispatcher never sees this token.
+NOT_REPLAYED = "not_replayed"
 
 
 def refund_empty_emission_attempt(
@@ -775,7 +784,25 @@ class _TaskOutcomeRouter:
             result = judged
             _holder["result"] = result
         action = await _next_action(result, _envelope, _enriched, _holder)
-        while action == KEEP_PROGRESS:
+        while action in (KEEP_PROGRESS, NOT_REPLAYED):
+            if action == NOT_REPLAYED:
+                # #3309: the round's repair wrote no file, or was refused, so the candidate's
+                # tree is the one this play read. Playing it again reads the same thing (the
+                # 2.9 window's case 1: two repairs that wrote nothing, two replays). The
+                # reading in hand is routed as the replay's would have been, and the attempt
+                # is recorded as a re-dispatched one is (#379).
+                _record_task_evidence(result)
+                if attributed_setup_failure(result.outputs):
+                    # R5.32 spends one correction on a setup failure, and this was it. The
+                    # play is given back unverified, and its kept attribution says what
+                    # became of the repair. No repair was accepted, so the task is not
+                    # recorded as holding one (#994).
+                    told = state.correction.rejection_carry.get(_envelope.task_id) or [""]
+                    _holder["patched_result"] = unrepaired_reading(result, told[-1])
+                    return "accept_patch"
+                # An executed failure stands, and is the next round's: the budget ends it.
+                action = await _next_action(result, _envelope, _enriched, _holder)
+                continue
             # #1522: the repair made progress and broke nothing (``retest_reduction``). It
             # becomes accepted state, and the retest's failure (the task run on the kept
             # tree) is routed as the next round's: nothing is re-dispatched. Every round
@@ -4009,6 +4036,10 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 re-rolls its artifacts and clobbers the repair).
             "break_correction" — correction handled without re-run (governance
                 "continue": advance without repair), advance to next task.
+            ``NOT_REPLAYED`` — (#3309) a correction round that left the tree of a task that
+                runs an operation as it was. ``_TaskOutcomeRouter.route`` gives a setup failure's
+                play back unverified and routes an executed failure as the next round's, so the
+                dispatcher never sees this token and the candidate is not played again.
             ``KEEP_PROGRESS`` — (#1522) a ``patch`` correction whose retest made progress
                 and broke nothing (``retest_reduction``, #2306); ``_route_outcome`` stores the kept
                 repair and routes the retest's failure as the next round's, so the
@@ -4093,7 +4124,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             ledger=ledger,
         )
 
-        return await self._route_correction_path(
+        action = await self._route_correction_path(
             round_,
             result,
             envelope,
@@ -4116,6 +4147,12 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             compliance_counter=compliance_counter,
             ledger=ledger,
         )
+        if action == "continue" and runs_an_operation(envelope.task_type):
+            # #3309: every "continue" a correction round answers means its repair is not in
+            # the tree. For a step that authors nothing, a re-dispatch would read that tree
+            # again.
+            return NOT_REPLAYED
+        return action
 
     def _carry_facts_to_the_next_attempt(
         self,
