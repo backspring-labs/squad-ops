@@ -884,6 +884,8 @@ def test_a_comparing_check_against_single_readings_isnt_judged():
         ({**_COMPARED, "compares": "yes"}, "compares is true"),
         ({**_COMPARED, "passes_on": ["1"]}, "compares judges pairs"),
         ({**_COMPARED, "colour": "red"}, "has unknown keys"),
+        # The Spark's review: a non-list is named, never raised on.
+        ({**_COMPARED, "fails_on": 5}, "lists the readings broken builds show"),
     ],
 )
 def test_a_misstated_compares_rule_is_refused(entry, says):

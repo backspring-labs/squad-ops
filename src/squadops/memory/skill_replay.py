@@ -459,10 +459,13 @@ def _named_entry_errors(named: Any) -> list[str]:
         )
     if "compares" in named and named["compares"] is not True:
         errors.append("compares is true, or left out")
-    if named.get("compares") and not all(
-        isinstance(r, Mapping)
-        for r in [*(named.get("fails_on") or []), *(named.get("passes_on") or [])]
-    ):
+    readings = [
+        r
+        for key in ("fails_on", "passes_on")
+        if isinstance(named.get(key), list)
+        for r in named[key]
+    ]
+    if named.get("compares") and not all(isinstance(r, Mapping) for r in readings):
         errors.append("compares judges pairs: each reading is {from, to, elapsed_s}")
     if set(named["match"]) - _MATCH_KEYS:
         errors.append(f"matches by {', '.join(sorted(_MATCH_KEYS))}")

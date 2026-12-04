@@ -69,7 +69,7 @@
 #
 # Version 7, after `roblox-skills-v6-*-8fac` (2026-12-03): every version-6 case, the valve case
 # corrected. It accepts either sound shape: a comparison, or an exact read after one touch, judged on
-# the later reading. Every generation of both arms read "1" after one touch, from a start the item
+# the later reading. Five of the six authorings read "1" after one touch, from a start the item
 # stated; that fails on a stuck gauge and a double count and passes on correct work, and version 6's
 # `compares: true` refused it. The item no longer states the start as a sentence of its own, which
 # a separate "reads 0 after Play" check would read against the turn's readings.

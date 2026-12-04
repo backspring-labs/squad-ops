@@ -512,14 +512,22 @@ predictions stated before each run:
 |---|---|---|
 | `roblox-skills-v5-{today,revised}` | af11d43c | **nothing about the skill:** every swapped strategy case, in both arms, proposed the envelope's own requirement. The swaps didn't take on that capture |
 | `roblox-skills-v5-{today,revised}-8fac` | 8fac8adb | rate 0 → 2 of 3, progression 0 → 0, b1 2 → 3, b2 2 → 1. Predictions 1 and 2 failed |
-| `roblox-skills-v6-{today,revised}-8fac` | 8fac8adb | rate 3 → 3, progression 0 → 0, b1 2 → 2 (on different generations), b2 3 → 2 met and 1 not judged, every other case 3 → 3. Predictions 1, 2 and 3 failed, and 4 held |
+| `roblox-skills-v6-{today,revised}-8fac` | 8fac8adb | rate 3 → 3, progression 0 → 0, b1 2 → 2 (on different generations), b2 3 → 2 met and 1 not judged, qa-capture not judged in both (its specs weren't run on the product), every other case 3 → 3. Predictions 1, 2 and 3 failed, and 4 held |
 
-**What they say:**
-- **Today's skill already reaches a bounded gameplay change.** In the third pair it met the rate case in every
+b1 and b2 are the two cases held outside the repository since #3378 (`roblox-skills-private@1`, on the Spark),
+because they carry the product's own text.
+
+**What they say,** from the stored change requests and findings (the Spark lane's review of #3372):
+- **Today's skill reaches a bounded gameplay change on the rate case.** In the third pair it met it in every
   generation.
-- **The progression case's misses were the case's.** Every generation of both arms in the third pair read the gauge
-  as "1" after one touch, from a start the item stated. That check fails on a stuck gauge and on a double count, and
-  passes on correct work. Version 6's `compares: true` refused it.
+- **The progression case's misses were partly the case's.**
+  - **Five of its six authorings** in the third pair read the gauge as "1" after one touch: today g0 and g2, revised
+    g0, g1 and g2. That check fails on a stuck gauge and on a double count, and passes on correct work. Version 6's
+    `compares: true` refused it.
+  - **Today g1** wrote no scenario at all.
+  - **With only that refusal removed,** progression would read 1 of 3 under today's skill and 2 of 3 under the
+    revised one. That's read from the stored findings, and nothing was re-judged. Today's skill also left the
+    twentieth turn undeclared in two of three generations.
 - **The added text gave no measurable gain at this sample size.** Every other case moved by at most one generation,
   in both directions. The one loss (b2) was a comparison judged against single readings.
 
