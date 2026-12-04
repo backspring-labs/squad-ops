@@ -91,7 +91,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
-| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (a numbered amendment in the building PR) | **placed** | 2.10, #3334 |
+| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part is built; a product's client module and the other harness programs remain) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (a numbered amendment in the building PR) | **placed** | 2.10, #3339 |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
@@ -560,6 +560,45 @@ section records why.
 
 **Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 8 (D1). The scope, the cases and every
 reading were agreed with the Spark lane.
+
+### R5.11 The harness's Luau runs under Lune, the observer's path resolution first (2026-12-04; SIP-0117 R3.7, R5.8; #3334; the 2.10 plan's item 5, its first part)
+
+**What changed.** The harness's `observe` program is run by the regression suite, under Lune, against a stand-in
+for the datamodel it reads. Before this, no automated test ran any of the harness's Luau: CI had no runtime for it,
+and the Python tests stand in for Studio at the tool call, above the programs.
+
+**The evidence.** #3298, read by hand on 2026-11-27. `observe.luau`'s `resolve` walked every part of a path with
+`FindFirstChild`. A player's character is a property of the player and never a child, so `@player.Character` was
+never found on any place, and `move_to`, which waits on that path, could never arrive. The defect was the harness's
+and it shipped untested (PR #3319 fixed it).
+
+**As built:**
+
+| Part | As built | Why |
+|---|---|---|
+| **What is run** | The text the worker sends: `harness.program("observe").code(job)`, unchanged | A test of a copy, or of a rewritten program, proves the copy |
+| **Where** | `tests/luau/run_harness_program.luau`, a Lune script that loads the program with a `game` built from a described world and prints the program's answer | Lune's `luau.load` runs a chunk with a given environment, which is how the program's one global is supplied |
+| **The stand-in** | `tests/luau/standins/datamodel.luau`: instances with a class, a name, a parent, children, properties and attributes. `FindFirstChild` finds a child and never a property; indexing reads a property, then a child, and raises for anything else; `IsA` follows the class's ancestry | These are the engine's behaviours a reading depends on. #3298's defect is exactly the first |
+| **The tests** | `tests/unit/remote_execution/test_roblox_studio_harness_under_lune.py`, 20 cases: the character path in both datamodels; ten path readings (a missing child, an unspawned character, a path that starts at no service, two players, a child named `Character` under a non-player, a property the class lacks, an instance-valued property, an instance named from `@player`, an attribute, a job sent to the other datamodel); seven readings of a GUI object's state through its ancestors | The observer's whole answer vocabulary: value, absent, unsupported, unreadable, wrong_context |
+| **#3298 put back** | One test takes the `Character` branch out of the program's text and runs the same read on the same world: it answers absent | It shows the first test fails on a reintroduction, and that the stand-in holds the fact the defect turned on |
+| **Lune** | One release, pinned in `scripts/dev/install_lune.py` by the sha256 of each platform's archive, taken from the release's own asset digests. The installer refuses a download that differs, an archive holding more than the binary, and a binary that doesn't answer with the pinned version, and puts nothing in place | A runtime CI downloads and runs is pinned by content, as the lock files pin a dependency |
+| **CI** | The `lint + regression` job installs it before the suite. With `CI` set, the tests fail when Lune is missing | A skip there would be the gap this closes, under another name |
+| **The Spark** | The `local-spark` bootstrap profile declares `lune` and installs it; `squadops doctor local-spark` checks it. A box without it skips these tests, naming the install | CLAUDE.md's rule for a newer tool |
+
+**Its limit.** The stand-in is not the engine. It answers what these programs ask, as far as this section's table
+says, and a behaviour it doesn't model isn't tested by it. A reading that depends on replication, on timing or on
+a class's own behaviour is still the play's to show.
+
+**Not built here**, and still owed by item 5:
+- a product's client module tested under Lune, with stand-ins for the client services (input, GUI, the local
+  player);
+- the harness's other programs (`map`, `baseline`, `sync`, `script_marks`, `identity`) under the same driver;
+- the `dev-mac` and `dev-pc` profiles' declaration of Lune, which are their lanes' to add.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 5 (D1). The owner approved installing
+Lune on the Spark on 2026-12-04, in the Spark session, and later that day agreed there to Lune in CI and in the
+bootstrap profiles, pinned to one version and checked by digest, and to Lune inside an agent image for the compile
+check (#3339, the plan's item 11), which this part doesn't build. The Spark lane built this part.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 

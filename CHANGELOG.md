@@ -24,6 +24,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **The harness's observe program is run under Lune by the regression suite** (SIP-0118 R5.11; #3334, the 2.10
+  plan's item 5, its first part). The text the worker sends to Studio is run unchanged against a stand-in
+  datamodel (`tests/luau/`), in 20 cases over the observer's whole answer vocabulary. One case puts #3298's defect
+  back, a player's character walked as a child, and shows the read goes absent. Lune is one release pinned by
+  sha256 in `scripts/dev/install_lune.py`; CI installs it and fails without it, and the `local-spark` profile
+  declares it.
 - **A lesson's replay check runs over the API** (SIP-0110 §5aw; #3205's fourth slice, the 2.10 plan's item 9):
   `POST /api/v1/projects/{project_id}/replays` starts one from envelope ids, lesson revision ids, a held rubric and
   the generations, and `GET …/replays` and `GET …/replays/{replay_id}` read them. A new scope, `memory:replay`,
