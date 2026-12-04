@@ -93,6 +93,13 @@ def _led(tree: dict[str, str], path: str) -> list[tuple[str, tuple[str, ...], st
             id="a module the named folder doesn't hold",
         ),
         pytest.param(
+            "src/Server/Main.server.luau",
+            "local function load(place)\n\treturn require(place.Shared.Modules.Sprocket)\nend\n",
+            {"src/Shared/Modules/Bellows.luau": _MODULE},
+            (MISSING, (), "src/Shared/Modules holds no Sprocket"),
+            id="two folders deep from a name the file never sets",
+        ),
+        pytest.param(
             "tests/run.luau",
             'local helper = require("./support/helpr")\n',
             {"tests/support/helper.luau": _MODULE},
@@ -151,7 +158,7 @@ def test_a_require_is_followed_to_the_file_it_names(requiring, source, others, e
         ),
         pytest.param(
             "src/Server/Main.server.luau",
-            "local function load(Modules)\n\treturn require(Modules.Sprocket)\nend\n",
+            "local function load(place)\n\treturn require(place.Modules.Sprocket)\nend\n",
             {"src/Shared/Modules/Bellows.luau": _MODULE},
             id="one folder deep from a name the file never sets",
         ),

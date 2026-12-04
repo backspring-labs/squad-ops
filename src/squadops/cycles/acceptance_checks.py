@@ -499,7 +499,7 @@ class LuauCompilesCheck(BaseCheck):
             return CheckOutcome.skipped(reason="missing_tooling", tool=LUNE)
         except LuneFailed as exc:
             return CheckOutcome.error(reason=str(exc))
-        reached = {
+        reached: dict[str, Any] = {
             "file": file,
             "requires": reading.requires,
             "requires_unread": reading.unread,
