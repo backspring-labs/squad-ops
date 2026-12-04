@@ -504,3 +504,45 @@ class RebindResponse(SnapshotBindingResponse):
     rebinding: RebindingResponse
     control_log_entry_id: str | None
     next: str
+
+
+class ReplayStartRequest(BaseModel):
+    """A lesson's replay, as an API client asks for it (SIP-0110 §5aw): its cases and lessons by
+    id, a held rubric, and how many generations. Nothing is pasted in: the lessons' texts and
+    their evidence are the store's."""
+
+    experiment_id: str
+    envelope_ids: list[str] = Field(min_length=1)
+    revision_ids: list[str] = Field(min_length=1)
+    rubric: str
+    generations: int = 1
+    seed: int = 0
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ReplaySummaryResponse(BaseModel):
+    """One of a project's replays, without its manifest or records."""
+
+    replay_id: str
+    experiment_id: str
+    requested_by: str
+    requested_at: str
+    state: Literal["running", "completed", "interrupted", "failed"]
+    settled_at: str | None
+    reason: str
+
+
+class ReplayResponse(BaseModel):
+    """A replay as the store holds it: the manifest it was frozen with, how it ended, and its
+    records once it has."""
+
+    replay_id: str
+    project_id: str
+    requested_by: str
+    requested_at: str
+    state: Literal["running", "completed", "interrupted", "failed"]
+    manifest: dict[str, Any]
+    records: list[dict[str, Any]]
+    settled_at: str | None
+    reason: str

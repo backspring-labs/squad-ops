@@ -67,6 +67,10 @@ class Scope:
     MEMORY_READ = "memory:read"
     MEMORY_DRAFT = "memory:draft"
     MEMORY_APPROVE = "memory:approve"
+    # SIP-0110 §5aw (#3205): start a lesson's replay on the deploy's agents, and read its record.
+    # It spends the deploy's model time and writes no lesson: drafting is memory:draft, and
+    # promoting one stays memory:approve, the owner's alone.
+    MEMORY_REPLAY = "memory:replay"
     # SIP-0110 Appendix A §A.3.3 (#2177): write a project note; write and confirm a project
     # instruction. Held by the admins who hold memory:approve until a project membership model
     # exists (Q27). A user-private note or preference needs neither: its owner writes it.
@@ -120,6 +124,7 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.MEMORY_READ,
             Scope.MEMORY_DRAFT,
             Scope.MEMORY_APPROVE,
+            Scope.MEMORY_REPLAY,
             Scope.MEMORY_NOTE,
             Scope.MEMORY_INSTRUCT,
             Scope.SCENARIOS_READ,
@@ -169,6 +174,8 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.CAMPAIGNS_SUPERVISE,
             Scope.CAMPAIGNS_MANAGE,
             Scope.MEMORY_READ,
+            # SIP-0110 §5aw: the supervisor tests a lesson it can't promote.
+            Scope.MEMORY_REPLAY,
             Scope.SCENARIOS_READ,
             Scope.SCENARIOS_DRAFT,
             Scope.WORKERS_READ,
