@@ -24,6 +24,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **The instrument for #3272's played proof** (SIP-0109 §24en): the diagnostic's thrown client error carries its
+  run's own mark, and `scripts/dev/repair_prompt_proof.py` reads whether a repair run's developer prompt holds that
+  mark, the error's file and its line, from the stored plays and prompts.
 - **A changed Luau script is compiled, and its requires read, before any play** (#3339; SIP-0118 R5.13; the 2.10
   plan's item 11): `luau_compiles` is injected on every `.luau` file a task emits and names the stage that failed:
   syntax, static analysis (a require names a module the tree doesn't hold) or module loading (a module it requires,
