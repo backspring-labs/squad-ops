@@ -92,7 +92,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
 | 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (a numbered amendment in the building PR) | **placed** | 2.10, #3334 |
-| 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (a numbered amendment in the building PR) | **placed** | 2.10, #3337 |
+| 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (a numbered amendment in the building PR) | **placed** | 2.10, #3339 |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
 
@@ -552,8 +552,11 @@ failed, and the skill doesn't ship on that version. `play-scenario-authoring` st
   drawn from the product.
 
 **Where item 8 stands.** Its done-when, "both skills' replays pass with their gameplay example", isn't met, and this
-section records why. Whether item 8 closes on today's skill reaching gameplay, as the third pair shows, or carries
-on, is the owner's ruling. The ledger row stays placed until it.
+section records why.
+- **The owner ruled on 2026-12-04, in the MacBook lane's session ("yes"),** to close item 8 on what the third pair
+  shows: today's skill reaches a bounded gameplay change on the rate case. The certification's gameplay increments
+  test it on real work.
+- **The skill is unchanged.** The replay's instrument shipped in PR #3372.
 
 **Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 8 (D1). The scope, the cases and every
 reading were agreed with the Spark lane.
