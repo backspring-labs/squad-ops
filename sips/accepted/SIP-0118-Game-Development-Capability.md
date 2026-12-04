@@ -558,6 +558,24 @@ on, is the owner's ruling. The ledger row stays placed until it.
 **Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 8 (D1). The scope, the cases and every
 reading were agreed with the Spark lane.
 
+
+### R5.12 The scenario skill's worked examples name an invented game (2026-12-04; R5.8; #3410)
+
+**What changed.** `play-scenario-authoring`'s worked examples named the private product's title screen, its HUD, its
+play button's path and two of its stats. A public skill carried the product's own structure. They now name an
+invented game: a `StartScreen` with a `LaunchButton`, a `VitalsPanel`, and the stats `Oxygen` and `Eclipse`. Each name
+was counted at zero in the product. The setup paragraph now says the example's game is invented, and that a proposal
+takes every path from its own product's map and instructions, never from the examples.
+
+**The evidence.** #3410 counted the product's own names in tracked files. Matched against the product's 611 paths, 50
+names and 790 lines (`run_authoring_replay.product_facts`), main's skill names two of them, and this text names none.
+
+**What it risks, and how it's read.** The old example was the product's real setup, which a proposal could copy and
+have work. A proposal could now copy invented paths instead. The rename is replayed before it ships, as R5.8's text
+was, on the same envelopes and settings as R5.10's third pair.
+
+**Who ruled:** the owner, in the MacBook lane's session on 2026-12-04 ("yes"). The scope is the skill's examples. The
+other tracked files #3410 counts are a separate ruling.
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed

@@ -226,6 +226,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+
+- **The scenario skill's worked examples name an invented game** (#3410; SIP-0118 R5.12): a public skill named the
+  private product's screens and stats. It now uses invented names, and tells a proposal to take every path from its
+  own product's map.
 - **A lesson's replay goes to the agent that captured its case** (SIP-0110 §5ay; #3205, the 2.10 plan's item 9).
   The first live replay through the route was refused, "no agent serves role strat": the runner asked the deploy's
   squad profile for the role's agent, was handed the squad-profile store in its place, and no one profile would
