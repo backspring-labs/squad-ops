@@ -120,6 +120,15 @@ jobs:
         working-directory: console/continuum-plugins/squadops.campaigns/ui
         run: npm test
 
+      # SIP-0118 R5.11 (#3334): the harness's Luau programs are run under Lune by the regression
+      # suite. The installer pins the release by sha256 and refuses a download that differs; with
+      # CI set, the tests fail when Lune is missing, never skip.
+      - name: Install Lune, pinned, for the harness's Luau tests
+        if: needs.changes.outputs.code == 'true'
+        run: |
+          python scripts/dev/install_lune.py
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       # Runs `ruff check .` + `ruff format --check .` (lint + format, fail-stop) +
       # the test-quality lint + the full unit regression suite. The repo-wide
       # format sweep landed in #196, so the format check is now gated here.
