@@ -2680,6 +2680,36 @@ development-profile seams. SIP-0116 names this SIP as its first consumer and lea
 - the product and publishing (R3.8);
 - the owner's decisions D2–D5, D9 and D10. D7 and D8 are read as R4.4 and R4.8 say.
 
+## R5.45 The worker's proof covers the tools it calls, and every tool's name (#3425, 2026-12-04; R2.4, R5.21, R5.29)
+
+**What changed.** The tool digest that pins the Studio worker's proof (`studio_tools`, the count and a digest) covers two
+things:
+- every tool's **name**, so a tool added or removed still unproves the worker;
+- the whole definitions of only the tools the worker **sends** (`CALLED_TOOLS`): its read-only allow-list,
+  `execute_luau`, the play controls and `screen_capture`.
+
+A definition change in a tool it never sends no longer moves the pin. Each tool's own digest (#3230) still names
+every change, in the qualification record's `tools_changed` and in a refusal.
+- **What a sendable tool needs:** a session refuses, at construction, a tool it could send outside `CALLED_TOOLS`,
+  so the set is the one place one is named. A new send path (as `screen_capture` once was) has to add its tool there
+  first (the Spark lane's review).
+- **Every earlier proof reads `NotProved` once after this ships.** It was written in the old digest. The refusal then
+  says the tools were proved on another digest "(no tool was added, removed or changed)", because the per-tool digests
+  and names all match. That is the change of digest, and one requalification per worker writes the new one.
+
+**The evidence.** Studio updated itself to 0.749.0.7491426. Requalifying the Mac's worker on it (2026-12-04, the
+owner's "go"), play 1 completed with both assertions passing. Play 2 then read `not_executed: NotProved`: the reset
+had relaunched Studio, and `open_cloud_invoke`, `generate_mesh`, `generate_scene` and `generate_texture` came back
+with other definitions, with nothing installed. The worker calls none of them. Digesting the whole list meant any
+launch could unprove the worker, and a requalification couldn't pass across its own reset. The 2.8 notes record the
+same churn.
+
+**The tests:** `test_roblox_studio_tool_digest.py`. An unused tool changing leaves the pin. A called tool changing,
+or a tool added or removed, moves it. A play runs at the runner after an unused tool was rewritten.
+
+**What it doesn't cover:** an unused tool's change that alters Studio's behaviour through a tool the worker does call.
+The called tools' definitions and the qualification's two plays are what prove that.
+
 ## R4.1 What takes the specialty's place
 
 Revision 3 gathered Roblox integration into one unit, the `game-dev-roblox` specialty. Revision 4 has no such unit.
