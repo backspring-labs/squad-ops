@@ -4124,15 +4124,18 @@ generations and its seed. A field it doesn't take is refused by its shape, so a 
   not be able to spend model time on the box, and one who may test a lesson need not be able to write one.
 
 **The ruling this rests on.** The scope is an auth-boundary change, so it is the owner's ruling under SIP-0062
-(the 2.10 plan's item 9). **Pending:** this paragraph is completed with the owner's own words before the PR that
-carries it merges, and the scope's holders above are changed to match if the ruling differs.
+(the 2.10 plan's item 9). The owner ruled on 2026-12-04, in the Spark session. Asked who may start and read a
+lesson's replay over the API, and offered three answers (a new `memory:replay` held by the admin and campaign
+supervisor roles; `memory:replay` held by admin alone; or no new scope, with `memory:draft` reused), the owner
+chose the first: `memory:replay`, held by admin and campaign supervisor. That is the scope as built above, so
+nothing in it changed with the ruling.
 
 **The first live replay** is read on the deploy once this merges, through the route (§5av's limit).
 
 **Still to build for item 9:** nothing after this slice: the approval that cites a replay by id is §5ax, which merged first.
 
-**Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9, and rules on its scope. The Spark
-lane built this slice.
+**Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9, and ruled on its scope on
+2026-12-04. The Spark lane built this slice.
 
 ## 5ax. An approval that cites a stored replay is checked against it (2026-12-03, §0.6, §5au; #3205, the 2.10 plan's item 9, its last slice; the Spark lane)
 
