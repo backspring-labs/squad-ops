@@ -238,6 +238,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A correction whose script doesn't compile is no longer retested by a play** (#3430; SIP-0118 R5.15): the
+  verifier recorded a repair's failing injected check and rejected nothing on it, and a play's task has no typed
+  criterion, so the retest decided. A check can now declare that it holds a repair to its own files, and
+  `luau_compiles` does: the patch is refused with the stage, file and line, and the play isn't dispatched again.
 
 - **A Studio relaunch no longer unproves the worker over tools it never calls** (#3425; SIP-0117 R5.45): the proof's
   tool digest covers every tool's name and the definitions of the tools the worker sends. On 0.749 four unused tools

@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from squadops.cycles.acceptance_check_spec import CHECK_SPECS
 from squadops.cycles.acceptance_evaluation import (
     evaluate_criterion,
     split_acceptance_criteria,
@@ -75,6 +76,9 @@ REASON_NO_TYPED_CRITERIA = "no_typed_criteria"
 #: skipped with this reason, in both environments, and the retest decides as it did before
 #: those checks existed.
 REASON_FILE_NOT_IN_PATCH = "file_not_in_patch"
+#: #3430: a check that holds a repair to its own files (``CheckSpec.repair_gate``) failed where
+#: the repair ran it. The verdict's rows say what it found.
+REASON_REPAIRED_FILE_CHECK = "repaired_file_check"
 
 #: Every reason that means "the file this criterion names is not there" (#1273). Two
 #: producers say it differently — the verifier skips a row whose file the patch does not
@@ -758,6 +762,61 @@ def _gate_failed_by_agent(gate: list[TypedCheck], agent: list[PatchCheckRecord])
     return any(_criterion_key(c.check, c.params) in failed for c in gate if c.severity == "error")
 
 
+def repair_gate_failures(
+    agent: Sequence[PatchCheckRecord], patched: frozenset[str]
+) -> list[PatchCheckRecord]:
+    """Each row the repair executed and failed, of a check that holds a repair to its own files
+    (``CheckSpec.repair_gate``), on a file the repair itself wrote (#3430).
+
+    A framework-injected check is no criterion of the failed task and no file-owned contract
+    criterion, so neither ``_task_verdict`` nor the gate reads its row. For most of them that is
+    right: the retest finds the fault at no greater cost. A script that doesn't compile is found
+    by a play. The rule is monotone, as the file-owned gate's is: an executed failure rejects,
+    and a pass, a skip or an evaluator error changes nothing. A row for a file the repair didn't
+    write says nothing about the patch (#1259)."""
+    return [
+        record
+        for record in agent
+        if record.status == ResultStatus.FAILED
+        and record.severity == "error"
+        and (spec := CHECK_SPECS.get(record.check)) is not None
+        and spec.repair_gate
+        and _relname((record.params or {}).get("file")) in patched
+    ]
+
+
+def _decided_on_the_repairs_rows(
+    agent_records: list[PatchCheckRecord],
+    patched: frozenset[str],
+    candidate_id: str,
+    *,
+    anything_to_evaluate: bool,
+) -> PatchVerification | None:
+    """The verdict that needs no tree: read from the rows the repair executed, before the
+    candidate is materialized. None when the criteria have to be evaluated."""
+    # #3430: before anything can hand the decision to the retest. A play's task carries no
+    # typed criterion, so its repair would return below as structurally unevaluable and be
+    # replayed, on a script the repair's own compile already failed.
+    if repair_gate_failures(agent_records, patched):
+        return PatchVerification(
+            status=PATCH_FAILED,
+            checks=tuple(agent_records),
+            reason=REASON_REPAIRED_FILE_CHECK,
+            candidate_revision_id=candidate_id,
+        )
+    if not anything_to_evaluate:
+        # #1255: carry the rows the repair executed so the verdict — and the executor's
+        # ``agent_rows=`` log line — say what the agent did. The builder repair in
+        # cyc_c6db3ffc1f4e reported one executed row and this returned none.
+        return PatchVerification(
+            status=PATCH_UNVERIFIABLE,
+            reason=REASON_NO_TYPED_CRITERIA,
+            checks=tuple(agent_records),
+            candidate_revision_id=candidate_id,
+        )
+    return None
+
+
 def _required_files_record(
     required_files: Sequence[str] | None, patched: frozenset[str]
 ) -> PatchCheckRecord | None:
@@ -894,16 +953,14 @@ async def verify_patched_artifacts(
     # would otherwise be rejected for the file its own attempt already supplied, which is
     # the same shape as charging a dev repair for a qa suite it never wrote.
     deliverable = _required_files_record(required_files, _patched_names(artifacts))
-    if not typed and not gate and deliverable is None:
-        # #1255: carry the rows the repair executed so the verdict — and the executor's
-        # ``agent_rows=`` log line — say what the agent did. The builder repair in
-        # cyc_c6db3ffc1f4e reported one executed row and this returned none.
-        return PatchVerification(
-            status=PATCH_UNVERIFIABLE,
-            reason=REASON_NO_TYPED_CRITERIA,
-            checks=tuple(agent_records),
-            candidate_revision_id=candidate_id,
-        )
+    decided = _decided_on_the_repairs_rows(
+        agent_records,
+        patched,
+        candidate_id,
+        anything_to_evaluate=bool(typed or gate or deliverable),
+    )
+    if decided is not None:
+        return decided
 
     records: list[PatchCheckRecord] = []
     # #734 Slice A: name the exact workspace mapping evaluated below — computed
