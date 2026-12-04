@@ -593,7 +593,9 @@ a class's own behaviour is still the play's to show.
 - the `dev-mac` and `dev-pc` profiles' declaration of Lune, which are their lanes' to add.
 
 **Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 5 (D1). The owner approved installing
-Lune on the Spark on 2026-12-04, in the Spark session. The Spark lane built this part.
+Lune on the Spark on 2026-12-04, in the Spark session, and later that day agreed there to Lune in CI and in the
+bootstrap profiles, pinned to one version and checked by digest, and to Lune inside an agent image for the compile
+check (#3339, the plan's item 11), which this part doesn't build. The Spark lane built this part.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
