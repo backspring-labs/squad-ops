@@ -8,15 +8,17 @@ test's world. The live read on the real game is in the PR (``scripts/dev/studio_
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
 
 from adapters.remote_execution.game_dev_roblox_studio.runner import (
+    OPERATION,
     READ_STATE_OPERATION,
 )
 from adapters.remote_execution.game_dev_roblox_studio.vocabulary import VOCABULARY
-from squadops.remote_execution.models import OperationStatus
+from squadops.remote_execution.models import OperationStatus, result_defects
 from squadops.remote_execution.place_map import (
     PlaceMap,
     PlaceStates,
@@ -24,6 +26,7 @@ from squadops.remote_execution.place_map import (
     state_from_evidence,
 )
 from squadops.remote_execution.scenario import frozen_scenario
+from squadops.remote_execution.wire import request_from_wire, request_to_wire
 from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
     PLAY_BUTTON,
     TITLE,
@@ -142,6 +145,72 @@ async def test_a_play_of_a_scenario_reads_no_map(tmp_path):
     assert not [e.name for e in result.evidence if e.name.startswith("place_state.")]
     calls = (tmp_path / "calls.log").read_text().split()
     assert "execute_luau:map" not in calls
+
+
+#: A map's start read with no declared ``ready`` (SIP-0117 R5.46, R5.47; #3442): the play's own
+#: start wait is its condition, so the scenario asserts nothing.
+START_ONLY = {
+    "schema": "squadops.scenario/1",
+    "scenario_id": "start",
+    "reader": VOCABULARY.reader,
+    "setup": [],
+    "steps": [],
+    "assertions": [],
+    "named_assertion": "start",
+}
+
+
+def _start_only_request(operation: str):
+    """As a worker is handed it: frozen by a caller that may assert nothing, then through the
+    wire."""
+    frozen = frozen_scenario(START_ONLY, VOCABULARY, may_assert_nothing=True)
+    return request_from_wire(request_to_wire(_request(frozen, operation=operation)))
+
+
+async def test_a_start_read_that_asserts_nothing_completes_once_the_play_has_started(tmp_path):
+    """The wiring for R5.47, entered at the runner with the request off the wire. Bugs caught:
+    the provider refusing a state read with no assertions, so a product with no declared states
+    gets no map; the result's check refusing a completion with no records; or the map not read
+    because nothing was asserted."""
+    request = _start_only_request(READ_STATE_OPERATION)
+
+    result = await _runner(_played(tmp_path)).run(request)
+
+    assert result.status is OperationStatus.COMPLETED, result.reason
+    assert result.records == ()
+    assert result_defects(request, result) == []
+    assert PLAY_BUTTON in {i["path"] for i in _held(result)["instances"]}
+
+
+async def test_a_play_whose_scenario_asserts_nothing_is_refused_before_studio_is_touched(
+    tmp_path,
+):
+    """A play verifies a criterion. Bug caught: the state read's exception reaching a play, so
+    a scenario frozen with nothing to assert runs and completes with nothing judged."""
+    result = await _runner(_played(tmp_path)).run(_start_only_request(OPERATION))
+
+    assert result.status is OperationStatus.NOT_EXECUTED
+    assert "a scenario that asserts nothing verifies nothing" in result.reason
+    assert (
+        not (tmp_path / "calls.log").exists()
+        or "start_stop_play" not in (tmp_path / "calls.log").read_text()
+    )
+
+
+async def test_a_named_assertion_its_scenario_doesnt_declare_is_still_a_defect(tmp_path):
+    """The result check admits no named assertion only when the scenario declares none. Bug
+    caught: the exception widened to every scenario, so a request naming an assertion its
+    scenario lacks is read as answered."""
+    request = _start_only_request(READ_STATE_OPERATION)
+    result = await _runner(_played(tmp_path)).run(request)
+    claims_one = dataclasses.replace(
+        request, scenario=dataclasses.replace(request.scenario, assertions=("in_state",))
+    )
+
+    assert result_defects(claims_one, result) == [
+        "the request names 'start' as its criterion's assertion, and its scenario doesn't "
+        "declare it"
+    ]
 
 
 async def test_a_state_read_with_steps_is_refused_before_studio_is_touched(tmp_path):

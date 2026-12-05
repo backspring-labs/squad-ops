@@ -341,7 +341,9 @@ def result_defects(request: RemoteOperationRequest, result: RemoteOperationResul
                 f"a script error in {error.path!r}, which the request's staged tree doesn't hold"
             )
     declared = set(request.scenario.assertions)
-    if request.scenario.named_assertion not in declared:
+    # A scenario that declares none names no criterion's assertion (SIP-0117 R5.47, #3442): only
+    # a caller that says so can freeze one, and its provider refuses it for a play.
+    if declared and request.scenario.named_assertion not in declared:
         defects.append(
             f"the request names {request.scenario.named_assertion!r} as its criterion's "
             "assertion, and its scenario doesn't declare it"
