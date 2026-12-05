@@ -1,0 +1,23 @@
+# SIP-0117 R5.46, SIP-0112 H.40 (#3443): a place's states are kept with the Project, and a Project
+# that declares none is mapped at the start of a play.
+checks:
+  - id: "3443-place-states-are-the-projects"
+    what: the runtime reads a place's states from the Project's Development Configuration, refuses a broken declaration when it is recorded, and maps a Project that declares none at the start of a play (SIP-0117 R5.46)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.execution import place_map_read
+      from squadops.projects.development_configuration import ConfigurationInvalid, parse_place_states
+      from squadops.remote_execution.place_map import START_ONLY, PlaceStates
+      undeclared = PlaceStates.start_only()
+      [(state, _reading, scenario)] = undeclared.scenarios("r/1")
+      try:
+          parse_place_states({"place_states": {"schema": "squadops.place_states/1", "states": "x"}})
+          refused = False
+      except ConfigurationInvalid as e:
+          refused = e.field
+      print(START_ONLY, state, scenario["assertions"], undeclared.started_by.split()[1],
+            parse_place_states({}), refused,
+            "projects" in inspect.signature(place_map_read.place_map_input).parameters,
+            hasattr(place_map_read, "STATES_PATH"))
+    expect: "start-only/1 start [] provider's None technical.place_states True False"
