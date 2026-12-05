@@ -121,3 +121,40 @@ infrastructure, so P1 to P4 aren't read either. M2 or M3 failing is recorded on 
 A title screen may not have built the HUD by then, so the map may not hold the path the objective's line lands on.
 A scenario that reads past the map names what it adds (R5.39). If the proposal is refused at that seam, the record
 says so and the launch counts as one of §6's two.
+
+### 7b. The first launch ended before any candidate played; a launch now reads the worker's window (2026-12-05, before the second launch)
+
+**The first launch, as read.** Campaign `cmp_87f7a9074028`, created 14:10:07 ET and started 14:10:19 ET on
+2026-12-05 by the Spark lane as `squadops-supervisor`. Deploy `dep_01f0c055c67d` on cb1f00b6; the MacBook's worker
+on e46f587f, whose lane gave its go from a reading at 14:09:53 ET (registered, unlocked, idle, on AC).
+
+| Time (ET) | What happened |
+|---|---|
+| 14:10:20 to 14:11:56 | The map's start read completed on the worker: no record, 4 evidence items |
+| 14:15:50 | The proposal reached the increment gate, version 1 |
+| 14:18:41 | The Spark lane approved it, by the bar of the 2.8 demonstration's amendment 12e. Its notes are on the ruling |
+| 14:29:00, 14:29:06 | Both baseline plays settled `not_executed`: the worker's front check refused them, "the time is outside the worker's declared window" |
+| 14:29:11 | The Campaign read that as the environment's (§10 row 10) and launched its one retry cycle |
+| 14:39:43, 14:39:50 | The retry's two baseline plays were refused the same way |
+| 14:39:52 | The Campaign escalated (§10 row 11) |
+| 14:40:30 | The Spark lane aborted it, as `squadops-supervisor`. An intervention, and the first of §6's two launches |
+
+**What was read.** M1, M2 and M3 hold (7a): the proposal carried a start-only map; all 8 of its GUI-state
+observations read under roots the map names, 6 on paths it holds and 2 on the element the change adds; none of the
+five invented names appears. **P1 to P4 were not reached:** no candidate was built or played, so the launch says
+nothing about #3272's question.
+
+**Non-execution, by reason:** 4 plays asked for, 4 not executed, all for the worker's declared window. 1 state
+read asked for, 1 completed.
+
+**Why it stopped.** A scenario that clicks acts through Studio's input, and the worker lets input through only
+inside its declared window (SIP-0117 R5.37, condition 1). The window in the worker's settings was a week old. Its
+values are the owner's to declare (the 2.9 plan's D16), so neither lane could open it. The start read passed
+because it acts through no input. Neither lane's launch reading named the window: the MacBook lane's go read the
+worker's registration and the Mac's lock, idle time and power.
+
+**§3 gains a sixth condition:** the worker's declared window covers the run's budget from the moment of launch,
+read from the worker's settings by its lane at launch, with its two times in the go. Three hours is asked for.
+
+**The second launch** is a new Campaign from the same file, under the same predictions. It is the last of §6's
+two.
