@@ -4151,3 +4151,26 @@ every product so far.
 
 **Who ruled.** The owner adopted the 2.9 plan on 2026-11-26, whose item 8 and ruling D3 state both rules. The
 Spark lane built it, and chose the cap from the counted run's measurement.
+
+## H.40 A Project's Development Configuration holds its place's declared states (2026-12-05; §B.5, H.33, H.35; SIP-0117 R5.39, R5.46; #3443; the Spark lane)
+
+**What changed.** `technical.place_states` is a new optional entry of the Development Configuration: the states a
+game squad's map of the place is read in, as `squadops.place_states/1` (SIP-0117 R5.39). It is submitted with
+`squadops projects configure`, like `technical.package_roots` (H.33) and `technical.reserved_paths` (H.35), and
+recorded as a new revision.
+
+| | The rule | Why |
+|---|---|---|
+| **Read as the map's reader reads it** | The submission is parsed by the map's own reader when the revision is recorded. One it would refuse is refused there, naming the defect at `technical.place_states` | A broken declaration was otherwise found by the next proposal's run |
+| **Absent is none** | A configuration that declares none stores no entry, as before | An empty entry would read as states declared, and a map's cache is keyed on them |
+| **Never in the product** | The record is the only place the states are kept. The map's read asks the product's repository for nothing | The owner's ruling of 2026-12-05 |
+| **Pinned with the unit** | A cycle reads the states of the configuration revision it pinned (§B.5.1) | A map is keyed on its states, so a declaration changed mid-Campaign would move a pinned cycle's map |
+
+**Why here, and not a new record.** §B.5 already names this record as "how the product is worked on, kept outside
+its repository", versioned, with a unit keeping the revision it pinned. H.33 and H.35 are the same shape: a fact
+about the product that nothing in its tree states and its owner declares.
+
+**Not built here.** The owner's approval is the configuration's existing write (`ADMIN_WRITE`). A draft a squad
+proposes and the owner approves at a gate is #3444.
+
+**Who ruled.** The owner, in the Spark session on 2026-12-05 (SIP-0117 R5.46).

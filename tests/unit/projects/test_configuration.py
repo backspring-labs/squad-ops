@@ -300,3 +300,124 @@ async def test_a_reservation_that_would_protect_nothing_or_everything_is_refused
     assert raised.value.field == field
     assert says in str(raised.value)
     assert registry.recorded is None
+
+
+# --- the place's states (SIP-0112 H.40; SIP-0117 R5.46) ---------------------------------------
+
+_PLACE_STATES = {
+    "schema": "squadops.place_states/1",
+    "ready": {
+        "observe": {"kind": "gui_state", "path": "PlayerGui.Deck", "state": "visible"},
+        "expect": {"op": "equals", "value": True},
+    },
+    "states": [
+        {
+            "id": "crate_open",
+            "reading": {
+                "observe": {
+                    "kind": "gui_state",
+                    "path": "PlayerGui.Deck.Crate",
+                    "state": "visible",
+                },
+                "expect": {"op": "equals", "value": True},
+            },
+            "route": [{"action": "click_gui", "path": "PlayerGui.Deck.Lever"}],
+        }
+    ],
+}
+
+
+async def _configure_with_states(registry, clone, states):
+    submission = _submission()
+    if states is not None:
+        submission["technical"]["place_states"] = states
+    return await configure_project(
+        "prj-tally",
+        submission,
+        expected_revision=0,
+        registry=registry,
+        repository=clone,
+        actor="owner",
+        idempotency_key="c-states",
+    )
+
+
+@pytest.mark.parametrize(
+    "states",
+    [_PLACE_STATES, {k: v for k, v in _PLACE_STATES.items() if k != "ready"}],
+    ids=["with-a-ready-reading", "with-none"],
+)
+async def test_declared_place_states_are_recorded_with_the_project_and_read_back(
+    fixture_tree, states
+):
+    """Entered at ``configure_project``, the call the configuration route makes. The owner's
+    ruling of 2026-12-05: the states are kept with the Project, never in the product. Bugs
+    caught: the declaration dropped between the submission and the stored document, or not read
+    back by ``parse_configuration``, so the map's read finds none and maps the start only."""
+    from squadops.projects.development_configuration import parse_configuration
+    from squadops.remote_execution.place_map import PlaceStates
+
+    registry = _Registry(commit=fixture_tree.commit)
+
+    await _configure_with_states(registry, _Clone(fixture_tree), states)
+
+    configuration, _ = registry.recorded
+    document = configuration.to_document()
+    assert document["configuration"]["technical"]["place_states"] == states
+    read_back = parse_configuration(document).place_states
+    assert read_back == states
+    assert [s.state_id for s in PlaceStates.from_document(read_back).states] == ["crate_open"]
+
+
+async def test_a_configuration_declaring_no_states_is_stored_as_it_was_before(fixture_tree):
+    """The edge every existing Project is. Bug caught: an empty declaration written to every
+    stored configuration, which the map's read would take for states declared and key on."""
+    registry = _Registry(commit=fixture_tree.commit)
+
+    await _configure_with_states(registry, _Clone(fixture_tree), None)
+
+    configuration, _ = registry.recorded
+    assert configuration.place_states is None
+    assert "place_states" not in configuration.to_document()["configuration"]["technical"]
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        ({"schema": "squadops.place_states/2"}, "schema is 'squadops.place_states/1'"),
+        ({"states": "crate_open"}, "states is a list"),
+        ({"ready": {"observe": {}}}, "ready is an object of observe and expect"),
+        ({"extra": 1}, "unknown keys ['extra']"),
+        (
+            {"states": [{**_PLACE_STATES["states"][0], "route": []}]},
+            "route is a non-empty list of actions",
+        ),
+        (
+            {"states": [_PLACE_STATES["states"][0], _PLACE_STATES["states"][0]]},
+            "a state id is named twice",
+        ),
+    ],
+    ids=[
+        "another-schema",
+        "not-a-list",
+        "a-malformed-ready",
+        "an-unknown-key",
+        "no-route",
+        "twice",
+    ],
+)
+async def test_states_the_maps_read_would_refuse_are_refused_when_recorded(
+    fixture_tree, change, says
+):
+    """Bug caught: a broken declaration recorded, and found only when the next proposal's run
+    fails at its map. It is refused where the owner submits it, naming the defect."""
+    from squadops.projects.development_configuration import ConfigurationInvalid
+
+    registry = _Registry(commit=fixture_tree.commit)
+
+    with pytest.raises(ConfigurationInvalid) as refused:
+        await _configure_with_states(registry, _Clone(fixture_tree), {**_PLACE_STATES, **change})
+
+    assert refused.value.field == "technical.place_states"
+    assert says in str(refused.value)
+    assert registry.recorded is None

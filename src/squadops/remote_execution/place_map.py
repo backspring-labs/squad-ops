@@ -780,11 +780,22 @@ def _compact(document: Mapping[str, Any]) -> str:
     return json.dumps(document, separators=(",", ":"), sort_keys=True)
 
 
-#: A place's declared states (R5.39): the reading that says a play has started, and each state
-#: past the start with its reading and its route. The map's read plays each.
+#: A place's declared states (R5.39): the reading that says a play has started, where the owner
+#: declares one, and each state past the start with its reading and its route. The map's read
+#: plays each.
 STATES_SCHEMA = "squadops.place_states/1"
+#: What a map's cache is keyed on when its Project declares no states (R5.46): a value of its
+#: own, never the digest of an empty declaration.
+START_ONLY = "start-only/1"
+#: A map's provenance says how its start was known (R5.46): by the declared reading, or by
+#: the provider's own wait for a play to start, which a title or loading screen can precede.
+STARTED_BY = "started_by"
+STARTED_BY_READING = "the declared ready reading"
+STARTED_BY_PROVIDER = "the provider's own start of a play"
 #: The play's start, the map's first state.
 START = "start"
+#: A declaration's optional key for the reading that says a play has started.
+_READY = "ready"
 #: The one assertion of a state's read: the reading that says the play is in the state.
 IN_STATE = "in-state"
 #: How long a state's read waits for the play to start, and for each state's reading.
@@ -804,16 +815,28 @@ class PlaceStates:
     """The states a place's map is read in, as the product's owner declares them: bounded, each
     reached from the start of a play by its route, in the reader's vocabulary."""
 
-    ready: Mapping[str, Any]
+    #: ``None`` where none is declared: the provider's own start of a play is the start.
+    ready: Mapping[str, Any] | None
     states: tuple[DeclaredState, ...]
+
+    @classmethod
+    def start_only(cls) -> PlaceStates:
+        """What a Project that declares no states has (R5.46): the start of a play, and nothing
+        past it."""
+        return cls(ready=None, states=())
+
+    @property
+    def started_by(self) -> str:
+        return STARTED_BY_READING if self.ready is not None else STARTED_BY_PROVIDER
 
     @classmethod
     def from_document(cls, document: Any) -> PlaceStates:
         """The declaration, read strictly. Raises ``PlaceMapError``."""
         if not isinstance(document, Mapping):
             raise PlaceMapError("a place's states are an object")
-        keys = {"schema", "ready", "states"}
-        unknown, missing = sorted(set(document) - keys), sorted(keys - set(document))
+        keys = {"schema", _READY, "states"}
+        unknown = sorted(set(document) - keys)
+        missing = sorted(keys - {_READY} - set(document))
         if unknown or missing:
             raise PlaceMapError(f"place states: unknown keys {unknown}, missing keys {missing}")
         if document["schema"] != STATES_SCHEMA:
@@ -828,12 +851,17 @@ class PlaceStates:
                 f"place states: a state id is named twice, or a state is named {START!r}, the "
                 f"start of a play ({', '.join(ids)})"
             )
-        return cls(ready=_reading(document["ready"], "ready"), states=declared)
+        ready = _reading(document[_READY], _READY) if _READY in document else None
+        return cls(ready=ready, states=declared)
 
     def scenarios(self, reader: str) -> list[tuple[str, Mapping[str, Any] | None, dict]]:
         """Each state's read as a scenario for ``reader``, the start first: its id, its reading
-        (``None`` for the start), and the scenario. Its setup waits for the play to start, takes
-        the state's route, and waits for its reading. Its one assertion is the reading."""
+        (``None`` for the start), and the scenario. Its setup waits for the play to start, where
+        a ``ready`` reading is declared, takes the state's route, and waits for its reading. Its
+        one assertion is the reading.
+
+        The start of states with no ``ready`` asserts nothing (R5.46): the provider's own start
+        of a play is its condition, and a play that didn't start doesn't complete."""
         out: list[tuple[str, Mapping[str, Any] | None, dict]] = [
             (START, None, _state_scenario(START, self.ready, (), self.ready, reader))
         ]
@@ -873,16 +901,18 @@ def _reading(raw: Any, where: str) -> dict[str, Any]:
 
 def _state_scenario(
     state_id: str,
-    reading: Mapping[str, Any],
+    reading: Mapping[str, Any] | None,
     route: Sequence[Mapping[str, Any]],
-    ready: Mapping[str, Any],
+    ready: Mapping[str, Any] | None,
     reader: str,
 ) -> dict:
+    """``reading`` is ``None`` only for the start of states with no ``ready``."""
+
     def wait(r: Mapping[str, Any]) -> dict:
         return {"action": "wait_until", **r, "deadline_s": READING_DEADLINE_S}
 
-    setup = [wait(ready), *(dict(a) for a in route)]
-    if route:
+    setup = [*([wait(ready)] if ready is not None else []), *(dict(a) for a in route)]
+    if route and reading is not None:
         setup.append(wait(reading))
     return {
         "schema": "squadops.scenario/1",
@@ -890,7 +920,8 @@ def _state_scenario(
         "reader": reader,
         "setup": setup,
         "steps": [],
-        "assertions": [{"id": IN_STATE, **reading}],
+        "assertions": [{"id": IN_STATE, **reading}] if reading is not None else [],
+        # Named even where none is declared: a name is checked as text, and against nothing.
         "named_assertion": IN_STATE,
     }
 

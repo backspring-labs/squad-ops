@@ -252,6 +252,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A place's states are kept with the Project, and a Project that declares none can be proposed on** (#3443;
+  SIP-0117 R5.46; SIP-0112 H.40): the states a place's map is read in were a file in the product's repository, and a
+  product without it failed every proposal before its generation. They are now `technical.place_states` in the
+  Project's Development Configuration, refused when recorded if the map's read would refuse them, and nothing is read
+  from the product. With none declared the map is read at the start of a play, and says so.
 - **A skills replay starts from a capture taken with its skills** (#3435; SIP-0116 §17ac): every capture since the
   skillsets shipped holds its skills, and the replay refused each as "no baseline", so a skill could only be
   replayed on older prompts. The baseline is now the capture less its skills, the skills arm is handed the image's
