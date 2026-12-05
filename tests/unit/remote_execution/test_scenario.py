@@ -94,6 +94,34 @@ def test_a_declaration_outside_the_vocabulary_or_the_schema_is_refused_by_name(c
     assert any(defect in d for d in refused.value.defects), refused.value.defects
 
 
+@pytest.mark.parametrize(
+    ("assertions", "says"),
+    [
+        ({}, "'assertions' is a non-empty list"),
+        ([{"id": "spawned"}], "assertions[0]: unknown keys [], missing keys ['expect', 'observe']"),
+    ],
+    ids=["not a list", "a malformed assertion"],
+)
+def test_only_an_empty_list_is_admitted_when_a_caller_may_assert_nothing(assertions, says):
+    """SIP-0117 R5.47 (#3442): a place map's start read may declare no assertions. Bugs caught:
+    the flag admitting anything that isn't a list of assertions, or skipping the check of the
+    assertions a declaration does make. Without the flag, an empty list is still refused (the
+    table above)."""
+    empty = _with(lambda d: d.update(assertions=[]))
+    frozen = frozen_scenario(empty, VOCABULARY, may_assert_nothing=True)
+    assert frozen.assertions == ()
+    assert frozen.named_assertion == "door-open"
+    with pytest.raises(ScenarioRefused, match="a scenario that asserts nothing verifies nothing"):
+        frozen_scenario(empty, VOCABULARY)
+
+    with pytest.raises(ScenarioRefused) as refused:
+        read_declaration(
+            _with(lambda d: d.update(assertions=assertions)), VOCABULARY, may_assert_nothing=True
+        )
+
+    assert any(says in d for d in refused.value.defects), refused.value.defects
+
+
 def test_every_defect_is_named_at_once():
     """Bug caught: the author shown only the first defect, and refused again for the next."""
     with pytest.raises(ScenarioRefused) as refused:
