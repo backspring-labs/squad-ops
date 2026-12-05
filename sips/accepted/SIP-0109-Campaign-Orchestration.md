@@ -7930,7 +7930,7 @@ or a prompt's text.
 candidate" fixes it. A repair builds afresh on the increment's bound baseline, with the failed cycle's record as its
 brief and none of its files (`bound_launch`, `prior_cycle`). So a fault is in a repair's candidate only when the
 model writes it again, and that clause is a measurement of a model, which no planted fault can stand in for. Whether
-#3272 closes on the first clause is the owner's ruling, asked on 2026-12-04.
+#3272 closes on the first clause is the owner's ruling, asked on 2026-12-04 (ruled 2026-12-05: §24eo).
 
 **Not yet run.** The proof needs two cycles' plays on the Studio worker. Its prediction, written before any launch:
 the failed cycle's plays each read `setup_failed` with the marked error among their script errors; the repair
@@ -7938,3 +7938,28 @@ cycle's developer prompt holds the mark, the file and the line; the repair cycle
 
 **Who ruled:** the 2.10 plan takes #3272 with item 11. The Spark lane built the instrument; the design was reviewed by
 the MacBook lane.
+
+### 24eo. #3272's done-when is its first clause (2026-12-05, §24em, §24en; #3272)
+
+**What changed.** #3272 was filed with a two-clause done-when: "the row-8 diagnostic's repair prompt names the error
+and its line, and a repair cycle run with the fault left in its own candidate fixes it". It is now the first clause
+alone. The issue closes when a row-8 repair cycle's developer prompt is read to hold the script error its failed
+cycle's plays named, with its file and its line.
+
+**Why the second clause is dropped.** §24en's reason, which the MacBook lane's review of the proof's design
+agreed: a repair cycle builds afresh on the increment's bound baseline, with the failed cycle's record as its brief
+and none of its files (`bound_launch`, `prior_cycle`). So a fault is in a repair's candidate only when the model
+writes it again. That clause measures a model, and no planted fault can stand in for it.
+
+**What still has to happen.** The first clause is not yet shown on a played run. §24em's brief was read on stored
+records (14 past cycles held 27 plays stopped at setup; the 11 that named a script error all have it in the
+rendered brief), and §24en's instrument is on main and deployed. The played proof is pre-registered in
+`docs/plans/verification-sets/2-10-0-repair-prompt-proof-preregistration.md`: its predictions P1 to P3 close the
+issue. It waits on two things outside the Spark lane: the product declaring its place's states, without which no
+proposal on it runs (SIP-0117 R5.39), and the MacBook's worker, unlocked and idle.
+
+**Not done, so silence doesn't read as done.** No repair cycle has been shown to fix a real client-start error from
+what its brief tells it. That would be a measurement of the models on a set of real failures, and nothing places it.
+
+**Who ruled.** The owner, in the Spark session on 2026-12-05: "Yes, close #3272 on the first clause". The Spark
+lane had recommended it on 2026-12-04.

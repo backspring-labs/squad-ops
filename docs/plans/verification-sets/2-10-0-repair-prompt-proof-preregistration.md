@@ -1,0 +1,92 @@
+# 2.10 repair-prompt proof (#3272): pre-registration
+
+**Status: REGISTERED when this file merges, before the run it names.** Nothing below is created or launched before
+the merge. Written by the Spark lane on 2026-12-05.
+
+**Its role: a diagnostic. Uncounted, and fault-injected by construction.** Its gates are ruled by the Spark lane
+under the owner's grant of 2026-11-16 for uncounted Campaigns, as the 2.8.1 row-8 diagnostic's were. An accepted
+increment here is evidence that the path ran, and no evidence about a model.
+
+## 1. What it asks
+
+One question, #3272's done-when as the owner ruled it on 2026-12-05 (SIP-0109 §24eo): **when a cycle's plays stop
+at setup on a script error and the Campaign routes §10 row 8, does the repair cycle's developer prompt name that
+error and its line?**
+
+The 2.8.1 row-8 diagnostic (`2-8-1-row8-diagnostic-record.md` §5) answered no: its repair's prompt held no match
+for the fault's error or its line, though every candidate play's log named both. SIP-0109 §24em then put each
+play's script errors into a repair's brief, and §24en built the instrument that reads whether they arrived.
+
+## 2. The run
+
+- **The Campaign file** is the 2.8.1 diagnostic's, as it stands on main:
+  `2-8-1-row8-diagnostic-campaign.yaml` (git blob `bd14eac6`). One increment, one repair cycle allowed,
+  `max_elapsed_s` 14400.
+- **Its proposal profile** is `campaign-increment-source-client-stops`: it declares the
+  `luau_client_throws_at_start` fault and sets `max_correction_attempts: 0`, so the run's own correction can't
+  repair the candidate and row 8 is reached.
+- **The fault's thrown text carries the run's own mark** (`fault_injection.run_mark`, §24en): `run mark` and 12 hex
+  characters of the failed run's id. A repair cycle is launched without the fault (`bound_cycles`), so the mark
+  can only reach its prompt through the failed cycle's record.
+- **The reader** is `scripts/dev/repair_prompt_proof.py --failed-run <run> --repair-run <run>`, run where the
+  deploy runs. It prints counts, offsets and lengths, and never a file's name or a prompt's text.
+
+## 3. Before launch
+
+Each is read at launch, never assumed. The run doesn't start until all hold:
+
+1. **The product declares its place's states** (`.squadops/place_states.json` at the pinned commit). Without it a
+   proposal fails before its generation is spent (SIP-0117 R5.39). Declaring them is a write to the product, which
+   is the owner's.
+2. **The MacBook lane says its worker is ready,** and the Mac is unlocked and idle.
+3. **The deploy carries the instrument:** `verify_loaded.py` reads `3272-thrown-error-carries-the-runs-mark` ok,
+   with no loaded check failing.
+4. **The Spark's remote execution is bound** (`runtime_api`) for the window, and the box holds no other work.
+5. **The objective's line isn't in the product's baseline already.** If it is, the Campaign file's objective is
+   replaced by another static HUD line before launch, by an amendment to this file.
+
+## 4. The predictions
+
+Written in SIP-0109 §24en on 2026-12-04, before any launch, and numbered here:
+
+| | The prediction | Read from |
+|---|---|---|
+| **P1** | Every candidate play of the failed cycle reads `setup_failed`, and each one's script errors include one whose message holds the run's mark | `remote_operations`, by the reader |
+| **P2** | The Campaign routes §10 row 8 and launches one repair cycle, with no fault declared | the Campaign's control log |
+| **P3** | One developer prompt of the repair run holds the mark, the file and the line of each marked error | `authoring_envelopes`, by the reader, which exits 0 |
+| **P4** | The repair cycle's plays execute: none reads `setup_failed` | `remote_operations` |
+
+**What answers the question:** P1, P2 and P3 together. **#3272 closes when they hold.**
+
+**What counts against:**
+- **P3 fails where P1 and P2 hold:** the brief didn't carry what the plays named. #3272 is not met, and the cause
+  is read from the brief's rendering before anything is rerun.
+- **P1 fails:** the fault didn't fire, or the provider's reading named no script error. The run can't answer the
+  question. It is read (SIP-0117 R5.32's attribution, the worker's log) and run again once.
+- **P4 fails:** recorded as a finding. It doesn't decide #3272: the repair's own candidate is a model's work.
+
+**Not predicted, and reported as read:** whether the increment is accepted, and how many attempts each task took.
+
+## 5. What it doesn't show
+
+- **The done-when's second clause,** as #3272 was filed: a repair cycle "run with the fault left in its own
+  candidate" fixes it. A repair builds afresh on the increment's bound baseline, with the failed cycle's record as
+  its brief and none of its files. A fault is in a repair's candidate only when the model writes it again, so that
+  clause measures a model, and no planted fault stands in for it. The owner dropped it from the done-when
+  (SIP-0109 §24eo).
+- **A script error nobody planted.** The marked error is one line at the top of a client script. A real error
+  deeper in a require chain is carried by the same path, and isn't run here.
+- **Whether the repair used what it was told.** The reader shows the prompt held the error. It doesn't show the
+  model read it.
+
+## 6. How it's run and read
+
+- **Launches:** at most two. The 2.8.1 diagnostic took two. The record says how many this took and why.
+- **No abort on a guess.** Before any abort, both evaluations are read: `remote_operations` for the plays and the
+  worker's log. An overdue ruling bound doesn't park the run.
+- **Non-execution is counted beside failure:** the record gives each play's status and, for a play that didn't
+  execute, its reason.
+- **The record** is `2-10-0-repair-prompt-proof-record.md`, with the reader's output as printed, the Campaign's
+  and both runs' ids, the deploy, the worker's pin, and each prediction as held or not.
+- **Private product:** the Campaign's records hold the product's file paths. The record gives counts, offsets and
+  lengths only, as the reader prints them.
