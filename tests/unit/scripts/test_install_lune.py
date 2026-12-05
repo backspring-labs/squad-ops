@@ -17,6 +17,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import yaml
 
 _SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "dev" / "install_lune.py"
 _spec = importlib.util.spec_from_file_location("install_lune", _SCRIPT)
@@ -102,3 +103,36 @@ def test_a_failed_install_ends_the_command_with_its_reason(tmp_path, monkeypatch
 
     assert "isn't the pinned archive" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == []
+
+
+_REPO = _SCRIPT.parents[2]
+_PROFILES = _REPO / "config" / "profiles" / "bootstrap"
+
+
+def _declares_lune(profile: Path) -> bool:
+    deps = yaml.safe_load(profile.read_text()).get("system_deps") or []
+    return any(dep.get("name") == "lune" and dep.get("install") == "script" for dep in deps)
+
+
+@pytest.mark.parametrize("name", ["dev-mac", "local-spark"])
+def test_a_profile_that_declares_lune_runs_the_pinned_installer(name):
+    """The doctor checks what the profile declares, and the bootstrap installs what its script runs:
+    a declaration with no install reads every fresh box as broken, and an install with no
+    declaration leaves a missing Lune unnamed by the doctor."""
+    script = (_REPO / "scripts" / "bootstrap" / "profiles" / f"{name}.sh").read_text()
+
+    assert _declares_lune(_PROFILES / f"{name}.yaml")
+    assert "scripts/dev/install_lune.py" in script
+
+
+def test_no_profile_runs_the_installer_without_declaring_lune():
+    """A profile added later, or one that drops half the pair: its bootstrap installs a Lune its
+    doctor never checks, or its doctor requires one its bootstrap never installs."""
+    running = {
+        p.stem
+        for p in (_REPO / "scripts" / "bootstrap" / "profiles").glob("*.sh")
+        if "scripts/dev/install_lune.py" in p.read_text()
+    }
+    declaring = {p.stem for p in _PROFILES.glob("*.yaml") if _declares_lune(p)}
+
+    assert running == declaring
