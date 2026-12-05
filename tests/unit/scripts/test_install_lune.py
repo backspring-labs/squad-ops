@@ -85,6 +85,41 @@ def test_an_archive_that_isnt_what_the_pin_names_is_refused(tmp_path, monkeypatc
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize(
+    ("path", "noted"),
+    [
+        ("/usr/bin:{dest}:/bin", False),
+        ("/usr/bin:{dest}/:/bin", False),
+        ("/usr/bin:/bin", True),
+        ("", True),
+        ("/usr/bin:{dest}-other", True),
+    ],
+    ids=["on-path", "on-path-with-a-slash", "not-on-path", "no-path", "a-longer-name-only"],
+)
+def test_an_install_somewhere_the_shell_doesnt_search_says_so(
+    tmp_path, monkeypatch, capsys, path, noted
+):
+    """Bug caught: a fresh Mac's bootstrap installing Lune into ``~/.local/bin``, which its shell
+    doesn't search, and saying nothing: the doctor then fails a required tool and the Luau tests
+    skip with no line naming the cause (found reviewing #3438). Entered at ``main``, as the
+    bootstrap runs it."""
+    archive = _archive()
+    _pin(monkeypatch, archive)
+    monkeypatch.setattr(install_lune, "_fetch", lambda _url: archive)
+    monkeypatch.setenv("PATH", path.format(dest=tmp_path))
+
+    assert install_lune.main(["--dest", str(tmp_path)]) == 0
+
+    said = capsys.readouterr()
+    assert said.out == f"lune {install_lune.VERSION} installed at {tmp_path / 'lune'}\n"
+    expected = (
+        f"install_lune: {tmp_path} isn't on PATH, so `lune` won't be found: the doctor's check "
+        "fails and the Luau tests skip. Add it in your shell's profile "
+        f'(export PATH="{tmp_path}:$PATH") and open a new shell\n'
+    )
+    assert said.err == (expected if noted else "")
+
+
 def test_a_platform_with_no_pin_is_refused_by_name():
     with pytest.raises(install_lune.LuneInstallError) as refused:
         install_lune.asset("Plan9", "mips")

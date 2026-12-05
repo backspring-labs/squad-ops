@@ -255,6 +255,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   private product's screens and stats. It now uses invented names, and tells a proposal to take every path from its
   own product's map.
 
+- **The Lune installer says when its destination isn't on PATH** (SIP-0118 R5.11): it installs into `~/.local/bin`,
+  which a stock macOS shell doesn't search and Ubuntu's adds only at the next login. A fresh bootstrap then left `lune`
+  unfound with nothing said: the doctor failed a required tool and the Luau tests skipped.
 - **A correction whose script doesn't compile is no longer retested by a play** (#3430; SIP-0118 R5.15): the
   verifier recorded a repair's failing injected check and rejected nothing on it, and a play's task has no typed
   criterion, so the retest decided. A check can now declare that it holds a repair to its own files, and
