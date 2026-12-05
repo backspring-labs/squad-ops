@@ -33,6 +33,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   or the script itself when another requires it, doesn't compile or returns nothing). Lune compiles and nothing is
   run. The dev and qa agent images install the pinned Lune from a per-role `pinned-tools.txt`. A require the reader
   can't follow is left unread and never fails.
+- **The `dev-mac` profile declares Lune** (#3334; SIP-0118 R5.11): the bootstrap installs the pinned release with
+  `scripts/dev/install_lune.py`, and `squadops doctor dev-mac` checks it, so the harness's Luau tests run on a Mac
+  instead of skipping. A test holds every profile that runs the installer to declaring Lune, and the reverse.
 - **A client script runs headless under Lune** (#3334; SIP-0118 R5.16; the 2.10 plan's item 5, its third part): a
   stand-in for the client's runtime (signals, a stepped task scheduler, frames, input, tweens, remotes) over Lune's
   own instance tree, with an invented game's HUD script driven through it in CI. A squad's QA can't use it on a
@@ -259,6 +262,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   private product's screens and stats. It now uses invented names, and tells a proposal to take every path from its
   own product's map.
 
+- **The Lune installer says when its destination isn't on PATH** (SIP-0118 R5.11): it installs into `~/.local/bin`,
+  which a stock macOS shell doesn't search and Ubuntu's adds only at the next login. A fresh bootstrap then left `lune`
+  unfound with nothing said: the doctor failed a required tool and the Luau tests skipped. The message names the
+  shell's start-up file and the line to add, and the bootstrap shows it.
 - **A correction whose script doesn't compile is no longer retested by a play** (#3430; SIP-0118 R5.15): the
   verifier recorded a repair's failing injected check and rejected nothing on it, and a play's task has no typed
   criterion, so the retest decided. A check can now declare that it holds a repair to its own files, and
