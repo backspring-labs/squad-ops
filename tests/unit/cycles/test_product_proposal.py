@@ -588,9 +588,7 @@ async def test_a_proposal_on_a_mapped_place_is_given_its_map(tmp_path, monkeypat
         _TREE,
         ["start", "crate_open"],
     )
-    assert asked == [
-        (cycle.project_id, cycle.source_context.development_configuration_revision)
-    ]
+    assert asked == [(cycle.project_id, cycle.source_context.development_configuration_revision)]
     assert not [p for p in read_from_the_product if "place_states" in p]
     assert [r.scenario.scenario_id for r, _ in port.requests] == ["start", "crate_open"]
     assert "tally/report.py" in port.requests[0][0].source_files
