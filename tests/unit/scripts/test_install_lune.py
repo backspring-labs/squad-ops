@@ -86,6 +86,43 @@ def test_an_archive_that_isnt_what_the_pin_names_is_refused(tmp_path, monkeypatc
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize(
+    ("path", "shell", "rc"),
+    [
+        ("/usr/bin:{dest}:/bin", "/bin/zsh", None),
+        ("/usr/bin:{dest}/:/bin", "/bin/zsh", None),
+        ("/usr/bin:/bin", "/bin/zsh", "~/.zshrc"),
+        ("/usr/bin:/bin", "/usr/bin/bash", "~/.bashrc"),
+        ("", "/usr/bin/fish", "your shell's start-up file"),
+        ("/usr/bin:{dest}-other", "", "your shell's start-up file"),
+    ],
+    ids=["on-path", "on-path-with-a-slash", "zsh", "bash", "another-shell", "a-longer-name-only"],
+)
+def test_an_install_somewhere_the_shell_doesnt_search_says_so_and_what_to_add(
+    tmp_path, monkeypatch, capsys, path, shell, rc
+):
+    """Bug caught: a fresh Mac's bootstrap installing Lune into ``~/.local/bin``, which its shell
+    doesn't search, and saying nothing: the doctor then fails a required tool and the Luau tests
+    skip with no line naming the cause (found reviewing #3438). Entered at ``main``, as the
+    bootstrap runs it, so the bootstrap's own output carries the line to add."""
+    archive = _archive()
+    _pin(monkeypatch, archive)
+    monkeypatch.setattr(install_lune, "_fetch", lambda _url: archive)
+    monkeypatch.setenv("PATH", path.format(dest=tmp_path))
+    monkeypatch.setenv("SHELL", shell)
+
+    assert install_lune.main(["--dest", str(tmp_path)]) == 0
+
+    said = capsys.readouterr()
+    assert said.out == f"lune {install_lune.VERSION} installed at {tmp_path / 'lune'}\n"
+    expected = (
+        f"install_lune: {tmp_path} isn't on PATH, so `lune` won't be found: the doctor's check "
+        f"fails and the Luau tests skip. Add this line to {rc} and open a new shell: "
+        f'export PATH="{tmp_path}:$PATH"\n'
+    )
+    assert said.err == ("" if rc is None else expected)
+
+
 def test_a_platform_with_no_pin_is_refused_by_name():
     with pytest.raises(install_lune.LuneInstallError) as refused:
         install_lune.asset("Plan9", "mips")
