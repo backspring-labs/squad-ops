@@ -257,3 +257,117 @@ async def test_a_skills_case_that_cant_be_built_is_reported_and_never_authored(c
     assert (check["record"], check["valid"]) == ("validity", False)
     assert says in check["reason"]
     assert model.prompts == []
+
+
+# --- a capture taken with the equipment (SIP-0116 §17ac, #3435) -------------------------------
+
+_CAPTURED_COPY = "CAPTURED-COPY-ONLY"
+
+
+async def _equipped_capture(*, fixture_reader: bool = False) -> dict:
+    """A proposal captured as a cycle on a mapped place captures it today: with its skills (the
+    captured copy marked, so a prompt shows which copy it was built from), its scenario reader's
+    vocabulary and the place's map. The reader is the packaged Roblox one, or with
+    ``fixture_reader`` the fixture's, which no packaged skillset keeps."""
+    from adapters.remote_execution.fixture_operation_runner import VOCABULARY
+    from squadops.capabilities.handlers.planning.proposal import StrategyProposeIncrementHandler
+    from squadops.capabilities.skillsets import load_skillsets
+    from squadops.cycles.skillset_replay import task_equipment
+    from squadops.tasks.task_types import TaskType
+    from tests.unit.capabilities import test_strategy_propose_product_increment as product
+    from tests.unit.capabilities.test_authoring_capture import _dispatched, _executor
+    from tests.unit.remote_execution.place_map_fixture import door_map
+
+    equipment = task_equipment(
+        load_skillsets(),
+        skillset="roblox-increment-design",
+        role="strat",
+        agent_id="nat",
+        task_type=TaskType.STRATEGY_PROPOSE_INCREMENT.value,
+        vocabulary_skillset="roblox-studio-qa",
+    )
+    inputs = product._inputs()
+    inputs["prd"] = "Tally adds up a ledger and reports it."
+    inputs["skills"] = equipment.skills
+    inputs["skills"][0]["files"]["SKILL.md"] += f"\n{_CAPTURED_COPY}\n"
+    vocabulary = VOCABULARY.to_document() if fixture_reader else equipment.scenario_vocabulary
+    inputs["product_proposal"]["scenario_vocabulary"] = vocabulary
+    inputs["product_proposal"]["place_map"] = {**door_map(), "reader": vocabulary["reader"]}
+    ports = product._ctx(product._fenced(product._REQUEST)).ports
+    result = await _executor(StrategyProposeIncrementHandler(), ports).execute(
+        _dispatched(TaskType.STRATEGY_PROPOSE_INCREMENT, inputs)
+    )
+    assert result.authoring_envelope is not None
+    assert _CAPTURED_COPY in result.authoring_envelope["messages"][-1]["content"]
+    return result.authoring_envelope
+
+
+async def test_a_capture_taken_with_its_skills_and_a_map_is_replayed_against_itself_less_them():
+    """Entered at ``replay`` with a proposal captured holding its skills, its reader's vocabulary
+    and a place map, as every capture since the skillsets shipped does. Bug caught (#3435): the
+    capture refused as "no baseline", so a skill could only be replayed on prompts older than the
+    map; or a baseline that kept the captured skills, or a skills arm built from the captured copy
+    rather than the image's."""
+    envelope = await _equipped_capture()
+    model = _SkilledModel(_fenced(_REFERENCE))
+
+    records = await _module.replay(
+        _skills_payload(envelope, vocabulary_skillset="roblox-studio-qa"), *_tools(), model
+    )
+
+    [check] = [r for r in records if r["record"] == "validity"]
+    assert check["valid"] is True, check
+    assert (check["baseline"], check["equipment_taken_out"], check["kept_in_baseline"]) == (
+        "the capture less its equipment",
+        ["skills", "product_proposal.scenario_vocabulary"],
+        ["product_proposal.scenario_vocabulary"],
+    )
+    # The instrument still reproduces the capture, from the capture's own skills.
+    assert (check["capture_checked"], check["baseline_exact"]) == (True, True)
+    assert check["skills_differ_only_by_their_section"] is True
+    by_arm = {r["arm"]: r for r in records if r["record"] == "authoring"}
+    assert sorted(by_arm) == ["baseline", "skills"]
+    # A baseline that isn't the captured prompt makes no claim to be it.
+    assert "first_call_is_the_capture" not in by_arm["baseline"]
+    skilled = [p for p in model.prompts if "Play scenarios for a Roblox game" in p]
+    bare = [p for p in model.prompts if "Play scenarios for a Roblox game" not in p]
+    assert skilled and bare
+    assert not any(_CAPTURED_COPY in p for p in model.prompts)
+    assert all("### The place's map, read on tree" in p for p in model.prompts)
+
+
+async def test_a_capture_whose_map_another_reader_read_is_reported_with_the_handlers_reason():
+    """Bug caught: an arm whose task ends before its model call recorded as an invalid case with
+    no reason (its prompts 0 characters), or authored anyway under a reader that didn't read the
+    map."""
+    envelope = await _equipped_capture(fixture_reader=True)
+    model = _SkilledModel(_fenced(_REFERENCE))
+
+    records = await _module.replay(
+        _skills_payload(envelope, vocabulary_skillset="roblox-studio-qa"), *_tools(), model
+    )
+
+    [check] = records
+    assert (check["record"], check["valid"]) == ("validity", False)
+    assert check["reason"].startswith("the baseline arm's task ended before its model call: ")
+    assert "the place map was read by fixture/1" in check["reason"]
+    assert model.prompts == []
+
+
+async def test_a_capture_with_no_equipment_keeps_its_baseline_as_captured():
+    """Bug caught: the record of an older capture's replay saying its baseline was rebuilt, or
+    losing the claim that its first call is the captured prompt."""
+    envelope = await _captured_envelope()
+
+    records = await _module.replay(
+        _skills_payload(envelope), *_tools(), _SkilledModel(_fenced(_REFERENCE))
+    )
+
+    [check] = [r for r in records if r["record"] == "validity"]
+    assert (check["baseline"], check["equipment_taken_out"], check["kept_in_baseline"]) == (
+        "as captured",
+        [],
+        [],
+    )
+    [baseline] = [r for r in records if r["record"] == "authoring" and r["arm"] == "baseline"]
+    assert baseline["first_call_is_the_capture"] is True

@@ -16,6 +16,12 @@ skillsets. A case with swaps has no capture behind its prompt, so only an unswap
 checked against one; every case's skills arm must differ from its baseline by the skills'
 section alone. Each authoring records the declared stop its model answered with, if any.
 
+**A capture taken with the equipment** (§17ac, #3435: every capture since the skillsets shipped)
+has its captured skills taken out for the baseline, and the skills arm is handed the image's own
+in their place. The scenario reader's vocabulary is the image's in both arms: a prompt that
+carries a place map can't be built without one. The validity record says how the baseline was
+made, and such a baseline never claims to be the captured prompt.
+
 **Isolation:** nothing here touches a store. The context carries no authoring capture, so no
 envelope is recorded, and the records go only to the caller.
 """
@@ -40,7 +46,19 @@ from squadops.memory.authoring_envelope import (
     messages_digest,
 )
 from squadops.memory.authoring_envelope import envelope_id as id_of
-from squadops.memory.replay import Arm, ReplayLesson, arm_inputs, swapped_inputs, validity
+from squadops.memory.replay import (
+    Arm,
+    ReplayLesson,
+    arm_inputs,
+    equipped,
+    less_equipment,
+    swapped_inputs,
+    validity,
+)
+
+#: How a skills case's baseline was made, as its validity record says it (SIP-0116 §17ac).
+BASELINE_AS_CAPTURED = "as captured"
+BASELINE_LESS_EQUIPMENT = "the capture less its equipment"
 
 
 class _Recording:
@@ -106,6 +124,21 @@ async def _prompt(handler: Any, envelope: dict, inputs: dict, prompt_service: An
     return None
 
 
+async def _arm_prompt(
+    arm: Arm, handler: Any, envelope: dict, inputs: dict, prompt_service: Any, renderer: Any
+) -> list[str]:
+    """An arm's prompt. A task that ends before its model call is refused with what it said: an
+    arm's inputs the handler can't build a prompt from (a place map another reader read) would
+    otherwise be an invalid case with no reason."""
+    context = _context(envelope, _StopAtTheCall(), prompt_service, renderer)
+    try:
+        result = await handler.handle(context, copy.deepcopy(inputs))
+    except _Captured as stop:
+        return [m.content for m in stop.messages]
+    said = getattr(result, "error", None) or "it gave no error"
+    raise ValueError(f"the {arm.value} arm's task ended before its model call: {said}")
+
+
 async def _skill_case(
     envelope_id: str,
     envelope: dict,
@@ -143,22 +176,36 @@ async def _skill_case(
             handed.append(
                 ((PRODUCT_PROPOSAL_INPUT, "scenario_vocabulary"), equipment.scenario_vocabulary)
             )
+        bare, taken = less_equipment(own, [path for path, _ in handed])
+        # The capture's cycle had a scenario reader: both arms keep one, the image's own.
+        reader = [
+            (path, value)
+            for path, value in handed
+            if path != (SKILLS_INPUT,) and ".".join(path) in taken
+        ]
+        record["baseline"] = BASELINE_LESS_EQUIPMENT if taken else BASELINE_AS_CAPTURED
+        record["equipment_taken_out"] = taken
+        record["kept_in_baseline"] = [".".join(path) for path, _ in reader]
         inputs = {
-            Arm.BASELINE.value: arm_inputs(own, Arm.BASELINE, experiment_id=experiment),
+            Arm.BASELINE.value: equipped(
+                arm_inputs(bare, Arm.BASELINE, experiment_id=experiment), reader
+            ),
             Arm.SKILLS.value: arm_inputs(
-                own, Arm.SKILLS, experiment_id=experiment, equipment=handed
+                bare, Arm.SKILLS, experiment_id=experiment, equipment=handed
             ),
         }
+        baseline = await _arm_prompt(
+            Arm.BASELINE, handler, envelope, inputs[Arm.BASELINE.value], prompt_service, renderer
+        )
+        skills = await _arm_prompt(
+            Arm.SKILLS, handler, envelope, inputs[Arm.SKILLS.value], prompt_service, renderer
+        )
     except ValueError as exc:
         return {**record, "valid": False, "reason": str(exc)}, {}
-    baseline = await _prompt(
-        handler, envelope, inputs[Arm.BASELINE.value], prompt_service, renderer
-    )
-    skills = await _prompt(handler, envelope, inputs[Arm.SKILLS.value], prompt_service, renderer)
     section = await skills_section(renderer, inputs[Arm.SKILLS.value])
     if swaps:
         # No capture stands behind a swapped prompt, so there is nothing to reproduce.
-        captured = reproduced = baseline or []
+        captured = reproduced = baseline
     else:
         captured = [m["content"] for m in envelope["messages"]]
         reproduced = await _prompt(
@@ -168,16 +215,16 @@ async def _skill_case(
             prompt_service,
             renderer,
         )
-    verdict = validity(captured, reproduced or [], baseline or [], skills, section)
+    verdict = validity(captured, reproduced or [], baseline, skills, section)
     record.update(
         {
             "baseline_exact": verdict.baseline_exact if not swaps else None,
             "skills_differ_only_by_their_section": verdict.memory_differs_only_by_its_section,
-            "valid": bool(baseline) and verdict.valid,
+            "valid": verdict.valid,
             "skills": equipment.digests(),
             "prompt_chars": {
-                "baseline": sum(len(m) for m in baseline or []),
-                "skills": sum(len(m) for m in skills or []),
+                "baseline": sum(len(m) for m in baseline),
+                "skills": sum(len(m) for m in skills),
             },
         }
     )
@@ -272,6 +319,8 @@ async def replay(
             valid.add(envelope_id)
     if payload.get("validity_only"):
         return records
+    # A baseline made by taking the capture's equipment out isn't the captured prompt (§17ac).
+    rebuilt = {r["envelope_id"] for r in records if r.get("baseline") == BASELINE_LESS_EQUIPMENT}
     for envelope_id, arm_name, generation in payload["schedule"]:
         inputs = inputs_of.get((envelope_id, arm_name))
         if envelope_id not in valid or inputs is None:
@@ -289,7 +338,7 @@ async def replay(
                 "first_call_is_the_capture": bool(recording.calls)
                 and recording.calls[0]["messages_sha256"] == envelope["messages_sha256"]
             }
-            if arm_name == Arm.BASELINE.value and not swapped
+            if arm_name == Arm.BASELINE.value and not swapped and envelope_id not in rebuilt
             else {}
         )
         if case is not None:

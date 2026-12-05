@@ -245,6 +245,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A skills replay starts from a capture taken with its skills** (#3435; SIP-0116 §17ac): every capture since the
+  skillsets shipped holds its skills, and the replay refused each as "no baseline", so a skill could only be
+  replayed on older prompts. The baseline is now the capture less its skills, the skills arm is handed the image's
+  own, and the validity record says how the baseline was made. An arm whose task ends before its model call is
+  refused with the handler's reason.
 - **A correction whose script doesn't compile is no longer retested by a play** (#3430; SIP-0118 R5.15): the
   verifier recorded a repair's failing injected check and rejected nothing on it, and a play's task has no typed
   criterion, so the retest decided. A check can now declare that it holds a repair to its own files, and

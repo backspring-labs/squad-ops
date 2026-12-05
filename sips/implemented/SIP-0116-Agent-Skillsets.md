@@ -1988,6 +1988,50 @@ two files together.
 **Who ruled.** The owner's rule of 2026-11-07 (a private product's facts are read from a checkout at run time and
 never copied into this repository). The Spark lane applied it to the cases file.
 
+### 17ac. A skills replay starts from a capture taken with the equipment (2026-12-04, §17p; SIP-0117 R5.39; SIP-0118 R5.12; #3435)
+
+**What changed.** §17p's skills arm is handed its equipment at paths the capture's inputs don't hold, and a capture
+that already held one was refused as "no baseline for it". Every capture taken since the skillsets shipped holds its
+skills, so a skills replay could only start from older captures. Now:
+- **The baseline of such a capture is the capture less its skills.** The captured `skills` are taken out
+  (`squadops.memory.replay.less_equipment`), and the skills arm is handed the image's own packaged skills in their
+  place, never the captured copy.
+- **The scenario reader's vocabulary is the image's own in both arms,** when the capture held one and the case names
+  a vocabulary skillset. A prompt that carries a place map can't be built without a reader (SIP-0117 R5.39), so a
+  baseline with the vocabulary removed would not render.
+- **The validity record says how the baseline was made:** `baseline` is `as captured` or `the capture less its
+  equipment`, with `equipment_taken_out` and `kept_in_baseline` naming the inputs. The runner prints it.
+- **A rebuilt baseline never claims to be the captured prompt.** Its authoring record carries no
+  `first_call_is_the_capture`. An unswapped case is still checked against its capture: the handler, handed the
+  capture's own inputs, must reproduce the captured prompt exactly.
+- **An arm whose task ends before its model call is refused with the handler's reason.** Before, it was an invalid
+  case with no reason and prompts of 0 characters. The case this names: a place map read by another reader than the
+  image's vocabulary.
+
+A capture that holds no equipment is replayed as before, and its record says `as captured`. `arm_inputs` still
+refuses equipment at a path its inputs hold.
+
+**The evidence.** On 2026-12-04 a pair comparing two texts of one skill (SIP-0118 R5.12) read two private cases at 2 of
+3 and 0 of 3 generations. The difference traced to the capture: it predates the place map in the proposal prompt and
+names none of the product's GUI paths, so the skill's examples were the model's only source of them. A second pair on a
+recent capture was refused at validity with "the envelope's inputs already hold skills". The store held 38 proposal
+captures from 2026-11-28 and every one held its skills. With this change the two cases are valid on one of those
+captures (checked on the host with the proposal handler and the packaged prompt assets; counts only: prompts of 33,602
+and 61,312 characters, the skills arm differing by its section alone).
+
+**What it doesn't do.**
+- **It doesn't make a baseline of a cycle that had no scenario reader.** For a capture that held a vocabulary, both
+  arms keep one, so the pair measures the skills' section and nothing else. A reader of the record sees
+  `kept_in_baseline`.
+- **It doesn't replay a map another reader read.** The image's vocabulary replaces the captured one, and a map read
+  by another reader is refused by the handler, with its reason on the record.
+- **No capture on the Spark holds a place map yet:** no proposal has run there since SIP-0117 R5.39 part 3. The map
+  case is covered by a test that captures one through the proposal handler. A skills replay of the live prompt waits
+  on the first live capture that holds a map.
+
+**Who ruled.** The Spark lane, under the owner's 2.10 grant (2026-12-01); the MacBook lane agreed the gap was to be
+filed against the replay.
+
 ## Appendix A. A paper compatibility matrix
 
 Paper only: it commits nothing for Unity, Minecraft or The Sandbox, and changes no 2.7 scope. It checks one claim: each
