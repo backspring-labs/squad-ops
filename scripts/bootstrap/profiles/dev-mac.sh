@@ -21,6 +21,11 @@ run_bootstrap() {
     create_venv "3.12"
     install_python_deps "" "tests/requirements.txt"
 
+    # SIP-0118 R5.11 (#3334): Lune, for the harness's Luau tests. The installer pins the release
+    # by sha256 and leaves a lune already at the pinned version alone. It runs on the venv's
+    # Python, since macOS's own python3 may be older than the project's.
+    .venv/bin/python scripts/dev/install_lune.py || warn "Lune wasn't installed: the harness's Luau tests will skip, and 'squadops doctor dev-mac' will name it"
+
     # ── Docker services ────────────────────────────────────────────
     info "=== Docker Services ==="
 
