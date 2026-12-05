@@ -686,9 +686,11 @@ def _skills_main(args, envelopes: list[dict], containers: dict[str, str]) -> int
     for r in checks:
         if r["valid"]:
             sizes = r["prompt_chars"]
+            taken = ", ".join(r.get("equipment_taken_out") or [])
             print(
                 f"  {r['case']}: valid; capture checked={r['capture_checked']}; prompt "
                 f"{sizes['baseline']:,} characters, {sizes['skills']:,} with its skills"
+                + (f"; baseline: {r['baseline']} ({taken})" if taken else "")
             )
         else:
             print(f"  {r['case']}: NOT VALID: {r.get('reason') or 'its prompts do not line up'}")
