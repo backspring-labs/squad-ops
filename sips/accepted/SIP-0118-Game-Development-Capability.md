@@ -91,9 +91,9 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
-| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (a numbered amendment in the building PR) | **placed** | 2.10, #3334 |
-| 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (a numbered amendment in the building PR) | **placed** | 2.10, #3337 |
-| 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (a numbered amendment in the building PR) | **placed** | 2.10, #3339 |
+| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; a product's client module remains) | **placed** | 2.10, #3334 |
+| 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
+| 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (R5.13: the check; #3309 is SIP-0117 R5.44, and #3272's played proof stays open on its own issue) | **shipped** | 2.10 (PR #3431; closed #3339) |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
 
 **What closes this SIP:** phases 2a, 2f, 2g and 3 shipped, with §8's "the squad can build and improve a playable
@@ -552,12 +552,53 @@ failed, and the skill doesn't ship on that version. `play-scenario-authoring` st
   drawn from the product.
 
 **Where item 8 stands.** Its done-when, "both skills' replays pass with their gameplay example", isn't met, and this
-section records why. Whether item 8 closes on today's skill reaching gameplay, as the third pair shows, or carries
-on, is the owner's ruling. The ledger row stays placed until it.
+section records why.
+- **The owner ruled on 2026-12-04, in the MacBook lane's session ("yes"),** to close item 8 on what the third pair
+  shows: today's skill reaches a bounded gameplay change on the rate case. The certification's gameplay increments
+  test it on real work.
+- **The skill is unchanged.** The replay's instrument shipped in PR #3372.
 
 **Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 8 (D1). The scope, the cases and every
 reading were agreed with the Spark lane.
 
+### R5.11 The harness's Luau runs under Lune, the observer's path resolution first (2026-12-04; SIP-0117 R3.7, R5.8; #3334; the 2.10 plan's item 5, its first part)
+
+**What changed.** The harness's `observe` program is run by the regression suite, under Lune, against a stand-in
+for the datamodel it reads. Before this, no automated test ran any of the harness's Luau: CI had no runtime for it,
+and the Python tests stand in for Studio at the tool call, above the programs.
+
+**The evidence.** #3298, read by hand on 2026-11-27. `observe.luau`'s `resolve` walked every part of a path with
+`FindFirstChild`. A player's character is a property of the player and never a child, so `@player.Character` was
+never found on any place, and `move_to`, which waits on that path, could never arrive. The defect was the harness's
+and it shipped untested (PR #3319 fixed it).
+
+**As built:**
+
+| Part | As built | Why |
+|---|---|---|
+| **What is run** | The text the worker sends: `harness.program("observe").code(job)`, unchanged | A test of a copy, or of a rewritten program, proves the copy |
+| **Where** | `tests/luau/run_harness_program.luau`, a Lune script that loads the program with a `game` built from a described world and prints the program's answer | Lune's `luau.load` runs a chunk with a given environment, which is how the program's one global is supplied |
+| **The stand-in** | `tests/luau/standins/datamodel.luau`: instances with a class, a name, a parent, children, properties and attributes. `FindFirstChild` finds a child and never a property; indexing reads a property, then a child, and raises for anything else; `IsA` follows the class's ancestry | These are the engine's behaviours a reading depends on. #3298's defect is exactly the first |
+| **The tests** | `tests/unit/remote_execution/test_roblox_studio_harness_under_lune.py`, 20 cases: the character path in both datamodels; ten path readings (a missing child, an unspawned character, a path that starts at no service, two players, a child named `Character` under a non-player, a property the class lacks, an instance-valued property, an instance named from `@player`, an attribute, a job sent to the other datamodel); seven readings of a GUI object's state through its ancestors | The observer's whole answer vocabulary: value, absent, unsupported, unreadable, wrong_context |
+| **#3298 put back** | One test takes the `Character` branch out of the program's text and runs the same read on the same world: it answers absent | It shows the first test fails on a reintroduction, and that the stand-in holds the fact the defect turned on |
+| **Lune** | One release, pinned in `scripts/dev/install_lune.py` by the sha256 of each platform's archive, taken from the release's own asset digests. The installer refuses a download that differs, an archive holding more than the binary, and a binary that doesn't answer with the pinned version, and puts nothing in place | A runtime CI downloads and runs is pinned by content, as the lock files pin a dependency |
+| **CI** | The `lint + regression` job installs it before the suite. With `CI` set, the tests fail when Lune is missing | A skip there would be the gap this closes, under another name |
+| **The Spark** | The `local-spark` bootstrap profile declares `lune` and installs it; `squadops doctor local-spark` checks it. A box without it skips these tests, naming the install | CLAUDE.md's rule for a newer tool |
+
+**Its limit.** The stand-in is not the engine. It answers what these programs ask, as far as this section's table
+says, and a behaviour it doesn't model isn't tested by it. A reading that depends on replication, on timing or on
+a class's own behaviour is still the play's to show.
+
+**Not built here**, and still owed by item 5:
+- a product's client module tested under Lune, with stand-ins for the client services (input, GUI, the local
+  player);
+- the harness's other programs (`map`, `baseline`, `sync`, `script_marks`, `identity`) under the same driver;
+- the `dev-mac` and `dev-pc` profiles' declaration of Lune, which are their lanes' to add.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 5 (D1). The owner approved installing
+Lune on the Spark on 2026-12-04, in the Spark session, and later that day agreed there to Lune in CI and in the
+bootstrap profiles, pinned to one version and checked by digest, and to Lune inside an agent image for the compile
+check (#3339, the plan's item 11), which this part doesn't build. The Spark lane built this part.
 
 ### R5.12 The scenario skill's worked examples name an invented game (2026-12-04; R5.8; #3410)
 
@@ -590,6 +631,171 @@ none of the five invented names appears.
 
 **Who ruled:** the owner, in the MacBook lane's session on 2026-12-04 ("yes"). The scope is the skill's examples. The
 other tracked files #3410 counts are a separate ruling.
+
+### R5.13 A changed Luau script is compiled, and its requires read, before any play (2026-12-04; SIP-0117 R5.32, R5.38; #3339; the 2.10 plan's item 11)
+
+**What changed.** Every `.luau` file a task emits gets a framework-injected typed check, `luau_compiles`, at the
+task's own validation. It names the stage that failed:
+
+| Stage | What fails it |
+|---|---|
+| **syntax** | the script doesn't compile |
+| **static analysis** | a `require` in it names a module the tree doesn't hold |
+| **module loading** | a module it requires doesn't compile or returns no value; or the script itself returns no value and another script requires it |
+
+Before this, nothing read a Luau emission before its play: the injected checks covered Python and the frontend's
+four languages only.
+
+**The evidence.** 2.9's second rehearsal, case 1 (#3304): a candidate's client module didn't parse, every play read
+`setup_failed`, and the Campaign's repair cycle repeated the fault. Since #3306 the play names the file and line
+(SIP-0117 R5.32), but only after a play is spent on the Studio worker.
+
+**As built:**
+
+| Part | As built | Why |
+|---|---|---|
+| **Where it runs** | The producing task's own validation (`_validate_output`), in the producing role's container, on the accepted tree with the emission laid over it | A fault is charged to the task that wrote it, in its own round. The plan appends every play after the tasks that build the candidate (`generate_task_plan`), so the check is before any play |
+| **What compiles** | Lune 0.11.2, the release R5.11 pins, through one fixed program (`luau_compile.luau`) that compiles the files it is given | The compiler is Luau's own |
+| **Nothing is run** | The program compiles and never loads a chunk | What a script does when it runs is the play's to report (R5.32's attribution stays the play's). The check never claims it |
+| **A module's return** | Read from the grammar: a `return` ends its block, so a chunk that still compiles with a statement added after it doesn't end in one | A module that returns nothing fails every `require` of it, and it parses |
+| **The requires** | Read from the text (`luau_requires`): `script.Parent` walks, paths from `game`, lookups by name, the file's own locals followed to a service, and string requires relative to the file | A tree synced by folder holds an instance at the same path as its file |
+| **Dependants** | Every script whose require leads to the changed file. They are reached for one thing: the changed file must still load for them | A change can break a script that didn't change. Their other requires aren't judged, so a fault the change didn't make is never charged to it |
+| **Lune in the images** | `agents/instances/<role>/pinned-tools.txt` names it for the dev and qa roles, and `agents/Dockerfile` installs it with R5.11's installer (one version, each platform's sha256). The provisioning guard reads the file, and a name with no installer fails the build | Typed checks run in the producing role's container (#1229). The builder declares the gap: it emits no Luau |
+| **Where Lune is absent** | The row is `skipped: missing_tooling`. It blocks nothing and is no evidence gap, since the check is never authored | The runtime's cross-check has no stack toolchain, by rule |
+
+**The reader is one-sided.** A require is *missing* only when the folder it names is in the tree and holds nothing by
+that name. A computed name, a local it can't see one value for, a folder the tree doesn't hold (a package in the
+place), a name that leads to a data file or a bare folder, and a `script.Parent` walk above the synced folder (where
+the parent is a service) are *unread*. Unread never fails, and each pass records how many it left. A module whose
+last statement is an `if` or a `do` with a `return` inside isn't called empty.
+
+**Every seam that evaluates the task's criteria:**
+
+| Seam | Where | The tree | `luau_compiles` there |
+|---|---|---|---|
+| Emission | the producing role's container | the accepted tree and the task's emission | injected on each `.luau` the task emits, and executed. The file is the task's own, so it is always there |
+| A repair's own rows | the repairing role's container | the accepted tree, the failed task's files and the patch | injected on each `.luau` the repair emits, and executed. Never on a file the repair didn't write |
+| The verifier | the runtime | the same tree | not one of its criteria: it reads the failed task's authored criteria and the contract's file-owned ones, and an injected check is neither. An authored one would read `skipped` there (no Lune), never a failure |
+| The retest | the failed task again | the patched candidate | unchanged: the suite, or the play |
+
+**Read on real emissions,** counts only:
+- a private game product's checkout, 142 scripts and 638 requires: 611 followed to a file, 27 unread, none read as
+  missing, and the whole check passes on all 142;
+- a stored dev task's own workspace from the deploy (202 files, 144 scripts), run inside an agent image built from
+  this branch: 144 passed, 640 requires, 27 unread, 48 seconds for the lot.
+
+**The tests:** `test_luau_requires.py` (what is followed, and each kind of require left unread),
+`test_luau_compile_check.py` (each stage, on the pinned Lune) and `test_luau_compile_at_the_build_seam.py`, which
+enters at `DevelopmentDevelopHandler._validate_output` with the plan's two cases: a script that doesn't parse fails
+at syntax, and an unchanged dependant of a module whose return the change dropped fails at module loading. Twelve
+mutations of the new code are each caught.
+
+**Its limits:**
+- **A repair that doesn't compile still reached its retest** when this section was written (#3430): the repair's
+  failing row was evidence the verifier recorded and rejected nothing on. R5.15 closes it.
+- **Types aren't checked.** The plan's "syntax and types" would need `luau-analyze` and the engine's type
+  definitions, a second pinned binary. It isn't built, and no row claims it.
+- **A deleted or renamed module** isn't a dependant's failure here: an emission adds and replaces files, and the old
+  file stays in the tree the check reads.
+- **A product that maps its tree by a project file** is read by the same folder rules, with no reading of the file's
+  own mapping. More of its requires are unread; none is read as missing for it.
+- **`.luau` isn't in the coverage table's emission languages** (`EMISSION_LANGUAGES`), so the other injected checks
+  don't declare that they skip it.
+
+**Taken with it,** as the plan lists: #3309 shipped as SIP-0117 R5.44 (PR #3419). #3272's first half shipped as
+SIP-0109 §24em (PR #3412), and its played proof stays open on #3272.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 11 (D1, D6). The owner agreed to Lune
+inside an agent image, pinned and checked by digest, on 2026-12-04 in the Spark session. The Spark lane built it.
+
+### R5.14 The harness's other five programs run under Lune, from the functions the worker calls them through (2026-12-04; R5.11; SIP-0117 R3.6, R5.39; #3334; the 2.10 plan's item 5, its second part)
+
+**What changed.** `identity`, `script_marks`, `sync`, `baseline` and `map` are run by the regression suite, as
+R5.11 runs `observe`. With them, every Luau program the worker sends is run by a test.
+
+**Where a test enters.** At the `place` function the worker calls: `confirm_unpublished`, `marked_scripts`,
+`_run_sync`, `baseline`, `read_map` and `map_entries`. The session it is handed (`lune_studio.LuneStudio`) renders
+the program as the real session does and runs that text under Lune against a described world. So the program's
+answer is read by that function's own reader. That seam, between the two languages, is the one no test crossed: the
+Python tests stand in for Studio above the programs, and R5.11 read `observe`'s answer directly.
+
+**As built:**
+
+| Part | As built | Why |
+|---|---|---|
+| **Several calls into one place** | The driver takes a third file. After a call it writes the world as the program left it, and the program's `_G`, and the next call starts from both | `baseline` and `map` keep a snapshot in `_G` between pages, and `sync` writes the place. Studio keeps both between calls |
+| **A world per datamodel** | The edit place, a play session's Server and its Client are separate worlds, each with its own `_G`. A program asked for in a datamodel it doesn't run in is refused before it is run, as the session refuses it | A play session's two datamodels hold different trees |
+| **The stand-in can be written to** | A `Name`, a `Parent` or a property can be set, `Instance.new` makes an instance, and `Destroy` removes one | `sync` does all four |
+| **More of what a program reads** | Tags (`CollectionService:GetTags`), `GetDescendants`, `GetAttributes`, `RunService:IsEdit` and `IsRunning`, `game.PlaceId` and `GameId`, and the engine's `Vector3`, `Color3` and `CFrame` as `typeof` names them | Each is read by one of the five |
+| **JSON as the engine writes it** | The stand-in's `HttpService` writes an empty table as `[]` | Lune's own encoder writes `{}`. `marked_scripts` reads a list, and on a place with no marked script the first run of its test failed on exactly that |
+
+**The tests,** `test_roblox_studio_harness_programs_under_lune.py`, 17 cases:
+- **identity:** an unpublished place in edit is confirmed; a published one, or one with a play running, is never
+  written to;
+- **script marks:** only scripts in the three synced folders are named, the client's folder three deep; a place
+  without the folders names none;
+- **sync:** a write makes its folders and sets the source; a script whose class changed keeps the scripts inside it;
+  a remove takes a script and never a folder, and the short count refuses the sync; anything but a script class is
+  refused by the program;
+- **baseline:** one exact line per instance, same-named siblings told apart, a synced folder's contents and the
+  camera left out; small pages add up to the one read; a place that changes between pages is still one snapshot; a
+  part moved a hundredth of a stud is named with what changed;
+- **map:** what a scenario can address and how (a control behind a hidden panel isn't actionable; the character is
+  walked once, as the player's); a server with two players walks neither as the session's; the wrong datamodel is
+  refused by name; small pages add up.
+
+**Do the tests catch a defect in a program?** 21 defects were put into the five programs' text, one at a time (a
+sibling's index dropped, a page's `next` one too far, the snapshot walked again on every page, a hidden ancestor
+ignored, a remove that takes a folder, a key renamed, and so on). Each fails a test.
+
+**Its limits:**
+- **The stand-in is not the engine** (R5.11's limit stands). A part here holds only the properties its world
+  describes, and the others read `unreadable`; in Studio every part has them all.
+- **Numbers are doubles here.** The engine holds a `CFrame`'s components as 32-bit floats, so a value's last shown
+  digits differ from Studio's. The tests read that a small move is shown, never what Studio would print for it.
+- **`sync` is entered at `_run_sync`,** below `place.sync`. The read-back around it uses StudioMCP's own tools, whose
+  answers this stand-in doesn't model.
+
+**Still owed by item 5:** a product's client module tested under Lune, with stand-ins for the client services (input,
+GUI, the local player). The ledger row stays placed for it.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29, places item 5 (D1). The Spark lane built this part.
+
+### R5.15 A repair is held to the compile of the scripts it wrote (2026-12-04; R5.13; SIP-0117 R5.38, R5.44; #3430)
+
+**What changed.** A check's spec can declare that it holds a repair to its own files (`CheckSpec.repair_gate`), and
+`luau_compiles` does. When a repair's own run of such a check fails, on a file the repair itself wrote, the verifier
+rejects the patch (`repaired_file_check`) and the refusal carries every finding the row held: the stage, the file and
+the line.
+
+**The evidence.** Read while building R5.13, then run. A framework-injected check is no criterion of the failed
+task and no file-owned contract criterion, so the verifier recorded a repair's failing row and decided nothing on
+it. A play's task carries no typed criterion at all, so its repair read `unverifiable: no_typed_criteria`, "the
+retest decides", and the retest is a play. A setup correction (SIP-0117 R5.38) whose patch didn't compile was
+therefore played again, to read the setup failure it was sent to repair. That is the play R5.13 set out to save.
+
+**As built:**
+
+| Part | As built | Why |
+|---|---|---|
+| **Which checks** | Only one that declares `repair_gate`. `luau_compiles` is the only one | For every other injected check the retest finds the fault at no greater cost. Turning each into a gate changes what every stack's repairs are accepted on, which wants a replay over stored repairs first |
+| **Which rows** | An executed failure, at blocking severity, on a file the repair itself wrote | Monotone, as the file-owned gate is (#870, #1229): a pass, a skip (no Lune where it ran) or the tool's own failure changes nothing. A file another role wrote is never charged to this repair (#1259) |
+| **Where it is read** | Before the verifier's "nothing to evaluate" answer, from the repair's rows alone | That answer is what handed a play's repair to its retest |
+| **What the refusal says** | The check, the stage, and each finding: `luau_compiles: syntax (syntax: <file>:<line>: <message>)` | A stage alone tells the next round nothing it can act on |
+| **What follows for a play** | R5.44's routing: the play isn't dispatched again. A setup failure's play is given back as it was read, and its record says the repair wasn't applied and why, which the next cycle's repair brief carries (SIP-0109 §24em) | The route already existed for a repair that wrote nothing |
+
+**The tests:** `test_patch_verification_repair_gate.py` at the verifier (the rejection, and six rows that must not
+reject), and two in `test_setup_failure_correction.py` that enter at the dispatcher's two calls for a play, `screen`
+then `route`, through the executor's own patch acceptance: a correction whose script doesn't compile is given back
+unplayed with the compiler's finding in its record, and one whose script compiles goes on to its play. Seven
+mutations of the rule are each caught.
+
+**Its limit.** The rule reads the repair's own row, so it holds only where the repairing role's image has Lune
+(R5.13). Where it doesn't, the row is skipped and the repair goes to its retest, as before.
+
+**Who ruled:** found and built by the Spark lane under the 2.10 plan's item 11, whose purpose it completes. The
+MacBook lane agreed the fix was the Spark's.
+
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed

@@ -24,6 +24,25 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+- **The instrument for #3272's played proof** (SIP-0109 §24en): the diagnostic's thrown client error carries its
+  run's own mark, and `scripts/dev/repair_prompt_proof.py` reads whether a repair run's developer prompt holds that
+  mark, the error's file and its line, from the stored plays and prompts.
+- **A changed Luau script is compiled, and its requires read, before any play** (#3339; SIP-0118 R5.13; the 2.10
+  plan's item 11): `luau_compiles` is injected on every `.luau` file a task emits and names the stage that failed:
+  syntax, static analysis (a require names a module the tree doesn't hold) or module loading (a module it requires,
+  or the script itself when another requires it, doesn't compile or returns nothing). Lune compiles and nothing is
+  run. The dev and qa agent images install the pinned Lune from a per-role `pinned-tools.txt`. A require the reader
+  can't follow is left unread and never fails.
+- **The harness's other five programs run under Lune** (#3334; SIP-0118 R5.14; the 2.10 plan's item 5, its second
+  part): `identity`, `script_marks`, `sync`, `baseline` and `map` are run by the regression suite, entered at the
+  `place` functions the worker calls them through, so each program's answer is read by its own reader. The stand-in
+  datamodel can be written to and keeps a place, and its `_G`, between calls.
+- **The harness's observe program is run under Lune by the regression suite** (SIP-0118 R5.11; #3334, the 2.10
+  plan's item 5, its first part). The text the worker sends to Studio is run unchanged against a stand-in
+  datamodel (`tests/luau/`), in 20 cases over the observer's whole answer vocabulary. One case puts #3298's defect
+  back, a player's character walked as a child, and shows the read goes absent. Lune is one release pinned by
+  sha256 in `scripts/dev/install_lune.py`; CI installs it and fails without it, and the `local-spark` profile
+  declares it.
 - **A lesson's replay check runs over the API** (SIP-0110 §5aw; #3205's fourth slice, the 2.10 plan's item 9):
   `POST /api/v1/projects/{project_id}/replays` starts one from envelope ids, lesson revision ids, a held rubric and
   the generations, and `GET …/replays` and `GET …/replays/{replay_id}` read them. A new scope, `memory:replay`,
@@ -230,6 +249,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **The scenario skill's worked examples name an invented game** (#3410; SIP-0118 R5.12): a public skill named the
   private product's screens and stats. It now uses invented names, and tells a proposal to take every path from its
   own product's map.
+
+- **A correction whose script doesn't compile is no longer retested by a play** (#3430; SIP-0118 R5.15): the
+  verifier recorded a repair's failing injected check and rejected nothing on it, and a play's task has no typed
+  criterion, so the retest decided. A check can now declare that it holds a repair to its own files, and
+  `luau_compiles` does: the patch is refused with the stage, file and line, and the play isn't dispatched again.
+
+- **A Studio relaunch no longer unproves the worker over tools it never calls** (#3425; SIP-0117 R5.45): the proof's
+  tool digest covers every tool's name and the definitions of the tools the worker sends. On 0.749 four unused tools
+  changed between two launches, with nothing installed.
 - **A lesson's replay goes to the agent that captured its case** (SIP-0110 §5ay; #3205, the 2.10 plan's item 9).
   The first live replay through the route was refused, "no agent serves role strat": the runner asked the deploy's
   squad profile for the role's agent, was handed the squad-profile store in its place, and no one profile would

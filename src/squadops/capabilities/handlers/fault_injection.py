@@ -32,6 +32,7 @@ real one.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -532,10 +533,25 @@ def _luau_player_text_drops_a_word(content: str, product: Mapping[str, str] | No
 #: engine's DataModel: the product's headless loader builds ``game`` as a table (z_tower's
 #: ``tests/loader.luau``), so its specs load the file and pass, and only the play meets the throw.
 #: Named for the marker, so a console line or a diff reads as injected, never as the squad's.
+#:
+#: #3272: the thrown text ends with its run's own mark (``run_mark``), which ``inject`` puts in
+#: place of :data:`RUN_MARK_UNSET`. A play's reading then names an error no other run threw, so
+#: a later prompt that holds the mark was told about this run's failure and no other's.
+RUN_MARK_UNSET = "run mark unset"
 LUAU_CLIENT_THROW = (
     f'if typeof(game) == "Instance" then error("{INJECTED_CLAIM_MARKER} (#3222): the client '
-    'stops at start") end'
+    f'stops at start [{RUN_MARK_UNSET}]") end'
 )
+_RUN_ID = re.compile(r"run_[0-9a-f]+")
+
+
+def run_mark(task_id: str) -> str:
+    """The mark an injected fault's own text carries for the run ``task_id`` belongs to: twelve
+    hex digits of the run id's digest, so every task of a run gives the same one and a reader
+    can work it out from a task id alone. A task id that names no run is marked by itself."""
+    run = _RUN_ID.search(task_id)
+    digest = hashlib.sha256((run.group(0) if run else task_id).encode()).hexdigest()
+    return f"run mark {digest[:12]}"
 
 
 def _luau_client_throws_at_start(content: str) -> str:
@@ -1179,6 +1195,8 @@ def inject(
             if fault.product_transform is not None
             else fault.transform(content)
         )
+        if faulted != content:
+            faulted = faulted.replace(RUN_MARK_UNSET, run_mark(task_id))
         if faulted == content:
             # #1300: "applied" and "applied and inert" used to print the same word, so a
             # fault that could not bite read as an exercise. The only signal was the two

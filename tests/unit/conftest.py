@@ -7,6 +7,8 @@ Integration tests use real services via tests/integration/conftest.py.
 
 import asyncio
 import json
+import os
+import shutil
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -154,3 +156,16 @@ def mock_ports():
         "filesystem": MagicMock(),
         "llm_observability": MagicMock(),
     }
+
+
+@pytest.fixture(scope="session")
+def lune() -> str:
+    """Lune's path, for the tests that run Luau (the harness's programs, the compile check). CI
+    installs it (``scripts/dev/install_lune.py``), so its absence there fails; a box without it
+    skips, naming the install."""
+    found = shutil.which("lune")
+    if found:
+        return found
+    if os.environ.get("CI"):
+        pytest.fail("Lune isn't installed in CI: run scripts/dev/install_lune.py before the suite")
+    pytest.skip("Lune isn't installed: python scripts/dev/install_lune.py")
