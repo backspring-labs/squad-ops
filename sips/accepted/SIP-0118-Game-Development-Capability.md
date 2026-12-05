@@ -91,7 +91,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
-| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; a squad's QA using that stand-in on a product remains, and waits on the owner's ruling R5.16 names, and the `dev-pc` declaration remains) | **placed** | 2.10, #3334 |
+| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; building that runner and the QA skill's text remains, and the `dev-pc` declaration remains) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (R5.13: the check; #3309 is SIP-0117 R5.44, and #3272's played proof stays open on its own issue) | **shipped** | 2.10 (PR #3431; closed #3339) |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
@@ -849,7 +849,7 @@ against Studio, and its header says where the two differ:
   reserved path. The two lanes' recommendation: a pinned copy in the product, with a header naming its version and
   sha256, updated by a Campaign increment or the owner; never a file laid in at each run, which the product's own
   checkout and CI wouldn't hold. The alternatives put to the owner with it: a second runner of the framework's own
-  for client specs, or nothing shipped to products.
+  for client specs, or nothing shipped to products. *(Ruled 2026-12-05, the other way: R5.17.)*
 - **A reading from it is not play evidence.** When it reaches products, a client spec's pass says "under stand-in
   version N" and stays a headless reading in SIP-0096's terms. It never stands in for a play.
 - **The QA skill's text is unchanged.** It changes with the ruling, after a replay pair on a QA capture (SIP-0116
@@ -859,6 +859,40 @@ against Studio, and its header says where the two differ:
 
 **Who ruled.** The 2.10 plan, adopted by the owner on 2026-11-29, places item 5 (D1). The Spark lane built this part;
 the MacBook lane reviewed its design on 2026-12-04. How the stand-in reaches a product is not ruled.
+
+### R5.17 The client stand-in reaches a product through the framework's own runner, and nothing is written into the product (2026-12-05; R5.16; #3334)
+
+**What is ruled.** R5.16 left one decision to the owner: how a squad's QA uses the client stand-in on a real
+product. It named three ways and recommended the first, a pinned copy of the stand-in inside the product that the
+product's loader exposes. The owner ruled for the second:
+
+- **The stand-in and a runner for client specs ship in the framework,** and run against the product's tree from
+  outside it.
+- **Nothing of SquadOps's is written into the product for it.** No vendored copy, no reserved path, no change to the
+  product's own runner or loader, and no alias file.
+- **The product's own runner stays the product's.** `lune run tests/run.luau` runs what it ran before, and the
+  framework's runner never stands in for it.
+
+**Why the recommendation moved.** On 2026-12-05 the owner said, of a place's declared states, that they don't want a
+SquadOps file stored with the product (SIP-0117 R5.46). A pinned copy of the stand-in is one. Both lanes then
+changed their recommendation to the framework's own runner. The MacBook lane's objection to it had been that a
+product's tests should reproduce on the owner's own checkout; with the framework's runner they reproduce through
+SquadOps, which is how the owner runs them.
+
+**What R5.16 said that still holds.**
+- A client spec's pass is a headless reading "under stand-in version N". It is never play evidence, in SIP-0096's
+  terms, and never stands in for a play.
+- The QA skill's text changes only after a replay pair on a QA capture (SIP-0116 §17ac).
+
+**Not decided here, and for the amendment in the PR that builds it:**
+- where a client spec is kept, given the ruling: a spec is a test of the product's code, and it is written for a
+  runner the product doesn't have;
+- which role's image runs it and at which seams its result is read (emission, a repair, the verifier, the retest),
+  with the outcome on a tree that lacks the file, as the typed-check rule asks;
+- how a reading names the stand-in's version.
+
+**Who ruled.** The owner, in the Spark session on 2026-12-05 ("use your recommendations"), after both lanes'
+recommendation had moved to this way and the Spark lane had told them so.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
