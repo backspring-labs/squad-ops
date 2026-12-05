@@ -195,7 +195,7 @@ this skill, is the reader's own declaration of all of this.
 
 ## Six rules, each with an example
 
-The examples are about two changes this game doesn't have: a eclipse label that counts down, and a
+The examples are about two changes this game doesn't have: an eclipse label that counts down, and a
 low-health warning. Yours is another change. Take the shape, never the values.
 
 ### 1. Coverage: every sentence of the item is read by some criterion

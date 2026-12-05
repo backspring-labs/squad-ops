@@ -622,12 +622,13 @@ Two private cases fell from 2 of 3 to 0 of 3. Each of their six renamed generati
 root that isn't the product's. The replay's strategy envelope was captured before R5.39's map reached the proposal
 prompt (#3350), and it names none of the product's GUI paths, so in that replay the old example's text was the only
 place they existed. The 2 of 3 was the product's own answer, carried by the public example, which is #3410's defect.
-Every stored proposal envelope predates the map, and a skills replay can't take a capture that holds skills or a map,
-so the rename's effect with the map present is unmeasured offline. A live proposal can't run without it: the
+Every stored proposal envelope predates the map, and a skills replay can't take a capture that holds skills or a map
+(#3435), so the rename's effect with the map present is unmeasured offline. A live proposal can't run without it: the
 `game-dev-roblox` profile requires `roblox-studio-qa` 2, which reads the map before a repository-backed proposal and
 fails the run when the product declares no states. So on a live run the proposal's paths come from the map. The first
 live proposal on the product after this ships is read for it: its GUI-state checks read under roots the map names, and
-none of the five invented names appears.
+none of the five invented names appears. After the review the skill gained one letter over the measured text (`a
+eclipse label` became `an eclipse label`); nothing else differs.
 
 **Who ruled:** the owner, in the MacBook lane's session on 2026-12-04 ("yes"). The scope is the skill's examples. The
 other tracked files #3410 counts are a separate ruling.
