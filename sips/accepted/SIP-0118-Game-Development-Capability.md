@@ -91,7 +91,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
-| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; a product's client module remains) | **placed** | 2.10, #3334 |
+| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; a squad's QA using that stand-in on a product remains, and waits on the owner's ruling R5.16 names) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (R5.13: the check; #3309 is SIP-0117 R5.44, and #3272's played proof stays open on its own issue) | **shipped** | 2.10 (PR #3431; closed #3339) |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
@@ -796,6 +796,69 @@ mutations of the rule are each caught.
 
 **Who ruled:** found and built by the Spark lane under the 2.10 plan's item 11, whose purpose it completes. The
 MacBook lane agreed the fix was the Spark's.
+
+### R5.16 A client script runs under Lune, on a stand-in for the client's runtime (2026-12-04; R5.11, R5.14; #3334; the 2.10 plan's item 5, its third part)
+
+**What changed.** A client script is run headless, as a player and the server would drive it, and its GUI, its
+remotes and its timing are read:
+- **`tests/luau/standins/client.luau`** is the runtime a client script needs and Lune doesn't give: signals, a task
+  scheduler on a clock the test steps, frames (`RenderStepped`, `Stepped`, `Heartbeat`), key input, button clicks,
+  tweens, remotes, change signals and `WaitForChild`.
+- **The instance tree is Lune's own** (`@lune/roblox`), not a model of ours: real classes, property names, types and
+  defaults. A script that sets a property its class doesn't have raises here as it does in Studio. The MacBook lane
+  proposed checking it before building an instance model, and it removed that half.
+- **`tests/luau/run_client_script.luau`** runs one script against a described place and a list of driver steps
+  (step time, press or release a key, click, fire a remote from the server's side, set an attribute or a property,
+  read), and prints the readings and what the run left: the remotes fired, errors, threads still waiting, and clicks
+  that reached nothing.
+- **The script tested is an invented game's** (`tests/luau/fixtures/kettle`): a HUD that builds its GUI under the
+  local player, shows an attribute, answers a key and a button, fires remotes, and plays a tween and a countdown.
+  CI can hold no private product, and every name in the fixture was counted at zero in one.
+
+**The stand-in's stated differences from the engine.** A test that passes on it has passed against this model, never
+against Studio, and its header says where the two differ:
+
+| | the stand-in | the engine |
+|---|---|---|
+| a property, attribute or child change | noticed at a flush (after each driver action, resumed thread and frame), by comparing with the last value: set twice between flushes fires once | fires per set |
+| time | the test's: frames of 1/60 s, and nothing runs between frames | real, with a variable frame |
+| a tween | linear whatever its easing style, exact at its end; a repeating or reversing one is refused | eased |
+| `Changed` | on value objects only | on every instance |
+| a remote | `FireServer` is recorded; nothing answers | reaches the server |
+| a member not modelled | raises "is not a valid member", as a typo does | exists |
+| a number assigned to a string property | refused by Lune | converted |
+
+**The evidence.**
+- **13 tests** enter at the script's own file text through the driver, with exact readings: the HUD following an
+  attribute, a key the game already used, a click on a hidden panel and during a cooldown, a bar half-way through
+  its fill, each second of a countdown, an endless `WaitForChild` named in the report, a script's error with its
+  line, and the stand-in's own stated rules read from one script's trace.
+- **26 of 26 planted defects are caught:** 13 in the invented game's script and rule (a key answering though the game
+  used it, a countdown one too long, a notice left showing), and 13 in the stand-in (a disconnected handler called,
+  a click reaching a hidden button, a thread's error swallowed, a frame clock at 30 a second).
+- **What a product's client code asks of it** (the private product's client files, counts only): of 56 files, the
+  services used by the most are tweens (27), the local player (25), frame events (18), key input (13) and remotes'
+  client events (14). Each is modelled. Sounds are recorded only; a camera, physics, GUI layout and text measurement
+  aren't modelled at all.
+
+**Not built here, so silence doesn't read as done.**
+- **A squad's QA can't use it yet, and that is the owner's to rule.** A product's specs run on the product's own
+  runner and loader (`tests/run.luau`, `tests/loader.luau`), which the QA skill never writes, and the skill tells the
+  author that a module which asks for the engine can't be tested headless. For a product's specs to reach this
+  stand-in, a copy has to live in the product and its loader has to expose it. That is a write to the product and a
+  reserved path. The two lanes' recommendation: a pinned copy in the product, with a header naming its version and
+  sha256, updated by a Campaign increment or the owner; never a file laid in at each run, which the product's own
+  checkout and CI wouldn't hold. The alternatives put to the owner with it: a second runner of the framework's own
+  for client specs, or nothing shipped to products.
+- **A reading from it is not play evidence.** When it reaches products, a client spec's pass says "under stand-in
+  version N" and stays a headless reading in SIP-0096's terms. It never stands in for a play.
+- **The QA skill's text is unchanged.** It changes with the ruling, after a replay pair on a QA capture (SIP-0116
+  §17ac makes one possible on a capture that holds its skills).
+- **R5.11's and R5.14's programs still run on `datamodel.luau`,** our own model of the tree. Moving them onto Lune's
+  tree is a separate change.
+
+**Who ruled.** The 2.10 plan, adopted by the owner on 2026-11-29, places item 5 (D1). The Spark lane built this part;
+the MacBook lane reviewed its design on 2026-12-04. How the stand-in reaches a product is not ruled.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
