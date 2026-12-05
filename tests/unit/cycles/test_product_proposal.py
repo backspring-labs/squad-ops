@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -532,28 +533,31 @@ async def test_a_goal_set_proposal_with_nothing_to_serve_fails_its_run_naming_wh
 
 
 async def test_a_proposal_on_a_mapped_place_is_given_its_map(tmp_path, monkeypatch):
-    """SIP-0117 R5.39 part 3 (#3332), the wiring (anti-pattern 6a): entered at
-    ``RunProvisioning.prepare`` on the real clone at the record's head, whose states file a thin
-    wrapper adds (a new commit would move the head past the record's verification). Bugs caught:
-    the map read composed nowhere on the live path, so the proposal seam never checks a
-    scenario; the states read at another commit than the pin; the runtime's own port and worker
-    registry not reaching provisioning, so the read can't be sent or keyed; the read sent
-    without the head's files."""
-    from squadops.execution.place_map_read import STATES_PATH
+    """SIP-0117 R5.39 part 3 (#3332) and R5.46, the wiring (anti-pattern 6a): entered at
+    ``RunProvisioning.prepare`` on the real clone at the record's head, with the states declared
+    in the Project's Development Configuration. Bugs caught: the map read composed nowhere on
+    the live path, so the proposal seam never checks a scenario; the states read at another
+    configuration revision than the cycle pinned, or asked of the product's repository; the
+    runtime's own port and worker registry not reaching provisioning, so the read can't be sent
+    or keyed; the read sent without the head's files."""
     from squadops.remote_execution.place_map import PlaceMap
     from tests.unit.cycles.test_place_map_read import STATES, SUPPLIED, _Port, _Registry, _Vault
 
     repo, clones = await _clone(tmp_path)
     asked: list = []
+    read_from_the_product: list = []
 
-    class _Declaring:
+    class _Declaring(_Projects):
+        async def get_development_configuration(self, project_id, revision=None):
+            asked.append((project_id, revision))
+            return SimpleNamespace(place_states=STATES)
+
+    class _Clones:
         def __getattr__(self, name):
             return getattr(clones, name)
 
         async def file_at(self, project_id, commit, path):
-            if path == STATES_PATH:
-                asked.append(commit)
-                return json.dumps(STATES).encode()
+            read_from_the_product.append(path)
             return await clones.file_at(project_id, commit, path)
 
     monkeypatch.setattr(
@@ -571,8 +575,9 @@ async def test_a_proposal_on_a_mapped_place_is_given_its_map(tmp_path, monkeypat
         pass
 
     port = _Port()
+    cycle = _cycle(repo)
     plan = await _prepared(
-        _cycle(repo), _Declaring(), _Projects(), _StoringVault(),
+        cycle, _Clones(), _Declaring(), _StoringVault(),
         remote_execution=port, worker_registry=_Registry(),
     )  # fmt: skip
 
@@ -583,7 +588,10 @@ async def test_a_proposal_on_a_mapped_place_is_given_its_map(tmp_path, monkeypat
         _TREE,
         ["start", "crate_open"],
     )
-    assert asked == [repo.second_commit]
+    assert asked == [
+        (cycle.project_id, cycle.source_context.development_configuration_revision)
+    ]
+    assert not [p for p in read_from_the_product if "place_states" in p]
     assert [r.scenario.scenario_id for r, _ in port.requests] == ["start", "crate_open"]
     assert "tally/report.py" in port.requests[0][0].source_files
     owner = port.requests[0][1]

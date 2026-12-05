@@ -30,6 +30,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from squadops.projects.reserved_paths import EVERYTHING
+from squadops.remote_execution.place_map import PlaceMapError, PlaceStates
 from squadops.sandbox.findings import READERS
 
 API_VERSION = "squadops.project-development-configuration/v1"
@@ -160,6 +161,10 @@ class DevelopmentConfiguration:
     #: SIP-0112 H.35 (#3155): the paths the product's owner reserves from a cycle's change
     #: (``squadops.projects.reserved_paths``). None declared, nothing is reserved, as before.
     reserved_paths: tuple[str, ...] = ()
+    #: SIP-0112 H.40 (SIP-0117 R5.46): the states the place's map is read in, as the product's
+    #: owner declares them (``squadops.place_states/1``), kept here and never in the product's
+    #: repository. ``None`` when none is declared: the map is then read at the start of a play.
+    place_states: Mapping[str, Any] | None = None
 
     def to_document(self) -> dict[str, Any]:
         """The record as it is stored and read (the shape the shared fixture records)."""
@@ -177,6 +182,11 @@ class DevelopmentConfiguration:
                     **({"package_roots": list(self.package_roots)} if self.package_roots else {}),
                     **(
                         {"reserved_paths": list(self.reserved_paths)} if self.reserved_paths else {}
+                    ),
+                    **(
+                        {"place_states": _plain(self.place_states)}
+                        if self.place_states is not None
+                        else {}
                     ),
                 },
                 "workspace": {
@@ -234,6 +244,30 @@ def parse_reserved_paths(technical: Mapping[str, Any]) -> tuple[str, ...]:
             raise ConfigurationInvalid(where, f"{entry!r} is declared twice")
         entries.append(entry)
     return tuple(entries)
+
+
+def parse_place_states(technical: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A submitted or stored ``technical.place_states`` (H.40): the place's declared states, read
+    as the map's own reader reads them, so a declaration the map's read would refuse is refused
+    when it is recorded and never at a proposal. Absent is none."""
+    value = technical.get("place_states")
+    if value is None:
+        return None
+    try:
+        PlaceStates.from_document(value)
+    except PlaceMapError as e:
+        raise ConfigurationInvalid("technical.place_states", str(e)) from e
+    return _plain(value)
+
+
+def _plain(value: Any) -> Any:
+    """``value`` as plain lists and dicts, so a stored declaration is compared and written as
+    data, whatever mapping type it was read into."""
+    if isinstance(value, Mapping):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
 
 
 def parse_package_roots(technical: Mapping[str, Any]) -> tuple[str, ...]:
@@ -478,6 +512,7 @@ def parse_configuration(doc: Mapping[str, Any]) -> DevelopmentConfiguration:
         benchmark_profile_ref=configuration.get("benchmark_profile_ref"),
         package_roots=parse_package_roots(technical),
         reserved_paths=parse_reserved_paths(technical),
+        place_states=parse_place_states(technical),
     )
 
 

@@ -2399,7 +2399,7 @@ design was agreed with the Spark lane before it was built, after five points of 
 |---|---|---|
 | **The contract** | `game.place_map` (mode `play`, over `qa.run_remote_operation`). `roblox-studio-qa` version 2 declares it, with the tool `read_place_state`, and the Roblox development profile needs it of the qa role (SIP-0118 R5.9). `scenario_operation` leaves it out, and `map_operation` resolves it | One contract gives one tool (`tool_request`). Both contracts run an operation in `play` mode, so without the exclusion every Roblox scenario read two suppliers and was refused. A test on the record the deploy's squad gets pins both |
 | **Required at creation** | Creation's tool check reads every offered contract's tools, so a Roblox cycle whose worker can't serve `read_place_state` is refused at creation | A proposal now depends on the worker being online, and a missing worker must be found at creation, not 75 s into a read |
-| **The states** | The product's declaration, `.squadops/place_states.json` at the pinned commit. Its owner can reserve the path from a cycle's change. A cycle whose record offers the map, on a product that declares none, fails at provisioning, before the proposal's generation | A refusal at validation would spend a whole generation to refuse every scenario criterion |
+| **The states** | *(Superseded by R5.46: the states are kept with the Project, and none declared is the start of a play.)* The product's declaration, `.squadops/place_states.json` at the pinned commit. Its owner can reserve the path from a cycle's change. A cycle whose record offers the map, on a product that declares none, fails at provisioning, before the proposal's generation | A refusal at validation would spend a whole generation to refuse every scenario criterion |
 | **Where it's read** | `product_proposal_input`, at `RunProvisioning.prepare`, through the runtime's own port (`RegistryRemoteExecution`). The read is owned by the cycle and its Campaign, as a baseline's play is, so a cancel stops it | Before the proposal is composed, so the map reaches its input |
 | **The cache** | A map is stored in the vault (`place_map`) under (project, tree, the states' digest, the digest of the serving worker's tools), and is reused only on all four. When the live workers that serve the read hold different tools, the map is read fresh and never reused. The map's provenance carries the key | A changed states file, or a harness fix that moves the worker's tools, would otherwise reuse a map nobody read on them (the Spark's review) |
 | **A state not reached** | A read that doesn't complete, that the requester can't read, or whose reading didn't hold after its route fails the run as infrastructure (`INFRASTRUCTURE_FAILED`). Nothing is stored | A setup wait that times out doesn't stop a scenario, so without the check a map labelled with one state could hold another. Infrastructure, so the certification's record counts it apart from the squad's attempts |
@@ -2709,6 +2709,52 @@ or a tool added or removed, moves it. A play runs at the runner after an unused 
 
 **What it doesn't cover:** an unused tool's change that alters Studio's behaviour through a tool the worker does call.
 The called tools' definitions and the qualification's two plays are what prove that.
+
+## R5.46 A place's states are kept with the Project, and a Project that declares none is mapped at the start of a play (#3443, 2026-12-05; R5.39; SIP-0112 H.40)
+
+**What changed.** R5.39 read a place's declared states from the product's own repository,
+`.squadops/place_states.json` at the pinned commit, and failed the run when the product declared none. Now:
+
+| | Before | Now |
+|---|---|---|
+| **Where the states are declared** | A file in the product's repository | The Project's Development Configuration, `technical.place_states` (SIP-0112 H.40), registered with `squadops projects configure`. The map's read takes them at the configuration revision the cycle pinned |
+| **The product's repository** | Read for the file at the pinned commit; its owner could reserve the path | Not read for states at all. There is no fallback to the file, and nothing to reserve |
+| **A broken declaration** | Found when a proposal's run read it | Refused when it is recorded, naming the defect, and read strictly again at the map's read |
+| **No declaration** | The run failed before the proposal's generation | The states are the start of a play and nothing past it. The map's cache keys them as `start-only/1`, a value of its own |
+| **`ready`** | Required: the reading that says a play has started | Optional. Where none is declared, the provider's own start of a play is the condition, and each declared state's setup is its route and its reading's wait |
+
+**The start of states with no `ready` asserts nothing.** Its scenario has no setup and declares no assertion, which
+R5.47 lets through for the map's read alone. A play that didn't start doesn't complete, and that already fails the
+run as infrastructure. A completed read is the start reached, and no record is asked for. A record that didn't pass
+still fails it, and every declared reading still needs its passed record.
+
+**The map says how its start was known.** Its provenance carries `started_by`: the declared ready reading, or the
+provider's own start of a play.
+
+**The limit of an undeclared start, stated so a reader of a map knows which moment it shows.** The provider's start
+of a play is the session's player having a character on the client. A game with a title or loading screen may not
+have built its GUI at that moment, so a start-only map can hold less than a play sees a second later. A Project
+whose owner declares a `ready` reading is mapped when that reading holds.
+
+**The evidence.**
+- A Roblox product on the Spark declared no states on any branch, so from 2026-11-30 no proposal on it could run.
+  Nothing named that before a run: it was found on 2026-12-04, when a diagnostic's Campaign was about to launch.
+- The same day a skills replay showed what a proposer does with no source for a place's real paths: in six of six
+  generations its scenarios read under a GUI root the product doesn't have (SIP-0118 R5.12). So the map is kept, and
+  only its hard requirement goes.
+- No live proposal had run with a map on either lane's box before this.
+
+**Not built here, so silence doesn't read as done.**
+- **The squad drafting a place's states for the owner's approval** (#3444). Until then states past the start are
+  written by the owner, in the reader's vocabulary.
+- **A declared state whose route broke** still fails the run as infrastructure, naming the state. Nothing redrafts it.
+- **No migration of a declaration from a product.** No product held the file: the one live declaration is the
+  MacBook lane's, held outside every repository, and reaches a Project only when its owner registers it.
+
+**Who ruled.** The owner, in the Spark session on 2026-12-05: asked whether the states have to be in the product,
+then for the approach's costs and alternatives, they chose the recommended one and said they don't want a SquadOps
+file stored with the product. The Spark lane built this part; the MacBook lane reviewed the design, chose how an
+undeclared start is let through, and built that half (R5.47).
 
 ## R4.1 What takes the specialty's place
 

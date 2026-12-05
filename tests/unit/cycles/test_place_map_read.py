@@ -3,9 +3,13 @@
 Entered at ``place_map_input``, which ``product_proposal_input`` calls at ``RunProvisioning.prepare``
 (the wiring test is ``test_a_proposal_on_a_mapped_place_is_given_its_map`` in
 ``test_product_proposal.py``). The remote-execution port, the worker registry, the vault and the
-repository are stand-ins; the reader is the fixture's, and each state read's result is the shape
-the Studio worker returns: one record for the state's reading, and the read as packed evidence.
-The states are invented.
+Project registry are stand-ins; the reader is the fixture's, and each state read's result is the
+shape the Studio worker returns: one record for each reading the scenario declares, and the read
+as packed evidence. The states are invented.
+
+The states are the owner's declaration in the Project's Development Configuration, at the
+revision the cycle pinned (R5.46). Nothing is read from the product's repository, and a Project
+that declares none is mapped at the start of a play.
 """
 
 from __future__ import annotations
@@ -21,13 +25,9 @@ from adapters.remote_execution.fixture_operation_runner import VOCABULARY
 from squadops.capabilities.operation_supply import SuppliedOperation
 from squadops.capabilities.skillsets import ToolRequest
 from squadops.cycles.failure_attribution import TerminalKind
+from squadops.cycles.models import DevelopmentConfigurationNotFoundError
 from squadops.execution.execution_errors import _ExecutionError
-from squadops.execution.place_map_read import (
-    PLACE_MAP_ARTIFACT_TYPE,
-    STATES_PATH,
-    place_map_input,
-)
-from squadops.projects.models import SourceUnavailable
+from squadops.execution.place_map_read import PLACE_MAP_ARTIFACT_TYPE, place_map_input
 from squadops.remote_execution.models import (
     AssertionOutcome,
     AssertionRecord,
@@ -76,22 +76,32 @@ HELD = {
 }  # fmt: skip
 
 
-class _Repository:
-    def __init__(self, states: dict | None = STATES) -> None:
-        self.states = states
+_REVISION = 3
 
-    async def file_at(self, project_id, commit, path):
-        if path != STATES_PATH or self.states is None:
-            raise SourceUnavailable(
-                f"{path} isn't a tracked file at {commit[:12]}", reason="path_not_tracked"
+
+class _Projects:
+    """The Project registry: the Development Configuration at the revision asked for, holding
+    ``states`` as its ``technical.place_states`` (``None`` for a Project that declares none)."""
+
+    def __init__(self, states: dict | None = STATES, *, recorded: bool = True) -> None:
+        self.states, self.recorded = states, recorded
+        self.asked: list = []
+
+    async def get_development_configuration(self, project_id, revision=None):
+        self.asked.append((project_id, revision))
+        if not self.recorded:
+            raise DevelopmentConfigurationNotFoundError(
+                f"Project {project_id} has no Development Configuration revision {revision}"
             )
-        return json.dumps(self.states).encode()
+        return SimpleNamespace(place_states=self.states)
 
 
 @dataclass
 class _Port:
     """The runtime's remote-execution port: each state read answered as ``answer`` says."""
 
+    #: "reached", "not_reached", "interrupted", or "no_record": completed with no record though
+    #: the scenario declares a reading.
     answer: str = "reached"
     requests: list = field(default_factory=list)
     #: Each read's state, in order; ``HELD`` for every read when none is given.
@@ -116,7 +126,11 @@ class _Port:
                     expected="equals true",
                 ),
             )
+            # As the worker answers: one record for each reading the scenario declares, so none
+            # for the start of states with no ``ready``.
             if status is OperationStatus.COMPLETED
+            and request.scenario.assertions
+            and self.answer != "no_record"
             else (),
             evidence=tuple(
                 EvidenceItem(name, content, "application/gzip+base64")
@@ -158,17 +172,24 @@ class _Vault:
         return next((r, c) for r, c in self.stored if r.artifact_id == artifact_id)
 
 
+def _setup(scenario) -> list[str]:
+    """The actions of a frozen scenario's setup, in order."""
+    return [a["action"] for a in json.loads(scenario.document)["setup"]]
+
+
 def _cycle():
     return SimpleNamespace(
         cycle_id="cyc_inc",
         campaign_id="cmp_1",
         project_id="proj_place",
         skillset_record={},
-        source_context=SimpleNamespace(pinned_commit="c" * 40),
+        source_context=SimpleNamespace(
+            pinned_commit="c" * 40, development_configuration_revision=_REVISION
+        ),
     )
 
 
-async def _input(monkeypatch, *, repository=None, port=None, registry=None, vault=None,
+async def _input(monkeypatch, *, projects=None, port=None, registry=None, vault=None,
                  supplied=SUPPLIED, vocabulary=VOCABULARY):  # fmt: skip
     monkeypatch.setattr(
         "squadops.execution.place_map_read.map_operation", lambda record, catalog: supplied
@@ -178,7 +199,7 @@ async def _input(monkeypatch, *, repository=None, port=None, registry=None, vaul
         tree_identity=_TREE,
         files={"src/Client/Deck.luau": b"return {}\n", "art/logo.png": b"\x89PNG\x00\xff"},
         vocabulary=vocabulary,
-        repository=repository or _Repository(),
+        projects=projects or _Projects(),
         vault=vault if vault is not None else _Vault(),
         remote_execution=port if port is not None else _Port(),
         worker_registry=registry if registry is not None else _Registry(),
@@ -189,10 +210,12 @@ async def test_each_declared_state_is_read_and_the_map_is_given_stored_and_keyed
     """Bugs caught: a state left unread; the read sent as the cycle's agent rather than owned by
     the cycle and its Campaign, so a cancel doesn't stop it; a binary file sent on the wire; the
     map stored without the key a later proposal reuses it by."""
-    port, vault = _Port(), _Vault()
+    port, vault, projects = _Port(), _Vault(), _Projects()
 
-    given = await _input(monkeypatch, port=port, vault=vault)
+    given = await _input(monkeypatch, port=port, vault=vault, projects=projects)
 
+    # The states are the pinned revision's, never the Project's newest.
+    assert projects.asked == [("proj_place", _REVISION)]
     place_map = PlaceMap.from_document(given["place_map"])
     assert [s.state_id for s in place_map.states] == ["start", "crate_open"]
     assert (place_map.baseline_tree, place_map.controls) == (_TREE, frozenset({"click_gui"}))
@@ -205,6 +228,13 @@ async def test_each_declared_state_is_read_and_the_map_is_given_stored_and_keyed
     assert ref.artifact_type == PLACE_MAP_ARTIFACT_TYPE
     assert set(ref.metadata) == {"tree", "states", "tools"} and ref.metadata["tree"] == _TREE
     assert given["place_map"]["provenance"]["states"] == ref.metadata["states"]
+    assert given["place_map"]["provenance"]["started_by"] == "the declared ready reading"
+    # Every declared read waits for the play to start by the declared reading, and asserts.
+    assert all(r.scenario.assertions == ("in-state",) for r, _ in port.requests)
+    assert [_setup(r.scenario) for r, _ in port.requests] == [
+        ["wait_until"],
+        ["wait_until", "click_gui", "wait_until"],
+    ]
 
 
 async def test_a_map_read_on_the_same_tree_states_and_tools_is_reused_and_any_change_reads_again(
@@ -221,13 +251,22 @@ async def test_a_map_read_on_the_same_tree_states_and_tools_is_reused_and_any_ch
     await _input(monkeypatch, vault=vault, port=again)
     changed_states = _Port()
     edited = {**STATES, "states": [{**STATES["states"][0], "id": "crate_shown"}]}
-    await _input(monkeypatch, vault=vault, port=changed_states, repository=_Repository(edited))
+    await _input(monkeypatch, vault=vault, port=changed_states, projects=_Projects(edited))
+    undeclared = _Port()
+    await _input(monkeypatch, vault=vault, port=undeclared, projects=_Projects(None))
+    undeclared_again = _Port()
+    await _input(monkeypatch, vault=vault, port=undeclared_again, projects=_Projects(None))
     changed_tools = _Port()
     await _input(monkeypatch, vault=vault, port=changed_tools,
                  registry=_Registry(({"fixture": "1", "harness.map": "bb"},)))  # fmt: skip
 
     assert again.requests == []
     assert len(changed_states.requests) == 2 and len(changed_tools.requests) == 2
+    # A Project that declares none is keyed apart from every declaration, and reused as one.
+    assert (len(undeclared.requests), undeclared_again.requests) == (1, [])
+    assert sorted(
+        {r.metadata["states"] for r, _ in vault.stored if len(r.metadata["states"]) < 64}
+    ) == ["start-only/1"]
 
 
 async def test_workers_with_different_tools_read_the_map_fresh_and_never_reuse_one(monkeypatch):
@@ -248,6 +287,8 @@ async def test_workers_with_different_tools_read_the_map_fresh_and_never_reuse_o
     [
         ("not_reached", "wasn't reached: its reading didn't hold after its route"),
         ("interrupted", "wasn't read (interrupted): the session ended"),
+        # A declared reading with no record is no evidence the state was reached.
+        ("no_record", "wasn't reached: its reading didn't hold after its route"),
     ],
 )
 async def test_a_state_not_read_or_not_reached_fails_the_run_as_infrastructure(
@@ -265,15 +306,94 @@ async def test_a_state_not_read_or_not_reached_fails_the_run_as_infrastructure(
     assert vault.stored == []
 
 
-async def test_a_product_that_declares_no_states_fails_before_any_generation(monkeypatch):
-    """The Spark's review: fail before the proposal's generation is spent. Bug caught: the
-    proposal run going ahead with no map, so each scenario is refused, or worse, passes unchecked."""
+async def test_a_project_that_declares_no_states_is_mapped_at_the_start_of_a_play(monkeypatch):
+    """SIP-0117 R5.46, by the owner's ruling of 2026-12-05. Bug caught: every proposal on a
+    product failing for want of a declaration (its state from 2026-11-30 until this), a file
+    read from the product's repository, or a start-only read refused because it returns no
+    record, when its scenario declares no reading."""
+    port, vault = _Port(), _Vault()
+
+    given = await _input(monkeypatch, projects=_Projects(None), port=port, vault=vault)
+
+    [(request, _owner)] = port.requests
+    scenario = request.scenario
+    assert (scenario.scenario_id, scenario.assertions, scenario.named_assertion) == (
+        "start",
+        (),
+        "",
+    )
+    assert _setup(scenario) == []
+    place_map = PlaceMap.from_document(given["place_map"])
+    assert [s.state_id for s in place_map.states] == ["start"]
+    assert given["place_map"]["provenance"]["started_by"] == "the provider's own start of a play"
+    [(ref, _content)] = vault.stored
+    assert ref.metadata["states"] == "start-only/1"
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        ("interrupted", "the place's state start wasn't read (interrupted): the session ended"),
+        ("not_reached", "the place's state start wasn't reached"),
+    ],
+)
+async def test_an_undeclared_start_that_didnt_complete_is_never_taken_as_reached(
+    monkeypatch, answer, says
+):
+    """Bug caught: "asserts nothing" read as "nothing can fail", so a play that never started,
+    or a record that didn't pass, gives a map of a place nobody reached."""
+    port, vault = _Port(answer), _Vault()
+    states = {**STATES, "states": []} if answer == "not_reached" else None
+
+    with pytest.raises(_ExecutionError, match=re.escape(says)) as raised:
+        await _input(monkeypatch, projects=_Projects(states), port=port, vault=vault)
+
+    assert raised.value.terminal.kind is TerminalKind.INFRASTRUCTURE_FAILED
+    assert vault.stored == []
+
+
+async def test_states_declared_with_no_ready_reading_wait_for_each_states_own(monkeypatch):
+    """Bug caught: a state past the start read with no wait at all once ``ready`` is optional,
+    or the start of such states asked for a record its scenario never declared."""
+    port = _Port()
+    no_ready = {k: v for k, v in STATES.items() if k != "ready"}
+
+    given = await _input(monkeypatch, projects=_Projects(no_ready), port=port)
+
+    start, crate = (r.scenario for r, _ in port.requests)
+    assert (_setup(start), start.assertions) == ([], ())
+    assert _setup(crate) == ["click_gui", "wait_until"]
+    assert crate.assertions == ("in-state",)
+    assert [s["id"] for s in given["place_map"]["states"]] == ["start", "crate_open"]
+    assert given["place_map"]["provenance"]["started_by"] == "the provider's own start of a play"
+
+
+@pytest.mark.parametrize(
+    ("projects", "says"),
+    [
+        (
+            _Projects({"schema": "squadops.place_states/1", "states": "crate_open"}),
+            "the Project's place states can't be read: place states: states is a list",
+        ),
+        (
+            _Projects({"schema": "squadops.place_states/1", "ready": {}, "states": []}),
+            "the Project's place states can't be read: place states: ready is an object",
+        ),
+        (
+            _Projects(recorded=False),
+            "the Project's Development Configuration can't be read for its states",
+        ),
+    ],
+    ids=["states-not-a-list", "a-malformed-ready", "no-such-revision"],
+)
+async def test_stored_states_the_reader_refuses_fail_before_any_read(monkeypatch, projects, says):
+    """The MacBook lane's review: read strictly at the read as well as at registration. Bug
+    caught: a revision recorded before a rule, or changed at the store, reaching the worker as
+    a scenario, or the run going on with no map."""
     port = _Port()
 
-    with pytest.raises(
-        _ExecutionError, match=r"declares no states at \.squadops/place_states\.json"
-    ):
-        await _input(monkeypatch, repository=_Repository(None), port=port)
+    with pytest.raises(_ExecutionError, match=re.escape(says)):
+        await _input(monkeypatch, projects=projects, port=port)
 
     assert port.requests == []
 
@@ -304,7 +424,7 @@ async def test_a_proposal_naming_no_tree_is_refused_before_any_read(monkeypatch)
     with pytest.raises(_ExecutionError, match="names no tree it changes") as raised:
         await place_map_input(
             _cycle(), tree_identity="", files={}, vocabulary=VOCABULARY,
-            repository=_Repository(), vault=vault, remote_execution=port,
+            projects=_Projects(), vault=vault, remote_execution=port,
             worker_registry=_Registry(),
         )  # fmt: skip
 
