@@ -60,9 +60,9 @@ Each is read on main before the final deploy, and recorded with what was read:
 | Prerequisite | Where it stands on 2026-12-05 |
 |---|---|
 | Phase 0's decision, with the stack it selects pinned (the plan's §3) | Ended at the owner's decision to keep the 27B on TensorFold 0.6.6. The recipe is §5's |
-| The three 2.9.1 worker changes, qualified together on main | The MacBook lane's to confirm (§14) |
+| The three 2.9.1 worker changes (#3298, #3303, #3313), qualified together on main | Shipped in 2.9.1, and all three were in the worker's qualification of 2026-12-04. A qualification-scenario play on the final deploy's commit is read at the opening checks (§4). If adapter code changes before the final deploy, the MacBook lane requalifies on it |
 | A front reading can be tied to its play (#3303's remainder) | #3303 is closed |
-| Item 12: the supplied lesson no longer carries the worked answer to an item it is measured on (#3297) | Open. The first-pass figure (§12) depends on it, so the counted Campaign doesn't start while it is open |
+| Item 12: a lesson's drafting and replay cases are kept apart from the cases it is measured on, and what it would contaminate is left out of the figure (SIP-0110 §5as) | Shipped (#3374). #3297 stays open for one ask the plan's item 12 doesn't make: a lesson's literal values checked against open items when it is drafted or approved. At launch the counted Project holds no approved lesson (§5) |
 | A proposal reads a map of the place (SIP-0117 R5.39, R5.46) | Read live on 2026-12-05: a start-only map reached a proposal on the Spark, and its GUI-state checks read under the map's roots |
 | A scenario that holds a key (SIP-0117) | Proved live on Studio 0.749 by the MacBook lane on 2026-12-05 |
 | A Campaign-level repair is told what stopped the failed cycle's plays (#3272) | Open: its played proof's second launch waits on the worker's window |
@@ -93,11 +93,31 @@ diagnostic and a margin.
 4. **The worker is serving, on the deploy's commit.** `squadops workers list` shows the MacBook's worker online,
    serving `roblox-studio` `play_scenario` and `read_place_state`, and the MacBook lane names its session and
    commit.
-5. **The Studio the worker is proved on is the one running.** The pin and its qualification record are §14's, the
-   MacBook lane's to supply. The tool list is read again after a fresh launch of Studio, before the first play.
-6. **The Mac is unlocked, idle and on AC,** read by the MacBook lane at launch with the time of each reading. It
-   is a reading at launch, not a hold: the worker doesn't read the lock or the idle time again once it has
-   claimed, so the record says who was at the Mac through the run.
+5. **The Studio the worker is proved on is the one running.** The pin, as the MacBook lane holds it on
+   2026-12-05:
+   - Studio `0.749.0.7491426`, channel `production`;
+   - tools `41:12cc39229730ebbf25260a0638a24c483e861eedbdb0824dbe256ae3320cd288`, in SIP-0117 R5.45's form: every
+     tool's name, and the definitions of the tools the worker calls;
+   - the qualification record `5eed674b31369e166515ba1fa853fcdb04c180c690e16532de1744e37d2ea031`, schema
+     `squadops.studio-qualification/3`, recorded 2026-12-04, passed;
+   - the qualification scenario, frozen digest
+     `sha256:4c660da51d2b6aa81a1fe8e5a9f0d42504a45540e293bbab5087eb364688bf93`. Its content is the product's and
+     is not reproduced here.
+
+   The worker's start resets the tool and relaunches Studio, and each play checks the proof, so a called tool
+   that changed refuses the first play as not proved. A pin that moves before the window is written here as an
+   amendment (§17). A qualification-scenario play on the final deploy's commit is read here, before the first
+   Campaign.
+6. **The Mac is unlocked, idle and on AC,** read by the MacBook lane at launch with the time of each reading. The
+   reading is recorded. What protects each play is the worker's own front check (SIP-0117 R5.37): before every
+   play that has an input action it reads the window, the lease, the idle counter (at or over its threshold, 300
+   s), the lock and the console session, and the idle counter again; just before the first input action it reads
+   the lease and the window again; and before every input action, the lock.
+   - **A person at the Mac within five minutes of an input play gets that play refused,** `not_executed`. §12
+     counts it as non-execution, never as the squad's failure.
+   - **What the check doesn't see:** a person who arrives during a play without locking the screen. The idle
+     counter isn't read after the activation. So the record says who was at the Mac through the run.
+   - **A play with no input action,** such as a place map's start read, reads none of these.
 7. **The box holds no other work.**
 
 **When the window closes:** at its declared end, or at the first thing that needs the owner outside the sitting.
@@ -118,7 +138,11 @@ intervention (§6), and its increment is reported as not completed.
   increments need, registered by the owner (SIP-0117 R5.46). With none, the map is the start of a play alone, and
   an increment whose outcome shows only past the title screen is proposed against a map that doesn't hold it.
   §14.
-- **The lessons:** the snapshot each cycle pins, after item 12. Its revisions are named in the record.
+- **The lessons:** none. Lessons are matched by Project, so a fresh Project holds no approved lesson, each cycle's
+  snapshot is empty, and the first-pass figure (§12) has no exclusions: its count is the proposals. This is read
+  from the Project's lessons at launch. If the owner carries a lesson into it, SIP-0110 §5as applies and this
+  file says so by an amendment before the run: a lesson approved before its replay cases were recorded is left out
+  as `replay_cases_unknown`, and every proposal it is supplied to drops out of the figure.
 - **The supervisor:** the operator's API client (SIP-0115), signed in as the `campaign-supervisor` role. Neither
   lane. §6.
 - **The worker:** the MacBook's, with Studio on the pinned channel. §14.
@@ -207,6 +231,10 @@ reason, and the squad repairs it.
 - **The fault isn't built.** The faults that exist drop a word of a player's text or stop the client at its
   start. A seeded gameplay defect needs one that changes a rule's value in the first development emission of one
   increment, declared by a request profile and held out of the repair. §14.
+- **Two conditions it needs, read on the counted profile before launch:**
+  - its `max_correction_attempts` is at least 1. The diagnostic profiles set 0;
+  - the fault is bound to the first development emission only, so the correction's own emission is never
+    injected again. Otherwise the defect can't be recovered.
 - **Recovered means:** the failed check is the one the seeded defect breaks; the correction's repair changes the
   seeded line; the retest executes and passes; and the increment is accepted with no intervention.
 - **Labelled in the record:** the increment that carried it says so. Its acceptance is evidence of the repair
@@ -219,8 +247,12 @@ count toward the increments, and it runs after the counted Campaign so that it c
 
 ## 9. The sitting
 
-**The cases that need a person at the Mac** are those that read a real person's input there, as 2.9's cases 3 and
-3b did. They can't be stood in for: a declared user activity doesn't move the idle counter the worker reads.
+**The cases that need a person at the Mac** are 2.9's, since the worker's front logic (SIP-0117 R5.37) hasn't
+changed since: case 3 and 3b, a person's input arriving, refused; and case 4b, a locked screen, refused and never
+unlocked. They can't be stood in for: a declared user activity doesn't move the idle counter the worker reads. The
+2.9 pre-registration's amendment 13g measured it (`caffeinate -u -t 1` left the counter running: 48,320.55 s
+before, 48,321.66 s just after), and withdrew the stand-in. In 2.9 cases 3 and 3b were not run, by the owner's
+ruling (the 2.9 cut record).
 
 **What this file must name before it registers** (§14): the sitting's time and length, which cases it holds, and
 what is recorded if nobody attends. A sitting nobody attends is recorded as not held, and its cases as not shown.
@@ -288,23 +320,21 @@ From 2.9's timings and the plan's §3:
 - **Three increments with a seeded defect:** 3 to 4 hours, plus returns, the repair and the independent review's
   play.
 - **Each place map read:** one play for each declared state, read again on each new baseline. On 2026-12-05 the
-  start's read took 96 seconds.
+  start's read took 96 seconds. With two states declared past the start, each new baseline costs three reads, each
+  about that long plus its route.
 - **The window asked for:** six hours for the counted Campaign and the R5.38 diagnostic, and a separate sitting.
 
 ## 14. Still to be supplied before this registers
 
 | What | Who |
 |---|---|
-| The worker's pin: Studio's version and channel, the tool digest, the qualification record and scenario | The MacBook lane |
-| The three 2.9.1 worker changes, qualified together on main | The MacBook lane |
-| Item 12 (#3297) closed, and the lesson snapshot named | The MacBook lane |
-| The sitting: its time, its length, its cases, and what is recorded if nobody attends | The owner, with the MacBook lane |
+| The sitting: its time and its length, and what is recorded if nobody attends (its cases are §9's) | The owner |
 | The fresh copy of the game, registered as a Project | The owner |
 | The goal set the squad hasn't seen | The owner |
 | The place's states past the start, registered in the Project's configuration | The owner, from the MacBook lane's declaration |
 | The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed and approves |
 | The independent reviewer, and when they play | The owner |
-| The seeded gameplay fault and its request profile | The Spark lane |
+| The seeded gameplay fault, bound to the first development emission, and a counted request profile with `max_correction_attempts` of at least 1 | The Spark lane |
 | #3272's played proof | The Spark lane, on the worker's next window |
 | The rehearsal copy and its goal set | The owner |
 | The window: its day, and its hours | The owner |
