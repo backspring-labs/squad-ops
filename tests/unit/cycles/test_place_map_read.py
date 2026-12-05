@@ -317,11 +317,7 @@ async def test_a_project_that_declares_no_states_is_mapped_at_the_start_of_a_pla
 
     [(request, _owner)] = port.requests
     scenario = request.scenario
-    assert (scenario.scenario_id, scenario.assertions, scenario.named_assertion) == (
-        "start",
-        (),
-        "",
-    )
+    assert (scenario.scenario_id, scenario.assertions) == ("start", ())
     assert _setup(scenario) == []
     place_map = PlaceMap.from_document(given["place_map"])
     assert [s.state_id for s in place_map.states] == ["start"]

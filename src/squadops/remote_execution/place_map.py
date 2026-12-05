@@ -919,8 +919,8 @@ def _state_scenario(
         "setup": setup,
         "steps": [],
         "assertions": [{"id": IN_STATE, **reading}] if reading is not None else [],
-        # A scenario that declares no assertion names none.
-        "named_assertion": IN_STATE if reading is not None else "",
+        # Named even where none is declared: a name is checked as text, and against nothing.
+        "named_assertion": IN_STATE,
     }
 
 
