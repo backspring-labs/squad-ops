@@ -126,6 +126,8 @@ def test_a_profile_that_declares_lune_runs_the_pinned_installer(name):
 
 
 def test_no_profile_runs_the_installer_without_declaring_lune():
+    """A profile added later, or one that drops half the pair: its bootstrap installs a Lune its
+    doctor never checks, or its doctor requires one its bootstrap never installs."""
     running = {
         p.stem
         for p in (_REPO / "scripts" / "bootstrap" / "profiles").glob("*.sh")
