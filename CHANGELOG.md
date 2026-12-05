@@ -245,6 +245,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+
+- **The scenario skill's worked examples name an invented game** (#3410; SIP-0118 R5.12): a public skill named the
+  private product's screens and stats. It now uses invented names, and tells a proposal to take every path from its
+  own product's map.
+
 - **A correction whose script doesn't compile is no longer retested by a play** (#3430; SIP-0118 R5.15): the
   verifier recorded a repair's failing injected check and rejected nothing on it, and a play's task has no typed
   criterion, so the retest decided. A check can now declare that it holds a repair to its own files, and
