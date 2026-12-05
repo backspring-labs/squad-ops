@@ -326,26 +326,44 @@ async def test_a_project_that_declares_no_states_is_mapped_at_the_start_of_a_pla
     assert ref.metadata["states"] == "start-only/1"
 
 
-@pytest.mark.parametrize(
-    ("answer", "says"),
-    [
-        ("interrupted", "the place's state start wasn't read (interrupted): the session ended"),
-        ("not_reached", "the place's state start wasn't reached"),
-    ],
-)
-async def test_an_undeclared_start_that_didnt_complete_is_never_taken_as_reached(
-    monkeypatch, answer, says
+async def test_an_undeclared_start_whose_play_didnt_complete_is_never_taken_as_reached(
+    monkeypatch,
 ):
-    """Bug caught: "asserts nothing" read as "nothing can fail", so a play that never started,
-    or a record that didn't pass, gives a map of a place nobody reached."""
-    port, vault = _Port(answer), _Vault()
-    states = {**STATES, "states": []} if answer == "not_reached" else None
+    """Bug caught: "asserts nothing" read as "nothing can fail", so a play that never started
+    gives a map of a place nobody reached."""
+    port, vault = _Port("interrupted"), _Vault()
 
-    with pytest.raises(_ExecutionError, match=re.escape(says)) as raised:
-        await _input(monkeypatch, projects=_Projects(states), port=port, vault=vault)
+    with pytest.raises(
+        _ExecutionError, match=re.escape("state start wasn't read (interrupted)")
+    ) as raised:
+        await _input(monkeypatch, projects=_Projects(None), port=port, vault=vault)
 
     assert raised.value.terminal.kind is TerminalKind.INFRASTRUCTURE_FAILED
     assert vault.stored == []
+
+
+@pytest.mark.parametrize(
+    ("states", "answer", "state"),
+    [
+        # A declared ready reading that never holds, with nothing declared past the start.
+        ({**STATES, "states": []}, "not_reached", "start"),
+        # States with no ready: only their start asserts nothing. A state past it still has to
+        # show its reading, and a completed read with no record of it isn't that.
+        ({k: v for k, v in STATES.items() if k != "ready"}, "no_record", "crate_open"),
+    ],
+    ids=["a-declared-ready-never-holds", "a-declared-state-past-an-undeclared-start"],
+)
+async def test_only_an_undeclared_start_is_reached_without_a_record(
+    monkeypatch, states, answer, state
+):
+    """Bug caught: the rule for the one scenario that declares no reading applied to every state
+    of a declaration with no ``ready``, or to a start whose ``ready`` is declared."""
+    port = _Port(answer)
+
+    with pytest.raises(
+        _ExecutionError, match=re.escape(f"the place's state {state} wasn't reached")
+    ):
+        await _input(monkeypatch, projects=_Projects(states), port=port)
 
 
 async def test_states_declared_with_no_ready_reading_wait_for_each_states_own(monkeypatch):
