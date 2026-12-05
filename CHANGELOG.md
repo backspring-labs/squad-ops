@@ -33,6 +33,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   or the script itself when another requires it, doesn't compile or returns nothing). Lune compiles and nothing is
   run. The dev and qa agent images install the pinned Lune from a per-role `pinned-tools.txt`. A require the reader
   can't follow is left unread and never fails.
+- **A client script runs headless under Lune** (#3334; SIP-0118 R5.16; the 2.10 plan's item 5, its third part): a
+  stand-in for the client's runtime (signals, a stepped task scheduler, frames, input, tweens, remotes) over Lune's
+  own instance tree, with an invented game's HUD script driven through it in CI. A squad's QA can't use it on a
+  product yet: how it reaches a product's own loader is the owner's ruling.
 - **The harness's other five programs run under Lune** (#3334; SIP-0118 R5.14; the 2.10 plan's item 5, its second
   part): `identity`, `script_marks`, `sync`, `baseline` and `map` are run by the regression suite, entered at the
   `place` functions the worker calls them through, so each program's answer is read by its own reader. The stand-in
