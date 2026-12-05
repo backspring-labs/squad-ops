@@ -344,7 +344,8 @@ async def test_a_validation_moves_a_registration_ready_or_failed_and_a_retry_rec
 
 async def test_configuration_revisions_follow_one_another_and_read_back_as_recorded(pool):
     """E.4.2, §B.5. Bugs caught: a revision overwritten instead of added; a recording against a
-    stale revision accepted, losing the other; a document that doesn't read back as written."""
+    stale revision accepted, losing the other; a document that doesn't read back as written,
+    its place's declared states among it (H.40): they are kept nowhere else."""
     import dataclasses
 
     from squadops.cycles.models import (
@@ -371,7 +372,20 @@ async def test_configuration_revisions_follow_one_another_and_read_back_as_recor
         await registry.record_development_configuration(
             first, actor="owner", idempotency_key="c-2", request_hash="h2"
         )
-    second = dataclasses.replace(first, revision=2, target="python3")
+    states = {
+        "schema": "squadops.place_states/1",
+        "states": [
+            {
+                "id": "crate_open",
+                "reading": {
+                    "observe": {"kind": "gui_state", "path": "PlayerGui.Deck.Crate"},
+                    "expect": {"op": "equals", "value": True},
+                },
+                "route": [{"action": "click_gui", "path": "PlayerGui.Deck.Lever"}],
+            }
+        ],
+    }
+    second = dataclasses.replace(first, revision=2, target="python3", place_states=states)
     await registry.record_development_configuration(
         second, actor="owner", idempotency_key="c-3", request_hash="h3"
     )
@@ -379,6 +393,7 @@ async def test_configuration_revisions_follow_one_another_and_read_back_as_recor
     assert (replayed, again_replayed, again) == (False, True, first)
     assert await registry.get_development_configuration("prj-tally") == second
     assert await registry.get_development_configuration("prj-tally", 1) == first
+    assert (first.place_states, second.place_states) == (None, states)
     project = await registry.get_project("prj-tally")
     assert (project.development_configuration_revision, project.record_version) == (2, 3)
 
