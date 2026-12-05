@@ -111,6 +111,8 @@ def test_only_an_empty_list_is_admitted_when_a_caller_may_assert_nothing(asserti
     frozen = frozen_scenario(empty, VOCABULARY, may_assert_nothing=True)
     assert frozen.assertions == ()
     assert frozen.named_assertion == "door-open"
+    with pytest.raises(ScenarioRefused, match="a scenario that asserts nothing verifies nothing"):
+        frozen_scenario(empty, VOCABULARY)
 
     with pytest.raises(ScenarioRefused) as refused:
         read_declaration(
