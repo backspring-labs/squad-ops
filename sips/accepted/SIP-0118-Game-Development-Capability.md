@@ -571,8 +571,22 @@ takes every path from its own product's map and instructions, never from the exa
 names and 790 lines (`run_authoring_replay.product_facts`), main's skill names two of them, and this text names none.
 
 **What it risks, and how it's read.** The old example was the product's real setup, which a proposal could copy and
-have work. A proposal could now copy invented paths instead. The rename is replayed before it ships, as R5.8's text
-was, on the same envelopes and settings as R5.10's third pair.
+have work. A proposal could now copy invented paths instead. The rename was replayed before it shipped, as R5.8's
+text was, on the same envelopes and settings as R5.10's third pair (the Spark, 2026-12-04, 3 generations each), with
+two predictions registered before launch. Both held:
+- every case today's skill met in 3 of 3 generations (six) is still met in 3 of 3;
+- no generation under the renamed skill names any of the five invented names, in 33 authorings.
+
+Two private cases fell from 2 of 3 to 0 of 3. Each of their six renamed generations authors GUI-state checks under a
+root that isn't the product's. The replay's strategy envelope was captured before R5.39's map reached the proposal
+prompt (#3350), and it names none of the product's GUI paths, so in that replay the old example's text was the only
+place they existed. The 2 of 3 was the product's own answer, carried by the public example, which is #3410's defect.
+Every stored proposal envelope predates the map, and a skills replay can't take a capture that holds skills or a map,
+so the rename's effect with the map present is unmeasured offline. A live proposal can't run without it: the
+`game-dev-roblox` profile requires `roblox-studio-qa` 2, which reads the map before a repository-backed proposal and
+fails the run when the product declares no states. So on a live run the proposal's paths come from the map. The first
+live proposal on the product after this ships is read for it: its GUI-state checks read under roots the map names, and
+none of the five invented names appears.
 
 **Who ruled:** the owner, in the MacBook lane's session on 2026-12-04 ("yes"). The scope is the skill's examples. The
 other tracked files #3410 counts are a separate ruling.
