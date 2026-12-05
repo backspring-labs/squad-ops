@@ -600,6 +600,39 @@ Lune on the Spark on 2026-12-04, in the Spark session, and later that day agreed
 bootstrap profiles, pinned to one version and checked by digest, and to Lune inside an agent image for the compile
 check (#3339, the plan's item 11), which this part doesn't build. The Spark lane built this part.
 
+### R5.12 The scenario skill's worked examples name an invented game (2026-12-04; R5.8; #3410)
+
+**What changed.** `play-scenario-authoring`'s worked examples named the private product's title screen, its HUD, its
+play button's path and two of its stats. A public skill carried the product's own structure. They now name an
+invented game: a `StartScreen` with a `LaunchButton`, a `VitalsPanel`, and the stats `Oxygen` and `Eclipse`. Each name
+was counted at zero in the product. The setup paragraph now says the example's game is invented, and that a proposal
+takes every path from its own product's map and instructions, never from the examples.
+
+**The evidence.** #3410 counted the product's own names in tracked files. Matched against the product's 611 paths, 50
+names and 790 lines (`run_authoring_replay.product_facts`), main's skill names two of them, and this text names none.
+
+**What it risks, and how it's read.** The old example was the product's real setup, which a proposal could copy and
+have work. A proposal could now copy invented paths instead. The rename was replayed before it shipped, as R5.8's
+text was, on the same envelopes and settings as R5.10's third pair (the Spark, 2026-12-04, 3 generations each), with
+two predictions registered before launch. Both held:
+- every case today's skill met in 3 of 3 generations (six) is still met in 3 of 3;
+- no generation under the renamed skill names any of the five invented names, in 33 authorings.
+
+Two private cases fell from 2 of 3 to 0 of 3. Each of their six renamed generations authors GUI-state checks under a
+root that isn't the product's. The replay's strategy envelope was captured before R5.39's map reached the proposal
+prompt (#3350), and it names none of the product's GUI paths, so in that replay the old example's text was the only
+place they existed. The 2 of 3 was the product's own answer, carried by the public example, which is #3410's defect.
+Every stored proposal envelope predates the map, and a skills replay can't take a capture that holds skills or a map
+(#3435), so the rename's effect with the map present is unmeasured offline. A live proposal can't run without it: the
+`game-dev-roblox` profile requires `roblox-studio-qa` 2, which reads the map before a repository-backed proposal and
+fails the run when the product declares no states. So on a live run the proposal's paths come from the map. The first
+live proposal on the product after this ships is read for it: its GUI-state checks read under roots the map names, and
+none of the five invented names appears. After the review the skill gained one letter over the measured text (`a
+eclipse label` became `an eclipse label`); nothing else differs.
+
+**Who ruled:** the owner, in the MacBook lane's session on 2026-12-04 ("yes"). The scope is the skill's examples. The
+other tracked files #3410 counts are a separate ruling.
+
 ### R5.13 A changed Luau script is compiled, and its requires read, before any play (2026-12-04; SIP-0117 R5.32, R5.38; #3339; the 2.10 plan's item 11)
 
 **What changed.** Every `.luau` file a task emits gets a framework-injected typed check, `luau_compiles`, at the
