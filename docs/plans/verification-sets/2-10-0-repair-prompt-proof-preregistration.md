@@ -90,3 +90,34 @@ Written in SIP-0109 §24en on 2026-12-04, before any launch, and numbered here:
   and both runs' ids, the deploy, the worker's pin, and each prediction as held or not.
 - **Private product:** the Campaign's records hold the product's file paths. The record gives counts, offsets and
   lengths only, as the reader prints them.
+
+## 7. Amendments
+
+### 7a. No states are declared anywhere, so the proposal's map is the start of a play (2026-12-05, before any launch)
+
+**What changed since this was registered.** §3's first condition was that the product declares its place's states
+in its own repository. The owner ruled the same day that no SquadOps file is stored with the product: a place's
+states are kept with the Project, and a Project that declares none is mapped at the start of a play (SIP-0117
+R5.46, R5.47). This product's Project declares none.
+
+**§3's first condition is replaced by:** the deploy carries R5.46 (`verify_loaded.py` reads
+`3443-place-states-are-the-projects` ok), and the MacBook's worker is registered on a commit that holds R5.47, so
+it accepts a start read that asserts nothing. Nothing is written to the product.
+
+**What this makes the run, besides #3272's proof.** It is the first proposal on either lane's box to run with a
+place map. Three readings are taken on it that decide nothing for #3272, and are reported beside P1 to P4:
+
+| | The reading | Whose it is |
+|---|---|---|
+| **M1** | The proposal's inputs carry a place map of the start of a play, and its provenance says the provider's own start of a play is how its start was known | #3443's last done-when |
+| **M2** | Every GUI-state check the proposal's scenario authors reads under a root the map names | SIP-0118 R5.12's owed live read |
+| **M3** | None of the five invented example names (R5.12) appears in what the proposal authored | SIP-0118 R5.12's owed live read |
+
+**What counts against, for these:** M1 failing means the map didn't reach the proposal, and the run stops there as
+infrastructure, so P1 to P4 aren't read either. M2 or M3 failing is recorded on #3410's record and doesn't decide
+#3272.
+
+**A limit the map carries.** An undeclared start is the moment the session's player has a character on the client.
+A title screen may not have built the HUD by then, so the map may not hold the path the objective's line lands on.
+A scenario that reads past the map names what it adds (R5.39). If the proposal is refused at that seam, the record
+says so and the launch counts as one of §6's two.
