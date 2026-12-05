@@ -263,6 +263,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   own, and the validity record says how the baseline was made. An arm whose task ends before its model call is
   refused with the handler's reason.
 
+- **A place map's start read may assert nothing; a play still may not** (#3442; SIP-0117 R5.47): a scenario with no
+  assertions is admitted only when its caller says so, and the Studio provider says so for `read_place_state` alone,
+  whose start read's condition is the play's own start wait. A play's scenario that asserts nothing is refused before
+  Studio is touched, and the result check reads a named assertion only when the scenario declares some.
+
 - **The scenario skill's worked examples name an invented game** (#3410; SIP-0118 R5.12): a public skill named the
   private product's screens and stats. It now uses invented names, and tells a proposal to take every path from its
   own product's map.

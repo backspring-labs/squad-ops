@@ -335,7 +335,13 @@ class RobloxStudioRunner(OperationRunnerPort):
                                f"{PROVIDER} runs {PROVIDER}/{OPERATION} and "
                                f"{PROVIDER}/{READ_STATE_OPERATION}, and was asked for "
                                f"{request.provider}/{request.operation}")  # fmt: skip
-        declaration, defects = handed_scenario_defects(request.scenario, VOCABULARY)
+        # R5.47 (#3442): a state's read may assert nothing (a map's start, whose condition is the
+        # play's own start wait); a play verifies a criterion, and never may.
+        declaration, defects = handed_scenario_defects(
+            request.scenario,
+            VOCABULARY,
+            may_assert_nothing=request.operation == READ_STATE_OPERATION,
+        )
         if declaration is None:
             return self._ended(request, OperationStatus.NOT_EXECUTED,
                                "the scenario can't be run: " + "; ".join(defects))  # fmt: skip

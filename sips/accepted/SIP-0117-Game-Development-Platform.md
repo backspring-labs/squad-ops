@@ -221,6 +221,7 @@ phases are in its own ledger.
 | 2.10 item 4: one screenshot per play step, tied to its play's source revision, place pin, scenario and session; never an assertion (R5.43) | **shipped** | 2.10 (PR #3371; closed #3333) |
 | 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (R5.42) | **shipped** | 2.10 (PR #3367; closed #3336) |
 | A private product's place map, declared states and state reads are left out of a Release's records by type, named with their reason, whatever a withhold list says (R5.39's evidence; `attach_release_records.py`) | **shipped** | 2.10 (PR #3349, closing #3348) |
+| A place map's start read may be a scenario that asserts nothing; a play's may not (R5.47) | **shipped** | 2.10 (PR #3445, closing #3442) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
 shipped, then G-1 and U-1 shipped or dropped by a numbered amendment. B-1 is optional. "The squad can build and improve a playable game" is the companion's to close
@@ -2755,6 +2756,47 @@ whose owner declares a `ready` reading is mapped when that reading holds.
 then for the approach's costs and alternatives, they chose the recommended one and said they don't want a SquadOps
 file stored with the product. The Spark lane built this part; the MacBook lane reviewed the design, chose how an
 undeclared start is let through, and built that half (R5.47).
+## R5.47 A place map's start read may assert nothing; a play still may not (#3442, 2026-12-05; R5.8, R5.39)
+
+**What changed.** A scenario that asserts nothing is admitted only when its caller says so:
+`read_declaration`, `frozen_scenario` and `handed_scenario_defects` take `may_assert_nothing`, default False.
+- **Who passes it:** the Studio provider, for `read_place_state` only, and R5.46's start read, for a place with no
+  declared `ready`. Its condition is the provider's own start wait: the session's player has a character on the
+  client, which a play that didn't start never passes, so it reads `interrupted` or `not_executed` as before.
+- **A play's scenario that asserts nothing is still refused,** before Studio is touched, with the text it always
+  had ("a scenario that asserts nothing verifies nothing"). A play verifies a criterion, and an empty one would
+  complete with nothing judged.
+- **The result check:** `result_defects` checks the request's named assertion against the declared ones only when
+  the scenario declares some. A scenario with none names no criterion's assertion, and its `named_assertion` is read
+  as text only.
+- **Only an empty list is admitted.** A value that isn't a list, or an assertion that's malformed, is refused as
+  before.
+- **A provider that serves `read_place_state` passes the flag, or a place with no declared states gets no map.**
+  Once R5.46 ships, a start read that asserts nothing is the default for every provider that serves the map. Today
+  only `roblox-studio` serves it. The fixture runner calls `handed_scenario_defects` without the flag, and no fixture
+  skillset offers `game.place_map`, so no machinery Campaign reaches a start read. A second provider's author adds the
+  flag with the operation, or every undeclared start is refused as asserting nothing.
+
+**Why this shape.** R5.46 reads a start-only map when a product declares no states, with no `ready` reading to
+assert. Two shapes were weighed with the Spark lane on 2026-12-05:
+- **This one:** a scoped rule beside the one `read_place_state` already has (it takes no steps).
+- **The reader's vocabulary gaining a `started` reading for core to assert:** it would put reader data in core's
+  default, and core's operators can't say "present" (`absent` is the only presence test). Adding one would move the
+  vocabulary digest every play's facts carry.
+
+R5.46 owns the start-only states and how their read is judged. This section owns only the parse, the provider and the
+result check.
+
+**The tests:** `test_roblox_studio_place_map_read.py`, entered at the runner with a request taken off the wire:
+- a start read that asserts nothing completes, with no records and no result defects, and its map read;
+- a play of the same scenario is refused before Studio is touched;
+- a named assertion its scenario doesn't declare is still a defect when the scenario declares some.
+
+`test_scenario.py`: only an empty list is admitted, and without the flag an empty one is refused at both entry
+points. Eight planted defects were caught.
+
+**Who ruled:** the owner chose, in the Spark lane's session on 2026-12-04, not to store a SquadOps file with the
+product. That ruling is R5.46's. The split and this shape were agreed between the lanes, and the MacBook lane built it.
 
 ## R4.1 What takes the specialty's place
 
