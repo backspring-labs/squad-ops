@@ -127,19 +127,24 @@ def _fetch(url: str) -> bytes:
         return response.read()
 
 
-def off_path_note(dest: Path, path: str) -> str | None:
+#: The file each shell reads at its start, for the line that puts a directory on PATH.
+_SHELL_RC = {"zsh": "~/.zshrc", "bash": "~/.bashrc"}
+
+
+def off_path_note(dest: Path, path: str, shell: str = "") -> str | None:
     """What to tell the person when ``dest`` isn't a directory of ``path``, or ``None`` when it
     is. A stock macOS shell doesn't search ``~/.local/bin``, and Ubuntu's adds it only at the
     next login, so a fresh install would otherwise leave ``lune`` unfound with nothing said: the
-    doctor fails its check and the Luau tests skip."""
+    doctor fails its check and the Luau tests skip. ``shell`` is the login shell's path, which
+    names the file the line goes in."""
     wanted = dest.expanduser().resolve()
     for entry in path.split(os.pathsep):
         if entry and Path(entry).expanduser().resolve() == wanted:
             return None
+    rc = _SHELL_RC.get(Path(shell).name, "your shell's start-up file")
     return (
         f"{dest} isn't on PATH, so `lune` won't be found: the doctor's check fails and the Luau "
-        f'tests skip. Add it in your shell\'s profile (export PATH="{dest}:$PATH") and open a '
-        "new shell"
+        f'tests skip. Add this line to {rc} and open a new shell: export PATH="{dest}:$PATH"'
     )
 
 
@@ -153,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"install_lune: {error}", file=sys.stderr)
         return 1
     print(f"lune {VERSION} {'installed at' if wrote else 'already at'} {target}")
-    note = off_path_note(args.dest, os.environ.get("PATH", ""))
+    note = off_path_note(args.dest, os.environ.get("PATH", ""), os.environ.get("SHELL", ""))
     if note:
         print(f"install_lune: {note}", file=sys.stderr)
     return 0
