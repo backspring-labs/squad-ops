@@ -794,6 +794,8 @@ STARTED_BY_READING = "the declared ready reading"
 STARTED_BY_PROVIDER = "the provider's own start of a play"
 #: The play's start, the map's first state.
 START = "start"
+#: A declaration's optional key for the reading that says a play has started.
+_READY = "ready"
 #: The one assertion of a state's read: the reading that says the play is in the state.
 IN_STATE = "in-state"
 #: How long a state's read waits for the play to start, and for each state's reading.
@@ -832,9 +834,9 @@ class PlaceStates:
         """The declaration, read strictly. Raises ``PlaceMapError``."""
         if not isinstance(document, Mapping):
             raise PlaceMapError("a place's states are an object")
-        keys = {"schema", "ready", "states"}
+        keys = {"schema", _READY, "states"}
         unknown = sorted(set(document) - keys)
-        missing = sorted(keys - {"ready"} - set(document))
+        missing = sorted(keys - {_READY} - set(document))
         if unknown or missing:
             raise PlaceMapError(f"place states: unknown keys {unknown}, missing keys {missing}")
         if document["schema"] != STATES_SCHEMA:
@@ -849,7 +851,7 @@ class PlaceStates:
                 f"place states: a state id is named twice, or a state is named {START!r}, the "
                 f"start of a play ({', '.join(ids)})"
             )
-        ready = _reading(document["ready"], "ready") if "ready" in document else None
+        ready = _reading(document[_READY], _READY) if _READY in document else None
         return cls(ready=ready, states=declared)
 
     def scenarios(self, reader: str) -> list[tuple[str, Mapping[str, Any] | None, dict]]:
