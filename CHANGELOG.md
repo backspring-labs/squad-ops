@@ -36,6 +36,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **The `dev-mac` profile declares Lune** (#3334; SIP-0118 R5.11): the bootstrap installs the pinned release with
   `scripts/dev/install_lune.py`, and `squadops doctor dev-mac` checks it, so the harness's Luau tests run on a Mac
   instead of skipping. A test holds every profile that runs the installer to declaring Lune, and the reverse.
+- **A client script runs headless under Lune** (#3334; SIP-0118 R5.16; the 2.10 plan's item 5, its third part): a
+  stand-in for the client's runtime (signals, a stepped task scheduler, frames, input, tweens, remotes) over Lune's
+  own instance tree, with an invented game's HUD script driven through it in CI. A squad's QA can't use it on a
+  product yet: how it reaches a product's own loader is the owner's ruling.
 - **The harness's other five programs run under Lune** (#3334; SIP-0118 R5.14; the 2.10 plan's item 5, its second
   part): `identity`, `script_marks`, `sync`, `baseline` and `map` are run by the regression suite, entered at the
   `place` functions the worker calls them through, so each program's answer is read by its own reader. The stand-in
