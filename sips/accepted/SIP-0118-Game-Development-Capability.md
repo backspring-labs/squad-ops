@@ -1093,6 +1093,20 @@ this part; the MacBook lane read the proposal, agreed its shape, and added the g
 the selection by platform, the rule that the first reading reaches no prompt, and what the skill's paragraph must
 and must not say.
 
+**Corrected after the MacBook lane's read of the first part (2026-12-06, #3458).**
+- **A client spec is no file of the suite a `qa.test` owes.** The task's presence check counted any emitted file
+  whose name holds "test" and whose body is past the stub threshold, and a client spec's name does. An emission of
+  one client spec and nothing else passed it with nothing of the product's to run. Where a plan names the task's
+  files, a named client spec read as delivered. Both checks now read the suite's files only, as the stub check
+  already did. Two tests enter the task's own validation: the emission of a client spec alone fails each check,
+  and the same emission beside a spec of the suite passes.
+- **The suffix has a reserved meaning in a `qa.test` emission, and only there.** A product whose own specs are
+  named `*.client.spec.luau` keeps the ones it holds, and a developer's emission of one is the product's. One its
+  QA author emits is stored and not delivered. The private product holds no file of that name (counted, 0).
+- **Carrying accepted client specs forward needs a path of its own.** `ArtifactFilter.selects` refuses the set
+  whatever a contract names, so a later `by_type` entry for `client_spec` would select nothing. That is deliberate:
+  what a selection hands on becomes a workspace and a prompt, and no repair prompt is to see a client spec.
+
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed
