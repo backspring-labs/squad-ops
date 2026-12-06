@@ -1002,12 +1002,8 @@ def test_an_answers_client_specs_are_read_from_the_frameworks_runner_only(
     if says is None:
         assert judged["findings"] == []
     else:
-        assert (
-            [f for f in judged["findings"] if says in f]
-            == [f for f in judged["findings"] if says in f][:1]
-            != []
-        )
         assert len(judged["findings"]) == 1
+        assert says in judged["findings"][0]
 
 
 @pytest.mark.parametrize(
