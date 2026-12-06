@@ -91,7 +91,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
-| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; building that runner and the QA skill's text remains, and the `dev-pc` declaration remains) | **placed** | 2.10, #3334 |
+| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; R5.18: that runner, called by nothing in a cycle yet; binding it at a cycle's seams, where a client spec is kept and the QA skill's text remain, and the `dev-pc` declaration remains) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (R5.13: the check; #3309 is SIP-0117 R5.44, and #3272's played proof stays open on its own issue) | **shipped** | 2.10 (PR #3431; closed #3339) |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
@@ -893,6 +893,96 @@ SquadOps, which is how the owner runs them.
 
 **Who ruled.** The owner, in the Spark session on 2026-12-05 ("use your recommendations"), after both lanes'
 recommendation had moved to this way and the Spark lane had told them so.
+
+### R5.18 The framework's runner for client specs (2026-12-06; R5.16, R5.17; #3334; the 2.10 plan's item 5, its fourth part)
+
+**What changed.** The runner R5.17 ruled for exists. It runs a client spec against a product's tree from outside
+the product and writes nothing into it:
+- **`client/spec_runner.luau`** in the Studio provider's directory (`adapters/remote_execution/game_dev_roblox_studio`)
+  is the runner, a Lune program. It is given the tree's root, where each of the tree's scripts sits in the place,
+  and the spec files.
+- **`client/standin.luau`**, beside it, is R5.16's stand-in, moved out of `tests/` so that it ships with the
+  framework. The framework's own tests of it read it there.
+- **`client_specs.py`**, in the same directory, is what the provider hands over: the runner's program, the files a
+  reading is named by, and `placements`, which reads a tree's files into the scripts Script Sync places.
+- **`squadops.cycles.luau_client_spec.run_client_specs`** is the entry point. It is handed a runner, and returns
+  the runner's output and the names of what the reading was taken on. It names no platform.
+
+**Where it lives was corrected while building.** The runner and the stand-in were first put in `squadops.cycles`,
+beside the compile check's program. The platform isolation test (SIP-0117 R4.6) refused it: they model one
+platform's client, and R4.6 keeps a platform's name in its provider's directory. The compile check's program stays
+where it is, since it compiles a language and names no platform.
+
+**What a spec is.** A Luau file that declares tests with the globals the product's own specs use (`test`,
+`beforeEach`, `check.equal`, `deepEqual`, `truthy`, `falsy`, `raises`), and drives a client script through
+`client`: start a script, step time, press and release a key, click a button, fire a remote as the server would,
+and read what the scripts sent, raised and left waiting.
+
+**The rules a result rests on,** each stated in the runner's header:
+
+| | here | why |
+|---|---|---|
+| **The place** | Each test runs in a place of its own: the tree's scripts where the game keeps them, the services, and one local player with a `PlayerGui`. What else the game's place holds (GUI made in Studio, remotes, parts) the test makes with `Instance.new` | A client script keeps state, so a test that ran after another would read the other's work |
+| **The file's top level** | Runs again for each test, in that test's place | A spec's top level reads `game`, as a product's own specs do, and that place has to be the test's |
+| **Where a script runs** | Where the tree puts it. The engine copies a player's scripts and GUI to the player at the start, and nothing is copied here | Stated, since `script.Parent` differs for a script the engine would have copied |
+| **Time** | A test can't wait. Time moves when it calls `client.step` | The clock is the test's (R5.16) |
+| **A script's error** | Fails the test, unless the test read it with `client.errors()` | In the engine a script's error stops that script and nothing else, so a test would pass over it |
+| **Where the scripts sit** | The caller says, one placement per script. The runner knows no layout, and the provider's `placements` gives Script Sync's | One reading of the synced folders (`place.py`), which is the one the worker syncs a tree into Studio by |
+
+**What it prints** is the Luau runner contract a product's own runner prints (SIP-0117 R5.13): a `PASS` line per
+passing test, a tagged `FAIL` line per failure, and one `Tests:` summary. So `squadops.sandbox.findings` reads it
+with the reader that reads the product's runner, and no second reader exists. The tags:
+
+| tag | when |
+|---|---|
+| `[assertion]` | a check failed |
+| `[error]` | the test raised or waited, or a client script raised and the test didn't read it |
+| `[setup]` | a script the test started doesn't compile, a module it required failed to load, or a `beforeEach` raised. With no test name: the file doesn't compile, its top level raised or waited, it declares no test, or two tests share a name |
+
+The runner's own failure (a placed script the tree lacks) is no test's result: it exits 2 with no summary, and the
+entry point raises. A run that hangs is ended at its bound and raises too. Neither is returned as a reading.
+
+**R5.17's three open points.**
+- **How a reading names the stand-in: decided.** By content. A run's `equipment` gives the first 16 hex digits of
+  the sha256 of the runner and of the stand-in, which is how the worker names its harness programs. R5.16 said "under
+  stand-in version N"; a number kept by hand would be a second statement of what the file's bytes already say.
+- **Where a client spec is kept: not decided here.** The runner is handed each spec's path and holds no view. It is
+  the next part's question, and it meets the owner's stated preference (R5.17): a client spec is a test of the
+  product's code, written for a runner the product doesn't have. The existing precedent points the other way: a
+  played criterion's scenario files are written into the product, under `.squadops/scenarios`
+  (`campaigns/change_request.py`, `SCENARIO_CRITERIA_DIR`). The owner is told of both.
+- **Which role's image runs it, and at which seams its result is read: not decided here.** Nothing in a cycle calls
+  the runner yet. The part that binds it carries the typed-check table: emission, a repair, the verifier and the
+  retest, each with the tree it sees and the outcome on a tree that lacks the spec.
+
+**The evidence.**
+- **25 tests** enter at `run_client_specs` with the provider's runner and spec files written against the invented game's tree
+  (`tests/luau/fixtures/kettle`), and read the output with the findings reader: a worked spec of four tests that
+  drives the HUD by an attribute, a key, a click and a remote; each kind of failure read as its own key and class,
+  with its exact line; six ways a file can't be run; a second test that finds nothing the first left; one spec that
+  fails at a check on the tree before a change and passes on the tree after it; a module that is its folder, placed
+  in either order; a file whose tests change between runs; a runner that dies, hangs or has no Lune; and one that
+  goes from a tree's files through the provider's `placements` to a spec that starts a local script where the sync
+  puts it.
+- **23 of 23 planted defects are caught,** 18 in the runner (a check that never fails, a failed check read as an
+  error, tests sharing one place, a script's unread error passing, a failing run exiting 0, a summary with two
+  counts swapped), 3 in the entry point and 2 in what the provider hands over.
+- **R5.16's 13 tests pass unchanged** on the stand-in at its new path.
+
+**Not built here, so silence doesn't read as done.**
+- **No cycle runs a client spec.** No check is bound, no composition root hands the provider's runner to the entry
+  point, no role's image is asked for it, and no loaded check reads it. `client_specs.py` imports the provider's
+  `place` module, which also holds the Studio session's code; whether an agent's image can import it is for the
+  part that binds it to read.
+- **The QA skill's text is unchanged.** It still says a module that asks for the engine can't be tested headless.
+  It changes after a replay pair on a QA capture (R5.16, SIP-0116 §17ac).
+- **The place's own instances aren't supplied.** A test makes the GUI and remotes it needs. The place's map
+  (SIP-0117 R5.39) holds them for a mapped Project, and building a test's place from it is a later change.
+- **The runner has run on no product.** Its evidence is the invented game's tree.
+
+**Who ruled.** R5.17 is the owner's ruling for a runner of the framework's own. The Spark lane built this part,
+which the adopted 2.10 plan gives it (item 5, D1). The MacBook lane has not read it: its session could not be reached from the
+Spark's on 2026-12-06.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 

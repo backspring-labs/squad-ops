@@ -372,7 +372,7 @@ end)
 
 
 def test_the_stand_in_keeps_its_stated_rules(lune: str, tmp_path: Path):
-    """The rules ``tests/luau/standins/client.luau`` states in its header, each read from one
+    """The rules the adapter's ``client/standin.luau`` states in its header, each read from one
     script's trace. Bug caught: sleepers woken out of order, a cancelled thread run, a
     disconnected handler called (one disconnected while its signal fires too), a change fired
     per set rather than per flush (the stated
