@@ -7980,10 +7980,15 @@ to a text one: a defect that plays and is wrong, which a play's assertion meets 
 | **When it applies** | The task's first attempt only. A Campaign's repair or retry of the increment builds without it | What follows the first candidate is the recovery |
 | **In-run correction** | The profile keeps the base profile's `max_correction_attempts`. The row-8 diagnostics' profiles set 0 | The defect is recovered by the run's own correction, which needs one to spend |
 
-**It runs as a Campaign of its own, labelled apart.** A cycle that declares a fault is a diagnostic and is never
-counted (the fault registry's own rule). So the certification's seeded defect is not one of its counted Campaign's
-increments: it is a one-increment Campaign under this profile, in the same window, and the line of the claim it
-answers is read on it. Binding a fault to one increment of a longer Campaign is therefore not built.
+**It runs as a Campaign of its own, labelled apart.** A cycle that declares a fault is a diagnostic (the fault
+registry's own rule). So the certification's seeded defect is not one of its counted Campaign's increments: it is a
+one-increment Campaign under this profile, in the same window, and the line of the claim it answers is read on it.
+Binding a fault to one increment of a longer Campaign is therefore not built.
+
+**What keeps it apart is the profile and the label.** The verification-set driver refuses to count a roll that
+declares a fault, and reads this one by the same readout as the wrong text's. Nothing in a Campaign's own path
+refuses to count an increment that declares one: a counted Campaign is kept clean by running under a profile that
+declares none, which its pre-registration reads before launch.
 
 **The evidence.** Read on six stored implementation runs of a played product, by the run's emitted sources against
 the baseline's (counts only): four text increments are left unchanged; two change the one computation the increment
