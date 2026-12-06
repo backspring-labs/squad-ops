@@ -3865,6 +3865,15 @@ SEAM_READOUTS: dict[str, tuple[str, tuple[str, ...], Callable[[dict], tuple[bool
         ("correction_rounds", "loop_texture.applied_patches", "loop_texture.faults_applied"),
         lambda rec: _wrong_text_repair_reading(rec),
     ),
+    # #3452, the 2.10 certification's seeded gameplay defect. The same reading as the wrong
+    # text's: the faulted increment's own cycle shows a correction round and a repair's patch.
+    "luau_rule_number_off_by_one": (
+        "the run's own correction on a played product: the increment seeded with a rule's wrong "
+        "number entered correction and a repair's patch was applied; the campaign's record "
+        "carries the frozen scenario failing on the seeded value, then passing, by digest",
+        ("correction_rounds", "loop_texture.applied_patches", "loop_texture.faults_applied"),
+        lambda rec: _wrong_text_repair_reading(rec),
+    ),
     # #3222, the 2.8.1 plan's item 5 (pre-registration 12h). The diagnostic is a campaign: its
     # control log holds row 8 and the repair cycle. What the faulted increment's own cycle record
     # shows is the candidate left unread, with no in-run correction.

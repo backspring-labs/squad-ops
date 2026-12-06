@@ -7963,3 +7963,41 @@ what its brief tells it. That would be a measurement of the models on a set of r
 
 **Who ruled.** The owner, in the Spark session on 2026-12-05: "Yes, close #3272 on the first clause". The Spark
 lane had recommended it on 2026-12-04.
+
+### 24ep. A seeded gameplay defect for the certification: a rule's number raised in the first development emission (2026-12-06, §10; SIP-0118 R5.6; #3170, #3208, #3452)
+
+**What is added.** A fault, `luau_rule_number_off_by_one`, and the request profile that declares it,
+`campaign-increment-source-wrong-rule`. It is to a gameplay increment what `luau_player_text_drops_a_word` (#3170) is
+to a text one: a defect that plays and is wrong, which a play's assertion meets as an executed failure.
+
+| | The rule | Why |
+|---|---|---|
+| **What it changes** | The first whole number of two or more that the change adds, on a code line that assigns, compares, computes or returns. It is raised by one | A rule's value: a reward, a threshold, a rate. The candidate still loads and plays, and the scenario fails with the two values side by side |
+| **Where it looks first** | A server script, then a client script, then any other Luau source | A headless spec loads no server or client script, so a play is the verifier that meets it. A shared module may be met by a spec first, which is still the run's correction |
+| **What it passes over** | A line that places, sizes, colours, layers or times something; a shown engine property (a text size, a z-index, a padding); a loop's header; texts, comments, indexes, decimals, 0 and 1; a spec | None is a rule a player meets, and a changed loop bound more often breaks the script than changes a value |
+| **A line the product already holds** | Left alone, as #3208 made the text fault leave it | The first number in an existing file is usually an existing rule's, which no criterion of the change reads |
+| **Nothing to change** | The emission is returned unchanged, and the run reads as not seeded | A fault that reads as applied and changed nothing proves nothing |
+| **When it applies** | The task's first attempt only. A Campaign's repair or retry of the increment builds without it | What follows the first candidate is the recovery |
+| **In-run correction** | The profile keeps the base profile's `max_correction_attempts`. The row-8 diagnostics' profiles set 0 | The defect is recovered by the run's own correction, which needs one to spend |
+
+**It runs as a Campaign of its own, labelled apart.** A cycle that declares a fault is a diagnostic (the fault
+registry's own rule). So the certification's seeded defect is not one of its counted Campaign's increments: it is a
+one-increment Campaign under this profile, in the same window, and the line of the claim it answers is read on it.
+Binding a fault to one increment of a longer Campaign is therefore not built.
+
+**What keeps it apart is the profile and the label.** The verification-set driver refuses to count a roll that
+declares a fault, and reads this one by the same readout as the wrong text's. Nothing in a Campaign's own path
+refuses to count an increment that declares one: a counted Campaign is kept clean by running under a profile that
+declares none, which its pre-registration reads before launch.
+
+**The evidence.** Read on six stored implementation runs of a played product, by the run's emitted sources against
+the baseline's (counts only): four text increments are left unchanged; two change the one computation the increment
+added. The first version raised a label's text size in two of them, which is why a shown property is passed over.
+No stored run is a gameplay increment: the first is the rehearsal's.
+
+**Not shown yet.** The whole path on a played candidate: the scenario fails on the seeded value, the correction
+changes the seeded line, the retest passes. That is the certification's rehearsal, and its pre-registration's.
+
+**Who ruled.** The 2.10 plan's §3, adopted by the owner on 2026-11-29, asks for a seeded, attributable gameplay
+defect recovered through the intended path. The Spark lane built it, and the MacBook lane agreed the path is the
+run's own correction.
