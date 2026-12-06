@@ -1106,6 +1106,12 @@ and must not say.
 - **Carrying accepted client specs forward needs a path of its own.** `ArtifactFilter.selects` refuses the set
   whatever a contract names, so a later `by_type` entry for `client_spec` would select nothing. That is deliberate:
   what a selection hands on becomes a workspace and a prompt, and no repair prompt is to see a client spec.
+- **A failed task's evidence showed a model its stored-only artifacts** (found 2026-12-06 while mapping the
+  binding's seams). `build_failure_evidence` lists every artifact of a failed task with its first 1500 characters.
+  The failure analyzer's prompt reads that list and a repair's prompt names it, so a failed `qa.test`'s client spec
+  would have reached both, and the proposal outlet's block already did. It is no tree, so the guard's census of
+  tree writers didn't hold it. The list now leaves the set out, and the guard runs that builder with one of each
+  type.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 

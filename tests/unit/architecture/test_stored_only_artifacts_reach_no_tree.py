@@ -9,6 +9,8 @@ The exclusion was three lists that disagreed. It is one set now
 
 - each path that lays a task's artifacts into a tree is run with one of each type, placed under a
   directory the product holds, and the tree it builds is read;
+- the evidence built from a failed task, which is no tree and is shown to a model, is read the
+  same way;
 - a census of the callers of the functions that write a tree. A caller this file doesn't name
   fails it, so a path added later says how it keeps these artifacts out before it merges.
 
@@ -179,6 +181,42 @@ async def test_the_typed_acceptance_seam_writes_it_nowhere_and_gives_it_no_check
 
     assert [r.get("check") for r in as_a_test] == ["acceptance:luau_compiles"]
     assert stored_only == []
+
+
+@pytest.mark.parametrize(("artifact_type", "name"), _STORED_ONLY)
+def test_a_failed_tasks_evidence_shows_the_analyzer_and_its_repair_only_the_suite(
+    artifact_type, name
+):
+    """No tree, and the same rule: the evidence built from a failed task lists each of its
+    artifacts with the first 1500 characters, which the failure analyzer's prompt reads and a
+    repair's prompt names. Bug caught: a client spec shown to a model as a rejected file of the
+    suite, which no later seam's tree holds and no repair may write."""
+    from squadops.cycles.failure_evidence import build_failure_evidence
+    from squadops.tasks.models import TaskEnvelope, TaskResult
+
+    envelope = TaskEnvelope(
+        task_id="task-run_1-m001-qa.test",
+        agent_id="qa",
+        cycle_id="cyc_1",
+        pulse_id="p",
+        project_id="proj",
+        task_type="qa.test",
+        correlation_id="c",
+        causation_id="c",
+        trace_id="t",
+        span_id="s",
+        inputs={},
+    )
+    result = TaskResult(
+        task_id=envelope.task_id,
+        status="FAILED",
+        outputs={"artifacts": _emitted(artifact_type, name)},
+        error="validation failed",
+    )
+
+    evidence = build_failure_evidence(envelope, result, prior_plan_deltas_count=0)
+
+    assert [(a["name"], a["type"]) for a in evidence["rejected_artifacts"]] == [(_SPEC, "test")]
 
 
 # --------------------------------------------------------------------------- #
