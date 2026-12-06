@@ -274,10 +274,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
--- **A `qa.test` that emits only a client spec no longer passes as having a suite** (#3334; SIP-0118 R5.19): the
+- **A `qa.test` that emits only a client spec no longer passes as having a suite** (#3334; SIP-0118 R5.19): the
   task's presence check, and its check of the files a plan names, read the suite's files only. A client spec's name
   holds "test", so one alone counted as the suite's test file. Found by the MacBook lane's read of #3458.
- **The repair-prompt proof's reader finds a run by the id its tasks carry** (#3272; SIP-0109 §24eq): it worked out
+- **The repair-prompt proof's reader finds a run by the id its tasks carry** (#3272; SIP-0109 §24eq): it worked out
   the run's mark and selected the failed run's plays from the whole run id, where a task's id holds its first
   twelve characters. On the proof's second launch it counted no play and exited 1 on records that held the error
   in every play. The proof's pre-registration records the correction as amendment 7c.
