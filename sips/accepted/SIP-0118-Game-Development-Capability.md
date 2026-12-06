@@ -91,7 +91,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
-| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; R5.18: that runner, called by nothing in a cycle yet; R5.19: a client spec is an artifact of its own type that reaches no tree, and how the runner is bound is agreed; R5.20: a skills replay runs and judges an answer's client specs; the replay pair and the QA skill's text, the first binding that reports, and the `dev-pc` declaration remain) | **placed** | 2.10, #3334 |
+| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; R5.18: that runner, called by nothing in a cycle yet; R5.19: a client spec is an artifact of its own type that reaches no tree, and how the runner is bound is agreed; R5.20: a skills replay runs and judges an answer's client specs; R5.21: the pair's two candidates each wrote no client spec, since a test task writes only the files its plan and criteria ask for; where a client spec gets a place in the plan and the framing, then the binding that reports, and the `dev-pc` declaration remain) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (R5.13: the check; #3309 is SIP-0117 R5.44, and #3272's played proof stays open on its own issue) | **shipped** | 2.10 (PR #3431; closed #3339) |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
@@ -1174,6 +1174,64 @@ its predictions registered on #3334 before the launch, and its record follows. T
 
 **Who ruled.** The Spark lane, under the owner's 2.10 grant (2026-12-01); the order (a pair before the text) is
 R5.19's, agreed by both lanes.
+
+### R5.21 The pair: a skill's section can't give a client spec a place in a test task (2026-12-06; R5.19, R5.20; #3334; the 2.10 plan's item 5, its seventh part)
+
+**What was run.** R5.19's replay pair, on the Spark on 2026-12-06 on deploy `dep_9467b24359e0` (main at
+`90a9bfd5`). Predictions were registered on #3334 before each launch. Two stored `qa.test` captures of the private
+product at one commit: one whose change holds a client script (2026-11-28) and a control whose change holds none
+(2026-11-20). Three generations each, seed 7, baseline and skills arms. Counts only: the product is private.
+
+| text in the QA image | client-script capture: generations that emit a client spec | suite findings there | control |
+|---|---|---|---|
+| today's skill | 0 of 3 | 0 in 3 of 3 | met 3 of 3, no client spec |
+| candidate 1: a section "A client script" that asks for a client spec "as well" | 0 of 3 | 0 in 3 of 3 | met 3 of 3, no client spec |
+| candidate 2: the section says a client spec is no test of the increment, and that the rule about scenario criteria is about the suite's tests | 0 of 3 | 0 in 3 of 3 | met 3 of 3, no client spec |
+
+Each candidate's section was in the skills arm's prompt (59,630 characters with today's skills; 64,580 and 65,099
+with the candidates'). No reply under either named the file's suffix. Each suite spec discriminated in every
+generation, under every text.
+
+**What held and what didn't.** Registered for each candidate: it makes its author write a client spec where the
+change holds a client script (at least 2 of 3), and one such spec proves its change (at least 1 of 3). Both
+failed, twice. The others held: today's skill writes none, the suite isn't traded away, no client spec is written
+where there is no client script, and the example's invented names appear in no authoring.
+
+**Why.** The captured task holds one test criterion and two scenario criteria, and what its change's client
+script does is what the scenario criteria describe. Its prompt tells the author which files to write in three
+places, and each excludes a client spec:
+- the plan names one expected file, the suite's spec;
+- the test scope says a test asserts only what one of the listed criteria requires
+  (`request.increment_test_scope_appendix`);
+- the scenario appendix says of a scenario criterion that "no test in any file asserts it"
+  (`request.increment_scenario_criteria_appendix`).
+
+The author obeyed them, which is what they were written for after the 2.0 Campaign froze a test nobody approved.
+
+**What this settles.**
+- **The QA skill's text is unchanged, and no client-spec section ships.** It is unproven, and a section can't be
+  proved alone.
+- **A client spec is written only where the task asks for one.** It needs a place upstream of the skill: in the
+  plan, which names a test task's files, and in the framing that says what such a file is held to. Those files
+  are the MacBook lane's, and the question is with it (#3334).
+- **The reporting binding of R5.19 is held** until that place is decided. It would run nothing in any cycle, and
+  the answer shapes it: a file a plan names is owed, and R5.19's correction reads a named client spec as missing.
+- **Parts that stand whatever asks for one:** the artifact type and its guard (R5.19), and the replay's judge
+  (R5.20).
+
+**About the instrument.** The second candidate was registered with three lines added to the scenario appendix.
+The skills replay refused that run at validity ("its prompts do not line up") and authored nothing: it holds a
+prompt to its capture, with the skills' section the only difference. So a change to a request template can't be
+measured by a skills replay. The registration was amended before the client case ran, to the section alone. The
+control had already run with the changed appendix in the image; its capture holds no scenario criteria, so its
+prompt doesn't carry that appendix and its check against the capture passed.
+
+**After the runs.** The QA image's two files match main's by sha256, and the loaded checks read 334 loaded, 0
+not. The records are under `var/replays/client-specs-*` on the Spark; the candidates' texts are held beside the
+private cases, outside the repository.
+
+**Who ruled.** The Spark lane ran the pair under the owner's 2.10 grant (2026-12-01). Holding the text and the
+binding follows the outcomes registered before launch. Where a client spec gets its place is not ruled here.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 
