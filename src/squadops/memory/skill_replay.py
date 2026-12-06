@@ -361,6 +361,10 @@ def _discrimination_findings(specs: Mapping[str, Any]) -> list[str]:
 
 #: Where a record's spec readings hold its client specs' own (``client_spec_readings``).
 CLIENT_READING = "client"
+#: A client-spec run the box didn't give (no Lune, a runner that timed out): the reading's key
+#: for the whole run, and the opening of a spec's discrimination. Nothing was run, so nothing is
+#: held against the answer.
+NOT_RUN = "not_run"
 
 
 def _client_judgement(
@@ -388,30 +392,47 @@ def _client_judgement(
             findings.append("the answer emitted no client spec")
         elif specs is None or specs.get(CLIENT_READING) is None:
             unjudged.append(f"{name}: the emitted client specs were not run")
+        elif specs[CLIENT_READING].get(NOT_RUN):
+            unjudged.append(
+                f"{name}: the emitted client specs were not run: {specs[CLIENT_READING][NOT_RUN]}"
+            )
         else:
-            findings.extend(read(specs[CLIENT_READING]))
+            found, unrun = read(specs[CLIENT_READING])
+            findings.extend(found)
+            unjudged.extend(f"{name}: {u}" for u in unrun)
     return list(dict.fromkeys(findings)), unjudged
 
 
-def _client_spec_findings(reading: Mapping[str, Any]) -> list[str]:
+def _client_spec_findings(reading: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """The findings of the client specs' run on the built change, and what wasn't run (none:
+    a run the box didn't give is the whole reading's, read before this)."""
     passed, failed = reading.get("passed") or (), reading.get("failed") or ()
     if failed or not passed:
         return [
             f"the emitted client specs ran with {len(passed)} passing and {len(failed)} failing"
             + (": " + ", ".join(str(f) for f in failed) if failed else "")
-        ]
-    return []
+        ], []
+    return [], []
 
 
-def _client_discrimination_findings(reading: Mapping[str, Any]) -> list[str]:
+def _client_discrimination_findings(reading: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """Each client spec against the Campaign's rule, and each one whose runs the box didn't
+    give: that one is unjudged, never a spec that doesn't prove its change."""
     reasons = reading.get("discrimination") or {}
     if not reasons:
-        return ["no emitted client spec was run before and after its change"]
-    return [
+        return ["no emitted client spec was run before and after its change"], []
+    unrun = [
+        f"{spec} was not run before and after its change: {reason}"
+        for spec, reason in sorted(reasons.items())
+        if str(reason).startswith(f"{NOT_RUN}:")
+    ]
+    findings = [
         f"{spec} doesn't prove its change: {reason}"
         for spec, reason in sorted(reasons.items())
         if reason != DiscriminationReason.DISCRIMINATES
+        and not str(reason).startswith(f"{NOT_RUN}:")
     ]
+    return findings, unrun
 
 
 def _spec_findings(specs: Mapping[str, Any]) -> list[str]:

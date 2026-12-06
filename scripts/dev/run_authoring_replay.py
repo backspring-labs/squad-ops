@@ -480,9 +480,11 @@ def client_spec_readings(
     - ``discrimination``: each spec run alone before the change and on it, judged by the
       Campaign's own rule (``discrimination_on_runner``), by the spec's emitted path.
 
-    A run that gave no reading (no Lune on this box, a runner that ended without its summary, two
-    specs of one name) is a failure with its reason, and ``not_run`` for a spec. No client spec
-    emitted reads empty, for the judge to say."""
+    A run the box didn't give (no Lune, a runner that timed out or ended without its summary) is
+    ``not_run`` with its reason, for the whole reading and for a spec: nothing was run, so the
+    judge holds the answer to nothing, as it does a suite with no checkout. What the answer's own
+    files caused (a path the runner's lines can't carry, output the reader can't read) is a
+    failure with its reason. No client spec emitted reads empty, for the judge to say."""
     import asyncio
 
     from adapters.remote_execution.game_dev_roblox_studio import client_specs as provider
@@ -494,6 +496,7 @@ def client_spec_readings(
         run_client_specs,
     )
     from squadops.cycles.luau_compile_check import LuneFailed, LuneUnavailable
+    from squadops.memory.skill_replay import NOT_RUN
     from squadops.sandbox.findings import LUAU, read
 
     emitted = client_specs(artifacts)
@@ -504,7 +507,10 @@ def client_spec_readings(
     suite = product_files(artifacts)
 
     def reading(layers: list[dict], specs: list[dict]):
-        """The reading of ``specs`` on the product under ``layers``, or the reason none came."""
+        """``(reading, "", "")`` of ``specs`` on the product under ``layers``. Where none came:
+        ``(None, finding, "")`` when the answer's own files are why (a name the runner's lines
+        can't carry, output the reader can't read), and ``(None, "", not_run)`` when the box is
+        (no Lune, a runner that timed out or ended without its summary)."""
         with tempfile.TemporaryDirectory() as scratch:
             tree = Path(scratch) / "product"
             _lay(checkout, tree, layers)
@@ -519,11 +525,12 @@ def client_spec_readings(
             held.mkdir()
             files = []
             for n, spec in enumerate(specs):
-                # Outside the tree, each in a directory of its own: two specs may share a name.
+                # Outside the tree, each in a directory of its own, and named by its emitted
+                # path: two specs of one file name in two directories are told apart.
                 file = held / str(n) / PurePosixPath(str(spec["name"])).name
                 file.parent.mkdir()
                 file.write_text(str(spec["content"]), encoding="utf-8")
-                files.append(ClientSpec(file.name, file))
+                files.append(ClientSpec(str(spec["name"]), file))
             try:
                 run = asyncio.run(
                     run_client_specs(
@@ -533,26 +540,33 @@ def client_spec_readings(
                         files,
                     )
                 )
-            except (ValueError, LuneFailed, LuneUnavailable) as exc:
-                return None, f"the client-spec runner gave no reading: {exc}"
+            except ValueError as exc:
+                return None, f"the client specs can't be run as emitted: {exc}", ""
+            except (LuneFailed, LuneUnavailable) as exc:
+                return None, "", f"the client-spec runner gave no reading: {exc}"
         found = read(LUAU, run.stdout, run.stderr, run.exit_code)
         if not found.readable:
-            return None, f"unreadable: {found.reason}"
-        return found, ""
+            return None, f"unreadable: {found.reason}", ""
+        return found, "", ""
 
     change = [*beneath, *suite]
-    together, why = reading(change, emitted)
-    result = {
+    together, finding, not_run = reading(change, emitted)
+    result: dict = {
         "emitted": names,
         "passed": sorted(together.passing or ()) if together else [],
-        "failed": sorted(together.counts) if together else [why],
+        "failed": sorted(together.counts) if together else [finding] if finding else [],
         "discrimination": {},
     }
+    if not_run:
+        result[NOT_RUN] = not_run
     for spec in emitted:
-        before, _ = reading(suite, [spec])
-        after, _ = reading(change, [spec])
-        result["discrimination"][str(spec["name"])] = str(
-            discrimination_on_runner(str(spec["name"]), LUAU, before, after).reason
+        before, _, before_not_run = reading(suite, [spec])
+        after, _, after_not_run = reading(change, [spec])
+        unrun = before_not_run or after_not_run
+        result["discrimination"][str(spec["name"])] = (
+            f"{NOT_RUN}: {unrun}"
+            if unrun
+            else str(discrimination_on_runner(str(spec["name"]), LUAU, before, after).reason)
         )
     return result
 

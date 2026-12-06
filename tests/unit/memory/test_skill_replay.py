@@ -904,7 +904,7 @@ def test_a_misstated_compares_rule_is_refused(entry, says):
 _CLIENT = {"name": "tests/Hud.client.spec.luau", "content": "x"}
 _SUITE = {"name": "tests/Brew.spec.luau", "content": "x"}
 _PASSING = {
-    "passed": ["Hud.client.spec.luau > the hud shows the strength"],
+    "passed": ["tests/Hud.client.spec.luau > the hud shows the strength"],
     "failed": [],
     "discrimination": {"tests/Hud.client.spec.luau": "discriminates"},
 }
@@ -938,9 +938,15 @@ _PASSING = {
         (
             {"client_specs_pass": True},
             [_CLIENT],
-            {"client": {**_PASSING, "passed": [], "failed": ["FAILED Hud.client.spec.luau > x"]}},
+            {
+                "client": {
+                    **_PASSING,
+                    "passed": [],
+                    "failed": ["FAILED tests/Hud.client.spec.luau > x"],
+                }
+            },
             "not_met",
-            "0 passing and 1 failing: FAILED Hud.client.spec.luau > x",
+            "0 passing and 1 failing: FAILED tests/Hud.client.spec.luau > x",
         ),
         (
             {"client_specs_pass": True},
@@ -968,6 +974,32 @@ _PASSING = {
             "not_met",
             "no emitted client spec was run before and after its change",
         ),
+        (
+            {"client_specs_pass": True},
+            [_CLIENT],
+            {"client": {"passed": [], "failed": [], "not_run": "lune isn't installed"}},
+            "not_judged",
+            "client_specs_pass: the emitted client specs were not run: lune isn't installed",
+        ),
+        (
+            {"client_specs_discriminate": True},
+            [_CLIENT],
+            {
+                "client": {
+                    **_PASSING,
+                    "discrimination": {"tests/Hud.client.spec.luau": "not_run: lune_timed_out"},
+                }
+            },
+            "not_judged",
+            "tests/Hud.client.spec.luau was not run before and after its change: not_run: lune_t",
+        ),
+        (
+            {"client_specs_discriminate": True},
+            [_CLIENT],
+            {"client": {**_PASSING, "discrimination": {"tests/Hud.client.spec.luau": "not_run"}}},
+            "not_met",
+            "tests/Hud.client.spec.luau doesn't prove its change: not_run",
+        ),
         ({"no_client_spec": True}, [_SUITE], None, "met", None),
         (
             {"no_client_spec": True},
@@ -986,6 +1018,9 @@ _PASSING = {
         "a run that counted no test",
         "a spec that passes before its change",
         "no spec judged before and after",
+        "a run the box didn't give",
+        "one spec's runs the box didn't give",
+        "the rule's own not_run is still a finding",
         "none expected, none emitted",
         "none expected, one emitted",
     ],

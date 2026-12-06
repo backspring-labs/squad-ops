@@ -1050,23 +1050,28 @@ def _tree(root: Path) -> list[str]:
 @pytest.mark.parametrize(
     ("spec", "passed", "failed", "reason"),
     [
-        (_PROVES, ["Hud.client.spec.luau > the hud shows twice the strength"], [], "discriminates"),
+        (
+            _PROVES,
+            ["tests/Hud.client.spec.luau > the hud shows twice the strength"],
+            [],
+            "discriminates",
+        ),
         (
             _PROVES_NOTHING,
-            ["Hud.client.spec.luau > the brew has a strength"],
+            ["tests/Hud.client.spec.luau > the brew has a strength"],
             [],
             "no_baseline_failure",
         ),
         (
             _NEEDS_THE_CHANGE_TO_LOAD,
-            ["Hud.client.spec.luau > the hud shows twice the strength"],
+            ["tests/Hud.client.spec.luau > the hud shows twice the strength"],
             [],
             "only_setup_failures",
         ),
         (
             _WRONG,
             [],
-            ["FAILED Hud.client.spec.luau > the hud shows the strength"],
+            ["FAILED tests/Hud.client.spec.luau > the hud shows the strength"],
             "fails_on_candidate",
         ),
     ],
@@ -1100,30 +1105,67 @@ def test_a_client_spec_is_run_from_outside_the_product_before_its_change_and_on_
     assert _tree(game) == before
 
 
-def test_two_client_specs_of_one_name_and_a_box_without_lune_are_no_reading(
-    lune, game, monkeypatch
-):
-    """Bug caught: a run that never happened read as nothing failing."""
+def test_two_client_specs_of_one_file_name_are_told_apart_by_their_emitted_paths(lune, game):
+    """Bug caught (the MacBook lane's read): each spec named by its file name alone, so two in
+    two directories were refused together and the answer read as having no reading."""
     same_name = [
         {"name": "tests/Hud.client.spec.luau", "content": _PROVES},
-        {"name": "tests/more/Hud.client.spec.luau", "content": _PROVES},
+        {"name": "tests/more/Hud.client.spec.luau", "content": _PROVES_NOTHING},
     ]
 
-    twice = runner.client_spec_readings(game, same_name, beneath=_CHANGE)
+    reading = runner.client_spec_readings(game, same_name, beneath=_CHANGE)
 
-    assert twice["passed"] == []
-    assert [f for f in twice["failed"] if "two specs are named" in f] == twice["failed"] != []
-    # Each alone is still read.
-    assert set(twice["discrimination"].values()) == {"discriminates"}
+    assert reading == {
+        "emitted": ["tests/Hud.client.spec.luau", "tests/more/Hud.client.spec.luau"],
+        "passed": [
+            "tests/Hud.client.spec.luau > the hud shows twice the strength",
+            "tests/more/Hud.client.spec.luau > the brew has a strength",
+        ],
+        "failed": [],
+        "discrimination": {
+            "tests/Hud.client.spec.luau": "discriminates",
+            "tests/more/Hud.client.spec.luau": "no_baseline_failure",
+        },
+    }
 
+
+def test_a_path_the_runners_lines_cant_carry_is_the_answers_failure(lune, game):
+    """What the answer's own files caused is a finding, never ``not_run``."""
+    spaced = [{"name": "tests/The Hud.client.spec.luau", "content": _PROVES}]
+
+    reading = runner.client_spec_readings(game, spaced, beneath=_CHANGE)
+
+    assert reading["passed"] == [] and "not_run" not in reading
+    [why] = reading["failed"]
+    assert why.startswith("the client specs can't be run as emitted: a spec's name is one word")
+
+
+def test_a_box_without_lune_gives_no_run_and_holds_nothing_against_the_answer(game, monkeypatch):
+    """Bug caught (the MacBook lane's read): a run the box didn't give counted as the client
+    specs failing, so every answer that emitted one read as the skill's failure."""
     import squadops.cycles.luau_client_spec as entry
+    from squadops.memory.skill_replay import judge
 
     monkeypatch.setattr(entry.shutil, "which", lambda name: None)
-    none = runner.client_spec_readings(game, same_name[:1], beneath=_CHANGE)
+    artifacts = [{"name": "tests/Hud.client.spec.luau", "content": _PROVES}]
 
-    assert none["passed"] == []
-    assert [f for f in none["failed"] if "gave no reading" in f] == none["failed"] != []
-    assert none["discrimination"] == {"tests/Hud.client.spec.luau": "not_run"}
+    reading = runner.client_spec_readings(game, artifacts, beneath=_CHANGE)
+
+    assert reading["passed"] == [] and reading["failed"] == []
+    assert reading["not_run"].startswith("the client-spec runner gave no reading: ")
+    assert reading["discrimination"] == {
+        "tests/Hud.client.spec.luau": "not_run: " + reading["not_run"]
+    }
+    judged = judge(
+        {"client_specs_pass": True, "client_specs_discriminate": True},
+        {"success": True, "artifacts": artifacts},
+        specs={"client": reading},
+    )
+    assert judged["verdict"] == "not_judged"
+    assert len(judged["findings"]) == 2
+    assert all(
+        "were not run: the client-spec runner gave no reading" in f for f in judged["findings"]
+    )
 
 
 def test_an_answer_with_no_client_spec_reads_empty_and_runs_nothing(game, monkeypatch):

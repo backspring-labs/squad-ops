@@ -1125,9 +1125,13 @@ one: it laid every emitted file into its copy of the product and read only the p
   | `client_specs_discriminate` | each one, run alone, fails at a check before the change and passes on it |
   | `no_client_spec` | the answer emits none |
 
-  An expectation of a reading that nothing was run for is `not_judged`, never met. A run that gave no reading (no
-  Lune, a runner that ended without its summary, two specs of one name) is a failure with its reason. The suite's
-  reading never credits a client spec.
+  An expectation of a reading that nothing was run for is `not_judged`, never met. The suite's reading never
+  credits a client spec.
+- **A run the box didn't give holds nothing against the answer.** No Lune, or a runner that timed out or ended
+  without its summary, reads `not_run` with its reason, for the whole reading and for one spec's two runs, and
+  the judge reads it `not_judged`, as it reads a suite with no checkout. What the answer's own files caused is
+  a finding: a path the runner's lines can't carry, or output the reader can't read.
+- **A client spec is named by its emitted path,** so two of one file name in two directories are told apart.
 - **Two cases files, which name nothing of any product:** `roblox-client-specs@1` (the captured test task whose
   change holds a client script: the suite is still owed, and the client spec passes and discriminates) and
   `roblox-client-specs-none@1`, its control (a change with no client script: the suite, and no client spec).
@@ -1144,13 +1148,20 @@ of 52,896 characters, 59,630 with its skills; the baseline is the capture less i
 the control on one of 2026-11-20 (59,618 and 66,352; as captured). The store holds 16 `qa.test` captures of
 2026-11-28 whose change holds a client script, 10 of them at the checkout's commit.
 
-**Evidence.** 20 tests.
-- Six enter `client_spec_readings`, five of them under Lune on an invented game: a spec that proves its change,
+**Evidence.** 25 tests.
+- Eight enter `client_spec_readings`, six of them under Lune on an invented game: a spec that proves its change,
   one that passes before it too (`no_baseline_failure`), one that can't load before it (`only_setup_failures`),
-  one that fails on it, and two specs of one name with a box that has no Lune. The checkout is unchanged after
-  each.
+  one that fails on it, two of one file name in two directories, and a path the runner's lines can't carry. One
+  takes Lune away and reads `not_run`, judged `not_judged`. One emits no client spec and runs nothing. The
+  checkout is unchanged after a run.
 - One holds the product's runner to a copy with no client spec in it.
-- Thirteen read the judge by case.
+- Sixteen read the judge by case, three of them refusing an expectation that contradicts itself.
+
+**Corrected before it merged, after the MacBook lane's read (2026-12-06, #3460).** As first written, a runner that
+gave no reading was a failing run, so on a box without Lune every answer that emitted a client spec read as the
+skill's failure; and each spec was named by its file name, so two of one name were refused together. Both are as
+described above now. The pair was launched on the earlier text, on a box with Lune and on answers whose client
+specs' names differ, so neither path was taken in it.
 
 **Not done here.** The pair itself: the candidate paragraph is run against today's skill on these captures, with
 its predictions registered on #3334 before the launch, and its record follows. The QA skill's text is unchanged.
