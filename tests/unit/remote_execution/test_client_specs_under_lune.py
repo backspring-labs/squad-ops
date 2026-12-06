@@ -546,7 +546,8 @@ async def test_a_runner_that_ends_without_its_summary_is_no_reading(
 ):
     """Exit 1 is a failing run's and exit 0 a passing one's. A runner that died before its
     summary gives the same exits, and must not come back as a run."""
-    broken = tmp_path / "runner.luau"
+    broken = tmp_path / "runner" / "runner.luau"
+    broken.parent.mkdir()
     broken.write_text(program + "\n", encoding="utf-8")
     spec = tmp_path / _SPEC
     spec.write_text('test("one", function() end)\n', encoding="utf-8")
@@ -622,3 +623,65 @@ end)
     assert _read(run).passed == 1
     assert len(before) > 3
     assert snapshot() == before
+
+
+async def test_a_stand_in_beside_the_program_that_no_reading_names_is_refused(tmp_path):
+    """Bug caught: a runner named by its program and by a stand-in kept elsewhere, while the
+    program loads the one beside it. The reading would carry the name of a file the run never
+    loaded."""
+    program = tmp_path / "runner" / "runner.luau"
+    program.parent.mkdir()
+    program.write_text('require("./standin")\n', encoding="utf-8")
+    (program.parent / "standin.luau").write_text("return {}\n", encoding="utf-8")
+    elsewhere = tmp_path / "standin.luau"
+    elsewhere.write_text("return {}\n", encoding="utf-8")
+    spec = tmp_path / _SPEC
+    spec.write_text('test("one", function() end)\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="holds Luau a reading isn't named by: standin.luau"):
+        await run_client_specs(
+            ClientSpecRunner(program, {"client_spec_runner": program, "client_standin": elsewhere}),
+            _KETTLE,
+            _PLACEMENTS,
+            [ClientSpec(_SPEC, spec)],
+        )
+
+
+async def test_a_summary_a_spec_prints_is_not_the_runners(lune, tmp_path):
+    """Bug caught: a spec's own print reaching the runner's output, where a line it wrote could
+    stand for the summary of a run that never finished."""
+    forged = "Tests: 9 passed, 0 failed, 0 errored, 0 setup, 9 total"
+    run = await _run(
+        tmp_path,
+        f'''
+print("{forged}")
+test("one", function()
+    print("{forged}")
+    check.equal(1, 2)
+end)
+''',
+    )
+
+    assert forged not in run.stdout
+    assert run.stdout.splitlines()[-1] == "Tests: 0 passed, 1 failed, 0 errored, 0 setup, 1 total"
+
+
+async def test_a_summary_that_is_not_the_last_line_is_no_reading(lune, tmp_path):
+    """Bug caught: a runner that wrote a summary and then went on, or died, reading as a run
+    that ended on it."""
+    broken = tmp_path / "runner" / "runner.luau"
+    broken.parent.mkdir()
+    broken.write_text(
+        'print("Tests: 1 passed, 0 failed, 0 errored, 0 setup, 1 total")\nprint("and then more")\n',
+        encoding="utf-8",
+    )
+    spec = tmp_path / _SPEC
+    spec.write_text('test("one", function() end)\n', encoding="utf-8")
+
+    with pytest.raises(LuneFailed, match=r"ended without its summary \(exit 0\)"):
+        await run_client_specs(
+            ClientSpecRunner(broken, {"client_spec_runner": broken}),
+            _KETTLE,
+            _PLACEMENTS,
+            [ClientSpec(_SPEC, spec)],
+        )

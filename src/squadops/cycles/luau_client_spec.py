@@ -115,8 +115,18 @@ async def run_client_specs(
             )
         names.add(spec.name)
     program = runner.program.resolve()
-    if program not in {path.resolve() for path in runner.named_by.values()}:
+    named = {path.resolve() for path in runner.named_by.values()}
+    if program not in named:
         raise ValueError("the runner's program isn't among the files a reading is named by")
+    # The program loads what stands beside it (its stand-in), so every Luau file there is
+    # named, or a reading would carry the name of a file the run didn't load.
+    unnamed = sorted(
+        path.name for path in program.parent.glob("*.luau") if path.resolve() not in named
+    )
+    if unnamed:
+        raise ValueError(
+            "the runner's directory holds Luau a reading isn't named by: " + ", ".join(unnamed)
+        )
     # Read before the run, so the names are of what the run was started on.
     equipment = runner.equipment()
     lune = shutil.which(LUNE)
@@ -153,7 +163,9 @@ async def run_client_specs(
             + "".join(f": {line}" for line in said)
         )
     stdout = run.stdout.decode("utf-8", errors="replace")
-    if not any(line.startswith(_SUMMARY) for line in stdout.splitlines()):
+    # The summary is the last thing the runner writes, so it is looked for as the last line.
+    last = [line for line in stdout.splitlines() if line.strip()][-1:]
+    if not (last and last[0].startswith(_SUMMARY)):
         # Lune's own exit for an uncaught error is 1, a failing run's: a runner that died
         # before it could say so (a stand-in that didn't load) ends here.
         said = stderr.strip().splitlines()[-1:]
