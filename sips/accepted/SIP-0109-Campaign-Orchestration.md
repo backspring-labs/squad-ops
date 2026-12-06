@@ -8001,3 +8001,31 @@ changes the seeded line, the retest passes. That is the certification's rehearsa
 **Who ruled.** The 2.10 plan's §3, adopted by the owner on 2026-11-29, asks for a seeded, attributable gameplay
 defect recovered through the intended path. The Spark lane built it, and the MacBook lane agreed the path is the
 run's own correction.
+
+### 24eq. The reader finds a run by the id its tasks carry (2026-12-06, §24en; #3272)
+
+**What changed.** §24en's reader (`scripts/dev/repair_prompt_proof.py`) worked out the run's mark, and selected
+the failed run's plays, from the run id it is given. A task's id holds the run id's first twelve characters, which
+is `run_` and eight of its twelve hex digits (`task_plan`, `correction_ids.correction_task_id`). The fault writes
+its mark from a task's id, and a play is stored under one. So the reader now takes that form of the run id
+(`run_as_task_ids_carry_it`) for both. Nothing else in it changes: the three things it looks for, how near its file
+a line number must stand, and when it exits 0.
+
+**§24en, made exact.** It says the mark's digits are "taken from the run id". They are taken from the run id as a
+task's id holds it. Every task of a run still gives the same mark. Two runs whose ids share their first eight hex
+digits would give the same one, which §24en's "no other run's does" didn't allow for.
+
+**The evidence.** The proof's second launch (`cmp_3293974ea722`, 2026-12-06). The reader exited 1, counting no play
+for the failed run. Read from the stored records: the first candidate's four plays each named one script error
+carrying one mark, which is `run_mark` of the failed run's task ids and not of its whole id; no other play of the
+Campaign carried any. The reader had failed closed on its own lookup.
+
+**Why the tests didn't catch it.** They gave the reader a run id short enough that its whole form and its
+shortened form were the same, and the query had no test. Both now have one that builds a task's id with the
+framework's own builder from a run id of the registry's length.
+
+**What it doesn't change.** The predictions, and the stored records. The proof's pre-registration records the
+correction as its amendment 7c, and reads the same records with the corrected reader.
+
+**Who ruled:** the Spark lane, which wrote the reader, found and corrected it. The MacBook lane was asked to read
+the correction before #3272 closes.
