@@ -24,6 +24,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+
+- **A seeded gameplay defect for the certification** (#3452; SIP-0109 §24ep): the `luau_rule_number_off_by_one` fault
+  raises by one the first rule's number a played product's change adds, in its first development emission, and the
+  `campaign-increment-source-wrong-rule` request profile declares it with in-run correction on. It passes over what is
+  only shown, and leaves an emission with no rule's number unchanged. A diagnostic: it runs as a Campaign of its own.
 - **The instrument for #3272's played proof** (SIP-0109 §24en): the diagnostic's thrown client error carries its
   run's own mark, and `scripts/dev/repair_prompt_proof.py` reads whether a repair run's developer prompt holds that
   mark, the error's file and its line, from the stored plays and prompts.

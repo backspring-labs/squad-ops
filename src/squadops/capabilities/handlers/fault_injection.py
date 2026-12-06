@@ -967,6 +967,9 @@ FAULTS: dict[str, Fault] = {
         "executes and fails on the candidate with the rule's wrong value, the run's correction "
         "repairs the seeded line, and the same scenario, by digest, passes",
         stacks=PLAYED_PROFILES,
+        # A Campaign-level repair or retry of the increment builds clean, as #3222's does: the
+        # defect is the first candidate's, and what follows it is the recovery.
+        bound_cycles=False,
     ),
     # #3222, the 2.8.1 plan's item 5: the Campaign-level repair at §10 row 8 on a played product.
     # A campaign's increments declare it through `campaign-increment-source-client-stops`.

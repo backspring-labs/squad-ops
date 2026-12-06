@@ -2063,6 +2063,9 @@ def test_each_certification_diagnostic_is_the_source_increment_with_its_fault_an
         ("campaign-increment-source-client-stops-corrected", []),
         ("campaign-increment-source-client-stalls", []),
         ("campaign-increment-source-wrong-text", [_WRONG_TEXT]),
+        # #3452: the seeded rule's recovery is the run's own correction. A Campaign's repair or
+        # retry of the increment builds without it.
+        ("campaign-increment-source-wrong-rule", []),
     ],
 )
 @pytest.mark.parametrize("kind_name", ["REPAIR", "RETRY"])
@@ -2156,7 +2159,7 @@ class TestThePlayedProductsWrongRuleFault:
             ("src/Server/A.luau", "for i = 1, 10 do end\n", None),
             ("src/Server/A.luau", "local x2 = base\nlocal COST = 0x1F\n", None),
             ("src/Server/A.luau", "print(5)\n", None),
-            ("tests/A.spec.luau", "check.equal(reward(), 5)\n", None),
+            ("tests/A.spec.luau", "local expected = 5\n", None),
             ("src/app.py", "REWARD = 5\n", None),
         ],
         ids=[
@@ -2215,3 +2218,19 @@ class TestThePlayedProductsWrongRuleFault:
 
         before, after = emission.splitlines(), faulted.splitlines()
         assert [(a, b) for a, b in zip(before, after, strict=True) if a != b] == expected
+
+
+def test_the_wrong_rule_profile_is_the_source_increment_with_the_fault_and_a_correction_to_spend():
+    """#3452. Bugs caught: the certification's seeded-defect Campaign running on a cycle that
+    differs from a real increment in more than the seeded number; or with no in-run correction
+    to spend, as the row-8 diagnostics' profiles have, so the defect could never be recovered
+    in the run."""
+    from squadops.contracts.cycle_request_profiles import load_profile
+
+    plain = dict(load_profile("campaign-increment-source").defaults)
+    faulted = dict(load_profile("campaign-increment-source-wrong-rule").defaults)
+
+    assert faulted.pop(DECLARATION_KEY) == [_WRONG_RULE]
+    assert faulted == plain
+    assert faulted["max_correction_attempts"] >= 1
+    assert FAULTS[_WRONG_RULE].scope is FaultScope.FIRST_ATTEMPT
