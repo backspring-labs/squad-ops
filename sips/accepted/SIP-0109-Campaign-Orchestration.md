@@ -8029,3 +8029,24 @@ correction as its amendment 7c, and reads the same records with the corrected re
 
 **Who ruled:** the Spark lane, which wrote the reader, found and corrected it. The MacBook lane was asked to read
 the correction before #3272 closes.
+
+### 24er. §24em's played proof was run, and its predictions hold (2026-12-06, §24em, §24en, §24eo; #3272)
+
+**What this records.** §24en ends "Not yet run". It has been run: the second of two launches
+(`cmp_3293974ea722`, 2026-12-06) reached §10 row 8 on the seeded script error, and its repair cycle's one developer
+prompt holds the run's mark, the error's file and its line. All four of the proof's predictions hold. The record
+is `docs/plans/verification-sets/2-10-0-repair-prompt-proof-record.md`.
+
+**What it shows of §24em:** a play's script errors reach a row-8 repair's brief on a live Campaign, on the Studio
+worker, by the path a real error would take.
+
+**What it doesn't show** is unchanged from §24en and the record's §8: a repair fixing a fault in its own candidate
+(§24eo dropped that clause), an error nobody planted, and whether the model used what it was told.
+
+**Evidence, and its one correction.** The registered reader exited 1 on a defect of its own (§24eq). The corrected
+reader reads the same stored records and exits 0, and the plays and the prompt were read by hand beside it.
+
+**No design change.** Nothing in §24em or §24en is altered by the run.
+
+**Who ruled:** the owner set #3272's done-when (§24eo). The Spark lane ran the proof and read it. The MacBook lane
+ran the worker, and read the reader's correction before it merged.
