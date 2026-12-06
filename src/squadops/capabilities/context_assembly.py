@@ -127,7 +127,13 @@ class ArtifactFilter:
         """Whether a stored artifact is selected: produced by one of ``by_producing_task``, or of
         one of ``by_type`` whoever produced it, or, with no producing task recorded, of one of
         ``by_type_fallback``. The one rule, for the executor's resolution and the size preflight's
-        (#2889)."""
+        (#2889).
+
+        An artifact stored for the run and never a file of a tree (the qa author's outlet, a
+        client spec) is never selected, whoever produced it: what this hands on becomes a later
+        task's workspace and its prompt (#1884, SIP-0118 R5.19)."""
+        if artifact_type in NEVER_IN_A_TREE_ARTIFACT_TYPES:
+            return False
         if producing_task and producing_task in self.by_producing_task:
             return True
         if not producing_task and artifact_type in self.by_type_fallback:
