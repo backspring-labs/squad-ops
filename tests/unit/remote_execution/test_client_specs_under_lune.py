@@ -15,7 +15,9 @@ refuses. A runner that died or hung and was read as a clean run.
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -485,8 +487,201 @@ async def test_without_lune_nothing_is_read(tmp_path, monkeypatch):
         await _run(tmp_path, '\ntest("one", function() end)\n')
 
 
-async def test_a_spec_name_the_lines_cant_carry_is_refused_before_anything_runs(tmp_path):
-    with pytest.raises(ValueError, match="one word"):
+@pytest.mark.parametrize(
+    ("names", "says"),
+    [
+        pytest.param([], "no spec to run", id="no spec: a run of nothing would read clean"),
+        pytest.param(["my spec.luau"], "one word", id="a space"),
+        pytest.param(["a[1].luau"], "no \\[ in it", id="a bracket, which a line's tag starts with"),
+        pytest.param(["s.luau", "s.luau"], "two specs are named 's.luau'", id="one name twice"),
+    ],
+)
+async def test_a_request_no_reading_could_come_from_is_refused_before_anything_runs(
+    tmp_path, monkeypatch, names, says
+):
+    started = []
+    monkeypatch.setattr(luau_client_spec, "run_bounded", lambda *a, **k: started.append(a))
+
+    with pytest.raises(ValueError, match=says):
         await run_client_specs(
-            _RUNNER, _KETTLE, _PLACEMENTS, [ClientSpec("my spec.luau", tmp_path / "x")]
+            _RUNNER, _KETTLE, _PLACEMENTS, [ClientSpec(name, tmp_path / "x") for name in names]
+        )
+
+    assert started == []
+
+
+async def test_relative_paths_are_the_callers_not_the_runners(lune, tmp_path, monkeypatch):
+    """The runner runs in a scratch directory. A relative spec read from there is "missing", a
+    setup failure that a baseline run would credit as failing before the change."""
+    tree = tmp_path / "work" / "tree"
+    shutil.copytree(_KETTLE, tree)
+    (tmp_path / "work" / "specs").mkdir()
+    (tmp_path / "work" / "specs" / _SPEC).write_text(
+        'test("one", function() check.equal(1, 1) end)\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path / "work")
+    runner = ClientSpecRunner(
+        Path(os.path.relpath(client_specs.RUNNER_PROGRAM)), client_specs.NAMED_BY
+    )
+
+    run = await run_client_specs(
+        runner, Path("tree"), _PLACEMENTS, [ClientSpec(_SPEC, Path("specs") / _SPEC)]
+    )
+
+    assert run.stdout.splitlines() == [
+        f"PASS {_SPEC} > one",
+        "Tests: 1 passed, 0 failed, 0 errored, 0 setup, 1 total",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("program", "exit_code"),
+    [
+        pytest.param('error("the stand-in did not load")', 1, id="an uncaught error: Lune exits 1"),
+        pytest.param('require("@lune/process").exit(0)', 0, id="a clean exit that printed nothing"),
+    ],
+)
+async def test_a_runner_that_ends_without_its_summary_is_no_reading(
+    lune, tmp_path, program, exit_code
+):
+    """Exit 1 is a failing run's and exit 0 a passing one's. A runner that died before its
+    summary gives the same exits, and must not come back as a run."""
+    broken = tmp_path / "runner" / "runner.luau"
+    broken.parent.mkdir()
+    broken.write_text(program + "\n", encoding="utf-8")
+    spec = tmp_path / _SPEC
+    spec.write_text('test("one", function() end)\n', encoding="utf-8")
+
+    with pytest.raises(LuneFailed, match=rf"ended without its summary \(exit {exit_code}\)"):
+        await run_client_specs(
+            ClientSpecRunner(broken, {"client_spec_runner": broken}),
+            _KETTLE,
+            _PLACEMENTS,
+            [ClientSpec(_SPEC, spec)],
+        )
+
+
+async def test_a_job_the_runner_cant_read_is_its_own_failure(lune, tmp_path):
+    ran = subprocess.run(  # noqa: S603 - Lune on the provider's runner and a path that isn't there
+        [lune, "run", str(client_specs.RUNNER_PROGRAM), str(tmp_path / "no-job.json")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert ran.returncode == 2
+    assert ran.stdout == ""
+    assert ran.stderr.startswith("the job couldn't be read: ")
+
+
+async def test_a_runner_not_named_by_its_own_files_is_refused(tmp_path):
+    """A reading names the runner by digest. One whose program isn't among the named files
+    would carry the digests of something it didn't run."""
+    other = tmp_path / "other.luau"
+    other.write_text("", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="isn't among the files a reading is named by"):
+        await run_client_specs(
+            ClientSpecRunner(other, client_specs.NAMED_BY),
+            _KETTLE,
+            _PLACEMENTS,
+            [ClientSpec(_SPEC, tmp_path / _SPEC)],
+        )
+
+
+async def test_a_run_leaves_the_products_tree_as_it_found_it(lune, tmp_path):
+    """R5.17: nothing is written into the product. Every file's bytes and the listing itself
+    are the same after a run with a passing test, a failing one and a script that raises."""
+    tree = tmp_path / "tree"
+    shutil.copytree(_KETTLE, tree)
+
+    def snapshot() -> dict[str, str]:
+        return {
+            path.relative_to(tree).as_posix(): (
+                hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "dir"
+            )
+            for path in sorted(tree.rglob("*"))
+        }
+
+    before = snapshot()
+
+    run = await _run(
+        tmp_path,
+        """
+test("passes", function()
+	client.start(script_)
+	client.step(1)
+end)
+test("fails", function()
+	check.equal(1, 2, "never")
+end)
+""",
+        tree=tree,
+    )
+
+    assert _read(run).passed == 1
+    assert len(before) > 3
+    assert snapshot() == before
+
+
+async def test_a_stand_in_beside_the_program_that_no_reading_names_is_refused(tmp_path):
+    """Bug caught: a runner named by its program and by a stand-in kept elsewhere, while the
+    program loads the one beside it. The reading would carry the name of a file the run never
+    loaded."""
+    program = tmp_path / "runner" / "runner.luau"
+    program.parent.mkdir()
+    program.write_text('require("./standin")\n', encoding="utf-8")
+    (program.parent / "standin.luau").write_text("return {}\n", encoding="utf-8")
+    elsewhere = tmp_path / "standin.luau"
+    elsewhere.write_text("return {}\n", encoding="utf-8")
+    spec = tmp_path / _SPEC
+    spec.write_text('test("one", function() end)\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="holds Luau a reading isn't named by: standin.luau"):
+        await run_client_specs(
+            ClientSpecRunner(program, {"client_spec_runner": program, "client_standin": elsewhere}),
+            _KETTLE,
+            _PLACEMENTS,
+            [ClientSpec(_SPEC, spec)],
+        )
+
+
+async def test_a_summary_a_spec_prints_is_not_the_runners(lune, tmp_path):
+    """Bug caught: a spec's own print reaching the runner's output, where a line it wrote could
+    stand for the summary of a run that never finished."""
+    forged = "Tests: 9 passed, 0 failed, 0 errored, 0 setup, 9 total"
+    run = await _run(
+        tmp_path,
+        f'''
+print("{forged}")
+test("one", function()
+    print("{forged}")
+    check.equal(1, 2)
+end)
+''',
+    )
+
+    assert forged not in run.stdout
+    assert run.stdout.splitlines()[-1] == "Tests: 0 passed, 1 failed, 0 errored, 0 setup, 1 total"
+
+
+async def test_a_summary_that_is_not_the_last_line_is_no_reading(lune, tmp_path):
+    """Bug caught: a runner that wrote a summary and then went on, or died, reading as a run
+    that ended on it."""
+    broken = tmp_path / "runner" / "runner.luau"
+    broken.parent.mkdir()
+    broken.write_text(
+        'print("Tests: 1 passed, 0 failed, 0 errored, 0 setup, 1 total")\nprint("and then more")\n',
+        encoding="utf-8",
+    )
+    spec = tmp_path / _SPEC
+    spec.write_text('test("one", function() end)\n', encoding="utf-8")
+
+    with pytest.raises(LuneFailed, match=r"ended without its summary \(exit 0\)"):
+        await run_client_specs(
+            ClientSpecRunner(broken, {"client_spec_runner": broken}),
+            _KETTLE,
+            _PLACEMENTS,
+            [ClientSpec(_SPEC, spec)],
         )

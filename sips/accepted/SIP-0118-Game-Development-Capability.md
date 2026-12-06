@@ -969,6 +969,26 @@ entry point raises. A run that hangs is ended at its bound and raises too. Neith
   counts swapped), 3 in the entry point and 2 in what the provider hands over.
 - **R5.16's 13 tests pass unchanged** on the stand-in at its new path.
 
+**Corrected on the MacBook lane's read (2026-12-06, the day it merged; #3454's follow-up).** The MacBook lane read
+the runner on main, reproduced four of its five findings under Lune, and each is fixed before anything binds the
+runner:
+
+| finding | what it would have cost at a seam | now |
+|---|---|---|
+| A run of no specs printed a summary of zero and read clean | A seam handed no spec would credit nothing as passing | Refused before anything runs |
+| The runner ran in a scratch directory, and a relative tree, spec or program was read from there | A spec the caller holds came back "couldn't be read", a setup failure a baseline run counts as failing before the change | Each path is resolved from the caller's directory |
+| A runner that died before its own guard exited 1, a failing run's exit | Returned as a run, against the entry point's own word. The reader called it unreadable, so nothing was credited | A run whose last line isn't its `Tests:` summary raises, whatever its exit; a job the runner can't read exits 2 |
+| Two specs of one name, or a `[` in a name | Their lines merged, or the reading went unreadable with its cause lost | Refused before anything runs |
+| The names were read after the run, from files the caller listed | A runner whose listed files weren't the ones it ran would carry the wrong digests (from reading; not reproduced) | Read before the run. A runner is refused when its program isn't among its named files, or when a Luau file beside the program (the stand-in it loads) isn't |
+
+Twelve tests cover them, among them one that reads every file of the product's tree before and after a run and
+finds it unchanged, which R5.17 asks for and the first part asserted without a test. 11 of 11 planted defects in
+these refusals are caught. The evidence above counts the first part's 25 tests; the file holds 37.
+
+The MacBook lane read the fixes too, and two of the rows are as it tightened them: the stand-in beside the
+program, and the summary as the last line. A spec's own `print` doesn't reach the runner's output (the stand-in
+keeps it for the spec to read), and a test holds that.
+
 **Not built here, so silence doesn't read as done.**
 - **No cycle runs a client spec.** No check is bound, no composition root hands the provider's runner to the entry
   point, no role's image is asked for it, and no loaded check reads it. `client_specs.py` imports the provider's
@@ -981,8 +1001,8 @@ entry point raises. A run that hangs is ended at its bound and raises too. Neith
 - **The runner has run on no product.** Its evidence is the invented game's tree.
 
 **Who ruled.** R5.17 is the owner's ruling for a runner of the framework's own. The Spark lane built this part,
-which the adopted 2.10 plan gives it (item 5, D1). The MacBook lane has not read it: its session could not be reached from the
-Spark's on 2026-12-06.
+which the adopted 2.10 plan gives it (item 5, D1). The MacBook lane read it on main the same day,
+after it merged, and its findings are the correction above.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 

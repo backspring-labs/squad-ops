@@ -53,9 +53,18 @@ local stdio = require("@lune/stdio")
 
 local standin = require("./standin")
 
-local job_path = process.args[1]
-assert(job_path, "usage: spec_runner.luau <job.json>")
-local job = serde.decode("json", fs.readFile(job_path))
+-- A job that can't be read is the runner's own failure, like any other before its summary:
+-- stderr says why and the exit is 2. Lune's own exit for an uncaught error is 1, which is
+-- also a failing run's.
+local job_read, job = pcall(function()
+	local job_path = process.args[1]
+	assert(job_path, "usage: spec_runner.luau <job.json>")
+	return serde.decode("json", fs.readFile(job_path))
+end)
+if not job_read then
+	stdio.ewrite("the job couldn't be read: " .. string.gsub(tostring(job), "%s+", " ") .. "\n")
+	process.exit(2)
+end
 
 -- A name the place makes as its own class, where a folder of that name would be the wrong thing.
 local CONTAINERS = { StarterPlayerScripts = true, StarterCharacterScripts = true }
