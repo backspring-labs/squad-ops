@@ -46,6 +46,7 @@ from squadops.cycles.emission_integrity import (
     unresolved_imports,
 )
 from squadops.cycles.implementation_plan import TypedCheck
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.cycles.write_authorization import WriteAuthorization
 from squadops.remote_execution.models import OPERATION_ARTIFACT_TYPES
@@ -343,8 +344,10 @@ def candidate_files(
     Evidence artifacts (:data:`EVIDENCE_ARTIFACT_TYPES`) are not repository state: they
     describe one execution, and the accepted-patch path supersedes them after verification by
     design (#1111, #1318), so an identity that counted them would change between the verdict
-    and storage on every retested patch. Only paths :func:`materialize` would write are
-    counted. Bytes content maps through latin-1, which is one-to-one.
+    and storage on every retested patch. An artifact stored for the run and never a file of a
+    tree (``NEVER_IN_A_TREE_ARTIFACT_TYPES``) isn't the candidate's either. Only paths
+    :func:`materialize` would write are counted. Bytes content maps through latin-1, which is
+    one-to-one.
     """
     files: dict[str, str] = {}
     for name, content in (workspace_files or {}).items():
@@ -353,6 +356,8 @@ def candidate_files(
     for art in artifacts or []:
         name = _artifact_name(art)
         if not _materializable(name) or art.get("type") in EVIDENCE_ARTIFACT_TYPES:
+            continue
+        if art.get("type") in NEVER_IN_A_TREE_ARTIFACT_TYPES:
             continue
         content = art.get("content", "")
         files[name] = content.decode("latin-1") if isinstance(content, bytes) else str(content)
@@ -862,7 +867,9 @@ def _materialize_candidate(
     if workspace_files:
         base = [{"name": name, "content": content} for name, content in workspace_files.items()]
         written.update(materialize(base, workspace_root).written)
-    written.update(materialize(list(artifacts), workspace_root).written)
+    # A stored-only artifact (the qa author's outlet, a client spec) is no file of this tree.
+    laid = [a for a in artifacts if a.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES]
+    written.update(materialize(laid, workspace_root).written)
     return sorted(set(candidate_files(workspace_files, artifacts)) - written)
 
 

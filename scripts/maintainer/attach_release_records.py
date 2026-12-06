@@ -398,6 +398,10 @@ PRODUCT_STRUCTURE = (
 _BY_NAME = (
     (re.compile(r"place_state\.\d+-of-\d+\.gz\.b64$"), PRODUCT_STRUCTURE[2][1]),
     (re.compile(r"play_screenshot\.[^/]+\.jpg$"), PRODUCT_STRUCTURE[3][1]),
+    (
+        re.compile(r"[^/]\.client\.spec\.luau$"),
+        "a client spec: the product's texts and instance paths (SIP-0118 R5.19)",
+    ),
 )
 
 

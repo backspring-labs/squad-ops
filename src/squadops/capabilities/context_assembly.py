@@ -28,7 +28,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from squadops.campaigns.proposed_behaviours import QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
 from squadops.cycles.scaffold_evidence import CLASS_FILL, CLASS_INFRASTRUCTURE
 from squadops.cycles.write_authorization import normalize_ws_path
 from squadops.memory.authoring_envelope import AuthoringSeam
@@ -994,8 +994,9 @@ def failed_task_artifacts(result_outputs: Mapping[str, Any] | None) -> list[dict
     overlays, in the shape the handler materialises. Entries without both are not files."""
     out: list[dict[str, str]] = []
     for art in (result_outputs or {}).get("artifacts") or ():
-        # #1884: the qa author's proposal outlet is stored, never overlaid on a tree.
-        if not isinstance(art, dict) or art.get("type") == QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE:
+        # #1884, SIP-0118 R5.19: the qa author's proposal outlet and a client spec are
+        # stored, never overlaid on a tree.
+        if not isinstance(art, dict) or art.get("type") in NEVER_IN_A_TREE_ARTIFACT_TYPES:
             continue
         name, content = art.get("name"), art.get("content")
         if isinstance(name, str) and name and isinstance(content, str):
