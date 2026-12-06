@@ -278,6 +278,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A failed task's evidence no longer shows a model an artifact that reaches no tree** (#3334; SIP-0118 R5.19):
+  the list of a failed task's artifacts, which the failure analyzer's prompt reads and a repair's prompt names,
+  leaves out a client spec and the proposal outlet's block. Neither is a file of the suite, and neither was judged.
 - **A `qa.test` that emits only a client spec no longer passes as having a suite** (#3334; SIP-0118 R5.19): the
   task's presence check, and its check of the files a plan names, read the suite's files only. A client spec's name
   holds "test", so one alone counted as the suite's test file. Found by the MacBook lane's read of #3458.
