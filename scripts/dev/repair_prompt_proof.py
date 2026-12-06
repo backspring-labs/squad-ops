@@ -33,6 +33,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from squadops.capabilities.handlers.fault_injection import run_mark  # noqa: E402
+from squadops.execution.correction_ids import correction_task_id  # noqa: E402
 
 _POSTGRES = "squadops-postgres"
 _RUN = re.compile(r"run_[0-9a-f]+")
@@ -41,12 +42,17 @@ LINE_WITHIN = 120
 
 
 def run_as_task_ids_carry_it(run_id: str) -> str:
-    """A run's id as its tasks' ids hold it: its first twelve characters (``task_plan``'s
-    ``task-{run_id[:12]}-…`` and ``correction_ids.correction_task_id``), which is ``run_`` and
-    eight of the id's twelve hex digits. The fault marks a run from a task's id and a play is
-    stored under one, so both the mark and the plays are found by this form, never by the whole
-    id. Two runs that share those eight digits can't be told apart by it."""
-    return run_id[:12]
+    """A run's id as its tasks' ids hold it, read back out of an id the framework's own builder
+    makes for the run (``correction_ids.correction_task_id``; ``task_plan`` writes a first
+    task's id the same way). Today that is ``run_`` and eight of the id's twelve hex digits. The
+    fault marks a run from a task's id and a play is stored under one, so both the mark and the
+    plays are found by this form, never by the whole id. Two runs that share those digits can't
+    be told apart by it."""
+    built = correction_task_id("task", run_id, 0, 0, "development.develop")
+    held = _RUN.search(built)
+    if held is None:
+        raise ValueError(f"a task id built for {run_id!r} names no run: {built!r}")
+    return held.group(0)
 
 
 def plays_query(failed_run: str) -> str:

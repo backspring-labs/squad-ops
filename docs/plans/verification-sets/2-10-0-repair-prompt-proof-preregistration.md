@@ -180,6 +180,18 @@ rule are unchanged.
 **What is not changed.** §4's predictions, and the stored records. There is no third launch: §6 allows two, and
 both are spent. The corrected reader reads the records the second launch left.
 
+**The order things were seen in,** since the reader was corrected after the run:
+1. The registered reader ran on the finished Campaign's records and exited 1, counting no play.
+2. The plays' stored results were then read by hand: each play's assertion outcomes, its script errors, and the
+   mark each error carried. That is where the two forms of the run id were found. The marked error was seen in
+   the first candidate's plays at this step, before any correction.
+3. The reader was corrected.
+4. The corrected reader was run on the same records. Its output was first seen after the correction.
+5. The repair prompt's text around the reported offsets was read by hand, after step 4.
+
+Had the corrected reader shown nothing, or the hand reading disagreed with it, the record would say so and
+#3272 would stay open: both launches are spent, and §4's "what counts against" stands as written.
+
 **Why this is a correction of the instrument and not of the result.**
 - The defect is in how the reader finds a run. It decides nothing about what a prompt must hold.
 - It failed closed: it counted nothing, so it could not have read a proof that wasn't there.
