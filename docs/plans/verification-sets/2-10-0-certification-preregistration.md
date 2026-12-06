@@ -19,7 +19,7 @@ The 2.10 claim (the plan's opening):
 > - every failed attempt, return, repair, escalation and intervention is on the record.
 
 **The claim's first two lines are read on the counted Campaign alone** (§7), on one final deploy (§5). Its
-third is read on a Campaign of its own (§8), because a cycle that declares a fault is never counted. The
+third is read on a Campaign of its own (§8), because a cycle that declares a fault is a diagnostic. The
 rehearsals before them (§11) are uncounted, and their outcomes are reported beside them.
 
 **The lines of the claim, and what reads each:**
@@ -221,9 +221,14 @@ An increment the Campaign abandons is recorded as attempted and not accepted, an
 
 ## 8. The seeded defect, and the R5.38 diagnostic
 
-**The seeded defect is a Campaign of its own, labelled apart.** A cycle that declares a fault is a diagnostic and
-is never counted (the fault registry's rule, SIP-0109 §24ep). So no increment of the counted Campaign carries one,
-and the third line of the claim is read here.
+**The seeded defect is a Campaign of its own, labelled apart.** A cycle that declares a fault is a diagnostic (the
+fault registry's rule, SIP-0109 §24ep). So no increment of the counted Campaign carries one, and the third line of
+the claim is read here.
+
+**What keeps them apart is the profile and the label, and nothing else.** The verification-set driver refuses to
+count a roll that declares a fault. Nothing in a Campaign's own path refuses it. The counted Campaign runs under
+`campaign-increment-source`, which declares none, and the opening checks read that from its policy. The
+seeded-defect Campaign's record names its profile and its fault beside every reading.
 
 - **What it is:** a one-increment Campaign on the same copy and deploy, from a goal-set item that changes a
   rule, under the request profile `campaign-increment-source-wrong-rule`. The increment's first development
