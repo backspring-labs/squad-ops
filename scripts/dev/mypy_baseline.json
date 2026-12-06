@@ -137,7 +137,6 @@
 "src/squadops/cycles/implementation_plan.py\toperator\tUnsupported left operand type for | (\"tuple[int, ...]\")": 2,
 "src/squadops/cycles/implementation_plan.py\treturn-value\tIncompatible return value type (got \"set[TaskType]\", expected \"set[str]\")": 1,
 "src/squadops/cycles/patch_verification.py\targ-type\tArgument 1 to \"_artifact_name\" has incompatible type \"Mapping[str, Any]\"; expected \"dict[Any, Any]\"": 1,
-"src/squadops/cycles/patch_verification.py\targ-type\tArgument 1 to \"list\" has incompatible type \"Sequence[Mapping[str, Any]]\"; expected \"Iterable[dict[Any, Any]]\"": 1,
 "src/squadops/cycles/preflight.py\tindex\tInvalid index type \"Any | None\" for \"dict[str, frozenset[str]]\"; expected type \"str\"": 1,
 "src/squadops/cycles/run_loop_summary.py\targ-type\tArgument 1 to \"TerminalKind\" has incompatible type \"Any | None\"; expected \"str\"": 1,
 "src/squadops/cycles/run_report_builder.py\tassignment\tIncompatible types in assignment (expression has type \"int | None\", variable has type \"int\")": 1,

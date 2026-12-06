@@ -1078,7 +1078,7 @@ artifacts out, and a caller it doesn't name fails it.
   and carrying accepted client specs forward with the Project, in the store a place's states are kept in.
 
 **Evidence.**
-- 16 tests in the guard and 9 at the handlers, entered at `QATestHandler.handle` and
+- 15 tests in the guard and 9 at the handlers, entered at `QATestHandler.handle` and
   `QATestRepairHandler.handle`: a client spec is stored as one, the suite's run is handed none, and the task's
   verdict and its rows are the same with a client spec and without.
 - The correction runner's retest and its operation re-run each take a client spec among their patched artifacts,

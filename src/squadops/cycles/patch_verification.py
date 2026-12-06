@@ -868,7 +868,7 @@ def _materialize_candidate(
         base = [{"name": name, "content": content} for name, content in workspace_files.items()]
         written.update(materialize(base, workspace_root).written)
     # A stored-only artifact (the qa author's outlet, a client spec) is no file of this tree.
-    laid = [a for a in artifacts if a.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES]
+    laid = [dict(a) for a in artifacts if a.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES]
     written.update(materialize(laid, workspace_root).written)
     return sorted(set(candidate_files(workspace_files, artifacts)) - written)
 
