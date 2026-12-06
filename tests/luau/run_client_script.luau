@@ -17,7 +17,7 @@ local process = require("@lune/process")
 local serde = require("@lune/serde")
 local stdio = require("@lune/stdio")
 
-local client = require("./standins/client")
+local client = require("../../adapters/remote_execution/game_dev_roblox_studio/client/standin")
 
 local scenario_path = process.args[1]
 assert(scenario_path, "usage: run_client_script.luau <scenario.json>")

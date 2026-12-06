@@ -25,6 +25,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ### Added
 
+- **The framework's runner for a product's client specs** (#3334; SIP-0118 R5.18): `run_client_specs` runs a spec
+  against a product's tree from outside the product, on the stand-in for the client's runtime, and writes nothing
+  into it. Each test has a place of its own, and the output is the Luau runner contract the findings reader already
+  reads. A reading names the runner and the stand-in by digest. The runner and the stand-in live in the Studio
+  provider's directory (`client/`), which hands them to the entry point with Script Sync's placements; the stand-in
+  moves there from `tests/luau/standins`. Nothing in a cycle calls it yet: binding it at a cycle's seams, where a
+  spec is kept and the QA skill's text remain.
 - **A seeded gameplay defect for the certification** (#3452; SIP-0109 §24ep): the `luau_rule_number_off_by_one` fault
   raises by one the first rule's number a played product's change adds, in its first development emission, and the
   `campaign-increment-source-wrong-rule` request profile declares it with in-run correction on. It passes over what is

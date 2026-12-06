@@ -3,7 +3,7 @@
 ``run_client_script`` writes a scenario (the place, the local player, the script to run and the
 driver's steps), runs ``tests/luau/run_client_script.luau`` on it, and returns what the run left:
 its readings in order, the remotes it fired, and its errors and still-waiting threads. The
-script's text is the file's own; the runtime it runs on is ``tests/luau/standins/client.luau``,
+script's text is the file's own; the runtime it runs on is the adapter's ``client/standin.luau``,
 over Lune's own instance tree.
 """
 
