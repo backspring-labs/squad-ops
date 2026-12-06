@@ -40,6 +40,25 @@ _RUN = re.compile(r"run_[0-9a-f]+")
 LINE_WITHIN = 120
 
 
+def run_as_task_ids_carry_it(run_id: str) -> str:
+    """A run's id as its tasks' ids hold it: its first twelve characters (``task_plan``'s
+    ``task-{run_id[:12]}-…`` and ``correction_ids.correction_task_id``), which is ``run_`` and
+    eight of the id's twelve hex digits. The fault marks a run from a task's id and a play is
+    stored under one, so both the mark and the plays are found by this form, never by the whole
+    id. Two runs that share those eight digits can't be told apart by it."""
+    return run_id[:12]
+
+
+def plays_query(failed_run: str) -> str:
+    """The failed run's settled plays, oldest first: its first plays and its retests alike
+    (``task-<run>-…`` and ``retest-<run>-…``)."""
+    return (
+        "select coalesce(json_agg(result order by created_at), '[]') from remote_operations "
+        "where operation = 'play_scenario' "
+        f"and task_id like '%-{run_as_task_ids_carry_it(failed_run)}-%' and result is not null"
+    )
+
+
 def marked_errors(plays: Sequence[Mapping[str, Any]], mark: str) -> list[list[dict[str, Any]]]:
     """Per play, the script errors its result named whose message holds ``mark``."""
     return [
@@ -80,7 +99,7 @@ def proof(
     failed_run: str, plays: Sequence[Mapping[str, Any]], prompts: Mapping[str, str]
 ) -> dict[str, Any]:
     """The reading: what the failed run's plays named, and what each repair prompt holds of it."""
-    mark = run_mark(failed_run)
+    mark = run_mark(run_as_task_ids_carry_it(failed_run))
     per_play = marked_errors(plays, mark)
     distinct = {(str(e.get("path") or ""), e.get("line")): e for errors in per_play for e in errors}
     readings = [
@@ -130,12 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     for run in (args.failed_run, args.repair_run):
         if not _RUN.fullmatch(run):
             parser.error(f"{run!r} isn't a run id")
-    plays = _psql_json(
-        "select coalesce(json_agg(result order by created_at), '[]') from remote_operations "
-        # A run's first plays and its retests alike: ``task-<run>-…`` and ``retest-<run>-…``.
-        f"where operation = 'play_scenario' and task_id like '%-{args.failed_run}-%' "
-        "and result is not null"
-    )
+    plays = _psql_json(plays_query(args.failed_run))
     envelopes = _psql_json(
         "select coalesce(json_agg(json_build_object('task_id', task_id, 'envelope', envelope) "
         f"order by captured_at), '[]') from authoring_envelopes where run_id = '{args.repair_run}' "

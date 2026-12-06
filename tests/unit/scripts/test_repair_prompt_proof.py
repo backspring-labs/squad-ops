@@ -7,11 +7,13 @@ held when the brief never reached the prompt, or as failed for a reason that isn
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
 
 from squadops.capabilities.handlers.fault_injection import run_mark
+from squadops.execution.correction_ids import correction_task_id
 
 _SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "dev" / "repair_prompt_proof.py"
 _spec = importlib.util.spec_from_file_location("repair_prompt_proof", _SCRIPT)
@@ -99,3 +101,46 @@ def test_the_reading_names_no_file_and_quotes_no_prompt():
     printed = str(reader.proof(_FAILED, [_PLAY], _prompt(told)))
 
     assert _FILE not in printed and "repairing an increment" not in printed
+
+
+#: A run id of the length the registry gives one: ``run_`` and twelve hex digits. A task's id
+#: holds only its first eight, which is where the first live reading went wrong.
+_LIVE_RUN = "run_f0e1d2c3b4a5"
+_OTHER_RUN = "run_0f1e2d3c4b5a"
+
+
+def test_the_mark_looked_for_is_the_one_the_fault_writes_from_a_task_of_the_run():
+    """Bug caught: the reader working the mark out from the whole run id, where the fault works
+    it out from a task's id, which holds a shortened one. On the first live run every play
+    named the fault's error and the reader counted none (2026-12-06)."""
+    task_id = correction_task_id("task", _LIVE_RUN, 0, 1, "development.develop")
+    written = run_mark(task_id)
+    error = {"path": _FILE, "line": 6, "message": f"the client stops at start [{written}]"}
+    told = f"- {_FILE} line 6: the client stops at start [{written}]"
+
+    reading = reader.proof(_LIVE_RUN, [{"script_errors": [error]}], _prompt(told))
+
+    assert written != run_mark(_LIVE_RUN)
+    assert reading["mark"] == written
+    assert reading["failed_run"]["plays_naming_the_marked_error"] == 1
+    assert reading["holds"] is True
+
+
+@pytest.mark.parametrize(
+    ("task_id", "selected"),
+    [
+        (correction_task_id("task", _LIVE_RUN, 2, 3, "qa.run_remote_operation"), True),
+        (correction_task_id("retest", _LIVE_RUN, 0, 1, "qa.run_remote_operation"), True),
+        (correction_task_id("task", _OTHER_RUN, 2, 3, "qa.run_remote_operation"), False),
+        (f"campaign:cmp_0a:prop_0b:S1:candidate:{_LIVE_RUN}", False),
+    ],
+    ids=["a play of the run", "its retest", "another run's play", "an id with no run segment"],
+)
+def test_the_failed_runs_plays_are_selected_by_the_id_their_tasks_carry(task_id, selected):
+    """Bug caught: the query matching the whole run id against task ids that never hold it, so
+    a run with four plays reads as a run with none."""
+    pattern = re.search(r"task_id like '([^']+)'", reader.plays_query(_LIVE_RUN)).group(1)
+    as_regex = "^" + ".*".join(re.escape(part) for part in pattern.split("%")) + "$"
+
+    assert pattern == "%-run_f0e1d2c3-%"
+    assert bool(re.match(as_regex, task_id)) is selected

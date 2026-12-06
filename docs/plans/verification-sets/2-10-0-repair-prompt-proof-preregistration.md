@@ -158,3 +158,38 @@ read from the worker's settings by its lane at launch, with its two times in the
 
 **The second launch** is a new Campaign from the same file, under the same predictions. It is the last of §6's
 two.
+
+### 7c. The reader looked for the run by its whole id, where its tasks carry a shortened one (2026-12-06, after the second launch ran, before its record)
+
+**The second launch ran to its end.** Campaign `cmp_3293974ea722`, started 11:59:31 ET on 2026-12-06 inside the
+worker's declared window (11:55 to 14:00 ET), completed in success at 12:36:43 ET. Twelve plays were asked for and
+twelve executed. The record gives the rest.
+
+**The reader, as registered, exited 1.** It counted no play for the failed run. That was the reader's own lookup,
+not a reading of the plays:
+- A task's id holds the run id's first twelve characters: `run_` and eight of its twelve hex digits.
+- The fault writes its mark from a task's id, so the mark is of that shortened id. A play is stored under a task's
+  id too.
+- The reader took the whole run id from its command line for both: its selection matched no play, and the mark it
+  looked for was one no error carried.
+
+**What is corrected** (SIP-0109 §24eq): the reader takes the run id as its tasks carry it, for the mark and for
+the selection. The three things it looks for, the distance a line number may stand from its file, and its exit
+rule are unchanged.
+
+**What is not changed.** §4's predictions, and the stored records. There is no third launch: §6 allows two, and
+both are spent. The corrected reader reads the records the second launch left.
+
+**Why this is a correction of the instrument and not of the result.**
+- The defect is in how the reader finds a run. It decides nothing about what a prompt must hold.
+- It failed closed: it counted nothing, so it could not have read a proof that wasn't there.
+- The reader's tests gave it a run id whose two forms were the same, and its query had none. Both have tests now
+  that build a task's id with the framework's own builder.
+- The plays and the prompt were also read by hand, apart from the reader, and the record gives both readings.
+
+**P1's reach, made exact.** The reader reads the failed run's own plays, which are stored under its tasks' ids. A
+Campaign's criterion plays on the same candidate are stored under the Campaign and the proposal, with no run in
+their id. The record reads those by hand and says so.
+
+**Who ruled:** the Spark lane, which wrote the reader and ran the proof. The MacBook lane was asked to read this
+amendment and the reader's change before #3272 closes.
