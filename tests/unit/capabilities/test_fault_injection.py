@@ -25,6 +25,7 @@ from squadops.capabilities.handlers.fault_injection import (
     FaultScope,
     UnknownFault,
     UnreachableFault,
+    _luau_rule_number_changed,
     _luau_text_drops_a_word,
     bound_cycle_faults,
     declared_faults,
@@ -2091,3 +2092,126 @@ def test_a_campaigns_repair_and_retry_launch_states_the_faults_it_carries(
     overrides = launched.cycle_request["body"]["execution_overrides"]
     resolved = overrides.get(DECLARATION_KEY, load_profile(profile).defaults[DECLARATION_KEY])
     assert resolved == carried
+
+
+# --- the certification's seeded gameplay defect (#3452) ----------------------------------------
+
+_WRONG_RULE = "luau_rule_number_off_by_one"
+_RULE_EMISSION = """```luau:src/Shared/Modules/KettleRules.luau
+local KettleRules = {}
+KettleRules.MAX_HEAT = 90
+return KettleRules
+```
+
+```luau:src/Client/UI/KettleHud.client.luau
+local bar = Instance.new("Frame")
+bar.Size = UDim2.new(0, 200, 0, 12)
+local shownSteps = 4
+```
+
+```luau:src/Server/Kettle.server.luau
+-- Each pour pays 5 steam.
+local STEAM_PER_POUR = 5
+print("pours pay 5")
+```
+
+```luau:tests/KettleRules.spec.luau
+test("caps the heat", function() check.equal(KettleRules.MAX_HEAT, 90) end)
+```
+"""
+
+
+class TestThePlayedProductsWrongRuleFault:
+    """The 2.10 certification seeds one gameplay defect: a rule that plays and is wrong, which a
+    play's assertion meets as an executed failure. The names here are an invented game's."""
+
+    def test_the_server_scripts_first_rule_number_is_raised_by_one_and_nothing_else_moves(self):
+        """Bugs caught: the number changed in a comment, a text or a spec (applied and inert);
+        the shared module or the client's layout changed while a server script held a rule, so
+        a headless spec meets it and no play does, or nothing a player meets changes at all."""
+        faulted = FAULTS[_WRONG_RULE].transform(_RULE_EMISSION)
+
+        before, after = _RULE_EMISSION.splitlines(), faulted.splitlines()
+        assert [(a, b) for a, b in zip(before, after, strict=True) if a != b] == [
+            ("local STEAM_PER_POUR = 5", "local STEAM_PER_POUR = 6")
+        ]
+
+    @pytest.mark.parametrize(
+        ("path", "body", "expected"),
+        [
+            ("src/Server/A.luau", "gold += 10 * streak\n", "gold += 11 * streak\n"),
+            ("src/Server/A.luau", "if turns >= 20 then open() end\n", "if turns >= 21 then open() end\n"),
+            ("src/Shared/R.luau", "return heat * 3\n", "return heat * 4\n"),
+            # Left alone: what places, sizes, colours or times; a text; a comment; an index; a
+            # decimal; 0 and 1; a loop's bound; part of a name; a bare call; a spec; not Luau.
+            ("src/Server/A.luau", "frame.Size = UDim2.new(0, 200, 0, 50)\n", None),
+            ("src/Server/A.luau", "part.Color = Color3.fromRGB(255, 40, 40)\n", None),
+            ("src/Client/A.luau", "label.TextSize = 22\nlabel.ZIndex = 5\n", None),
+            ("src/Server/A.luau", "task.wait(3)\n", None),
+            ("src/Server/A.luau", 'label.Text = "Wave 3 of 5"\n', None),
+            ("src/Server/A.luau", "-- pays 5 steam\nlocal x = y\n", None),
+            ("src/Server/A.luau", "local first = items[2]\n", None),
+            ("src/Server/A.luau", "local rate = 2.5\n", None),
+            ("src/Server/A.luau", "local n = 0\nlocal on = 1\n", None),
+            ("src/Server/A.luau", "for i = 1, 10 do end\n", None),
+            ("src/Server/A.luau", "local x2 = base\nlocal COST = 0x1F\n", None),
+            ("src/Server/A.luau", "print(5)\n", None),
+            ("tests/A.spec.luau", "check.equal(reward(), 5)\n", None),
+            ("src/app.py", "REWARD = 5\n", None),
+        ],
+        ids=[
+            "arithmetic", "a comparison", "a returned value",
+            "a size", "a colour", "a shown property", "a wait", "a text", "a comment", "an index", "a decimal",
+            "zero and one", "a loop's bound", "part of a name and a hex literal", "a bare call",
+            "a spec", "not luau",
+        ],
+    )  # fmt: skip
+    def test_one_file_is_changed_only_where_a_rule_states_a_number(self, path, body, expected):
+        assert _luau_rule_number_changed(path, body) == (expected or body)
+
+    def test_the_order_is_server_then_client_then_shared_and_an_emission_with_no_rule_isnt_changed(
+        self,
+    ):
+        """The fallbacks, and the edge that must read as DID NOT BITE. Bugs caught: an emission
+        with no rule's number returned changed, so a run reads as seeded when it wasn't; the
+        shared module taken before a client script, so a spec meets the defect first."""
+        no_server = _RULE_EMISSION.replace("local STEAM_PER_POUR = 5", "local pays = rules.pay")
+        shared_only = no_server.replace("local shownSteps = 4", "local shown = rules.steps")
+        ruleless = shared_only.replace("KettleRules.MAX_HEAT = 90", "KettleRules.MAX_HEAT = cap")
+
+        assert "local shownSteps = 5" in FAULTS[_WRONG_RULE].transform(no_server)
+        after = FAULTS[_WRONG_RULE].transform(shared_only)
+        assert "KettleRules.MAX_HEAT = 91" in after
+        # The spec's own 90 is untouched: the spec then fails on the module, as a play would.
+        assert "check.equal(KettleRules.MAX_HEAT, 90)" in after
+        assert FAULTS[_WRONG_RULE].transform(ruleless) == ruleless
+
+    @pytest.mark.parametrize(
+        ("held", "expected"),
+        [
+            (
+                "local STEAM_PER_POUR = 5\n",
+                [("local REFILL_AT = 30", "local REFILL_AT = 31")],
+            ),
+            # A path the product doesn't hold is a new file: its first rule is the change's.
+            (None, [("local STEAM_PER_POUR = 5", "local STEAM_PER_POUR = 6")]),
+            # The file as the product holds it: no rule in it is the change's.
+            ("local STEAM_PER_POUR = 5\nlocal REFILL_AT = 30\n", []),
+        ],
+        ids=["a rule added to an existing script", "a new script", "nothing added"],
+    )
+    def test_a_rule_the_product_already_holds_is_left_and_the_one_the_change_adds_is_raised(
+        self, held, expected
+    ):
+        """#3208's lesson, for numbers: the first rule in a file is usually an existing one, which
+        no criterion of this change reads. Bug caught: the fault landing there, every scenario
+        passing, and the run reading as seeded and clean."""
+        path = "src/Server/Kettle.server.luau"
+        body = "local STEAM_PER_POUR = 5\nlocal REFILL_AT = 30\n"
+        emission = f"```luau:{path}\n{body}```\n"
+        product = {path: held} if held is not None else {}
+
+        faulted = FAULTS[_WRONG_RULE].product_transform(emission, product)
+
+        before, after = emission.splitlines(), faulted.splitlines()
+        assert [(a, b) for a, b in zip(before, after, strict=True) if a != b] == expected

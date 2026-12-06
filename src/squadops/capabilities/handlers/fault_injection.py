@@ -528,6 +528,86 @@ def _luau_player_text_drops_a_word(content: str, product: Mapping[str, str] | No
     return content
 
 
+#: #3452: a script the engine runs on the server. A headless spec loads none.
+_LUAU_SERVER = re.compile(r"(?:^|/)Server/|\.server\.luau?$")
+#: A whole number of two or more, as code writes one: never part of a name, a decimal, a hex
+#: literal or an index. 0 and 1 are left: they are flags, first items and identities far more
+#: often than a rule's value.
+_LUAU_WHOLE = re.compile(r"(?<![\w.\[])(?P<n>[2-9]|[1-9]\d+)(?![\w.\]])")
+#: A line whose numbers place, size, colour or time something, and state no rule a player meets.
+_LUAU_NOT_A_RULE = re.compile(
+    r"\b(?:UDim2?|Vector[23]|Color3|CFrame|Rect|TweenInfo|NumberRange|NumberSequence|"
+    r"BrickColor|Font|Enum|task|wait|delay|tick|random)\b|\bfrom(?:RGB|HSV|Scale|Offset)\b"
+    r"|^\s*for\b"
+    # An engine property that sizes, layers or fades what is shown. Found on stored emissions of
+    # this product's increments: the first number two of them added was a label's text size.
+    r"|\.(?:\w*Size\w*|\w*Transparency|\w*Padding\w*|\w*Radius|\w*Thickness|ZIndex|LayoutOrder|"
+    r"DisplayOrder|Rotation|LineHeight|Volume|PlaybackSpeed|FieldOfView|Brightness)\s*="
+)
+#: A line that computes or decides something: it assigns, compares, does arithmetic or returns.
+_LUAU_COMPUTES = re.compile(r"[=<>+\-*/%]|\breturn\b")
+
+
+def _luau_rule_number_changed(
+    path: str, body: str, product: Mapping[str, str] | None = None
+) -> str:
+    """``body`` with the first rule's number the change adds raised by one, or unchanged.
+
+    The certification's seeded gameplay defect (#3452): a rule that plays and is wrong, such as
+    a reward of 6 where its criterion's scenario reads 5. The candidate still loads and plays,
+    and the assertion executes and fails with the two values side by side, which is what the
+    run's correction is shown.
+
+    **What is a rule's number here:** a whole number of two or more, on a code line that assigns,
+    compares, computes or returns, outside every string and comment. A line that places, sizes,
+    colours or times something is passed over, and so is a loop's header: a changed bound more
+    often breaks the script than changes what a player meets.
+
+    **A line the product already holds is left alone,** as ``_luau_text_drops_a_word`` leaves
+    one (#3208): a number on it is an existing rule's, which no criterion of this change reads."""
+    if not _LUAU_SOURCE.search(path) or _is_suite_path(path):
+        return body
+    held = _held_lines((product or {}).get(path))
+    lines = body.split("\n")
+    for i, line in enumerate(lines):
+        if line.strip() in held:
+            continue
+        code = _luau_code(line)
+        bare = _LUAU_STRING.sub(lambda m: " " * len(m.group(0)), code)
+        if _LUAU_NOT_A_RULE.search(bare) or not _LUAU_COMPUTES.search(bare):
+            continue
+        number = _LUAU_WHOLE.search(bare)
+        if number is None:
+            continue
+        raised = str(int(number.group("n")) + 1)
+        lines[i] = line[: number.start("n")] + raised + line[number.end("n") :]
+        return "\n".join(lines)
+    return body
+
+
+def _luau_rule_number_is_off_by_one(content: str, product: Mapping[str, str] | None = None) -> str:
+    """The emission with one file's rule number raised (``_luau_rule_number_changed``): the first
+    server script that adds one, since a headless spec loads none and a play is then the
+    verifier that meets it; failing that the first client script; failing that the first other
+    Luau source, which a spec may meet before any play does."""
+    blocks = [
+        m
+        for m in _ADDRESSED_BLOCK.finditer(content)
+        if _LUAU_SOURCE.search(m.group("info").partition(":")[2])
+    ]
+
+    def rank(block: re.Match[str]) -> int:
+        path = block.group("info").partition(":")[2]
+        return 0 if _LUAU_SERVER.search(path) else 1 if _LUAU_CLIENT.search(path) else 2
+
+    for block in sorted(blocks, key=rank):
+        body = block.group("body")
+        faulted = _luau_rule_number_changed(block.group("info").partition(":")[2], body, product)
+        if faulted != body:
+            return content[: block.start("body")] + faulted + content[block.end("body") :]
+    return content
+
+
 #: #3222 (the 2.8.1 plan's item 5): the line a client script gets, which throws where the engine loads
 #: the script and nowhere else. ``typeof(game)`` is ``"Instance"`` only where ``game`` is the
 #: engine's DataModel: the product's headless loader builds ``game`` as a table (z_tower's
@@ -873,6 +953,19 @@ FAULTS: dict[str, Fault] = {
         exercises="#3043's repair diagnostic: the increment's frozen play scenario executes and "
         "fails on the candidate with the wrong text, a development repair is routed, and the "
         "same scenario, by digest, passes",
+        stacks=PLAYED_PROFILES,
+    ),
+    # #3452, the 2.10 certification's seeded gameplay defect: a rule that plays and is wrong.
+    # A campaign's increments declare it through `campaign-increment-source-wrong-rule`.
+    "luau_rule_number_off_by_one": Fault(
+        task=TaskType.DEVELOPMENT_DEVELOP,
+        transform=_luau_rule_number_is_off_by_one,
+        product_transform=_luau_rule_number_is_off_by_one,
+        found_in="#3452 — no roll produced it: modelled on #3170's wrong-text fault, with the "
+        "defect in a rule's value where that one's is in a text",
+        exercises="the 2.10 certification's seeded defect: the increment's frozen play scenario "
+        "executes and fails on the candidate with the rule's wrong value, the run's correction "
+        "repairs the seeded line, and the same scenario, by digest, passes",
         stacks=PLAYED_PROFILES,
     ),
     # #3222, the 2.8.1 plan's item 5: the Campaign-level repair at §10 row 8 on a played product.
