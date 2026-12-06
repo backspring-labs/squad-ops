@@ -34,6 +34,8 @@ RUNNER_TIMEOUT_S = 120
 LOCAL_PLAYER = "Player1"
 #: The exits the runner's own last line gives: every test passed, or one didn't.
 _RUNNER_EXITS = (0, 1)
+#: How the contract's one summary line starts. A run with none didn't finish.
+_SUMMARY = "Tests: "
 
 
 @dataclass(frozen=True)
@@ -91,22 +93,42 @@ async def run_client_specs(
     timeout_s: float = RUNNER_TIMEOUT_S,
 ) -> ClientSpecRun:
     """Run ``specs`` with ``runner`` against the tree at ``tree_root``, whose scripts sit where
-    ``placements`` put them. Raises ``LuneUnavailable`` where Lune isn't installed and ``LuneFailed`` when the
-    runner gave no result of its own (it timed out, or died before its summary): neither is a
-    reading of the specs."""
+    ``placements`` put them. Paths are the caller's: a relative one is read from the caller's
+    directory, never from where the runner runs.
+
+    Raises ``ValueError`` for a request no reading could come from (no spec, a name its lines
+    can't carry, two specs of one name, a runner that isn't among the files it is named by),
+    ``LuneUnavailable`` where Lune isn't installed, and ``LuneFailed`` when the runner gave no
+    result of its own (it timed out, or ended without its summary): none is a reading of the
+    specs."""
+    if not specs:
+        raise ValueError("no spec to run: a run of nothing would read as nothing failing")
+    names: set[str] = set()
     for spec in specs:
-        if not spec.name or any(c.isspace() for c in spec.name):
-            raise ValueError(f"a spec's name is one word, as its lines carry it: {spec.name!r}")
+        if not spec.name or "[" in spec.name or any(c.isspace() for c in spec.name):
+            raise ValueError(
+                f"a spec's name is one word with no [ in it, as its lines carry it: {spec.name!r}"
+            )
+        if spec.name in names:
+            raise ValueError(
+                f"two specs are named {spec.name!r}: their lines couldn't be told apart"
+            )
+        names.add(spec.name)
+    program = runner.program.resolve()
+    if program not in {path.resolve() for path in runner.named_by.values()}:
+        raise ValueError("the runner's program isn't among the files a reading is named by")
+    # Read before the run, so the names are of what the run was started on.
+    equipment = runner.equipment()
     lune = shutil.which(LUNE)
     if lune is None:
         raise LuneUnavailable(LUNE)
     job = {
-        "root": str(tree_root),
+        "root": str(tree_root.resolve()),
         "scripts": [
             {"instance": p.instance, "class": p.class_name, "file": p.file} for p in placements
         ],
         "local_player": LOCAL_PLAYER,
-        "specs": [{"name": spec.name, "file": str(spec.file)} for spec in specs],
+        "specs": [{"name": spec.name, "file": str(spec.file.resolve())} for spec in specs],
     }
     with tempfile.TemporaryDirectory(prefix="squadops-client-specs-") as scratch:
         request = Path(scratch) / "job.json"
@@ -114,7 +136,7 @@ async def run_client_specs(
         environment = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG")}
         try:
             run = await run_bounded(
-                [lune, "run", str(runner.program), str(request)],
+                [lune, "run", str(program), str(request)],
                 cwd=scratch,
                 env=environment,
                 timeout=timeout_s,
@@ -130,9 +152,15 @@ async def run_client_specs(
             f"the client spec runner gave no result (exit {run.returncode})"
             + "".join(f": {line}" for line in said)
         )
+    stdout = run.stdout.decode("utf-8", errors="replace")
+    if not any(line.startswith(_SUMMARY) for line in stdout.splitlines()):
+        # Lune's own exit for an uncaught error is 1, a failing run's: a runner that died
+        # before it could say so (a stand-in that didn't load) ends here.
+        said = stderr.strip().splitlines()[-1:]
+        raise LuneFailed(
+            f"the client spec runner ended without its summary (exit {run.returncode})"
+            + "".join(f": {line}" for line in said)
+        )
     return ClientSpecRun(
-        stdout=run.stdout.decode("utf-8", errors="replace"),
-        stderr=stderr,
-        exit_code=run.returncode,
-        equipment=runner.equipment(),
+        stdout=stdout, stderr=stderr, exit_code=run.returncode, equipment=equipment
     )

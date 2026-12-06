@@ -32,6 +32,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   provider's directory (`client/`), which hands them to the entry point with Script Sync's placements; the stand-in
   moves there from `tests/luau/standins`. Nothing in a cycle calls it yet: binding it at a cycle's seams, where a
   spec is kept and the QA skill's text remain.
+  Corrected the same day on the MacBook lane's read: a run of no specs, two specs of one name and a runner outside
+  its named files are refused; relative paths are read from the caller's directory; and a run that ends without its
+  summary raises instead of coming back as a run.
 - **A seeded gameplay defect for the certification** (#3452; SIP-0109 §24ep): the `luau_rule_number_off_by_one` fault
   raises by one the first rule's number a played product's change adds, in its first development emission, and the
   `campaign-increment-source-wrong-rule` request profile declares it with in-run correction on. It passes over what is
