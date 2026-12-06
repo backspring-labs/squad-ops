@@ -116,3 +116,45 @@ async def test_a_qa_repair_isnt_given_a_client_spec_to_write_and_one_it_emits_re
 def test_a_client_spec_is_known_by_its_name(name, is_one):
     """Bug caught: the product's own specs, or a file that is only the suffix, taken for one."""
     assert is_client_spec_file(name) is is_one
+
+
+_LONG_SPEC = 'test("the kettle whistles", function()\n' + "    check.equal(1, 1)\n" * 12 + "end)\n"
+
+
+@pytest.mark.parametrize(
+    ("inputs", "row", "counted"),
+    [
+        ({}, "test_file_presence", ("test_files_found", 0)),
+        (
+            {"subtask_focus": "the kettle", "expected_artifacts": [_NAME]},
+            "expected_artifacts",
+            ("missing", [_NAME]),
+        ),
+    ],
+    ids=["no plan names its files", "a plan names the client spec as the task's file"],
+)
+async def test_a_client_spec_is_no_file_of_the_suite_the_task_owes(inputs, row, counted):
+    """Bug caught (the MacBook lane's read of the first part): an emission of one client spec and
+    nothing else passing as a suite. Its name holds "test", so the presence check counted it, and
+    a plan that named it read it as delivered, with nothing of the product's to run."""
+    from squadops.capabilities.handlers.cycle.qa_test import QATestHandler
+
+    only_a_client_spec = [{"name": _NAME, "content": _LONG_SPEC, "type": ArtifactType.CLIENT_SPEC}]
+    with_a_suite = [
+        *only_a_client_spec,
+        {"name": "tests/Kettle.spec.luau", "content": _LONG_SPEC, "type": "test"},
+    ]
+    base = {"acceptance_criteria": [], "resolved_config": {}, **inputs}
+    if "expected_artifacts" in inputs:
+        with_a_suite_inputs = {**base, "expected_artifacts": ["tests/Kettle.spec.luau"]}
+    else:
+        with_a_suite_inputs = base
+
+    refused = await QATestHandler()._validate_output(base, only_a_client_spec)
+    kept = await QATestHandler()._validate_output(with_a_suite_inputs, with_a_suite)
+
+    [found] = [c for c in refused.checks if c["check"] == row]
+    assert found["passed"] is False
+    assert found[counted[0]] == counted[1]
+    [same] = [c for c in kept.checks if c["check"] == row]
+    assert same["passed"] is True

@@ -697,10 +697,14 @@ class QATestHandler(_CycleTaskHandler):
         checks: list[dict] = []
         missing: list[str] = []
 
+        # The files of the suite: never the outlet's block or a client spec, which no tree
+        # holds (SIP-0118 R5.19). A client spec's name holds "test", and an emission of one and
+        # nothing else has no suite.
+        suite = [a for a in artifacts if a.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES]
         if inputs.get("subtask_focus") is not None:
             # Focused mode: check expected artifacts
             expected = inputs.get("expected_artifacts", [])
-            artifact_names = [a.get("name", "") for a in artifacts]
+            artifact_names = [a.get("name", "") for a in suite]
             missing_files = [f for f in expected if f not in artifact_names]
             checks.append(
                 {
@@ -717,7 +721,7 @@ class QATestHandler(_CycleTaskHandler):
             # Legacy mode: at least one test file with content
             test_files = [
                 a
-                for a in artifacts
+                for a in suite
                 if "test" in a.get("name", "").lower()
                 and len(a.get("content", "")) > _STUB_THRESHOLD_BYTES
             ]
@@ -739,11 +743,8 @@ class QATestHandler(_CycleTaskHandler):
         if outlet_error is not None:
             checks.append({"check": OUTLET_CHECK, "passed": False, "reason": outlet_error})
 
-        # Non-stub check (both modes), on the files of the suite: never the outlet's block
-        # or a client spec, which no tree holds (SIP-0118 R5.19).
-        stubs = _detect_stubs(
-            [a for a in artifacts if a.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES]
-        )
+        # Non-stub check (both modes), on the files of the suite.
+        stubs = _detect_stubs(suite)
         checks.append(
             {
                 "check": "non_stub_files",
