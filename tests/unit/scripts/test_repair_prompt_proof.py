@@ -133,8 +133,15 @@ def test_the_mark_looked_for_is_the_one_the_fault_writes_from_a_task_of_the_run(
         (correction_task_id("retest", _LIVE_RUN, 0, 1, "qa.run_remote_operation"), True),
         (correction_task_id("task", _OTHER_RUN, 2, 3, "qa.run_remote_operation"), False),
         (f"campaign:cmp_0a:prop_0b:S1:candidate:{_LIVE_RUN}", False),
+        ("campaign:cmp_0a:prop_0b:S1:candidate", False),
     ],
-    ids=["a play of the run", "its retest", "another run's play", "an id with no run segment"],
+    ids=[
+        "a play of the run",
+        "its retest",
+        "another run's play",
+        "the whole run id outside a task's segment",
+        "a Campaign's criterion play, which names no run",
+    ],
 )
 def test_the_failed_runs_plays_are_selected_by_the_id_their_tasks_carry(task_id, selected):
     """Bug caught: the query matching the whole run id against task ids that never hold it, so
