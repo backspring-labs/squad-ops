@@ -18,8 +18,9 @@ The 2.10 claim (the plan's opening):
 > - a seeded gameplay defect is recovered through the intended path;
 > - every failed attempt, return, repair, escalation and intervention is on the record.
 
-**The claim is read on the counted Campaign alone** (§7), on one final deploy (§5). The rehearsals before it (§11)
-are uncounted, and their outcomes are reported beside it.
+**The claim's first two lines are read on the counted Campaign alone** (§7), on one final deploy (§5). Its
+third is read on a Campaign of its own (§8), because a cycle that declares a fault is never counted. The
+rehearsals before them (§11) are uncounted, and their outcomes are reported beside them.
 
 **The lines of the claim, and what reads each:**
 
@@ -28,7 +29,7 @@ are uncounted, and their outcomes are reported beside it.
 | Three consecutive useful improvements | The counted Campaign's three accepted increments (§7), and the independent review's play (§10) |
 | At least two change gameplay, and one extends an earlier one | Each increment's stated player outcome and footprint, classed before development by §7's rule |
 | Each verified by play and replayed against the earlier criteria | Each increment's plays: its own named checks on the baseline and the candidate, and every earlier accepted increment's frozen criteria on the candidate |
-| A seeded gameplay defect recovered through the intended path | §8 |
+| A seeded gameplay defect recovered through the intended path | The seeded-defect Campaign (§8), labelled apart from the counted one |
 | Everything on the record | §12 |
 
 **What the claim is not.**
@@ -45,8 +46,9 @@ are uncounted, and their outcomes are reported beside it.
 3. **The opening checks** (§4), each recorded with its time.
 4. **The rehearsals** (§11), uncounted, until one passes whole with no new seam finding.
 5. **The sitting** (§9): the cases that need a person at the Mac.
-6. **The counted Campaign** (§7), with the seeded defect inside it (§8).
-7. **The R5.38 diagnostic** (§8), labelled apart, after the counted Campaign.
+6. **The counted Campaign** (§7). No cycle of it declares a fault.
+7. **The seeded-defect Campaign, then the R5.38 diagnostic** (§8), each labelled apart, after the counted
+   Campaign so that neither can change it.
 8. **The independent review** (§10).
 9. **The record** (§12), with a disposition for each line of the claim.
 
@@ -219,31 +221,33 @@ An increment the Campaign abandons is recorded as attempted and not accepted, an
 
 ## 8. The seeded defect, and the R5.38 diagnostic
 
-**The seeded defect is inside the counted Campaign.** One increment's first development emission carries a
-seeded, attributable gameplay defect: the candidate plays, a named check executes and fails for the defect's
-reason, and the squad repairs it.
+**The seeded defect is a Campaign of its own, labelled apart.** A cycle that declares a fault is a diagnostic and
+is never counted (the fault registry's rule, SIP-0109 §24ep). So no increment of the counted Campaign carries one,
+and the third line of the claim is read here.
 
-- **The path named here: 2.9's in-run repair.** A gameplay defect is a behaviour that plays and is wrong, so its
-  check executes and fails, and the run's own correction is the intended path. §10 row 8 is the path for a
-  candidate the verifier couldn't read. That path's evidence is #3272's proof, which is run apart from this.
-- **Which increment:** the second, so the first shows the path with no fault and the third is replayed against a
-  repaired increment.
-- **The fault isn't built.** The faults that exist drop a word of a player's text or stop the client at its
-  start. A seeded gameplay defect needs one that changes a rule's value in the first development emission of one
-  increment, declared by a request profile and held out of the repair. §14.
-- **Two conditions it needs, read on the counted profile before launch:**
-  - its `max_correction_attempts` is at least 1. The diagnostic profiles set 0;
-  - the fault is bound to the first development emission only, so the correction's own emission is never
-    injected again. Otherwise the defect can't be recovered.
-- **Recovered means:** the failed check is the one the seeded defect breaks; the correction's repair changes the
+- **What it is:** a one-increment Campaign on the same copy and deploy, from a goal-set item that changes a
+  rule, under the request profile `campaign-increment-source-wrong-rule`. The increment's first development
+  emission has a rule's number raised by one (`luau_rule_number_off_by_one`): the candidate plays, a named check
+  executes and fails with the two values, and the squad repairs it.
+- **The path named here: the run's own correction** (2.9's in-run repair). A gameplay defect is a behaviour that
+  plays and is wrong, so its check executes and fails. §10 row 8 is the path for a candidate the verifier
+  couldn't read, and that path's evidence is #3272's proof, which is run apart from this.
+- **Two conditions, read on the profile before launch:**
+  - its `max_correction_attempts` is at least 1. The row-8 diagnostics' profiles set 0;
+  - the fault applies to the task's first attempt only, so the correction's own emission is never injected
+    again, and a Campaign-level repair or retry builds without it.
+- **Seeded means the fault changed something.** The dev agent's log names the file and the line it changed. An
+  increment with no rule's number to raise is left unchanged, the run reads as not seeded, and the line of the
+  claim is reported as not shown. The goal-set item is chosen so that its change states a number.
+- **Recovered means:** the failed check is one the seeded number breaks; the correction's repair changes the
   seeded line; the retest executes and passes; and the increment is accepted with no intervention.
-- **Labelled in the record:** the increment that carried it says so. Its acceptance is evidence of the repair
-  path. It is no evidence about how often a squad writes such a defect.
+- **What it is evidence of:** the repair path, once. It says nothing about how often a squad writes such a
+  defect, and its accepted increment is not one of the three.
 
 **R5.38 on the live path, as its own diagnostic** (the owner, 2026-11-29). A separate, uncounted Campaign under
 `campaign-increment-source-client-stops-corrected`: a candidate's attributed setup failure is repaired in the
 run, the repair is kept, and an assertion that then executes and fails is the next round's failure. It doesn't
-count toward the increments, and it runs after the counted Campaign so that it can't change it.
+count toward the increments.
 
 ## 9. The sitting
 
@@ -280,9 +284,10 @@ confirm whether each change is useful and whether the game still plays. Their na
 - **The exit rule, stated before the first:** one rehearsal that passes whole with no new seam finding. A finding
   supersedes the deploy (§2).
 - **The budget:** four rounds. The record says how many it took, which is evidence about the path.
-- **What they must exercise before the counted run:** a two-increment Campaign with a gameplay increment; the
-  seeded defect's fault and its repair; a return at the gate and its revision; a replay of an earlier increment's
-  criteria.
+- **What they must exercise before the counted run:** a two-increment Campaign with a gameplay increment; a
+  return at the gate and its revision; a replay of an earlier increment's criteria; and, as a Campaign of its
+  own, the seeded defect's whole path once (the scenario fails on the seeded value, the correction changes the
+  seeded line, the retest passes).
 - **What they don't use:** the counted goal set, or any held-out scenario.
 
 ## 12. What is reported
@@ -317,12 +322,13 @@ texts or values.
 
 From 2.9's timings and the plan's §3:
 - **One increment:** 25 to 40 minutes. **Two:** 80 to 90 minutes, with one return at each gate.
-- **Three increments with a seeded defect:** 3 to 4 hours, plus returns, the repair and the independent review's
-  play.
+- **Three increments:** 3 to 4 hours with returns, by the plan's budget. **The seeded-defect Campaign and the
+  R5.38 diagnostic:** one increment each, with a correction. The independent review's play is after them.
 - **Each place map read:** one play for each declared state, read again on each new baseline. On 2026-12-05 the
   start's read took 96 seconds. With two states declared past the start, each new baseline costs three reads, each
   about that long plus its route.
-- **The window asked for:** six hours for the counted Campaign and the R5.38 diagnostic, and a separate sitting.
+- **The window asked for:** six hours for the counted Campaign and the two labelled Campaigns, and a separate
+  sitting.
 
 ## 14. Still to be supplied before this registers
 
@@ -334,7 +340,7 @@ From 2.9's timings and the plan's §3:
 | The place's states past the start, registered in the Project's configuration | The owner, from the MacBook lane's declaration |
 | The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed and approves |
 | The independent reviewer, and when they play | The owner |
-| The seeded gameplay fault, bound to the first development emission, and a counted request profile with `max_correction_attempts` of at least 1 | The Spark lane |
+| The seeded gameplay fault and its request profile (#3452, SIP-0109 §24ep), on main and deployed; its whole path shown at a rehearsal | The Spark lane |
 | #3272's played proof | The Spark lane, on the worker's next window |
 | The rehearsal copy and its goal set | The owner |
 | The window: its day, and its hours | The owner |
