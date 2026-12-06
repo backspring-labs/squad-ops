@@ -1,0 +1,372 @@
+# 2.10 certification: pre-registration
+
+**Status: DRAFT. Nothing below is registered.** It registers when this file merges with §14 empty, before any
+run it names. Until then it is the Spark lane's draft, for the MacBook lane's read and the owner's adoption.
+§14 lists what is still to be supplied, and by whom.
+
+**Written by the Spark lane** on 2026-12-05, from the adopted plan's §3 (`docs/plans/2-10-0-plan.md`) and the
+owner's rulings of 2026-11-29 and 2026-12-05. The MacBook lane reads it before it merges, and supplies what only
+its host holds.
+
+## 1. What it counts
+
+The 2.10 claim (the plan's opening):
+
+> **A supervised Campaign makes three consecutive useful improvements to a private copy of a Roblox game:**
+> - at least two change gameplay, not only displayed text, and one of them extends an earlier accepted increment;
+> - each is verified by play and replayed against the earlier increments' frozen criteria;
+> - a seeded gameplay defect is recovered through the intended path;
+> - every failed attempt, return, repair, escalation and intervention is on the record.
+
+**The claim's first two lines are read on the counted Campaign alone** (§7), on one final deploy (§5). Its
+third is read on a Campaign of its own (§8), because a cycle that declares a fault is a diagnostic. The
+rehearsals before them (§11) are uncounted, and their outcomes are reported beside them.
+
+**The lines of the claim, and what reads each:**
+
+| Line of the claim | Read by |
+|---|---|
+| Three consecutive useful improvements | The counted Campaign's three accepted increments (§7), and the independent review's play (§10) |
+| At least two change gameplay, and one extends an earlier one | Each increment's stated player outcome and footprint, classed before development by §7's rule |
+| Each verified by play and replayed against the earlier criteria | Each increment's plays: its own named checks on the baseline and the candidate, and every earlier accepted increment's frozen criteria on the candidate |
+| A seeded gameplay defect recovered through the intended path | The seeded-defect Campaign (§8), labelled apart from the counted one |
+| Everything on the record | §12 |
+
+**What the claim is not.**
+- **Not a reliability claim.** One Campaign on one game says the path can do this once. Largely unattended
+  operation waits for further independent Campaigns, each pre-registered, with at least one on a second game (the
+  plan's D3).
+- **Not a claim about a new model or engine.** The stack is Phase 0's, kept as it was (§5).
+- **Not shown by tests.** Passing framework tests don't show that the game improved.
+
+## 2. The order
+
+1. **The prerequisites** (§3), each read and recorded.
+2. **The final deploy** (§5), once every prerequisite's code is on main, and the worker on the same commit.
+3. **The opening checks** (§4), each recorded with its time.
+4. **The rehearsals** (§11), uncounted, until one passes whole with no new seam finding.
+5. **The sitting** (§9): the cases that need a person at the Mac.
+6. **The counted Campaign** (§7). No cycle of it declares a fault.
+7. **The seeded-defect Campaign, then the R5.38 diagnostic** (§8), each labelled apart, after the counted
+   Campaign so that neither can change it.
+8. **The independent review** (§10).
+9. **The record** (§12), with a disposition for each line of the claim.
+
+**A deploy that a rehearsal's finding changes is superseded.** The fix merges, the deploy is rebuilt from main, the
+opening checks are read again, and the rehearsal runs again. Nothing counted runs on a superseded deploy.
+
+## 3. The prerequisites
+
+Each is read on main before the final deploy, and recorded with what was read:
+
+| Prerequisite | Where it stands on 2026-12-05 |
+|---|---|
+| Phase 0's decision, with the stack it selects pinned (the plan's §3) | Ended at the owner's decision to keep the 27B on TensorFold 0.6.6. The recipe is §5's |
+| The three 2.9.1 worker changes (#3298, #3303, #3313), qualified together on main | Shipped in 2.9.1, and all three were in the worker's qualification of 2026-12-04. A qualification-scenario play on the final deploy's commit is read at the opening checks (§4). If adapter code changes before the final deploy, the MacBook lane requalifies on it |
+| A front reading can be tied to its play (#3303's remainder) | #3303 is closed |
+| Item 12: a lesson's drafting and replay cases are kept apart from the cases it is measured on, and what it would contaminate is left out of the figure (SIP-0110 §5as) | Shipped (#3374). #3297 stays open for one ask the plan's item 12 doesn't make: a lesson's literal values checked against open items when it is drafted or approved. At launch the counted Project holds no approved lesson (§5) |
+| A proposal reads a map of the place (SIP-0117 R5.39, R5.46) | Read live on 2026-12-05: a start-only map reached a proposal on the Spark, and its GUI-state checks read under the map's roots |
+| A scenario that holds a key (SIP-0117) | Proved live on Studio 0.749 by the MacBook lane on 2026-12-05 |
+| A Campaign-level repair is told what stopped the failed cycle's plays (#3272) | Open: its played proof's second launch waits on the worker's window |
+| The headline's other items (1 to 4, 6 to 11) | Closed, but for item 5's remainder (#3334), which the certification doesn't use |
+
+**Item 5's remainder is not a prerequisite.** A squad's client specs under the framework's own runner (SIP-0118
+R5.17) aren't built. The certification's QA writes the headless specs the product's own runner collects, as 2.8's
+did.
+
+## 4. The window
+
+**The window is the owner's to declare.** The owner names it to the MacBook lane, in that lane's session, and the
+dedicated window's values in the worker's settings are written on the owner's own word (the 2.9 plan's D16). No
+lane writes them unasked.
+
+**It is sized before it is declared** (§13): the counted Campaign's budget, the seeded defect's repair, the R5.38
+diagnostic and a margin.
+
+**Checks before anything plays, each recorded with its time (ET):**
+
+1. **The worker's declared window covers the run's budget from the moment of launch.** The MacBook lane reads it
+   from the worker's settings and gives its two times in its go. On 2026-12-05 a diagnostic's plays were refused
+   for a window a week old, which neither lane's launch reading had named.
+2. **Remote execution is bound.** The Spark's `SQUADOPS__REMOTE_EXECUTION__PROVIDER` is `runtime_api` for the
+   window and its rehearsals, and is set back to `none` when the window closes.
+3. **What loaded.** `verify_loaded.py` reads every row ok on the final deploy, and the deploy record's id is
+   written into the window's record with its commit.
+4. **The worker is serving, on the deploy's commit.** `squadops workers list` shows the MacBook's worker online,
+   serving `roblox-studio` `play_scenario` and `read_place_state`, and the MacBook lane names its session and
+   commit.
+5. **The Studio the worker is proved on is the one running.** The pin, as the MacBook lane holds it on
+   2026-12-05:
+   - Studio `0.749.0.7491426`, channel `production`;
+   - tools `41:12cc39229730ebbf25260a0638a24c483e861eedbdb0824dbe256ae3320cd288`, in SIP-0117 R5.45's form: every
+     tool's name, and the definitions of the tools the worker calls;
+   - the qualification record `5eed674b31369e166515ba1fa853fcdb04c180c690e16532de1744e37d2ea031`, schema
+     `squadops.studio-qualification/3`, recorded 2026-12-04, passed;
+   - the qualification scenario, frozen digest
+     `sha256:4c660da51d2b6aa81a1fe8e5a9f0d42504a45540e293bbab5087eb364688bf93`. Its content is the product's and
+     is not reproduced here.
+
+   The worker's start resets the tool and relaunches Studio, and each play checks the proof, so a called tool
+   that changed refuses the first play as not proved. A pin that moves before the window is written here as an
+   amendment (§17). A qualification-scenario play on the final deploy's commit is read here, before the first
+   Campaign.
+6. **The Mac is unlocked, idle and on AC,** read by the MacBook lane at launch with the time of each reading. The
+   reading is recorded. What protects each play is the worker's own front check (SIP-0117 R5.37): before every
+   play that has an input action it reads the window, the lease, the idle counter (at or over its threshold, 300
+   s), the lock and the console session, and the idle counter again; just before the first input action it reads
+   the lease and the window again; and before every input action, the lock.
+   - **A person at the Mac within five minutes of an input play gets that play refused,** `not_executed`. §12
+     counts it as non-execution, never as the squad's failure.
+   - **What the check doesn't see:** a person who arrives during a play without locking the screen. The idle
+     counter isn't read after the activation. So the record says who was at the Mac through the run.
+   - **A play with no input action,** such as a place map's start read, reads none of these.
+7. **The box holds no other work.**
+
+**When the window closes:** at its declared end, or at the first thing that needs the owner outside the sitting.
+The provider goes back to `none`. A Campaign still running at the close is aborted by the supervisor, which is an
+intervention (§6), and its increment is reported as not completed.
+
+## 5. What it runs on
+
+- **The deploy:** one final deploy of main, named by its deploy record's id and commit when it is made.
+- **The stack:** Phase 0's, kept. The 27B on TensorFold 0.6.6, by production's recipe
+  (`infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.yaml`), frozen. The recipe's sha256 and the
+  effective configuration the engine reports are written into the record (SIP-0113 §10af).
+- **The squad:** `game-dev-roblox`, under the `game_dev_roblox` development profile.
+- **The game** (the plan's D3): a fresh private copy of Tower Ascension, registered as a new Project. Its
+  repository holds no SquadOps file placed there for this run.
+- **The goal set:** one the squad hasn't seen, registered by the owner (SIP-0115). §14.
+- **The place's states:** the Project's Development Configuration declares the states past the start that the
+  increments need, registered by the owner (SIP-0117 R5.46). With none, the map is the start of a play alone, and
+  an increment whose outcome shows only past the title screen is proposed against a map that doesn't hold it.
+  §14.
+- **The lessons:** none. Lessons are matched by Project, so a fresh Project holds no approved lesson, each cycle's
+  snapshot is empty, and the first-pass figure (§12) has no exclusions: its count is the proposals. This is read
+  from the Project's lessons at launch. If the owner carries a lesson into it, SIP-0110 §5as applies and this
+  file says so by an amendment before the run: a lesson approved before its replay cases were recorded is left out
+  as `replay_cases_unknown`, and every proposal it is supplied to drops out of the figure.
+- **The supervisor:** the operator's API client (SIP-0115), signed in as the `campaign-supervisor` role. Neither
+  lane. §6.
+- **The worker:** the MacBook's, with Studio on the pinned channel. §14.
+
+**Held-out separation.** The held-out scenarios (§10) are outside the repository, the Project's record, the
+product and every agent's container. The squad sees a goal, never a held-out step or check.
+
+## 6. The supervisor's authority (the plan's D5, ruled 2026-12-05)
+
+The owner ruled these on 2026-12-05, in the Spark session, on the Spark lane's recommendation of the same day.
+From here they are this file's, and are amended here.
+
+- **What the supervisor rules.** Each is a permitted action and no intervention:
+  - at the increment gate, it approves a proposal, returns it for revision, or rejects it;
+  - it starts, pauses and aborts a Campaign, and resumes its own pause.
+- **The bar for a ruling** is the 2.8 demonstration's amendment 12e, as 2.9 used it:
+  - it approves a proposal whose named assertions fail on the baseline and can pass only when the increment works;
+  - it returns one whose check would pass on broken work, naming the defect;
+  - before it rules, it reads each scenario for the three shapes that end an increment at its baseline read (a
+    named assertion using `not_equals` on the element the change adds; a setup action that needs that element; a
+    precondition on that element), and each literal path in the footprint and the criteria against the baseline
+    tree and the place's map;
+  - each ruling's notes stand alone: they say what was read.
+- **A rejection is the supervisor's here.** In 2.8 it stayed the owner's. The window runs without the owner, so a
+  rejection that waited for them would stop it. Each rejection is recorded with its reason, and counts against the
+  proposals approved on the first pass.
+- **What stays the owner's:**
+  - resuming an escalation, a limit's pause or the owner's own pause (`campaigns:control`, which the supervisor's
+    role doesn't hold);
+  - approving a lesson or a held-out scenario;
+  - anything published or merged outside the Campaign's branch;
+  - any amendment to this file.
+- **The escalation boundaries.** The supervisor escalates, and never works around: anything that needs a
+  permission its role lacks; a change of scope or of a requirement; a declared coverage gap that covers an
+  increment's main player outcome. An escalated Campaign isn't resumed inside the window: it is reported as
+  escalated, and its increment as not completed.
+- **How an intervention is counted.** An intervention is any action that changes a Campaign's course and isn't a
+  gate ruling: a pause, an abort, a rerun, a restart of a service or the worker, the owner's resume. Each is
+  recorded with its time (ET), who, what, why and which cycle, and counted in one of three columns: the
+  supervisor's, a lane's, or a person's.
+- **What a timeout does.** What the Campaign already does (SIP-0109 §9.2, §9.5): when a seat's ruling bound
+  passes, it writes that seat's `ruling_overdue` row once for the proposal's version, stays `awaiting_ruling`, and
+  nothing proceeds unapproved. A timeout never approves and never rejects. It is counted as the supervisor's
+  lateness. A Campaign still unruled when the window closes is aborted by the supervisor.
+
+**What the lanes do in the window.** They operate the two boxes: the deploy, the worker, the readings. They rule no
+gate and answer no escalation. Each thing a lane does that changes a Campaign's course is an intervention in the
+lane's column.
+
+## 7. The counted Campaign
+
+**One Campaign, three consecutive increments,** from the goal set (§5), supervised under §6.
+
+**Each increment has,** before any development: a stated player outcome, a bounded footprint, acceptance
+criteria, and the supervisor's ruling.
+
+**The mix, read before development.** At least two of the three change gameplay behaviour, and one of those
+extends an earlier accepted increment of this Campaign.
+- **A gameplay increment** changes a rule, an interaction, a challenge or a progression: something the player
+  does or that happens to them, with a measurable outcome. An increment whose whole footprint changes displayed
+  text or layout isn't one.
+- **The class is the supervisor's reading of the proposal,** written into its ruling's notes, and the independent
+  review reads it again (§10).
+- **If the goal set's next item would leave the mix unmet,** the Campaign still runs it. The line of the claim is
+  then reported as not met. The mix is never arranged by picking items by hand.
+
+**The checks, for every increment:**
+- its criteria are frozen before development;
+- each named check executes and fails on the baseline, then executes and passes on the candidate;
+- every earlier accepted increment's frozen criteria are replayed on each candidate, by the same digests.
+
+**What ends it.** The third accepted increment; the Campaign's own limits; an escalation; or the window's close.
+An increment the Campaign abandons is recorded as attempted and not accepted, and counts.
+
+## 8. The seeded defect, and the R5.38 diagnostic
+
+**The seeded defect is a Campaign of its own, labelled apart.** A cycle that declares a fault is a diagnostic (the
+fault registry's rule, SIP-0109 §24ep). So no increment of the counted Campaign carries one, and the third line of
+the claim is read here.
+
+**What keeps them apart is the profile and the label, and nothing else.** The verification-set driver refuses to
+count a roll that declares a fault. Nothing in a Campaign's own path refuses it. The counted Campaign runs under
+`campaign-increment-source`, which declares none, and the opening checks read that from its policy. The
+seeded-defect Campaign's record names its profile and its fault beside every reading.
+
+- **What it is:** a one-increment Campaign on the same copy and deploy, from a goal-set item that changes a
+  rule, under the request profile `campaign-increment-source-wrong-rule`. The increment's first development
+  emission has a rule's number raised by one (`luau_rule_number_off_by_one`): the candidate plays, a named check
+  executes and fails with the two values, and the squad repairs it.
+- **The path named here: the run's own correction** (2.9's in-run repair). A gameplay defect is a behaviour that
+  plays and is wrong, so its check executes and fails. §10 row 8 is the path for a candidate the verifier
+  couldn't read, and that path's evidence is #3272's proof, which is run apart from this.
+- **Two conditions, read on the profile before launch:**
+  - its `max_correction_attempts` is at least 1. The row-8 diagnostics' profiles set 0;
+  - the fault applies to the task's first attempt only, so the correction's own emission is never injected
+    again, and a Campaign-level repair or retry builds without it.
+- **Seeded means the fault changed something.** The dev agent's log names the file and the line it changed. An
+  increment with no rule's number to raise is left unchanged, the run reads as not seeded, and the line of the
+  claim is reported as not shown. The goal-set item is chosen so that its change states a number.
+- **Recovered means:** the failed check is one the seeded number breaks; the correction's repair changes the
+  seeded line; the retest executes and passes; and the increment is accepted with no intervention.
+- **What it is evidence of:** the repair path, once. It says nothing about how often a squad writes such a
+  defect, and its accepted increment is not one of the three.
+
+**R5.38 on the live path, as its own diagnostic** (the owner, 2026-11-29). A separate, uncounted Campaign under
+`campaign-increment-source-client-stops-corrected`: a candidate's attributed setup failure is repaired in the
+run, the repair is kept, and an assertion that then executes and fails is the next round's failure. It doesn't
+count toward the increments.
+
+## 9. The sitting
+
+**The cases that need a person at the Mac** are 2.9's, since the worker's front logic (SIP-0117 R5.37) hasn't
+changed since: case 3 and 3b, a person's input arriving, refused; and case 4b, a locked screen, refused and never
+unlocked. They can't be stood in for: a declared user activity doesn't move the idle counter the worker reads. The
+2.9 pre-registration's amendment 13g measured it (`caffeinate -u -t 1` left the counter running: 48,320.55 s
+before, 48,321.66 s just after), and withdrew the stand-in. In 2.9 cases 3 and 3b were not run, by the owner's
+ruling (the 2.9 cut record).
+
+**What this file must name before it registers** (§14): the sitting's time and length, which cases it holds, and
+what is recorded if nobody attends. A sitting nobody attends is recorded as not held, and its cases as not shown.
+
+**It is its own kind of evidence** (§12): the owner-present safety checks. It stands in for nothing else, and
+nothing stands in for it.
+
+## 10. The held-out scenarios, and the independent review
+
+**Held-out scenarios.** Frozen before development, outside the repository and the squad's view, under the
+held-out rules (SIP-0113 §4.1).
+- **Who drafts them:** the lanes, as a held-out suite drafted under the supervisor's identity.
+- **Who approves them:** the owner, after having them reviewed outside (the owner, 2026-11-29). Neither lane
+  approves one.
+- **What they read:** each increment's outcome as a player would meet it, by steps the squad never saw.
+- **When they run:** on the Campaign's accepted result, after it ends.
+
+**The independent review.** A person who didn't rule the gates plays the result and reads the record. They
+confirm whether each change is useful and whether the game still plays. Their name, and when they play, are §14's.
+
+## 11. The rehearsals (uncounted)
+
+- **What a rehearsal is:** a Campaign of the same shape on a rehearsal copy of the game, with a goal set that
+  isn't the counted one, on the final deploy.
+- **The exit rule, stated before the first:** one rehearsal that passes whole with no new seam finding. A finding
+  supersedes the deploy (§2).
+- **The budget:** four rounds. The record says how many it took, which is evidence about the path.
+- **What they must exercise before the counted run:** a two-increment Campaign with a gameplay increment; a
+  return at the gate and its revision; a replay of an earlier increment's criteria; and, as a Campaign of its
+  own, the seeded defect's whole path once (the scenario fails on the seeded value, the correction changes the
+  seeded line, the retest passes).
+- **What they don't use:** the counted goal set, or any held-out scenario.
+
+## 12. What is reported
+
+**Three kinds of evidence, kept apart in the record.** None stands in for another:
+1. the owner-present safety checks: the sitting (§9);
+2. the supervised autonomous run: the counted Campaign (§7, §8);
+3. the independent review after it (§10).
+
+**The record holds** every attempted increment, including abandoned ones; every failed Campaign; and every
+return, correction, repair, regression, escalation, timeout and intervention.
+
+**What is tracked:**
+- accepted useful increments, against those attempted;
+- the proposals approved on the first pass;
+- baseline discrimination (each named check failed on the baseline) and broken-build detection;
+- whether repairs succeeded, and whether escalations were correct;
+- end-to-end time, and Studio plays per accepted increment;
+- regressions, unverified coverage and unresolved gaps;
+- interventions, in three columns: the supervisor's, a lane's, a person's;
+- the improvements a player can see, as shown.
+
+**Non-execution is counted beside failure.** Every play that didn't execute is listed with its reason. On
+2026-12-05 four plays were refused by the worker's window, and none was a failure of the squad's work.
+
+**A disposition for each line of the claim:** met, not met, or not shown, with its evidence.
+
+**A private product.** The record gives counts, ids, times and digests. It names none of the product's paths,
+texts or values.
+
+## 13. Sizes
+
+From 2.9's timings and the plan's §3:
+- **One increment:** 25 to 40 minutes. **Two:** 80 to 90 minutes, with one return at each gate.
+- **Three increments:** 3 to 4 hours with returns, by the plan's budget. **The seeded-defect Campaign and the
+  R5.38 diagnostic:** one increment each, with a correction. The independent review's play is after them.
+- **Each place map read:** one play for each declared state, read again on each new baseline. On 2026-12-05 the
+  start's read took 96 seconds. With two states declared past the start, each new baseline costs three reads, each
+  about that long plus its route.
+- **The window asked for:** six hours for the counted Campaign and the two labelled Campaigns, and a separate
+  sitting.
+
+## 14. Still to be supplied before this registers
+
+| What | Who |
+|---|---|
+| The sitting: its time and its length, and what is recorded if nobody attends (its cases are §9's) | The owner |
+| The fresh copy of the game, registered as a Project | The owner |
+| The goal set the squad hasn't seen | The owner |
+| The place's states past the start, registered in the Project's configuration | The owner, from the MacBook lane's declaration |
+| The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed and approves |
+| The independent reviewer, and when they play | The owner |
+| The seeded gameplay fault and its request profile (#3452, SIP-0109 §24ep), on main and deployed; its whole path shown at a rehearsal | The Spark lane |
+| #3272's played proof | The Spark lane, on the worker's next window |
+| The rehearsal copy and its goal set | The owner |
+| The window: its day, and its hours | The owner |
+
+## 15. What the evidence doesn't cover
+
+- **A second game, or a second Campaign on this one.** §1.
+- **A game with no title screen, or one whose GUI is built late.** The place's map is read at the states this
+  Project declares.
+- **Multiplayer.** A criterion that needs more than one client is a declared gap (item 7).
+- **Client code headless.** §3.
+- **The seeded defect's kind.** One fault, one increment.
+
+## 16. If it misses
+
+- **A line of the claim not met:** the record says which and why. The cut's decision is the owner's.
+- **The Campaign ends early** (an escalation, its limits, the window's close): the increments accepted are
+  reported, the rest as not completed. It isn't run again inside the window.
+- **A seam finding in the counted run:** it is recorded and fixed after the window. The counted run isn't repeated
+  to get a cleaner one: a second counted Campaign is a new pre-registration.
+
+## 17. Amendments
+
+None yet. Each is added here, dated, before the run it changes.
