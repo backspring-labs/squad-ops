@@ -67,12 +67,12 @@ Each is read on main before the final deploy, and recorded with what was read:
 | Item 12: a lesson's drafting and replay cases are kept apart from the cases it is measured on, and what it would contaminate is left out of the figure (SIP-0110 §5as) | Shipped (#3374). #3297 stays open for one ask the plan's item 12 doesn't make: a lesson's literal values checked against open items when it is drafted or approved. At launch the counted Project holds no approved lesson (§5) |
 | A proposal reads a map of the place (SIP-0117 R5.39, R5.46) | Read live on 2026-12-05: a start-only map reached a proposal on the Spark, and its GUI-state checks read under the map's roots |
 | A scenario that holds a key (SIP-0117) | Proved live on Studio 0.749 by the MacBook lane on 2026-12-05 |
-| A Campaign-level repair is told what stopped the failed cycle's plays (#3272) | Open: its played proof's second launch waits on the worker's window |
-| The headline's other items (1 to 4, 6 to 11) | Closed, but for item 5's remainder (#3334), which the certification doesn't use |
+| A Campaign-level repair is told what stopped the failed cycle's plays (#3272) | Closed on 2026-12-06: the played proof's second launch held its four predictions (SIP-0109 §24er) |
+| The headline's other items (1 to 4, 6 to 11) | Closed. Item 5 closed on its 2.10 part on 2026-12-06 (SIP-0118 R5.21); what it left is #3464 and #3462, which the certification doesn't use |
 
-**Item 5's remainder is not a prerequisite.** A squad's client specs under the framework's own runner (SIP-0118
-R5.17) aren't built. The certification's QA writes the headless specs the product's own runner collects, as 2.8's
-did.
+**Item 5's remainder is not a prerequisite.** A squad's client specs under the framework's own runner aren't
+asked of a squad: nothing asks a test task for one, and the owner placed that design in 2.11 (SIP-0118 R5.21,
+#3462). The certification's QA writes the headless specs the product's own runner collects, as 2.8's did.
 
 ## 4. The window
 
@@ -135,6 +135,11 @@ intervention (§6), and its increment is reported as not completed.
 - **The squad:** `game-dev-roblox`, under the `game_dev_roblox` development profile.
 - **The game** (the plan's D3): a fresh private copy of Tower Ascension, registered as a new Project. Its
   repository holds no SquadOps file placed there for this run.
+  - **Registered on 2026-12-06 as `prj-z-tower-cert-2-10`:** a private repository holding the earlier copy's main
+    at `0beaac09`, the commit the worker's qualification and the place's readings are known at, with nothing
+    added. Development Configuration revision 1 is the earlier Project's revision 3, reserved paths included. Its
+    baseline was captured the same day: `luau_tests` PASS.
+  - **The rehearsal copy** (§11) is `prj-z-tower-rehearsal-2-10`, made the same way from the same commit.
 - **The goal set:** one the squad hasn't seen, registered by the owner (SIP-0115). §14.
 - **The place's states:** the Project's Development Configuration declares the states past the start that the
   increments need, registered by the owner (SIP-0117 R5.46). With none, the map is the start of a play alone, and
@@ -337,18 +342,20 @@ From 2.9's timings and the plan's §3:
 
 ## 14. Still to be supplied before this registers
 
-| What | Who |
-|---|---|
-| The sitting: its time and its length, and what is recorded if nobody attends (its cases are §9's) | The owner |
-| The fresh copy of the game, registered as a Project | The owner |
-| The goal set the squad hasn't seen | The owner |
-| The place's states past the start, registered in the Project's configuration | The owner, from the MacBook lane's declaration |
-| The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed and approves |
-| The independent reviewer, and when they play | The owner |
-| The seeded gameplay fault and its request profile (#3452, SIP-0109 §24ep), on main and deployed; its whole path shown at a rehearsal | The Spark lane |
-| #3272's played proof | The Spark lane, on the worker's next window |
-| The rehearsal copy and its goal set | The owner |
-| The window: its day, and its hours | The owner |
+**The owner, 2026-12-06, in the Spark session,** asked the Spark lane to do each row it can do itself and to
+bring them only what it can't. The rows read as they stand after that.
+
+| What | Who | Where it stands |
+|---|---|---|
+| The fresh copy of the game, registered as a Project | The Spark lane | Done 2026-12-06: `prj-z-tower-cert-2-10` (§5) |
+| The rehearsal copy | The Spark lane | Done 2026-12-06: `prj-z-tower-rehearsal-2-10` (§5) |
+| The goal set the squad hasn't seen, and the rehearsals' goal set | The Spark lane drafts each as outcomes with no method, from the game's own planning documents; the MacBook lane reads them; the owner is shown the counted set's items outside the repository and may refuse any | To draft |
+| The place's states past the start, registered in each Project's configuration | The MacBook lane declares them; the Spark lane submits the revision | Asked of the MacBook lane 2026-12-06 |
+| The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed outside and approves. Neither lane approves one | After the goal set |
+| The seeded gameplay fault and its request profile (#3452, SIP-0109 §24ep), on main and deployed; its whole path shown at a rehearsal | The Spark lane | Open |
+| The window: its nights and hours, for the rehearsals and the counted run | The owner, to the MacBook lane in its session (§4). The Spark lane recommends a standing nightly window through the certification, since each rehearsal needs the worker too | The owner's |
+| The sitting: its time and its length, and what is recorded if nobody attends (its cases are §9's) | The owner. The Spark lane recommends the first 15 minutes of the counted window | The owner's |
+| The independent reviewer, and when they play | The owner. The Spark lane recommends the owner, who rules no gate under §6, the day after the counted run | The owner's |
 
 ## 15. What the evidence doesn't cover
 
