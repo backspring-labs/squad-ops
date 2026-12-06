@@ -25,6 +25,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ### Added
 
+- **A skills replay runs an answer's client specs** (#3334; SIP-0118 R5.20): `run_authoring_replay.py` never lays
+  a client spec into its copy of the product, and runs each on the framework's own runner, on the built change and
+  before it. A case can expect `client_specs_pass`, `client_specs_discriminate` or `no_client_spec`. Two cases files
+  (`roblox-client-specs@1` and its control) name nothing of any product.
 - **A client spec is an artifact of its own type, and reaches no tree** (#3334; SIP-0118 R5.19): a `qa.test`
   emission's `<Name>.client.spec.luau` is stored as `client_spec` and is never written to a workspace, a candidate,
   a tree a suite or a check runs on, or a Campaign's branch. One set

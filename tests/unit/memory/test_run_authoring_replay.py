@@ -980,3 +980,227 @@ def test_the_attribute_rule_reads_the_names_the_checkout_sets(tmp_path):
         "S1: steps 1 reads the attribute Docked, which the baseline doesn't set and the change "
         "doesn't say it adds"
     ]
+
+
+# --- an authoring's client specs, on the framework's own runner (SIP-0118 R5.19) ---------------
+
+_BREW = "return { strength = 4 }\n"
+_HUD = (
+    'local brew = require(game:GetService("ReplicatedStorage").Shared.Brew)\n'
+    'game:GetService("Players").LocalPlayer:SetAttribute("Strength", brew.strength * 2)\n'
+)
+_HUD_SPEC_HEAD = """
+local function hud()
+	local scripts = game:GetService("StarterPlayer").StarterPlayerScripts
+	local folder = scripts:FindFirstChild("Client")
+	return folder and folder:FindFirstChild("Hud")
+end
+"""
+_PROVES = (
+    _HUD_SPEC_HEAD
+    + """
+test("the hud shows twice the strength", function()
+	check.truthy(hud(), "the Hud script")
+	client.start(hud())
+	check.equal(game:GetService("Players").LocalPlayer:GetAttribute("Strength"), 8, "strength")
+end)
+"""
+)
+_PROVES_NOTHING = """
+test("the brew has a strength", function()
+	check.equal(require(game:GetService("ReplicatedStorage").Shared.Brew).strength, 4, "strength")
+end)
+"""
+_NEEDS_THE_CHANGE_TO_LOAD = """
+local hud = game:GetService("StarterPlayer").StarterPlayerScripts.Client.Hud
+
+test("the hud shows twice the strength", function()
+	client.start(hud)
+	check.equal(game:GetService("Players").LocalPlayer:GetAttribute("Strength"), 8, "strength")
+end)
+"""
+_WRONG = (
+    _HUD_SPEC_HEAD
+    + """
+test("the hud shows the strength", function()
+	check.truthy(hud(), "the Hud script")
+	client.start(hud())
+	check.equal(game:GetService("Players").LocalPlayer:GetAttribute("Strength"), 4, "strength")
+end)
+"""
+)
+_CHANGE = [{"name": "src/Client/Hud.local.luau", "content": _HUD}]
+
+
+@pytest.fixture
+def game(tmp_path):
+    """An invented game before its change: one shared module and no client script."""
+    product = tmp_path / "game"
+    (product / "src" / "Shared").mkdir(parents=True)
+    (product / "src" / "Shared" / "Brew.luau").write_text(_BREW)
+    (product / "tests").mkdir()
+    (product / ".git").mkdir()
+    return product
+
+
+def _tree(root: Path) -> list[str]:
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*"))
+
+
+@pytest.mark.parametrize(
+    ("spec", "passed", "failed", "reason"),
+    [
+        (
+            _PROVES,
+            ["tests/Hud.client.spec.luau > the hud shows twice the strength"],
+            [],
+            "discriminates",
+        ),
+        (
+            _PROVES_NOTHING,
+            ["tests/Hud.client.spec.luau > the brew has a strength"],
+            [],
+            "no_baseline_failure",
+        ),
+        (
+            _NEEDS_THE_CHANGE_TO_LOAD,
+            ["tests/Hud.client.spec.luau > the hud shows twice the strength"],
+            [],
+            "only_setup_failures",
+        ),
+        (
+            _WRONG,
+            [],
+            ["FAILED tests/Hud.client.spec.luau > the hud shows the strength"],
+            "fails_on_candidate",
+        ),
+    ],
+    ids=[
+        "fails at a check before the change and passes on it",
+        "passes before the change too",
+        "can't load before the change",
+        "fails on the change",
+    ],
+)
+def test_a_client_spec_is_run_from_outside_the_product_before_its_change_and_on_it(
+    lune, game, spec, passed, failed, reason
+):
+    """Bugs caught: a client spec written into the product's copy (or the checkout); a spec
+    judged on one tree only, so one that proves nothing reads as proving its change; the
+    change's files missing from the tree a spec runs on."""
+    before = _tree(game)
+    artifacts = [
+        {"name": "tests/Brew.spec.luau", "content": "-- the suite's own\n"},
+        {"name": "tests/Hud.client.spec.luau", "content": spec},
+    ]
+
+    reading = runner.client_spec_readings(game, artifacts, beneath=_CHANGE)
+
+    assert reading == {
+        "emitted": ["tests/Hud.client.spec.luau"],
+        "passed": passed,
+        "failed": failed,
+        "discrimination": {"tests/Hud.client.spec.luau": reason},
+    }
+    assert _tree(game) == before
+
+
+def test_two_client_specs_of_one_file_name_are_told_apart_by_their_emitted_paths(lune, game):
+    """Bug caught (the MacBook lane's read): each spec named by its file name alone, so two in
+    two directories were refused together and the answer read as having no reading."""
+    same_name = [
+        {"name": "tests/Hud.client.spec.luau", "content": _PROVES},
+        {"name": "tests/more/Hud.client.spec.luau", "content": _PROVES_NOTHING},
+    ]
+
+    reading = runner.client_spec_readings(game, same_name, beneath=_CHANGE)
+
+    assert reading == {
+        "emitted": ["tests/Hud.client.spec.luau", "tests/more/Hud.client.spec.luau"],
+        "passed": [
+            "tests/Hud.client.spec.luau > the hud shows twice the strength",
+            "tests/more/Hud.client.spec.luau > the brew has a strength",
+        ],
+        "failed": [],
+        "discrimination": {
+            "tests/Hud.client.spec.luau": "discriminates",
+            "tests/more/Hud.client.spec.luau": "no_baseline_failure",
+        },
+    }
+
+
+def test_a_path_the_runners_lines_cant_carry_is_the_answers_failure(lune, game):
+    """What the answer's own files caused is a finding, never ``not_run``."""
+    spaced = [{"name": "tests/The Hud.client.spec.luau", "content": _PROVES}]
+
+    reading = runner.client_spec_readings(game, spaced, beneath=_CHANGE)
+
+    assert reading["passed"] == [] and "not_run" not in reading
+    [why] = reading["failed"]
+    assert why.startswith("the client specs can't be run as emitted: a spec's name is one word")
+
+
+def test_a_box_without_lune_gives_no_run_and_holds_nothing_against_the_answer(game, monkeypatch):
+    """Bug caught (the MacBook lane's read): a run the box didn't give counted as the client
+    specs failing, so every answer that emitted one read as the skill's failure."""
+    import squadops.cycles.luau_client_spec as entry
+    from squadops.memory.skill_replay import judge
+
+    monkeypatch.setattr(entry.shutil, "which", lambda name: None)
+    artifacts = [{"name": "tests/Hud.client.spec.luau", "content": _PROVES}]
+
+    reading = runner.client_spec_readings(game, artifacts, beneath=_CHANGE)
+
+    assert reading["passed"] == [] and reading["failed"] == []
+    assert reading["not_run"].startswith("the client-spec runner gave no reading: ")
+    assert reading["discrimination"] == {
+        "tests/Hud.client.spec.luau": "not_run: " + reading["not_run"]
+    }
+    judged = judge(
+        {"client_specs_pass": True, "client_specs_discriminate": True},
+        {"success": True, "artifacts": artifacts},
+        specs={"client": reading},
+    )
+    assert judged["verdict"] == "not_judged"
+    assert len(judged["findings"]) == 2
+    assert all(
+        "were not run: the client-spec runner gave no reading" in f for f in judged["findings"]
+    )
+
+
+def test_an_answer_with_no_client_spec_reads_empty_and_runs_nothing(game, monkeypatch):
+    import squadops.cycles.luau_client_spec as entry
+
+    monkeypatch.setattr(entry, "run_client_specs", lambda *a, **k: pytest.fail("ran"))
+
+    assert runner.client_spec_readings(
+        game, [{"name": "tests/Brew.spec.luau", "content": "x"}], beneath=_CHANGE
+    ) == {"emitted": [], "passed": [], "failed": [], "discrimination": {}}
+
+
+_REFUSES_A_CLIENT_SPEC = """\
+import pathlib, sys
+if list(pathlib.Path("tests").glob("*.client.spec.luau")):
+    print("FAIL tests/Hud.client.spec.luau [setup] the product's runner has no client global")
+    print("Tests: 0 passed, 0 failed, 0 errored, 1 setup, 1 total")
+    sys.exit(1)
+print("PASS tests/Shop.spec.luau > pays the bonus")
+print("Tests: 1 passed, 0 failed, 0 errored, 0 setup, 1 total")
+"""
+
+
+def test_a_client_spec_is_never_laid_into_the_products_copy_for_its_own_runner(checkout):
+    """Bug caught: the product's runner loading an emitted client spec from tests/ and failing
+    the suite on globals it doesn't have, or a client spec counted as one of the suite's specs."""
+    (checkout / "tests" / "run.py").write_text(_REFUSES_A_CLIENT_SPEC)
+    argv = (sys.executable, "tests/run.py")
+    client = {"name": "tests/Hud.client.spec.luau", "content": _PROVES}
+    suite = {"name": "tests/Shop.spec.luau", "content": "ok"}
+
+    both = runner.run_specs(checkout, [suite, client], argv)
+    alone = runner.run_specs(checkout, [client], argv)
+    judged = runner.spec_discrimination(checkout, [suite, client], argv)
+
+    assert both == {"passed": ["tests/Shop.spec.luau > pays the bonus"], "failed": []}
+    assert alone == {"passed": [], "failed": ["no emitted file is a *.spec.luau spec"]}
+    assert sorted(judged) == ["tests/Shop.spec.luau"]

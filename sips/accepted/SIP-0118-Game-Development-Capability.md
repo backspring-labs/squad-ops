@@ -91,7 +91,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
-| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; R5.18: that runner, called by nothing in a cycle yet; R5.19: a client spec is an artifact of its own type that reaches no tree, and how the runner is bound is agreed; the replay pair and the QA skill's text, the first binding that reports, and the `dev-pc` declaration remain) | **placed** | 2.10, #3334 |
+| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; R5.18: that runner, called by nothing in a cycle yet; R5.19: a client spec is an artifact of its own type that reaches no tree, and how the runner is bound is agreed; R5.20: a skills replay runs and judges an answer's client specs; the replay pair and the QA skill's text, the first binding that reports, and the `dev-pc` declaration remain) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (R5.13: the check; #3309 is SIP-0117 R5.44, and #3272's played proof stays open on its own issue) | **shipped** | 2.10 (PR #3431; closed #3339) |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
@@ -1106,6 +1106,68 @@ and must not say.
 - **Carrying accepted client specs forward needs a path of its own.** `ArtifactFilter.selects` refuses the set
   whatever a contract names, so a later `by_type` entry for `client_spec` would select nothing. That is deliberate:
   what a selection hands on becomes a workspace and a prompt, and no repair prompt is to see a client spec.
+
+### R5.20 A skills replay runs an answer's client specs, and judges them apart from the suite (2026-12-06; R5.18, R5.19; SIP-0116 §17p; #3334; the 2.10 plan's item 5, its sixth part)
+
+**What changed.** R5.19 puts a replay pair before any change to the QA skill's text. The skills replay couldn't run
+one: it laid every emitted file into its copy of the product and read only the product's own runner. Now:
+- **A client spec is never laid into the product's copy.** The product's runner is handed the suite's files only
+  (`run_specs`, `spec_discrimination`). Before this, an emitted client spec would have been loaded from `tests/`
+  by the product's runner and failed the suite on globals it doesn't have.
+- **An answer's client specs are run by the framework's own runner** (`client_spec_readings`), from outside the
+  copy, on this box's Lune: together on the built change, and each alone before the change and on it. The two
+  readings of each are judged by the Campaign's own rule (`discrimination_on_runner`), as a suite's spec is.
+- **Three expectations a case can state** (`squadops.memory.skill_replay`):
+
+  | expectation | met when |
+  |---|---|
+  | `client_specs_pass` | the answer emits a client spec, and on the built change every test of theirs passes |
+  | `client_specs_discriminate` | each one, run alone, fails at a check before the change and passes on it |
+  | `no_client_spec` | the answer emits none |
+
+  An expectation of a reading that nothing was run for is `not_judged`, never met. The suite's reading never
+  credits a client spec.
+- **A run the box didn't give holds nothing against the answer.** No Lune, or a runner that timed out or ended
+  without its summary, reads `not_run` with its reason, for the whole reading and for one spec's two runs, and
+  the judge reads it `not_judged`, as it reads a suite with no checkout. What the answer's own files caused is
+  a finding: a path the runner's lines can't carry, or output the reader can't read.
+- **A client spec is named by its emitted path,** so two of one file name in two directories are told apart.
+- **Two cases files, which name nothing of any product:** `roblox-client-specs@1` (the captured test task whose
+  change holds a client script: the suite is still owed, and the client spec passes and discriminates) and
+  `roblox-client-specs-none@1`, its control (a change with no client script: the suite, and no client spec).
+
+**The runner's first readings on a product** (the Spark, 2026-12-06; counts only). R5.18 said the runner had run on
+no product. On the private product's checkout at the captures' commit, with one stored `qa.test` capture's change
+laid over it:
+- the provider's placements read 137 scripts before the change and 138 on it;
+- the client script the change touches is a module. Started on the stand-in and stepped two seconds, it raised
+  0 errors and left 0 threads waiting, before the change and on it.
+
+Both cases are valid on stored captures (`--validity-only`): the client case on a capture of 2026-11-28 (a prompt
+of 52,896 characters, 59,630 with its skills; the baseline is the capture less its skills, SIP-0116 §17ac) and
+the control on one of 2026-11-20 (59,618 and 66,352; as captured). The store holds 16 `qa.test` captures of
+2026-11-28 whose change holds a client script, 10 of them at the checkout's commit.
+
+**Evidence.** 25 tests.
+- Eight enter `client_spec_readings`, six of them under Lune on an invented game: a spec that proves its change,
+  one that passes before it too (`no_baseline_failure`), one that can't load before it (`only_setup_failures`),
+  one that fails on it, two of one file name in two directories, and a path the runner's lines can't carry. One
+  takes Lune away and reads `not_run`, judged `not_judged`. One emits no client spec and runs nothing. The
+  checkout is unchanged after a run.
+- One holds the product's runner to a copy with no client spec in it.
+- Sixteen read the judge by case, three of them refusing an expectation that contradicts itself.
+
+**Corrected before it merged, after the MacBook lane's read (2026-12-06, #3460).** As first written, a runner that
+gave no reading was a failing run, so on a box without Lune every answer that emitted a client spec read as the
+skill's failure; and each spec was named by its file name, so two of one name were refused together. Both are as
+described above now. The pair was launched on the earlier text, on a box with Lune and on answers whose client
+specs' names differ, so neither path was taken in it.
+
+**Not done here.** The pair itself: the candidate paragraph is run against today's skill on these captures, with
+its predictions registered on #3334 before the launch, and its record follows. The QA skill's text is unchanged.
+
+**Who ruled.** The Spark lane, under the owner's 2.10 grant (2026-12-01); the order (a pair before the text) is
+R5.19's, agreed by both lanes.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 

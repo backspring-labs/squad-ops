@@ -897,3 +897,166 @@ def test_a_misstated_compares_rule_is_refused(entry, says):
 
     with pytest.raises(SkillCasesError, match=says):
         read_cases(text)
+
+
+# --- an answer's client specs (SIP-0118 R5.19) -------------------------------------------------
+
+_CLIENT = {"name": "tests/Hud.client.spec.luau", "content": "x"}
+_SUITE = {"name": "tests/Brew.spec.luau", "content": "x"}
+_PASSING = {
+    "passed": ["tests/Hud.client.spec.luau > the hud shows the strength"],
+    "failed": [],
+    "discrimination": {"tests/Hud.client.spec.luau": "discriminates"},
+}
+
+
+@pytest.mark.parametrize(
+    ("expect", "artifacts", "specs", "verdict", "says"),
+    [
+        ({"client_specs_pass": True}, [_SUITE, _CLIENT], {"client": _PASSING}, "met", None),
+        (
+            {"client_specs_pass": True, "client_specs_discriminate": True},
+            [_SUITE],
+            {"client": _PASSING},
+            "not_met",
+            "the answer emitted no client spec",
+        ),
+        (
+            {"client_specs_pass": True},
+            [_CLIENT],
+            None,
+            "not_judged",
+            "client_specs_pass: the emitted client specs were not run",
+        ),
+        (
+            {"client_specs_pass": True},
+            [_CLIENT],
+            {"passed": ["tests/Brew.spec.luau > brews"], "failed": []},
+            "not_judged",
+            "client_specs_pass: the emitted client specs were not run",
+        ),
+        (
+            {"client_specs_pass": True},
+            [_CLIENT],
+            {
+                "client": {
+                    **_PASSING,
+                    "passed": [],
+                    "failed": ["FAILED tests/Hud.client.spec.luau > x"],
+                }
+            },
+            "not_met",
+            "0 passing and 1 failing: FAILED tests/Hud.client.spec.luau > x",
+        ),
+        (
+            {"client_specs_pass": True},
+            [_CLIENT],
+            {"client": {"passed": [], "failed": [], "discrimination": {}}},
+            "not_met",
+            "0 passing and 0 failing",
+        ),
+        (
+            {"client_specs_discriminate": True},
+            [_CLIENT],
+            {
+                "client": {
+                    **_PASSING,
+                    "discrimination": {"tests/Hud.client.spec.luau": "no_baseline_failure"},
+                }
+            },
+            "not_met",
+            "tests/Hud.client.spec.luau doesn't prove its change: no_baseline_failure",
+        ),
+        (
+            {"client_specs_discriminate": True},
+            [_CLIENT],
+            {"client": {**_PASSING, "discrimination": {}}},
+            "not_met",
+            "no emitted client spec was run before and after its change",
+        ),
+        (
+            {"client_specs_pass": True},
+            [_CLIENT],
+            {"client": {"passed": [], "failed": [], "not_run": "lune isn't installed"}},
+            "not_judged",
+            "client_specs_pass: the emitted client specs were not run: lune isn't installed",
+        ),
+        (
+            {"client_specs_discriminate": True},
+            [_CLIENT],
+            {
+                "client": {
+                    **_PASSING,
+                    "discrimination": {"tests/Hud.client.spec.luau": "not_run: lune_timed_out"},
+                }
+            },
+            "not_judged",
+            "tests/Hud.client.spec.luau was not run before and after its change: not_run: lune_t",
+        ),
+        (
+            {"client_specs_discriminate": True},
+            [_CLIENT],
+            {"client": {**_PASSING, "discrimination": {"tests/Hud.client.spec.luau": "not_run"}}},
+            "not_met",
+            "tests/Hud.client.spec.luau doesn't prove its change: not_run",
+        ),
+        ({"no_client_spec": True}, [_SUITE], None, "met", None),
+        (
+            {"no_client_spec": True},
+            [_SUITE, _CLIENT],
+            None,
+            "not_met",
+            "emitted a client spec where none was expected: tests/Hud.client.spec.luau",
+        ),
+    ],
+    ids=[
+        "emitted and passing",
+        "none emitted, said once for two expectations",
+        "emitted and nothing run",
+        "the suite's reading is not the client specs'",
+        "a failing test",
+        "a run that counted no test",
+        "a spec that passes before its change",
+        "no spec judged before and after",
+        "a run the box didn't give",
+        "one spec's runs the box didn't give",
+        "the rule's own not_run is still a finding",
+        "none expected, none emitted",
+        "none expected, one emitted",
+    ],
+)
+def test_an_answers_client_specs_are_read_from_the_frameworks_runner_only(
+    expect, artifacts, specs, verdict, says
+):
+    """Bugs caught: a client spec credited by the product runner's reading of the suite, or by
+    its mere emission; a run of nothing read as nothing failing; an answer with no client spec
+    met because there was nothing to fail."""
+    judged = judge(expect, {"success": True, "artifacts": artifacts}, specs=specs)
+
+    assert judged["verdict"] == verdict
+    if says is None:
+        assert judged["findings"] == []
+    else:
+        assert len(judged["findings"]) == 1
+        assert says in judged["findings"][0]
+
+
+@pytest.mark.parametrize(
+    ("expect", "says"),
+    [
+        ({"client_specs_pass": False}, "client_specs_pass is true, or left out"),
+        (
+            {"no_client_spec": True, "client_specs_pass": True},
+            "no_client_spec can't stand with an expectation of client specs",
+        ),
+        (
+            {"no_client_spec": True, "client_specs_discriminate": True},
+            "no_client_spec can't stand with an expectation of client specs",
+        ),
+    ],
+)
+def test_a_client_spec_expectation_that_contradicts_itself_is_refused(expect, says):
+    from squadops.memory.skill_replay import expectation_errors
+
+    assert [e for e in expectation_errors(expect) if says in e] != []
+    assert expectation_errors({"client_specs_pass": True, "client_specs_discriminate": True}) == []
