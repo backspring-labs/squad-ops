@@ -91,7 +91,7 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
-| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; R5.18: that runner, called by nothing in a cycle yet; binding it at a cycle's seams, where a client spec is kept and the QA skill's text remain, and the `dev-pc` declaration remains) | **placed** | 2.10, #3334 |
+| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; R5.18: that runner, called by nothing in a cycle yet; R5.19: a client spec is an artifact of its own type that reaches no tree, and how the runner is bound is agreed; the replay pair and the QA skill's text, the first binding that reports, and the `dev-pc` declaration remain) | **placed** | 2.10, #3334 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (R5.13: the check; #3309 is SIP-0117 R5.44, and #3272's played proof stays open on its own issue) | **shipped** | 2.10 (PR #3431; closed #3339) |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
@@ -1003,6 +1003,95 @@ keeps it for the spec to read), and a test holds that.
 **Who ruled.** R5.17 is the owner's ruling for a runner of the framework's own. The Spark lane built this part,
 which the adopted 2.10 plan gives it (item 5, D1). The MacBook lane read it on main the same day,
 after it merged, and its findings are the correction above.
+
+### R5.19 A client spec is kept as an artifact of its own type, and how the runner is bound to a cycle (2026-12-06; R5.17, R5.18; #3334; the 2.10 plan's item 5, its fifth part)
+
+**What is decided.** R5.17 left to the building PR where a client spec is kept, and which image runs it and where
+its result is read. Both lanes agreed the answers on 2026-12-06 (the Spark lane's proposal and the MacBook lane's
+read are on #3334). This part builds the first.
+
+**Where a client spec is kept.** It is an artifact of its own type, `client_spec`, and it is never written to
+the product.
+- A `qa.test` emission's file named `<Name>.client.spec.luau` is stored as one. It is known by its name, wherever
+  the author put it.
+- It reaches no tree: not a workspace, not a delivered candidate, not a tree a suite or a check runs on, not a
+  Campaign's branch. A spec written against the framework's `client` global is a SquadOps file, which the owner
+  ruled isn't stored with the product (SIP-0117 R5.46). It also has to stay away from the product's own runner,
+  which would load a spec under its `tests/` and fail on globals it doesn't have.
+- **The name is no reserved path.** Only a `qa.test` emission is read by it. A file of that name the product
+  already holds, or one a developer writes, is the product's and is treated as any other.
+- A `qa.test_repair` is not given a client spec to write. One in its emission is kept out of its artifacts and
+  named in its outputs, as the proposal outlet's block is (#1884).
+- A release's attached records leave one out by its name, as a place map and a play's screenshots are (#3348,
+  #3333): it carries the product's texts and instance paths.
+
+**One set says what reaches no tree.** Before this part, three lists kept artifacts out of trees and they
+disagreed: an allow-list of three workspace types, a list of evidence types, and the correction runner's own.
+Read on main at `8380c6b5`:
+
+| path that lays artifacts into a tree | what kept a new type out before | now |
+|---|---|---|
+| the run's delivered tree (`delivered_files`) | the allow-list | unchanged |
+| the delivered candidate (`squad_changes`) | nothing, for a file under one of the product's directories: a type outside the workspace's three was still the product's by its place | reads the set |
+| a later task's workspace, the increment's candidate and a prompt's files (`ArtifactFilter.selects`) | the selection's types, unless the selection names the producing task, which takes every type | reads the set first |
+| a failed task's files, forwarded to its repair and the verifier (`failed_task_artifacts`) | the proposal outlet only, by name | reads the set |
+| the correction's retest suite | the correction runner's list | that list is the evidence types and the set |
+| the tree a remote operation re-runs on | the evidence types only | reads the set too |
+| the verifier's candidate: its identity (`candidate_files`) and the tree on disk | the evidence types for the identity; nothing for the tree | both read the set |
+| the typed-acceptance seam (dev, builder, qa, a repair) | nothing: every emitted file was written and given the framework's checks for its extension | reads the set: not written, and given no check |
+
+`cycles.models.NEVER_IN_A_TREE_ARTIFACT_TYPES` holds the two types kept as written and laid nowhere: the proposal
+outlet and a client spec. A task's evidence about its own run stays with `EVIDENCE_ARTIFACT_TYPES`, which a re-run
+supersedes.
+
+**Not changed, deliberately:** the merge of a failed task's artifacts with its repair (`overlay_artifacts`). An
+accepted patch re-stores that list as the task's own, and the Campaign's next proposal reads the outlet from what
+is stored. Each tree built from the list reads the set instead.
+
+**What changes for the proposal outlet.** It was already kept out of the delivered tree, the retest and the
+forwarded files. It is now also kept out of the verifier's candidate and the typed-acceptance tree, where it was
+written as a file and read by nothing. A block under one of the product's directories is no longer delivered; at
+the root it was already left out, and it is no longer listed among the files an author emitted that aren't the
+product's.
+
+**The guard** (`tests/unit/architecture/test_stored_only_artifacts_reach_no_tree.py`, the MacBook lane's
+condition): each path above is run with one artifact of each type, placed under `tests/`, and the tree it builds
+is read. A census names every caller of the functions that write a tree (36 on this tree) with how it keeps these
+artifacts out, and a caller it doesn't name fails it.
+
+**How the runner will be bound, agreed and not built here:**
+- **A replay pair comes before any change to the QA skill's text** (R5.16), on a stored `qa.test` capture. The
+  paragraph it tests promises nothing about what a player sees: the stand-in reads a `Visible` property and has no
+  layout, so "the player sees X" stays a play scenario. It says a spec's world holds only what the tree's scripts
+  build, that `FireServer` is recorded and nothing answers, and that timing and easing aren't to be asserted. Its
+  example uses invented nouns.
+- **The first binding reports and decides nothing.** The QA image runs the client specs a `qa.test` emitted, and
+  the reading is a section of the test report outside `tests_pass`. It reaches no prompt and no gate view. Each
+  cycle records specs emitted, loaded, passed, failed, setup-failed and not run by reason.
+- **Why not a verdict yet.** For a Luau product every seam that judges a suite runs the Project's declared command
+  in the sandbox, on the product's own Lune: the executor's reading of a `qa.test`, a correction's retest, the
+  verifier and a Campaign's acceptance. None can run a client spec, so a failure could be repaired and never
+  verified (#1259's shape).
+- **The runner is selected by the development profile's platform, and required.** A platform with no registered
+  runner reads "not run". It never hangs off the remote-execution switch.
+- **Later, each its own decision:** a verdict, once the sandbox runs the framework's runner at every judging seam;
+  and carrying accepted client specs forward with the Project, in the store a place's states are kept in.
+
+**Evidence.**
+- 15 tests in the guard and 9 at the handlers, entered at `QATestHandler.handle` and
+  `QATestRepairHandler.handle`: a client spec is stored as one, the suite's run is handed none, and the task's
+  verdict and its rows are the same with a client spec and without.
+- The correction runner's retest and its operation re-run each take a client spec among their patched artifacts,
+  in their own tests.
+- 15 of 15 planted defects are caught, one for each exclusion, the name rule and the release's rule.
+
+**Not built here, so silence doesn't read as done.** No skill tells a QA author that a client spec exists, so
+none is emitted. Nothing runs one in a cycle. No typed check is bound.
+
+**Who ruled.** R5.17 is the owner's, and left these to the building PR. The Spark lane proposed them and built
+this part; the MacBook lane read the proposal, agreed its shape, and added the guard's census, the release rule,
+the selection by platform, the rule that the first reading reaches no prompt, and what the skill's paragraph must
+and must not say.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 

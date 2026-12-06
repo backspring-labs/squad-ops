@@ -208,7 +208,10 @@ async def admit(bundle: dict[str, Any], system: Any) -> dict[str, Any]:
     if typed:
         verification = await verify_patched_artifacts(
             inputs.get("acceptance_criteria") or [],
-            [{"name": f["name"], "content": f["content"]} for f in bundle["failed_artifacts"]],
+            [
+                {"name": f["name"], "content": f["content"]}
+                for f in workspace_files(bundle["failed_artifacts"])
+            ],
             workspace_files=inputs.get("acceptance_workspace_files") or {},
             stack=resolve_check_stack(bundle["resolved_config"]),
         )

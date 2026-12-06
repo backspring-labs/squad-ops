@@ -32,6 +32,20 @@ from squadops.cycles.luau_compile_check import LUNE, LuneFailed, LuneUnavailable
 
 RUNNER_TIMEOUT_S = 120
 LOCAL_PLAYER = "Player1"
+
+#: How a client spec is named, whoever's it is (SIP-0118 R5.19). A ``qa.test`` emission's file
+#: of this name is stored as a ``client_spec`` artifact and is never a file of a tree: the
+#: product's own runner would load it as one of its specs and fail on globals it doesn't have.
+CLIENT_SPEC_SUFFIX = ".client.spec.luau"
+
+
+def is_client_spec_file(name: str) -> bool:
+    """Whether an emitted file is a client spec, by its name, wherever its author put it."""
+    return name.endswith(CLIENT_SPEC_SUFFIX) and len(name.rsplit("/", 1)[-1]) > len(
+        CLIENT_SPEC_SUFFIX
+    )
+
+
 #: The exits the runner's own last line gives: every test passed, or one didn't.
 _RUNNER_EXITS = (0, 1)
 #: How the contract's one summary line starts. A run with none didn't finish.

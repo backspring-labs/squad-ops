@@ -25,6 +25,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ### Added
 
+- **A client spec is an artifact of its own type, and reaches no tree** (#3334; SIP-0118 R5.19): a `qa.test`
+  emission's `<Name>.client.spec.luau` is stored as `client_spec` and is never written to a workspace, a candidate,
+  a tree a suite or a check runs on, or a Campaign's branch. One set
+  (`cycles.models.NEVER_IN_A_TREE_ARTIFACT_TYPES`, with the proposal outlet) replaces three lists that disagreed:
+  before it, a file of a new type under one of the product's directories would have been delivered. A guard runs
+  each path with one and names every caller that writes a tree. A release's records leave a client spec out by
+  name. Nothing emits or runs one yet.
 - **The framework's runner for a product's client specs** (#3334; SIP-0118 R5.18): `run_client_specs` runs a spec
   against a product's tree from outside the product, on the stand-in for the client's runtime, and writes nothing
   into it. Each test has a place of its own, and the output is the Luau runner contract the findings reader already

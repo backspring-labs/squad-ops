@@ -633,6 +633,11 @@ def _approved_with(box, tmp_path, monkeypatch, *args) -> str:
             '{"evidence": {"play_screenshots.json": {"schema": "squadops.play_screenshots/1"}}}\n',
             "a play's screenshots",
         ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/Kettle.client.spec.luau",
+            'test("boils", function() end)\n',
+            "a client spec",
+        ),
     ],
     ids=[
         "a-map",
@@ -641,6 +646,7 @@ def _approved_with(box, tmp_path, monkeypatch, *args) -> str:
         "a-packed-part",
         "a-screenshot",
         "a-record-holding-the-screenshot-index",
+        "a-client-spec",
     ],
 )
 def test_a_private_products_structure_is_left_out_by_type_and_recorded(
@@ -684,6 +690,22 @@ def test_a_withhold_list_cant_put_a_place_map_back_and_prose_about_one_is_kept(
     assert "a withhold entry matched no record: */map.json" in out
     with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
         assert [n for n in tar.getnames() if n.endswith("notes.md")]
+
+
+def test_a_products_own_spec_isnt_left_out_as_a_client_spec(box, tmp_path, capsys):
+    """SIP-0118 R5.19's edge. Bug caught: the rule for a client spec matching every Luau spec, or
+    a file named only by the suffix."""
+    sets = box / "var" / "verification_sets" / "1-8-1-diagnostics"
+    _write(sets / "Kettle.spec.luau", 'test("boils", function() end)\n')
+    _write(sets / ".client.spec.luau", "-- no name before the suffix\n")
+
+    assert _run(box, tmp_path) == 0
+
+    assert "a client spec" not in capsys.readouterr().out
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        names = tar.getnames()
+    assert [n for n in names if n.endswith("/Kettle.spec.luau")]
+    assert [n for n in names if n.endswith("/.client.spec.luau")]
 
 
 def test_a_web_products_own_jpeg_isnt_left_out_by_its_media_type(box, tmp_path, capsys):

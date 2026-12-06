@@ -64,6 +64,7 @@ from squadops.capabilities.verification_scaffold_fill import (
 )
 from squadops.cycles.contract_expectations import expectation_lines, prose_criteria
 from squadops.cycles.failure_evidence import failing_case_lines, failing_cases_from_evidence
+from squadops.cycles.luau_client_spec import is_client_spec_file
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.cycles.write_authorization import normalize_ws_path
 from squadops.stacks.development_profiles import (
@@ -1455,13 +1456,22 @@ class QATestRepairHandler(_RepairPromptMixin, _CycleTaskHandler):
 
         #1884: a repair is not given the proposal outlet (the suite's author is). A
         ``proposed_behaviours.yaml`` in its emission is kept out of its artifacts, so it reaches
-        no tree, and its evidence names it."""
+        no tree, and its evidence names it.
+
+        SIP-0118 R5.19: nor is it given a client spec to write. One in its emission would be
+        typed as a test here and run with the suite, where the product's runner has no globals
+        for it, so it is kept out the same way and named."""
         if isinstance(result.outputs, dict):
             emitted = list(result.outputs.get("artifacts") or [])
             ignored = [a for a in emitted if is_outlet_file(str(a.get("name") or ""))]
             if ignored:
                 result.outputs["artifacts"] = [a for a in emitted if a not in ignored]
                 result.outputs["proposed_behaviours_ignored"] = [a["name"] for a in ignored]
+            emitted = list(result.outputs.get("artifacts") or [])
+            specs = [a for a in emitted if is_client_spec_file(str(a.get("name") or ""))]
+            if specs:
+                result.outputs["artifacts"] = [a for a in emitted if a not in specs]
+                result.outputs["client_specs_ignored"] = [a["name"] for a in specs]
         scaffold_input = inputs.get("verification_scaffold")
         if scaffold_input and isinstance(result.outputs, dict):
             artifacts, evidence = _merge_repair_fills(

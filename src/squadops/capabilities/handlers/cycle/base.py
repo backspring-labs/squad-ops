@@ -43,6 +43,7 @@ from squadops.cycles.emission_integrity import (
     reached_cap,
 )
 from squadops.cycles.implementation_plan import TypedCheck
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
 from squadops.cycles.patch_verification import materialize_artifacts
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.llm.exceptions import LLMContextOverflowError, LLMError
@@ -655,6 +656,9 @@ class _CycleTaskHandler(CapabilityHandler):
         failed wording distinction), RC-9b (per-criterion error count with
         2-strikes escalation), RC-12a (skipped-not-error for unset stack).
         """
+        # #1884, SIP-0118 R5.19: an artifact stored for the run and never a file of a tree is
+        # neither written into the tree the checks read nor given a check of its own.
+        artifacts = [a for a in artifacts if a.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES]
         split = split_acceptance_criteria(inputs.get("acceptance_criteria", []))
 
         # Prose strings stay informational, evidence-only — same as Rev 1's

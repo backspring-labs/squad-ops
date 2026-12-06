@@ -100,6 +100,22 @@ class ArtifactType:
     CONTROL_IMPLEMENTATION_PLAN = "control_implementation_plan"
     #: #2612: one removal of a product file by a source-backed run's step (``cycles.deletions``).
     DELETION = "deletion"
+    #: #1884: the qa author's proposal outlet (``campaigns.proposed_behaviours``).
+    QA_PROPOSED_BEHAVIOURS = "qa_proposed_behaviours"
+    #: SIP-0118 R5.19: a test of a product's client code, written for the framework's own
+    #: runner (``cycles.luau_client_spec``). The product has no runner for it.
+    CLIENT_SPEC = "client_spec"
+
+
+#: Stored for the run and never a file of any tree: not a workspace, a candidate, a tree a suite
+#: or a check runs on, or a Campaign's branch. One set, read by every path that lays artifacts
+#: into a tree (``tests/unit/architecture/test_stored_only_artifacts_reach_no_tree.py`` holds
+#: the paths to it). A task's evidence about its own run is kept out of trees by
+#: ``patch_verification.EVIDENCE_ARTIFACT_TYPES``, which is superseded by a re-run; these are
+#: kept as written.
+NEVER_IN_A_TREE_ARTIFACT_TYPES: frozenset[str] = frozenset(
+    {ArtifactType.QA_PROPOSED_BEHAVIOURS, ArtifactType.CLIENT_SPEC}
+)
 
 
 class RunInitiator:

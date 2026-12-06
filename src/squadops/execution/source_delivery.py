@@ -53,7 +53,7 @@ from squadops.campaigns.evaluator_trees import FileTree
 from squadops.cycles.deletions import is_deletion
 from squadops.cycles.delivered_tree import WORKSPACE_ARTIFACT_TYPES
 from squadops.cycles.emission_integrity import banked_as
-from squadops.cycles.models import ArtifactRef, Cycle
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES, ArtifactRef, Cycle
 from squadops.cycles.patch_verification import EVIDENCE_ARTIFACT_TYPES
 from squadops.cycles.task_outcome import TaskOutcome
 from squadops.cycles.task_plan import REPAIR_TASK_TYPES
@@ -111,6 +111,13 @@ class SourceDelivery:
     changes: Mapping[str, bytes | None] = field(default_factory=dict)
 
 
+#: Never the product's files, wherever a path would put one: a task's evidence about its own
+#: run (#2591), and an artifact stored for the run and never a file of a tree (#1884, SIP-0118
+#: R5.19). Without the second, a file of such a type under one of the product's directories
+#: would be delivered, by ``_is_product_file``'s reading of its place.
+_NEVER_THE_PRODUCTS = EVIDENCE_ARTIFACT_TYPES | NEVER_IN_A_TREE_ARTIFACT_TYPES
+
+
 def squad_changes(
     stored_artifacts: list[tuple[str, ArtifactRef]],
     contents: Mapping[str, bytes],
@@ -143,7 +150,7 @@ def squad_changes(
             continue
         # #2591: a task's own records (its test report, its typed-check evaluation) are the
         # squad's evidence, never the product's files (FR-19).
-        if ref.artifact_type in EVIDENCE_ARTIFACT_TYPES:
+        if ref.artifact_type in _NEVER_THE_PRODUCTS:
             continue
         if is_deletion(ref):
             if ref.filename in checkout:

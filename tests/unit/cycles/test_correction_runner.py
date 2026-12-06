@@ -3364,6 +3364,13 @@ class TestReexecuteRepairedSuite:
                 "content": "proposed_behaviours: []",
                 "type": "qa_proposed_behaviours",
             },
+            # SIP-0118 R5.19: a client spec is stored and never run with the suite, though its
+            # name sits under the suite's directory.
+            {
+                "name": "tests/Kettle.client.spec.luau",
+                "content": 'test("boils", function() end)',
+                "type": "client_spec",
+            },
         ]
 
         await runner.reexecute_repaired_suite(
