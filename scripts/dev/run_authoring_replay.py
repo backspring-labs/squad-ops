@@ -38,6 +38,10 @@ run alone there twice, without those files and with them, and the two readings j
 Campaign's own rule (``spec_discrimination``). Without a checkout those expectations read
 ``not_judged``.
 
+A client spec an authoring emits (``<Name>.client.spec.luau``, SIP-0118 R5.19) is never laid into
+that copy. Where a case expects one, it is run by the framework's own runner on this box's Lune,
+from outside the copy, on the built change and before it (``client_spec_readings``).
+
 The repository is public and a product may not be (#3378). A case that has to name the product's
 own structure is held in a cases file outside the repository, named by ``--private-skill-cases``:
 its cases run after the repository's, and the manifest pins both texts. Given a checkout, the
@@ -431,6 +435,128 @@ def under_test(envelope: dict) -> list[dict]:
     return files
 
 
+def product_files(artifacts: list[dict]) -> list[dict]:
+    """The emitted files a product's tree holds: every one but a client spec, which is written
+    for the framework's runner and laid into no tree (SIP-0118 R5.19). The product's runner would
+    load one from ``tests/`` and fail it on globals it doesn't have."""
+    from squadops.cycles.luau_client_spec import is_client_spec_file
+
+    return [a for a in artifacts if not is_client_spec_file(str(a.get("name") or ""))]
+
+
+def client_specs(artifacts: list[dict]) -> list[dict]:
+    """The emitted client specs, known by name as the test task's handler knows them."""
+    from squadops.cycles.luau_client_spec import is_client_spec_file
+
+    return [a for a in artifacts if is_client_spec_file(str(a.get("name") or ""))]
+
+
+def _lay(checkout: Path, tree: Path, layers: list[dict]) -> None:
+    """A copy of ``checkout`` at ``tree`` with ``layers`` written over it, in order."""
+    shutil.copytree(checkout, tree, ignore=shutil.ignore_patterns(".git"), symlinks=True)
+    for artifact in layers:
+        relative = PurePosixPath(str(artifact["name"]))
+        if relative.is_absolute() or ".." in relative.parts:
+            raise SystemExit(f"an emitted file's path leaves the product: {relative}")
+        target = tree / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(str(artifact["content"]), encoding="utf-8")
+
+
+def client_spec_readings(
+    checkout: Path,
+    artifacts: list[dict],
+    *,
+    beneath: tuple[dict, ...] | list[dict] = (),
+) -> dict:
+    """The emitted client specs' results on the framework's own runner (SIP-0118 R5.18):
+    ``{"emitted", "passed", "failed", "discrimination"}``.
+
+    A client spec is run from outside the product and never written into it. The tree it reads
+    is a copy of ``checkout`` with the suite's own emitted files laid over it, and with
+    ``beneath`` (the files the task was written against, ``under_test``) for the built change.
+    - ``passed`` and ``failed``: every emitted client spec run together on the built change, by
+      test id, as the framework's ``luau`` reader reads the runner.
+    - ``discrimination``: each spec run alone before the change and on it, judged by the
+      Campaign's own rule (``discrimination_on_runner``), by the spec's emitted path.
+
+    A run that gave no reading (no Lune on this box, a runner that ended without its summary, two
+    specs of one name) is a failure with its reason, and ``not_run`` for a spec. No client spec
+    emitted reads empty, for the judge to say."""
+    import asyncio
+
+    from adapters.remote_execution.game_dev_roblox_studio import client_specs as provider
+    from squadops.campaigns.acceptance import discrimination_on_runner
+    from squadops.cycles.luau_client_spec import (
+        ClientSpec,
+        ClientSpecRunner,
+        ScriptPlacement,
+        run_client_specs,
+    )
+    from squadops.cycles.luau_compile_check import LuneFailed, LuneUnavailable
+    from squadops.sandbox.findings import LUAU, read
+
+    emitted = client_specs(artifacts)
+    names = [str(a["name"]) for a in emitted]
+    if not emitted:
+        return {"emitted": [], "passed": [], "failed": [], "discrimination": {}}
+    runner = ClientSpecRunner(provider.RUNNER_PROGRAM, provider.NAMED_BY)
+    suite = product_files(artifacts)
+
+    def reading(layers: list[dict], specs: list[dict]):
+        """The reading of ``specs`` on the product under ``layers``, or the reason none came."""
+        with tempfile.TemporaryDirectory() as scratch:
+            tree = Path(scratch) / "product"
+            _lay(checkout, tree, layers)
+            source = {
+                path.relative_to(tree).as_posix(): path.read_text(
+                    encoding="utf-8", errors="replace"
+                )
+                for path in sorted((tree / "src").rglob("*"))
+                if path.is_file()
+            }
+            held = Path(scratch) / "specs"
+            held.mkdir()
+            files = []
+            for n, spec in enumerate(specs):
+                # Outside the tree, each in a directory of its own: two specs may share a name.
+                file = held / str(n) / PurePosixPath(str(spec["name"])).name
+                file.parent.mkdir()
+                file.write_text(str(spec["content"]), encoding="utf-8")
+                files.append(ClientSpec(file.name, file))
+            try:
+                run = asyncio.run(
+                    run_client_specs(
+                        runner,
+                        tree,
+                        [ScriptPlacement(*p) for p in provider.placements(source)],
+                        files,
+                    )
+                )
+            except (ValueError, LuneFailed, LuneUnavailable) as exc:
+                return None, f"the client-spec runner gave no reading: {exc}"
+        found = read(LUAU, run.stdout, run.stderr, run.exit_code)
+        if not found.readable:
+            return None, f"unreadable: {found.reason}"
+        return found, ""
+
+    change = [*beneath, *suite]
+    together, why = reading(change, emitted)
+    result = {
+        "emitted": names,
+        "passed": sorted(together.passing or ()) if together else [],
+        "failed": sorted(together.counts) if together else [why],
+        "discrimination": {},
+    }
+    for spec in emitted:
+        before, _ = reading(suite, [spec])
+        after, _ = reading(change, [spec])
+        result["discrimination"][str(spec["name"])] = str(
+            discrimination_on_runner(str(spec["name"]), LUAU, before, after).reason
+        )
+    return result
+
+
 def run_specs(
     checkout: Path,
     artifacts: list[dict],
@@ -447,6 +573,7 @@ def run_specs(
     about it. A run the reader can't read fails, with the reader's reason."""
     from squadops.sandbox.findings import LUAU, read
 
+    artifacts = product_files(artifacts)
     with tempfile.TemporaryDirectory() as scratch:
         tree = Path(scratch) / "product"
         shutil.copytree(checkout, tree, ignore=shutil.ignore_patterns(".git"), symlinks=True)
@@ -530,6 +657,7 @@ def spec_discrimination(
         return read(LUAU, done.stdout, done.stderr, done.returncode)
 
     found = {}
+    artifacts = product_files(artifacts)
     for artifact in artifacts:
         spec = str(artifact["name"])
         if not spec.endswith(".spec.luau"):
@@ -583,6 +711,8 @@ def judge_records(
             wants_specs = specs_for is not None and bool(
                 expect.get("specs_pass")
                 or expect.get("discriminates")
+                or expect.get("client_specs_pass")
+                or expect.get("client_specs_discriminate")
                 or (expect.get("accepted") and handed_off)
             )
             specs = specs_for(record) if wants_specs and (record["success"] or handed_off) else None
@@ -609,6 +739,9 @@ def _judge_and_report(args, cases, case_envelopes, records, notes, directory) ->
                 **run_specs(args.product_checkout, record["artifacts"], argv, beneath=laid),
                 "discrimination": spec_discrimination(
                     args.product_checkout, record["artifacts"], argv, beneath=laid
+                ),
+                "client": client_spec_readings(
+                    args.product_checkout, record["artifacts"], beneath=laid
                 ),
             }
 

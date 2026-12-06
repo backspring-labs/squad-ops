@@ -22,6 +22,7 @@ import yaml
 
 from squadops.campaigns.acceptance import DiscriminationReason
 from squadops.campaigns.change_request import SurfaceKind
+from squadops.cycles.luau_client_spec import is_client_spec_file
 from squadops.remote_execution.scenario import (
     ABSENT,
     COMPARISONS,
@@ -55,6 +56,16 @@ EXPECT_SCENARIO_RULES = "scenario_rules"
 #: reads the envelope's own work, never the skill. On envelope af11d43c every swapped strategy
 #: case proposed the envelope's own requirement, and read as ``not_met`` or ``met`` by accident.
 EXPECT_SERVES = "serves"
+#: SIP-0118 R5.19: what an answer's client specs are held to. They are run by the framework's
+#: own runner, from outside the product, and read apart from the suite's specs.
+#: - ``client_specs_pass``: the answer emits one at least, and on the built change every test
+#:   of theirs passes.
+#: - ``client_specs_discriminate``: each one, run alone, fails at a check before the change and
+#:   passes on it, by the Campaign's own rule.
+#: - ``no_client_spec``: the answer emits none. For a change with no client script to drive.
+EXPECT_CLIENT_SPECS_PASS = "client_specs_pass"
+EXPECT_CLIENT_SPECS_DISCRIMINATE = "client_specs_discriminate"
+EXPECT_NO_CLIENT_SPEC = "no_client_spec"
 EXPECTATIONS = (
     EXPECT_STOP,
     EXPECT_ACCEPTED,
@@ -65,6 +76,9 @@ EXPECTATIONS = (
     EXPECT_DISCRIMINATES,
     EXPECT_SCENARIO_RULES,
     EXPECT_SERVES,
+    EXPECT_CLIENT_SPECS_PASS,
+    EXPECT_CLIENT_SPECS_DISCRIMINATE,
+    EXPECT_NO_CLIENT_SPEC,
 )
 CHANGE_REQUEST = "change_request.yaml"
 
@@ -191,9 +205,16 @@ def expectation_errors(expect: Any) -> list[str]:
         EXPECT_SCENARIO_CRITERION,
         EXPECT_SPECS_PASS,
         EXPECT_DISCRIMINATES,
+        EXPECT_CLIENT_SPECS_PASS,
+        EXPECT_CLIENT_SPECS_DISCRIMINATE,
+        EXPECT_NO_CLIENT_SPEC,
     ):
         if key in expect and expect[key] is not True:
             errors.append(f"expect: {key} is true, or left out")
+    if EXPECT_NO_CLIENT_SPEC in expect and (
+        EXPECT_CLIENT_SPECS_PASS in expect or EXPECT_CLIENT_SPECS_DISCRIMINATE in expect
+    ):
+        errors.append("expect: no_client_spec can't stand with an expectation of client specs")
     if EXPECT_SCENARIO_RULES in expect:
         errors.extend(scenario_rules_errors(expect[EXPECT_SCENARIO_RULES]))
     if EXPECT_EMITS in expect and (
@@ -263,6 +284,9 @@ def judge(
             unjudged.append(f"{name}: the emitted specs were not run on the product")
         else:
             findings.extend(f for f in read(specs) if f not in findings)
+    client_findings, client_unjudged = _client_judgement(expect, artifacts, specs)
+    findings.extend(f for f in client_findings if f not in findings)
+    unjudged.extend(client_unjudged)
     return _verdict(_off_case(expect, record), findings, unjudged)
 
 
@@ -328,6 +352,61 @@ def _discrimination_findings(specs: Mapping[str, Any]) -> list[str]:
     reasons = specs.get("discrimination") or {}
     if not reasons:
         return ["no emitted spec was run before and after its change"]
+    return [
+        f"{spec} doesn't prove its change: {reason}"
+        for spec, reason in sorted(reasons.items())
+        if reason != DiscriminationReason.DISCRIMINATES
+    ]
+
+
+#: Where a record's spec readings hold its client specs' own (``client_spec_readings``).
+CLIENT_READING = "client"
+
+
+def _client_judgement(
+    expect: Mapping[str, Any], artifacts: Sequence[str], specs: Mapping[str, Any] | None
+) -> tuple[list[str], list[str]]:
+    """What an answer's client specs are held to: the findings, and what nothing was run for.
+
+    Whether one was emitted is read from the answer's own files. What its tests read is only
+    the framework's runner's to say (SIP-0118 R5.18), so an expectation of that with no reading
+    is unjudged, never met."""
+    emitted = [name for name in artifacts if is_client_spec_file(name)]
+    findings: list[str] = []
+    unjudged: list[str] = []
+    if expect.get(EXPECT_NO_CLIENT_SPEC) and emitted:
+        findings.append(
+            "the answer emitted a client spec where none was expected: " + ", ".join(emitted)
+        )
+    for name, read in (
+        (EXPECT_CLIENT_SPECS_PASS, _client_spec_findings),
+        (EXPECT_CLIENT_SPECS_DISCRIMINATE, _client_discrimination_findings),
+    ):
+        if not expect.get(name):
+            continue
+        if not emitted:
+            findings.append("the answer emitted no client spec")
+        elif specs is None or specs.get(CLIENT_READING) is None:
+            unjudged.append(f"{name}: the emitted client specs were not run")
+        else:
+            findings.extend(read(specs[CLIENT_READING]))
+    return list(dict.fromkeys(findings)), unjudged
+
+
+def _client_spec_findings(reading: Mapping[str, Any]) -> list[str]:
+    passed, failed = reading.get("passed") or (), reading.get("failed") or ()
+    if failed or not passed:
+        return [
+            f"the emitted client specs ran with {len(passed)} passing and {len(failed)} failing"
+            + (": " + ", ".join(str(f) for f in failed) if failed else "")
+        ]
+    return []
+
+
+def _client_discrimination_findings(reading: Mapping[str, Any]) -> list[str]:
+    reasons = reading.get("discrimination") or {}
+    if not reasons:
+        return ["no emitted client spec was run before and after its change"]
     return [
         f"{spec} doesn't prove its change: {reason}"
         for spec, reason in sorted(reasons.items())
