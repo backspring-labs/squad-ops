@@ -278,6 +278,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **CI installs Lune for a prose-only pull request too** (SIP-0118 R5.20's follow-up): the prose lane selects whole
+  test files by what they name, and #3460 put tests that run Luau in one it selects. The install ran only for a
+  diff that holds code, so every prose-only pull request after #3460 failed at those tests' setup. A guard now
+  holds the install to both lanes.
 - **A failed task's evidence no longer shows a model an artifact that reaches no tree** (#3334; SIP-0118 R5.19):
   the list of a failed task's artifacts, which the failure analyzer's prompt reads and a repair's prompt names,
   leaves out a client spec and the proposal outlet's block. Neither is a file of the suite, and neither was judged.
