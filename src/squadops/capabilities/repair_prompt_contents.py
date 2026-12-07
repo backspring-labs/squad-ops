@@ -77,7 +77,9 @@ def repair_prompt_contents(inputs: Mapping[str, Any]) -> dict[str, str]:
 
     Two parts can be upper bounds: a JavaScript or TypeScript file's line in the edit form, and the
     frames and imported files, which are a qa repair's alone, so a dev or builder repair's count is
-    over by them."""
+    over by them. Since #3486 the imported files hold what the task names too, so that over-count
+    can reach ``NAMED_UNDER_TEST_MAX_CHARS`` beyond the imports (#3489: count them for the role
+    that is shown them)."""
     return {
         "current_files": current_files(inputs),
         "editable_files": " " * edit_form_bound(inputs),
