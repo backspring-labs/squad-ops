@@ -284,6 +284,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   replay's cases file, which each named one of its source files, are held outside the repository with version 3.
   Given `--product-checkout`, a skills replay now also reads every file of the repository's skills, counts a
   product's module names as its facts, and stops before anything runs when a skill carries one.
+- **A scenario's declaration is no longer written into the product's tree** (SIP-0109 §24es, #3468): delivery
+  wrote each scenario criterion's declaration into the candidate, so an accepted increment's commit, and the review
+  request pushed from it, would have stored a SquadOps file with the product. Acceptance now reads the declaration
+  from the approved change request, and a squad's write under the scenario directory is left out and named. The
+  live reading on a Campaign's branch is owed at the certification's first rehearsal.
 - **CI installs Lune for a prose-only pull request too** (SIP-0118 R5.20's follow-up): the prose lane selects whole
   test files by what they name, and #3460 put tests that run Luau in one it selects. The install ran only for a
   diff that holds code, so every prose-only pull request after #3460 failed at those tests' setup. A guard now
