@@ -318,12 +318,23 @@ def with_private_cases(cases, text: str, private, private_text: str) -> tuple[ob
 _OWN_NAME = re.compile(r'(?:\.Name\s*=\s*|\(\s*)"([A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)"')
 _LITERAL = re.compile(r'"((?:[^"\\\n]|\\.){12,200})"')
 _PRODUCT_SOURCE = (".luau", ".lua")
-#: A source file's name when it joins two capitalised words or more (`TideRules`): the product's
-#: own name for a module. One word (`Dock`, `init`, `loader`) is any game's.
-_OWN_MODULE = re.compile(r"^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+$")
+#: The file a module that is a folder is named by: its name is the folder's.
+_FOLDER_MODULE = "init"
 #: Where the repository's skills are, and the files of one that are text a model is shown.
 _SKILLSETS = ("src", "squadops", "prompts", "skillsets")
 _SKILL_TEXT = (".md", ".yaml", ".yml", ".txt", ".json", ".luau")
+
+
+def _own_module(name: str) -> bool:
+    """Whether a source file's name is the product's own for a module: it joins two words or
+    more, by capitals (`TideRules`, `HUDController`, `ShopUI`) or an underscore (`tide_rules`).
+    One word (`Dock`, `HUD`, `loader`) is any game's. It leans wide: a name wrongly counted
+    only refuses a replay, loudly."""
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
+        return False
+    if len([part for part in name.split("_") if part]) >= 2:
+        return True
+    return sum(c.isupper() for c in name) >= 2 and any(c.islower() for c in name)
 
 
 def product_facts(checkout: Path) -> dict[str, frozenset[str]]:
@@ -339,8 +350,9 @@ def product_facts(checkout: Path) -> dict[str, frozenset[str]]:
             paths.add(relative.as_posix())
         if path.suffix in _PRODUCT_SOURCE:
             stem = path.name.split(".")[0]
-            if _OWN_MODULE.match(stem):
-                modules.add(stem)
+            module = relative.parent.name if stem == _FOLDER_MODULE else stem
+            if _own_module(module):
+                modules.add(module)
             source = path.read_text(encoding="utf-8", errors="replace")
             names.update(_OWN_NAME.findall(source))
             lines.update(line for line in _LITERAL.findall(source) if len(line.split()) >= 3)

@@ -357,6 +357,8 @@ def product(tmp_path):
     )
     (root / "src" / "Shared").mkdir()
     (root / "src" / "Shared" / "TideRules.luau").write_text("return {}\n")
+    for one_word in ("HUD.luau", "loader.luau"):
+        (root / "src" / "Shared" / one_word).write_text("return {}\n")
     (root / "tests" / "TideRules.spec.luau").write_text("")
     (root / "tests" / "run.luau").write_text("")
     (root / "README.md").write_text("a game")
@@ -364,13 +366,16 @@ def product(tmp_path):
 
 
 def test_a_products_own_facts_are_read_from_its_checkout(product):
-    """Bug caught: a plain word any game uses (`HUD`), a one-word file's name (`Dock`), a root
-    file's name or the stack's own runner path counted as the product's, so every invented case
-    would be refused; and a module's name read twice, from its source and from its spec."""
+    """Bug caught: a plain word any game uses (`HUD`), a one-word file's name (`Dock`, `HUD`,
+    `loader`), a root file's name or the stack's own runner path counted as the product's, so
+    every invented case would be refused; and a module's name read twice, from its source and
+    from its spec."""
     assert runner.product_facts(product) == {
         "path": {
             "src/Client/Dock.luau",
+            "src/Shared/HUD.luau",
             "src/Shared/TideRules.luau",
+            "src/Shared/loader.luau",
             "tests/TideRules.spec.luau",
         },
         "name": {"HB_Dock", "HB_TideLabel"},
@@ -457,6 +462,32 @@ def test_a_skills_replay_stops_before_anything_runs_when_its_public_cases_name_t
     assert "own-case: 1 of its names" in str(stopped.value)
     assert "--private-skill-cases" in str(stopped.value) and "HB_Dock" not in str(stopped.value)
     assert ran == [] and not (tmp_path / "var").exists()
+
+
+@pytest.mark.parametrize(
+    ("file", "module"),
+    [
+        ("src/Client/HUDController.luau", "HUDController"),
+        ("src/Client/ShopUI.client.luau", "ShopUI"),
+        ("src/Server/XPConfig.server.luau", "XPConfig"),
+        ("src/Shared/tide_rules.luau", "tide_rules"),
+        ("src/Shared/HB_Tides.luau", "HB_Tides"),
+        ("src/Shared/TideBook/init.luau", "TideBook"),
+        ("src/Server/TideBook/init.server.luau", "TideBook"),
+        ("src/Shared/Util/init.luau", None),
+        ("src/Shared/NPC.luau", None),
+        ("src/Shared/_private.luau", None),
+    ],
+)
+def test_a_modules_name_is_read_in_every_form_a_product_writes_one(tmp_path, file, module):
+    """The MacBook lane's review of #3472. Bugs caught: a name led by an acronym or ending in
+    one passing as nobody's, since no lowercase letter follows each capital; a module that is a
+    folder read as `init`, which every such module is; and one word counted as the product's."""
+    path = tmp_path / file
+    path.parent.mkdir(parents=True)
+    path.write_text("return {}\n")
+
+    assert runner.product_facts(tmp_path)["module"] == ({module} if module else set())
 
 
 def _skill(repo, name: str, text: str):
