@@ -278,6 +278,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A Studio worker refuses a play for a place it doesn't hold** (#3475, SIP-0117 R5.49). A Project's place states
+  (`squadops.place_states/2`) name the place it plays on; every play's request carries it from the configuration
+  revision the cycle pins; the worker refuses a request that pins another place, or none, before Studio is touched;
+  and a Project that pins none is refused at cycle creation. Before this, a second Roblox Project's play could run on
+  the first one's place and report a result.
 - **CI installs Lune for a prose-only pull request too** (SIP-0118 R5.20's follow-up): the prose lane selects whole
   test files by what they name, and #3460 put tests that run Luau in one it selects. The install ran only for a
   diff that holds code, so every prose-only pull request after #3460 failed at those tests' setup. A guard now

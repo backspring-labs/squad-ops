@@ -3624,9 +3624,11 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         """The place ``cycle_id``'s pinned Development Configuration names (#3475), or empty for
         a cycle on no repository-backed product or a Project that pins none. A configuration that
         can't be read raises, naming it: the operation would be asked with no place."""
+        if self._cycle_registry is None or self._project_registry is None:
+            return ""
         cycle = await self._cycle_registry.get_cycle(cycle_id)
         context = cycle.source_context
-        if context is None or self._project_registry is None:
+        if context is None:
             return ""
         configuration = await self._project_registry.get_development_configuration(
             cycle.project_id, context.development_configuration_revision

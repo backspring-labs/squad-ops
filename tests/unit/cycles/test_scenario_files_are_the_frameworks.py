@@ -73,9 +73,21 @@ class _Vault:
         return ref, self.document.encode()
 
 
-async def _view_of(monkeypatch, document: str | None):
+class _Projects:
+    """The project registry, as ``product_view`` reads the cycle's pinned configuration."""
+
+    def __init__(self, place: str) -> None:
+        self.place, self.asked = place, []
+
+    async def get_development_configuration(self, project_id, revision=None):
+        self.asked.append((project_id, revision))
+        return SimpleNamespace(pinned_place=self.place)
+
+
+async def _view_of(monkeypatch, document: str | None, *, projects: _Projects | None = None):
     """The product a retry's creation shows its authorities: the real ``product_view``, over a
-    checkout that holds ``TREE`` and a vault that holds the cycle's carried change request."""
+    checkout that holds ``TREE``, a vault that holds the cycle's carried change request, and a
+    configuration that pins a place."""
 
     async def checkout_of(project_id, context, *, repository, registry):
         return SimpleNamespace(), SimpleNamespace()
@@ -88,10 +100,12 @@ async def _view_of(monkeypatch, document: str | None):
     )
     overrides = {"plan_artifact_refs": ["art_change"]} if document is not None else {}
     return await product_view(
-        SimpleNamespace(project_id="prj-tower", pinned_commit="c" * 40),
+        SimpleNamespace(
+            project_id="prj-tower", pinned_commit="c" * 40, development_configuration_revision=3
+        ),
         execution_overrides=overrides,
         repository=object(),
-        registry=object(),
+        registry=projects if projects is not None else _Projects("d" * 64),
         vault=_Vault(document) if document is not None else None,
     )
 
@@ -114,6 +128,23 @@ async def test_a_retrys_creation_asks_its_provider_about_the_squads_footprint_al
     assert view.footprint == ("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau")
     assert SCENARIO_T1 in view.paths  # the tree is shown whole: only the footprint is the squad's
     assert await _refused_by_the_studio_provider(view) == []
+
+
+@pytest.mark.parametrize(("place", "refused"), [("d" * 64, []), ("", ["place_pinned"])])
+async def test_creation_shows_the_provider_the_place_the_cycles_pinned_configuration_names(
+    monkeypatch, place, refused
+):
+    """#3475's wiring, entered at ``product_view`` as a cycle's creation calls it. Bug caught:
+    the place read from the Project's current configuration rather than the revision the cycle
+    pins, or never handed to the authority, so a Project that pins none creates cycles whose
+    every play is then refused."""
+    projects = _Projects(place)
+
+    view = await _view_of(monkeypatch, None, projects=projects)
+
+    assert projects.asked == [("prj-tower", 3)]
+    assert view.place == place
+    assert [rule for rule, _ in await _refused_by_the_studio_provider(view)] == refused
 
 
 @pytest.mark.parametrize(

@@ -1606,3 +1606,43 @@ async def test_an_operation_stages_its_scenarios_declaration_as_the_framework_fr
             cycle_id="cyc_001", origin=RevisionOrigin.ACCEPTANCE_ASSEMBLY, files=staged
         ).revision_id
     )
+
+
+@pytest.mark.parametrize(
+    ("context", "place"),
+    [(SimpleNamespace(development_configuration_revision=4), "f" * 64), (None, "")],
+    ids=["repository-backed", "no-product"],
+)
+async def test_an_operation_is_laid_the_place_its_cycles_pinned_configuration_names(
+    executor, context, place
+):
+    """#3475, entered at ``_enrich_envelope``. Bugs caught: the place read from the Project's
+    current configuration, not the revision the cycle pins, so a re-registration mid-Campaign
+    moves the place under a running cycle; or none laid in, so the worker refuses every play."""
+    import dataclasses
+    from unittest.mock import AsyncMock
+
+    from squadops.tasks.models import TaskEnvelope
+
+    executor._artifact_vault.retrieve = AsyncMock()
+    executor._cycle_registry.get_cycle = AsyncMock(
+        return_value=SimpleNamespace(project_id="proj_001", source_context=context)
+    )
+    executor._project_registry.get_development_configuration = AsyncMock(
+        return_value=SimpleNamespace(pinned_place="f" * 64)
+    )
+    envelope = dataclasses.replace(
+        TaskEnvelope(
+            task_id="t1", agent_id="eve", cycle_id="cyc_001", pulse_id="p1",
+            project_id="proj_001", task_type="qa.run_remote_operation", correlation_id="c",
+            causation_id="ca", trace_id="tr", span_id="s",
+        ),
+        inputs={"operation_scenario": {"path": ".squadops/scenarios/criterion_C_2.json",
+                                       "document": '{"scenario_id":"C-2"}'}},
+    )  # fmt: skip
+
+    enriched = await executor._enrich_envelope(envelope, {}, [], [])
+
+    assert enriched.inputs["operation_place"] == place
+    asked = executor._project_registry.get_development_configuration.await_args_list
+    assert [a.args for a in asked] == ([("proj_001", 4)] if context is not None else [])
