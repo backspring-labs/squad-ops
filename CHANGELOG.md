@@ -278,6 +278,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A fresh proposal is shown what a returned proposal observed** (#3483). After a proposal's revisions are spent, the next proposal was shown each unapproved proposal's ruling and its criteria's statements, and nothing of where a criterion looked. Each criterion is now shown with its surface, and a scenario criterion with what its named check read. Found on the 2.10 shakeout of 2026-12-06: a returned version's scenario read the right instance, and the fresh proposal after it read the wrong one again.
 - **Two Roblox skills no longer carry a private product's own names** (#3470; SIP-0116 §17ad). The QA skill's
   worked example was the opening of one of the product's spec files, and the shared Luau conventions skill used its
   module names and one of its log lines. Both are rewritten on an invented mechanic. Versions 1 and 2 of the skills

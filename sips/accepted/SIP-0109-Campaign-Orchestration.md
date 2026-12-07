@@ -8109,3 +8109,41 @@ which is never the one played. The first fails on the code before this section.
 **Not yet shown:** a closed Campaign's branch on a played product, and a second increment replaying the first's
 frozen scenario with the file absent. Both are read at the certification's first rehearsal, and #3468 stays open
 until they are.
+
+### 24et. A fresh proposal is shown what each unapproved criterion observed (2026-12-06, §24bu, §9.5; #3483)
+
+**What main did.** §24bu shows a fresh proposal each proposal its campaign never approved: the ruling's reason, its
+PRD sections, and each criterion's id and statement. A criterion's statement says what it claims, and not where it
+looked: its surface, and for a scenario criterion the observation its named assertion makes.
+
+**The evidence.** The 2.10 shakeout of 2026-12-06 (`cmp_b40cc0a621bb`, uncounted, on `dep_73f0f343d10e`):
+- a proposal was returned three times. Its first version's scenario read an instance that never shows the value the
+  criterion is about; by its third version the scenario read the right one;
+- the third return was for something else, and it spent the proposal's revisions (§9.5), so the cycle failed and row 6
+  launched a fresh proposal;
+- the fresh proposal's scenario read the instance the first version had been returned for. It had been shown the last
+  ruling's reason, which said the scenario was now right, and the criterion's statement, which names no instance.
+
+**What changed.** Each criterion of an unapproved proposal is shown with:
+- its surface kind and its surface, as authored;
+- for a scenario criterion, its named assertion's id and that assertion's observation, every argument as authored.
+
+It is read from the same ruled change request §24bu reads (`unapproved_proposals.unapproved_proposal`). A stored
+scenario that names no assertion it holds is shown without a reading, never refused: the next proposal's launch
+doesn't fail on an old record.
+
+**Unchanged:** which proposals are shown and how many, the ruling's reason and classification, what a revision is
+shown (the whole returned change request, §9.2), and the copy rule for a goal's statement. Nothing of the product is
+shown that the proposer's own earlier version didn't hold.
+
+**Not built here:** a returned proposal's earlier versions. One entry per proposal, by its last ruling, stands.
+
+**Evidence.**
+- `tests/unit/campaigns/test_progress.py::test_a_rejected_proposals_reason_reaches_the_fresh_proposal_after_it`
+  enters at the completion hook, and row 6's launch block carries each criterion's surface from the ruled document.
+- `tests/unit/capabilities/test_strategy_propose_increment.py::test_a_fresh_proposal_is_shown_each_proposal_the_campaign_never_approved`
+  enters at the proposal handler, and the rendered prompt holds the surface's line.
+- `tests/unit/campaigns/test_unapproved_proposals.py`: the named assertion's observation, not the first one's, and
+  four stored shapes that name no reading.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, as a correction to §24bu found on the shakeout.
