@@ -11,7 +11,7 @@ repair's edits resolve against (:func:`repair_base_files`):
   address (:func:`edit_form`);
 - **a qa repair's failing-case frames** (1.8.2 item 6): the lines around each failing case's line,
   cut from the base (:func:`failing_case_frames`);
-- **the code a qa repair's suite imports**, for reading (:func:`imported_files`).
+- **the code a qa repair's suite imports or its task names**, for reading (:func:`imported_files`).
 
 The repair handlers render each through these functions, on the agents. The composer
 (``squadops.capabilities.prompt_budget``, SIP-0110 Appendix A §3.6) calls
@@ -47,7 +47,7 @@ from squadops.capabilities.anchored_edits import (
     verbatim_block,
 )
 from squadops.capabilities.context_assembly import REPAIR_FAILED_ARTIFACTS_KEY, scaffold_shell_paths
-from squadops.capabilities.qa_prompt_contents import code_under_test
+from squadops.capabilities.qa_prompt_contents import code_under_test, task_text
 from squadops.cycles.failure_evidence import failing_cases_from_evidence
 from squadops.cycles.structural_jsx import ECMASCRIPT_SUFFIXES, SELECTORS_PER_STATEMENT_MAX
 from squadops.cycles.structural_resolution import (
@@ -122,12 +122,22 @@ def current_files(inputs: Mapping[str, Any]) -> str:
 
 def imported_files(inputs: Mapping[str, Any]) -> str:
     """The imported-files section's body: what the files the repair may revise import from the
-    base, each verbatim, or ``""`` when they import none of it. A qa repair is shown the suite it
-    may edit, and without this, nothing of what that suite calls: ``cyc_8e691eb2bccf``'s repairs
-    guessed a field name in a helper they had never seen."""
+    base, and what the failed task's own words name of it, each verbatim, or ``""`` when there is
+    none. A qa repair is shown the suite it may edit, and without this, nothing of what that suite
+    calls: ``cyc_8e691eb2bccf``'s repairs guessed a field name in a helper they had never seen.
+
+    The task's words count as they do when the suite is first written (#3486): a suite in a
+    language whose imports nothing here reads has only its task to name what it tests. Three
+    repairs of one spec each rebuilt a table of a config file's values without the file
+    (``run_2effdc06412f``)."""
     base = repair_base_files(inputs)
     suite = {path: base[path] for path in anchorable_files(inputs)}
-    shown = code_under_test(suite, base)
+    shown = code_under_test(
+        suite,
+        base,
+        task_text(inputs),
+        plan_sources=inputs.get("implementation_artifacts") or (),
+    )
     return "\n\n".join(verbatim_block(path, content) for path, content in shown.items())
 
 

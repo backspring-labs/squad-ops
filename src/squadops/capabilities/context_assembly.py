@@ -901,6 +901,9 @@ REPAIR_PRESENCE_KEYS: tuple[str, ...] = (
     # #2612 (SIP-0112 H.23): a source-backed run's view of the product, which a repair's removal
     # is judged against. No repair prompt renders it.
     "source_repository",
+    # #3486: the plan's own sources for the failed task. A qa repair is shown the one its task
+    # names, as the suite's first author was (``repair_prompt_contents.imported_files``).
+    "implementation_artifacts",
 )
 
 #: #1264: the failed task's own emitted files, forwarded to its repair from the failed
