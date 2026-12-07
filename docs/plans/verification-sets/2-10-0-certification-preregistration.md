@@ -89,7 +89,9 @@ diagnostic and a margin.
    from the worker's settings and gives its two times in its go. On 2026-12-05 a diagnostic's plays were refused
    for a window a week old, which neither lane's launch reading had named.
 2. **Remote execution is bound.** The Spark's `SQUADOPS__REMOTE_EXECUTION__PROVIDER` is `runtime_api` for the
-   window and its rehearsals, and is set back to `none` when the window closes.
+   window and its rehearsals, and is set back to `none` when the window closes. The window is the declared span
+   (§14), which runs over several days: so at its end, or at the cut, whichever is first, and never at a night's
+   end.
 3. **What loaded.** `verify_loaded.py` reads every row ok on the final deploy, and the deploy record's id is
    written into the window's record with its commit.
 4. **The worker is serving, on the deploy's commit.** `squadops workers list` shows the MacBook's worker online,
@@ -120,6 +122,13 @@ diagnostic and a margin.
    - **What the check doesn't see:** a person who arrives during a play without locking the screen. The idle
      counter isn't read after the activation. So the record says who was at the Mac through the run.
    - **A play with no input action,** such as a place map's start read, reads none of these.
+   - **A launch in the day needs the Mac left unlocked and unused.** A locked screen refuses every input play, and
+     any input at the Mac holds the next input play for 300 s. Using or locking the Mac is safe: each refused play
+     is non-execution (§12). But a run that is interrupted often may not finish in its budget. The idle-locking
+     screen saver is off (the owner's setting of 2026-11-19), and the worker's start holds the Mac awake to the
+     span's end.
+   - **A window value the worker can't read stops every input play,** refused as `window_unreadable` until it is
+     fixed (the MacBook lane's reading of its own code).
 7. **The box holds no other work.**
 
 **When the window closes:** at its declared end, or at the first thing that needs the owner outside the sitting.
@@ -152,7 +161,7 @@ intervention (§6), and its increment is reported as not completed.
   as `replay_cases_unknown`, and every proposal it is supplied to drops out of the figure.
 - **The supervisor:** the operator's API client (SIP-0115), signed in as the `campaign-supervisor` role. Neither
   lane. §6.
-- **The worker:** the MacBook's, with Studio on the pinned channel. §14.
+- **The worker:** the MacBook's, with Studio on the pinned channel. §4.
 
 **Held-out separation.** The held-out scenarios (§10) are outside the repository, the Project's record, the
 product and every agent's container. The squad sees a goal, never a held-out step or check.
@@ -354,8 +363,8 @@ bring them only what it can't. The rows read as they stand after that.
 | The place's states past the start, registered in each Project's configuration | The MacBook lane's declaration of 2026-11-29 (a `ready` reading and two states), registered by the Spark lane on the owner's instruction above. The owner hasn't read it: SIP-0117 R5.46 has a declaration reach a Project when its owner registers it, so adopting this file adopts that registration, and refusing it takes the revision back out | Done 2026-12-06: configuration revision 2 on both Projects. It parses under main's reader, and each name it reads is in the source at `0beaac09` |
 | The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed outside and approves. Neither lane approves one | After the goal set |
 | The seeded gameplay fault and its request profile (#3452, SIP-0109 §24ep), on main and deployed; its whole path shown at a rehearsal | The Spark lane | The fault and the profile are on main (#3453, 2026-12-06) and deployed. Its played path is still to be shown, at a rehearsal (§11) |
-| A Campaign's contribution carries no SquadOps scenario file into the product (#3468; the owner's ruling of 2026-12-06), on main and deployed before the counted Campaign, since its contribution is what the owner would merge | The Spark lane | Placed (SIP-0109's ledger). Read in the code so far; the first Campaign on the rehearsal copy shows whether its branch carries the files |
-| The window: its nights and hours, for the rehearsals and the counted run | The owner, to the MacBook lane in its session (§4) | **Ruled 2026-12-06, in the MacBook lane's session ("yes"):** nightly, 23:00 to 07:00 ET, from that night until the 2.10 cut, and a daily-window setting for the worker built (#3466). Until it merges the MacBook lane writes each night's window and restarts the worker that evening. The counted night is named here by an amendment before it **Widened 2026-12-06, in the Spark lane's session ("We don't have to run only at nights. Days are open"):** a rehearsal or the counted run may launch at any hour the worker's declared window covers. The window's values are still written on the owner's word in the MacBook lane's session (§4), and a day launch needs them written as a span that holds the day. The counted run's time is named here by an amendment before it |
+| A Campaign's contribution carries no SquadOps scenario file into the product (#3468; the owner's ruling of 2026-12-06), on main and deployed before the counted Campaign, since its contribution is what the owner would merge | The Spark lane | **Built 2026-12-06 as SIP-0109 §24es (pull request #3476, in review):** a scenario's declaration is read from the approved change request and written into no tree the product is contributed from. Still owed: its merge and deploy before the first rehearsal, and the reading of that rehearsal's branch, which is what closes #3468 |
+| The window: its nights and hours, for the rehearsals and the counted run | The owner, to the MacBook lane in its session (§4) | **Written 2026-12-06 21:20 ET, on the owner's word in the MacBook lane's session ("Yes go"):** one span, 2026-12-06T21:20-05:00 to 2026-12-13T07:00-05:00, with no daily hours. The worker restarted at 21:21 ET and the MacBook lane names its session and commit in each go (§4). This supersedes the two rulings before it the same day: nightly, 23:00 to 07:00 ET, and then "Days are open", which allowed a launch at any hour the declared window covers. The daily-hours setting built for the nightly ruling (#3466) is not used by the certification, and its change to the adapter merges after the counted run, so the worker certified is the one rehearsed (§3). The counted run's time is named here by an amendment before it |
 | The sitting: its time and its length, and what is recorded if nobody attends (its cases are §9's) | The owner | **Ruled 2026-12-06, in the MacBook lane's session ("yes"):** 15 minutes at the Mac on the first rehearsal evening, before that night's window opens, so it holds no counted play. Input at the Mac holds the next input play for 300 s. A sitting nobody attends is recorded as not held, and its cases as not shown (§9) **After the window was widened the same day:** the sitting is held before the first rehearsal's launch, at whatever hour that is, and the Spark lane tells the owner the time when the launch is set |
 | The independent reviewer, and when they play | The owner | **Ruled 2026-12-06, in the MacBook lane's session ("yes"):** the owner, the day after the counted run. Under §6 they rule no gate. Their approval of the held-out scenarios is a separate act |
 
