@@ -15,7 +15,9 @@ only the activation, so they are read on every play that has an input action:
 - **On a dedicated worker,** conditions 1 to 5 are read whether or not Studio is in front, in
   their order:
 
-  1. the worker is declared dedicated, and the clock is inside its window (start <= now < end);
+  1. the worker is declared dedicated, and the clock is inside its window: start <= now < end,
+     and, when daily hours are declared, the time of day in the start's UTC offset is inside
+     them (#3466);
   2. the worker holds the operation's lease, by the serving loop's own record (``held_lease``);
   3. nobody has used the Mac for at least the threshold, which is never under 60 seconds;
   4. the Mac is unlocked and exactly one console session is on the console and logged in;
@@ -40,9 +42,10 @@ about what a person was doing: results go on a public Release.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 
 from adapters.remote_execution.game_dev_roblox_studio.studio_app import StudioApp
 from squadops.remote_execution.held_lease import HeldLease
@@ -54,7 +57,10 @@ SETTINGS = (
     "roblox_studio_window_start",
     "roblox_studio_window_end",
     "roblox_studio_idle_threshold_s",
+    "roblox_studio_window_daily",
 )
+#: Daily hours, ``HH:MM-HH:MM`` (#3466).
+_DAILY = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
 #: The least the idle threshold may be. A lower setting is refused as a setting.
 THRESHOLD_FLOOR_S = 60
 #: The longest the activation is given, and never longer than the lease has left.
@@ -97,6 +103,9 @@ class FrontPolicy:
     window_start: str | None = None
     window_end: str | None = None
     idle_threshold_s: str | None = None
+    #: Optional daily hours inside the window, ``HH:MM-HH:MM`` in the start's UTC offset; hours
+    #: that run past midnight wrap (#3466). Absent, the window is its span alone.
+    window_daily: str | None = None
 
     @classmethod
     def from_settings(cls, settings: Mapping[str, str | None]) -> FrontPolicy:
@@ -208,11 +217,11 @@ def permit_input(
                     "Studio forward",
                 )
             return FrontRecord(False, was, None, None, "Studio was in front")
-        start, end, threshold = declared
-        _conditions(app, reading, start, end, threshold, lease=lease, clock=clock)
+        window, threshold = declared
+        _conditions(app, reading, window, threshold, lease=lease, clock=clock)
         if was != "studio":
             reading.step = "the clock, again"
-            if not start <= clock() < end:
+            if not window.holds(clock()):
                 raise _Refused(
                     "outside_window_at_activation",
                     "the worker's window closed before the activation",
@@ -265,7 +274,7 @@ class InputGuard:
     ) -> None:
         self._app, self._lease, self._clock = app, lease, clock
         try:
-            self._window: tuple[datetime, datetime] | None = _declared(policy)[:2]
+            self._window: _Window | None = _declared(policy)[0]
         except _Refused:
             self._window = None  # not dedicated: permit_input refused any broken declaration
         self._last = idle_s
@@ -312,14 +321,15 @@ class InputGuard:
 
     def _authority(self, action: str) -> None:
         """Point 4: the lease and the window, immediately before the first input action."""
-        start, end = self._window  # type: ignore[misc]
+        window = self._window
+        assert window is not None  # _read returns before here on a worker not dedicated
         if self._lease is None or not self._lease.held():
             why = "no serving loop vouches for it" if self._lease is None else self._lease.why_not()
             raise InputRefused(
                 "lease_not_held_before_input",
                 f"the worker doesn't hold the lease before the first {action}: {why}",
             )
-        if not start <= self._clock() < end:
+        if not window.holds(self._clock()):
             raise InputRefused(
                 "outside_window_before_input",
                 f"the worker's window closed before the first {action}",
@@ -356,8 +366,7 @@ def _lock_and_session(app: StudioApp, reading: _Reading) -> None:
 def _conditions(
     app: StudioApp,
     reading: _Reading,
-    start: datetime,
-    end: datetime,
+    window: _Window,
     threshold: int,
     *,
     lease: HeldLease | None,
@@ -365,7 +374,7 @@ def _conditions(
 ) -> None:
     """Conditions 1 to 5, in their order. Raises the refusal of the first that doesn't hold."""
     reading.step = "the clock"
-    if not start <= clock() < end:
+    if not window.holds(clock()):
         raise _Refused("outside_window", "the time is outside the worker's declared window")
     reading.step = "the lease"
     if lease is None or not lease.held():
@@ -443,7 +452,41 @@ def _activate(
         )
 
 
-def _declared(policy: FrontPolicy) -> tuple[datetime, datetime, int]:
+@dataclass(frozen=True)
+class _Window:
+    """The declared window: its span, and the daily hours inside it when declared (#3466)."""
+
+    start: datetime
+    end: datetime
+    #: ``(from, to)``, read in ``start``'s UTC offset; ``from > to`` runs past midnight.
+    daily: tuple[time, time] | None = None
+
+    def holds(self, now: datetime) -> bool:
+        if not self.start <= now < self.end:
+            return False
+        if self.daily is None:
+            return True
+        at = now.astimezone(self.start.tzinfo).time()
+        begin, finish = self.daily
+        if begin < finish:
+            return begin <= at < finish
+        return at >= begin or at < finish
+
+
+def _daily(value: str) -> tuple[time, time] | None:
+    """``HH:MM-HH:MM`` as two times of day, or ``None`` when it doesn't read as one or names no
+    hours (its two times are the same)."""
+    match = _DAILY.match(value.strip())
+    if match is None:
+        return None
+    h1, m1, h2, m2 = (int(g) for g in match.groups())
+    if h1 > 23 or h2 > 23 or m1 > 59 or m2 > 59:
+        return None
+    begin, finish = time(h1, m1), time(h2, m2)
+    return None if begin == finish else (begin, finish)
+
+
+def _declared(policy: FrontPolicy) -> tuple[_Window, int]:
     """The window and the threshold, or the refusal naming what in the declaration is wrong.
     Nothing is defaulted: a missing flag, start, end or threshold is not dedicated."""
     if (policy.dedicated or "").strip().lower() not in _TRUE:
@@ -461,6 +504,14 @@ def _declared(policy: FrontPolicy) -> tuple[datetime, datetime, int]:
         )
     if end <= start:
         raise _Refused("window_unreadable", "the window's end isn't after its start")
+    daily = None
+    if policy.window_daily is not None:
+        daily = _daily(policy.window_daily)
+        if daily is None:
+            raise _Refused(
+                "window_unreadable",
+                "the window's daily hours aren't two different times written HH:MM-HH:MM",
+            )
     try:
         threshold = int(policy.idle_threshold_s)
     except ValueError:
@@ -470,7 +521,7 @@ def _declared(policy: FrontPolicy) -> tuple[datetime, datetime, int]:
             "threshold_too_low",
             f"the idle threshold isn't a whole number of seconds of at least {THRESHOLD_FLOOR_S}",
         )
-    return start, end, threshold
+    return _Window(start, end, daily), threshold
 
 
 def _instant(value: str) -> datetime | None:
