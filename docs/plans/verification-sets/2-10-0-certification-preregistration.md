@@ -350,6 +350,14 @@ confirm whether each change is useful and whether the game still plays. Their na
   seeded line, the retest passes).
 - **What they don't use:** the counted goal set, or any held-out scenario.
 
+**Before the first rehearsal: the shakeouts.** A shakeout is the same Campaign on the rehearsal copy on a deploy
+that isn't final. It is uncounted and is not one of the four rounds. Its exit rule: one item accepted on the
+worker with no new finding on the path.
+
+| shakeout | deploy | how it ended | findings |
+|---|---|---|---|
+| 1, 2026-12-06 21:40 to 23:23 ET (`cmp_b40cc0a621bb`) | main `e28980a3` | failure, nothing delivered. The first item's proposal was approved on the fifth proposal, after four returns. Its implementation run spent three correction rounds on one headless spec, and the Campaign's repair cycle failed the same way. No acceptance play reached the worker | the place map lists a label and not what it shows (#3480); the rails don't hold a proposal to reading every sentence of its item (#3482, not built); a fresh proposal wasn't shown where a returned one looked (#3483, fixed); a `qa.test` prompt named the plan's source file and didn't show it, so the spec's expected values were invented (#3486, fixed); a dev repair's dispute matched no failing row (#3488, not built) |
+
 ## 12. What is reported
 
 **Three kinds of evidence, kept apart in the record.** None stands in for another:
