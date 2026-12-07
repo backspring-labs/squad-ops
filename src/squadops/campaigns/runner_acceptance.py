@@ -650,19 +650,25 @@ async def _scenario_discriminated(
     accepted: SandboxTree,
     candidate: SandboxTree,
     surface: ProductTestSurface,
+    declarations: FileTree,
     approved_digest: str | None,
 ) -> tuple[Discrimination, VerifierBundle | None, dict[str, Any]]:
     """One new scenario criterion (§8.2, #3053): its declaration frozen as a one-file bundle from
-    the candidate, played on the baseline-evaluator and candidate-verifier overlays, and read by
-    ``discrimination_on_scenario``. Anything unread is ``not_run`` with why."""
+    ``declarations``, the approved change request's (§24es), played on the baseline-evaluator and
+    candidate-verifier overlays, and read by ``discrimination_on_scenario``. Anything unread is
+    ``not_run`` with why.
+
+    The overlays lay the bundle onto a tree staged for the play. That tree is the evaluation's,
+    never one the product is contributed from."""
     criterion_id = criterion.criterion_id
 
     def not_run(why: str) -> Discrimination:
         return Discrimination(criterion_id, False, DiscriminationReason.NOT_RUN, detail=why)
 
-    bundle = scenario_bundle(criterion_id, candidate.file_tree)
+    bundle = scenario_bundle(criterion_id, declarations)
     if bundle is None:
-        return not_run(f"the candidate holds no scenario at {criterion.test_path}"), None, {}
+        why = f"the approved change request placed no scenario at {criterion.test_path}"
+        return not_run(why), None, {}
     if scenarios is None:
         return not_run("this runtime binds no remote execution"), bundle, {}
     scenario, why = scenarios.scenario(bundle, approved_digest)
@@ -768,17 +774,18 @@ def _renewed(
     *,
     candidate: SandboxTree,
     surface: ProductTestSurface,
+    declarations: FileTree,
 ) -> list[FrozenCriterion]:
     """§8.1: "the old bundle is retired and the new one frozen." Each replaced verifier frozen
-    anew from the candidate: a scenario's as its one-file declaration, a test's on its runner. A
-    replacement the candidate does not carry whole has no bundle, and is blocked like a missing
-    one."""
+    anew: a scenario's as its one-file declaration from ``declarations``, the approved change
+    request's (§24es), and a test's from the candidate on its runner. A replacement that isn't
+    carried whole has no bundle, and is blocked like a missing one."""
     renewed = []
     for criterion in replaced:
         runner = runs.profile.runner_for(criterion.test_path)
         bundle = None
         if is_scenario_criterion(criterion.criterion_id, criterion.test_path):
-            bundle = scenario_bundle(criterion.criterion_id, candidate.file_tree)
+            bundle = scenario_bundle(criterion.criterion_id, declarations)
         elif runner is not None and runner.single_file_argv is not None:
             try:
                 bundle = freeze_product_bundle(
@@ -808,6 +815,7 @@ async def evaluate_on_runner(
     placed_support: Iterable[str] = (),
     scenarios: ScenarioRuns | None = None,
     approved_digests: Mapping[str, str] | None = None,
+    scenario_declarations: Mapping[str, str] | None = None,
 ) -> tuple[IncrementEvaluation, tuple[OverlayRun, ...]]:
     """The increment's acceptance on the product's runner (§8, §24cd point 6): discrimination,
     accumulated acceptance and the profile's routes, as ``acceptance_run.evaluate_increment``
@@ -825,9 +833,13 @@ async def evaluate_on_runner(
     A scenario criterion (``scenario_runs.is_scenario_criterion``, #3053) is never run as a test:
     its declaration is frozen as a one-file bundle and played through ``scenarios``, a new one
     on both sides and an earlier one on the candidate. ``approved_digests`` is each new scenario
-    criterion's digest as its change request froze it."""
+    criterion's digest as its change request froze it, and ``scenario_declarations`` each one's
+    declaration by its path, as the change request placed it (``increment_scenario_files``). The
+    candidate holds none (§24es, #3468): a declaration is the framework's record, and no tree
+    the product is contributed from carries it."""
     new, replaced = tuple(new), tuple(replaced)
     approved_digests = approved_digests or {}
+    declarations = FileTree.of(scenario_declarations or {})
     retired = frozenset(retired)
     frozen = tuple(c for c in frozen if c.criterion_id not in retired)
     surface = increment_surface(
@@ -845,6 +857,7 @@ async def evaluate_on_runner(
                 accepted=accepted,
                 candidate=candidate,
                 surface=surface,
+                declarations=declarations,
                 approved_digest=approved_digests.get(criterion.criterion_id),
             )
             if read:
@@ -859,7 +872,9 @@ async def evaluate_on_runner(
             bundles[criterion.criterion_id] = bundle
         done.extend(made)
 
-    renewed = _renewed(runs, replaced, candidate=candidate, surface=surface)
+    renewed = _renewed(
+        runs, replaced, candidate=candidate, surface=surface, declarations=declarations
+    )
     bundles.update({c.criterion_id: c.bundle for c in renewed if c.bundle is not None})
     every = (*frozen, *renewed)
     on_runner = [c for c in every if not is_scenario_criterion(c.criterion_id, c.test_path)]

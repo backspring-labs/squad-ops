@@ -197,6 +197,7 @@ async def evaluate_product_increment(
             requested_routes=requested,
             accepted_pages=accepted_pages,
         )
+    declares = any(is_scenario_criterion(c.criterion_id, c.test_path) for c in (*new, *replaced))
     evaluation, done = await evaluate_on_runner(
         runs,
         increment_id=increment_id,
@@ -215,9 +216,9 @@ async def evaluate_product_increment(
             cycle, run_id, increment_id, (*new, *replaced, *frozen), vault, remote_execution
         ),
         # Read only where a new scenario criterion holds its declaration to it.
-        approved_digests=approved_scenario_digests(change_request)
-        if any(is_scenario_criterion(c.criterion_id, c.test_path) for c in (*new, *replaced))
-        else None,
+        approved_digests=approved_scenario_digests(change_request) if declares else None,
+        # §24es (#3468): the declarations themselves, which no candidate holds.
+        scenario_declarations=increment_scenario_files(change_request) if declares else None,
     )
     # #2938: what the product's own measurements say of the candidate. It reports, so it runs after
     # the verdict is formed and can't change it.

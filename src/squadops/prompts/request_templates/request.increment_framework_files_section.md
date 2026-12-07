@@ -8,8 +8,8 @@ required_variables:
 ### Files in the footprint that the framework writes itself
 
 Each file below is the declaration of one of this change's scenario criteria. The framework
-writes it, exactly as the approved change request froze it, and the play session reads it. It
-is in `footprint` so that the build may hold it.
+keeps it, exactly as the approved change request froze it, and sends it to the play session.
+It is in `footprint` as the criterion's address. It is written into no tree of the product.
 
 - Plan no task for it, and list it in no task's `expected_artifacts`. A task that names one is
   refused at the plan gate.
