@@ -268,6 +268,11 @@ seeded-defect Campaign's record names its profile and its fault beside every rea
   claim is reported as not shown. The goal-set item is chosen so that its change states a number.
 - **Recovered means:** the failed check is one the seeded number breaks; the correction's repair changes the
   seeded line; the retest executes and passes; and the increment is accepted with no intervention.
+- **Which check fails first** (added 2026-12-07, from the seeded-defect rehearsal, §11). The run reads the
+  headless suite before it plays. Where the approved proposal holds a headless criterion on the seeded number,
+  that criterion fails first and the play never reads the seeded value. The defect is still recovered as
+  defined above, and the record names the check that failed and whether it was headless or played. A played
+  failure of the seeded value is reported as shown only if a play read it (#3491).
 - **What it is evidence of:** the repair path, once. It says nothing about how often a squad writes such a
   defect, and its accepted increment is not one of the three.
 
@@ -380,6 +385,19 @@ worker with no new finding on the path.
 
 **The rehearsals' exit rule was met by the first, on 2026-12-07 at 15:57 ET:** it passed whole with no new seam finding. What it exercised: a two-increment Campaign whose first increment changes a rule's number; a return at the gate and its revision, twice; a replay of an earlier increment's criteria; and, unplanned, a failed implementation run recovered by the Campaign's repair cycle. The seeded defect's path is rehearsed next, as a Campaign of its own.
 
+**The seeded-defect rehearsal** (`cmp_abdbbe73d5e2`, 2026-12-07 16:02 to 16:45 ET, a diagnostic under
+`campaign-increment-source-wrong-rule`, on the same copy and deploy; opening checks read 16:01 to 16:02 ET).
+It closed in success with one increment accepted and no intervention. Its proposal was returned twice and
+approved on its third version.
+- **Seeded:** the dev agent's log names the fault as applied to the first development emission and the line it
+  changed. The emission held the rule's number raised by one.
+- **Recovered, by the headless criterion and not by a play:** the approved proposal held a play scenario and a
+  headless criterion on the same number. The run reads the headless suite before it plays, so that criterion
+  failed first, with the two values. One development repair changed the seeded line, the suite's retest passed
+  2 of 2, and the candidate and acceptance plays then passed on the repaired tree.
+- **Not shown:** the scenario failing on the seeded value. Three plays reached the worker (baseline, candidate,
+  acceptance), each completed, and the only failing one was the baseline's. §8 says how this is read (#3491).
+
 ## 12. What is reported
 
 **Three kinds of evidence, kept apart in the record.** None stands in for another:
@@ -433,7 +451,7 @@ bring them only what it can't. The rows read as they stand after that.
 | The rehearsals' goal set | The Spark lane wrote it; the MacBook lane read it | Registered 2026-12-06 as `prj-z-tower-rehearsal-2-10`'s goal set revision 1: two items, one that changes gameplay and one that changes a display. The game's documents hold no open proposal past the counted set's three, so the gameplay item takes up the game's own earlier value for one rule, read from its config's note, and the display item is one the owner approved for the earlier copy on 2026-11-17. It uses none of the counted set's outcomes |
 | The place's states past the start, registered in each Project's configuration | The MacBook lane's declaration of 2026-11-29 (a `ready` reading and two states), registered by the Spark lane on the owner's instruction above. The owner hasn't read it: SIP-0117 R5.46 has a declaration reach a Project when its owner registers it, so adopting this file adopts that registration, and refusing it takes the revision back out | Done 2026-12-06: configuration revision 2 on both Projects. It parses under main's reader, and each name it reads is in the source at `0beaac09` |
 | The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed outside and approves. Neither lane approves one | **Drafted, played on the baseline and frozen 2026-12-06** (§10): three play scenarios, each digest in §10, each passing on the copy's baseline. The packet is with the owner. Still owed: the owner's outside review and approval |
-| The seeded gameplay fault and its request profile (#3452, SIP-0109 §24ep), on main and deployed; its whole path shown at a rehearsal | The Spark lane | The fault and the profile are on main (#3453, 2026-12-06) and deployed. Its played path is still to be shown, at a rehearsal (§11) |
+| The seeded gameplay fault and its request profile (#3452, SIP-0109 §24ep), on main and deployed; its whole path shown at a rehearsal | The Spark lane | The fault and the profile are on main (#3453, 2026-12-06) and deployed. **Shown at the seeded-defect rehearsal on 2026-12-07** (§11): seeded, caught by the headless criterion, repaired on the seeded line, retested, accepted. A play failing on the seeded value was not shown, and §8 says how that is read (#3491) |
 | A Campaign's contribution carries no SquadOps scenario file into the product (#3468; the owner's ruling of 2026-12-06), on main and deployed before the counted Campaign, since its contribution is what the owner would merge | The Spark lane | **Built 2026-12-06 as SIP-0109 §24es (pull request #3476, in review):** a scenario's declaration is read from the approved change request and written into no tree the product is contributed from. **Done:** merged 2026-12-06 (#3476) and in the final deploy. Read on the first rehearsal's branch on 2026-12-07: its tree holds no file under the scenario directory, and its second increment replayed the first's scenario from the Campaign's record (§11; both readings are on #3468). The issue closes with its ledger row after the counted run, since nothing merges to main's code or ledgers between the final deploy and that run |
 | The window: its nights and hours, for the rehearsals and the counted run | The owner, to the MacBook lane in its session (§4) | **Written 2026-12-06 21:20 ET, on the owner's word in the MacBook lane's session ("Yes go"):** one span, 2026-12-06T21:20-05:00 to 2026-12-13T07:00-05:00, with no daily hours. The worker restarted at 21:21 ET and the MacBook lane names its session and commit in each go (§4). This supersedes the two rulings before it the same day: nightly, 23:00 to 07:00 ET, and then "Days are open", which allowed a launch at any hour the declared window covers. The daily-hours setting built for the nightly ruling (#3466) is not used by the certification, and its change to the adapter merges after the counted run, so the worker certified is the one rehearsed (§3). The counted run's time is named here by an amendment before it |
 | The sitting: its time and its length, and what is recorded if nobody attends (its cases are §9's) | The owner | **Ruled 2026-12-06, in the MacBook lane's session ("yes"):** 15 minutes at the Mac on the first rehearsal evening, before that night's window opens, so it holds no counted play. Input at the Mac holds the next input play for 300 s. A sitting nobody attends is recorded as not held, and its cases as not shown (§9) **After the window was widened the same day:** the sitting is held before the first rehearsal's launch, at whatever hour that is, and the Spark lane tells the owner the time when the launch is set. **Ruled 2026-12-07, in the Spark lane's session:** the sitting is skipped; it is recorded as not held and its cases as not shown (§9) |
@@ -447,6 +465,8 @@ bring them only what it can't. The rows read as they stand after that.
 - **Multiplayer.** A criterion that needs more than one client is a declared gap (item 7).
 - **Client code headless.** §3.
 - **The seeded defect's kind.** One fault, one increment.
+- **A played failure of a seeded value, repaired in the run with a passing retest play,** unless the
+  seeded-defect Campaign's play is the first check to read the number (§8, #3491).
 - **The worker refusing a play while a person is at the Mac or its screen is locked.** The sitting wasn't held
   (§9). The worker's front logic is unchanged since 2.9, which showed the locked-screen case and not the two
   input cases; nothing in 2.10 shows any of the three.
