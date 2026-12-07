@@ -687,12 +687,21 @@ async def test_the_read_after_the_activation_is_held_to_the_second_read(tmp_path
     assert _inputs(tmp_path) == []
 
 
-async def test_the_window_closing_before_the_activation_refuses(tmp_path):
+@pytest.mark.parametrize(
+    ("policy", "inside", "then"),
+    [
+        (DEDICATED, NOON, datetime.fromisoformat(END) + timedelta(seconds=1)),
+        # #3466: the daily hours ending inside the span
+        (FrontPolicy("true", START, END, "120", "11:00-12:00"),
+         datetime.fromisoformat(f"2026-11-26T11:59:59{EST}"), NOON),
+    ],
+    ids=["the-span-ending", "the-daily-hours-ending"],
+)  # fmt: skip
+async def test_the_window_closing_before_the_activation_refuses(tmp_path, policy, inside, then):
     world = _played(tmp_path)
     mac = _FrontMac(world)
-    past_the_end = datetime.fromisoformat(END) + timedelta(seconds=1)
 
-    result = await _run(world, mac, clock=_clock(NOON, past_the_end))
+    result = await _run(world, mac, policy=policy, clock=_clock(inside, then))
 
     _refused(result, "outside_window_at_activation")
     assert mac.activations == []
