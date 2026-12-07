@@ -151,6 +151,10 @@ class RemoteOperationRequest:
     #: dispatch, and the result echoes it. A task's operation is asked for once per send, and a
     #: newer send's request supersedes an older one's (SIP-0117 R5.6).
     dispatch_id: str
+    #: The provider's place the requesting Project plays on, as its own record pins it (#3475,
+    #: SIP-0117 R5.49): for ``roblox-studio``, the place's non-script baseline digest. A worker
+    #: holds one place, and refuses a request that pins another, or none. Empty names none.
+    place: str = ""
 
 
 @dataclass(frozen=True)

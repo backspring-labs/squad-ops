@@ -147,14 +147,16 @@ class _Deploy:
         await asyncio.sleep(0.01)  # the stand-in's sessions are real processes, in real time
         return bool(await self.registry.sessions())
 
-    async def play(self, serving: Serving, cycle: str, *, cancel_at: str = "", held=False):
-        """Queue a play for ``cycle``. With ``cancel_at``, hold its session there, or with
-        ``held`` wait for a hold armed otherwise, and cancel the cycle once it is held.
-        Returns the operation's stored result once it has settled."""
+    async def play(
+        self, serving: Serving, cycle: str, *, cancel_at: str = "", held=False, **changes
+    ):
+        """Queue a play for ``cycle``, its request changed by ``changes``. With ``cancel_at``,
+        hold its session there, or with ``held`` wait for a hold armed otherwise, and cancel the
+        cycle once it is held. Returns the operation's stored result once it has settled."""
         if cancel_at:
             self.hold.arm(cancel_at)
         enqueued = await self.registry.enqueue(
-            _request(dispatch_id=f"dispatch-{cycle}"),
+            _request(dispatch_id=f"dispatch-{cycle}", **changes),
             {"cycle_id": cycle},
             max_attempts=1,
             only_with_worker=False,
@@ -263,3 +265,21 @@ async def test_a_second_attempt_after_a_drifted_place_starts_from_the_runs_own_f
     # The worker's start, the drift's reset, and the reset after the cancel.
     assert deploy.mac.done.count("quit") == 3
     assert _named(result) == RUN
+
+
+async def test_a_play_for_another_projects_place_is_refused_through_the_serving_loop(tmp_path):
+    """#3475's wiring, entered at ``Worker.serve()`` over the registry in process: a request that
+    pins a place this worker doesn't hold reaches the runner with its pin, and is settled
+    ``not_executed`` as the Mac's before any session opens. The control: the same worker then
+    plays a request that pins the place it holds. Bug caught: the pin dropped between the
+    registry and the runner, so the other Project's scripts are synced into this place."""
+    deploy = _Deploy(tmp_path)
+
+    async with Serving(deploy.worker) as serving:
+        await serving.until(deploy.registered, turns=6000)
+        other = await deploy.play(serving, "cyc_other_project", place="f" * 64)
+        held = await deploy.play(serving, "cyc_this_project")
+
+    assert (other.status, other.tool_unready) == (OperationStatus.NOT_EXECUTED, True)
+    assert f"plays on place {'f' * 16}…" in other.reason
+    assert held.status is OperationStatus.COMPLETED, held.reason

@@ -232,6 +232,34 @@ class _Drifted(RuntimeError):
     """The place's non-script state isn't its pinned baseline."""
 
 
+def _place_refusal(asked: str, held: str) -> tuple[str, bool] | None:
+    """Why a request can't run on the place this worker holds (#3475, SIP-0117 R5.49), with
+    whether the cause is the Mac's, or ``None`` when the request pins the held place.
+
+    A worker holds one place, and every play syncs the request's scripts into it. A request for
+    another Project's place would play that Project's scripts on this one's world and report a
+    result, so it is refused before anything touches Studio:
+
+    - **none pinned** is the request's: a Project whose record names no place, or a caller that
+      sent none. Never the work's either, but no wait on this Mac would change it;
+    - **another place pinned** is the Mac's (``tool_unready``): this worker holds a place the
+      Project doesn't play on, and a Campaign waits for one that holds it, never repairing the
+      candidate for it."""
+    if not asked:
+        return (
+            f"nothing was run: the request pins no place, and this worker holds place "
+            f"{held[:16]}…, so it can't confirm the request's Project plays on it",
+            False,
+        )
+    if asked != held:
+        return (
+            f"nothing was run: the request's Project plays on place {asked[:16]}…, and this "
+            f"worker holds place {held[:16]}…",
+            True,
+        )
+    return None
+
+
 @dataclass(frozen=True)
 class PlayRound:
     """A play round that held: the place's non-script baseline, equal before play and after
@@ -373,6 +401,11 @@ class RobloxStudioRunner(OperationRunnerPort):
                                f"nothing was run: {PROVIDER} was given no place files and "
                                "proved-on pins, so the place can't be confirmed as the one the "
                                "operation was proved on (R2.4)", tool_unready=True)  # fmt: skip
+        refused = _place_refusal(request.place, files.baseline_digest)
+        if refused is not None:
+            reason, held_elsewhere = refused
+            return self._ended(request, OperationStatus.NOT_EXECUTED, reason,
+                               tool_unready=held_elsewhere)  # fmt: skip
         if isinstance(pins, ProvedOn):
             return await self._played(request, declaration, manifest, files, pins)
         try:

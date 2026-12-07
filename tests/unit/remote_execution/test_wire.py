@@ -83,6 +83,23 @@ def test_a_script_error_crosses_the_wire_and_a_worker_built_before_the_key_names
     assert result_from_wire(before_the_key).script_errors == ()
 
 
+def test_a_pinned_place_crosses_the_wire_and_a_request_that_pins_none_is_the_document_it_was():
+    """#3475. Bugs caught: the place dropped between the runtime and the worker, so every play
+    reads as pinning none and is refused; a request that pins none sent with an empty key, which
+    a worker built before #3475 refuses as unknown; or a blank place read as a pin."""
+    pinned = dataclasses.replace(request(), place="a" * 64)
+    sent = json.loads(json.dumps(request_to_wire(pinned)))
+    assert sent["place"] == "a" * 64
+    assert request_from_wire(sent) == pinned
+
+    unpinned = request_to_wire(request())
+    assert "place" not in unpinned
+    assert request_from_wire(unpinned).place == ""
+
+    with pytest.raises(ValueError, match="place"):
+        request_from_wire({**unpinned, "place": "  "})
+
+
 def _result(**changes):
     document = result_to_wire(passing())
     for path, value in changes.items():
