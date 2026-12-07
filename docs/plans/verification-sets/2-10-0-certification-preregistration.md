@@ -287,11 +287,28 @@ nothing stands in for it.
 
 **Held-out scenarios.** Frozen before development, outside the repository and the squad's view, under the
 held-out rules (SIP-0113 §4.1).
-- **Who drafts them:** the lanes, as a held-out suite drafted under the supervisor's identity.
+- **What they are: play scenarios, not an Outcome Evaluation suite.** A suite's scenario names an HTTP endpoint or
+  a page, and SIP-0113 leaves a game's surface for later. So each held-out scenario here is a declaration under
+  `roblox-studio/1`, the form a scenario criterion takes. This file names their count and each one's frozen digest,
+  never a step or a check. A surface kind for a played product is placed for 2.11.
+- **Where they are kept:** outside the repository, the Project's record, the product and every agent's container.
+  Nothing puts one in a cycle, so no role is shown one.
+- **Who drafts them:** the lanes.
 - **Who approves them:** the owner, after having them reviewed outside (the owner, 2026-11-29). Neither lane
   approves one.
-- **What they read:** each increment's outcome as a player would meet it, by steps the squad never saw.
-- **When they run:** on the Campaign's accepted result, after it ends.
+- **What they read:**
+  - each expected result as a player would meet it, by steps the squad never saw, where a scripted play can reach
+    it. A scenario is frozen before development, so it can act only on what today's game has. An outcome reached
+    only through a control the change adds, or through play a script can't carry, is named here as unread by a
+    held-out scenario, and is the independent reviewer's to read;
+  - that the game still plays around what each increment touches.
+- **When they run:** after the Campaign ends, on its accepted commit, as the review request's branch holds it.
+  The supervisor queues one play of each through the runtime and the MacBook's worker
+  (`measured_play_set.py play`, which refuses a scenario whose digest isn't the frozen one).
+- **What each must show before it is frozen:** a play on the copy's baseline that reads as the scenario's author
+  expects there: an outcome scenario's named check fails, and a still-plays scenario passes.
+- **What the worker's Mac keeps:** the worker's log holds each played scenario's id. Nothing on the Mac holds its
+  steps or checks (the MacBook lane's reading of the log, Studio's logs and the place file, 2026-12-06).
 
 **The independent review.** A person who didn't rule the gates plays the result and reads the record. They
 confirm whether each change is useful and whether the game still plays. Their name, and when they play, are §14's.
@@ -361,7 +378,7 @@ bring them only what it can't. The rows read as they stand after that.
 | The goal set the squad hasn't seen | The MacBook lane drafts it, as it drafted 2.8's: outcomes with no method, from the game's own planning documents. The Spark lane, which operates the squad, reads it and registers it. The owner is shown its items outside the repository and may refuse any. Neither lane invents a game rule: if the documents hold no outcome that extends another (§7's mix), that one is the owner's to supply, or the line is reported not met | Registered 2026-12-06 as `prj-z-tower-cert-2-10`'s goal set revision 1: three items in the draft's order, two that change gameplay and one that changes a display. The game's documents hold no outcome that extends another, so that line of §7's mix is reported as not met and no rule is invented for it: **the owner's ruling of 2026-12-06, in the MacBook lane's session ("yes")**, on both lanes' recommendation. The owner was shown the items the same day, in the Spark session |
 | The rehearsals' goal set | The Spark lane wrote it; the MacBook lane read it | Registered 2026-12-06 as `prj-z-tower-rehearsal-2-10`'s goal set revision 1: two items, one that changes gameplay and one that changes a display. The game's documents hold no open proposal past the counted set's three, so the gameplay item takes up the game's own earlier value for one rule, read from its config's note, and the display item is one the owner approved for the earlier copy on 2026-11-17. It uses none of the counted set's outcomes |
 | The place's states past the start, registered in each Project's configuration | The MacBook lane's declaration of 2026-11-29 (a `ready` reading and two states), registered by the Spark lane on the owner's instruction above. The owner hasn't read it: SIP-0117 R5.46 has a declaration reach a Project when its owner registers it, so adopting this file adopts that registration, and refusing it takes the revision back out | Done 2026-12-06: configuration revision 2 on both Projects. It parses under main's reader, and each name it reads is in the source at `0beaac09` |
-| The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed outside and approves. Neither lane approves one | After the goal set |
+| The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed outside and approves. Neither lane approves one | Being drafted (2026-12-06), as play scenarios (§10). Still owed: each one's baseline play, the packet for the owner's outside review, the owner's approval, and their count and digests written here |
 | The seeded gameplay fault and its request profile (#3452, SIP-0109 §24ep), on main and deployed; its whole path shown at a rehearsal | The Spark lane | The fault and the profile are on main (#3453, 2026-12-06) and deployed. Its played path is still to be shown, at a rehearsal (§11) |
 | A Campaign's contribution carries no SquadOps scenario file into the product (#3468; the owner's ruling of 2026-12-06), on main and deployed before the counted Campaign, since its contribution is what the owner would merge | The Spark lane | **Built 2026-12-06 as SIP-0109 §24es (pull request #3476, in review):** a scenario's declaration is read from the approved change request and written into no tree the product is contributed from. Still owed: its merge and deploy before the first rehearsal, and the reading of that rehearsal's branch, which is what closes #3468 |
 | The window: its nights and hours, for the rehearsals and the counted run | The owner, to the MacBook lane in its session (§4) | **Written 2026-12-06 21:20 ET, on the owner's word in the MacBook lane's session ("Yes go"):** one span, 2026-12-06T21:20-05:00 to 2026-12-13T07:00-05:00, with no daily hours. The worker restarted at 21:21 ET and the MacBook lane names its session and commit in each go (§4). This supersedes the two rulings before it the same day: nightly, 23:00 to 07:00 ET, and then "Days are open", which allowed a launch at any hour the declared window covers. The daily-hours setting built for the nightly ruling (#3466) is not used by the certification, and its change to the adapter merges after the counted run, so the worker certified is the one rehearsed (§3). The counted run's time is named here by an amendment before it |
