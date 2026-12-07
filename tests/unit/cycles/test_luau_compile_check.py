@@ -75,7 +75,7 @@ async def test_a_dependant_that_didnt_change_is_broken_by_the_changed_module(lun
         tmp_path,
         {
             "src/Shared/Modules/Bellows.luau": _NO_RETURN,
-            "src/Server/Main.server.luau": 'local Shared = game:GetService("ReplicatedStorage")'
+            "src/Server/Boot.server.luau": 'local Shared = game:GetService("ReplicatedStorage")'
             ".Shared\nlocal Bellows = require(Shared.Modules.Bellows)\n",
             "src/Shared/Modules/Kiosk.luau": "local Bellows = require(script.Parent.Bellows)\n"
             "return {}\n",
@@ -87,7 +87,7 @@ async def test_a_dependant_that_didnt_change_is_broken_by_the_changed_module(lun
     assert reading.stage == STAGE_MODULE_LOADING
     assert reading.dependants == 2
     assert reading.diagnostics == (
-        "module loading: src/Server/Main.server.luau:2: require(Shared.Modules.Bellows) loads "
+        "module loading: src/Server/Boot.server.luau:2: require(Shared.Modules.Bellows) loads "
         "src/Shared/Modules/Bellows.luau, which returns no value",
         "module loading: src/Shared/Modules/Kiosk.luau:1: require(script.Parent.Bellows) loads "
         "src/Shared/Modules/Bellows.luau, which returns no value",
@@ -147,13 +147,13 @@ async def test_a_clean_script_passes_and_says_what_it_couldnt_read(lune, tmp_pat
         tmp_path,
         {
             "src/Shared/Modules/Bellows.luau": _MODULE,
-            "src/Server/Main.server.luau": "local Bellows = require(script.Parent.Parent.Shared"
+            "src/Server/Boot.server.luau": "local Bellows = require(script.Parent.Parent.Shared"
             ".Modules.Bellows)\nlocal chosen = require(script.Parent[Bellows.name])\n"
             "print(Bellows.total(1, 2), chosen)\n",
         },
     )
 
-    reading = await read_compile("src/Server/Main.server.luau", root)
+    reading = await read_compile("src/Server/Boot.server.luau", root)
 
     assert (reading.stage, reading.diagnostics) == (None, ())
     assert (reading.requires, reading.unread, reading.dependants) == (2, 2, 0)

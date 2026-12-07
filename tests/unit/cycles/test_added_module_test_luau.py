@@ -5,7 +5,7 @@ module at the top of the file, the accepted product has no such module, the runn
 file ``[setup]``, and §24ci (a) read ``only_setup_failures``. The plan had asked for that shape.
 
 Two things are held here: that the idiom the Roblox QA skill shows does discriminate, read from
-the product's own runner's lines (run under Lune on z_tower-ascension at ``0beaac0``), and that
+the product's own runner's lines (run under Lune on the first played product at ``0beaac0``), and that
 every author of such a spec or of its plan is told, through one asset.
 """
 

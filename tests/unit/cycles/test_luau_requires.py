@@ -57,14 +57,14 @@ def _led(tree: dict[str, str], path: str) -> list[tuple[str, tuple[str, ...], st
             id="an init's own child",
         ),
         pytest.param(
-            "src/Server/Main.server.luau",
+            "src/Server/Boot.server.luau",
             _SERVICES + "local Bellows = require(Shared.Modules.Bellows)\n",
             {"src/Shared/Modules/Bellows.luau": _MODULE},
             (RESOLVED, ("src/Shared/Modules/Bellows.luau",), ""),
             id="through two locals set from a service",
         ),
         pytest.param(
-            "src/Server/Main.server.luau",
+            "src/Server/Boot.server.luau",
             'local Bellows = require(game.ReplicatedStorage.Shared:WaitForChild("Modules", 5)'
             '["Bellows"])\n',
             {"src/Shared/Modules/Bellows.luau": _MODULE},
@@ -86,14 +86,14 @@ def _led(tree: dict[str, str], path: str) -> list[tuple[str, tuple[str, ...], st
             id="a misspelt sibling",
         ),
         pytest.param(
-            "src/Server/Main.server.luau",
+            "src/Server/Boot.server.luau",
             _SERVICES + "local Sprocket = require(Shared.Modules.Sprocket)\n",
             {"src/Shared/Modules/Bellows.luau": _MODULE},
             (MISSING, (), "src/Shared/Modules holds no Sprocket"),
             id="a module the named folder doesn't hold",
         ),
         pytest.param(
-            "src/Server/Main.server.luau",
+            "src/Server/Boot.server.luau",
             "local function load(place)\n\treturn require(place.Shared.Modules.Sprocket)\nend\n",
             {"src/Shared/Modules/Bellows.luau": _MODULE},
             (MISSING, (), "src/Shared/Modules holds no Sprocket"),
@@ -124,7 +124,7 @@ def test_a_require_is_followed_to_the_file_it_names(requiring, source, others, e
             id="a computed name",
         ),
         pytest.param(
-            "src/Server/Main.server.luau",
+            "src/Server/Boot.server.luau",
             'local Packages = game:GetService("ReplicatedStorage").Packages\n'
             "local Gantry = require(Packages.Gantry)\n",
             {"src/Shared/Modules/Bellows.luau": _MODULE},
@@ -137,7 +137,7 @@ def test_a_require_is_followed_to_the_file_it_names(requiring, source, others, e
             id="a walk above the synced folder, where the parent is a service",
         ),
         pytest.param(
-            "src/Server/Main.server.luau",
+            "src/Server/Boot.server.luau",
             "local Shared = script.Parent\nlocal function f()\n"
             '\tlocal Shared = game:GetService("ReplicatedStorage")\nend\n'
             "local Trellis = require(Shared.Modules.Trellis)\n",
@@ -157,7 +157,7 @@ def test_a_require_is_followed_to_the_file_it_names(requiring, source, others, e
             id="a name that leads to a folder with no init",
         ),
         pytest.param(
-            "src/Server/Main.server.luau",
+            "src/Server/Boot.server.luau",
             "local function load(place)\n\treturn require(place.Modules.Sprocket)\nend\n",
             {"src/Shared/Modules/Bellows.luau": _MODULE},
             id="one folder deep from a name the file never sets",
@@ -199,7 +199,7 @@ def test_the_scripts_that_require_a_module_are_found_however_they_name_it():
         {
             "src/Shared/Modules/Bellows.luau": _MODULE,
             "src/Shared/Modules/Kiosk.luau": "local B = require(script.Parent.Bellows)\n",
-            "src/Server/Main.server.luau": _SERVICES
+            "src/Server/Boot.server.luau": _SERVICES
             + "\nlocal B = require(Shared.Modules.Bellows)",
             "src/Server/Other.luau": "local T = require(script.Parent.Thimble)\n",
             "src/Server/Thimble.luau": _MODULE,
@@ -209,7 +209,7 @@ def test_the_scripts_that_require_a_module_are_found_however_they_name_it():
     assert [
         (path, call.line) for path, call in tree.dependants_of("src/Shared/Modules/Bellows.luau")
     ] == [
-        ("src/Server/Main.server.luau", 4),
+        ("src/Server/Boot.server.luau", 4),
         ("src/Shared/Modules/Kiosk.luau", 1),
     ]
     assert tree.dependants_of("src/Server/Other.luau") == []
@@ -219,7 +219,7 @@ def test_the_scripts_that_require_a_module_are_found_however_they_name_it():
     ("path", "instance"),
     [
         ("src/Shared/Modules/Kiosk.luau", ("src", "Shared", "Modules", "Kiosk")),
-        ("src/Server/Main.server.luau", ("src", "Server", "Main")),
+        ("src/Server/Boot.server.luau", ("src", "Server", "Boot")),
         ("src/Client/Start.local.luau", ("src", "Client", "Start")),
         ("src/Client/Start.client.luau", ("src", "Client", "Start")),
         ("src/Shared/Modules/Kiosk/init.luau", ("src", "Shared", "Modules", "Kiosk")),

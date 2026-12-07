@@ -1548,12 +1548,12 @@ class TestTheDeployADiagnosticsFaults:
 
 _LUAU_EMISSION = """Here is the change.
 
-```luau:src/Shared/LivesRules.luau
-local LivesRules = {}
-function LivesRules.text(lives: number): string
+```luau:src/Shared/PlotRules.luau
+local PlotRules = {}
+function PlotRules.text(lives: number): string
     return string.format("%d lives left", lives)
 end
-return LivesRules
+return PlotRules
 ```
 
 ```luau:src/Client/UI/HUD.local.luau
@@ -1565,15 +1565,15 @@ label.Text = `{lives} lives left` -- the "lives left" text
 label.Parent = gui
 ```
 
-```luau:tests/LivesRules.spec.luau
-test("says how many", function() check.equal(LivesRules.text(5), "5 lives left") end)
+```luau:tests/PlotRules.spec.luau
+test("says how many", function() check.equal(PlotRules.text(5), "5 lives left") end)
 ```
 """
 _WRONG_TEXT = "luau_player_text_drops_a_word"
 _PLAYED = {"development_profile": "game_dev_roblox"}
 #: #3208's shape: a client script the product already holds, with player-facing text in it,
 #: and the same script with one text added below.
-_HUD_PATH = "src/Client/UI/Screens/HUD.luau"
+_HUD_PATH = "src/Client/UI/Screens/Scoreboard.luau"
 _HUD_BASELINE = """local HUD = {}
 function HUD.new(parent)
     local level = Instance.new("TextLabel")
@@ -1619,7 +1619,7 @@ class TestThePlayedProductsWrongTextFault:
         [
             # No client script holds a text: the first other source that does is cut.
             (
-                "src/Shared/LivesRules.luau",
+                "src/Shared/PlotRules.luau",
                 'return string.format("%d lives left", n)\n',
                 'return string.format("%d lives", n)\n',
             ),
@@ -1655,7 +1655,7 @@ class TestThePlayedProductsWrongTextFault:
         with nothing to cut returned changed, so an inert fault reads as applied."""
         shared_only = _LUAU_EMISSION.replace(
             'label.Text = `{lives} lives left` -- the "lives left" text',
-            "label.Text = LivesRules.text(lives)",
+            "label.Text = PlotRules.text(lives)",
         )
         textless = '```luau:src/Client/A.luau\nlocal s = game:GetService("Players")\n```\n'
 
@@ -1682,7 +1682,7 @@ class TestThePlayedProductsWrongTextFault:
     def test_the_cut_lands_on_a_text_the_change_adds_never_one_the_product_holds(
         self, held, expected
     ):
-        """#3208, read live on 2026-11-18: z_tower's HUD holds the level label's text 146
+        """#3208, read live on 2026-11-18: the first played product's HUD holds the level label's text 146
         lines above the hint the increment added, the cut landed on the label, the scenario
         that reads the hint passed and no repair was asked for. Bugs caught: the file's first
         text cut where the product already holds it; and an emission that adds no text cut
@@ -1930,7 +1930,7 @@ class TestTheClientThatStopsAtStart:
         assert faulted.replace(LUAU_CLIENT_THROW + "\n", "", 1) == emission
 
     def test_the_throw_fires_only_where_game_is_the_engines_instance(self):
-        """Bug caught: a guard the headless loader satisfies. z_tower's loader builds ``game``
+        """Bug caught: a guard the headless loader satisfies. the first played product's loader builds ``game``
         as a table, which ``typeof`` reads ``"table"``; only Roblox's DataModel reads
         ``"Instance"``."""
         assert LUAU_CLIENT_THROW.startswith('if typeof(game) == "Instance" then error(')

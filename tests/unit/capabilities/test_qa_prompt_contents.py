@@ -403,10 +403,10 @@ def test_the_composer_counts_the_imported_code_the_handler_shows():
 _LUAU_TREE = {
     "run_report.md": "# Run\n",
     "src/Shared/Modules/SalePricing.luau": "return { computeSaleTotal = function() end }\n",
-    "src/Shared/Modules/LivesRules.luau": "return { New = function() end }\n",
+    "src/Shared/Modules/PlotRules.luau": "return { New = function() end }\n",
     "src/Shared/Modules/Sale.luau": "return {}\n",
     "src/Shared/Util/init.luau": "return { clamp = math.clamp }\n",
-    "tests/LivesRules.spec.luau": "local Rules = require(Shared.Modules.LivesRules)\n",
+    "tests/PlotRules.spec.luau": "local Rules = require(Shared.Modules.PlotRules)\n",
     "tests/run.luau": "-- the product's runner\n",
 }
 _LUAU_SUITE = {
@@ -433,7 +433,7 @@ async def test_a_luau_products_first_spec_is_shown_the_module_it_tests_in_luau_f
 
     section = _shown_section(prompt)
     assert _section_names(section) == [
-        "tests/LivesRules.spec.luau",
+        "tests/PlotRules.spec.luau",
         "tests/run.luau",
         "src/Shared/Modules/SalePricing.luau",
     ]
@@ -455,12 +455,12 @@ async def test_a_luau_products_first_spec_is_shown_the_module_it_tests_in_luau_f
         ),
         # As the product's own comments write an instance path.
         ("Lives in Shared > Modules > SalePricing.", ["src/Shared/Modules/SalePricing.luau"]),
-        ("the module src.Shared.Modules.LivesRules", ["src/Shared/Modules/LivesRules.luau"]),
+        ("the module src.Shared.Modules.PlotRules", ["src/Shared/Modules/PlotRules.luau"]),
         # A package's init file is its folder's module.
         ("require(Shared.Util).clamp", ["src/Shared/Util/init.luau"]),
         # Each names nothing: a tail below the source root, one word, a longer name, a shorter
         # name inside this one, and a name the tree doesn't hold.
-        ("Modules.SalePricing and Modules.LivesRules", []),
+        ("Modules.SalePricing and Modules.PlotRules", []),
         ("SalePricing computes the total", []),
         ("require(Shared.Modules.SalePricingV2)", []),
         ("require(Shared.Modules.Sal)", []),
@@ -516,7 +516,7 @@ def test_the_composer_counts_the_module_a_task_names_by_its_module_path():
     fewer = rendered_input_tokens(SimpleNamespace(task_type="qa.test", inputs=unnamed))
 
     assert list(qa_test_prompt_contents(unnamed)) == [
-        "tests/LivesRules.spec.luau",
+        "tests/PlotRules.spec.luau",
         "tests/run.luau",
     ]
     assert named > fewer
@@ -525,10 +525,10 @@ def test_the_composer_counts_the_module_a_task_names_by_its_module_path():
 #: The second #3041 capture's shape (#3146): the plan names the module by its bare name alone.
 _BARE_TREE = {
     "src/Shared/Modules/ShopDiscount.luau": "return { calcBulkDiscount = function() end }\n",
-    "src/Shared/Modules/ShopRules.luau": "return {}\n",
+    "src/Shared/Modules/StallRules.luau": "return {}\n",
     "src/Server/Services/Shop.luau": "return {}\n",
     "src/Shared/Util/init.luau": "return {}\n",
-    "tests/LivesRules.spec.luau": "-- the product's own\n",
+    "tests/PlotRules.spec.luau": "-- the product's own\n",
     "tests/run.luau": "-- the product's runner\n",
 }
 _BARE_SUITE = {
@@ -541,7 +541,7 @@ _BARE_SUITE = {
     "expected_artifacts": ["tests/criterion_T1.spec.luau"],
     "implementation_artifacts": [
         "src/Shared/Modules/ShopDiscount.luau",
-        "src/Shared/Modules/ShopRules.luau",
+        "src/Shared/Modules/StallRules.luau",
     ],
     "acceptance_criteria": ["The spec does NOT require the ShopDiscount module at file top."],
     "artifact_contents": _BARE_TREE,
@@ -557,7 +557,7 @@ async def test_a_plan_source_the_task_names_by_its_bare_name_is_shown():
     prompt = (await _composed(_BARE_SUITE, "product_neutral")).user_prompt
 
     assert _section_names(_shown_section(prompt)) == [
-        "tests/LivesRules.spec.luau",
+        "tests/PlotRules.spec.luau",
         "tests/run.luau",
         "src/Shared/Modules/ShopDiscount.luau",
     ]

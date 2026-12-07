@@ -357,7 +357,7 @@ def product(tmp_path):
     )
     (root / "src" / "Shared").mkdir()
     (root / "src" / "Shared" / "TideRules.luau").write_text("return {}\n")
-    for one_word in ("HUD.luau", "loader.luau"):
+    for one_word in ("Scoreboard.luau", "loader.luau"):
         (root / "src" / "Shared" / one_word).write_text("return {}\n")
     (root / "tests" / "TideRules.spec.luau").write_text("")
     (root / "tests" / "run.luau").write_text("")
@@ -373,7 +373,7 @@ def test_a_products_own_facts_are_read_from_its_checkout(product):
     assert runner.product_facts(product) == {
         "path": {
             "src/Client/Dock.luau",
-            "src/Shared/HUD.luau",
+            "src/Shared/Scoreboard.luau",
             "src/Shared/TideRules.luau",
             "src/Shared/loader.luau",
             "tests/TideRules.spec.luau",
@@ -910,14 +910,14 @@ _CAPTURED_SHAPES = {
                     "statement": "A merchant buying ten or more of one item pays a bulk bonus.",
                     "measurement": "one accepted increment",
                     "allowed_scope": ["src/Shared/**", "tests/**/*.spec.luau"],
-                    "requirements": "repo:file:docs/GAME_CONTEXT.md@current",
+                    "requirements": "repo:file:docs/DESIGN_NOTES.md@current",
                 }
             }
         },
         "product_proposal": {
             "head": {"commit": "c" * 40, "tree": "t" * 64},
             "profile": {"public_surfaces": [], "test_files": ["tests/*.spec.luau"]},
-            "requirements": {"content": "# The game", "ref": "repo:file:docs/GAME_CONTEXT.md"},
+            "requirements": {"content": "# The game", "ref": "repo:file:docs/DESIGN_NOTES.md"},
         },
         "source_repository": {"map": "- `src/` (137 files)", "paths": ["tests/run.luau"]},
     },
@@ -950,15 +950,15 @@ _CAPTURED_SHAPES = {
         "artifact_contents": {
             "run_report.md": "# Run",
             "src/Shared/Modules/SalePricing.luau": "return {}",
-            "tests/LivesRules.spec.luau": "-- run with tests/run.luau",
-            "tests/loader.luau": "-- loader",
+            "tests/PlotRules.spec.luau": "-- run with tests/run.luau",
+            "tests/harness.luau": "-- loader",
             "tests/run.luau": "-- runner",
         },
         "acceptance_workspace_files": {
             "run_report.md": "# Run",
             "src/Shared/Modules/SalePricing.luau": "return {}",
-            "tests/LivesRules.spec.luau": "-- run with tests/run.luau",
-            "tests/loader.luau": "-- loader",
+            "tests/PlotRules.spec.luau": "-- run with tests/run.luau",
+            "tests/harness.luau": "-- loader",
             "tests/run.luau": "-- runner",
         },
         "source_repository": {

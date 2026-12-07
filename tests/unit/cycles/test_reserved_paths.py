@@ -9,7 +9,7 @@ them, over the blocking-gap tests' world (``test_blocking_gaps.py``), whose seam
   (``test_product_change_request.py``);
 - a run that changes one is refused at delivery (``test_source_backed_run.py``).
 
-z_tower-ascension's shape is the example: the saved profile's schema, its save configuration and
+the first played product's shape is the example: the saved profile's schema, its save configuration and
 its persistence service, which its own instructions put behind the owner's approval.
 """
 
@@ -41,10 +41,10 @@ from tests.unit.cycles.test_blocking_gaps import (
 )
 from tests.unit.projects.test_profile_derivation import _baseline, _configuration
 
-#: What z_tower-ascension's owner reserves, in each of an entry's forms: a folder, a glob and a
+#: What the first played product's owner reserves, in each of an entry's forms: a folder, a glob and a
 #: file.
-RESERVED = ("src/Server/Data", "**/SaveConfig.luau", "src/Shared/ProfileSchema.luau")
-SCHEMA = "src/Shared/ProfileSchema.luau"
+RESERVED = ("src/Server/Data", "**/StoreConfig.luau", "src/Shared/RecordSchema.luau")
+SCHEMA = "src/Shared/RecordSchema.luau"
 
 
 def _reserving(*entries: str):
@@ -56,18 +56,18 @@ def _reserving(*entries: str):
     ("path", "entry"),
     [
         ("src/Server/Data", "src/Server/Data"),
-        ("src/Server/Data/PersistenceService.luau", "src/Server/Data"),
+        ("src/Server/Data/ArchiveService.luau", "src/Server/Data"),
         ("src/Server/Data/migrations/v2.luau", "src/Server/Data"),
-        ("src/Shared/SaveConfig.luau", "**/SaveConfig.luau"),
-        ("src/Server/Config/SaveConfig.luau", "**/SaveConfig.luau"),
+        ("src/Shared/StoreConfig.luau", "**/StoreConfig.luau"),
+        ("src/Server/Config/StoreConfig.luau", "**/StoreConfig.luau"),
         # ``**/`` is any folders or none: the file at the root is reserved too.
-        ("SaveConfig.luau", "**/SaveConfig.luau"),
+        ("StoreConfig.luau", "**/StoreConfig.luau"),
         ("OtherSaveConfig.luau", None),
         (SCHEMA, SCHEMA),
         # A folder is itself and what is beneath it: a sibling whose name it opens is not.
         ("src/Server/DataStore.luau", None),
         ("src/Server/Database/Rows.luau", None),
-        ("src/Shared/ProfileSchema.luau.bak", None),
+        ("src/Shared/RecordSchema.luau.bak", None),
         # Case is kept: another spelling is another file on the product's runner.
         ("src/shared/profileschema.luau", None),
         ("src/Client/UI/HUD.local.luau", None),
@@ -103,7 +103,10 @@ def test_a_bracketed_directory_is_itself_and_never_a_character_class():
         (("src/Server/DataStore.luau", "tests/**/*.spec.luau"), []),
         ((SCHEMA,), [(SCHEMA, SCHEMA)]),
         (("src/Server/Data/**",), [("src/Server/Data/**", "src/Server/Data")]),
-        (("src/Shared/SaveConfig.luau",), [("src/Shared/SaveConfig.luau", "**/SaveConfig.luau")]),
+        (
+            ("src/Shared/StoreConfig.luau",),
+            [("src/Shared/StoreConfig.luau", "**/StoreConfig.luau")],
+        ),
         # A broad glob holds the reserved file, so it reaches it.
         (("src/**",), [("src/**", "src/Server/Data")]),
         (("src/Shared/**", "src/Client/**"), [("src/Shared/**", SCHEMA)]),
@@ -126,7 +129,7 @@ def test_a_footprint_reaches_a_reserved_path_it_names_or_holds(footprint, reache
 
 def test_a_reserved_path_is_named_with_the_entry_that_reserves_it():
     assert naming([(SCHEMA, SCHEMA), ("src/Server/Data/P.luau", "src/Server/Data")]) == (
-        "src/Shared/ProfileSchema.luau, src/Server/Data/P.luau (src/Server/Data)"
+        "src/Shared/RecordSchema.luau, src/Server/Data/P.luau (src/Server/Data)"
     )
 
 
@@ -186,18 +189,18 @@ async def test_the_promotion_seam_rejects_a_plan_naming_a_reserved_path_whatever
     """Entered at the inter-workload gate, so the framing re-rolls told which path. Bug caught
     (#3155): a task that renames a saved field planned and built because its description says
     the task's criteria need it, where the owner reserved the schema."""
-    plan = _plan("src/Client/UI/HUD.local.luau", SCHEMA, "src/Server/Data/PersistenceService.luau")
+    plan = _plan("src/Client/UI/HUD.local.luau", SCHEMA, "src/Server/Data/ArchiveService.luau")
     registry = _Registry(_reserving())
 
     errors = await _promotion_errors(plan, registry)
 
     assert errors == [
-        "reserved_path: Task 1 (change src/Shared/ProfileSchema.luau) declares "
-        "src/Shared/ProfileSchema.luau, which the product's owner reserves from a cycle's change "
+        "reserved_path: Task 1 (change src/Shared/RecordSchema.luau) declares "
+        "src/Shared/RecordSchema.luau, which the product's owner reserves from a cycle's change "
         "(its Development Configuration, revision 1, technical.reserved_paths). No task writes "
         "there: plan the change without it, or leave the work to the owner.",
-        "reserved_path: Task 2 (change src/Server/Data/PersistenceService.luau) declares "
-        "src/Server/Data/PersistenceService.luau (src/Server/Data), which the product's owner "
+        "reserved_path: Task 2 (change src/Server/Data/ArchiveService.luau) declares "
+        "src/Server/Data/ArchiveService.luau (src/Server/Data), which the product's owner "
         "reserves from a cycle's change (its Development Configuration, revision 1, "
         "technical.reserved_paths). No task writes there: plan the change without it, or leave "
         "the work to the owner.",
@@ -240,7 +243,7 @@ async def test_the_dispatch_seam_fails_the_run_naming_the_path_and_its_validator
             [("art_plan", executor._artifact_vault.ref)], squad, ["progress_plan_review"], _cycle()
         )
 
-    assert "declares src/Shared/ProfileSchema.luau, which the product's owner reserves" in str(
+    assert "declares src/Shared/RecordSchema.luau, which the product's owner reserves" in str(
         raised.value
     )
     assert raised.value.terminal.refused_validators == ("validate_reserved_paths",)
@@ -254,7 +257,7 @@ def noop_sandbox(monkeypatch):
 @pytest.mark.parametrize(
     ("planned", "refused"),
     [
-        ((SCHEMA,), "declares src/Shared/ProfileSchema.luau, which the product's owner reserves"),
+        ((SCHEMA,), "declares src/Shared/RecordSchema.luau, which the product's owner reserves"),
         (("src/Client/UI/HUD.local.luau",), None),
     ],
     ids=["an operator's plan naming one", "an operator's plan beside them"],
@@ -287,14 +290,14 @@ def test_the_rule_is_the_plans_own_and_reads_each_task():
     two files reported for the first alone; a plan read against a profile that isn't there."""
     plan = ImplementationPlan.from_yaml(_plan("src/Client/UI/HUD.local.luau"))
     task = dataclasses.replace(
-        plan.tasks[0], expected_artifacts=[SCHEMA, "src/Shared/SaveConfig.luau", "README.md"]
+        plan.tasks[0], expected_artifacts=[SCHEMA, "src/Shared/StoreConfig.luau", "README.md"]
     )
     plan = dataclasses.replace(plan, tasks=[task])
 
     [error] = plan.validate_reserved_paths(_reserving())
 
     assert (
-        "declares src/Shared/ProfileSchema.luau, src/Shared/SaveConfig.luau (**/SaveConfig.luau),"
+        "declares src/Shared/RecordSchema.luau, src/Shared/StoreConfig.luau (**/StoreConfig.luau),"
     ) in error
     assert "README.md" not in error
     assert plan.validate_reserved_paths(None) == []
@@ -334,7 +337,7 @@ async def test_the_plan_authors_are_shown_the_reserved_paths_before_a_gate_refus
     assert RESERVED_PATHS_INPUT not in developer.inputs
     if reserved:
         assert author.inputs[RESERVED_PATHS_INPUT] == (
-            "- `src/Server/Data`\n- `**/SaveConfig.luau`\n- `src/Shared/ProfileSchema.luau`"
+            "- `src/Server/Data`\n- `**/StoreConfig.luau`\n- `src/Shared/RecordSchema.luau`"
         )
 
 
@@ -358,6 +361,6 @@ async def test_both_plan_author_paths_render_the_reserved_paths_through_the_mana
 
     assert "## Paths this product's owner reserves: plan no task there" in text
     assert text.rstrip().endswith(
-        "- `src/Server/Data`\n- `**/SaveConfig.luau`\n- `src/Shared/ProfileSchema.luau`"
+        "- `src/Server/Data`\n- `**/StoreConfig.luau`\n- `src/Shared/RecordSchema.luau`"
     )
     assert "Where this product's checks can't run" not in text

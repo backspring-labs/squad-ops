@@ -145,7 +145,7 @@ class ArtifactFilter:
 #: carries, the evaluation tree's and the curated context's alike. A resolution past it is refused
 #: by name, never cut short (:class:`ContentsOverLimit`): a task given part of a tree reads it as
 #: the whole. The executor and the size preflight (#2889) both refuse here. What a prompt shows is
-#: bounded by the composer's budget, never by this. It was 512 KB, and z_tower-ascension's 2.3 MB of
+#: bounded by the composer's budget, never by this. It was 512 KB, and the first played product's 2.3 MB of
 #: source and config is the measured product (2026-11-16); the checkout cap leaves room under it for
 #: the squad's own files (``projects.checkout.MAX_WORKSPACE_BYTES``).
 ARTIFACT_CONTENTS_LIMIT_BYTES = 4 * 1024 * 1024
