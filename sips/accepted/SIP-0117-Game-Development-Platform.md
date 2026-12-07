@@ -223,6 +223,7 @@ phases are in its own ledger.
 | A private product's place map, declared states and state reads are left out of a Release's records by type, named with their reason, whatever a withhold list says (R5.39's evidence; `attach_release_records.py`) | **shipped** | 2.10 (PR #3349, closing #3348) |
 | A place map's start read may be a scenario that asserts nothing; a play's may not (R5.47) | **shipped** | 2.10 (PR #3445, closing #3442) |
 | A Project pins the place it plays on, every play's request carries it, and a worker refuses a request that pins another place or none (R5.49) | **shipped** | 2.10 (PR #3478, closing #3475) |
+| A worker registers the place it holds, and creation, dispatch and the queue count only a worker holding the Project's place (R5.49, part 2) | **shipped** | 2.10 (PR #PRNUM, closing #3481) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
 shipped, then G-1 and U-1 shipped or dropped by a numbered amendment. B-1 is optional. "The squad can build and improve a playable game" is the companion's to close
@@ -2843,6 +2844,23 @@ refuses `place` as an unknown key, and a runtime built before it sends none, whi
 place is refused and the next for the held place plays; the wire carries the place and leaves it out when there is
 none; creation reads the place from the pinned revision and the authority refuses none; the dispatch, delivery and
 map reads each pin the revision's place. Seven planted defects in the check and the wire were caught.
+
+**Part 2: the worker registers the place it holds** (#3481).
+- **What travels:** the Studio worker's `tool_versions` carries `place`, the baseline digest it holds
+  (`PLACE_FACT`). A place is no tool's version. It travels there because that map already crosses registration, the
+  session store, the route and `workers list` with no schema change, and because a place map is keyed on what it was
+  read with. `WorkerSession.place` reads it, and nothing else spells the key. `workers show` names it on its own line.
+- **Who reads it:** `no_worker_for` takes the Project's place, and counts only a worker that registered it. A worker
+  that registered none is never assumed to hold it. Three callers pass it, each refusing in the same words (no
+  worker holds the place, and each serving worker's place named):
+  - cycle creation, from the product view, as an availability finding, so a Campaign waits and never escalates;
+  - dispatch, from the cycle's pinned revision, ending the run `worker_unavailable`;
+  - the queue, from the request: `not_executed`, taken by no worker, retried and never repaired.
+- **The worker's own check stays the authority.** The registered place is what the worker held when it registered.
+  An operation that reaches a worker holding another place is still refused there.
+- **Intended:** the place map's cache key is a digest of the serving workers' `tool_versions`. So every Project's map
+  is read once more after this deploys, and from then on a map read on one place is never reused for a worker that
+  holds another.
 
 **Who ruled:** the owner said "Yes go" in the MacBook lane's session on 2026-12-06 to building it. The pin's place
 in the place states, and refusing at creation, were agreed with the Spark lane the same day. It merges after the

@@ -35,6 +35,7 @@ from squadops.remote_execution.workers import Enqueued, OperationState
 from tests.unit.remote_execution.registry_contract import Clock, cycle_cancel
 from tests.unit.remote_execution.test_roblox_studio_place_state import BASELINE
 from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
+    PLACE,
     PROVED,
     STANDIN,
     _files,
@@ -271,14 +272,20 @@ async def test_a_play_for_another_projects_place_is_refused_through_the_serving_
     """#3475's wiring, entered at ``Worker.serve()`` over the registry in process: a request that
     pins a place this worker doesn't hold reaches the runner with its pin, and is settled
     ``not_executed`` as the Mac's before any session opens. The control: the same worker then
-    plays a request that pins the place it holds. Bug caught: the pin dropped between the
-    registry and the runner, so the other Project's scripts are synced into this place."""
+    plays a request that pins the place it holds. The worker registers the place it holds
+    (part 2), and an operation queued for another anyway still meets the worker's own check,
+    which stays the authority. Bugs caught: the pin dropped between the registry and the runner,
+    so the other Project's scripts are synced into this place; or the registered place trusted
+    in place of the worker's own check."""
     deploy = _Deploy(tmp_path)
 
     async with Serving(deploy.worker) as serving:
         await serving.until(deploy.registered, turns=6000)
+        [(session, _health)] = await deploy.registry.sessions()
         other = await deploy.play(serving, "cyc_other_project", place="f" * 64)
         held = await deploy.play(serving, "cyc_this_project")
+
+    assert session.place == PLACE
 
     assert (other.status, other.tool_unready) == (OperationStatus.NOT_EXECUTED, True)
     assert f"plays on place {'f' * 16}…" in other.reason

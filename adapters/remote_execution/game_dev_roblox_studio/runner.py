@@ -20,7 +20,8 @@ Sync, the console and the capture are steps of that transaction, never operation
 every request carries a scenario. The rest stands beside it:
 - ``health`` reads identity and the tool check;
 - ``tool_versions`` registers the provider's version, Studio's version and channel, the
-  tool-schema digest, the harness's program digests and the vocabulary's reader (R4.6);
+  tool-schema digest, the harness's program digests and the vocabulary's reader (R4.6), and the
+  place it holds (``PLACE_FACT``, R5.49);
 - ``reset`` restores the place from its read-only baseline file and reopens Studio (R5.17). A
   runner given no place files refuses to reset;
 - ``read_back``, ``sync`` and ``play_round`` are the transaction's parts, run by hand from
@@ -98,7 +99,7 @@ from squadops.remote_execution.scenario import (
     ScenarioDeclaration,
     handed_scenario_defects,
 )
-from squadops.remote_execution.workers import ServedOperation
+from squadops.remote_execution.workers import PLACE_FACT, ServedOperation
 from squadops.runtime.models import RuntimeStatus
 
 logger = logging.getLogger(__name__)
@@ -333,6 +334,9 @@ class RobloxStudioRunner(OperationRunnerPort):
             "reader": VOCABULARY.reader,
             "vocabulary": vocabulary_digest(),
             **{f"harness.{name}": digest[:16] for name, digest in harness.digests().items()},
+            # #3475: the place this worker holds, so a Project pinned to another is refused at
+            # its cycle's creation and at queueing. Each operation's own check stays the authority.
+            **({PLACE_FACT: self._files.baseline_digest} if self._files is not None else {}),
         }
 
     async def health(self) -> RuntimeStatus:

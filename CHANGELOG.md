@@ -278,6 +278,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A Studio worker registers the place it holds** (#3481, SIP-0117 R5.49 part 2). Cycle creation, dispatch and the
+  queue count only a worker holding the Project's place, so a Project whose place no worker holds waits for one,
+  before any proposal is spent. The worker's own check stays the authority, and `squadops workers show` names the
+  place.
 - **A Studio worker refuses a play for a place it doesn't hold** (#3475, SIP-0117 R5.49). A Project's place states
   (`squadops.place_states/2`) name the place it plays on; every play's request carries it from the configuration
   revision the cycle pins; the worker refuses a request that pins another place, or none, before Studio is touched;

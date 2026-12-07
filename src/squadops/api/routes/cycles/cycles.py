@@ -300,6 +300,8 @@ async def _tool_preflight_decision(
         sandbox_client=tools.sandbox_client,
         remote_execution=tools.remote_execution,
         agent_report=tools.agent_report,
+        # #3475: a worker's tool counts only on a worker holding the place the Project pins.
+        place=product.place if product is not None else "",
     )
     return PreflightDecision(
         blocking=tuple(

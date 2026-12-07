@@ -291,14 +291,34 @@ def cancelled(operation: QueuedOperation, now: datetime, *, reason: str) -> Queu
 
 
 def no_worker_for(
-    provider: str, operation: str, sessions: Iterable[WorkerSession], now: datetime
+    provider: str,
+    operation: str,
+    sessions: Iterable[WorkerSession],
+    now: datetime,
+    *,
+    place: str = "",
 ) -> NoWorker | None:
     """Why no registered worker can run ``provider``'s ``operation`` now, or ``None`` when one
     can. The words go into a ``not_executed`` result, so they say which it is: nobody serves
-    the operation, or the workers that do aren't being heard from."""
+    the operation, none that does holds the ``place`` asked for (#3475), or the workers that do
+    aren't being heard from. With no ``place``, any worker that serves the operation counts.
+    With one, only a worker that registered that place: one that named none is never assumed
+    to hold it."""
     serving = [s for s in sessions if s.ended_at is None and s.serves(provider, operation)]
     if not serving:
         return NoWorker(f"no registered worker serves {provider}/{operation}")
+    if place:
+        holding = [s for s in serving if s.place == place]
+        if not holding:
+            held = ", ".join(
+                f"{s.worker_id} holds " + (f"place {s.place[:16]}…" if s.place else "no place")
+                for s in sorted(serving, key=lambda s: s.worker_id)
+            )
+            return NoWorker(
+                f"no registered worker that serves {provider}/{operation} holds place "
+                f"{place[:16]}…: {held}"
+            )
+        serving = holding
     if any(health(s, now) != "offline" for s in serving):
         return None
     unreachable = tuple(sorted({s.worker_id for s in serving}))
