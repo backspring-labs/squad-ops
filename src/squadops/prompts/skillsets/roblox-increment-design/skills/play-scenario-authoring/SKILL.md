@@ -132,6 +132,11 @@ can't be addressed. Never name a person's account: `@player` stands for whoever 
 | `gui_state` | `path`, `state` | `visible` (shown on screen, with every ancestor visible and its screen enabled) or `text` |
 | `value` | `path` | a `ValueBase`'s `Value` |
 
+`text` is read from the instance that holds it: a `TextLabel`, a `TextButton` or a `TextBox`. A
+`Frame`, a screen or any other container has no text, so a check that asks for one's text is never
+run. The place map gives each instance's class: when a panel shows a value, name the label inside
+the panel, not the panel.
+
 Every observation names its `context`: `client` for what the player's device shows (anything under
 `@player.PlayerGui`), and `server` for the server's state (an attribute the server keeps on
 `@player`, a part in `Workspace`).
