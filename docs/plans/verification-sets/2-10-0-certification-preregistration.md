@@ -45,7 +45,7 @@ rehearsals before them (§11) are uncounted, and their outcomes are reported bes
 2. **The final deploy** (§5), once every prerequisite's code is on main, and the worker on the same commit.
 3. **The opening checks** (§4), each recorded with its time.
 4. **The rehearsals** (§11), uncounted, until one passes whole with no new seam finding.
-5. **The sitting** (§9): the cases that need a person at the Mac.
+5. **The sitting** (§9): the cases that need a person at the Mac. Not held, by the owner's ruling of 2026-12-07.
 6. **The counted Campaign** (§7). No cycle of it declares a fault.
 7. **The seeded-defect Campaign, then the R5.38 diagnostic** (§8), each labelled apart, after the counted
    Campaign so that neither can change it.
@@ -280,6 +280,11 @@ ruling (the 2.9 cut record).
 **What this file must name before it registers** (§14): the sitting's time and length, which cases it holds, and
 what is recorded if nobody attends. A sitting nobody attends is recorded as not held, and its cases as not shown.
 
+**Not held, by the owner's ruling of 2026-12-07.** Told the three cases and the time just before the first
+rehearsal's launch, the owner ruled in the Spark lane's session that they are skipped ("Let's skip these
+tests"). No sitting play was queued. The sitting is recorded as not held and cases 3, 3b and 4b as not shown
+in 2.10 (§12, §15), as 2.9 recorded cases 3 and 3b.
+
 **It is its own kind of evidence** (§12): the owner-present safety checks. It stands in for nothing else, and
 nothing stands in for it.
 
@@ -361,6 +366,10 @@ worker with no new finding on the path.
 
 **The shakeout's exit rule was met on 2026-12-07 at 12:05 ET.** The deploy it ran on, `dep_7d7ffa33f805` on main `51ad3371`, is the one the first rehearsal runs on.
 
+| rehearsal | deploy | opening checks | how it ended | findings |
+|---|---|---|---|---|
+| 1, 2026-12-07 14:22 ET (`cmp_e04e086bf70a`) | `dep_7d7ffa33f805` on main `51ad3371` | all seven read 14:20 to 14:22 ET: window to 2026-12-13 07:00 ET; provider bound; 334 loaded, 0 not; the worker online on the deploy's commit, serving both operations; Studio 0.749.0.7491426; the Mac unlocked, idle and on AC; the box holding no other work | running | |
+
 ## 12. What is reported
 
 **Three kinds of evidence, kept apart in the record.** None stands in for another:
@@ -417,7 +426,7 @@ bring them only what it can't. The rows read as they stand after that.
 | The seeded gameplay fault and its request profile (#3452, SIP-0109 §24ep), on main and deployed; its whole path shown at a rehearsal | The Spark lane | The fault and the profile are on main (#3453, 2026-12-06) and deployed. Its played path is still to be shown, at a rehearsal (§11) |
 | A Campaign's contribution carries no SquadOps scenario file into the product (#3468; the owner's ruling of 2026-12-06), on main and deployed before the counted Campaign, since its contribution is what the owner would merge | The Spark lane | **Built 2026-12-06 as SIP-0109 §24es (pull request #3476, in review):** a scenario's declaration is read from the approved change request and written into no tree the product is contributed from. Still owed: its merge and deploy before the first rehearsal, and the reading of that rehearsal's branch, which is what closes #3468 |
 | The window: its nights and hours, for the rehearsals and the counted run | The owner, to the MacBook lane in its session (§4) | **Written 2026-12-06 21:20 ET, on the owner's word in the MacBook lane's session ("Yes go"):** one span, 2026-12-06T21:20-05:00 to 2026-12-13T07:00-05:00, with no daily hours. The worker restarted at 21:21 ET and the MacBook lane names its session and commit in each go (§4). This supersedes the two rulings before it the same day: nightly, 23:00 to 07:00 ET, and then "Days are open", which allowed a launch at any hour the declared window covers. The daily-hours setting built for the nightly ruling (#3466) is not used by the certification, and its change to the adapter merges after the counted run, so the worker certified is the one rehearsed (§3). The counted run's time is named here by an amendment before it |
-| The sitting: its time and its length, and what is recorded if nobody attends (its cases are §9's) | The owner | **Ruled 2026-12-06, in the MacBook lane's session ("yes"):** 15 minutes at the Mac on the first rehearsal evening, before that night's window opens, so it holds no counted play. Input at the Mac holds the next input play for 300 s. A sitting nobody attends is recorded as not held, and its cases as not shown (§9) **After the window was widened the same day:** the sitting is held before the first rehearsal's launch, at whatever hour that is, and the Spark lane tells the owner the time when the launch is set |
+| The sitting: its time and its length, and what is recorded if nobody attends (its cases are §9's) | The owner | **Ruled 2026-12-06, in the MacBook lane's session ("yes"):** 15 minutes at the Mac on the first rehearsal evening, before that night's window opens, so it holds no counted play. Input at the Mac holds the next input play for 300 s. A sitting nobody attends is recorded as not held, and its cases as not shown (§9) **After the window was widened the same day:** the sitting is held before the first rehearsal's launch, at whatever hour that is, and the Spark lane tells the owner the time when the launch is set. **Ruled 2026-12-07, in the Spark lane's session:** the sitting is skipped; it is recorded as not held and its cases as not shown (§9) |
 | The independent reviewer, and when they play | The owner | **Ruled 2026-12-06, in the MacBook lane's session ("yes"):** the owner, the day after the counted run. Under §6 they rule no gate. Their approval of the held-out scenarios is a separate act |
 
 ## 15. What the evidence doesn't cover
@@ -428,6 +437,9 @@ bring them only what it can't. The rows read as they stand after that.
 - **Multiplayer.** A criterion that needs more than one client is a declared gap (item 7).
 - **Client code headless.** §3.
 - **The seeded defect's kind.** One fault, one increment.
+- **The worker refusing a play while a person is at the Mac or its screen is locked.** The sitting wasn't held
+  (§9). The worker's front logic is unchanged since 2.9, which showed the locked-screen case and not the two
+  input cases; nothing in 2.10 shows any of the three.
 - **A main outcome read by a check the squad never saw.** The held-out scenarios read that the game still plays
   and one sentence of one result (§10). Each result's main outcome is read by the squad's own frozen scenario
   and by the independent reviewer's play. A held-out check of a played outcome needs a surface kind Outcome
