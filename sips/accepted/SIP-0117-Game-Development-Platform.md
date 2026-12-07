@@ -222,6 +222,7 @@ phases are in its own ledger.
 | 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (R5.42) | **shipped** | 2.10 (PR #3367; closed #3336) |
 | A private product's place map, declared states and state reads are left out of a Release's records by type, named with their reason, whatever a withhold list says (R5.39's evidence; `attach_release_records.py`) | **shipped** | 2.10 (PR #3349, closing #3348) |
 | A place map's start read may be a scenario that asserts nothing; a play's may not (R5.47) | **shipped** | 2.10 (PR #3445, closing #3442) |
+| A dedicated worker's window can repeat daily inside its span (R5.48) | **shipped** | 2.10 (PR #PRNUM, closing #3466) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
 shipped, then G-1 and U-1 shipped or dropped by a numbered amendment. B-1 is optional. "The squad can build and improve a playable game" is the companion's to close
@@ -2797,6 +2798,50 @@ points. Eight planted defects were caught.
 
 **Who ruled:** the owner chose, in the Spark lane's session on 2026-12-04, not to store a SquadOps file with the
 product. That ruling is R5.46's. The split and this shape were agreed between the lanes, and the MacBook lane built it.
+
+## R5.48 A dedicated worker's window can repeat daily inside its span (#3466, 2026-12-06; R5.33, R5.37)
+
+**What changed.** R5.33's condition 1 read one span, start ≤ now < end, and the runbook said to write a new one for
+each period. An optional fifth setting, `ROBLOX_STUDIO_WINDOW_DAILY`, written `HH:MM-HH:MM`, now narrows the span to
+those hours of each day:
+
+| | Before | Now |
+|---|---|---|
+| **The window** | start ≤ now < end | The same, and, when daily hours are written, the time of day inside them |
+| **Whose clock** | The system's, against two instants with offsets | The same. The time of day is read in the **start's** UTC offset, so a clock in UTC reads the same hours |
+| **Hours past midnight** | — | Wrap: `23:00-07:00` holds from 23:00 to 06:59:59 the next morning. The end is outside, as the span's is |
+| **A value that can't be read** | — | Refused at each check as `window_unreadable`, as a broken start or end is: not two times `HH:MM-HH:MM`, an hour past 23 or a minute past 59, the same time twice, or a line written empty. Nothing is defaulted |
+| **Absent** | — | The span alone, as before |
+
+Every read of the window uses the one check: condition 1, the clock again before the activation, and the guard's
+read before the first input action (R5.37 point 4). The refusals keep their names (`outside_window`,
+`outside_window_at_activation`, `outside_window_before_input`), so a record doesn't say whether the span or the hours
+closed it.
+
+**The limit, stated.** The hours are read in the start's fixed offset. A period that crosses a change of the clocks
+keeps the old offset, so its hours move by one against the wall clock. The runbook says to write a new start after
+one.
+
+**Why.** The 2.10 certification runs its rehearsals and its counted Campaign on nights the Mac's owner gives over,
+through the cut. With one span, each night needed the file edited and the worker restarted, and a restart needs an
+unlocked, idle Mac and resets Studio, so one missed evening lost the night. With daily hours, one restart covers the
+period.
+
+**The values stay the owner's** (D16, #3193): the code ships with none, and no lane writes them.
+
+**The tests:** `test_roblox_studio_front.py`, entered at the runner with a request off the wire. It covers:
+- hours past midnight, read before and after it, and on a clock in UTC;
+- a play outside the hours inside the span, at the hours' end, inside the hours past the span, and at an hour that
+  is inside them only in UTC: each refused, with nothing sent;
+- the hours ending between condition 1 and the activation, and between the activation and the first input;
+- each unreadable value.
+
+`test_worker_main.py` enters at `build_worker` from the environment and reads the hours on the runner's policy.
+Nine planted defects were caught. A tenth, the clock before the activation reading the span alone, survived until
+its test was added.
+
+**Who ruled.** The owner, in the MacBook session on 2026-12-06: a nightly window until the cut, and this setting
+built. The MacBook lane built it.
 
 ## R4.1 What takes the specialty's place
 
