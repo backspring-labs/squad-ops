@@ -25,6 +25,7 @@ from squadops.capabilities.handlers.fault_injection import (
     FaultScope,
     UnknownFault,
     UnreachableFault,
+    _luau_rule_number_changed,
     _luau_text_drops_a_word,
     bound_cycle_faults,
     declared_faults,
@@ -1547,12 +1548,12 @@ class TestTheDeployADiagnosticsFaults:
 
 _LUAU_EMISSION = """Here is the change.
 
-```luau:src/Shared/LivesRules.luau
-local LivesRules = {}
-function LivesRules.text(lives: number): string
+```luau:src/Shared/PlotRules.luau
+local PlotRules = {}
+function PlotRules.text(lives: number): string
     return string.format("%d lives left", lives)
 end
-return LivesRules
+return PlotRules
 ```
 
 ```luau:src/Client/UI/HUD.local.luau
@@ -1564,15 +1565,15 @@ label.Text = `{lives} lives left` -- the "lives left" text
 label.Parent = gui
 ```
 
-```luau:tests/LivesRules.spec.luau
-test("says how many", function() check.equal(LivesRules.text(5), "5 lives left") end)
+```luau:tests/PlotRules.spec.luau
+test("says how many", function() check.equal(PlotRules.text(5), "5 lives left") end)
 ```
 """
 _WRONG_TEXT = "luau_player_text_drops_a_word"
 _PLAYED = {"development_profile": "game_dev_roblox"}
 #: #3208's shape: a client script the product already holds, with player-facing text in it,
 #: and the same script with one text added below.
-_HUD_PATH = "src/Client/UI/Screens/HUD.luau"
+_HUD_PATH = "src/Client/UI/Screens/Scoreboard.luau"
 _HUD_BASELINE = """local HUD = {}
 function HUD.new(parent)
     local level = Instance.new("TextLabel")
@@ -1618,7 +1619,7 @@ class TestThePlayedProductsWrongTextFault:
         [
             # No client script holds a text: the first other source that does is cut.
             (
-                "src/Shared/LivesRules.luau",
+                "src/Shared/PlotRules.luau",
                 'return string.format("%d lives left", n)\n',
                 'return string.format("%d lives", n)\n',
             ),
@@ -1654,7 +1655,7 @@ class TestThePlayedProductsWrongTextFault:
         with nothing to cut returned changed, so an inert fault reads as applied."""
         shared_only = _LUAU_EMISSION.replace(
             'label.Text = `{lives} lives left` -- the "lives left" text',
-            "label.Text = LivesRules.text(lives)",
+            "label.Text = PlotRules.text(lives)",
         )
         textless = '```luau:src/Client/A.luau\nlocal s = game:GetService("Players")\n```\n'
 
@@ -1681,7 +1682,7 @@ class TestThePlayedProductsWrongTextFault:
     def test_the_cut_lands_on_a_text_the_change_adds_never_one_the_product_holds(
         self, held, expected
     ):
-        """#3208, read live on 2026-11-18: z_tower's HUD holds the level label's text 146
+        """#3208, read live on 2026-11-18: the first played product's HUD holds the level label's text 146
         lines above the hint the increment added, the cut landed on the label, the scenario
         that reads the hint passed and no repair was asked for. Bugs caught: the file's first
         text cut where the product already holds it; and an emission that adds no text cut
@@ -1929,7 +1930,7 @@ class TestTheClientThatStopsAtStart:
         assert faulted.replace(LUAU_CLIENT_THROW + "\n", "", 1) == emission
 
     def test_the_throw_fires_only_where_game_is_the_engines_instance(self):
-        """Bug caught: a guard the headless loader satisfies. z_tower's loader builds ``game``
+        """Bug caught: a guard the headless loader satisfies. the first played product's loader builds ``game``
         as a table, which ``typeof`` reads ``"table"``; only Roblox's DataModel reads
         ``"Instance"``."""
         assert LUAU_CLIENT_THROW.startswith('if typeof(game) == "Instance" then error(')
@@ -2062,6 +2063,9 @@ def test_each_certification_diagnostic_is_the_source_increment_with_its_fault_an
         ("campaign-increment-source-client-stops-corrected", []),
         ("campaign-increment-source-client-stalls", []),
         ("campaign-increment-source-wrong-text", [_WRONG_TEXT]),
+        # #3452: the seeded rule's recovery is the run's own correction. A Campaign's repair or
+        # retry of the increment builds without it.
+        ("campaign-increment-source-wrong-rule", []),
     ],
 )
 @pytest.mark.parametrize("kind_name", ["REPAIR", "RETRY"])
@@ -2091,3 +2095,142 @@ def test_a_campaigns_repair_and_retry_launch_states_the_faults_it_carries(
     overrides = launched.cycle_request["body"]["execution_overrides"]
     resolved = overrides.get(DECLARATION_KEY, load_profile(profile).defaults[DECLARATION_KEY])
     assert resolved == carried
+
+
+# --- the certification's seeded gameplay defect (#3452) ----------------------------------------
+
+_WRONG_RULE = "luau_rule_number_off_by_one"
+_RULE_EMISSION = """```luau:src/Shared/Modules/KettleRules.luau
+local KettleRules = {}
+KettleRules.MAX_HEAT = 90
+return KettleRules
+```
+
+```luau:src/Client/UI/KettleHud.client.luau
+local bar = Instance.new("Frame")
+bar.Size = UDim2.new(0, 200, 0, 12)
+local shownSteps = 4
+```
+
+```luau:src/Server/Kettle.server.luau
+-- Each pour pays 5 steam.
+local STEAM_PER_POUR = 5
+print("pours pay 5")
+```
+
+```luau:tests/KettleRules.spec.luau
+test("caps the heat", function() check.equal(KettleRules.MAX_HEAT, 90) end)
+```
+"""
+
+
+class TestThePlayedProductsWrongRuleFault:
+    """The 2.10 certification seeds one gameplay defect: a rule that plays and is wrong, which a
+    play's assertion meets as an executed failure. The names here are an invented game's."""
+
+    def test_the_server_scripts_first_rule_number_is_raised_by_one_and_nothing_else_moves(self):
+        """Bugs caught: the number changed in a comment, a text or a spec (applied and inert);
+        the shared module or the client's layout changed while a server script held a rule, so
+        a headless spec meets it and no play does, or nothing a player meets changes at all."""
+        faulted = FAULTS[_WRONG_RULE].transform(_RULE_EMISSION)
+
+        before, after = _RULE_EMISSION.splitlines(), faulted.splitlines()
+        assert [(a, b) for a, b in zip(before, after, strict=True) if a != b] == [
+            ("local STEAM_PER_POUR = 5", "local STEAM_PER_POUR = 6")
+        ]
+
+    @pytest.mark.parametrize(
+        ("path", "body", "expected"),
+        [
+            ("src/Server/A.luau", "gold += 10 * streak\n", "gold += 11 * streak\n"),
+            ("src/Server/A.luau", "if turns >= 20 then open() end\n", "if turns >= 21 then open() end\n"),
+            ("src/Shared/R.luau", "return heat * 3\n", "return heat * 4\n"),
+            # Left alone: what places, sizes, colours or times; a text; a comment; an index; a
+            # decimal; 0 and 1; a loop's bound; part of a name; a bare call; a spec; not Luau.
+            ("src/Server/A.luau", "frame.Size = UDim2.new(0, 200, 0, 50)\n", None),
+            ("src/Server/A.luau", "part.Color = Color3.fromRGB(255, 40, 40)\n", None),
+            ("src/Client/A.luau", "label.TextSize = 22\nlabel.ZIndex = 5\n", None),
+            ("src/Server/A.luau", "task.wait(3)\n", None),
+            ("src/Server/A.luau", 'label.Text = "Wave 3 of 5"\n', None),
+            ("src/Server/A.luau", "-- pays 5 steam\nlocal x = y\n", None),
+            ("src/Server/A.luau", "local first = items[2]\n", None),
+            ("src/Server/A.luau", "local rate = 2.5\n", None),
+            ("src/Server/A.luau", "local n = 0\nlocal on = 1\n", None),
+            ("src/Server/A.luau", "for i = 1, 10 do end\n", None),
+            ("src/Server/A.luau", "local x2 = base\nlocal COST = 0x1F\n", None),
+            ("src/Server/A.luau", "print(5)\n", None),
+            ("tests/A.spec.luau", "local expected = 5\n", None),
+            ("src/app.py", "REWARD = 5\n", None),
+        ],
+        ids=[
+            "arithmetic", "a comparison", "a returned value",
+            "a size", "a colour", "a shown property", "a wait", "a text", "a comment", "an index", "a decimal",
+            "zero and one", "a loop's bound", "part of a name and a hex literal", "a bare call",
+            "a spec", "not luau",
+        ],
+    )  # fmt: skip
+    def test_one_file_is_changed_only_where_a_rule_states_a_number(self, path, body, expected):
+        assert _luau_rule_number_changed(path, body) == (expected or body)
+
+    def test_the_order_is_server_then_client_then_shared_and_an_emission_with_no_rule_isnt_changed(
+        self,
+    ):
+        """The fallbacks, and the edge that must read as DID NOT BITE. Bugs caught: an emission
+        with no rule's number returned changed, so a run reads as seeded when it wasn't; the
+        shared module taken before a client script, so a spec meets the defect first."""
+        no_server = _RULE_EMISSION.replace("local STEAM_PER_POUR = 5", "local pays = rules.pay")
+        shared_only = no_server.replace("local shownSteps = 4", "local shown = rules.steps")
+        ruleless = shared_only.replace("KettleRules.MAX_HEAT = 90", "KettleRules.MAX_HEAT = cap")
+
+        assert "local shownSteps = 5" in FAULTS[_WRONG_RULE].transform(no_server)
+        after = FAULTS[_WRONG_RULE].transform(shared_only)
+        assert "KettleRules.MAX_HEAT = 91" in after
+        # The spec's own 90 is untouched: the spec then fails on the module, as a play would.
+        assert "check.equal(KettleRules.MAX_HEAT, 90)" in after
+        assert FAULTS[_WRONG_RULE].transform(ruleless) == ruleless
+
+    @pytest.mark.parametrize(
+        ("held", "expected"),
+        [
+            (
+                "local STEAM_PER_POUR = 5\n",
+                [("local REFILL_AT = 30", "local REFILL_AT = 31")],
+            ),
+            # A path the product doesn't hold is a new file: its first rule is the change's.
+            (None, [("local STEAM_PER_POUR = 5", "local STEAM_PER_POUR = 6")]),
+            # The file as the product holds it: no rule in it is the change's.
+            ("local STEAM_PER_POUR = 5\nlocal REFILL_AT = 30\n", []),
+        ],
+        ids=["a rule added to an existing script", "a new script", "nothing added"],
+    )
+    def test_a_rule_the_product_already_holds_is_left_and_the_one_the_change_adds_is_raised(
+        self, held, expected
+    ):
+        """#3208's lesson, for numbers: the first rule in a file is usually an existing one, which
+        no criterion of this change reads. Bug caught: the fault landing there, every scenario
+        passing, and the run reading as seeded and clean."""
+        path = "src/Server/Kettle.server.luau"
+        body = "local STEAM_PER_POUR = 5\nlocal REFILL_AT = 30\n"
+        emission = f"```luau:{path}\n{body}```\n"
+        product = {path: held} if held is not None else {}
+
+        faulted = FAULTS[_WRONG_RULE].product_transform(emission, product)
+
+        before, after = emission.splitlines(), faulted.splitlines()
+        assert [(a, b) for a, b in zip(before, after, strict=True) if a != b] == expected
+
+
+def test_the_wrong_rule_profile_is_the_source_increment_with_the_fault_and_a_correction_to_spend():
+    """#3452. Bugs caught: the certification's seeded-defect Campaign running on a cycle that
+    differs from a real increment in more than the seeded number; or with no in-run correction
+    to spend, as the row-8 diagnostics' profiles have, so the defect could never be recovered
+    in the run."""
+    from squadops.contracts.cycle_request_profiles import load_profile
+
+    plain = dict(load_profile("campaign-increment-source").defaults)
+    faulted = dict(load_profile("campaign-increment-source-wrong-rule").defaults)
+
+    assert faulted.pop(DECLARATION_KEY) == [_WRONG_RULE]
+    assert faulted == plain
+    assert faulted["max_correction_attempts"] >= 1
+    assert FAULTS[_WRONG_RULE].scope is FaultScope.FIRST_ATTEMPT

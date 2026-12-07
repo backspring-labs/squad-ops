@@ -114,13 +114,28 @@ def _runs() -> RunnerAcceptance:
     )
 
 
-async def _judge(port, *, candidate_world, frozen=(), new=True, scenarios=None, digests=None):
+#: The declaration as the approved change request holds it (``increment_scenario_files``): where
+#: delivery reads it, since no candidate carries one (SIP-0109 §24es, #3468).
+DECLARED = {SCENARIO_PATH: DECLARATION.decode()}
+
+
+async def _judge(
+    port,
+    *,
+    candidate_world,
+    frozen=(),
+    new=True,
+    scenarios=None,
+    digests=None,
+    declared=DECLARED,
+    squad_wrote=None,
+):
     accepted = SandboxTree(_tree(SHUT, scenario=False))
     candidate = SandboxTree(
         accepted.files,
         changes={
             WORLD_PATH: json.dumps(candidate_world).encode(),
-            **({SCENARIO_PATH: DECLARATION} if new else {}),
+            **({SCENARIO_PATH: squad_wrote} if squad_wrote is not None else {}),
         },
     )
     evaluation, done = await evaluate_on_runner(
@@ -134,6 +149,7 @@ async def _judge(port, *, candidate_world, frozen=(), new=True, scenarios=None, 
         routes=(),
         scenarios=scenarios if scenarios is not None else _scenarios(port),
         approved_digests=digests if digests is not None else {"C-2": door_opens().digest},
+        scenario_declarations=declared,
     )
     return evaluation, done
 
@@ -276,13 +292,14 @@ async def test_the_baseline_steps_overlay_is_the_one_delivery_plays_its_baseline
         _runs(),
         increment_id="inc_2",
         accepted=SandboxTree(head),
-        candidate=SandboxTree(head, changes={**declaration, WORLD_PATH: json.dumps(OPEN).encode()}),
+        candidate=SandboxTree(head, changes={WORLD_PATH: json.dumps(OPEN).encode()}),
         new=[NewCriterion("C-2", SCENARIO_PATH)],
         frozen=[FrozenCriterion("F1", earlier, None)],
         retired=(),
         routes=(),
         scenarios=_scenarios(port),
         approved_digests={"C-2": door_opens().digest},
+        scenario_declarations=declaration,
     )
     on_baseline = next(r for r in port.asked if r.task_id.endswith(":baseline"))
 
@@ -370,3 +387,85 @@ async def test_delivery_reads_only_the_baseline_steps_readings_of_each_criterion
     stored = await product_acceptance._stored_baselines(SimpleNamespace(cycle_id="cyc_1"), _Vault())
 
     assert stored == {"C-2": [{"n": "new"}, {"n": "old"}]}
+
+
+# ------------------------------------------- the declaration is the change request's (#3468)
+
+
+async def test_a_declaration_the_squad_wrote_into_the_candidate_is_never_the_one_played():
+    """SIP-0109 §24es. Bug caught: the scenario read from the candidate tree, so a squad that
+    writes an easier one at the declaration's path is judged by its own."""
+    port = _Port()
+
+    evaluation, _ = await _judge(port, candidate_world=OPEN, squad_wrote=b'{"steps": []}')
+
+    assert [(d.met, d.reason) for d in evaluation.discriminations] == [
+        (True, DiscriminationReason.DISCRIMINATES)
+    ]
+    assert [r.source_files[SCENARIO_PATH] for r in port.asked] == [DECLARATION.decode()] * 2
+    assert evaluation.new_bundles["C-2"].files.as_dict() == {SCENARIO_PATH: DECLARATION}
+
+
+async def test_a_scenario_criterion_the_change_request_placed_no_declaration_for_is_not_run():
+    """Bug caught: a criterion with no declaration read as met, or played from whatever the
+    candidate holds at its path."""
+    port = _Port()
+
+    evaluation, _ = await _judge(port, candidate_world=OPEN, declared={}, squad_wrote=DECLARATION)
+
+    [d] = evaluation.discriminations
+    assert (d.reason, d.detail) == (
+        DiscriminationReason.NOT_RUN,
+        f"the approved change request placed no scenario at {SCENARIO_PATH}",
+    )
+    assert port.asked == []
+    assert evaluation.acceptance.verdict is IncrementVerdict.BLOCKED_UNVERIFIED
+
+
+async def test_the_increments_evaluator_plays_a_scenario_its_candidate_does_not_hold(monkeypatch):
+    """The wiring, entered at ``evaluate_product_increment``, the evaluator delivery calls, with
+    the candidate as delivery now makes it: the squad's change and no declaration. Bug caught:
+    the evaluator still handing acceptance only the candidate, so every scenario criterion of a
+    counted Campaign reads ``not_run`` and its increments are blocked."""
+    from unittest.mock import AsyncMock
+
+    from squadops.campaigns.change_request import stored_change_request, validate_proposal
+    from squadops.execution import product_acceptance
+    from squadops.projects.models import CheckoutTree
+    from tests.unit.campaigns.test_product_page_loader import _Vault, increment
+    from tests.unit.campaigns.test_scenario_criterion import _ctx
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+
+    request = stored_change_request(validate_proposal(scenario_request(), _ctx()).change_request)
+    vault = _Vault()
+    cycle = increment(vault, request)
+    port = _Port()
+
+    async def scenario_runs(*_a, **_k):
+        return _scenarios(port)
+
+    async def read_profile(_cycle):
+        return _profile()
+
+    monkeypatch.setattr(product_acceptance, "scenario_runs_for", scenario_runs)
+    projects = AsyncMock()
+    projects.get_development_configuration.return_value = SimpleNamespace(
+        commands=SimpleNamespace(working_directory=".", check_setup=(), readings=())
+    )
+    head = _tree(SHUT, scenario=False)
+    delivery = SimpleNamespace(
+        head=CheckoutTree("c" * 40, dict(head), frozenset(), frozenset(), frozenset()),
+        changes={WORLD_PATH: json.dumps(OPEN).encode()},
+        verification=SimpleNamespace(candidate_revision_id="rev_candidate"),
+    )
+
+    stored_id = await product_acceptance.evaluate_product_increment(
+        cycle, "run_impl", delivery, vault=vault, projects=projects, sandbox=object(),
+        route_renderer=None, read_profile=read_profile,
+    )  # fmt: skip
+    document = json.loads(vault.stored[stored_id][1])
+
+    assert SCENARIO_PATH not in delivery.changes
+    assert sorted(r.task_id.rsplit(":", 1)[1] for r in port.asked) == ["baseline", "candidate"]
+    assert {r.source_files[SCENARIO_PATH] for r in port.asked} == {DECLARATION.decode()}
+    assert [(d["criterion_id"], d["met"]) for d in document["discriminations"]] == [("C-2", True)]

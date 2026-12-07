@@ -355,18 +355,32 @@ def product(tmp_path):
         'plain.Name = "HUD"\n'
         'print("ok")\n'
     )
+    (root / "src" / "Shared").mkdir()
+    (root / "src" / "Shared" / "TideRules.luau").write_text("return {}\n")
+    for one_word in ("Scoreboard.luau", "loader.luau"):
+        (root / "src" / "Shared" / one_word).write_text("return {}\n")
+    (root / "tests" / "TideRules.spec.luau").write_text("")
     (root / "tests" / "run.luau").write_text("")
     (root / "README.md").write_text("a game")
     return root
 
 
 def test_a_products_own_facts_are_read_from_its_checkout(product):
-    """Bug caught: a plain word any game uses (`HUD`), a root file's name or the stack's own
-    runner path counted as the product's, so every invented case would be refused."""
+    """Bug caught: a plain word any game uses (`HUD`), a one-word file's name (`Dock`, `HUD`,
+    `loader`), a root file's name or the stack's own runner path counted as the product's, so
+    every invented case would be refused; and a module's name read twice, from its source and
+    from its spec."""
     assert runner.product_facts(product) == {
-        "path": {"src/Client/Dock.luau"},
+        "path": {
+            "src/Client/Dock.luau",
+            "src/Shared/Scoreboard.luau",
+            "src/Shared/TideRules.luau",
+            "src/Shared/loader.luau",
+            "tests/TideRules.spec.luau",
+        },
         "name": {"HB_Dock", "HB_TideLabel"},
         "line": {"The tide turns at noon"},
+        "module": {"TideRules"},
     }
 
 
@@ -397,7 +411,13 @@ def _public_case(statement: str, comment: str = "") -> str:
             ["own-case: 1 of its paths, 1 of its names"],
         ),
         ("A chime plays.", "read on HB_Dock", ["its comments: 1 of its names"]),
-        ("The HUD shows a tide clock under tests/run.luau; HB_Docks is another's.", "", []),
+        ("The hour comes from Shared.TideRules.", "", ["own-case: 1 of its modules"]),
+        (
+            "The HUD's Dock shows a tide clock under tests/run.luau; HB_Docks and TideRulesets "
+            "are another's.",
+            "",
+            [],
+        ),
     ],
 )
 def test_a_public_case_that_carries_a_product_fact_is_found_by_count(
@@ -411,7 +431,7 @@ def test_a_public_case_that_carries_a_product_fact_is_found_by_count(
     )
 
     assert findings == found
-    assert not any(fact in " ".join(findings) for fact in ("Dock", "HB_", "tide"))
+    assert not any(fact in " ".join(findings) for fact in ("Dock", "HB_", "tide", "Tide"))
 
 
 def test_a_skills_replay_stops_before_anything_runs_when_its_public_cases_name_the_product(
@@ -441,6 +461,90 @@ def test_a_skills_replay_stops_before_anything_runs_when_its_public_cases_name_t
     assert "fixture-skills@2 carries the product's own structure" in str(stopped.value)
     assert "own-case: 1 of its names" in str(stopped.value)
     assert "--private-skill-cases" in str(stopped.value) and "HB_Dock" not in str(stopped.value)
+    assert ran == [] and not (tmp_path / "var").exists()
+
+
+@pytest.mark.parametrize(
+    ("file", "module"),
+    [
+        ("src/Client/HUDController.luau", "HUDController"),
+        ("src/Client/ShopUI.client.luau", "ShopUI"),
+        ("src/Server/XPConfig.server.luau", "XPConfig"),
+        ("src/Shared/tide_rules.luau", "tide_rules"),
+        ("src/Shared/HB_Tides.luau", "HB_Tides"),
+        ("src/Shared/TideBook/init.luau", "TideBook"),
+        ("src/Server/TideBook/init.server.luau", "TideBook"),
+        ("src/Shared/Util/init.luau", None),
+        ("src/Shared/NPC.luau", None),
+        ("src/Shared/_private.luau", None),
+    ],
+)
+def test_a_modules_name_is_read_in_every_form_a_product_writes_one(tmp_path, file, module):
+    """The MacBook lane's review of #3472. Bugs caught: a name led by an acronym or ending in
+    one passing as nobody's, since no lowercase letter follows each capital; a module that is a
+    folder read as `init`, which every such module is; and one word counted as the product's."""
+    path = tmp_path / file
+    path.parent.mkdir(parents=True)
+    path.write_text("return {}\n")
+
+    assert runner.product_facts(tmp_path)["module"] == ({module} if module else set())
+
+
+def _skill(repo, name: str, text: str):
+    path = repo.joinpath(*runner._SKILLSETS, "fixture-qa", "skills", name, "SKILL.md")
+    path.parent.mkdir(parents=True)
+    path.write_text(text)
+    return path
+
+
+def test_a_skill_that_carries_a_product_fact_is_found_by_file_and_count(product, tmp_path):
+    """#3470. Bugs caught: only the first skill read; a file that isn't prompt text read (an
+    image would raise); and the finding printing the fact it found."""
+    _skill(tmp_path, "tests", "A spec: `tests/TideRules.spec.luau` requires `Shared.TideRules`.")
+    _skill(tmp_path, "style", 'Log as `warn("The tide turns at noon")`; name a screen `HB_Dock`.')
+    _skill(tmp_path, "invented", "A spec requires `Shared.Modules.PlotRules` under tests/run.luau.")
+    (tmp_path.joinpath(*runner._SKILLSETS) / "fixture-qa" / "icon.png").write_bytes(b"\x89PNG\xff")
+
+    findings = runner.skill_fact_findings(tmp_path, runner.product_facts(product))
+
+    assert findings == [
+        "fixture-qa/skills/style/SKILL.md: 1 of its names, 1 of its lines",
+        "fixture-qa/skills/tests/SKILL.md: 1 of its paths, 1 of its modules",
+    ]
+    assert not any(fact in " ".join(findings) for fact in ("Dock", "HB_", "tide", "Tide"))
+
+
+def test_a_repository_with_no_skills_has_no_finding(product, tmp_path):
+    """Bug caught: a checkout laid without the skills directory raising before any replay."""
+    assert runner.skill_fact_findings(tmp_path, runner.product_facts(product)) == []
+
+
+def test_a_skills_replay_stops_before_anything_runs_when_a_skill_names_the_product(
+    cases_dir, product, tmp_path, monkeypatch
+):
+    """Wiring, entered at the skills replay's main path, with cases that name nothing. Bug
+    caught: the skills' check written and never called, so a skill's example lifted from the
+    product is replayed against that same product and read as the skill working."""
+    monkeypatch.setattr(runner, "_REPO", tmp_path)
+    ran = []
+    monkeypatch.setattr(runner, "_run_in", lambda container, payload: ran.append(container) or [])
+    _skill(tmp_path, "tests", "A worked spec requires `Shared.TideRules`.")
+    args = _args(
+        skill_cases="fixture-skills@2",
+        private_skill_cases=None,
+        product_checkout=product,
+        spec_argv=[],
+        validity_only=False,
+    )
+
+    with pytest.raises(SystemExit) as stopped:
+        runner._skills_main(
+            args, [_typed("env_s", "strategy.propose_increment", "strat")], {"strat": "nat"}
+        )
+
+    assert "the repository's skills carry the product's own structure" in str(stopped.value)
+    assert "fixture-qa/skills/tests/SKILL.md: 1 of its modules" in str(stopped.value)
+    assert "TideRules" not in str(stopped.value)
     assert ran == [] and not (tmp_path / "var").exists()
 
 
@@ -806,14 +910,14 @@ _CAPTURED_SHAPES = {
                     "statement": "A merchant buying ten or more of one item pays a bulk bonus.",
                     "measurement": "one accepted increment",
                     "allowed_scope": ["src/Shared/**", "tests/**/*.spec.luau"],
-                    "requirements": "repo:file:docs/GAME_CONTEXT.md@current",
+                    "requirements": "repo:file:docs/DESIGN_NOTES.md@current",
                 }
             }
         },
         "product_proposal": {
             "head": {"commit": "c" * 40, "tree": "t" * 64},
             "profile": {"public_surfaces": [], "test_files": ["tests/*.spec.luau"]},
-            "requirements": {"content": "# The game", "ref": "repo:file:docs/GAME_CONTEXT.md"},
+            "requirements": {"content": "# The game", "ref": "repo:file:docs/DESIGN_NOTES.md"},
         },
         "source_repository": {"map": "- `src/` (137 files)", "paths": ["tests/run.luau"]},
     },
@@ -846,15 +950,15 @@ _CAPTURED_SHAPES = {
         "artifact_contents": {
             "run_report.md": "# Run",
             "src/Shared/Modules/SalePricing.luau": "return {}",
-            "tests/LivesRules.spec.luau": "-- run with tests/run.luau",
-            "tests/loader.luau": "-- loader",
+            "tests/PlotRules.spec.luau": "-- run with tests/run.luau",
+            "tests/harness.luau": "-- loader",
             "tests/run.luau": "-- runner",
         },
         "acceptance_workspace_files": {
             "run_report.md": "# Run",
             "src/Shared/Modules/SalePricing.luau": "return {}",
-            "tests/LivesRules.spec.luau": "-- run with tests/run.luau",
-            "tests/loader.luau": "-- loader",
+            "tests/PlotRules.spec.luau": "-- run with tests/run.luau",
+            "tests/harness.luau": "-- loader",
             "tests/run.luau": "-- runner",
         },
         "source_repository": {
@@ -875,7 +979,7 @@ def test_every_packaged_case_can_be_built_on_the_captures_shape():
     from squadops.memory.replay import Arm, arm_inputs, swapped_inputs
 
     catalog = load_skillsets()
-    cases, _text = runner.skill_cases_text("roblox-skills@2")
+    cases, _text = runner.skill_cases_text("roblox-skills@6")
 
     built = {}
     for case in cases.cases:
@@ -903,8 +1007,9 @@ def test_every_packaged_case_can_be_built_on_the_captures_shape():
         "strategy-title-screen": (1, True, True),
         "strategy-unobservable": (1, True, True),
         "strategy-saved-state": (1, True, True),
+        "strategy-gameplay-progression": (1, True, True),
+        "strategy-gameplay-rate": (1, True, True),
         "dev-capture": (2, False, True),
-        "dev-saved-field": (2, True, True),
         "qa-capture": (2, False, True),
     }
 
@@ -921,15 +1026,19 @@ def test_the_repositorys_head_cases_hold_no_case_that_moved_to_the_private_file(
     assert int(head.version) >= 5
 
 
-def test_the_first_cases_file_is_kept_as_roblox_skills_v1_ran_it():
-    """An experiment's manifest pins its cases by their text. Bug caught: version 1's file edited
-    or dropped after its run, so ``roblox-skills-v1``'s records name a text nobody can read."""
-    cases, text = runner.skill_cases_text("roblox-skills@1")
+def test_the_repository_holds_no_cases_version_that_ran_before_the_private_file():
+    """#3470. Versions 1 to 3 each hold a case that names the product, and are kept outside the
+    repository as they ran (SIP-0116 §17ab, §17ad). Bug caught: one restored to the repository
+    to re-read an old experiment. CI has no product checkout, so the runner's refusal can't
+    catch it there."""
+    from squadops.memory.skill_replay import read_cases
 
-    assert hashlib.sha256(text.encode()).hexdigest() == (
-        "b3e3b9a1462f46e8639c2b68decc8b75f4a5395728df55747d2f487ce73014c8"
-    )
-    assert [c.id for c in cases.cases][-1] == "qa-no-runner" and len(cases.cases) == 9
+    versions = {
+        int(read_cases(path.read_text(encoding="utf-8")).version)
+        for path in runner._SKILL_CASES.glob("roblox-skills*.yaml")
+    }
+
+    assert versions and min(versions) >= 5
 
 
 def test_the_attribute_rule_reads_the_names_the_checkout_sets(tmp_path):
@@ -980,3 +1089,227 @@ def test_the_attribute_rule_reads_the_names_the_checkout_sets(tmp_path):
         "S1: steps 1 reads the attribute Docked, which the baseline doesn't set and the change "
         "doesn't say it adds"
     ]
+
+
+# --- an authoring's client specs, on the framework's own runner (SIP-0118 R5.19) ---------------
+
+_BREW = "return { strength = 4 }\n"
+_HUD = (
+    'local brew = require(game:GetService("ReplicatedStorage").Shared.Brew)\n'
+    'game:GetService("Players").LocalPlayer:SetAttribute("Strength", brew.strength * 2)\n'
+)
+_HUD_SPEC_HEAD = """
+local function hud()
+	local scripts = game:GetService("StarterPlayer").StarterPlayerScripts
+	local folder = scripts:FindFirstChild("Client")
+	return folder and folder:FindFirstChild("Hud")
+end
+"""
+_PROVES = (
+    _HUD_SPEC_HEAD
+    + """
+test("the hud shows twice the strength", function()
+	check.truthy(hud(), "the Hud script")
+	client.start(hud())
+	check.equal(game:GetService("Players").LocalPlayer:GetAttribute("Strength"), 8, "strength")
+end)
+"""
+)
+_PROVES_NOTHING = """
+test("the brew has a strength", function()
+	check.equal(require(game:GetService("ReplicatedStorage").Shared.Brew).strength, 4, "strength")
+end)
+"""
+_NEEDS_THE_CHANGE_TO_LOAD = """
+local hud = game:GetService("StarterPlayer").StarterPlayerScripts.Client.Hud
+
+test("the hud shows twice the strength", function()
+	client.start(hud)
+	check.equal(game:GetService("Players").LocalPlayer:GetAttribute("Strength"), 8, "strength")
+end)
+"""
+_WRONG = (
+    _HUD_SPEC_HEAD
+    + """
+test("the hud shows the strength", function()
+	check.truthy(hud(), "the Hud script")
+	client.start(hud())
+	check.equal(game:GetService("Players").LocalPlayer:GetAttribute("Strength"), 4, "strength")
+end)
+"""
+)
+_CHANGE = [{"name": "src/Client/Hud.local.luau", "content": _HUD}]
+
+
+@pytest.fixture
+def game(tmp_path):
+    """An invented game before its change: one shared module and no client script."""
+    product = tmp_path / "game"
+    (product / "src" / "Shared").mkdir(parents=True)
+    (product / "src" / "Shared" / "Brew.luau").write_text(_BREW)
+    (product / "tests").mkdir()
+    (product / ".git").mkdir()
+    return product
+
+
+def _tree(root: Path) -> list[str]:
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*"))
+
+
+@pytest.mark.parametrize(
+    ("spec", "passed", "failed", "reason"),
+    [
+        (
+            _PROVES,
+            ["tests/Hud.client.spec.luau > the hud shows twice the strength"],
+            [],
+            "discriminates",
+        ),
+        (
+            _PROVES_NOTHING,
+            ["tests/Hud.client.spec.luau > the brew has a strength"],
+            [],
+            "no_baseline_failure",
+        ),
+        (
+            _NEEDS_THE_CHANGE_TO_LOAD,
+            ["tests/Hud.client.spec.luau > the hud shows twice the strength"],
+            [],
+            "only_setup_failures",
+        ),
+        (
+            _WRONG,
+            [],
+            ["FAILED tests/Hud.client.spec.luau > the hud shows the strength"],
+            "fails_on_candidate",
+        ),
+    ],
+    ids=[
+        "fails at a check before the change and passes on it",
+        "passes before the change too",
+        "can't load before the change",
+        "fails on the change",
+    ],
+)
+def test_a_client_spec_is_run_from_outside_the_product_before_its_change_and_on_it(
+    lune, game, spec, passed, failed, reason
+):
+    """Bugs caught: a client spec written into the product's copy (or the checkout); a spec
+    judged on one tree only, so one that proves nothing reads as proving its change; the
+    change's files missing from the tree a spec runs on."""
+    before = _tree(game)
+    artifacts = [
+        {"name": "tests/Brew.spec.luau", "content": "-- the suite's own\n"},
+        {"name": "tests/Hud.client.spec.luau", "content": spec},
+    ]
+
+    reading = runner.client_spec_readings(game, artifacts, beneath=_CHANGE)
+
+    assert reading == {
+        "emitted": ["tests/Hud.client.spec.luau"],
+        "passed": passed,
+        "failed": failed,
+        "discrimination": {"tests/Hud.client.spec.luau": reason},
+    }
+    assert _tree(game) == before
+
+
+def test_two_client_specs_of_one_file_name_are_told_apart_by_their_emitted_paths(lune, game):
+    """Bug caught (the MacBook lane's read): each spec named by its file name alone, so two in
+    two directories were refused together and the answer read as having no reading."""
+    same_name = [
+        {"name": "tests/Hud.client.spec.luau", "content": _PROVES},
+        {"name": "tests/more/Hud.client.spec.luau", "content": _PROVES_NOTHING},
+    ]
+
+    reading = runner.client_spec_readings(game, same_name, beneath=_CHANGE)
+
+    assert reading == {
+        "emitted": ["tests/Hud.client.spec.luau", "tests/more/Hud.client.spec.luau"],
+        "passed": [
+            "tests/Hud.client.spec.luau > the hud shows twice the strength",
+            "tests/more/Hud.client.spec.luau > the brew has a strength",
+        ],
+        "failed": [],
+        "discrimination": {
+            "tests/Hud.client.spec.luau": "discriminates",
+            "tests/more/Hud.client.spec.luau": "no_baseline_failure",
+        },
+    }
+
+
+def test_a_path_the_runners_lines_cant_carry_is_the_answers_failure(lune, game):
+    """What the answer's own files caused is a finding, never ``not_run``."""
+    spaced = [{"name": "tests/The Hud.client.spec.luau", "content": _PROVES}]
+
+    reading = runner.client_spec_readings(game, spaced, beneath=_CHANGE)
+
+    assert reading["passed"] == [] and "not_run" not in reading
+    [why] = reading["failed"]
+    assert why.startswith("the client specs can't be run as emitted: a spec's name is one word")
+
+
+def test_a_box_without_lune_gives_no_run_and_holds_nothing_against_the_answer(game, monkeypatch):
+    """Bug caught (the MacBook lane's read): a run the box didn't give counted as the client
+    specs failing, so every answer that emitted one read as the skill's failure."""
+    import squadops.cycles.luau_client_spec as entry
+    from squadops.memory.skill_replay import judge
+
+    monkeypatch.setattr(entry.shutil, "which", lambda name: None)
+    artifacts = [{"name": "tests/Hud.client.spec.luau", "content": _PROVES}]
+
+    reading = runner.client_spec_readings(game, artifacts, beneath=_CHANGE)
+
+    assert reading["passed"] == [] and reading["failed"] == []
+    assert reading["not_run"].startswith("the client-spec runner gave no reading: ")
+    assert reading["discrimination"] == {
+        "tests/Hud.client.spec.luau": "not_run: " + reading["not_run"]
+    }
+    judged = judge(
+        {"client_specs_pass": True, "client_specs_discriminate": True},
+        {"success": True, "artifacts": artifacts},
+        specs={"client": reading},
+    )
+    assert judged["verdict"] == "not_judged"
+    assert len(judged["findings"]) == 2
+    assert all(
+        "were not run: the client-spec runner gave no reading" in f for f in judged["findings"]
+    )
+
+
+def test_an_answer_with_no_client_spec_reads_empty_and_runs_nothing(game, monkeypatch):
+    import squadops.cycles.luau_client_spec as entry
+
+    monkeypatch.setattr(entry, "run_client_specs", lambda *a, **k: pytest.fail("ran"))
+
+    assert runner.client_spec_readings(
+        game, [{"name": "tests/Brew.spec.luau", "content": "x"}], beneath=_CHANGE
+    ) == {"emitted": [], "passed": [], "failed": [], "discrimination": {}}
+
+
+_REFUSES_A_CLIENT_SPEC = """\
+import pathlib, sys
+if list(pathlib.Path("tests").glob("*.client.spec.luau")):
+    print("FAIL tests/Hud.client.spec.luau [setup] the product's runner has no client global")
+    print("Tests: 0 passed, 0 failed, 0 errored, 1 setup, 1 total")
+    sys.exit(1)
+print("PASS tests/Shop.spec.luau > pays the bonus")
+print("Tests: 1 passed, 0 failed, 0 errored, 0 setup, 1 total")
+"""
+
+
+def test_a_client_spec_is_never_laid_into_the_products_copy_for_its_own_runner(checkout):
+    """Bug caught: the product's runner loading an emitted client spec from tests/ and failing
+    the suite on globals it doesn't have, or a client spec counted as one of the suite's specs."""
+    (checkout / "tests" / "run.py").write_text(_REFUSES_A_CLIENT_SPEC)
+    argv = (sys.executable, "tests/run.py")
+    client = {"name": "tests/Hud.client.spec.luau", "content": _PROVES}
+    suite = {"name": "tests/Shop.spec.luau", "content": "ok"}
+
+    both = runner.run_specs(checkout, [suite, client], argv)
+    alone = runner.run_specs(checkout, [client], argv)
+    judged = runner.spec_discrimination(checkout, [suite, client], argv)
+
+    assert both == {"passed": ["tests/Shop.spec.luau > pays the bonus"], "failed": []}
+    assert alone == {"passed": [], "failed": ["no emitted file is a *.spec.luau spec"]}
+    assert sorted(judged) == ["tests/Shop.spec.luau"]

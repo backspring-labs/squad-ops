@@ -3767,7 +3767,8 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             scenario = envelope.inputs.get("operation_scenario")
             if runs_an_operation(envelope.task_type) and isinstance(scenario, Mapping):
                 # #3044: a scenario's declaration is the framework's file, laid into the tree its
-                # operation stages as the approved change request froze it.
+                # operation stages as the approved change request froze it. That tree is staged
+                # for the play and is never the delivered candidate (§24es, #3468).
                 workspace_files = {
                     **(workspace_files or {}),
                     scenario["path"]: scenario["document"],

@@ -1694,6 +1694,12 @@ async def test_a_rejected_proposals_reason_reaches_the_fresh_proposal_after_it(c
     }
     assert [(s["id"], s["op"]) for s in shown["prd_delta"]] == [("capacity-limit", "add")]
     assert [c["id"] for c in shown["criteria"]] == ["C1", "C2", "C3"]
+    # #3483: what each criterion observed travels with it, from the ruled document itself.
+    assert [(c["surface_kind"], c["surface"]) for c in shown["criteria"]] == [
+        ("endpoint", "POST /runs"),
+        ("endpoint", "POST /runs/{run_id}/join"),
+        ("client_route", "/runs/:run_id"),
+    ]
 
 
 async def test_a_ruled_request_whose_read_fails_launches_nothing_and_the_rehearing_shows_it(

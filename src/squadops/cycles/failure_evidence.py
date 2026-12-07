@@ -23,6 +23,7 @@ from squadops.cycles.check_registry import (
     CHECK_NO_STUB_FALLBACK_TESTS,
 )
 from squadops.cycles.emission_integrity import extraction_loss_suspected
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
 from squadops.cycles.scaffold_evidence import (
     CLASS_APP_CONTRACT,
     CLASS_FILL,
@@ -139,6 +140,11 @@ def build_failure_evidence(
     validation_result = result_outputs.get("validation_result") or {}
     rejected_artifacts: list[dict[str, Any]] = []
     for art in result_outputs.get("artifacts", []) or []:
+        # An artifact stored for the run and never a file of a tree (the qa author's outlet, a
+        # client spec) wasn't judged, so it wasn't rejected: the analyzer and the repair it
+        # steers are shown the suite's files only (SIP-0118 R5.19).
+        if art.get("type") in NEVER_IN_A_TREE_ARTIFACT_TYPES:
+            continue
         content = art.get("content", "")
         if isinstance(content, str):
             size = len(content)

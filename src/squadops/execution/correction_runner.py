@@ -40,7 +40,6 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
-from squadops.campaigns.proposed_behaviours import QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE
 from squadops.capabilities.context_assembly import (
     retest_forwarded_inputs,
 )
@@ -69,7 +68,7 @@ from squadops.cycles.failure_evidence import (
     prior_emission_history,
 )
 from squadops.cycles.interface_conformance import detect_interface_drift
-from squadops.cycles.models import ArtifactRef
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES, ArtifactRef
 from squadops.cycles.patch_verification import EVIDENCE_ARTIFACT_TYPES
 from squadops.cycles.plan_delta import PlanDelta
 from squadops.cycles.run_loop_summary import (
@@ -1749,9 +1748,10 @@ class CorrectionRunner:
     # Artifact types a qa.test task emits *about* its run, not *into* its
     # workspace — excluded from re-execution so the repaired suite matches
     # the original workspace composition (#456).
-    # #1884: the qa author's proposal outlet is stored and never run.
-    _NON_WORKSPACE_ARTIFACT_TYPES = frozenset(
-        {"test_report", "typed_check_evaluation", QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE}
+    # #1884, SIP-0118 R5.19: an artifact stored and never a file of a tree (the qa author's
+    # proposal outlet, a client spec) is never run with the suite either.
+    _NON_WORKSPACE_ARTIFACT_TYPES = (
+        frozenset({"test_report", "typed_check_evaluation"}) | NEVER_IN_A_TREE_ARTIFACT_TYPES
     )
 
     async def reexecute_repaired_suite(
@@ -1924,6 +1924,7 @@ class CorrectionRunner:
             if isinstance(art, dict)
             and isinstance(art.get("name"), str)
             and art.get("type") not in EVIDENCE_ARTIFACT_TYPES
+            and art.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES
         }
         # The role that ran the operation, as its envelope recorded it. Never assumed: a
         # re-run sent to a role nobody named would be evidence from another agent.

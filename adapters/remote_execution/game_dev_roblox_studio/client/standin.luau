@@ -2,6 +2,10 @@
 -- (SIP-0118 R5.16; #3334): signals, a task scheduler on a clock the test steps, frames, input,
 -- tweens, remotes and the local player.
 --
+-- It ships with the framework and is never copied into a product (R5.17). A product's client
+-- specs reach it through `spec_runner.luau`, beside it (R5.18), and a reading taken on it is
+-- named by this file's digest, since a change here can change what a spec reads.
+--
 -- The instance tree is NOT modelled here. It is Lune's own (`@lune/roblox`): real classes, real
 -- property names, types and defaults, so a module that sets a property its class doesn't have
 -- raises here as it does in Studio. This file adds the runtime that library leaves out.
@@ -535,6 +539,9 @@ local function build(described, parent, read_file)
 end
 
 local function at_path(path)
+	if typeof(path) == "Instance" then
+		return path
+	end
 	local at = world.game
 	for name in string.gmatch(path, "[^.]+") do
 		local found = at:FindFirstChild(name)
@@ -641,7 +648,21 @@ function client.new(scenario, read_file)
 		players.LocalPlayer = player
 	end
 	local output = { printed = {}, warned = {} }
-	local driver = { output = output }
+	local driver = { output = output, game = world.game }
+
+	-- The globals a client script sees, for a caller that runs code of its own beside one (a
+	-- spec). `script` is nil there: a spec is no instance.
+	function driver.globals()
+		return environment(nil, output)
+	end
+
+	-- The errors the run's threads have raised so far, taken: a second call returns only what
+	-- was raised since.
+	function driver.take_errors()
+		local raised = world.errors
+		world.errors = {}
+		return raised
+	end
 
 	-- Run a LocalScript's source, or require a ModuleScript, as the client would at its start.
 	function driver.run(path)
@@ -696,7 +717,7 @@ function client.new(scenario, read_file)
 		local button = at_path(path)
 		local ok, why = reachable(button)
 		if not ok then
-			table.insert(world.not_delivered, path .. ": " .. why)
+			table.insert(world.not_delivered, button:GetFullName() .. ": " .. why)
 			return
 		end
 		local input = {
@@ -709,7 +730,8 @@ function client.new(scenario, read_file)
 	end
 
 	function driver.fire_client(path, args)
-		fire(signal_of(at_path(path), "OnClientEvent"), table.unpack(args or {}))
+		args = args or {}
+		fire(signal_of(at_path(path), "OnClientEvent"), table.unpack(args, 1, args.n or #args))
 		flush()
 	end
 

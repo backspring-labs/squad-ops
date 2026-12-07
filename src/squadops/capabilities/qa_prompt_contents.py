@@ -63,6 +63,14 @@ CODE_UNDER_TEST_MAX_CHARS = 16_000
 #: characters of the product (4 and 5 files), of a tree of 2.36 million. The cap is five times
 #: that: room for a suite with several files beside it, and a twenty-fifth of the tree.
 PRODUCT_CONTENTS_MAX_CHARS = 96_000
+#: #3486: the most :func:`code_under_test` shows of the files a task names, in characters, all of
+#: them together: half of what a prompt shows of a product, so the suite and the files beside it
+#: keep the other half. A file the task names is what its suite is written from, so it is shown
+#: whole, whatever its size, while it fits here. ``CODE_UNDER_TEST_MAX_CHARS`` holds only a file
+#: reached by an import. A plan named one config file of 26,529 characters for a suite that asserts
+#: nineteen of its values; the prompt named the file and showed none of it, and the values were
+#: invented on the first writing and on every repair (the 2.10 shakeout, ``run_2effdc06412f``).
+NAMED_UNDER_TEST_MAX_CHARS = PRODUCT_CONTENTS_MAX_CHARS // 2
 #: The files whose imports :func:`code_under_test` reads.
 _READS_IMPORTS = (".py", *ECMASCRIPT_SUFFIXES)
 #: A file that is its folder's module: Luau's and Python's.
@@ -91,7 +99,7 @@ def qa_test_prompt_contents(inputs: Mapping[str, Any]) -> dict[str, str]:
         under_test = code_under_test(
             suite,
             contents,
-            _task_text(inputs),
+            task_text(inputs),
             plan_sources=inputs.get("implementation_artifacts") or (),
         )
         if on_a_product:
@@ -252,18 +260,44 @@ def code_under_test(
     (#3146). A plan wrote "the ShopDiscount module" for ``src/Shared/Modules/ShopDiscount.luau``
     and nothing longer. The candidates are only the plan's sources, so a common word can't pull
     in a file from the rest of the tree.
+
+    **A file the task names is shown whole; one only an import reaches is held to a size** (#3486).
+    The suite is written from what its task names, so that is shown while the named files together
+    fit ``NAMED_UNDER_TEST_MAX_CHARS``, smallest first. Past that a file is named with its size.
+    A file reached only by a suite's import is shown up to ``CODE_UNDER_TEST_MAX_CHARS``, as before.
     """
     present = set(tree)
-    wanted = {path for path in present if path in task_text or _named_as_a_module(path, task_text)}
-    wanted.update(
+    named = {path for path in present if path in task_text or _named_as_a_module(path, task_text)}
+    named.update(
         path
         for path in map(str, plan_sources)
         if path in present and _named_by_its_bare_name(path, task_text)
     )
+    imported: set[str] = set()
     for path, source in files.items():
         if path.endswith(_READS_IMPORTS):
-            wanted.update(imported_paths(path, source, present)[0])
-    return {path: _shown_or_named(tree[path]) for path in sorted(wanted - set(files))}
+            imported.update(imported_paths(path, source, present)[0])
+    named -= set(files)
+    shown = {path: _shown_or_named(tree[path]) for path in imported - named - set(files)}
+    shown.update(_named_within_the_cap({path: tree[path] for path in named}))
+    return {path: shown[path] for path in sorted(shown)}
+
+
+def _named_within_the_cap(named: Mapping[str, str]) -> dict[str, str]:
+    """The files a task names, each whole while they fit ``NAMED_UNDER_TEST_MAX_CHARS`` together,
+    smallest first. One that doesn't fit is named with its size, never cut and never dropped."""
+    room = NAMED_UNDER_TEST_MAX_CHARS
+    shown: dict[str, str] = {}
+    for path, content in sorted(named.items(), key=lambda item: (len(item[1]), item[0])):
+        if len(content) <= room:
+            shown[path] = content
+            room -= len(content)
+        else:
+            shown[path] = (
+                f"(not shown: {len(content)} characters, past what this prompt shows of the "
+                "files its task names)"
+            )
+    return shown
 
 
 def _named_as_a_module(path: str, task_text: str) -> bool:
@@ -312,8 +346,9 @@ def _shown_or_named(content: str) -> str:
     return f"(not shown: {len(content)} characters, too large for this prompt)"
 
 
-def _task_text(inputs: Mapping[str, Any]) -> str:
-    """The task's own words, where a plan names the module its suite is to test."""
+def task_text(inputs: Mapping[str, Any]) -> str:
+    """The task's own words, where a plan names the module its suite is to test. A repair of the
+    task carries the same words, and is shown the same files by them (#3486)."""
     criteria = [c for c in inputs.get("acceptance_criteria") or () if isinstance(c, str)]
     return "\n".join([str(inputs.get("subtask_description") or ""), *criteria])
 

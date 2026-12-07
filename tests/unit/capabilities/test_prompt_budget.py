@@ -210,7 +210,7 @@ def test_every_template_a_seams_handler_names_is_declared(seams):
 def test_a_step_that_renders_no_prompt_counts_none_of_the_trees_it_is_handed(task_type, handed):
     """#3118. Bug caught: the size preflight counting the candidate tree a framework step is
     handed as prompt, so a product larger than a model's window is refused for a step that
-    never calls the model (z_tower-ascension measured 642,350 tokens against 131,072)."""
+    never calls the model (the first played product measured 642,350 tokens against 131,072)."""
     from squadops.tasks.models import TaskEnvelope
 
     def envelope(**inputs):

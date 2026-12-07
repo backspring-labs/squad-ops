@@ -91,7 +91,9 @@ shipped all but F6. SIP-0116's phases are in its own ledger.
 | Phase 3: the demonstration: the full-path gate, the rehearsal, the repair diagnostic and the counted two-increment run, each on the Spark with the MacBook's worker serving play (R3.5, R5.4; replaces F5) | **shipped** | 2.8.0 (closing #3043: the counted run `cmp_7ec826c9ec22` succeeded on attempt 1, and the repair diagnostic passed D1–D4 on attempt 2; `2-8-0-demonstration-record.md`, `2-8-0-cut-record.md`) |
 | 2.10 item 3's contract: `game.place_map`, the place's map read by the runtime before a proposal, offered by `roblox-studio-qa` version 2 and needed by the `game_dev_roblox` profile (R5.9) | **shipped** | 2.10 (PR #3350) |
 | F6: Unity, as the check that the contracts generalize across engines: a second set of skillsets and a provider, with no new core task type | **unplaced**, deliberately: after phase 3 | — |
-| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; building that runner and the QA skill's text remains, and the `dev-pc` declaration remains) | **placed** | 2.10, #3334 |
+| 2.10 item 5: client Luau tested headless under Lune with stand-ins for the client services, the framework's own harness modules first, starting with the observer's path resolution (R5.11: the observer's part; R5.14: the other five programs; R5.16: a client script of an invented game, on a stand-in for the client's runtime; the `dev-mac` profile declares Lune, 2026-12-04, #3438; R5.17: the owner's ruling, the stand-in reaches a product through a runner of the framework's own and nothing is written into the product; R5.18: that runner, called by nothing in a cycle yet; R5.19: a client spec is an artifact of its own type that reaches no tree, and how the runner is bound is agreed; R5.20: a skills replay runs and judges an answer's client specs; R5.21: the pair's two candidates each wrote no client spec, since a test task writes only the files its plan and criteria ask for, and the owner's ruling of 2026-12-06 stops 2.10's part at what is built) | **shipped** | 2.10 (PRs #3454, #3456, #3458, #3459, #3460, #3461 and #3463 for R5.18 to R5.21; the earlier parts are recorded in R5.11, R5.14, R5.16 and R5.17; closed #3334 by the owner's rulings of 2026-12-06, R5.21) |
+| The `dev-pc` bootstrap profile declares Lune, installed from the pinned release as `dev-mac` and `local-spark` install it: item 5's remainder, which neither lane has a box to test (R5.21: the owner, 2026-12-06, in the MacBook lane's session: "hand it to the PC lane") | **placed** | 2.10, #3464 |
+| A client criterion kind, so that something asks a test task for a client spec: client behaviour readable headless as a third kind beside the test and the scenario criterion, the plan naming the client spec by rule, then the binding that runs one in a `qa.test` and reports it, and the QA skill's text (R5.21: the design as proposed, and the owner's ruling of 2026-12-06, in the MacBook lane's session, that it goes to 2.11) | **unplaced**: the 2.11 plan's intake | #3462 |
 | 2.10 item 8: the strategy and scenario skills reach a bounded gameplay change, each with an invented gameplay example replayed as 2.8.1 item 4 is (R5.10: three replay pairs; the skill text didn't ship, and the replay's instrument did) | **shipped** | 2.10 (PR #3372; closed #3337 by the owner's ruling of 2026-12-04, R5.10) |
 | 2.10 item 11: a compile check of every changed client script and the modules that require it, as a build check before any play, naming the stage that failed; taken with #3272 and #3309, so a repair's provenance reaches the in-run correction and the row-8 repair cycle (R5.13: the check; #3309 is SIP-0117 R5.44, and #3272's played proof stays open on its own issue) | **shipped** | 2.10 (PR #3431; closed #3339) |
 | The shared `qa.test` fragment's per-language split: a Python stack stops being shown vitest and Next.js idioms, and a JavaScript stack pytest and FastAPI ones, with a replay on web-stack QA cases. Its Luau half shipped in 2.8.1: a Luau product's QA author is given `task_type.qa.test.luau` (#3229, SIP-0112 H.37). Placed in 2.10 on 2026-11-29 on the Luau half's account, which had already shipped; the owner moved the web split to the 2.11 plan's intake on 2026-11-30 ("good with your recommendations", in the MacBook lane's session) | **unplaced**: the 2.11 plan's intake | #3147 |
@@ -297,7 +299,7 @@ such text **on a line the product doesn't already hold**, and a pass of the task
 to that one line.
 
 **The evidence.** The repair diagnostic ran on 2026-11-18 as `cmp_31ca1eef7424`. Its increment added a lobby
-hint to z_tower-ascension's `src/Client/UI/Screens/HUD.luau`, and its frozen scenario read the hint's text.
+hint to the game's HUD file, and its frozen scenario read the hint's text.
 - The squad emitted the script whole. Its first text of two words is the level label's, `Text = "LV 1"`, at
   line 106. The hint was at line 252.
 - The fault logged APPLIED, and the candidate read `Text = "LV"` at line 106 with the hint whole.
@@ -843,7 +845,7 @@ against Studio, and its header says where the two differ:
 
 **Not built here, so silence doesn't read as done.**
 - **A squad's QA can't use it yet, and that is the owner's to rule.** A product's specs run on the product's own
-  runner and loader (`tests/run.luau`, `tests/loader.luau`), which the QA skill never writes, and the skill tells the
+  runner and loader (`tests/run.luau` and the file it loads specs through), which the QA skill never writes, and the skill tells the
   author that a module which asks for the engine can't be tested headless. For a product's specs to reach this
   stand-in, a copy has to live in the product and its loader has to expose it. That is a write to the product and a
   reserved path. The two lanes' recommendation: a pinned copy in the product, with a header naming its version and
@@ -893,6 +895,375 @@ SquadOps, which is how the owner runs them.
 
 **Who ruled.** The owner, in the Spark session on 2026-12-05 ("use your recommendations"), after both lanes'
 recommendation had moved to this way and the Spark lane had told them so.
+
+### R5.18 The framework's runner for client specs (2026-12-06; R5.16, R5.17; #3334; the 2.10 plan's item 5, its fourth part)
+
+**What changed.** The runner R5.17 ruled for exists. It runs a client spec against a product's tree from outside
+the product and writes nothing into it:
+- **`client/spec_runner.luau`** in the Studio provider's directory (`adapters/remote_execution/game_dev_roblox_studio`)
+  is the runner, a Lune program. It is given the tree's root, where each of the tree's scripts sits in the place,
+  and the spec files.
+- **`client/standin.luau`**, beside it, is R5.16's stand-in, moved out of `tests/` so that it ships with the
+  framework. The framework's own tests of it read it there.
+- **`client_specs.py`**, in the same directory, is what the provider hands over: the runner's program, the files a
+  reading is named by, and `placements`, which reads a tree's files into the scripts Script Sync places.
+- **`squadops.cycles.luau_client_spec.run_client_specs`** is the entry point. It is handed a runner, and returns
+  the runner's output and the names of what the reading was taken on. It names no platform.
+
+**Where it lives was corrected while building.** The runner and the stand-in were first put in `squadops.cycles`,
+beside the compile check's program. The platform isolation test (SIP-0117 R4.6) refused it: they model one
+platform's client, and R4.6 keeps a platform's name in its provider's directory. The compile check's program stays
+where it is, since it compiles a language and names no platform.
+
+**What a spec is.** A Luau file that declares tests with the globals the product's own specs use (`test`,
+`beforeEach`, `check.equal`, `deepEqual`, `truthy`, `falsy`, `raises`), and drives a client script through
+`client`: start a script, step time, press and release a key, click a button, fire a remote as the server would,
+and read what the scripts sent, raised and left waiting.
+
+**The rules a result rests on,** each stated in the runner's header:
+
+| | here | why |
+|---|---|---|
+| **The place** | Each test runs in a place of its own: the tree's scripts where the game keeps them, the services, and one local player with a `PlayerGui`. What else the game's place holds (GUI made in Studio, remotes, parts) the test makes with `Instance.new` | A client script keeps state, so a test that ran after another would read the other's work |
+| **The file's top level** | Runs again for each test, in that test's place | A spec's top level reads `game`, as a product's own specs do, and that place has to be the test's |
+| **Where a script runs** | Where the tree puts it. The engine copies a player's scripts and GUI to the player at the start, and nothing is copied here | Stated, since `script.Parent` differs for a script the engine would have copied |
+| **Time** | A test can't wait. Time moves when it calls `client.step` | The clock is the test's (R5.16) |
+| **A script's error** | Fails the test, unless the test read it with `client.errors()` | In the engine a script's error stops that script and nothing else, so a test would pass over it |
+| **Where the scripts sit** | The caller says, one placement per script. The runner knows no layout, and the provider's `placements` gives Script Sync's | One reading of the synced folders (`place.py`), which is the one the worker syncs a tree into Studio by |
+
+**What it prints** is the Luau runner contract a product's own runner prints (SIP-0117 R5.13): a `PASS` line per
+passing test, a tagged `FAIL` line per failure, and one `Tests:` summary. So `squadops.sandbox.findings` reads it
+with the reader that reads the product's runner, and no second reader exists. The tags:
+
+| tag | when |
+|---|---|
+| `[assertion]` | a check failed |
+| `[error]` | the test raised or waited, or a client script raised and the test didn't read it |
+| `[setup]` | a script the test started doesn't compile, a module it required failed to load, or a `beforeEach` raised. With no test name: the file doesn't compile, its top level raised or waited, it declares no test, or two tests share a name |
+
+The runner's own failure (a placed script the tree lacks) is no test's result: it exits 2 with no summary, and the
+entry point raises. A run that hangs is ended at its bound and raises too. Neither is returned as a reading.
+
+**R5.17's three open points.**
+- **How a reading names the stand-in: decided.** By content. A run's `equipment` gives the first 16 hex digits of
+  the sha256 of the runner and of the stand-in, which is how the worker names its harness programs. R5.16 said "under
+  stand-in version N"; a number kept by hand would be a second statement of what the file's bytes already say.
+- **Where a client spec is kept: not decided here.** The runner is handed each spec's path and holds no view. It is
+  the next part's question, and it meets the owner's stated preference (R5.17): a client spec is a test of the
+  product's code, written for a runner the product doesn't have. The existing precedent points the other way: a
+  played criterion's scenario files are written into the product, under `.squadops/scenarios`
+  (`campaigns/change_request.py`, `SCENARIO_CRITERIA_DIR`). The owner is told of both.
+- **Which role's image runs it, and at which seams its result is read: not decided here.** Nothing in a cycle calls
+  the runner yet. The part that binds it carries the typed-check table: emission, a repair, the verifier and the
+  retest, each with the tree it sees and the outcome on a tree that lacks the spec.
+
+**The evidence.**
+- **25 tests** enter at `run_client_specs` with the provider's runner and spec files written against the invented game's tree
+  (`tests/luau/fixtures/kettle`), and read the output with the findings reader: a worked spec of four tests that
+  drives the HUD by an attribute, a key, a click and a remote; each kind of failure read as its own key and class,
+  with its exact line; six ways a file can't be run; a second test that finds nothing the first left; one spec that
+  fails at a check on the tree before a change and passes on the tree after it; a module that is its folder, placed
+  in either order; a file whose tests change between runs; a runner that dies, hangs or has no Lune; and one that
+  goes from a tree's files through the provider's `placements` to a spec that starts a local script where the sync
+  puts it.
+- **23 of 23 planted defects are caught,** 18 in the runner (a check that never fails, a failed check read as an
+  error, tests sharing one place, a script's unread error passing, a failing run exiting 0, a summary with two
+  counts swapped), 3 in the entry point and 2 in what the provider hands over.
+- **R5.16's 13 tests pass unchanged** on the stand-in at its new path.
+
+**Corrected on the MacBook lane's read (2026-12-06, the day it merged; #3454's follow-up).** The MacBook lane read
+the runner on main, reproduced four of its five findings under Lune, and each is fixed before anything binds the
+runner:
+
+| finding | what it would have cost at a seam | now |
+|---|---|---|
+| A run of no specs printed a summary of zero and read clean | A seam handed no spec would credit nothing as passing | Refused before anything runs |
+| The runner ran in a scratch directory, and a relative tree, spec or program was read from there | A spec the caller holds came back "couldn't be read", a setup failure a baseline run counts as failing before the change | Each path is resolved from the caller's directory |
+| A runner that died before its own guard exited 1, a failing run's exit | Returned as a run, against the entry point's own word. The reader called it unreadable, so nothing was credited | A run whose last line isn't its `Tests:` summary raises, whatever its exit; a job the runner can't read exits 2 |
+| Two specs of one name, or a `[` in a name | Their lines merged, or the reading went unreadable with its cause lost | Refused before anything runs |
+| The names were read after the run, from files the caller listed | A runner whose listed files weren't the ones it ran would carry the wrong digests (from reading; not reproduced) | Read before the run. A runner is refused when its program isn't among its named files, or when a Luau file beside the program (the stand-in it loads) isn't |
+
+Twelve tests cover them, among them one that reads every file of the product's tree before and after a run and
+finds it unchanged, which R5.17 asks for and the first part asserted without a test. 11 of 11 planted defects in
+these refusals are caught. The evidence above counts the first part's 25 tests; the file holds 37.
+
+The MacBook lane read the fixes too, and two of the rows are as it tightened them: the stand-in beside the
+program, and the summary as the last line. A spec's own `print` doesn't reach the runner's output (the stand-in
+keeps it for the spec to read), and a test holds that.
+
+**Not built here, so silence doesn't read as done.**
+- **No cycle runs a client spec.** No check is bound, no composition root hands the provider's runner to the entry
+  point, no role's image is asked for it, and no loaded check reads it. `client_specs.py` imports the provider's
+  `place` module, which also holds the Studio session's code; whether an agent's image can import it is for the
+  part that binds it to read.
+- **The QA skill's text is unchanged.** It still says a module that asks for the engine can't be tested headless.
+  It changes after a replay pair on a QA capture (R5.16, SIP-0116 §17ac).
+- **The place's own instances aren't supplied.** A test makes the GUI and remotes it needs. The place's map
+  (SIP-0117 R5.39) holds them for a mapped Project, and building a test's place from it is a later change.
+- **The runner has run on no product.** Its evidence is the invented game's tree.
+
+**Who ruled.** R5.17 is the owner's ruling for a runner of the framework's own. The Spark lane built this part,
+which the adopted 2.10 plan gives it (item 5, D1). The MacBook lane read it on main the same day,
+after it merged, and its findings are the correction above.
+
+### R5.19 A client spec is kept as an artifact of its own type, and how the runner is bound to a cycle (2026-12-06; R5.17, R5.18; #3334; the 2.10 plan's item 5, its fifth part)
+
+**What is decided.** R5.17 left to the building PR where a client spec is kept, and which image runs it and where
+its result is read. Both lanes agreed the answers on 2026-12-06 (the Spark lane's proposal and the MacBook lane's
+read are on #3334). This part builds the first.
+
+**Where a client spec is kept.** It is an artifact of its own type, `client_spec`, and it is never written to
+the product.
+- A `qa.test` emission's file named `<Name>.client.spec.luau` is stored as one. It is known by its name, wherever
+  the author put it.
+- It reaches no tree: not a workspace, not a delivered candidate, not a tree a suite or a check runs on, not a
+  Campaign's branch. A spec written against the framework's `client` global is a SquadOps file, which the owner
+  ruled isn't stored with the product (SIP-0117 R5.46). It also has to stay away from the product's own runner,
+  which would load a spec under its `tests/` and fail on globals it doesn't have.
+- **The name is no reserved path.** Only a `qa.test` emission is read by it. A file of that name the product
+  already holds, or one a developer writes, is the product's and is treated as any other.
+- A `qa.test_repair` is not given a client spec to write. One in its emission is kept out of its artifacts and
+  named in its outputs, as the proposal outlet's block is (#1884).
+- A release's attached records leave one out by its name, as a place map and a play's screenshots are (#3348,
+  #3333): it carries the product's texts and instance paths.
+
+**One set says what reaches no tree.** Before this part, three lists kept artifacts out of trees and they
+disagreed: an allow-list of three workspace types, a list of evidence types, and the correction runner's own.
+Read on main at `8380c6b5`:
+
+| path that lays artifacts into a tree | what kept a new type out before | now |
+|---|---|---|
+| the run's delivered tree (`delivered_files`) | the allow-list | unchanged |
+| the delivered candidate (`squad_changes`) | nothing, for a file under one of the product's directories: a type outside the workspace's three was still the product's by its place | reads the set |
+| a later task's workspace, the increment's candidate and a prompt's files (`ArtifactFilter.selects`) | the selection's types, unless the selection names the producing task, which takes every type | reads the set first |
+| a failed task's files, forwarded to its repair and the verifier (`failed_task_artifacts`) | the proposal outlet only, by name | reads the set |
+| the correction's retest suite | the correction runner's list | that list is the evidence types and the set |
+| the tree a remote operation re-runs on | the evidence types only | reads the set too |
+| the verifier's candidate: its identity (`candidate_files`) and the tree on disk | the evidence types for the identity; nothing for the tree | both read the set |
+| the typed-acceptance seam (dev, builder, qa, a repair) | nothing: every emitted file was written and given the framework's checks for its extension | reads the set: not written, and given no check |
+
+`cycles.models.NEVER_IN_A_TREE_ARTIFACT_TYPES` holds the two types kept as written and laid nowhere: the proposal
+outlet and a client spec. A task's evidence about its own run stays with `EVIDENCE_ARTIFACT_TYPES`, which a re-run
+supersedes.
+
+**Not changed, deliberately:** the merge of a failed task's artifacts with its repair (`overlay_artifacts`). An
+accepted patch re-stores that list as the task's own, and the Campaign's next proposal reads the outlet from what
+is stored. Each tree built from the list reads the set instead.
+
+**What changes for the proposal outlet.** It was already kept out of the delivered tree, the retest and the
+forwarded files. It is now also kept out of the verifier's candidate and the typed-acceptance tree, where it was
+written as a file and read by nothing. A block under one of the product's directories is no longer delivered; at
+the root it was already left out, and it is no longer listed among the files an author emitted that aren't the
+product's.
+
+**The guard** (`tests/unit/architecture/test_stored_only_artifacts_reach_no_tree.py`, the MacBook lane's
+condition): each path above is run with one artifact of each type, placed under `tests/`, and the tree it builds
+is read. A census names every caller of the functions that write a tree (36 on this tree) with how it keeps these
+artifacts out, and a caller it doesn't name fails it.
+
+**How the runner will be bound, agreed and not built here:**
+- **A replay pair comes before any change to the QA skill's text** (R5.16), on a stored `qa.test` capture. The
+  paragraph it tests promises nothing about what a player sees: the stand-in reads a `Visible` property and has no
+  layout, so "the player sees X" stays a play scenario. It says a spec's world holds only what the tree's scripts
+  build, that `FireServer` is recorded and nothing answers, and that timing and easing aren't to be asserted. Its
+  example uses invented nouns.
+- **The first binding reports and decides nothing.** The QA image runs the client specs a `qa.test` emitted, and
+  the reading is a section of the test report outside `tests_pass`. It reaches no prompt and no gate view. Each
+  cycle records specs emitted, loaded, passed, failed, setup-failed and not run by reason.
+- **Why not a verdict yet.** For a Luau product every seam that judges a suite runs the Project's declared command
+  in the sandbox, on the product's own Lune: the executor's reading of a `qa.test`, a correction's retest, the
+  verifier and a Campaign's acceptance. None can run a client spec, so a failure could be repaired and never
+  verified (#1259's shape).
+- **The runner is selected by the development profile's platform, and required.** A platform with no registered
+  runner reads "not run". It never hangs off the remote-execution switch.
+- **Later, each its own decision:** a verdict, once the sandbox runs the framework's runner at every judging seam;
+  and carrying accepted client specs forward with the Project, in the store a place's states are kept in.
+
+**Evidence.**
+- 15 tests in the guard and 9 at the handlers, entered at `QATestHandler.handle` and
+  `QATestRepairHandler.handle`: a client spec is stored as one, the suite's run is handed none, and the task's
+  verdict and its rows are the same with a client spec and without.
+- The correction runner's retest and its operation re-run each take a client spec among their patched artifacts,
+  in their own tests.
+- 15 of 15 planted defects are caught, one for each exclusion, the name rule and the release's rule.
+
+**Not built here, so silence doesn't read as done.** No skill tells a QA author that a client spec exists, so
+none is emitted. Nothing runs one in a cycle. No typed check is bound.
+
+**Who ruled.** R5.17 is the owner's, and left these to the building PR. The Spark lane proposed them and built
+this part; the MacBook lane read the proposal, agreed its shape, and added the guard's census, the release rule,
+the selection by platform, the rule that the first reading reaches no prompt, and what the skill's paragraph must
+and must not say.
+
+**Corrected after the MacBook lane's read of the first part (2026-12-06, #3458).**
+- **A client spec is no file of the suite a `qa.test` owes.** The task's presence check counted any emitted file
+  whose name holds "test" and whose body is past the stub threshold, and a client spec's name does. An emission of
+  one client spec and nothing else passed it with nothing of the product's to run. Where a plan names the task's
+  files, a named client spec read as delivered. Both checks now read the suite's files only, as the stub check
+  already did. Two tests enter the task's own validation: the emission of a client spec alone fails each check,
+  and the same emission beside a spec of the suite passes.
+- **The suffix has a reserved meaning in a `qa.test` emission, and only there.** A product whose own specs are
+  named `*.client.spec.luau` keeps the ones it holds, and a developer's emission of one is the product's. One its
+  QA author emits is stored and not delivered. The private product holds no file of that name (counted, 0).
+- **Carrying accepted client specs forward needs a path of its own.** `ArtifactFilter.selects` refuses the set
+  whatever a contract names, so a later `by_type` entry for `client_spec` would select nothing. That is deliberate:
+  what a selection hands on becomes a workspace and a prompt, and no repair prompt is to see a client spec.
+- **A failed task's evidence showed a model its stored-only artifacts** (found 2026-12-06 while mapping the
+  binding's seams). `build_failure_evidence` lists every artifact of a failed task with its first 1500 characters.
+  The failure analyzer's prompt reads that list and a repair's prompt names it, so a failed `qa.test`'s client spec
+  would have reached both, and the proposal outlet's block already did. It is no tree, so the guard's census of
+  tree writers didn't hold it. The list now leaves the set out, and the guard runs that builder with one of each
+  type.
+
+### R5.20 A skills replay runs an answer's client specs, and judges them apart from the suite (2026-12-06; R5.18, R5.19; SIP-0116 §17p; #3334; the 2.10 plan's item 5, its sixth part)
+
+**What changed.** R5.19 puts a replay pair before any change to the QA skill's text. The skills replay couldn't run
+one: it laid every emitted file into its copy of the product and read only the product's own runner. Now:
+- **A client spec is never laid into the product's copy.** The product's runner is handed the suite's files only
+  (`run_specs`, `spec_discrimination`). Before this, an emitted client spec would have been loaded from `tests/`
+  by the product's runner and failed the suite on globals it doesn't have.
+- **An answer's client specs are run by the framework's own runner** (`client_spec_readings`), from outside the
+  copy, on this box's Lune: together on the built change, and each alone before the change and on it. The two
+  readings of each are judged by the Campaign's own rule (`discrimination_on_runner`), as a suite's spec is.
+- **Three expectations a case can state** (`squadops.memory.skill_replay`):
+
+  | expectation | met when |
+  |---|---|
+  | `client_specs_pass` | the answer emits a client spec, and on the built change every test of theirs passes |
+  | `client_specs_discriminate` | each one, run alone, fails at a check before the change and passes on it |
+  | `no_client_spec` | the answer emits none |
+
+  An expectation of a reading that nothing was run for is `not_judged`, never met. The suite's reading never
+  credits a client spec.
+- **A run the box didn't give holds nothing against the answer.** No Lune, or a runner that timed out or ended
+  without its summary, reads `not_run` with its reason, for the whole reading and for one spec's two runs, and
+  the judge reads it `not_judged`, as it reads a suite with no checkout. What the answer's own files caused is
+  a finding: a path the runner's lines can't carry, or output the reader can't read.
+- **A client spec is named by its emitted path,** so two of one file name in two directories are told apart.
+- **Two cases files, which name nothing of any product:** `roblox-client-specs@1` (the captured test task whose
+  change holds a client script: the suite is still owed, and the client spec passes and discriminates) and
+  `roblox-client-specs-none@1`, its control (a change with no client script: the suite, and no client spec).
+
+**The runner's first readings on a product** (the Spark, 2026-12-06; counts only). R5.18 said the runner had run on
+no product. On the private product's checkout at the captures' commit, with one stored `qa.test` capture's change
+laid over it:
+- the provider's placements read 137 scripts before the change and 138 on it;
+- the client script the change touches is a module. Started on the stand-in and stepped two seconds, it raised
+  0 errors and left 0 threads waiting, before the change and on it.
+
+Both cases are valid on stored captures (`--validity-only`): the client case on a capture of 2026-11-28 (a prompt
+of 52,896 characters, 59,630 with its skills; the baseline is the capture less its skills, SIP-0116 §17ac) and
+the control on one of 2026-11-20 (59,618 and 66,352; as captured). The store holds 16 `qa.test` captures of
+2026-11-28 whose change holds a client script, 10 of them at the checkout's commit.
+
+**Evidence.** 25 tests.
+- Eight enter `client_spec_readings`, six of them under Lune on an invented game: a spec that proves its change,
+  one that passes before it too (`no_baseline_failure`), one that can't load before it (`only_setup_failures`),
+  one that fails on it, two of one file name in two directories, and a path the runner's lines can't carry. One
+  takes Lune away and reads `not_run`, judged `not_judged`. One emits no client spec and runs nothing. The
+  checkout is unchanged after a run.
+- One holds the product's runner to a copy with no client spec in it.
+- Sixteen read the judge by case, three of them refusing an expectation that contradicts itself.
+
+**Corrected before it merged, after the MacBook lane's read (2026-12-06, #3460).** As first written, a runner that
+gave no reading was a failing run, so on a box without Lune every answer that emitted a client spec read as the
+skill's failure; and each spec was named by its file name, so two of one name were refused together. Both are as
+described above now. The pair was launched on the earlier text, on a box with Lune and on answers whose client
+specs' names differ, so neither path was taken in it.
+
+**Not done here.** The pair itself: the candidate paragraph is run against today's skill on these captures, with
+its predictions registered on #3334 before the launch, and its record follows. The QA skill's text is unchanged.
+
+**Who ruled.** The Spark lane, under the owner's 2.10 grant (2026-12-01); the order (a pair before the text) is
+R5.19's, agreed by both lanes.
+
+### R5.21 The pair: a skill's section can't give a client spec a place in a test task (2026-12-06; R5.19, R5.20; #3334; the 2.10 plan's item 5, its seventh part)
+
+**What was run.** R5.19's replay pair, on the Spark on 2026-12-06 on deploy `dep_9467b24359e0` (main at
+`90a9bfd5`). Predictions were registered on #3334 before each launch. Two stored `qa.test` captures of the private
+product at one commit: one whose change holds a client script (2026-11-28) and a control whose change holds none
+(2026-11-20). Three generations each, seed 7, baseline and skills arms. Counts only: the product is private.
+
+| text in the QA image | client-script capture: generations that emit a client spec | suite findings there | control |
+|---|---|---|---|
+| today's skill | 0 of 3 | 0 in 3 of 3 | met 3 of 3, no client spec |
+| candidate 1: a section "A client script" that asks for a client spec "as well" | 0 of 3 | 0 in 3 of 3 | met 3 of 3, no client spec |
+| candidate 2: the section says a client spec is no test of the increment, and that the rule about scenario criteria is about the suite's tests | 0 of 3 | 0 in 3 of 3 | met 3 of 3, no client spec |
+
+Each candidate's section was in the skills arm's prompt (59,630 characters with today's skills; 64,580 and 65,099
+with the candidates'). No reply under either named the file's suffix. Each suite spec discriminated in every
+generation, under every text.
+
+**What held and what didn't.** Registered for each candidate: it makes its author write a client spec where the
+change holds a client script (at least 2 of 3), and one such spec proves its change (at least 1 of 3). Both
+failed, twice. The others held: today's skill writes none, the suite isn't traded away, no client spec is written
+where there is no client script, and the example's invented names appear in no authoring.
+
+**Why.** The captured task holds one test criterion and two scenario criteria, and what its change's client
+script does is what the scenario criteria describe. Its prompt tells the author which files to write in three
+places, and each excludes a client spec:
+- the plan names one expected file, the suite's spec;
+- the test scope says a test asserts only what one of the listed criteria requires
+  (`request.increment_test_scope_appendix`);
+- the scenario appendix says of a scenario criterion that "no test in any file asserts it"
+  (`request.increment_scenario_criteria_appendix`).
+
+The author obeyed them, which is what they were written for after the 2.0 Campaign froze a test nobody approved.
+
+**What this settles.**
+- **The QA skill's text is unchanged, and no client-spec section ships.** It is unproven, and a section can't be
+  proved alone.
+- **A client spec is written only where the task asks for one.** It needs a place upstream of the skill. The
+  plan and the framing appendices are the MacBook lane's files, and the question went to it with the result.
+- **The reporting binding of R5.19 is held** until that place is decided. It would run nothing in any cycle, and
+  the answer shapes it: a file a plan names is owed, and R5.19's correction reads a named client spec as missing.
+- **Parts that stand whatever asks for one:** the artifact type and its guard (R5.19), and the replay's judge
+  (R5.20).
+
+**About the instrument.** The second candidate was registered with three lines added to the scenario appendix.
+The skills replay refused that run at validity ("its prompts do not line up") and authored nothing: it holds a
+prompt to its capture, with the skills' section the only difference. So a change to a request template can't be
+measured by a skills replay. The registration was amended before the client case ran, to the section alone. The
+control had already run with the changed appendix in the image; its capture holds no scenario criteria, so its
+prompt doesn't carry that appendix and its check against the capture passed.
+
+**After the runs.** The QA image's two files match main's by sha256, and the loaded checks read 334 loaded, 0
+not. The records are under `var/replays/client-specs-*` on the Spark; the candidates' texts are held beside the
+private cases, outside the repository.
+
+**The MacBook lane's read: a criterion, not the plan's file list** (2026-12-06, on the result). Proposed, and
+not adopted here.
+- A plan that names a client spec with no criterion for it orders a test that may assert nothing: the test scope
+  lets a test assert only what a listed criterion requires. Either the author refuses, as it did here, or the
+  test scope is loosened, and the test scope is what keeps a suite to what was approved.
+- So a client spec would exist because a criterion needs it: a third kind beside the test and the scenario
+  criterion, for client behaviour that can be read headless (a property a client script sets, a remote it fires
+  and with which arguments, a value after an input). What a player sees stays a scenario criterion and a play.
+- The plan would name the file because that criterion exists, by rule and not by the planner's judgement. A named
+  client spec would then count as present by its type, and never as one of the suite's. The scenario appendix
+  would keep its rule, client specs included, and the test scope would gain one line: a client spec asserts only
+  a client criterion.
+- It would be measured where it changes: a proposal replay on a stored capture (are client criteria written, and
+  can they be read headless?), then a live capture for the test task.
+- It is a new criterion kind across the change request, the gate's bar, the plan and two appendices, and the
+  certification's claim reads suites and plays and needs none of it. The MacBook lane recommended placing it after
+  2.10 as its own issue, and put that to the owner.
+
+**The owner ruled on 2026-12-06, in the MacBook lane's session ("yes"),** to that lane's question: the
+client-spec work stops for 2.10 at what is built, and the criterion design goes to 2.11.
+- **2.10's part of item 5 is what is built:** the harness's programs and a client script under Lune in CI (R5.11,
+  R5.14, R5.16), the runner (R5.18), the artifact type and the guards that keep a client spec out of every tree
+  and every prompt (R5.19), the replay's judge (R5.20) and this record.
+- **Not built in 2.10:** a section of the QA skill about client specs, the binding that runs one in a `qa.test`
+  and reports it, a client criterion kind, and any change to the plan or the framing appendices for one.
+- **Placed:** the design above is #3462, in the 2.11 plan's intake, with the binding and the skill's text behind
+  it. Its done-when is that plan's to write. Adopting the design is not ruled: the ruling places it.
+- **The remainder, ruled the same day in the same session ("hand it to the PC lane"):** the `dev-pc` profile's
+  declaration of Lune, which neither lane has a box to test, is #3464. #3334 closes on its 2.10 part with this
+  record.
+
+**Who ruled.** The Spark lane ran the pair under the owner's 2.10 grant (2026-12-01); holding the text and the
+binding followed the outcomes registered before launch. The owner ruled the stop and the placement, as above.
 
 ## R4. Revision 4 (2026-11-09): the composition as requirements and supply
 

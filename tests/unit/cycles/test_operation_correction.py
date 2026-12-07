@@ -235,12 +235,14 @@ _STATE = {
 
 async def test_the_rerun_is_the_same_operation_on_the_candidate_with_the_repair_laid_over_it():
     """Bug caught: the re-run verifying the tree the operation already failed on, or a tree
-    holding the failed run's own evidence files as if they were the product's."""
+    holding the failed run's own evidence files as if they were the product's, or an artifact
+    stored and never a file of a tree (a client spec, SIP-0118 R5.19)."""
     runner, dispatcher = _runner(lambda env: TaskResult(task_id=env.task_id, status="SUCCEEDED"))
     patched = [
         *REPAIR,
         _records(),
         {"name": "console.log", "content": "x", "type": "remote_operation_evidence"},
+        {"name": "tests/Kettle.client.spec.luau", "content": "x", "type": "client_spec"},
     ]
 
     result = await runner.reexecute_operation(

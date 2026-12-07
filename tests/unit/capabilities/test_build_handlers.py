@@ -2449,7 +2449,7 @@ async def test_a_luau_develop_response_with_no_fences_produces_its_files(
 
     assert result.success is True
     assert [a["name"] for a in result.outputs["artifacts"]] == [
-        "src/Shared/Modules/Signal.luau",
-        "src/Server/Services/BountyService.luau",
-        "src/Server/Services/EconomyService.luau",
+        "src/Shared/Modules/Events.luau",
+        "src/Server/Services/HarvestService.luau",
+        "src/Server/Services/MarketService.luau",
     ]

@@ -24,6 +24,32 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   on #3324.
 
 ### Added
+
+- **A skills replay runs an answer's client specs** (#3334; SIP-0118 R5.20): `run_authoring_replay.py` never lays
+  a client spec into its copy of the product, and runs each on the framework's own runner, on the built change and
+  before it. A case can expect `client_specs_pass`, `client_specs_discriminate` or `no_client_spec`. Two cases files
+  (`roblox-client-specs@1` and its control) name nothing of any product.
+- **A client spec is an artifact of its own type, and reaches no tree** (#3334; SIP-0118 R5.19): a `qa.test`
+  emission's `<Name>.client.spec.luau` is stored as `client_spec` and is never written to a workspace, a candidate,
+  a tree a suite or a check runs on, or a Campaign's branch. One set
+  (`cycles.models.NEVER_IN_A_TREE_ARTIFACT_TYPES`, with the proposal outlet) replaces three lists that disagreed:
+  before it, a file of a new type under one of the product's directories would have been delivered. A guard runs
+  each path with one and names every caller that writes a tree. A release's records leave a client spec out by
+  name. Nothing emits or runs one yet.
+- **The framework's runner for a product's client specs** (#3334; SIP-0118 R5.18): `run_client_specs` runs a spec
+  against a product's tree from outside the product, on the stand-in for the client's runtime, and writes nothing
+  into it. Each test has a place of its own, and the output is the Luau runner contract the findings reader already
+  reads. A reading names the runner and the stand-in by digest. The runner and the stand-in live in the Studio
+  provider's directory (`client/`), which hands them to the entry point with Script Sync's placements; the stand-in
+  moves there from `tests/luau/standins`. Nothing in a cycle calls it yet: binding it at a cycle's seams, where a
+  spec is kept and the QA skill's text remain.
+  Corrected the same day on the MacBook lane's read: a run of no specs, two specs of one name and a runner outside
+  its named files are refused; relative paths are read from the caller's directory; and a run that ends without its
+  summary raises instead of coming back as a run.
+- **A seeded gameplay defect for the certification** (#3452; SIP-0109 §24ep): the `luau_rule_number_off_by_one` fault
+  raises by one the first rule's number a played product's change adds, in its first development emission, and the
+  `campaign-increment-source-wrong-rule` request profile declares it with in-run correction on. It passes over what is
+  only shown, and leaves an emission with no rule's number unchanged. A diagnostic: it runs as a Campaign of its own.
 - **The instrument for #3272's played proof** (SIP-0109 §24en): the diagnostic's thrown client error carries its
   run's own mark, and `scripts/dev/repair_prompt_proof.py` reads whether a repair run's developer prompt holds that
   mark, the error's file and its line, from the stored plays and prompts.
@@ -252,6 +278,33 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A `qa.test` prompt and its repair show the file the task names, whatever its size** (#3486). A suite's prompt showed a file its task named only up to 16,000 characters, the cap set for a file a suite imports; past that it gave the file's name and size. A plan named one config file of 26,529 characters for a spec that asserts nineteen of its values, so the values were invented on the first writing and on each of three repairs, and the 2.10 shakeout of 2026-12-06 ended with nothing delivered. The files a task names are now shown whole while together they fit half of what a prompt shows of a product (48,000 characters), smallest first; one that doesn't fit is named with its size. A file reached only by an import keeps the 16,000 cap. A qa repair is shown the same files by the same rule: it carries the plan's sources for the failed task, which it didn't before, and reads the task's words.
+- **A fresh proposal is shown what a returned proposal observed** (#3483). After a proposal's revisions are spent, the next proposal was shown each unapproved proposal's ruling and its criteria's statements, and nothing of where a criterion looked. Each criterion is now shown with its surface, and a scenario criterion with what its named check read. Found on the 2.10 shakeout of 2026-12-06: a returned version's scenario read the right instance, and the fresh proposal after it read the wrong one again.
+- **Two Roblox skills no longer carry a private product's own names** (#3470; SIP-0116 §17ad). The QA skill's
+  worked example was the opening of one of the product's spec files, and the shared Luau conventions skill used its
+  module names and one of its log lines. Both are rewritten on an invented mechanic. Versions 1 and 2 of the skills
+  replay's cases file, which each named one of its source files, are held outside the repository with version 3.
+  Given `--product-checkout`, a skills replay now also reads every file of the repository's skills, counts a
+  product's module names as its facts, and stops before anything runs when a skill carries one.
+- **A scenario's declaration is no longer written into the product's tree** (SIP-0109 §24es, #3468): delivery
+  wrote each scenario criterion's declaration into the candidate, so an accepted increment's commit, and the review
+  request pushed from it, would have stored a SquadOps file with the product. Acceptance now reads the declaration
+  from the approved change request, and a squad's write under the scenario directory is left out and named. The
+  live reading on a Campaign's branch is owed at the certification's first rehearsal.
+- **CI installs Lune for a prose-only pull request too** (SIP-0118 R5.20's follow-up): the prose lane selects whole
+  test files by what they name, and #3460 put tests that run Luau in one it selects. The install ran only for a
+  diff that holds code, so every prose-only pull request after #3460 failed at those tests' setup. A guard now
+  holds the install to both lanes.
+- **A failed task's evidence no longer shows a model an artifact that reaches no tree** (#3334; SIP-0118 R5.19):
+  the list of a failed task's artifacts, which the failure analyzer's prompt reads and a repair's prompt names,
+  leaves out a client spec and the proposal outlet's block. Neither is a file of the suite, and neither was judged.
+- **A `qa.test` that emits only a client spec no longer passes as having a suite** (#3334; SIP-0118 R5.19): the
+  task's presence check, and its check of the files a plan names, read the suite's files only. A client spec's name
+  holds "test", so one alone counted as the suite's test file. Found by the MacBook lane's read of #3458.
+- **The repair-prompt proof's reader finds a run by the id its tasks carry** (#3272; SIP-0109 §24eq): it worked out
+  the run's mark and selected the failed run's plays from the whole run id, where a task's id holds its first
+  twelve characters. On the proof's second launch it counted no play and exited 1 on records that held the error
+  in every play. The proof's pre-registration records the correction as amendment 7c.
 - **A place's states are kept with the Project, and a Project that declares none can be proposed on** (#3443;
   SIP-0117 R5.46; SIP-0112 H.40): the states a place's map is read in were a file in the product's repository, and a
   product without it failed every proposal before its generation. They are now `technical.place_states` in the

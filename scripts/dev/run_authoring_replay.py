@@ -21,7 +21,7 @@ the manifest records the named version's hash, and a version no file holds is re
 any development profile requires them:
 
     python scripts/dev/run_authoring_replay.py --experiment roblox-skills-v1 \
-        --envelope env_… --envelope env_… --envelope env_… --skill-cases roblox-skills@1 \
+        --envelope env_… --envelope env_… --envelope env_… --skill-cases roblox-skills@6 \
         [--generations 3] [--seed 7] [--validity-only] [--private-skill-cases FILE] \
         [--product-checkout DIR [--spec-argv .tools/lune run tests/run.luau]]
 
@@ -37,6 +37,10 @@ was written against (``under_test``). A case that expects its spec to discrimina
 run alone there twice, without those files and with them, and the two readings judged by the
 Campaign's own rule (``spec_discrimination``). Without a checkout those expectations read
 ``not_judged``.
+
+A client spec an authoring emits (``<Name>.client.spec.luau``, SIP-0118 R5.19) is never laid into
+that copy. Where a case expects one, it is run by the framework's own runner on this box's Lune,
+from outside the copy, on the built change and before it (``client_spec_readings``).
 
 The repository is public and a product may not be (#3378). A case that has to name the product's
 own structure is held in a cases file outside the repository, named by ``--private-skill-cases``:
@@ -314,13 +318,30 @@ def with_private_cases(cases, text: str, private, private_text: str) -> tuple[ob
 _OWN_NAME = re.compile(r'(?:\.Name\s*=\s*|\(\s*)"([A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)"')
 _LITERAL = re.compile(r'"((?:[^"\\\n]|\\.){12,200})"')
 _PRODUCT_SOURCE = (".luau", ".lua")
+#: The file a module that is a folder is named by: its name is the folder's.
+_FOLDER_MODULE = "init"
+#: Where the repository's skills are, and the files of one that are text a model is shown.
+_SKILLSETS = ("src", "squadops", "prompts", "skillsets")
+_SKILL_TEXT = (".md", ".yaml", ".yml", ".txt", ".json", ".luau")
+
+
+def _own_module(name: str) -> bool:
+    """Whether a source file's name is the product's own for a module: it joins two words or
+    more, by capitals (`TideRules`, `HUDController`, `ShopUI`) or an underscore (`tide_rules`).
+    One word (`Dock`, `HUD`, `loader`) is any game's. It leans wide: a name wrongly counted
+    only refuses a replay, loudly."""
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
+        return False
+    if len([part for part in name.split("_") if part]) >= 2:
+        return True
+    return sum(c.isupper() for c in name) >= 2 and any(c.islower() for c in name)
 
 
 def product_facts(checkout: Path) -> dict[str, frozenset[str]]:
-    """What a public cases file mustn't carry of the product (#3378), read from its checkout:
-    its files' paths, the names of that form its code gives by a literal, and the lines of three
-    words or more its code holds as literals."""
-    paths, names, lines = set(), set(), set()
+    """What a public cases file or skill mustn't carry of the product (#3378, #3470), read from
+    its checkout: its files' paths, its modules' names, the names of that form its code gives by a
+    literal, and the lines of three words or more its code holds as literals."""
+    paths, names, lines, modules = set(), set(), set(), set()
     for path in sorted(checkout.rglob("*")):
         relative = path.relative_to(checkout)
         if not path.is_file() or relative.parts[0].startswith("."):
@@ -328,12 +349,37 @@ def product_facts(checkout: Path) -> dict[str, frozenset[str]]:
         if len(relative.parts) > 1:
             paths.add(relative.as_posix())
         if path.suffix in _PRODUCT_SOURCE:
+            stem = path.name.split(".")[0]
+            module = relative.parent.name if stem == _FOLDER_MODULE else stem
+            if _own_module(module):
+                modules.add(module)
             source = path.read_text(encoding="utf-8", errors="replace")
             names.update(_OWN_NAME.findall(source))
             lines.update(line for line in _LITERAL.findall(source) if len(line.split()) >= 3)
     # The runner's own default spec command names the stack's runner path: any product's.
     paths -= set(_SPEC_ARGV)
-    return {"path": frozenset(paths), "name": frozenset(names), "line": frozenset(lines)}
+    return {
+        "path": frozenset(paths),
+        "name": frozenset(names),
+        "line": frozenset(lines),
+        "module": frozenset(modules),
+    }
+
+
+def _whole(word: str, text: str) -> bool:
+    """Whether ``text`` holds ``word`` itself, and not a longer name that contains it."""
+    return re.search(rf"(?<![A-Za-z0-9_]){re.escape(word)}(?![A-Za-z0-9_])", text) is not None
+
+
+def _facts_said(text: str, facts: dict[str, frozenset[str]]) -> str:
+    """What ``text`` carries of the product, as counts by kind, or ``""``. Never the fact."""
+    counts = {
+        "path": sum(1 for p in facts["path"] if p in text),
+        "name": sum(1 for n in facts["name"] if _whole(n, text)),
+        "line": sum(1 for line in facts["line"] if line in text),
+        "module": sum(1 for m in facts["module"] if _whole(m, text)),
+    }
+    return ", ".join(f"{n} of its {kind}s" for kind, n in counts.items() if n)
 
 
 def product_fact_findings(cases_text: str, facts: dict[str, frozenset[str]]) -> list[str]:
@@ -346,18 +392,22 @@ def product_fact_findings(cases_text: str, facts: dict[str, frozenset[str]]) -> 
     comments = "\n".join(ln for ln in cases_text.splitlines() if ln.lstrip().startswith("#"))
     findings = []
     for where, text in [*blocks, ("its comments", comments)]:
-        counts = {
-            "path": sum(1 for p in facts["path"] if p in text),
-            "name": sum(
-                1
-                for n in facts["name"]
-                if re.search(rf"(?<![A-Za-z0-9_]){re.escape(n)}(?![A-Za-z0-9_])", text)
-            ),
-            "line": sum(1 for line in facts["line"] if line in text),
-        }
-        said = [f"{n} of its {kind}s" for kind, n in counts.items() if n]
+        said = _facts_said(text, facts)
         if said:
-            findings.append(f"{where}: {', '.join(said)}")
+            findings.append(f"{where}: {said}")
+    return findings
+
+
+def skill_fact_findings(repo: Path, facts: dict[str, frozenset[str]]) -> list[str]:
+    """Each file of the repository's skills that carries a fact of the product, by count and
+    kind (#3470). A skill is a prompt every run of its stack reads, on any product."""
+    root = repo.joinpath(*_SKILLSETS)
+    findings = []
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and path.suffix in _SKILL_TEXT:
+            said = _facts_said(path.read_text(encoding="utf-8", errors="replace"), facts)
+            if said:
+                findings.append(f"{path.relative_to(root).as_posix()}: {said}")
     return findings
 
 
@@ -369,6 +419,16 @@ def refuse_product_facts(cases_id: str, cases_text: str, checkout: Path) -> None
             f"--skill-cases {cases_id} carries the product's own structure, and the repository "
             f"is public: {'; '.join(findings)}. Move those cases to a file outside the "
             "repository and name it with --private-skill-cases."
+        )
+
+
+def refuse_product_facts_in_skills(checkout: Path) -> None:
+    """Stop a skills replay when a skill of the repository names the product's own structure."""
+    findings = skill_fact_findings(_REPO, product_facts(checkout))
+    if findings:
+        raise SystemExit(
+            "the repository's skills carry the product's own structure, and the repository is "
+            f"public: {'; '.join(findings)}. Write the skill's example on an invented name."
         )
 
 
@@ -431,6 +491,142 @@ def under_test(envelope: dict) -> list[dict]:
     return files
 
 
+def product_files(artifacts: list[dict]) -> list[dict]:
+    """The emitted files a product's tree holds: every one but a client spec, which is written
+    for the framework's runner and laid into no tree (SIP-0118 R5.19). The product's runner would
+    load one from ``tests/`` and fail it on globals it doesn't have."""
+    from squadops.cycles.luau_client_spec import is_client_spec_file
+
+    return [a for a in artifacts if not is_client_spec_file(str(a.get("name") or ""))]
+
+
+def client_specs(artifacts: list[dict]) -> list[dict]:
+    """The emitted client specs, known by name as the test task's handler knows them."""
+    from squadops.cycles.luau_client_spec import is_client_spec_file
+
+    return [a for a in artifacts if is_client_spec_file(str(a.get("name") or ""))]
+
+
+def _lay(checkout: Path, tree: Path, layers: list[dict]) -> None:
+    """A copy of ``checkout`` at ``tree`` with ``layers`` written over it, in order."""
+    shutil.copytree(checkout, tree, ignore=shutil.ignore_patterns(".git"), symlinks=True)
+    for artifact in layers:
+        relative = PurePosixPath(str(artifact["name"]))
+        if relative.is_absolute() or ".." in relative.parts:
+            raise SystemExit(f"an emitted file's path leaves the product: {relative}")
+        target = tree / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(str(artifact["content"]), encoding="utf-8")
+
+
+def client_spec_readings(
+    checkout: Path,
+    artifacts: list[dict],
+    *,
+    beneath: tuple[dict, ...] | list[dict] = (),
+) -> dict:
+    """The emitted client specs' results on the framework's own runner (SIP-0118 R5.18):
+    ``{"emitted", "passed", "failed", "discrimination"}``.
+
+    A client spec is run from outside the product and never written into it. The tree it reads
+    is a copy of ``checkout`` with the suite's own emitted files laid over it, and with
+    ``beneath`` (the files the task was written against, ``under_test``) for the built change.
+    - ``passed`` and ``failed``: every emitted client spec run together on the built change, by
+      test id, as the framework's ``luau`` reader reads the runner.
+    - ``discrimination``: each spec run alone before the change and on it, judged by the
+      Campaign's own rule (``discrimination_on_runner``), by the spec's emitted path.
+
+    A run the box didn't give (no Lune, a runner that timed out or ended without its summary) is
+    ``not_run`` with its reason, for the whole reading and for a spec: nothing was run, so the
+    judge holds the answer to nothing, as it does a suite with no checkout. What the answer's own
+    files caused (a path the runner's lines can't carry, output the reader can't read) is a
+    failure with its reason. No client spec emitted reads empty, for the judge to say."""
+    import asyncio
+
+    from adapters.remote_execution.game_dev_roblox_studio import client_specs as provider
+    from squadops.campaigns.acceptance import discrimination_on_runner
+    from squadops.cycles.luau_client_spec import (
+        ClientSpec,
+        ClientSpecRunner,
+        ScriptPlacement,
+        run_client_specs,
+    )
+    from squadops.cycles.luau_compile_check import LuneFailed, LuneUnavailable
+    from squadops.memory.skill_replay import NOT_RUN
+    from squadops.sandbox.findings import LUAU, read
+
+    emitted = client_specs(artifacts)
+    names = [str(a["name"]) for a in emitted]
+    if not emitted:
+        return {"emitted": [], "passed": [], "failed": [], "discrimination": {}}
+    runner = ClientSpecRunner(provider.RUNNER_PROGRAM, provider.NAMED_BY)
+    suite = product_files(artifacts)
+
+    def reading(layers: list[dict], specs: list[dict]):
+        """``(reading, "", "")`` of ``specs`` on the product under ``layers``. Where none came:
+        ``(None, finding, "")`` when the answer's own files are why (a name the runner's lines
+        can't carry, output the reader can't read), and ``(None, "", not_run)`` when the box is
+        (no Lune, a runner that timed out or ended without its summary)."""
+        with tempfile.TemporaryDirectory() as scratch:
+            tree = Path(scratch) / "product"
+            _lay(checkout, tree, layers)
+            source = {
+                path.relative_to(tree).as_posix(): path.read_text(
+                    encoding="utf-8", errors="replace"
+                )
+                for path in sorted((tree / "src").rglob("*"))
+                if path.is_file()
+            }
+            held = Path(scratch) / "specs"
+            held.mkdir()
+            files = []
+            for n, spec in enumerate(specs):
+                # Outside the tree, each in a directory of its own, and named by its emitted
+                # path: two specs of one file name in two directories are told apart.
+                file = held / str(n) / PurePosixPath(str(spec["name"])).name
+                file.parent.mkdir()
+                file.write_text(str(spec["content"]), encoding="utf-8")
+                files.append(ClientSpec(str(spec["name"]), file))
+            try:
+                run = asyncio.run(
+                    run_client_specs(
+                        runner,
+                        tree,
+                        [ScriptPlacement(*p) for p in provider.placements(source)],
+                        files,
+                    )
+                )
+            except ValueError as exc:
+                return None, f"the client specs can't be run as emitted: {exc}", ""
+            except (LuneFailed, LuneUnavailable) as exc:
+                return None, "", f"the client-spec runner gave no reading: {exc}"
+        found = read(LUAU, run.stdout, run.stderr, run.exit_code)
+        if not found.readable:
+            return None, f"unreadable: {found.reason}", ""
+        return found, "", ""
+
+    change = [*beneath, *suite]
+    together, finding, not_run = reading(change, emitted)
+    result: dict = {
+        "emitted": names,
+        "passed": sorted(together.passing or ()) if together else [],
+        "failed": sorted(together.counts) if together else [finding] if finding else [],
+        "discrimination": {},
+    }
+    if not_run:
+        result[NOT_RUN] = not_run
+    for spec in emitted:
+        before, _, before_not_run = reading(suite, [spec])
+        after, _, after_not_run = reading(change, [spec])
+        unrun = before_not_run or after_not_run
+        result["discrimination"][str(spec["name"])] = (
+            f"{NOT_RUN}: {unrun}"
+            if unrun
+            else str(discrimination_on_runner(str(spec["name"]), LUAU, before, after).reason)
+        )
+    return result
+
+
 def run_specs(
     checkout: Path,
     artifacts: list[dict],
@@ -447,6 +643,7 @@ def run_specs(
     about it. A run the reader can't read fails, with the reader's reason."""
     from squadops.sandbox.findings import LUAU, read
 
+    artifacts = product_files(artifacts)
     with tempfile.TemporaryDirectory() as scratch:
         tree = Path(scratch) / "product"
         shutil.copytree(checkout, tree, ignore=shutil.ignore_patterns(".git"), symlinks=True)
@@ -530,6 +727,7 @@ def spec_discrimination(
         return read(LUAU, done.stdout, done.stderr, done.returncode)
 
     found = {}
+    artifacts = product_files(artifacts)
     for artifact in artifacts:
         spec = str(artifact["name"])
         if not spec.endswith(".spec.luau"):
@@ -583,6 +781,8 @@ def judge_records(
             wants_specs = specs_for is not None and bool(
                 expect.get("specs_pass")
                 or expect.get("discriminates")
+                or expect.get("client_specs_pass")
+                or expect.get("client_specs_discriminate")
                 or (expect.get("accepted") and handed_off)
             )
             specs = specs_for(record) if wants_specs and (record["success"] or handed_off) else None
@@ -609,6 +809,9 @@ def _judge_and_report(args, cases, case_envelopes, records, notes, directory) ->
                 **run_specs(args.product_checkout, record["artifacts"], argv, beneath=laid),
                 "discrimination": spec_discrimination(
                     args.product_checkout, record["artifacts"], argv, beneath=laid
+                ),
+                "client": client_spec_readings(
+                    args.product_checkout, record["artifacts"], beneath=laid
                 ),
             }
 
@@ -645,6 +848,7 @@ def _skills_main(args, envelopes: list[dict], containers: dict[str, str]) -> int
     cases, text = skill_cases_text(args.skill_cases)
     if args.product_checkout:
         refuse_product_facts(args.skill_cases, text, args.product_checkout)
+        refuse_product_facts_in_skills(args.product_checkout)
     private_pins = None
     if args.private_skill_cases:
         private, private_text = private_cases_text(args.private_skill_cases)
