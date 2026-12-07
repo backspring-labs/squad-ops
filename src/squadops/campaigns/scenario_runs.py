@@ -115,10 +115,11 @@ class ScenarioRuns:
         owner: OperationOwner,
         unavailable: str = "",
         stored_baselines: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
-        place: str = "",
+        place: str,
     ) -> None:
         self._port = port
         #: The place the cycle's pinned configuration names (#3475): every play's request pins it.
+        #: Required, never defaulted, as on the request itself.
         self._place = place
         self._operation = operation
         self._vocabulary = vocabulary
