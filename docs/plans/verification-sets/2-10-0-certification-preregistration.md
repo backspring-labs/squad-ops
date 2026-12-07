@@ -307,16 +307,20 @@ held-out rules (SIP-0113 §4.1).
   (`measured_play_set.py play`, which refuses a scenario whose digest isn't the frozen one).
 - **What each must show before it is frozen:** a play on the copy's baseline that reads as the scenario's author
   expects there: an outcome scenario's named check fails, and a still-plays scenario passes.
-- **What the worker's Mac keeps:** the worker's log holds each played scenario's id. Nothing on the Mac holds its
-  steps or checks (the MacBook lane's reading of the log, Studio's logs and the place file, 2026-12-06).
+- **What the worker's Mac keeps:** the worker's log holds each played scenario's id and its set's label. Nothing
+  on the Mac holds its steps or checks (the MacBook lane's reading of the log, Studio's logs and the place file,
+  2026-12-06). So a held-out scenario's id and label are opaque: a number, never a word for what it checks.
+  The set was first played under ids that described their checks (22:13 to 22:17 ET, three lines in the Mac's
+  log). The MacBook lane read that the same evening, the ids were replaced, and the digests and readings here are
+  the replaced set's.
 
 **The drafted set (2026-12-06, awaiting the owner's approval): three scenarios.**
 
-| Frozen digest | What kind | Read on the copy's baseline (2026-12-06, one play each, 22:13 to 22:17 ET) |
+| Frozen digest | What kind | Read on the copy's baseline (2026-12-06, one play each, 22:48 to 22:52 ET) |
 |---|---|---|
-| `sha256:2b72c47bb53c8346f4a39ca72e61876da0e905e71c7bd055ecc78990785f42c7` | still plays | completed, 3 of 3 assertions passed |
-| `sha256:ad565b7a80ea37c198d112da92500b44bbcfd047034565ac8d263d009dbbd1f5` | one sentence of the first result that needs no control the change adds | completed, 3 of 3 passed |
-| `sha256:c8a6256fa292075cd078ce298db23f698b0244a88ea59e01d93e5ca5ffdbc7bd` | still plays, around what the second result changes | completed, 2 of 2 passed |
+| `sha256:0ecaa735f4981de72cf1ae1b5d83805dda5265a103a0448bbc88fd4080303ef3` | still plays | completed, 3 of 3 assertions passed |
+| `sha256:d25a272e6a041452b0b7c714006e74ffb6ab19d143d6a1685a695c80f824460c` | one sentence of the first result that needs no control the change adds | completed, 3 of 3 passed |
+| `sha256:62b957f2cb8a136aa3424dccde7e767a77941a45c4e3f1d404add53bdef95756` | still plays, around what the second result changes | completed, 2 of 2 passed |
 
 - **All three pass on the baseline and must pass again on the accepted commit.** None is an outcome scenario whose
   named check fails today. No such scenario could be written: each result's main outcome is reached through a
