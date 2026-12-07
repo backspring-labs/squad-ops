@@ -3620,6 +3620,19 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 exc_info=True,
             )
 
+    async def _pinned_place(self, cycle_id: str) -> str:
+        """The place ``cycle_id``'s pinned Development Configuration names (#3475), or empty for
+        a cycle on no repository-backed product or a Project that pins none. A configuration that
+        can't be read raises, naming it: the operation would be asked with no place."""
+        cycle = await self._cycle_registry.get_cycle(cycle_id)
+        context = cycle.source_context
+        if context is None or self._project_registry is None:
+            return ""
+        configuration = await self._project_registry.get_development_configuration(
+            cycle.project_id, context.development_configuration_revision
+        )
+        return configuration.pinned_place
+
     async def _enrich_envelope(
         self,
         envelope: TaskEnvelope,
@@ -3772,6 +3785,9 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                     **(workspace_files or {}),
                     scenario["path"]: scenario["document"],
                 }
+                # #3475: the place the cycle's pinned configuration names, which the operation's
+                # request pins and a worker holding another refuses.
+                extra_inputs["operation_place"] = await self._pinned_place(envelope.cycle_id)
                 # #3049: the tree the operation stages, the scenario's file in it, is what the
                 # port carries, so it is held to the same limit here and never refused there.
                 staged = sum(len(str(text).encode()) for text in workspace_files.values())

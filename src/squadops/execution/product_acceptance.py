@@ -75,7 +75,7 @@ from squadops.campaigns.scenario_runs import (
 from squadops.capabilities.operation_supply import OperationSupplyError, scenario_operation
 from squadops.capabilities.skillsets import packaged_skillsets
 from squadops.capabilities.tool_checks import NO_REMOTE_EXECUTION
-from squadops.cycles.models import ArtifactRef, Cycle
+from squadops.cycles.models import ArtifactRef, Cycle, DevelopmentConfigurationNotFoundError
 from squadops.cycles.vault_reads import retrieve_recorded
 from squadops.execution.execution_errors import _ExecutionError
 from squadops.execution.product_proposal import kept_scenario_vocabulary
@@ -212,7 +212,13 @@ async def evaluate_product_increment(
         placed_support=tuple(inputs.get("increment_page_loaders") or ()),
         # #3053: a scenario criterion is played through the runtime's own remote execution.
         scenarios=await scenario_runs_for(
-            cycle, run_id, increment_id, (*new, *replaced, *frozen), vault, remote_execution
+            cycle,
+            run_id,
+            increment_id,
+            (*new, *replaced, *frozen),
+            vault,
+            remote_execution,
+            projects,
         ),
         # Read only where a new scenario criterion holds its declaration to it.
         approved_digests=approved_scenario_digests(change_request)
@@ -292,9 +298,10 @@ async def scenario_runs_for(
     criteria: tuple[Any, ...],
     vault: Any,
     remote_execution: Any,
+    projects: Any,
 ) -> ScenarioRuns | None:
     """#3053: how this increment's scenario criteria are played at delivery, or ``None`` when it
-    has none. The operation is the one the cycle's record says supplies a scenario
+    has none. Each play pins the place the cycle's pinned configuration names (#3475). The operation is the one the cycle's record says supplies a scenario
     (``scenario_operation``, on the packaged skillsets the record's digest is checked against),
     and the vocabulary the one its kept copy holds. What can't be had is named, and every
     reading is then absent with that reason."""
@@ -315,6 +322,18 @@ async def scenario_runs_for(
         reasons.append(str(e))
     if vocabulary is None and not reasons:
         reasons.append("this cycle keeps no scenario reader's vocabulary")
+    place = ""
+    context = cycle.source_context
+    if context is not None:
+        try:
+            configuration = await projects.get_development_configuration(
+                cycle.project_id, context.development_configuration_revision
+            )
+            place = configuration.pinned_place
+        except DevelopmentConfigurationNotFoundError as e:
+            reasons.append(
+                f"the cycle's Development Configuration can't be read for its place: {e}"
+            )
     return ScenarioRuns(
         remote_execution,
         operation=operation,
@@ -326,6 +345,7 @@ async def scenario_runs_for(
         owner=OperationOwner(cycle.cycle_id, cycle.campaign_id or None),
         unavailable="; ".join(reasons),
         stored_baselines=await _stored_baselines(cycle, vault),
+        place=place,
     )
 
 
