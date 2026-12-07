@@ -233,6 +233,14 @@ extends an earlier accepted increment of this Campaign.
 **What ends it.** The third accepted increment; the Campaign's own limits; an escalation; or the window's close.
 An increment the Campaign abandons is recorded as attempted and not accepted, and counts.
 
+**The Campaign's own limits, named before launch.** They are the first rehearsal's (§11), with three scaled from
+two items to three: at most 9 cycles (the rehearsal's 6), 6 hours elapsed (4) and 18 million tokens (12 million).
+The rest are as rehearsed: a proposal is revised at most twice, two proposals refused in a row end the item, an
+increment gets at most one repair cycle and one retry cycle, one unaccepted increment ends the Campaign, and a
+ruling is due within 30 minutes. The request profile is `campaign-increment-source`, the squad profile
+`game-dev-roblox`, and the plan gate is by tier. The first rehearsal ran inside every one of these limits: two
+increments in 96 minutes and 3 cycles, one of them a repair cycle.
+
 ## 8. The seeded defect, and the R5.38 diagnostic
 
 **The seeded defect is a Campaign of its own, labelled apart.** A cycle that declares a fault is a diagnostic (the
