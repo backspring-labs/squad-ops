@@ -4005,6 +4005,77 @@ class TestOwnArtifactLocusRouting(TestCorrectionRunnerStandalone):
 
         return responder
 
+    @pytest.mark.parametrize("plan_names_a_source", [True, False])
+    async def test_a_qa_repair_is_shown_the_plan_source_its_task_names(
+        self, cycle, plan_names_a_source
+    ):
+        """#3486, entered at ``run_correction_protocol``, where the live cycle builds a repair.
+        The task names its source by a bare name, which counts only among the plan's own sources,
+        and the repair's envelope is built from a fixed key list and ``REPAIR_PRESENCE_KEYS``.
+        Bug caught: the sources dropped at that handoff, so the repair of a spec is shown the
+        spec and not the file it is written from (three repairs each rebuilt a table of a config
+        file's values without the file). Edge: a task with no plan source carries none and is
+        shown none."""
+        import dataclasses as _dc
+
+        from squadops.capabilities.repair_prompt_contents import imported_files
+
+        config = (
+            "return {\n" + "".join(f"\t[{n}] = {{ Yield = {n} }},\n" for n in range(900)) + "}\n"
+        )
+        tree = {
+            "tests/criterion_G1.spec.luau": "check.equal(GardenConfig[2].Yield, 15)\n",
+            "src/Shared/Config/GardenConfig.luau": config,
+        }
+        failed = self._failed_qa_envelope()
+        inputs = {
+            **failed.inputs,
+            "expected_artifacts": ["tests/criterion_G1.spec.luau"],
+            "subtask_description": "Assert each bed's Yield as GardenConfig holds it.",
+            "resolved_config": {"development_profile": "product_neutral"},
+            "acceptance_workspace_files": tree,
+            "workspace_revision_id": "r" * 64,
+        }
+        if plan_names_a_source:
+            inputs["implementation_artifacts"] = ["src/Shared/Config/GardenConfig.luau"]
+        captured: list = []
+        runner, _registry, _vault, _bus = self._make_runner(self._patch_responder(captured))
+
+        await runner.run_correction_protocol(
+            run_id="run_001",
+            cycle=cycle,
+            envelope=_dc.replace(failed, inputs=inputs),
+            result=TaskResult(
+                task_id="task_qa_failed",
+                status="FAILED",
+                error="No valid fenced code blocks found",
+                outputs={
+                    "emission_failure": {
+                        "reason": "no_fenced_blocks",
+                        "response_chars": 6203,
+                        "expected_artifacts": ["tests/criterion_G1.spec.luau"],
+                    }
+                },
+            ),
+            correction_attempts=0,
+            prior_outputs={},
+            all_artifact_refs=[],
+            stored_artifacts=[],
+            completed_task_ids=[],
+            plan_delta_refs=[],
+            correction_budget=3,
+        )
+
+        [repair] = [e for e in captured if e.task_type == "qa.test_repair"]
+        if plan_names_a_source:
+            assert repair.inputs["implementation_artifacts"] == [
+                "src/Shared/Config/GardenConfig.luau"
+            ]
+            assert config in imported_files(repair.inputs)
+        else:
+            assert "implementation_artifacts" not in repair.inputs
+            assert imported_files(repair.inputs) == ""
+
     @pytest.mark.parametrize("in_a_campaign", [True, False])
     async def test_a_qa_repair_carries_the_increment_test_scope_and_is_shown_the_rule(
         self, cycle, in_a_campaign
