@@ -79,6 +79,7 @@ from squadops.cycles.models import ArtifactRef, Cycle, DevelopmentConfigurationN
 from squadops.cycles.vault_reads import retrieve_recorded
 from squadops.execution.execution_errors import _ExecutionError
 from squadops.execution.product_proposal import kept_scenario_vocabulary
+from squadops.execution.source_checkout import pinned_place
 from squadops.remote_execution.models import ASSERTION_RECORDS_ARTIFACT_TYPE, ReadingSide
 from squadops.remote_execution.workers import OperationOwner
 
@@ -323,17 +324,11 @@ async def scenario_runs_for(
     if vocabulary is None and not reasons:
         reasons.append("this cycle keeps no scenario reader's vocabulary")
     place = ""
-    context = cycle.source_context
-    if context is not None:
-        try:
-            configuration = await projects.get_development_configuration(
-                cycle.project_id, context.development_configuration_revision
-            )
-            place = configuration.pinned_place
-        except DevelopmentConfigurationNotFoundError as e:
-            reasons.append(
-                f"the cycle's Development Configuration can't be read for its place: {e}"
-            )
+    try:
+        place = await pinned_place(projects, cycle.project_id, cycle.source_context)
+    except DevelopmentConfigurationNotFoundError as e:
+        # Every reading is then absent with this reason: no play is asked with no place.
+        reasons.append(f"the cycle's Development Configuration can't be read for its place: {e}")
     return ScenarioRuns(
         remote_execution,
         operation=operation,

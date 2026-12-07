@@ -40,9 +40,8 @@ _PREFIX = "SQUADOPS__WORKER__"
 
 
 async def _main(repo: Path, scenario_file: Path) -> int:
-    records, runner_for = studio_worker.create_qualifier(
-        {name: os.environ.get(_PREFIX + name.upper(), "") for name in studio_worker.SETTINGS}
-    )
+    settings = {name: os.environ.get(_PREFIX + name.upper(), "") for name in studio_worker.SETTINGS}
+    records, runner_for = studio_worker.create_qualifier(settings)
     files = {
         p.relative_to(repo).as_posix(): p.read_text(encoding="utf-8")
         for p in sorted((repo / "src").rglob("*"))
@@ -56,7 +55,7 @@ async def _main(repo: Path, scenario_file: Path) -> int:
             contract="game.scenario_verification", mode="play", provider=PROVIDER,
             operation=OPERATION, location="worker", source_revision=staged_revision(files),
             source_files=files, scenario=scenario, task_id=f"requalify-{slug}",
-            dispatch_id=f"requalify-{slug}-1",
+            dispatch_id=f"requalify-{slug}-1", place=studio_worker.held_place(settings),
         )  # fmt: skip
 
     pinned = records.pinned()

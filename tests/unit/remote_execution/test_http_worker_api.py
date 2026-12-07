@@ -103,6 +103,7 @@ async def test_a_worker_over_http_serves_a_queued_operation_to_its_accepted_resu
         scenario=door_opens(),
         task_id="task_1",
         dispatch_id="dispatch-7",
+        place="",  # the fixture provider holds no place
     )
     queued = await queue(world.registry, asked, max_attempts=1)
     worker = Worker(
