@@ -1,8 +1,10 @@
 # 2.10 certification: pre-registration
 
-**Status: DRAFT. Nothing below is registered.** It registers when this file merges with §14 empty, before any
-run it names. Until then it is the Spark lane's draft, for the MacBook lane's read and the owner's adoption.
-§14 lists what is still to be supplied, and by whom.
+**Status: REGISTERED on its merge, 2026-12-07.** The owner adopted it that day, in the Spark session: asked to
+approve the three held-out scenarios and to adopt this file, they answered "Approved go". §14 is empty: each
+row says how it was supplied. The MacBook lane read it at `bb43d23c` the same day, and its corrections are in.
+The counted Campaign launches after the merge (§17, amendment 1). Until that merge this was the Spark lane's
+draft, and the shakeouts and rehearsals it records (§11) ran before it registered, as uncounted runs do.
 
 **Written by the Spark lane** on 2026-12-05, from the adopted plan's §3 (`docs/plans/2-10-0-plan.md`) and the
 owner's rulings of 2026-11-29 and 2026-12-05. The MacBook lane reads it before it merges, and supplies what only
@@ -333,7 +335,8 @@ held-out rules (SIP-0113 §4.1).
   log). The MacBook lane read that the same evening, the ids were replaced, and the digests and readings here are
   the replaced set's.
 
-**The drafted set (2026-12-06, awaiting the owner's approval): three scenarios.**
+**The set: three scenarios, drafted 2026-12-06 and approved by the owner on 2026-12-07** (in the Spark session,
+"Approved go"). The owner didn't say whether an outside review came first, and this file doesn't say one did.
 
 | Frozen digest | What kind | Read on the copy's baseline (2026-12-06, one play each, 22:48 to 22:52 ET) |
 |---|---|---|
@@ -444,7 +447,9 @@ From 2.9's timings and the plan's §3:
 - **The window asked for:** six hours for the counted Campaign and the two labelled Campaigns, and a separate
   sitting.
 
-## 14. Still to be supplied before this registers
+## 14. What was to be supplied before this registered
+
+**Every row is supplied.** Each says how.
 
 **The owner, 2026-12-06, in the Spark session,** asked the Spark lane to do each row it can do itself and to
 bring them only what it can't. The rows read as they stand after that.
@@ -456,7 +461,7 @@ bring them only what it can't. The rows read as they stand after that.
 | The goal set the squad hasn't seen | The MacBook lane drafts it, as it drafted 2.8's: outcomes with no method, from the game's own planning documents. The Spark lane, which operates the squad, reads it and registers it. The owner is shown its items outside the repository and may refuse any. Neither lane invents a game rule: if the documents hold no outcome that extends another (§7's mix), that one is the owner's to supply, or the line is reported not met | Registered 2026-12-06 as `prj-z-tower-cert-2-10`'s goal set revision 1: three items in the draft's order, two that change gameplay and one that changes a display. The game's documents hold no outcome that extends another, so that line of §7's mix is reported as not met and no rule is invented for it: **the owner's ruling of 2026-12-06, in the MacBook lane's session ("yes")**, on both lanes' recommendation. The owner was shown the items the same day, in the Spark session |
 | The rehearsals' goal set | The Spark lane wrote it; the MacBook lane read it | Registered 2026-12-06 as `prj-z-tower-rehearsal-2-10`'s goal set revision 1: two items, one that changes gameplay and one that changes a display. The game's documents hold no open proposal past the counted set's three, so the gameplay item takes up the game's own earlier value for one rule, read from its config's note, and the display item is one the owner approved for the earlier copy on 2026-11-17. It uses none of the counted set's outcomes |
 | The place's states past the start, registered in each Project's configuration | The MacBook lane's declaration of 2026-11-29 (a `ready` reading and two states), registered by the Spark lane on the owner's instruction above. The owner hasn't read it: SIP-0117 R5.46 has a declaration reach a Project when its owner registers it, so adopting this file adopts that registration, and refusing it takes the revision back out | Done 2026-12-06: configuration revision 2 on both Projects. It parses under main's reader, and each name it reads is in the source at `0beaac09` |
-| The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed outside and approves. Neither lane approves one | **Drafted, played on the baseline and frozen 2026-12-06** (§10): three play scenarios, each digest in §10, each passing on the copy's baseline. The packet is with the owner. Still owed: the owner's outside review and approval |
+| The held-out scenarios: drafted, reviewed outside, approved | The lanes draft; the owner has them reviewed outside and approves. Neither lane approves one | **Drafted, played on the baseline and frozen 2026-12-06** (§10): three play scenarios, each digest in §10, each passing on the copy's baseline. The packet went to the owner that day. **Approved by the owner on 2026-12-07, in the Spark session ("Approved go").** The owner didn't say whether an outside review came first |
 | The seeded gameplay fault and its request profile (#3452, SIP-0109 §24ep), on main and deployed; its whole path shown at a rehearsal | The Spark lane | The fault and the profile are on main (#3453, 2026-12-06) and deployed. **Shown at the seeded-defect rehearsal on 2026-12-07** (§11): seeded, caught by the headless criterion, repaired on the seeded line, retested, accepted. A play failing on the seeded value was not shown, and §8 says how that is read (#3491) |
 | A Campaign's contribution carries no SquadOps scenario file into the product (#3468; the owner's ruling of 2026-12-06), on main and deployed before the counted Campaign, since its contribution is what the owner would merge | The Spark lane | **Built 2026-12-06 as SIP-0109 §24es (pull request #3476, in review):** a scenario's declaration is read from the approved change request and written into no tree the product is contributed from. **Done:** merged 2026-12-06 (#3476) and in the final deploy. Read on the first rehearsal's branch on 2026-12-07: its tree holds no file under the scenario directory, and its second increment replayed the first's scenario from the Campaign's record (§11; both readings are on #3468). The issue closes with its ledger row after the counted run, since nothing merges to main's code or ledgers between the final deploy and that run |
 | The window: its nights and hours, for the rehearsals and the counted run | The owner, to the MacBook lane in its session (§4) | **Written 2026-12-06 21:20 ET, on the owner's word in the MacBook lane's session ("Yes go"):** one span, 2026-12-06T21:20-05:00 to 2026-12-13T07:00-05:00, with no daily hours. The worker restarted at 21:21 ET and the MacBook lane names its session and commit in each go (§4). This supersedes the two rulings before it the same day: nightly, 23:00 to 07:00 ET, and then "Days are open", which allowed a launch at any hour the declared window covers. The daily-hours setting built for the nightly ruling (#3466) is not used by the certification, and its change to the adapter merges after the counted run, so the worker certified is the one rehearsed (§3). #3478 and #3485 change the Studio adapter and the held-out play tool too; they merge after the counted run and after the held-out plays (§10), so both run on the rehearsed worker. The counted run's time is named here by an amendment before it |
@@ -491,4 +496,9 @@ bring them only what it can't. The rows read as they stand after that.
 
 ## 17. Amendments
 
-None yet. Each is added here, dated, before the run it changes.
+Each is added here, dated, before the run it changes.
+
+1. **2026-12-07, before the counted Campaign: its time.** It launches on 2026-12-07, after this file's merge and
+   the opening checks (§4), inside the declared span (§14). Its limits are §7's: at most 6 hours. The launch
+   time, the checks' readings and a qualification-scenario play on the final deploy's commit (§4, check 5) are
+   written into the record (§12).
