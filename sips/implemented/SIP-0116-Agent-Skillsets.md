@@ -2056,6 +2056,12 @@ modules; the conventions skill one line and two modules; versions 1 and 2 of the
 After the change every file of the skills and every cases file in the repository reads none. The examples were
 drafted on 2026-11-16 from the one Roblox product the lanes had, nine days after the rule of 2026-11-07.
 
+**The replay.** The changed skills were replayed on the QA control case of 2026-12-06 (a `qa.test` that owes the
+suite; one capture, three generations, seed 7), against that afternoon's arm on the text as it stood: met 3 of 3
+with no finding in both (`client-specs-none-v1-today`, `client-specs-none-v3-renamed`). It shows the examples'
+nouns weren't what the authorings leaned on. It doesn't show the skills work on another game: the capture is
+the same product's, as every Roblox replay so far is.
+
 **Why it matters past the rule.** A skill is read by every run of its stack, on any product. An example lifted
 from one product hands a run on that same product its real names, which a skills replay then reads as the skill
 working.
