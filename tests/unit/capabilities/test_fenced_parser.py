@@ -900,25 +900,25 @@ class TestAFileEndsAsAFile:
 #: S6 T2-1: a three-file Luau change with no fences, files separated by bare path comments.
 _S6_UNFENCED = """I'll add the signal and hook it into the bounty flow.
 
--- path: src/Shared/Modules/Signal.luau
+-- path: src/Shared/Modules/Events.luau
 local Signal = {}
 return Signal
 
--- path: src/Server/Services/BountyService.luau
-local BountyService = {}
-\treturn BountyService
--- path: src/Server/Services/EconomyService.luau
+-- path: src/Server/Services/HarvestService.luau
+local HarvestService = {}
+\treturn HarvestService
+-- path: src/Server/Services/MarketService.luau
 return {}
 """
 
 #: S6 T2-2: the path comment placed before each fence instead of inside it.
-_S6_PATH_BEFORE_FENCE = """-- path: src/Shared/Modules/Signal.luau
+_S6_PATH_BEFORE_FENCE = """-- path: src/Shared/Modules/Events.luau
 ```luau
 local Signal = {}
 return Signal
 ```
 
--- path: src/Server/Services/BountyService.luau
+-- path: src/Server/Services/HarvestService.luau
 
 ```luau
 return {}
@@ -933,12 +933,12 @@ class TestS6LuauShapes:
         result = extract_fenced_files(_S6_UNFENCED)
 
         assert [(f["filename"], f["content"]) for f in result] == [
-            ("src/Shared/Modules/Signal.luau", "local Signal = {}\nreturn Signal\n"),
+            ("src/Shared/Modules/Events.luau", "local Signal = {}\nreturn Signal\n"),
             (
-                "src/Server/Services/BountyService.luau",
-                "local BountyService = {}\n\treturn BountyService\n",
+                "src/Server/Services/HarvestService.luau",
+                "local HarvestService = {}\n\treturn HarvestService\n",
             ),
-            ("src/Server/Services/EconomyService.luau", "return {}\n"),
+            ("src/Server/Services/MarketService.luau", "return {}\n"),
         ]
         assert {f["language"] for f in result} == {"luau"}
 
@@ -948,19 +948,19 @@ class TestS6LuauShapes:
         result = extract_fenced_files(_S6_PATH_BEFORE_FENCE)
 
         assert [(f["filename"], f["content"]) for f in result] == [
-            ("src/Shared/Modules/Signal.luau", "local Signal = {}\nreturn Signal\n"),
-            ("src/Server/Services/BountyService.luau", "return {}\n"),
+            ("src/Shared/Modules/Events.luau", "local Signal = {}\nreturn Signal\n"),
+            ("src/Server/Services/HarvestService.luau", "return {}\n"),
         ]
 
     def test_a_labelled_path_comment_inside_the_fence_is_read_and_stripped(self):
         """The form a Luau prompt asks for. Bug caught: ``path`` read as the filename, so the
         file is lost, or the comment kept as the file's first line."""
         result = extract_fenced_files(
-            "```luau\n-- path: src/Client/UI/Theme.luau\nreturn {}\n```\n"
+            "```luau\n-- path: src/Client/UI/Tones.luau\nreturn {}\n```\n"
         )
 
         assert [(f["filename"], f["content"]) for f in result] == [
-            ("src/Client/UI/Theme.luau", "return {}\n")
+            ("src/Client/UI/Tones.luau", "return {}\n")
         ]
 
     @pytest.mark.parametrize(

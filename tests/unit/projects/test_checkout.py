@@ -50,7 +50,7 @@ def test_a_product_past_the_workspace_limit_is_refused_by_name_never_truncated()
     works from a tree with files silently missing."""
     _manifest(
         {"src/game.luau": b"x" * (2_354_012)}
-    )  # z_tower-ascension's source and config (#3118)
+    )  # the first played product's source and config (#3118)
     over = b"x" * (MAX_WORKSPACE_BYTES + 1)
     with pytest.raises(CheckoutTooLarge, match="KB of source and config"):
         _manifest({"big.py": over})
@@ -73,8 +73,8 @@ def test_the_map_lists_every_path_or_past_its_limit_every_directory():
 def _game(*, art: int, shots: int) -> dict[str, bytes]:
     """A game's shape: one source directory, and art and documents that outnumber it."""
     return (
-        {"src/Client/UI/Screens/HUD.luau": b"hud", "src/Client/UI/Theme.luau": b"th"}
-        | {"docs/GAME_CONTEXT.md": b"ctx", "README.md": b"r", "cover.png": b"\xff"}
+        {"src/Client/UI/Screens/Scoreboard.luau": b"hud", "src/Client/UI/Tones.luau": b"th"}
+        | {"docs/DESIGN_NOTES.md": b"ctx", "README.md": b"r", "cover.png": b"\xff"}
         | {f"art/icons/i{n}.png": b"\xff" for n in range(art)}
         | {f"docs/shots/s{n}.png": b"\xff" for n in range(shots)}
         | {"docs/diagram.png": b"\xff", "src/Client/UI/Screens/hud_frame.png": b"\xff"}
@@ -83,7 +83,8 @@ def _game(*, art: int, shots: int) -> dict[str, bytes]:
 
 def test_a_tree_past_the_limit_folds_what_no_task_changes_and_lists_every_other_path():
     """#3178. Bug caught: a game of 619 files, 385 of them art, read ``src/ (137 files)``, so a
-    proposal named ``src/Client/UI/HUD.luau`` for the HUD at ``src/Client/UI/Screens/HUD.luau``."""
+    proposal named ``src/Client/UI/Scoreboard.luau`` for the screen at
+    ``src/Client/UI/Screens/Scoreboard.luau``."""
     tree = _game(art=MAP_PATH_LIMIT, shots=30)
     assert len(tree) > MAP_PATH_LIMIT
 
@@ -94,22 +95,22 @@ def test_a_tree_past_the_limit_folds_what_no_task_changes_and_lists_every_other_
         "- `cover.png` (1 bytes, binary)",
         # beside a listed file, the directory's own held-back files are counted apart
         "- `docs/` (1 binary or generated files, beside the files listed)",
-        "- `docs/GAME_CONTEXT.md` (3 bytes)",
+        "- `docs/DESIGN_NOTES.md` (3 bytes)",
         "- `docs/shots/` (30 binary or generated files)",
         "- `src/Client/UI/Screens/` (1 binary or generated files, beside the files listed)",
-        "- `src/Client/UI/Screens/HUD.luau` (3 bytes)",
-        "- `src/Client/UI/Theme.luau` (2 bytes)",
+        "- `src/Client/UI/Screens/Scoreboard.luau` (3 bytes)",
+        "- `src/Client/UI/Tones.luau` (2 bytes)",
     ]
 
 
 def test_a_removed_file_is_named_in_a_folded_map_and_left_out_of_its_count():
     tree = _game(art=MAP_PATH_LIMIT, shots=2)
-    removed = ["art/icons/i0.png", "src/Client/UI/Theme.luau"]
+    removed = ["art/icons/i0.png", "src/Client/UI/Tones.luau"]
 
     lines = repository_map(_manifest(tree), removed).split("\n")
 
     assert "- `art/icons/i0.png` (removed by this run)" in lines
-    assert "- `src/Client/UI/Theme.luau` (removed by this run)" in lines
+    assert "- `src/Client/UI/Tones.luau` (removed by this run)" in lines
     # the removed icon sits in its directory now, so the rest fold beside it
     assert (
         f"- `art/icons/` ({MAP_PATH_LIMIT - 1} binary or generated files, beside the files listed)"
@@ -181,19 +182,30 @@ def test_the_input_carries_the_map_the_checks_the_instructions_and_the_named_fil
 
 
 def test_the_input_names_the_files_a_task_names_that_neither_the_product_nor_the_run_holds():
-    """#3178. Bug caught: a developer told to read ``src/Client/UI/HUD.luau`` in full, shown no
+    """#3178. Bug caught: a developer told to read ``src/Client/UI/Scoreboard.luau`` in full, shown no
     content and no reason, since the product's HUD is under ``Screens/``."""
-    manifest = _manifest({"src/Screens/HUD.luau": b"hud", "art/a.png": b"\xff"})
-    current = {"src/Screens/HUD.luau": "hud", "src/Added.luau": "the run's own, written earlier"}
+    manifest = _manifest({"src/Screens/Scoreboard.luau": b"hud", "art/a.png": b"\xff"})
+    current = {
+        "src/Screens/Scoreboard.luau": "hud",
+        "src/Added.luau": "the run's own, written earlier",
+    }
 
     view = source_repository_input(
         manifest,
         current,
-        (p for p in ["src/HUD.luau", "src/Screens/HUD.luau", "src/Added.luau", "src/HUD.luau"]),
+        (
+            p
+            for p in [
+                "src/Scoreboard.luau",
+                "src/Screens/Scoreboard.luau",
+                "src/Added.luau",
+                "src/Scoreboard.luau",
+            ]
+        ),
     )
 
-    assert view["new_files"] == ["src/HUD.luau"]
-    assert view["existing_files"] == {"src/Screens/HUD.luau": "hud"}
+    assert view["new_files"] == ["src/Scoreboard.luau"]
+    assert view["existing_files"] == {"src/Screens/Scoreboard.luau": "hud"}
 
 
 def test_a_manifest_stored_before_the_runners_reads_with_none():

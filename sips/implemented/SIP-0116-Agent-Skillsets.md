@@ -1508,7 +1508,7 @@ and a new experiment, and nothing is rerun under the old one.
 3. **The QA skill's stop asked for a state no cycle reaches, and its case didn't show that state.**
    - A criterion's spec is placed only under a runner the product has, so a `qa.test` task for a tree with no
      runner isn't planned.
-   - The case removed `tests/run.luau` and `tests/loader.luau` and left `tests/LivesRules.spec.luau`, whose
+   - The case removed `tests/run.luau` and its loader and left the product's one spec file, whose
      header says how it is run and which uses the runner's globals. Writing a spec as that one is written was a
      sound answer.
    - **The stop is removed.** In its place the skill says the product's own specs come first: where they are run

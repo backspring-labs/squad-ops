@@ -123,7 +123,7 @@ _FILENAME_COMMENT_RE = re.compile(
 )
 
 # A comment line that labels a file outside any fence (SIP-0118 S6, a three-file Luau change):
-# ``-- path: src/Server/Services/BountyService.luau`` on its own line. The label is required, so a
+# ``-- path: src/Server/Services/HarvestService.luau`` on its own line. The label is required, so a
 # comment that merely mentions a file never names one. Strategy 7 reads it just before a fence;
 # the unfenced form reads a response of nothing but these lines and the code under each.
 _LABELED_PATH_LINE_RE = re.compile(

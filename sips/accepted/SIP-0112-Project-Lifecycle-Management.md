@@ -3677,7 +3677,7 @@ Now:
      document, and its digest, is unchanged. No version moves.
 2. **The derivation reads them** (H.7): each declared root the tree holds is a `package` surface named by its
    folder.
-   - A criterion on `Shared.Modules.ShopRules`, or on a new `Shared.Modules.Pricing`, passes by prefix, as a name
+   - A criterion on `Shared.Modules.StallRules`, or on a new `Shared.Modules.Pricing`, passes by prefix, as a name
      inside a Python package does.
    - A root the tree no longer holds is no surface. A new disclosed gap, `package_root_missing` (stops
      `criterion_surfaces`), names it.
@@ -3689,7 +3689,7 @@ Now:
 
 **z_tower's roots** are `src/Shared`, `src/Server` and `src/Client`. Each is one instance named for its folder
 (`ReplicatedStorage.Shared`, `ServerScriptService.Server`, `StarterPlayer.StarterPlayerScripts.Client`), and a spec
-requires a module by that path (`require(Shared.Modules.LivesRules)`). This is the MacBook lane's read of the
+requires a module by that path (`require(Shared.Modules.<a module>)`). This is the MacBook lane's read of the
 product at `0beaac0`. `X/init.luau` is the module `X`.
 
 **Not changed here:**
@@ -3704,7 +3704,7 @@ product at `0beaac0`. `X/init.luau` is the module `X`.
     root;
   - no roots declared: no surface and no gap;
   - wiring: the profile's document read by the proposal's rails (`planning.proposal.product_context`), admitting
-    `Shared.Modules.ShopRules`, `Shared.Modules.Pricing` and `Shared`, and refusing `blender.studio_pull` and
+    `Shared.Modules.StallRules`, `Shared.Modules.Pricing` and `Shared`, and refusing `tools.export_mesh` and
     `SharedModules.X`.
 - **`test_configuration.py`:** entered at `configure_project`:
   - the roots recorded and read back by `parse_configuration`;
@@ -3956,8 +3956,8 @@ on z_tower-ascension at `0beaac09c606`:
   top-level directory with a count, so every author read `src/ (137 files)` and no source path. The proposal's
   prompt calls that map "every file the product holds", and says a footprint names its paths.
 - **The proposals named a path the product doesn't hold.** Two of four approved footprints were
-  `src/Client/UI/HUD.luau`, and a third's plan named it under a glob. The game's HUD is
-  `src/Client/UI/Screens/HUD.luau`.
+  the HUD's file one folder above where it is, and a third's plan named it under a glob. The game's HUD is
+  one level deeper.
 - **The developer was shown nothing.** `existing_files` is keyed by the files a task names, so it was empty, and
   the prompt gave no reason. The task wrote a new 42-line module that builds its own `TA_HUD`. Nothing requires
   it, so no candidate play could have passed.
@@ -3988,7 +3988,7 @@ a proposal for its approver today: the approver reads the stored change request.
 **What it costs.** The map is in every authoring prompt on the product. On the game it grows from 11 lines to
 250, about 3,300 tokens. The Campaign's size preflight measures it, since it reads the same view.
 
-**Not shown:** a proposal on the game that names `src/Client/UI/Screens/HUD.luau`. That is read on the next
+**Not shown:** a proposal on the game that names the HUD's file where it is. That is read on the next
 full-path gate.
 
 **Who ruled.** The Spark lane read the record. The MacBook lane read the cause and made the change.
