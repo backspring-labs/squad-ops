@@ -1646,3 +1646,45 @@ async def test_an_operation_is_laid_the_place_its_cycles_pinned_configuration_na
     assert enriched.inputs["operation_place"] == place
     asked = executor._project_registry.get_development_configuration.await_args_list
     assert [a.args for a in asked] == ([("proj_001", 4)] if context is not None else [])
+
+
+async def test_an_operation_whose_cycles_configuration_cant_be_read_ends_the_run_as_infrastructure(
+    executor,
+):
+    """#3475, entered at ``_enrich_envelope``. Bug caught: the registry's error let out of the
+    dispatch unnamed, or the operation asked with no place for want of reading one, so the
+    worker's refusal reads as the Campaign's to retry when the runtime's own record is broken."""
+    import dataclasses
+    from unittest.mock import AsyncMock
+
+    from squadops.cycles.failure_attribution import TerminalKind
+    from squadops.cycles.models import DevelopmentConfigurationNotFoundError
+    from squadops.execution.execution_errors import _ExecutionError
+    from squadops.tasks.models import TaskEnvelope
+
+    executor._artifact_vault.retrieve = AsyncMock()
+    executor._cycle_registry.get_cycle = AsyncMock(
+        return_value=SimpleNamespace(
+            project_id="proj_001",
+            source_context=SimpleNamespace(development_configuration_revision=4),
+        )
+    )
+    executor._project_registry.get_development_configuration = AsyncMock(
+        side_effect=DevelopmentConfigurationNotFoundError("proj_001 has no revision 4")
+    )
+    envelope = dataclasses.replace(
+        TaskEnvelope(
+            task_id="t1", agent_id="eve", cycle_id="cyc_001", pulse_id="p1",
+            project_id="proj_001", task_type="qa.run_remote_operation", correlation_id="c",
+            causation_id="ca", trace_id="tr", span_id="s",
+        ),
+        inputs={"operation_scenario": {"path": ".squadops/scenarios/criterion_C_2.json",
+                                       "document": '{"scenario_id":"C-2"}'}},
+    )  # fmt: skip
+
+    with pytest.raises(_ExecutionError) as ended:
+        await executor._enrich_envelope(envelope, {}, [], [])
+
+    assert ended.value.terminal.kind is TerminalKind.INFRASTRUCTURE_FAILED
+    assert "cycle cyc_001's Development Configuration can't be read" in str(ended.value)
+    assert "proj_001 has no revision 4" in str(ended.value)

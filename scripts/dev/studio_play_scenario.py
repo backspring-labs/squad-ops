@@ -50,9 +50,8 @@ _PREFIX = "SQUADOPS__WORKER__"
 
 
 async def _main(repo: Path, scenario_file: Path) -> int:
-    runner = worker.create_runner(
-        {name: os.environ.get(_PREFIX + name.upper(), "") for name in worker.SETTINGS}
-    )
+    settings = {name: os.environ.get(_PREFIX + name.upper(), "") for name in worker.SETTINGS}
+    runner = worker.create_runner(settings)
     files = {
         p.relative_to(repo).as_posix(): p.read_text(encoding="utf-8")
         for p in sorted((repo / "src").rglob("*"))
@@ -67,7 +66,7 @@ async def _main(repo: Path, scenario_file: Path) -> int:
         contract="game.scenario_verification", mode="play", provider=PROVIDER,
         operation=OPERATION, location="worker", source_revision=staged_revision(files),
         source_files=files, scenario=scenario, task_id="studio-play-scenario",
-        dispatch_id="by-hand",
+        dispatch_id="by-hand", place=worker.held_place(settings),
     )  # fmt: skip
     started = time.monotonic()
     result = await runner.run(request)

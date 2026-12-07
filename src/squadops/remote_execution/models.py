@@ -154,7 +154,9 @@ class RemoteOperationRequest:
     #: The provider's place the requesting Project plays on, as its own record pins it (#3475,
     #: SIP-0117 R5.49): for ``roblox-studio``, the place's non-script baseline digest. A worker
     #: holds one place, and refuses a request that pins another, or none. Empty names none.
-    place: str = ""
+    #: Required of every caller, never defaulted: a builder that forgot it is named by the type
+    #: check, not found by the worker's refusal.
+    place: str
 
 
 @dataclass(frozen=True)

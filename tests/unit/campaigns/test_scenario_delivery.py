@@ -231,8 +231,9 @@ async def test_the_delivery_builds_scenario_runs_only_for_an_increment_that_has_
     from squadops.execution import product_acceptance
 
     cycle = SimpleNamespace(
-        skillset_record=None, campaign_id="cmp_1", cycle_id="cyc_1", source_context=None
-    )
+        skillset_record=None, campaign_id="cmp_1", cycle_id="cyc_1", project_id="prj-door",
+        source_context=None,
+    )  # fmt: skip
     runner_only = (NewCriterion("R-1", "tests/test_criterion_R_1.py"),)
     scenario = (NewCriterion("C-2", SCENARIO_PATH),)
 
@@ -410,3 +411,30 @@ async def test_delivery_reads_only_the_baseline_steps_readings_of_each_criterion
     stored = await product_acceptance._stored_baselines(SimpleNamespace(cycle_id="cyc_1"), _Vault())
 
     assert stored == {"C-2": [{"n": "new"}, {"n": "old"}]}
+
+
+async def test_a_play_refused_for_its_place_blocks_the_increment_only_for_want_of_a_worker():
+    """#3475, entered at ``evaluate_on_runner`` with the Studio runner's own refusal for a
+    request that pins no place. Bug caught: the refusal routed as the work's, so the Campaign
+    spends a repair cycle on a candidate that isn't at fault (continuation row 8) rather than
+    retrying and then escalating (rows 10 and 11)."""
+    from adapters.remote_execution.game_dev_roblox_studio.runner import _place_refusal
+    from squadops.remote_execution.models import OperationStatus, RemoteOperationResult
+
+    class _HoldsAnother(_Port):
+        async def run_operation(self, request, owner):
+            self.asked.append(request)
+            return RemoteOperationResult(
+                OperationStatus.NOT_EXECUTED,
+                reason=_place_refusal(request.place, "c" * 64),
+                dispatch_id=request.dispatch_id,
+                tool_unready=True,
+            )
+
+    port = _HoldsAnother()
+
+    evaluation, _ = await _judge(port, candidate_world=OPEN)
+
+    assert {r.place for r in port.asked} == {""}
+    assert evaluation.acceptance.verdict is IncrementVerdict.BLOCKED_UNVERIFIED
+    assert evaluation.acceptance.blocked_only_by_availability is True

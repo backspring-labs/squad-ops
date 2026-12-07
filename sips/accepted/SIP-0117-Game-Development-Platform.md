@@ -2812,16 +2812,25 @@ reading the adapter for a second Project, before one existed. No play ran on a w
   the place the Project plays on, as the harness's baseline program reads it, 64 lowercase hex characters. `/1` is
   still read and pins none. One owner-registered document says both what states the place has and which place it is.
   `DevelopmentConfiguration.pinned_place` reads it.
-- **Every play's request carries it.** `RemoteOperationRequest.place` is sent on the wire only when set, so a request
-  that pins none is the document it was before. It is filled from the configuration revision the cycle pins, never
-  the Project's newest, by:
+- **Every play's request carries it.** `RemoteOperationRequest.place` is required of every caller, never defaulted,
+  so the type check names a builder that forgot it. On the wire it is sent only when set, so a stored request that
+  pins none reads as it did. One function reads it from the configuration revision the cycle pins, never the
+  Project's newest (`source_checkout.pinned_place`), for:
   - the place map's state reads (`place_map_read`);
   - delivery's and the baseline step's scenario plays (`scenario_runs_for`);
   - the in-cycle operation, through the input `operation_place`, which the executor lays in at dispatch.
-- **The worker refuses before anything touches Studio.**
-  - A request that pins another place: `not_executed`, `tool_unready`, naming both digests' first 16 characters.
-    This Mac holds a place the Project doesn't play on, which is the worker's state, never the work's.
-  - A request that pins none: `not_executed`, not `tool_unready`. It is the request's.
+- **The dev tools pin a place too.** A tool run by hand on the Mac pins the place its worker settings hold
+  (`held_place`). One that takes `--project` pins the place the Project's current configuration names, and stops
+  if it names none.
+- **The worker refuses before anything touches Studio.** A request that pins another place, or none, is
+  `not_executed` and `tool_unready`, and the reason's words say which. Neither is the candidate's fault, and the
+  mark is what keeps a blocked increment from a repair cycle (row 8): with it, the increment is retried and then
+  escalated (rows 10 and 11). A request that pins none reaches a worker only by a bug, since creation refuses its
+  Project.
+- **Where the pinned revision can't be read:**
+  - at creation, it refuses the cycle, naming why;
+  - at dispatch, it ends the run as infrastructure;
+  - at delivery, each reading is absent with the reason.
 - **A Project that pins no place is refused at cycle creation.** The Studio authority's rule `place_pinned` reads the
   place from the product view, built from the cycle's pinned revision, so no proposal or build is spent on a cycle
   whose every play would be refused.
@@ -2831,9 +2840,9 @@ reading the adapter for a second Project, before one existed. No play ran on a w
 | Seam | Pins another place | Pins none |
 |---|---|---|
 | Cycle creation | — | refused by `place_pinned`, as an authorization finding |
-| The place map's read, before a proposal | the state read doesn't complete, and the run fails as infrastructure (R5.39) | unreachable: creation refused it |
-| The in-cycle operation | its checks are not executed, and the run is blocked, never failed | unreachable: creation refused it |
-| The baseline step, and delivery's plays | the reading is for want of a worker (`tool_unready`), so the increment is retried (row 10) and then escalated (row 11), never repaired | unreachable: creation refused it |
+| The place map's read, before a proposal | the state read doesn't complete, and the run fails as infrastructure (R5.39) | as for another place |
+| The in-cycle operation | its checks are not executed, and the run is blocked, never failed. No in-run correction takes it up: the setup-failure correction needs a completed reading with no environment refusal | as for another place |
+| The baseline step, and delivery's plays | the reading is for want of a worker (`tool_unready`), so the increment is retried (row 10) and then escalated (row 11), never repaired | as for another place |
 
 **What it needs before a play.** Each Project that plays on Studio registers its place states as `/2` with its
 place's digest, on its owner's word (R5.46). The worker is deployed before the runtime: a worker built before this

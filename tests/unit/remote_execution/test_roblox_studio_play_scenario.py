@@ -426,26 +426,25 @@ async def test_what_cant_be_run_as_frozen_is_never_started(tmp_path, scenario, s
 
 
 @pytest.mark.parametrize(
-    ("place", "says", "the_macs"),
+    ("place", "says"),
     [
-        ("", "the request pins no place", False),
-        ("f" * 64, f"plays on place {'f' * 16}…, and this worker holds place {PLACE[:16]}…", True),
+        ("", "the request pins no place"),
+        ("f" * 64, f"plays on place {'f' * 16}…, and this worker holds place {PLACE[:16]}…"),
     ],
     ids=["no-place-pinned", "another-projects-place"],
 )
-async def test_a_request_for_a_place_the_worker_doesnt_hold_is_never_started(
-    tmp_path, place, says, the_macs
-):
+async def test_a_request_for_a_place_the_worker_doesnt_hold_is_never_started(tmp_path, place, says):
     """#3475. Bug caught: a second Project's play, sent while the worker holds the first one's
     place, synced its scripts into that place, played it and reported a result on a world it
-    never runs in; or the refusal routed as the work's, so the Campaign repaired a candidate for
-    the Mac holding another place."""
+    never runs in; or either refusal routed as the work's, so the Campaign spends a repair cycle
+    on a candidate that isn't at fault (continuation row 8) rather than retrying and
+    escalating."""
     world = _played(tmp_path)
 
     result = await _runner(world).run(_request(place=place))
 
     assert (result.status, says in result.reason) == (OperationStatus.NOT_EXECUTED, True)
-    assert result.tool_unready is the_macs
+    assert result.tool_unready is True
     # Refused before a session opened: Studio was never asked anything.
     assert not (tmp_path / "calls.log").exists()
 
