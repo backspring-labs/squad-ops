@@ -21,7 +21,7 @@ the manifest records the named version's hash, and a version no file holds is re
 any development profile requires them:
 
     python scripts/dev/run_authoring_replay.py --experiment roblox-skills-v1 \
-        --envelope env_… --envelope env_… --envelope env_… --skill-cases roblox-skills@1 \
+        --envelope env_… --envelope env_… --envelope env_… --skill-cases roblox-skills@6 \
         [--generations 3] [--seed 7] [--validity-only] [--private-skill-cases FILE] \
         [--product-checkout DIR [--spec-argv .tools/lune run tests/run.luau]]
 
@@ -318,13 +318,19 @@ def with_private_cases(cases, text: str, private, private_text: str) -> tuple[ob
 _OWN_NAME = re.compile(r'(?:\.Name\s*=\s*|\(\s*)"([A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)"')
 _LITERAL = re.compile(r'"((?:[^"\\\n]|\\.){12,200})"')
 _PRODUCT_SOURCE = (".luau", ".lua")
+#: A source file's name when it joins two capitalised words or more (`TideRules`): the product's
+#: own name for a module. One word (`Dock`, `init`, `loader`) is any game's.
+_OWN_MODULE = re.compile(r"^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+$")
+#: Where the repository's skills are, and the files of one that are text a model is shown.
+_SKILLSETS = ("src", "squadops", "prompts", "skillsets")
+_SKILL_TEXT = (".md", ".yaml", ".yml", ".txt", ".json", ".luau")
 
 
 def product_facts(checkout: Path) -> dict[str, frozenset[str]]:
-    """What a public cases file mustn't carry of the product (#3378), read from its checkout:
-    its files' paths, the names of that form its code gives by a literal, and the lines of three
-    words or more its code holds as literals."""
-    paths, names, lines = set(), set(), set()
+    """What a public cases file or skill mustn't carry of the product (#3378, #3470), read from
+    its checkout: its files' paths, its modules' names, the names of that form its code gives by a
+    literal, and the lines of three words or more its code holds as literals."""
+    paths, names, lines, modules = set(), set(), set(), set()
     for path in sorted(checkout.rglob("*")):
         relative = path.relative_to(checkout)
         if not path.is_file() or relative.parts[0].startswith("."):
@@ -332,12 +338,36 @@ def product_facts(checkout: Path) -> dict[str, frozenset[str]]:
         if len(relative.parts) > 1:
             paths.add(relative.as_posix())
         if path.suffix in _PRODUCT_SOURCE:
+            stem = path.name.split(".")[0]
+            if _OWN_MODULE.match(stem):
+                modules.add(stem)
             source = path.read_text(encoding="utf-8", errors="replace")
             names.update(_OWN_NAME.findall(source))
             lines.update(line for line in _LITERAL.findall(source) if len(line.split()) >= 3)
     # The runner's own default spec command names the stack's runner path: any product's.
     paths -= set(_SPEC_ARGV)
-    return {"path": frozenset(paths), "name": frozenset(names), "line": frozenset(lines)}
+    return {
+        "path": frozenset(paths),
+        "name": frozenset(names),
+        "line": frozenset(lines),
+        "module": frozenset(modules),
+    }
+
+
+def _whole(word: str, text: str) -> bool:
+    """Whether ``text`` holds ``word`` itself, and not a longer name that contains it."""
+    return re.search(rf"(?<![A-Za-z0-9_]){re.escape(word)}(?![A-Za-z0-9_])", text) is not None
+
+
+def _facts_said(text: str, facts: dict[str, frozenset[str]]) -> str:
+    """What ``text`` carries of the product, as counts by kind, or ``""``. Never the fact."""
+    counts = {
+        "path": sum(1 for p in facts["path"] if p in text),
+        "name": sum(1 for n in facts["name"] if _whole(n, text)),
+        "line": sum(1 for line in facts["line"] if line in text),
+        "module": sum(1 for m in facts["module"] if _whole(m, text)),
+    }
+    return ", ".join(f"{n} of its {kind}s" for kind, n in counts.items() if n)
 
 
 def product_fact_findings(cases_text: str, facts: dict[str, frozenset[str]]) -> list[str]:
@@ -350,18 +380,22 @@ def product_fact_findings(cases_text: str, facts: dict[str, frozenset[str]]) -> 
     comments = "\n".join(ln for ln in cases_text.splitlines() if ln.lstrip().startswith("#"))
     findings = []
     for where, text in [*blocks, ("its comments", comments)]:
-        counts = {
-            "path": sum(1 for p in facts["path"] if p in text),
-            "name": sum(
-                1
-                for n in facts["name"]
-                if re.search(rf"(?<![A-Za-z0-9_]){re.escape(n)}(?![A-Za-z0-9_])", text)
-            ),
-            "line": sum(1 for line in facts["line"] if line in text),
-        }
-        said = [f"{n} of its {kind}s" for kind, n in counts.items() if n]
+        said = _facts_said(text, facts)
         if said:
-            findings.append(f"{where}: {', '.join(said)}")
+            findings.append(f"{where}: {said}")
+    return findings
+
+
+def skill_fact_findings(repo: Path, facts: dict[str, frozenset[str]]) -> list[str]:
+    """Each file of the repository's skills that carries a fact of the product, by count and
+    kind (#3470). A skill is a prompt every run of its stack reads, on any product."""
+    root = repo.joinpath(*_SKILLSETS)
+    findings = []
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and path.suffix in _SKILL_TEXT:
+            said = _facts_said(path.read_text(encoding="utf-8", errors="replace"), facts)
+            if said:
+                findings.append(f"{path.relative_to(root).as_posix()}: {said}")
     return findings
 
 
@@ -373,6 +407,16 @@ def refuse_product_facts(cases_id: str, cases_text: str, checkout: Path) -> None
             f"--skill-cases {cases_id} carries the product's own structure, and the repository "
             f"is public: {'; '.join(findings)}. Move those cases to a file outside the "
             "repository and name it with --private-skill-cases."
+        )
+
+
+def refuse_product_facts_in_skills(checkout: Path) -> None:
+    """Stop a skills replay when a skill of the repository names the product's own structure."""
+    findings = skill_fact_findings(_REPO, product_facts(checkout))
+    if findings:
+        raise SystemExit(
+            "the repository's skills carry the product's own structure, and the repository is "
+            f"public: {'; '.join(findings)}. Write the skill's example on an invented name."
         )
 
 
@@ -792,6 +836,7 @@ def _skills_main(args, envelopes: list[dict], containers: dict[str, str]) -> int
     cases, text = skill_cases_text(args.skill_cases)
     if args.product_checkout:
         refuse_product_facts(args.skill_cases, text, args.product_checkout)
+        refuse_product_facts_in_skills(args.product_checkout)
     private_pins = None
     if args.private_skill_cases:
         private, private_text = private_cases_text(args.private_skill_cases)

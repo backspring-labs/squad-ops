@@ -278,6 +278,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **Two Roblox skills no longer carry a private product's own names** (#3470; SIP-0116 §17ad). The QA skill's
+  worked example was the opening of one of the product's spec files, and the shared Luau conventions skill used its
+  module names and one of its log lines. Both are rewritten on an invented mechanic. Versions 1 and 2 of the skills
+  replay's cases file, which each named one of its source files, are held outside the repository with version 3.
+  Given `--product-checkout`, a skills replay now also reads every file of the repository's skills, counts a
+  product's module names as its facts, and stops before anything runs when a skill carries one.
 - **CI installs Lune for a prose-only pull request too** (SIP-0118 R5.20's follow-up): the prose lane selects whole
   test files by what they name, and #3460 put tests that run Luau in one it selects. The install ran only for a
   diff that holds code, so every prose-only pull request after #3460 failed at those tests' setup. A guard now
