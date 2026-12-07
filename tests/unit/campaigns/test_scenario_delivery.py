@@ -100,6 +100,7 @@ def _scenarios(port=None, **overrides) -> ScenarioRuns:
         "increment_id": "inc_2",
         "dispatch_id": "run_2:eval",
         "owner": OWNER,
+        "place": "",  # the fixture provider holds no place
         **overrides,
     }
     return ScenarioRuns(port, **settings)
