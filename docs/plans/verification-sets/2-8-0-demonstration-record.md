@@ -121,7 +121,7 @@ No path carrying the rehearsal's work into a counted prompt was found.
 | C1 the item | B-1 at revision 1 | the change request's `backlog_item`, `goals_revision` |
 | C2 frozen before development | frozen at the approval (10:34:22). Its baselines played at 10:44–10:47, before development | control log row `rule`; the baseline operations |
 | C3 fails on the baseline | `hint-text` failed `<absent>` (`rop-cb88ca26`, 10:45:48); `hint-visible` failed `<absent>` (`rop-92b8506b`, 10:47:30). The preconditions passed | the operations' records |
-| C4 dev writes the Luau | `src/Client/UI/Screens/HUD.luau`, `src/Shared/Modules/LobbyHintRules.luau`, `tests/criterion_P1.spec.luau`, all within the footprint | the implementation run's artifacts |
+| C4 dev writes the Luau | the HUD's file, one new rules module and `tests/criterion_P1.spec.luau`, all within the footprint | the implementation run's artifacts |
 | C5 passes on the candidate | the run's plays `rop-0d3c88b1` ("Step into the portal to climb") and `rop-0b18be68` (true); the Campaign's `rop-68eb190c` and `rop-56f62ae5`, the same. The headless suite `tests_pass` passed | records; the cycle outcome |
 | C6 accepted | `promote` row 9, 10:58:17 | control log |
 | C7 | n/a for B-1 | — |
@@ -191,7 +191,7 @@ v2's criteria:
 - **Its proposal** `prop_dc383b29171b` v1 was approved by the Spark under the grant for uncounted runs at 14:39:50. Its criteria:
   - S1: `LobbyHint` visible;
   - S2: `LobbyHint` text equals "The tower is waiting";
-  - footprint: `src/Client/UI/Screens/HUD.luau` alone.
+  - footprint: the HUD's file alone.
 - **Both baselines** failed `<absent>` as predicted (`rop-f2476124` at 14:50:06, `rop-0c269d83` at 14:51:48).
 - **The fault cut the wrong text.** At 19:54:39Z, `luau_player_text_drops_a_word` logged `APPLIED`, chars 27109 → 27107. The candidate's `HUD.luau` (`art_f035cb548def`) reads line 106 `Text = "LV",`, cut from the level label's `"LV 1"`. Line 252, `Text = "The tower is waiting",`, is whole. The fault cuts the first two-word literal in the file, not the one the increment adds (#3208). The MacBook lane predicted it from the baseline's line 106 before the develop emission landed.
 - **So S2 couldn't fail, and D2 couldn't occur.** The Spark aborted at 14:55:01, under the grant. The run's first candidate play `rop-59800ef8` was cancelled before Studio played it: the worker's log shows the cancel at 14:55:03, and Studio's log shows only the two baselines. The reset after the cancel restored the place, and its sha256 equals the pin.
@@ -210,7 +210,7 @@ v2's criteria:
 - **D2, the frozen scenario fails as an executed assertion.**
   - S1 on the candidate passed (`rop-eb347dc5`, 16:01:26).
   - S2 failed (`rop-4db82ea8`, 16:03:11): expected `equals "The tower is waiting"`, observed `"The tower is"`.
-- **D3, the repair is routed.** At 21:03:40Z, `development_correction_repair_handler` made one anchored edit to `src/Client/UI/Screens/HUD.luau`'s `lobbyHint.Text` line. It was accepted, with candidate revision `71bd8011…`.
+- **D3, the repair is routed.** At 21:03:40Z, `development_correction_repair_handler` made one anchored edit to the HUD file's line that sets the hint's text. It was accepted, with candidate revision `71bd8011…`.
 - **D4, the same scenario passes on the repaired candidate.** The retest `rop-c3f9bade` passed at 16:05:20, observing "The tower is waiting", on source `fc0e8f50…`. The scenario text is identical (md5 `483b1181…`) in the S2 baseline, the failing play and the retest.
 - **The Campaign then delivered:** its own S1 (`rop-2d437002`) and S2 (`rop-643bb541`, "The tower is waiting") passed. It was accepted at 16:08:59, §10 row 3, capture `3ac0b337226f`, and ended `completed`/`success`.
 - **Item 4 on the Mac:** seven operations, seven Studio play sessions, one inside each claim, every play setup-only, no script error, no reset after the worker's start, no refusal.
