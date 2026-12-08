@@ -37,6 +37,7 @@ from squadops.remote_execution.models import (
     OperationStatus,
     RemoteOperationRequest,
     RemoteOperationResult,
+    ScriptError,
     reading_for_want_of_a_worker,
 )
 from squadops.remote_execution.registry import WorkerRegistry
@@ -682,3 +683,53 @@ async def test_the_send_an_agent_was_dispatched_reaches_the_request(held, metada
     else:
         assert result.status == "FAILED"
         assert failure in f"{result.error} {result.execution_evidence}"
+
+
+async def test_the_failure_analysis_is_shown_a_failed_play_without_its_provenance(held):
+    """#3515, the wiring: entered at this handler with a provider's result, as a play task is,
+    and read at the evidence the correction runner builds for the failure analysis. Bug caught:
+    a play's provenance shown to the model beside its failure. A provider said of a healthy
+    play that it hadn't needed to bring its editor to the front, as a field reading ``false``;
+    the analysis named it as the likely cause and the run ended as a plan defect. The record
+    itself keeps its provenance."""
+    from squadops.cycles.failure_evidence import build_failure_evidence
+    from squadops.tasks.models import TaskResult
+
+    hidden = AssertionRecord("map_opens", AssertionOutcome.FAILED, "false", "true", "client")
+    answer = lambda request: RemoteOperationResult(  # noqa: E731
+        OperationStatus.COMPLETED,
+        records=(hidden, SHOWN, CLOSES),
+        provider_version="fixture-editor@0.1",
+        ran_with={"window.raised": "false", **{f"digest.{n}": "ab" * 32 for n in range(12)}},
+        script_errors=(ScriptError("src/Client/Map.local.luau", 12, "attempt to index nil"),),
+        dispatch_id=request.dispatch_id,
+    )
+    result, _ = await _run(answer)
+    envelope = TaskEnvelope(
+        task_id="task-7", agent_id="eve", cycle_id="cyc_1", pulse_id="p", project_id="proj",
+        task_type="qa.run_remote_operation", correlation_id="c", causation_id=None,
+        trace_id="t", span_id="s", inputs={}, metadata={},
+    )  # fmt: skip
+
+    evidence = build_failure_evidence(
+        envelope,
+        TaskResult(task_id="task-7", status="FAILED", outputs=result.outputs, error=result.error),
+        prior_plan_deltas_count=0,
+    )
+
+    (records,) = [
+        a for a in evidence["rejected_artifacts"] if a["type"] == ASSERTION_RECORDS_ARTIFACT_TYPE
+    ]
+    shown = records["content_snippet"]
+    assert "window.raised" not in shown and "ran_with" not in shown
+    assert shown.startswith('{"status":"completed"')
+    # The error a script raised comes before the assertions it explains, and the failed
+    # assertion's own reading is inside what the model is shown.
+    assert '"message":"attempt to index nil"' in shown
+    assert shown.index('"script_errors"') < shown.index('"assertions"')
+    assert '"assertion_id":"map_opens"' in shown
+    assert '"observed":"false","outcome":"failed"' in shown
+    # The stored record is whole: its size is the record's, and it still names what it ran with.
+    stored = result.outputs["artifacts"][0]["content"]
+    assert records["size"] == len(stored)
+    assert json.loads(stored)["ran_with"]["window.raised"] == "false"

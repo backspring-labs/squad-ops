@@ -33,6 +33,10 @@ from squadops.cycles.scaffold_evidence import (
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.cycles.verification_normalize import row_is_blocking_failure
 from squadops.cycles.write_authorization import normalize_ws_path
+from squadops.remote_execution.models import (
+    ASSERTION_RECORDS_ARTIFACT_TYPE,
+    reading_for_diagnosis,
+)
 
 #: Check rows whose failure means the suite contradicts a declaration (the contract's
 #: pinned statuses, the manifest's field kinds, the manifest's DOM anchors — #668) — the
@@ -117,6 +121,16 @@ def prior_emission_history(
     return history
 
 
+def _as_it_is(content: str) -> str:
+    return content
+
+
+#: How an artifact's content is shown to the analysis, by its type, where that isn't the stored
+#: text's head. A play's assertion records lead with what a diagnosis reads and leave the
+#: play's provenance out (#3515); the size the evidence reports is still the stored text's.
+_SHOWN_AS = {ASSERTION_RECORDS_ARTIFACT_TYPE: reading_for_diagnosis}
+
+
 def build_failure_evidence(
     envelope: TaskEnvelope,
     result: TaskResult,
@@ -148,7 +162,7 @@ def build_failure_evidence(
         content = art.get("content", "")
         if isinstance(content, str):
             size = len(content)
-            snippet = content[:1500]
+            snippet = _SHOWN_AS.get(art.get("type", ""), _as_it_is)(content)[:1500]
         else:
             size = 0
             snippet = ""

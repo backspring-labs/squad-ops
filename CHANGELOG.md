@@ -285,6 +285,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **The failure analysis is shown a failed play's outcome and script errors, and not its provenance**
+  (SIP-0117 R5.52, #3515). It was shown the head of the play's stored reading: the tool's versions and digests
+  were inside its 1500-character window, and the play's status and the errors its scripts raised were past the
+  cut. In the 2.10 certification's second rehearsal the analysis took a provenance field for the cause of a
+  failure and the run ended as a plan defect. The stored record is unchanged.
 - **A play re-run inside a run carries the place its first dispatch pinned** (SIP-0117 R5.51, #3511). After a
   repair, a failed play is re-run on the repaired tree. That re-run's request pinned no place, so a worker that
   holds a place refused it before the editor was touched, and no in-run repair of a play could be shown to work.
