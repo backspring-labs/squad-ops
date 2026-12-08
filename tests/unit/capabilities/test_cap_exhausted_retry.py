@@ -148,6 +148,76 @@ async def test_without_a_renderer_to_state_the_fact_it_is_not_asked_again(caplog
 
 
 # ---------------------------------------------------------------------------------------------
+# #3494: the re-ask of an exhausted call is given a larger budget, where its bounds are known
+# ---------------------------------------------------------------------------------------------
+
+#: A model the registry knows, with a 65,536-token window.
+_SERVED = "qwen3.8-27b-tf-nvfp4"
+
+
+async def test_an_exhausted_call_the_provider_ended_at_its_limit_is_asked_again_with_twice_the_budget(
+    caplog,
+):
+    """Wiring, entered at ``handle``. Bug this catches: the re-ask repeating the call that just
+    failed. On the 2.10 certification's counted Campaign that second call wrote something 1 time
+    in 9; replayed at twice the budget, both calls finished reasoning."""
+    ctx, calls = _context(_AtCap("", Termination.LENGTH), _EDIT)
+    with caplog.at_level(logging.WARNING):
+        result = await DevelopmentCorrectionRepairHandler().handle(
+            ctx, {**_inputs(), "agent_model": _SERVED}
+        )
+
+    first, second = (kwargs["max_tokens"] for _messages, kwargs in calls)
+    assert second == 2 * first
+    assert f"This time the budget is {second}\ntokens." in calls[1][0][-1].content
+    assert calls[1][0][:-1] == calls[0][0], "the same call, with the fact appended"
+    assert {k: v for k, v in calls[1][1].items() if k != "max_tokens"} == {
+        k: v for k, v in calls[0][1].items() if k != "max_tokens"
+    }
+    assert result.success, result.error
+    assert f"cap={first} retry_cap={second}" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("termination", "model", "prompt_tokens", "cap", "regrown"),
+    [
+        (Termination.LENGTH, _SERVED, 29_000, 12_288, 24_576),  # twice, with room to spare
+        (Termination.LENGTH, _SERVED, 45_000, 12_288, 20_024),  # what the window leaves
+        (Termination.LENGTH, _SERVED, 53_000, 12_288, None),  # the window leaves no more
+        (Termination.LENGTH, _SERVED, None, 12_288, None),  # the prompt's size was not reported
+        (Termination.LENGTH, "a-model-nobody-registered", 29_000, 12_288, None),
+        (None, _SERVED, 29_000, 12_288, None),  # no ending reported: the token count is the cap
+        (Termination.LENGTH, _SERVED, 29_000, None, None),  # a call sent with no budget
+    ],
+)
+def test_the_larger_budget_is_given_only_inside_the_window_and_where_the_ending_was_reported(
+    termination, model, prompt_tokens, cap, regrown
+):
+    """Bugs caught: a re-ask whose prompt and budget together pass the served window, which the
+    provider refuses whole; and a larger budget on a provider that reports no ending, where the
+    caller reads the cap from the token count against the budget it asked for."""
+    response = MagicMock(termination=termination, prompt_tokens=prompt_tokens)
+
+    assert (
+        DevelopmentCorrectionRepairHandler._regrown_budget(
+            response, {"model": model, "max_tokens": cap}
+        )
+        == regrown
+    )
+
+
+async def test_a_re_ask_that_is_not_given_more_says_the_budget_it_has():
+    """The fact names the budget either way. Bug caught: a re-ask on a provider that reports no
+    ending told of a larger budget it was not given."""
+    ctx, calls = _context("cap", _EDIT)
+    await DevelopmentCorrectionRepairHandler().handle(ctx, _inputs())
+
+    first, second = (kwargs["max_tokens"] for _messages, kwargs in calls)
+    assert second == first
+    assert f"This time the budget is {first}\ntokens." in calls[1][0][-1].content
+
+
+# ---------------------------------------------------------------------------------------------
 # #2149: a call the budget stopped mid-block
 # ---------------------------------------------------------------------------------------------
 

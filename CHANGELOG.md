@@ -224,6 +224,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   held files that share its file name (#3382).
 
 ### Changed
+- **A call that spends its whole output budget reasoning is asked again with twice the budget** (#3494). The re-ask repeated the same call with a note to reason less; in the 2.10 certification's counted Campaign that second call wrote something 1 time in 9, and replayed at twice the budget both calls finished. The larger budget is bounded by what the model's window leaves after the prompt, and is given only where the provider reports how a generation ended; elsewhere the re-ask is as it was. The re-ask's fact names the budget it has. Every role gets it, so two squads on one model are still asked under one rule.
 - **An approval that cites a stored replay is checked against it** (SIP-0110 §5ax; #3205's last slice, the 2.10
   plan's item 9): a replay check whose reference is `replay:<id>` is refused unless that replay is the project's,
   completed, ran the revision being approved and authored at least once with the lesson handed in. An interrupted
