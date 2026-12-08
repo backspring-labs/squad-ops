@@ -202,7 +202,14 @@ async def test_a_fresh_proposal_is_shown_each_proposal_the_campaign_never_approv
             "prd_delta": [
                 {"id": "run-waitlist", "op": "add", "text": "A full run keeps a waitlist."}
             ],
-            "criteria": [{"id": "C1", "statement": "A join to a full run is waitlisted"}],
+            "criteria": [
+                {
+                    "id": "C1",
+                    "statement": "A join to a full run is waitlisted",
+                    "surface_kind": "endpoint",
+                    "surface": "POST /runs/{run_id}/join",
+                }
+            ],
         },
         {
             "proposal_id": "prop_badges",
@@ -228,6 +235,7 @@ async def test_a_fresh_proposal_is_shown_each_proposal_the_campaign_never_approv
         "  - classified `unclassified`: Priority order is none of the classes.\n"
         "  - it proposed PRD section `run-waitlist` (add): A full run keeps a waitlist.\n"
         "  - its criterion C1: A join to a full run is waitlisted\n"
+        "    - on endpoint `POST /runs/{run_id}/join`\n"
         "- `prop_badges` version 2, returned for revision and never approved, ruled on an "
         "earlier application. The supervisor's reason: The badge route names no criterion.\n"
         "  - classified `criteria_not_checkable`"

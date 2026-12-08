@@ -106,3 +106,100 @@ def test_a_ruling_on_an_earlier_application_says_so_and_its_run_stored_no_reques
         "- `p1` version 1, rejected, ruled on an earlier application. "
         "The supervisor's reason: Tier 2 before Tier 1."
     )
+
+
+def _criterion(criterion_id, kind, surface, scenario=None):
+    return SimpleNamespace(
+        id=criterion_id,
+        statement=f"{criterion_id} holds",
+        surface_kind=SimpleNamespace(value=kind),
+        surface=surface,
+        scenario=scenario,
+    )
+
+
+_OXYGEN = {
+    "named_assertion": "oxygen-text",
+    "assertions": [
+        {
+            "id": "panel-shown",
+            "observe": {"kind": "gui_state", "path": "Vitals", "state": "visible"},
+        },
+        {
+            "id": "oxygen-text",
+            "observe": {
+                "kind": "gui_state",
+                "path": "Vitals.Oxygen.Value",
+                "state": "text",
+                "context": "client",
+            },
+        },
+    ],
+}
+
+
+def test_a_fresh_proposal_is_shown_what_each_unapproved_criterion_observed():
+    """#3483: a returned version's scenario read the right instance, its revisions were spent
+    on something else, and the fresh proposal read the wrong one again. Bugs caught: a criterion
+    shown by its statement alone, which doesn't say where it looked; the first assertion shown
+    in place of the named one; a criterion with no scenario given a reading it never made."""
+    request = SimpleNamespace(
+        prd_delta=[],
+        criteria=[
+            _criterion("S1", "scenario", "Vitals.Oxygen.Value", _OXYGEN),
+            _criterion("P1", "package", "Shared"),
+        ],
+    )
+
+    shown = unapproved_proposal(_rule("p1", 3, "returned_for_revision"), request, current_tree="t1")
+
+    assert shown["criteria"] == [
+        {
+            "id": "S1",
+            "statement": "S1 holds",
+            "surface_kind": "scenario",
+            "surface": "Vitals.Oxygen.Value",
+            "named_assertion": "oxygen-text",
+            "reads": _OXYGEN["assertions"][1]["observe"],
+        },
+        {"id": "P1", "statement": "P1 holds", "surface_kind": "package", "surface": "Shared"},
+    ]
+    assert unapproved_lines([shown]).splitlines()[1:] == [
+        "  - its criterion S1: S1 holds",
+        "    - on scenario `Vitals.Oxygen.Value`",
+        "    - its named check `oxygen-text` read gui_state (context `client`, "
+        "path `Vitals.Oxygen.Value`, state `text`)",
+        "  - its criterion P1: P1 holds",
+        "    - on package `Shared`",
+    ]
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        {"named_assertion": "gone", "assertions": _OXYGEN["assertions"]},
+        {"named_assertion": "oxygen-text", "assertions": [{"id": "oxygen-text"}]},
+        {"named_assertion": "oxygen-text"},
+        "not a declaration",
+    ],
+    ids=[
+        "names-none-it-holds",
+        "an-assertion-with-no-observation",
+        "no-assertions",
+        "not-an-object",
+    ],
+)
+def test_a_stored_scenario_that_names_no_reading_is_shown_without_one(scenario):
+    """Edge: a request stored before the seam held scenarios to their shape, or one the seam
+    refused. Bug caught: the launch of the next proposal failing on an old record."""
+    request = SimpleNamespace(prd_delta=[], criteria=[_criterion("S1", "scenario", "X", scenario)])
+
+    shown = unapproved_proposal(_rule("p1", 1, "rejected"), request, current_tree="t1")
+
+    assert shown["criteria"] == [
+        {"id": "S1", "statement": "S1 holds", "surface_kind": "scenario", "surface": "X"}
+    ]
+    assert unapproved_lines([shown]).splitlines()[1:] == [
+        "  - its criterion S1: S1 holds",
+        "    - on scenario `X`",
+    ]

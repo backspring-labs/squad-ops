@@ -142,7 +142,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a Campaign on a repository-backed Project, point 3's route rendering on a product: the profile's client routes rendered on the candidate, started in the sandbox from contract 7's start, read by the evaluator image's Chromium and judged by their views' root anchors (§24bv point 3, §24cl item 6, §24co; SIP-0102 §11k) | **shipped** | 2.5.0, PR #2777 |
 | a page criterion on a repository-backed change request names its view's anchor (required on a page the change adds, refused on one the profile judges), and a route the request adds is judged by it, so it can hold; an added page whose path needs a seed is refused, and a dev repair keeps the anchors (§24co item 11's remainder, §24cp items 1–5) | **shipped** | 2.5.0, PR #2780, closes #2779 |
 | a seed for a page a repository-backed change request adds whose path has a parameter, so it can be read instead of refused (§24cp item 5) | **placed** (re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): a design change to §7.2's change request, which needs its own design and an outside review; until then the refusal stands. Then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11), for the same reason. Then re-placed from 2.10 by the owner's ruling of 2026-12-06, in the Spark session ("Agree on all", to the Spark lane's recommendation to move it to 2.11): 2.10 is a game-development line, what is left of it goes to the certification, and the item still needs its own design and an outside review) | 2.11.0, #2781 |
-| a Campaign's contribution carries no SquadOps scenario file into the product: the files the framework places under its scenario directory (#3044) are left out of the review request, and the Campaign's replay of earlier criteria reads them from its own record (the owner's ruling of 2026-12-06, which applies SIP-0117 R5.46's rule to these files) | **placed** | 2.10.0, #3468 |
+| a Campaign's contribution carries no SquadOps scenario file into the product: the files the framework places under its scenario directory (#3044) are left out of the review request, and the Campaign's replay of earlier criteria reads them from its own record (the owner's ruling of 2026-12-06, which applies SIP-0117 R5.46's rule to these files) | **placed** | 2.10.0, #3468: built by §24es; open until a Campaign's branch on a played product is read to carry none |
 | the anchors of pages earlier increments added, carried into a repository-backed proposal's input, so the rails and the renderer check an added page's anchor against them (§24cp; §24dq: the accepted-page inventory, recorded at promotion, read by the rails, the proposer and acceptance; §24dr: held against the candidate's own pages, refreshed at each promotion, and refused rather than read empty across a deploy) | **shipped** | 2.7.0, PR #2998, closes #2783 |
 | the accepted-page inventory across Campaigns on one product: a second Campaign shown the pages an earlier one's increments added (§24dq, not built) | **unplaced**: for the supervisor to place | #2997 |
 | retiring a page from the accepted-page inventory, and re-rendering the accepted pages at a rebase onto a moved upstream (§24dq, not built) | **unplaced, deliberately**: a removed accepted page is rejected, as a removed pinned route is, until a change request can say it retires one | §24dq |
@@ -8051,3 +8051,99 @@ reader reads the same stored records and exits 0, and the plays and the prompt w
 
 **Who ruled:** the owner set #3272's done-when (§24eo). The Spark lane ran the proof and read it. The MacBook lane
 ran the worker, and read the reader's correction before it merged.
+
+### 24es. A scenario's declaration is the change request's, and no tree of the product holds it (2026-12-06, §8.1, §8.2, §24ci (b); SIP-0117 R5.46; #3044, #3053, #3468)
+
+**What was wrong.** #3044 made a scenario criterion's declaration a file the framework wrote into the delivered
+candidate, under its scenario directory. An accepted increment's commit therefore held it, the campaign branch held
+it, and the review request pushed from that branch (§24ci (b)) would have stored a SquadOps file with the product.
+Read in the code on 2026-12-06; no contribution was read to carry one.
+
+**Who ruled.** The owner, 2026-12-05, for the place states: no SquadOps file is stored with the product (SIP-0117
+R5.46). On 2026-12-06, asked about these files, the owner ruled the same for them. The two lanes agreed the way to
+meet it on #3468: the declaration never enters a tree the product is contributed from, and everything that plays
+one takes it from the approved change request. The other way, leaving the files out at the push, was the smaller
+change and was not taken: a filter at one exit leaks at the next exit somebody adds.
+
+**What changed.**
+- **Delivery lays no declaration.** `placed_framework_files` returns the page loaders only (those are #3473's).
+- **Acceptance is handed the declarations.** `evaluate_on_runner` takes them from the approved change request
+  (`increment_scenario_files`), and a new scenario's discrimination and a replaced scenario's renewal freeze their
+  one-file bundle from that text. A scenario criterion the change request placed no declaration for is `not_run`,
+  and says so.
+- **A squad changes nothing under the scenario directory.** Whatever a task writes or removes there is left out
+  of the candidate and named in the verification record's `left_out`. That holds in a product that already has the
+  directory, where the path would otherwise read as one of the product's own.
+
+**Every seam that reads a declaration, and where it reads it from now:**
+
+| seam | reads the declaration from | on a tree without the file |
+|---|---|---|
+| the baseline step, before development | the approved change request, as before | unchanged |
+| the in-cycle play (the qa task's remote operation) | the envelope's scenario, set from the change request, and laid into the tree staged for the play | unchanged: the staged tree is built for the play |
+| a new scenario's discrimination, at delivery | the approved change request (was: the candidate) | played on both sides |
+| a replaced scenario's renewal, at delivery | the approved change request (was: the candidate) | frozen anew |
+| an earlier increment's scenario, replayed on a later candidate | its stored frozen bundle, as before | unchanged |
+| the check on changed verifiers | skips a path the candidate lacks, as before | says nothing |
+| the plan gate | the change request's footprint; a task that names a declaration is refused, as before | unchanged |
+| source delivery | nothing; it leaves out what a squad wrote there | names the path in `left_out` |
+| the review request and `campaigns contribute` | the campaign branch as it stands | carries no declaration |
+
+**The overlay is not the product's tree.** A play is staged on an overlay: the tree under judgement with the
+criterion's bundle laid on it. That tree is sent to the worker, read once and discarded. It is never committed and
+is nothing a Campaign contributes.
+
+**The path stays as an address.** `scenario_criterion_path` still names each declaration in the change request's
+footprint, in its bundle and in a staged tree. Only the write into the delivered candidate is gone.
+
+**What it does not do.**
+- It removes nothing from a product. A declaration an earlier contribution left in a product's own repository
+  stays until its owner removes it.
+- The page loaders the same writer lays into a web product are still written (#3473, for 2.11's intake).
+
+**Evidence.** Three wiring tests: `deliver_source_change` into a git clone, whose captured commit holds no file
+under the directory while the squad's change beside it lands; `evaluate_product_increment` on a candidate with no
+declaration, which plays both sides and reads the criterion met; and a declaration a squad wrote into the candidate,
+which is never the one played. The first fails on the code before this section.
+
+**Not yet shown:** a closed Campaign's branch on a played product, and a second increment replaying the first's
+frozen scenario with the file absent. Both are read at the certification's first rehearsal, and #3468 stays open
+until they are.
+
+### 24et. A fresh proposal is shown what each unapproved criterion observed (2026-12-06, §24bu, §9.5; #3483)
+
+**What main did.** §24bu shows a fresh proposal each proposal its campaign never approved: the ruling's reason, its
+PRD sections, and each criterion's id and statement. A criterion's statement says what it claims, and not where it
+looked: its surface, and for a scenario criterion the observation its named assertion makes.
+
+**The evidence.** The 2.10 shakeout of 2026-12-06 (`cmp_b40cc0a621bb`, uncounted, on `dep_73f0f343d10e`):
+- a proposal was returned three times. Its first version's scenario read an instance that never shows the value the
+  criterion is about; by its third version the scenario read the right one;
+- the third return was for something else, and it spent the proposal's revisions (§9.5), so the cycle failed and row 6
+  launched a fresh proposal;
+- the fresh proposal's scenario read the instance the first version had been returned for. It had been shown the last
+  ruling's reason, which said the scenario was now right, and the criterion's statement, which names no instance.
+
+**What changed.** Each criterion of an unapproved proposal is shown with:
+- its surface kind and its surface, as authored;
+- for a scenario criterion, its named assertion's id and that assertion's observation, every argument as authored.
+
+It is read from the same ruled change request §24bu reads (`unapproved_proposals.unapproved_proposal`). A stored
+scenario that names no assertion it holds is shown without a reading, never refused: the next proposal's launch
+doesn't fail on an old record.
+
+**Unchanged:** which proposals are shown and how many, the ruling's reason and classification, what a revision is
+shown (the whole returned change request, §9.2), and the copy rule for a goal's statement. Nothing of the product is
+shown that the proposer's own earlier version didn't hold.
+
+**Not built here:** a returned proposal's earlier versions. One entry per proposal, by its last ruling, stands.
+
+**Evidence.**
+- `tests/unit/campaigns/test_progress.py::test_a_rejected_proposals_reason_reaches_the_fresh_proposal_after_it`
+  enters at the completion hook, and row 6's launch block carries each criterion's surface from the ruled document.
+- `tests/unit/capabilities/test_strategy_propose_increment.py::test_a_fresh_proposal_is_shown_each_proposal_the_campaign_never_approved`
+  enters at the proposal handler, and the rendered prompt holds the surface's line.
+- `tests/unit/campaigns/test_unapproved_proposals.py`: the named assertion's observation, not the first one's, and
+  four stored shapes that name no reading.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, as a correction to §24bu found on the shakeout.

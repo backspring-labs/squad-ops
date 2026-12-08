@@ -283,6 +283,19 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A `qa.test` prompt and its repair show the file the task names, whatever its size** (#3486). A suite's prompt showed a file its task named only up to 16,000 characters, the cap set for a file a suite imports; past that it gave the file's name and size. A plan named one config file of 26,529 characters for a spec that asserts nineteen of its values, so the values were invented on the first writing and on each of three repairs, and the 2.10 shakeout of 2026-12-06 ended with nothing delivered. The files a task names are now shown whole while together they fit half of what a prompt shows of a product (48,000 characters), smallest first; one that doesn't fit is named with its size. A file reached only by an import keeps the 16,000 cap. A qa repair is shown the same files by the same rule: it carries the plan's sources for the failed task, which it didn't before, and reads the task's words.
+- **A fresh proposal is shown what a returned proposal observed** (#3483). After a proposal's revisions are spent, the next proposal was shown each unapproved proposal's ruling and its criteria's statements, and nothing of where a criterion looked. Each criterion is now shown with its surface, and a scenario criterion with what its named check read. Found on the 2.10 shakeout of 2026-12-06: a returned version's scenario read the right instance, and the fresh proposal after it read the wrong one again.
+- **Two Roblox skills no longer carry a private product's own names** (#3470; SIP-0116 §17ad). The QA skill's
+  worked example was the opening of one of the product's spec files, and the shared Luau conventions skill used its
+  module names and one of its log lines. Both are rewritten on an invented mechanic. Versions 1 and 2 of the skills
+  replay's cases file, which each named one of its source files, are held outside the repository with version 3.
+  Given `--product-checkout`, a skills replay now also reads every file of the repository's skills, counts a
+  product's module names as its facts, and stops before anything runs when a skill carries one.
+- **A scenario's declaration is no longer written into the product's tree** (SIP-0109 §24es, #3468): delivery
+  wrote each scenario criterion's declaration into the candidate, so an accepted increment's commit, and the review
+  request pushed from it, would have stored a SquadOps file with the product. Acceptance now reads the declaration
+  from the approved change request, and a squad's write under the scenario directory is left out and named. The
+  live reading on a Campaign's branch is owed at the certification's first rehearsal.
 - **CI installs Lune for a prose-only pull request too** (SIP-0118 R5.20's follow-up): the prose lane selects whole
   test files by what they name, and #3460 put tests that run Luau in one it selects. The install ran only for a
   diff that holds code, so every prose-only pull request after #3460 failed at those tests' setup. A guard now

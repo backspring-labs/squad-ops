@@ -77,8 +77,34 @@ def unapproved_proposal(
         shown["prd_delta"] = [
             {"id": s.id, "op": s.op.value, "text": s.text} for s in request.prd_delta
         ]
-        shown["criteria"] = [{"id": c.id, "statement": c.statement} for c in request.criteria]
+        shown["criteria"] = [
+            {
+                "id": c.id,
+                "statement": c.statement,
+                # #3483: what the criterion observed, which its statement doesn't say. A fresh
+                # proposal otherwise loses a correction the returned version's scenario held.
+                "surface_kind": c.surface_kind.value,
+                "surface": c.surface,
+                **_named_reading(c.scenario),
+            }
+            for c in request.criteria
+        ]
     return shown
+
+
+def _named_reading(scenario: Mapping[str, Any] | None) -> dict[str, Any]:
+    """What a scenario criterion's named assertion read, as authored: its id and its
+    observation. Empty for a criterion with no scenario, and for a declaration that names no
+    assertion it holds (the seam refuses that one; a stored request is shown as it is)."""
+    if not isinstance(scenario, Mapping):
+        return {}
+    named = scenario.get("named_assertion")
+    for assertion in scenario.get("assertions") or ():
+        if isinstance(assertion, Mapping) and assertion.get("id") == named:
+            observe = assertion.get("observe")
+            if isinstance(observe, Mapping):
+                return {"named_assertion": str(named), "reads": dict(observe)}
+    return {}
 
 
 def _one_line(text: Any) -> str:
@@ -109,4 +135,19 @@ def unapproved_lines(entries: Sequence[Mapping[str, Any]]) -> str:
             )
         for c in e.get("criteria") or ():
             lines.append(f"  - its criterion {c['id']}: {_one_line(c['statement'])}")
+            if c.get("surface"):
+                lines.append(f"    - on {c.get('surface_kind')} `{_one_line(c['surface'])}`")
+            if c.get("reads"):
+                lines.append(
+                    f"    - its named check `{c.get('named_assertion')}` read "
+                    f"{_observation(c['reads'])}"
+                )
     return "\n".join(lines)
+
+
+def _observation(observe: Mapping[str, Any]) -> str:
+    """An observation on one line, its kind first and every argument after, as authored."""
+    arguments = ", ".join(
+        f"{key} `{_one_line(value)}`" for key, value in sorted(observe.items()) if key != "kind"
+    )
+    return f"{_one_line(observe.get('kind'))} ({arguments})"

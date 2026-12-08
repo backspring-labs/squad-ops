@@ -145,7 +145,7 @@ class ArtifactFilter:
 #: carries, the evaluation tree's and the curated context's alike. A resolution past it is refused
 #: by name, never cut short (:class:`ContentsOverLimit`): a task given part of a tree reads it as
 #: the whole. The executor and the size preflight (#2889) both refuse here. What a prompt shows is
-#: bounded by the composer's budget, never by this. It was 512 KB, and z_tower-ascension's 2.3 MB of
+#: bounded by the composer's budget, never by this. It was 512 KB, and the first played product's 2.3 MB of
 #: source and config is the measured product (2026-11-16); the checkout cap leaves room under it for
 #: the squad's own files (``projects.checkout.MAX_WORKSPACE_BYTES``).
 ARTIFACT_CONTENTS_LIMIT_BYTES = 4 * 1024 * 1024
@@ -901,6 +901,9 @@ REPAIR_PRESENCE_KEYS: tuple[str, ...] = (
     # #2612 (SIP-0112 H.23): a source-backed run's view of the product, which a repair's removal
     # is judged against. No repair prompt renders it.
     "source_repository",
+    # #3486: the plan's own sources for the failed task. A qa repair is shown the one its task
+    # names, as the suite's first author was (``repair_prompt_contents.imported_files``).
+    "implementation_artifacts",
 )
 
 #: #1264: the failed task's own emitted files, forwarded to its repair from the failed

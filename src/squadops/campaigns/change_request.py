@@ -104,7 +104,9 @@ class DeltaTarget(StrEnum):
     ERROR_CODE = "error_code"  # by code
 
 
-#: #3044: where the framework places a scenario criterion's declaration in a product's tree.
+#: #3044: the directory a scenario criterion's declaration is addressed under: its place in the
+#: change request's footprint and in a tree staged for a play. No tree the product is contributed
+#: from holds a file there (SIP-0109 §24es, #3468).
 SCENARIO_CRITERIA_DIR = ".squadops/scenarios"
 
 
@@ -1033,8 +1035,9 @@ def _review_actions(actions: Sequence[Mapping[str, Any]]) -> str:
 
 def placed_scenarios(request: ChangeRequest) -> dict[str, str]:
     """#3044: each scenario criterion's declaration, as the framework writes it, by its placed
-    path: the canonical text its digest is taken over. The framework's files, as page loaders
-    are, laid into every tree the scenario is run on and into the delivered candidate."""
+    path: the canonical text its digest is taken over. The framework's own, read from the change
+    request by everything that plays one and laid only into a tree staged for a play: never into
+    the delivered candidate, so never into what a Campaign contributes (SIP-0109 §24es)."""
     return {
         scenario_criterion_path(c.id): canonical_text(c.scenario)
         for c in request.criteria
@@ -1876,12 +1879,13 @@ def _unseedable(route: str) -> bool:
 
 
 def is_scenario_path(path: str) -> bool:
-    """Whether ``path`` is where the framework places scenario declarations (#3044)."""
+    """Whether ``path`` is under the directory scenario declarations are addressed by (#3044)."""
     return path.startswith(SCENARIO_CRITERIA_DIR + "/")
 
 
 def scenario_criterion_path(criterion_id: str) -> str:
-    """Where the framework places a scenario criterion's declaration in the product's tree."""
+    """The path a scenario criterion's declaration is addressed by: in its change request, its
+    one-file bundle and a tree staged for its play. The product's tree holds none (§24es)."""
     return f"{SCENARIO_CRITERIA_DIR}/{CRITERION_STEM}{criterion_module_name(criterion_id)}.json"
 
 

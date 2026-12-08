@@ -96,7 +96,7 @@
 - The 2.6 Roblox spike (`docs/plans/roblox-spike-2-6.md`, #2895): pure-Luau logic tests run headless on the Spark
   under Lune, and anything that touches the engine needs Studio. Its gaps are #2906.
 - Prior art on the MacBook: a working client for Roblox Studio's built-in MCP server, in the target game's
-  repository (`art/studio-bridge/studio_mcp.py`). S1 re-verified the installed tools (38) and their schemas
+  repository (one script under its art tooling). S1 re-verified the installed tools (38) and their schemas
   directly, through Studio's stdio proxy.
 
 ## 1. The claim

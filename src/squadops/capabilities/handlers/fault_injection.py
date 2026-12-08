@@ -486,7 +486,7 @@ def _luau_text_drops_a_word(path: str, body: str, product: Mapping[str, str] | N
 
     **A text the product already holds is left alone** (#3208). ``product`` is the text the
     product holds for each path, and a literal on a line its file already has is an existing
-    element's, which no criterion of this change reads. On z_tower's HUD the file's first text
+    element's, which no criterion of this change reads. On the first played product's HUD the file's first text
     is the level label, 146 lines above the hint the diagnostic's increment added: the cut
     landed there, the scenario passed and no repair was asked for. A path ``product`` doesn't
     hold is a new file, and every line of it is the change's."""
@@ -610,8 +610,8 @@ def _luau_rule_number_is_off_by_one(content: str, product: Mapping[str, str] | N
 
 #: #3222 (the 2.8.1 plan's item 5): the line a client script gets, which throws where the engine loads
 #: the script and nowhere else. ``typeof(game)`` is ``"Instance"`` only where ``game`` is the
-#: engine's DataModel: the product's headless loader builds ``game`` as a table (z_tower's
-#: ``tests/loader.luau``), so its specs load the file and pass, and only the play meets the throw.
+#: engine's DataModel: the product's headless loader builds ``game`` as a table (the first played product's
+#: ``tests/harness.luau``), so its specs load the file and pass, and only the play meets the throw.
 #: Named for the marker, so a console line or a diff reads as injected, never as the squad's.
 #:
 #: #3272: the thrown text ends with its run's own mark (``run_mark``), which ``inject`` puts in
@@ -638,7 +638,7 @@ def _luau_client_throws_at_start(content: str) -> str:
     """The emission with its first client script made to throw where the engine loads it, or
     unchanged when the change touches no client script.
 
-    Rehearsal 3's B-2 shape (#3200): the candidate's ``HUD.luau`` threw at the client's start, so
+    Rehearsal 3's B-2 shape (#3200): the candidate's ``Scoreboard.luau`` threw at the client's start, so
     the title screen never appeared and every play read ``setup_failed`` where the baseline's had
     been met. Not executed, so the cycle reads ``blocked_unverified`` and a Campaign routes it to
     §10 row 8, which is what the diagnostic is about. A spec that failed would read ``rejected``
@@ -977,7 +977,7 @@ FAULTS: dict[str, Fault] = {
         task=TaskType.DEVELOPMENT_DEVELOP,
         transform=_luau_client_throws_at_start,
         found_in="#3200 — the 2.8 demonstration's rehearsal 3, B-2 (cyc_4c0ec08c327d): the "
-        "candidate's HUD.luau threw at the client's start and every play read setup_failed",
+        "candidate's Scoreboard.luau threw at the client's start and every play read setup_failed",
         exercises="#3222: the increment's plays read not executed where the baseline's setup was "
         "met, the cycle ends blocked_unverified, the Campaign routes §10 row 8, and its repair "
         "cycle, built without the fault, passes the same frozen scenarios",

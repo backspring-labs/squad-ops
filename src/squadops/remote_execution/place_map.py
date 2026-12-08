@@ -604,7 +604,7 @@ def value_lines(place_map: PlaceMap) -> list[str]:
 
 
 #: The proposer's view's budget, in characters of the instances and values it lists. A map
-#: read from a whole place holds far more (Tower Ascension's, about 13,000 instances a state).
+#: read from a whole place holds far more (the first played product's, about 13,000 instances a state).
 VIEW_CHARS = 30_000
 #: How many names of a path name the container an instance or value the view leaves out is
 #: counted under, and how many containers it names before it sums the rest.
@@ -962,7 +962,7 @@ def assembled_map(
 
 #: A state read's evidence (R5.39): its instances and values as JSON, gzipped and base64-encoded,
 #: in as many parts as the evidence limit needs, each named ``place_state.<n>-of-<total>.gz.b64``.
-#: A whole place's state is about 4 MB as JSON and 200 KB as one part (Tower Ascension, 2026-11-29).
+#: A whole place's state is about 4 MB as JSON and 200 KB as one part (the first played product, 2026-11-29).
 STATE_EVIDENCE_PREFIX = "place_state."
 STATE_EVIDENCE_MEDIA_TYPE = "application/gzip+base64"
 

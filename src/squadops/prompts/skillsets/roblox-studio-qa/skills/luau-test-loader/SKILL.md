@@ -7,7 +7,7 @@ description: Writes a Roblox game's headless Luau tests as tests/*.spec.luau fil
 
 The product runs its own tests: `lune run tests/run.luau` runs every `tests/*.spec.luau`, and
 `lune run tests/run.luau tests/X.spec.luau` runs one. You write spec files. You never write or
-change `tests/run.luau` or `tests/loader.luau`: they belong to the product.
+change `tests/run.luau` or any file under `tests/` that isn't a spec: they belong to the product.
 
 **The product's own specs come first.** Where the specs you are shown are run another way, or
 use other globals than the ones below, write yours as they are written. A spec's file is placed
@@ -31,34 +31,34 @@ spec requires a module by the same path the game's own code uses.
 
 ## A worked spec
 
-The product's `tests/LivesRules.spec.luau` begins like this:
+A spec for a module the game already has. The names are illustrative: use the module's own.
 
 ```luau
 local Shared = game:GetService("ReplicatedStorage").Shared
-local Rules = require(Shared.Modules.LivesRules)
-local Config = require(Shared.Config.LivesConfig)
+local Rules = require(Shared.Modules.PlotRules)
+local Config = require(Shared.Config.PlotConfig)
 
-local profile
+local garden
 
 beforeEach(function()
-	profile = { Lives = Rules.New() }
+	garden = { Plots = Rules.New() }
 end)
 
-test("dying on a floor costs one life and records the floor", function()
-	check.truthy(Rules.Die(profile, 3), "Die returns true")
-	check.equal(profile.Lives.Remaining, Config.StartingLives - 1, "lives left")
-	check.equal(profile.Lives.DeathFloor, 3, "death floor")
+test("planting a plot uses one seed and records the day", function()
+	check.truthy(Rules.Plant(garden, 3), "Plant returns true")
+	check.equal(garden.Plots.Seeds, Config.StartingSeeds - 1, "seeds left")
+	check.equal(garden.Plots.PlantedOn, 3, "day planted")
 end)
 
-test("a death that is already pending can't be charged twice", function()
-	Rules.Die(profile, 3)
-	check.falsy(Rules.Die(profile, 3), "second Die")
-	check.equal(profile.Lives.Remaining, Config.StartingLives - 1, "lives left")
+test("a plot already planted can't be planted twice", function()
+	Rules.Plant(garden, 3)
+	check.falsy(Rules.Plant(garden, 3), "second Plant")
+	check.equal(garden.Plots.Seeds, Config.StartingSeeds - 1, "seeds left")
 end)
 ```
 
 What it shows:
-- values come from the module's own config (`Config.StartingLives`), so a tuning change doesn't
+- values come from the module's own config (`Config.StartingSeeds`), so a tuning change doesn't
   break the test;
 - each test builds fresh state in `beforeEach`;
 - each check has a label, which is what a failure prints.
