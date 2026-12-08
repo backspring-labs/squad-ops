@@ -18,6 +18,7 @@ from squadops.campaigns.change_request import (
     ProductContext,
     ProposalContext,
     RefusalKind,
+    authored_view,
     content_hash,
     load_stored_change_request,
     stored_change_request,
@@ -150,6 +151,54 @@ def test_the_products_own_tests_are_the_scopes_and_the_placed_criterion_file_is_
     assert "checks/check_report.py" in out.detail and "tally/report.py" not in out.detail
     assert placed_only.accepted, placed_only.refusals
     assert widened.accepted, widened.refusals
+
+
+def test_a_footprint_naming_its_own_placed_criterion_file_is_the_request_without_it():
+    """#3493: the framework appends each placed criterion file to the footprint, so a request that
+    names one asks for what it would get. Bugs caught: the placed file read against the scope, so
+    a revision that kept the footprint it was shown is refused for the framework's own file; and
+    the excuse reaching a test path the framework places nothing at."""
+    plain = validate_proposal(_request(), _context()).change_request
+    naming_placed = _request(footprint=["tally/report.py", "checks/check_criterion_R1.py"])
+    naming_another = _request(footprint=["tally/report.py", "checks/check_criterion_R2.py"])
+
+    accepted = validate_proposal(naming_placed, _context())
+    refused = validate_proposal(naming_another, _context())
+
+    assert accepted.accepted, accepted.refusals
+    assert accepted.change_request == plain
+    [out] = [r for r in refused.refusals if r.kind is RefusalKind.OUT_OF_SCOPE]
+    assert "checks/check_criterion_R2.py" in out.detail and "leave those out" in out.detail
+    assert "tally/report.py" not in out.detail.split("outside the objective")[0]
+
+
+def test_a_stored_request_shown_for_revision_is_as_authored_and_passes_the_rails_again():
+    """#3493, entered where the gate builds a revision's block (``authored_view``) and fed back
+    through the rails the revision meets. Bug caught: the revision shown the stored document, whose
+    derived fields and placed criterion file it is refused for keeping (``authored_derived_field``
+    on basis, criterion_files and goals_revision, then ``out_of_scope``)."""
+    first = validate_proposal(_request(), _context()).change_request
+    stored = stored_change_request(first)
+
+    shown = yaml.safe_load(authored_view(stored))
+    again = validate_proposal(shown, _context())
+
+    assert shown["footprint"] == ["tally/report.py"]
+    assert not {
+        "basis", "criterion_files", "goals_revision", "content_hash",
+        "proposal_id", "version", "baseline_tree",
+    } & set(shown)  # fmt: skip
+    assert again.accepted, again.refusals
+    assert again.change_request == first
+    # The stored document itself is what the rails refuse: the defect, on the same input.
+    kept = validate_proposal(yaml.safe_load(stored), _context())
+    assert [r.kind for r in kept.refusals] == [RefusalKind.AUTHORED_DERIVED_FIELD]
+
+
+def test_a_document_that_is_no_mapping_is_shown_as_it_is():
+    """Bug caught: a stored artifact that isn't a change request raising inside the gate, where
+    the loader's own refusal should name it."""
+    assert authored_view("- not\n- a request\n") == "- not\n- a request\n"
 
 
 @pytest.mark.parametrize(

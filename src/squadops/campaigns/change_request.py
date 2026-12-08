@@ -690,6 +690,23 @@ def role_view(document: str) -> str:
     return _dumped({k: v for k, v in data.items() if k != "moves_goals"})
 
 
+def authored_view(document: str) -> str:
+    """A stored change request as its proposer is shown it to revise (§9.2, #3493): as authored.
+    The stored document carries what the rails added: the fields the framework derives, and on a
+    campaign branch each placed criterion file at the end of the footprint. A revision that kept
+    either was refused (``authored_derived_field``, ``out_of_scope``) for the text it was told was
+    its own. For showing only: its hash is the whole request's, so it is never loaded back."""
+    data = yaml.safe_load(document)
+    if not isinstance(data, dict):
+        return document
+    basis = IncrementBasis(data.get("basis") or IncrementBasis.MANIFEST)
+    placed = {f["path"] for f in data.get("criterion_files") or ()}
+    shown = {k: v for k, v in data.items() if k not in _derived_fields(basis)}
+    if "footprint" in shown:
+        shown["footprint"] = [p for p in shown["footprint"] if p not in placed]
+    return _dumped(shown)
+
+
 def _authored_fields(payload: dict) -> dict:
     """``payload`` without what a request before them never carried, when it is empty: absent, as
     in every request before §4.5 (``moves_goals``), §24bv point 5 (``basis``,
@@ -1549,17 +1566,9 @@ def _validate_product_proposal(
                 "product's files (path globs) the change touches",
             )
         )
-    outside = outside_allowed_scope(footprint, context.allowed_scope, stack="")
-    if outside:
-        refusals.append(
-            ProposalRefusal(
-                RefusalKind.OUT_OF_SCOPE,
-                f"the footprint reaches {', '.join(outside)}, outside the objective's allowed "
-                f"scope ({', '.join(context.allowed_scope)}); a proposal is refused, never "
-                "trimmed. Each criterion's own test file is the framework's and is not read "
-                "against the scope; every other file, the product's own tests included, is",
-            )
-        )
+    # The scope's refusal keeps its place among the rails; it is read below, once the criterion
+    # files are placed, so a footprint that names one is not refused for it (#3493).
+    scope_refusal_at = len(refusals)
     refusals.extend(_product_surface_refusals(request, product))
     refusals.extend(_anchor_refusals(request, product))
     refusals.extend(_adds_refusals(request, product))
@@ -1596,6 +1605,21 @@ def _validate_product_proposal(
             else ""
         )
         placed.append(PlacedCriterionFile(c.id, path, loader))
+    outside = outside_allowed_scope(
+        footprint, context.allowed_scope, stack="", placed=(f.path for f in placed)
+    )
+    if outside:
+        refusals.insert(
+            scope_refusal_at,
+            ProposalRefusal(
+                RefusalKind.OUT_OF_SCOPE,
+                f"the footprint reaches {', '.join(outside)}, outside the objective's allowed "
+                f"scope ({', '.join(context.allowed_scope)}); a proposal is refused, never "
+                "trimmed. The framework places each criterion's own test file and adds it to "
+                "the footprint itself, so leave those out. Every other file, the product's own "
+                "tests included, is read against the scope",
+            ),
+        )
     refusals.extend(_reserved_path_refusals(footprint, placed, product))
     if not any(r.kind in _IDENTITY_REFUSALS for r in refusals):
         # A collision the ids already show is named once, by them.
