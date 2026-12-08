@@ -285,6 +285,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A Campaign paused on skill stops says which skill stopped its proposals, and on what line** (SIP-0109 §24ew,
+  #3496). §24ev pauses a Campaign at the second proposal in a row that a skill stopped, and the pause named only
+  the limit. The line saying what was refused was on each run's loop summary.
+  - A cycle that ends `skill_stopped` records `<skillset>/<skill>: <the line>` as its ending's detail, read from the
+    run's terminal decision at the completion boundary.
+  - The decision row carries it as `ending_detail`, and the pause's question quotes it and says the backlog's next
+    item is the one the stopped proposals were written for.
+  - Still open in #3496: the backlog's view says nothing of the stop, and the pause doesn't abandon the item.
 - **The Roblox dev skills teach general practice, and the scenario skill stops where no play can prove a change**
   (SIP-0116 §17ae; #3480, #3496). The gameplay skill, the shared Luau conventions and the QA loader skill no longer
   carry one product's folder layout, file suffix or module paths: a project's mapping is read from its project file

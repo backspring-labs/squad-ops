@@ -383,6 +383,12 @@ def _decided(
     return binding, _LAUNCH_STATES[decision.action], None
 
 
+#: The endings whose recorded detail a decision row carries (§24ei, §24ew).
+_ENDINGS_THAT_NAME_SOMETHING = frozenset(
+    {CycleEnding.GATE_INPUT_UNAVAILABLE, CycleEnding.SKILL_STOPPED}
+)
+
+
 class CannotLaunch(ValueError):
     """An action the owner's word names, whose cycle cannot be launched (and why)."""
 
@@ -1122,10 +1128,11 @@ class CampaignProgress:
         return result.campaign
 
     async def _ending_detail(self, cycle_id: str, ending: CycleEnding) -> str | None:
-        """What the cycle's recorded ending names beyond its reason (§24ei), for the endings
-        that name something. Read from the record the completion boundary wrote before this
+        """What the cycle's recorded ending names beyond its reason, for the endings that name
+        something: the artifact a gate couldn't read (§24ei), and the skill and line a run was
+        stopped on (§24ew). Read from the record the completion boundary wrote before this
         campaign was told (§12a)."""
-        if ending is not CycleEnding.GATE_INPUT_UNAVAILABLE:
+        if ending not in _ENDINGS_THAT_NAME_SOMETHING:
             return None
         end = await self._cycles.get_cycle_end(cycle_id)
         return end.detail if end is not None else None

@@ -2588,6 +2588,57 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
         recorded = mock_registry.record_cycle_end.await_args.args[0]
         assert recorded.stopped_because == reason
 
+    @pytest.mark.parametrize(
+        ("kind", "stop", "detail"),
+        [
+            (
+                TerminalKind.SKILL_STOPPED,
+                {
+                    "skillset": "garden",
+                    "skill": "pruning",
+                    "opening": "no cut:",
+                    "line": "no cut: the branch is bare",
+                },
+                "garden/pruning: no cut: the branch is bare",
+            ),
+            (
+                TerminalKind.SKILL_STOPPED,
+                {
+                    "skillset": "garden",
+                    "skill": "pruning",
+                    "opening": "no cut:",
+                    "line": "no cut: " + "x" * 500,
+                },
+                ("garden/pruning: no cut: " + "x" * 500)[:400],
+            ),
+            (TerminalKind.SKILL_STOPPED, None, None),
+            (TerminalKind.CRITERIA_NOT_CHECKABLE, None, None),
+        ],
+        ids=[
+            "the-skill-and-its-line",
+            "a-long-line-is-bounded",
+            "no-stop-carried",
+            "another-ending",
+        ],
+    )
+    async def test_a_stopped_run_s_ending_names_the_skill_and_its_line(
+        self, executor, mock_registry, kind, stop, detail
+    ):
+        """SIP-0109 §24ew (#3496), entered at ``execute_cycle``. Bug caught: a Campaign paused on
+        skill stops in a row whose decision row says only ``skill_stopped``, so the owner asked
+        to resume can't tell which skill refused or what it said without reading a run's
+        summary. And the detail invented for an ending that names nothing."""
+        runs = {"run_001": _make_run("run_001", 1, "failed", "proposal")}
+        self._drive(executor, mock_registry, sequence=[{"type": "proposal"}], runs=runs)
+        mock_registry.get_run_loop_summary.return_value = MagicMock(
+            terminal=RunTerminalDecision(kind=kind, skill_stop=stop)
+        )
+
+        await executor.execute_cycle("cyc_001", "run_001")
+
+        recorded = mock_registry.record_cycle_end.await_args.args[0]
+        assert recorded.detail == detail
+
 
 class TestARunThatDidNotCompleteEndsTheSequence:
     """#1754: the loop stopped only on a failed or cancelled run. A run that ``execute_run``
