@@ -162,6 +162,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a vitest test-id reader, so a vitest-only criterion can be read as discriminating (§24ci (a)) | **shipped**: from vitest's default reporter, as the product's own command prints it (SIP-0112 H.10) | 2.5.0, PR #2764, closes #2757 |
 | a criterion's test credited on the candidate by its id among the passes, never by its absence from the failures: each test-id reader keeps its passing ids, and a baseline failure the candidate never collected reads `not_run` (§24ci (a); as built: §24dy) | **shipped** | 2.8.0, PR #3109, closes #3089 |
 | a cycle a skill stopped (SIP-0116 §17o), a proposal run's included, abandoned at row 20, counted toward no unaccepted limit, for a proposal shown the skill's line from the run's terminal decision (§24dz) | **shipped** | 2.8.0, PR #3133, refs #3041 |
+| cycles a skill stopped in a row hold the launch at the second, paused by `skill_stops_in_row`, so an item a skill's rule refuses isn't proposed until the cycles run out (§24ev) | **shipped** | 2.10 (PR #3506; refs #3496) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -8200,3 +8201,49 @@ already written, so it waits for a ruling (#3493 stays open for it).
 
 **Who ruled.** The Spark lane, under the 2.10 grant, as a correction to §9.2 found on the counted Campaign. It merges
 after that Campaign's window, by the pre-registration's §16.
+
+### 24ev. Skill stops in a row hold the launch for the owner (2026-12-08, §9.5, §10 row 20, §24dz, §24bn; SIP-0116 §17ae; #3496)
+
+**What changed.** §24dz sends a cycle a skill stopped to a new proposal shown the skill's line, and counts it toward
+no limit but the cycles and the budget. That holds for the first stop. Cycles in a row that end on a skill's stop
+are now counted (`skill_stops_in_row`), and the stop past the first proposal's answer holds the next launch, paused
+by a limit of its own, `skill_stops_in_row`.
+
+| | Before | Now |
+|---|---|---|
+| **The first stop** | Row 20: abandon and propose, shown the line | The same, whatever the policy's retries. That proposal is the stop's answer, not a retry |
+| **A second stop in a row** | Row 20 again, and again, until `max_cycles` or the budget | Row 20, held: `paused_by: skill_stops_in_row`. The Campaign resumes on the owner's recorded word, as from any limit's pause |
+| **The bound** | None | `max(1, max_proposal_run_retries)` stops in a row are proposed again. No policy field is added: a stopped proposal is asked again as often as a failed one is, and never less than once |
+| **What ends a run of stops** | | Any other ending, as for failed and rejected proposals (§24bn) |
+
+**Why.** A stopped proposal submits nothing, so it names no backlog item, and on a goal set the item it was asked for
+stays pending. The next proposal is asked for the same item. When the item is what the skill's rule refuses, every
+proposal stops, and each is counted toward no unaccepted limit. SIP-0116 §17ae gave the scenario-writing skill a stop
+for an item no play can prove, which is that case: without this section, one such item in a goal set would be
+proposed until the cycles ran out.
+
+**Why the first stop is still answered.** One stop may be the model's mistake, and the next proposal is shown the
+line. In the skills replay behind §17ae no generation stopped on a provable case (21 strategy authorings over seven
+such cases), and two of three stopped on the unprovable one.
+
+**The evidence.** The counted Campaign of 2026-12-07 met an item no play could prove. It had no stop to answer with
+then, and paused on failed proposals after 24 author calls
+(`docs/plans/verification-sets/2-10-0-certification-record.md`). With §17ae's stop and without this section the same
+item would have paused on nothing.
+
+**What the owner or a supervisor does at the pause.** The pause names the limit, and each stopped run's terminal
+decision carries the skill's line. The item is then abandoned by the owner's word, or the goal set is revised, which
+re-queues it (§5.3), or the Campaign is resumed to propose again.
+
+**Tests.**
+- `tests/unit/campaigns/test_progress.py::test_the_stop_past_the_proposal_retries_pauses_the_campaign` enters at
+  the completion hook as each live proposal run ends: the first stop is decided row 20 `proceed`, the second row 20
+  `paused_by: skill_stops_in_row`, and the Campaign is paused.
+- `test_a_proposal_a_skill_stopped_goes_to_a_new_proposal_shown_the_line` runs with no retries, and still proceeds.
+- `test_failed_proposals_in_a_row_are_read_back_until_another_ending` reads the three runs apart.
+
+**Deliberately not done here, so silence doesn't read as done.** The pause doesn't abandon the item itself, and a
+stopped proposal still names no item on the backlog's view. Whether a stop on a goal set's item should record the
+item it was asked for is left to a later section.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, from the counted Campaign's record and §17ae's replay.
