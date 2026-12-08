@@ -285,6 +285,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A Studio walk that stops short of its target is asked again from where it stands** (SIP-0117 R5.50, #3508).
+  `move_to_instance` asked the engine's navigation once, and failed the play's setup at the first stall. One target
+  was reached in four walks of six from the same setup. A stopped walk is now asked again up to twice inside its own
+  deadline, and the play log lists each ask. A walk that stalls on every ask fails as before, saying so.
 - **A Campaign paused on skill stops says which skill stopped its proposals, and on what line** (SIP-0109 §24ew,
   #3496). §24ev pauses a Campaign at the second proposal in a row that a skill stopped, and the pause named only
   the limit. The line saying what was refused was on each run's loop summary.
