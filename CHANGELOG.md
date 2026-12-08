@@ -25,6 +25,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ### Added
 
+- **A dedicated Studio worker's window can repeat daily** (#3466; SIP-0117 R5.48): an optional
+  `SQUADOPS__WORKER__ROBLOX_STUDIO_WINDOW_DAILY`, written `HH:MM-HH:MM`, keeps the window to those hours of each day
+  inside its start and end, read in the start's UTC offset; hours past midnight wrap. One restart now covers a period
+  of nights. A value that can't be read is refused as `window_unreadable`, and without it the window is the span
+  alone, as before.
 - **A skills replay runs an answer's client specs** (#3334; SIP-0118 R5.20): `run_authoring_replay.py` never lays
   a client spec into its copy of the product, and runs each on the framework's own runner, on the built change and
   before it. A case can expect `client_specs_pass`, `client_specs_discriminate` or `no_client_spec`. Two cases files

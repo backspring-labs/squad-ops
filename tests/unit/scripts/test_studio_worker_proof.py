@@ -33,10 +33,11 @@ DECLARED = {
     PREFIX + "ROBLOX_STUDIO_WINDOW_START": "2026-11-26T22:00:00-05:00",
     PREFIX + "ROBLOX_STUDIO_WINDOW_END": "2026-11-26T23:00:00-05:00",
     PREFIX + "ROBLOX_STUDIO_IDLE_THRESHOLD_S": "60",
+    PREFIX + "ROBLOX_STUDIO_WINDOW_DAILY": "22:00-23:00",
 }
 
 
-def test_a_dedicated_workers_four_settings_reach_the_runner_as_they_do_on_the_worker():
+def test_a_dedicated_workers_settings_reach_the_runner_as_they_do_on_the_worker():
     settings = proof.worker_settings({**REQUIRED, **DECLARED, "UNRELATED": "x"})
 
     assert {name: settings[name] for name in FRONT_SETTINGS} == {
@@ -44,6 +45,7 @@ def test_a_dedicated_workers_four_settings_reach_the_runner_as_they_do_on_the_wo
         "roblox_studio_window_start": "2026-11-26T22:00:00-05:00",
         "roblox_studio_window_end": "2026-11-26T23:00:00-05:00",
         "roblox_studio_idle_threshold_s": "60",
+        "roblox_studio_window_daily": "22:00-23:00",
     }
     assert set(settings) == set(studio_worker.SETTINGS) | set(FRONT_SETTINGS)
 

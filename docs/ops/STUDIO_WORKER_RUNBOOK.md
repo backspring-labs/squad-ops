@@ -43,10 +43,20 @@ SQUADOPS__WORKER__ROBLOX_STUDIO_IDLE_THRESHOLD_S=300
   end at or before its start is refused at each check as a setting that can't be read.
 - **The threshold is at least 60 seconds.** It is how long the Mac must have had no keyboard, mouse or trackpad
   input. A lower value is refused as a setting.
-- **The window is one span, not a daily schedule.** Write a new one for each period you give the Mac over.
+- **Nights only, for a period: add daily hours** (SIP-0117 R5.48). A fifth line keeps the window to those hours of
+  each day between the start and the end, so one restart covers the period:
+
+  ```
+  SQUADOPS__WORKER__ROBLOX_STUDIO_WINDOW_DAILY=23:00-07:00
+  ```
+
+  The hours are read in the start's UTC offset, and hours past midnight wrap. Without the line the window is the one
+  span from start to end. A value that isn't two different times written `HH:MM-HH:MM` is refused like a start
+  that can't be read. **After a change of the clocks, write a new start** with the new offset, or the hours move
+  by one.
 - **A value the worker can't read stops every play that clicks, types or moves,** not only the bringing forward:
-  a start or end without an offset or that doesn't parse, an end before its start, or a threshold under 60 or
-  not a whole number. Each such play is refused as the Mac's, with Studio in front or not, until the line is fixed
+  a start or end without an offset or that doesn't parse, an end before its start, daily hours that don't read,
+  or a threshold under 60 or not a whole number. Each such play is refused as the Mac's, with Studio in front or not, until the line is fixed
   and the worker restarted. Leaving a line out instead makes the worker not dedicated, and it plays as before.
 - **Restart the worker after changing them** (the two `launchctl` lines above).
 

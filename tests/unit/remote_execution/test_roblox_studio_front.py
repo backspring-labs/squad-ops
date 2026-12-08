@@ -72,6 +72,8 @@ EST = "-05:00"
 START, END = f"2026-11-26T08:00:00{EST}", f"2026-11-26T20:00:00{EST}"
 NOON = datetime.fromisoformat(f"2026-11-26T12:00:00{EST}")
 DEDICATED = FrontPolicy("true", START, END, "120")
+#: Inside the span, with daily hours that leave out noon (#3466).
+AFTERNOON_ONLY = FrontPolicy("true", START, END, "120", "13:00-15:00")
 STUDIO, OTHER, ANOTHER_STUDIO = 4242, 31620, 5151
 #: An app a person might have in front, which no record may carry.
 SECRET = "Messages — a private conversation"
@@ -274,6 +276,12 @@ _LATE = datetime.fromisoformat(f"2026-11-26T21:00:00{EST}")
         (DEDICATED, None, {"lock": (True,)}, None, "locked"),
         (DEDICATED, None, {"session": False}, None, "session_unavailable"),
         (DEDICATED, None, {"idle": (300.0, 150.0)}, None, "input_before_activation"),
+        (FrontPolicy("true", START, END, "120", "8pm-6am"), None, {}, None, "window_unreadable"),
+        (FrontPolicy("true", START, END, "120", "24:00-06:00"), None, {}, None, "window_unreadable"),
+        (FrontPolicy("true", START, END, "120", "09:00-09:00"), None, {}, None, "window_unreadable"),
+        (FrontPolicy("true", START, END, "120", ""), None, {}, None, "window_unreadable"),
+        (AFTERNOON_ONLY, None, {}, None, "outside_window"),
+        (AFTERNOON_ONLY, None, {}, datetime.fromisoformat(f"2026-11-26T15:00:00{EST}"), "outside_window"),
     ],
     ids=[
         "a-start-with-no-offset", "a-start-that-doesnt-parse", "an-end-before-its-start",
@@ -281,6 +289,9 @@ _LATE = datetime.fromisoformat(f"2026-11-26T21:00:00{EST}")
         "the-renewal-refused", "the-expiry-passed",
         "idle-under-the-threshold", "a-threshold-of-59",
         "a-locked-screen", "no-console-session", "input-between-the-two-reads",
+        "daily-hours-that-dont-parse", "a-daily-hour-of-24", "daily-hours-that-name-no-time",
+        "daily-hours-written-empty", "inside-the-span-before-the-daily-hours",
+        "exactly-at-the-daily-end",
     ],
 )  # fmt: skip
 async def test_each_condition_failing_alone_refuses_and_sends_nothing(
@@ -294,6 +305,73 @@ async def test_each_condition_failing_alone_refuses_and_sends_nothing(
     _refused(result, refused)
     assert (front_mac.activations, _inputs(tmp_path)) == ([], [])
     assert not (tmp_path / "calls.log").exists()  # nothing synced, nothing played
+
+
+# --- #3466: daily hours inside the span ---------------------------------------------------------
+
+#: Three days, every night from 22:00 to 02:00 Eastern.
+NIGHTLY = FrontPolicy(
+    "true", f"2026-11-25T08:00:00{EST}", f"2026-11-28T08:00:00{EST}", "120", "22:00-02:00"
+)
+
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        datetime.fromisoformat(f"2026-11-26T23:30:00{EST}"),
+        # 01:00 Eastern, read off a clock in UTC: the hours are the start's offset's, not UTC's
+        datetime.fromisoformat("2026-11-27T06:00:00+00:00"),
+        datetime.fromisoformat(f"2026-11-27T22:00:00{EST}"),
+    ],
+    ids=["before-midnight", "after-midnight-on-a-utc-clock", "exactly-at-the-daily-start"],
+)
+async def test_hours_past_midnight_wrap_and_a_play_inside_them_plays(tmp_path, now):
+    world = _played(tmp_path)
+    mac = _FrontMac(world, front=STUDIO)
+
+    result = await _run(world, mac, policy=NIGHTLY, clock=_clock(now))
+
+    assert result.status is OperationStatus.COMPLETED, result.reason
+    assert _front(result)["front.input"] == "permitted"
+    assert _tools(tmp_path) == INPUTS
+
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        datetime.fromisoformat(f"2026-11-26T12:00:00{EST}"),
+        datetime.fromisoformat(f"2026-11-27T02:00:00{EST}"),
+        # 01:00 UTC is 20:00 Eastern: inside the hours if they were read in UTC
+        datetime.fromisoformat("2026-11-27T01:00:00+00:00"),
+        # inside the hours, after the span's end
+        datetime.fromisoformat(f"2026-11-28T23:00:00{EST}"),
+    ],
+    ids=["midday-inside-the-span", "exactly-at-the-daily-end", "an-hour-inside-them-in-utc-only",
+         "inside-the-hours-past-the-span"],
+)  # fmt: skip
+async def test_a_play_outside_the_daily_hours_is_refused_and_sends_nothing(tmp_path, now):
+    world = _played(tmp_path)
+    mac = _FrontMac(world, front=STUDIO)
+
+    result = await _run(world, mac, policy=NIGHTLY, clock=_clock(now))
+
+    _refused(result, "outside_window")
+    assert (mac.activations, _inputs(tmp_path)) == ([], [])
+
+
+async def test_the_daily_hours_ending_during_the_activation_refuse_before_input(tmp_path):
+    """The guard's read before the first input holds the daily hours too, not only the span."""
+    world = _played(tmp_path)
+    mac = _FrontMac(world)
+    policy = FrontPolicy("true", START, END, "120", "11:00-12:00")
+    inside = datetime.fromisoformat(f"2026-11-26T11:59:59{EST}")
+    clock = _clock(inside, inside, inside, NOON)
+
+    result = await _run(world, mac, policy=policy, clock=clock)
+
+    _refused(result, "outside_window_before_input", activated=True)
+    assert len(mac.activations) == 1
+    assert _inputs(tmp_path) == []
 
 
 # --- R5.37 tests 4 and 5, and point 6: the reads before input ---------------------------------
@@ -609,12 +687,21 @@ async def test_the_read_after_the_activation_is_held_to_the_second_read(tmp_path
     assert _inputs(tmp_path) == []
 
 
-async def test_the_window_closing_before_the_activation_refuses(tmp_path):
+@pytest.mark.parametrize(
+    ("policy", "inside", "then"),
+    [
+        (DEDICATED, NOON, datetime.fromisoformat(END) + timedelta(seconds=1)),
+        # #3466: the daily hours ending inside the span
+        (FrontPolicy("true", START, END, "120", "11:00-12:00"),
+         datetime.fromisoformat(f"2026-11-26T11:59:59{EST}"), NOON),
+    ],
+    ids=["the-span-ending", "the-daily-hours-ending"],
+)  # fmt: skip
+async def test_the_window_closing_before_the_activation_refuses(tmp_path, policy, inside, then):
     world = _played(tmp_path)
     mac = _FrontMac(world)
-    past_the_end = datetime.fromisoformat(END) + timedelta(seconds=1)
 
-    result = await _run(world, mac, clock=_clock(NOON, past_the_end))
+    result = await _run(world, mac, policy=policy, clock=_clock(inside, then))
 
     _refused(result, "outside_window_at_activation")
     assert mac.activations == []
@@ -764,6 +851,10 @@ def test_a_policy_reads_its_settings_and_nothing_else():
     }
 
     assert FrontPolicy.from_settings(settings) == DEDICATED
+    assert (
+        FrontPolicy.from_settings({**settings, "roblox_studio_window_daily": "13:00-15:00"})
+        == AFTERNOON_ONLY
+    )
     assert FrontPolicy.from_settings({}) == FrontPolicy()
     assert datetime.fromisoformat(START).astimezone(UTC).hour == 13
 
