@@ -95,6 +95,27 @@ def declared_stop_reason(
     return STOP_REASON_FOR_TERMINAL_KIND.get(terminal.kind, stopped_because)
 
 
+#: How much of a stop's line an ending's detail keeps: a decision row is read by a person.
+STOP_DETAIL_BOUND = 400
+
+
+def declared_detail(
+    stopped_because: CycleStopReason, terminal: RunTerminalDecision | None
+) -> str | None:
+    """What a declared ending names beyond its reason (SIP-0109 §24ew, #3496): for
+    ``skill_stopped``, the skill that stopped the run and the line it stopped on, read from the
+    terminal decision. ``None`` for every other ending, and for a stop the decision doesn't
+    carry."""
+    if stopped_because is not CycleStopReason.SKILL_STOPPED or not isinstance(
+        terminal, RunTerminalDecision
+    ):
+        return None
+    stop = terminal.skill_stop
+    if not stop:
+        return None
+    return f"{stop['skillset']}/{stop['skill']}: {stop['line']}"[:STOP_DETAIL_BOUND]
+
+
 @dataclass(frozen=True)
 class CycleEnd:
     """A cycle's end, read-only. The cycle's ``CycleAssessment`` is read by ``cycle_id``
@@ -117,7 +138,8 @@ class RecordedEnd:
     cycle's runs, which a gate rejection and a failed run can leave looking alike.
 
     ``detail`` is what the stop names beyond its reason, for the stops that have something to
-    name (#3128): the artifact a gate couldn't read. ``None`` for every other ending."""
+    name: the artifact a gate couldn't read (#3128), or the skill and the line a
+    ``skill_stopped`` run ended on (#3496). ``None`` for every other ending."""
 
     cycle_id: str
     last_run_id: str

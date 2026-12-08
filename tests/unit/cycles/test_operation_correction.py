@@ -269,6 +269,25 @@ async def test_the_rerun_is_the_same_operation_on_the_candidate_with_the_repair_
 
 
 @pytest.mark.parametrize(
+    ("laid_in", "carried"),
+    [({"operation_place": "e" * 64}, {"operation_place": "e" * 64}), ({}, {})],
+    ids=["a cycle that pins a place", "a cycle that pins none"],
+)
+async def test_the_rerun_pins_the_place_the_failed_dispatch_pinned(laid_in, carried):
+    """#3511. Bugs caught: the re-run built without the place the first dispatch was laid, so a
+    worker that holds a place refuses it and no repair of a play is ever shown to work; or a
+    place invented where the cycle pins none, so the worker's refusal never names the gap."""
+    runner, dispatcher = _runner(lambda env: TaskResult(task_id=env.task_id, status="SUCCEEDED"))
+
+    await runner.reexecute_operation(
+        "run_001", _CYCLE, _envelope(**laid_in), REPAIR, 1, profile=_PROFILE, **_STATE
+    )
+
+    (rerun,) = dispatcher.dispatched
+    assert {k: v for k, v in rerun.inputs.items() if k == "operation_place"} == carried
+
+
+@pytest.mark.parametrize(
     ("envelope", "patched"),
     [
         (_envelope(acceptance_workspace_files=None), REPAIR),
