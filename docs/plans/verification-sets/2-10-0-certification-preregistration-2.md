@@ -99,6 +99,10 @@ played on the baseline. Every step completed and every named check executed and 
 - **The Project:** `prj-z-tower-cert-2-10`, the first run's copy. No increment was accepted on it, so its repository
   is the baseline commit, unchanged. It gets the new goal set as a new revision, and a Development Configuration
   revision that pins the place the worker holds (#3478), on the owner's word.
+  The inherited baseline is captured again at each new configuration revision, on both copies: a cycle pins the
+  commit and the revision, and a launch is refused where no baseline was captured at that pair. The preparation
+  found both copies one revision behind on 2026-12-08 and captured them (the product's own tests pass on the
+  unmodified source at revision 3).
 - **The lessons:** none, read at launch as before.
 
 ## 4. The supervisor's bar: two changes
