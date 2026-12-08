@@ -31,6 +31,16 @@ from squadops.remote_execution.workers import OperationState
 from tests.unit.remote_execution.registry_contract import PLAY, Clock, registration
 from tests.unit.remote_execution.scenario_fixture import door_opens
 
+
+def _holding_the_place(registered):
+    """#3475: the worker holds the place the set's plays pin, which the queue holds them to."""
+    from dataclasses import replace
+
+    from squadops.remote_execution.workers import PLACE_FACT
+
+    return replace(registered, tool_versions={**registered.tool_versions, PLACE_FACT: "a" * 64})
+
+
 _SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "dev" / "measured_play_set.py"
 _spec = importlib.util.spec_from_file_location("measured_play_set", _SCRIPT)
 measured = importlib.util.module_from_spec(_spec)
@@ -85,7 +95,9 @@ class _Worker:
 
     async def sleep(self, seconds: float) -> None:
         if self.session is None:
-            self.session = await self.registry.register(registration("macbook", PLAY))
+            self.session = await self.registry.register(
+                _holding_the_place(registration("macbook", PLAY))
+            )
         if self.claim is None:
             wait, _, _ = self.plays[0]
             self.clock.advance(wait)
@@ -119,7 +131,7 @@ async def _world(plays: list[tuple]):
     registry = WorkerRegistry(store, clock=clock)
     worker = _Worker(registry, clock, plays)
     # A worker is registered before the first play is queued, as the window's opening checks ask.
-    worker.session = await registry.register(registration("macbook", PLAY))
+    worker.session = await registry.register(_holding_the_place(registration("macbook", PLAY)))
     return registry, store, worker
 
 

@@ -607,6 +607,37 @@ class WorkerRegistryContract:
         assert stopped.result.dispatch_id == "send-2"
         assert (await registry.operation(other.operation_id)).state is OperationState.QUEUED
 
+    @pytest.mark.parametrize(
+        ("holds", "queued"),
+        [("a" * 64, True), ("b" * 64, False), (None, False)],
+        ids=["the-place-asked", "another-place", "no-place"],
+    )
+    async def test_an_operation_for_a_place_is_queued_only_while_a_worker_holds_it(
+        self, registry, holds, queued
+    ):
+        """#3475. Bugs caught: an operation for one place queued and leased to a worker holding
+        another, so it is refused at the worker after a lease and a Studio reset; a worker that
+        registered no place assumed to hold it; or the registered place lost by the store, so
+        no worker ever holds it. The worker's own check stays the authority (R5.49)."""
+        from squadops.remote_execution.workers import PLACE_FACT
+
+        base = registration()
+        facts = {**base.tool_versions, **({PLACE_FACT: holds} if holds else {})}
+        session = await registry.register(replace(base, tool_versions=facts))
+
+        answer = await registry.enqueue(
+            replace(request(), place="a" * 64), ORIGIN, max_attempts=2, only_with_worker=True
+        )
+
+        assert session.place == (holds or "")
+        assert isinstance(answer, Enqueued) is queued
+        if not queued:
+            held = f"place {'b' * 16}…" if holds else "no place"
+            assert answer.reason == (
+                f"no registered worker that serves {PLAY.provider}/{PLAY.operation} holds place "
+                f"{'a' * 16}…: macbook holds {held}"
+            )
+
     async def test_a_newer_send_with_no_worker_queues_nothing_and_still_stops_the_older(
         self, store, registry
     ):

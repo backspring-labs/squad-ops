@@ -561,7 +561,9 @@ async def _play(args: argparse.Namespace) -> int:
                 provider=ports.provider, operation=ports.operation, place=ports.place,
             )  # fmt: skip
             if args.dry_run:
-                no_worker = await ports.registry.no_worker_for(ports.provider, ports.operation)
+                no_worker = await ports.registry.no_worker_for(
+                    ports.provider, ports.operation, place=ports.place
+                )
                 print(json.dumps({
                     "dry_run": True,
                     "commit": ports.commit,
