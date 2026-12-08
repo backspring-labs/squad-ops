@@ -122,3 +122,31 @@ def test_show_for_a_worker_with_no_live_session_is_not_found_and_the_cli_says_wh
 
     assert shown.exit_code == 1
     assert "no live session for this worker" in " ".join(shown.output.split())
+
+
+@pytest.mark.parametrize("holds", ["a" * 64, None], ids=["a-place", "none"])
+def test_the_place_a_worker_holds_is_shown_on_its_own_line_never_as_a_tools_version(holds):
+    """#3475, through the route and the CLI an operator reads. Bug caught: the place lost
+    between registration and the reading, so nobody can tell which game the Mac is set to; or
+    shown among the tools' versions, as if a place were one."""
+    from tests.unit.api.worker_world import REGISTRATION
+
+    w = World()
+    w.tokens["operator"] = identity(Role.OPERATOR)
+    facts = {**REGISTRATION["tool_versions"], **({"place": holds} if holds else {})}
+    reply = w.client.post(
+        "/api/v1/workers/sessions",
+        json={**REGISTRATION, "worker_id": "macbook", "tool_versions": facts},
+    )
+    assert reply.status_code == 201, reply.text
+
+    shown = _cli(w, "workers", "show", "macbook")
+
+    assert shown.exit_code == 0, shown.output
+    lines = {
+        k.strip(): v.strip()
+        for k, _, v in (line.partition(":") for line in shown.output.splitlines())
+        if v
+    }
+    assert lines["place"] == (holds or "-")
+    assert "place" not in lines["tool versions"]

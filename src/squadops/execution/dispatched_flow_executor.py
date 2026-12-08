@@ -3587,6 +3587,8 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             # The agent has just finished a task or is about to take this one. A heartbeat it
             # is late with says nothing of its port, so what it last said decides.
             agent_heard_from_now=False,
+            # #3475: and a worker holding the place the cycle's pinned configuration names.
+            place=await self._pinned_place(envelope.cycle_id),
         )
         if why is not None:
             raise _ExecutionError(

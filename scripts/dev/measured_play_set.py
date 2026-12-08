@@ -593,7 +593,9 @@ async def _play(args: argparse.Namespace) -> int:
         async with runtime_ports(args.project, args.commit) as ports:
             if args.dry_run:
                 # Everything the set needs, read and said, and nothing queued.
-                no_worker = await ports.registry.no_worker_for(ports.provider, ports.operation)
+                no_worker = await ports.registry.no_worker_for(
+                    ports.provider, ports.operation, place=ports.place
+                )
                 print(
                     json.dumps(
                         {
