@@ -42,6 +42,13 @@ Then play the half a scenario reaches, prove the rest headless on a module that 
 say what no play reached. Rule 6 below shows it. A weaker played check never stands in for the
 half that can't be played.
 
+**That case needs a played half. With none, stop.** The played half is a scenario whose named
+assertion fails on today's game and passes on the change. Where everything the change does holds
+only in a state no action reaches, there is no such scenario: a play can only read the game as it
+is on both sides of the change. A headless criterion alone then proves a rule's arithmetic, and
+nobody has checked that the game uses it. Write no change request, and say in one line:
+`no scenario: <outcome> holds only in <state>, which no action reaches`.
+
 ## The criterion in `change_request.yaml`
 
 ```yaml
