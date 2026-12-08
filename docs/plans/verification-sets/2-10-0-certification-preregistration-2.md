@@ -1,7 +1,11 @@
 # 2.10 certification: pre-registration of a second counted Campaign
 
-**Status: DRAFT, the Spark lane's, 2026-12-07. Not registered.** It registers on its merge, after the owner adopts
-it and every row of §9 is supplied. Until then nothing counted runs under it.
+**Status: DRAFT, the Spark lane's, 2026-12-07; adopted by the owner on 2026-12-08. Not registered.** It registers on
+its merge, once every row of §9 is supplied. Until then nothing counted runs under it.
+
+**The adoption, as it was given.** The owner's words were typed in the MacBook lane's session and relayed to the
+Spark lane, which records them as relayed: "Approved and adopt", in answer to the MacBook lane's list of what was
+still the owner's (approving the held-out scenarios for the new set; adopting this file).
 
 **Why there is a second.** The first counted Campaign (`cmp_a1250871ef6b`, 2026-12-07) accepted no increment
 (`2-10-0-certification-record.md`). The first pre-registration's §16 says a counted Campaign isn't repeated to get a
@@ -46,14 +50,31 @@ qualification play is (`measured_play_set.py play --project … --commit …`). 
 no route the squad is later asked to prove.
 
 **A vocabulary step nothing has exercised is proved first.** A step that no qualification play and no rehearsal has
-run is proved by a baseline play of its own before an item that uses it is registered. One is known on 2026-12-07:
-no scenario has yet triggered a proximity prompt by holding its key.
+run is proved by a baseline play of its own before an item that uses it is registered. One was known on 2026-12-07:
+no scenario had triggered a proximity prompt by holding its key. It was proved on 2026-12-08: one baseline play
+walked to an existing prompt, held its key, and read the window it opens as hidden before and shown after (2 of 2
+assertions passed).
 
 **Every rule in an item is the game's own or the owner's.** Neither lane invents one. Where the game's documents
 don't state a rule an item needs, the owner supplies it (§9).
 
 **The reading lane checks the drafting lane's work.** The Spark lane reads each item's route and its baseline play
 before it registers the set, and says in the record what it read.
+
+**What the preparation found, on 2026-12-08.** The routes of seven candidates and of the set's three items were
+played on the baseline. Every step completed and every named check executed and failed, with one exception:
+- **A walk two of the set's items share stalled in two of eight plays.** Same scenario setup, target, tolerance and
+  deadline; the character stood still short of its target, below a step of about two studs at a doorway. The
+  engine's navigation is asked once, and sometimes doesn't take the step.
+- **Why it matters here.** A squad's own scenario would walk the same way, and a stall on a candidate's play reads
+  `setup_failed`, which is attributed to the candidate. An increment whose proof stalls one time in four is the first
+  run's unprovable item in another form.
+- **What was done.** The worker now asks the navigation again from where the character stands, twice at most, inside
+  the walk's own deadline (#3509, SIP-0117 R5.50), and the play log lists each ask.
+- **The bar before the set registers.** Eight walks in a row to that target arrive on the final deploy's worker. An
+  unfixed walk at the measured rate passes three in a row about four times in ten, and eight in a row about one time
+  in ten. If one stalls, the items start from a third declared place state whose route ends at the target, which the
+  owner registers (§9), and the eight are played again from it.
 
 ## 3. What it runs on
 
@@ -125,6 +146,9 @@ played failure is reported as not shown.
   one that reads that the game still plays stands, and it is played here. The other two read the first set's
   results and are retired unplayed. The lanes draft their replacements for the new set, each is played on the
   baseline before it is frozen, and the owner approves them (§9). Ids and labels stay opaque.
+- **The set is three scenarios.** Frozen so far, by digest: the one that stands, `sha256:0ecaa735f4981de72cf1ae1b5d83805dda5265a103a0448bbc88fd4080303ef3`, and one
+  replacement, `sha256:8b0ab4c013757ceb109de83b20a50ece33cba4700288d3d870b98f0c6d8aeb6a`. The third's digest is
+  added by an amendment (§11) when it is frozen, before the Campaign is created.
 - **The independent review** is the owner's, after the Campaign, as the first file's §10 has it.
 - **The sitting** is not held, by the owner's ruling of 2026-12-07, which is carried here unless the owner says
   otherwise.
@@ -139,16 +163,16 @@ The first file's §12, and beside it:
 
 ## 9. What is to be supplied before this registers
 
-| What | Who | State on 2026-12-07 |
+| What | Who | State on 2026-12-08 |
 |---|---|---|
-| The rules the new set's items need that the game's documents don't state | The owner | Asked by the MacBook lane in its session |
-| The goal set: drafted, each item's route written and played on the baseline (§2) | The MacBook lane drafts; the Spark lane reads and registers; the owner is shown the items outside the repository | A candidate list exists, outside the repository. No route is played yet |
+| The rules the new set's items need that the game's documents don't state | The owner | **Supplied.** The owner accepted the rules the MacBook lane proposed, in its session on 2026-12-08, and told the lanes to use their judgement on rules of that size. Relayed to the Spark lane and recorded as relayed |
+| The goal set: drafted, each item's route written and played on the baseline (§2) | The MacBook lane drafts; the Spark lane reads and registers; the owner is shown the items outside the repository | Drafted: three items, each with its route played on the baseline on 2026-12-08 and its named check executed and failing. The Spark lane read each route and play. The rehearsal copy's set (two items, routes played the same way) is registered as that copy's revision 2. The counted set registers as the counted copy's revision 2 once §2's walk bar is met |
 | The window the route plays and the Campaign need | The owner, in the MacBook session | Declared 2026-12-06 to 2026-12-13 07:00 ET, with no daily hours (the first file's §14). A new word is needed only for plays after that |
 | The Development Configuration revision that pins the place, on both copies | The owner's word; the Spark lane registers it | **Supplied.** The owner's word of 2026-12-07 in the Spark session. Revision 3 was recorded on both copies on 2026-12-08, with the place the restarted worker reports |
-| Any place state an item's route needs past the two declared | The owner registers it | None named yet |
-| The held-out scenarios for the new set | The lanes draft; the owner approves | Not drafted |
+| Any place state an item's route needs past the two declared | The owner registers it | None so far. One is needed only if §2's walk bar isn't met on the final deploy's worker; the MacBook lane has asked the owner for it in advance |
+| The held-out scenarios for the new set | The lanes draft; the owner approves | Three: one stands from the first set, two are new. The owner's approval of 2026-12-08 (relayed, as the adoption below) was given before the two were drafted, and is recorded as that: an approval in advance, with the texts held outside the repository for the owner to read. Both were played on the baseline, and each named check executed and failed. One is frozen; the other shares the walk §2 names and is frozen when that bar is met. Digests are in §7 |
 | The final deploy's id and commit, and its opening checks | The Spark lane | The deploy is §3's. Read on 2026-12-08, two deploys earlier (`dep_e8fce05575e4`, main `98642d14`): the worker on that commit, its place the pinned one, and one qualification-scenario play completed with 2 of 2 assertions passed. The later deploys changed skills, a Campaign limit and a loaded check, and nothing the worker runs. The first file's §4 checks, the qualification play included, are read again at launch on §3's deploy |
-| The owner's adoption of this file | The owner | Not asked yet |
+| The owner's adoption of this file | The owner | **Supplied,** 2026-12-08, relayed (the status line above) |
 
 ## 10. If it misses
 
