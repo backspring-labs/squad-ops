@@ -234,4 +234,27 @@ Each is added here, dated, before the run it changes.
      change's own code isn't attributed to the candidate (SIP-0117 R5.38's conditions read the error's own file),
      so no in-run repair is tried for it; a plan that doesn't parse goes to the supervisor with a reading that
      says it names no file; and a re-plan is shown only the latest refusal, so it can repeat an earlier one.
+4. **2026-12-08, after rehearsal 2's second round and before its third: the deploy, and the round's stop.**
+   - **What the second round was.** It ran on `dep_38e4d946bd35` from 11:30 to 12:45 ET and accepted no increment:
+     the Campaign ended in failure with its first item unaccepted after a build and two repair cycles.
+   - **What ran live and clean:** R5.51 (three re-runs inside a run, each claimed and played); a return and its
+     revision at the increment gate, in three minutes; planning in one framing run of 11 minutes, where the first
+     round took four and 54; the author's calls, 5 of 5 ended by themselves; two repair cycles under amendment 3's
+     limit.
+   - **Why the item wasn't accepted.** Every candidate met the scenario's setup and failed its named assertion,
+     for one cause in the candidate's own code, the same in the build and in both repairs. No play was refused.
+   - **One framework finding, which misled each repair's diagnosis** (#3515, fixed by #3516, SIP-0117 R5.52). The
+     failure analysis was shown the head of the play's stored reading: the play's provenance was inside its
+     window and the play's status and script errors were past the cut. The analysis named a provenance field as
+     the likely cause, and one run ended as a plan defect on it.
+   - **The deploy.** The one that carries #3516 supersedes `dep_38e4d946bd35`. Its id and commit are added here
+     when it is made; the worker is restarted onto it, and the third round and the counted Campaign run on it.
+   - **The third round's stop, stated before it.** It is the third of the four budgeted rounds, with the same two
+     items and limits. If it passes whole, the counted Campaign follows on the same deploy. If its hard item
+     fails again on the candidate's own defect, rehearsing ends there: no counted Campaign is launched on this
+     file, the second attempt is recorded as not reached with the rounds' evidence, and the cut's decision is the
+     owner's (the first file's §16). A round that fails on a seam is a framework finding and doesn't end
+     rehearsing. The owner was told this before the round.
+   - **Also filed from the two rounds:** #3513 (a plan that doesn't parse is read as naming no file, and goes to
+     the supervisor), #3514 (a re-plan is shown only the latest refusal).
 
