@@ -202,6 +202,8 @@ async def _read(
             scenario=scenario,
             task_id=f"place-map:{cycle.cycle_id}:{state_id}",
             dispatch_id=f"place-map:{dispatch}",
+            # #3475: the place the states are declared on, which the worker holds or refuses.
+            place=states.place,
         )
         result = await port.run_operation(request, owner)
         held = _state_read(state_id, request, result, asserts=not undeclared_start)

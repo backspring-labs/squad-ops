@@ -79,6 +79,7 @@ def request(
         scenario=door_opens(),
         task_id=task_id if task_id is not None else f"task_{next(_TASKS)}",
         dispatch_id=dispatch_id,
+        place="",  # the fixture provider holds no place
     )
 
 

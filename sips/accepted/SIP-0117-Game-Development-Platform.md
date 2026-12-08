@@ -222,6 +222,7 @@ phases are in its own ledger.
 | 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (R5.42) | **shipped** | 2.10 (PR #3367; closed #3336) |
 | A private product's place map, declared states and state reads are left out of a Release's records by type, named with their reason, whatever a withhold list says (R5.39's evidence; `attach_release_records.py`) | **shipped** | 2.10 (PR #3349, closing #3348) |
 | A place map's start read may be a scenario that asserts nothing; a play's may not (R5.47) | **shipped** | 2.10 (PR #3445, closing #3442) |
+| A Project pins the place it plays on, every play's request carries it, and a worker refuses a request that pins another place or none (R5.49) | **shipped** | 2.10 (PR #3478, closing #3475) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
 shipped, then G-1 and U-1 shipped or dropped by a numbered amendment. B-1 is optional. "The squad can build and improve a playable game" is the companion's to close
@@ -2797,6 +2798,64 @@ points. Eight planted defects were caught.
 
 **Who ruled:** the owner chose, in the Spark lane's session on 2026-12-04, not to store a SquadOps file with the
 product. That ruling is R5.46's. The split and this shape were agreed between the lanes, and the MacBook lane built it.
+
+## R5.49 A Project pins the place it plays on, and a worker refuses any other (#3475, 2026-12-06; R5.17, R5.46)
+
+**What was wrong.** A Studio worker holds one place: its settings pin one place file and its non-script baseline
+digest, and R5.17 checks the place against that pin before each play. Nothing said which place a request's Project
+plays on. Once a second Roblox Project exists, a play for it sent while the worker holds the first one's place would
+sync its scripts into that place, play it, and report a result on a world the Project never runs in. It was found by
+reading the adapter for a second Project, before one existed. No play ran on a wrong place.
+
+**What changed.**
+- **The pin is the place states' (R5.46).** `squadops.place_states/2` adds `place`: the non-script baseline digest of
+  the place the Project plays on, as the harness's baseline program reads it, 64 lowercase hex characters. `/1` is
+  still read and pins none. One owner-registered document says both what states the place has and which place it is.
+  `DevelopmentConfiguration.pinned_place` reads it.
+- **Every play's request carries it.** `RemoteOperationRequest.place` is required of every caller, never defaulted,
+  so the type check names a builder that forgot it. On the wire it is sent only when set, so a stored request that
+  pins none reads as it did. One function reads it from the configuration revision the cycle pins, never the
+  Project's newest (`source_checkout.pinned_place`), for:
+  - the place map's state reads (`place_map_read`);
+  - delivery's and the baseline step's scenario plays (`scenario_runs_for`);
+  - the in-cycle operation, through the input `operation_place`, which the executor lays in at dispatch.
+- **The dev tools pin a place too.** A tool run by hand on the Mac pins the place its worker settings hold
+  (`held_place`). One that takes `--project` pins the place the Project's current configuration names, and stops
+  if it names none.
+- **The worker refuses before anything touches Studio.** A request that pins another place, or none, is
+  `not_executed` and `tool_unready`, and the reason's words say which. Neither is the candidate's fault, and the
+  mark is what keeps a blocked increment from a repair cycle (row 8): with it, the increment is retried and then
+  escalated (rows 10 and 11). A request that pins none reaches a worker only by a bug, since creation refuses its
+  Project.
+- **Where the pinned revision can't be read:**
+  - at creation, it refuses the cycle, naming why;
+  - at dispatch, it ends the run as infrastructure;
+  - at delivery, each reading is absent with the reason.
+- **A Project that pins no place is refused at cycle creation.** The Studio authority's rule `place_pinned` reads the
+  place from the product view, built from the cycle's pinned revision, so no proposal or build is spent on a cycle
+  whose every play would be refused.
+
+**How a Campaign reads each refusal** (each seam that plays):
+
+| Seam | Pins another place | Pins none |
+|---|---|---|
+| Cycle creation | — | refused by `place_pinned`, as an authorization finding |
+| The place map's read, before a proposal | the state read doesn't complete, and the run fails as infrastructure (R5.39) | as for another place |
+| The in-cycle operation | its checks are not executed, and the run is blocked, never failed. No in-run correction takes it up: the setup-failure correction needs a completed reading with no environment refusal | as for another place |
+| The baseline step, and delivery's plays | the reading is for want of a worker (`tool_unready`), so the increment is retried (row 10) and then escalated (row 11), never repaired | as for another place |
+
+**What it needs before a play.** Each Project that plays on Studio registers its place states as `/2` with its
+place's digest, on its owner's word (R5.46). The worker is deployed before the runtime: a worker built before this
+refuses `place` as an unknown key, and a runtime built before it sends none, which this worker refuses.
+
+**The tests:** the runner refuses both cases before a session opens; through `Worker.serve()`, a request for another
+place is refused and the next for the held place plays; the wire carries the place and leaves it out when there is
+none; creation reads the place from the pinned revision and the authority refuses none; the dispatch, delivery and
+map reads each pin the revision's place. Seven planted defects in the check and the wire were caught.
+
+**Who ruled:** the owner said "Yes go" in the MacBook lane's session on 2026-12-06 to building it. The pin's place
+in the place states, and refusing at creation, were agreed with the Spark lane the same day. It merges after the
+2.10 counted run, so the worker that is certified is the one that was rehearsed.
 
 ## R4.1 What takes the specialty's place
 

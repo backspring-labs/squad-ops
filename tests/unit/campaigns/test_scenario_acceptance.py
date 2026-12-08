@@ -67,6 +67,7 @@ def _request(files: dict[str, str], revision: str, scenario=FROZEN) -> RemoteOpe
         scenario=scenario,
         task_id="campaign:cmp_1:inc_2:C-2:candidate",
         dispatch_id="d-1",
+        place="",  # the fixture provider holds no place
     )
 
 

@@ -116,8 +116,12 @@ class ScenarioRuns:
         owner: OperationOwner,
         unavailable: str = "",
         stored_baselines: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+        place: str,
     ) -> None:
         self._port = port
+        #: The place the cycle's pinned configuration names (#3475): every play's request pins it.
+        #: Required, never defaulted, as on the request itself.
+        self._place = place
         self._operation = operation
         self._vocabulary = vocabulary
         self._campaign_id = campaign_id
@@ -187,6 +191,7 @@ class ScenarioRuns:
             scenario=scenario,
             task_id=acceptance_task_id(self._campaign_id, self._increment_id, criterion_id, side),
             dispatch_id=self._dispatch_id,
+            place=self._place,
         )
         result = await self._port.run_operation(request, self._owner)
         document = records_document(

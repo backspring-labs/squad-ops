@@ -285,7 +285,7 @@ async def _played(**worker):
     }
     requests = isolation.sequence_requests(
         "run1", trees=trees, scenarios=scenarios, provider=PLAY.provider,
-        operation=PLAY.operation, steps=steps,
+        operation=PLAY.operation, place="a" * 64, steps=steps,
     )  # fmt: skip
     plays, stopped = await isolation.run_sequence(
         registry, store, steps, requests, OWNER,

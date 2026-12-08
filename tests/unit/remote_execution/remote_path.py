@@ -181,6 +181,7 @@ class Path:
             scenario=door_opens(),
             task_id=TASK,
             dispatch_id=dispatch_id,
+            place="",  # the fixture provider holds no place
         )
         return self.world.current(asked)
 

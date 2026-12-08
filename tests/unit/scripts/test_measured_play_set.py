@@ -49,6 +49,7 @@ def _requests(plays: int):
         scenario=door_opens(),
         provider=PLAY.provider,
         operation=PLAY.operation,
+        place="a" * 64,
     )
 
 
@@ -199,11 +200,11 @@ def test_each_run_of_a_label_is_its_own_sends():
     registry answers a send it has seen with the operation it queued then."""
     first = measured.set_requests(
         "2.9-before", "aaaa", 2, source_files={"a": "1"}, scenario=door_opens(),
-        provider="p", operation="o",
+        provider="p", operation="o", place="a" * 64,
     )  # fmt: skip
     again = measured.set_requests(
         "2.9-before", "bbbb", 2, source_files={"a": "1"}, scenario=door_opens(),
-        provider="p", operation="o",
+        provider="p", operation="o", place="a" * 64,
     )  # fmt: skip
 
     sends = [(r.task_id, r.dispatch_id) for r in (*first, *again)]
@@ -213,6 +214,8 @@ def test_each_run_of_a_label_is_its_own_sends():
         "measured-set:2.9-before:aaaa:play-01:send-1",
     )
     assert {r.source_revision for r in (*first, *again)} == {first[0].source_revision}
+    # #3475: every play pins the Project's place, or the worker refuses it.
+    assert {r.place for r in (*first, *again)} == {"a" * 64}
 
 
 def test_only_text_files_are_staged_and_the_rest_are_named():

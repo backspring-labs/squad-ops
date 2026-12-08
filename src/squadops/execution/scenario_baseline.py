@@ -133,6 +133,7 @@ async def judge_scenario_baselines(
         tuple(NewCriterion(c, scenario_criterion_path(c)) for c in criterion_ids),
         vault,
         remote_execution,
+        registry,
     )
     assert runs is not None  # every criterion here is a scenario's
     accepted = FileTree.of(checkout.files)

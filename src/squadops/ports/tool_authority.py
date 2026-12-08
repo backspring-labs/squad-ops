@@ -34,6 +34,7 @@ class ProductView:
     - ``paths``: every file the checkout seeds a run with.
     - ``text(path)``: a file's text, decoded only when asked, so an authority that reads paths
       alone decodes nothing.
+    - ``place``: the place the Project plays on, as its pinned configuration names it, or empty.
     - ``footprint``: the paths and globs the cycle's ruled change request lets the squad's
       change touch, or ``None`` when the cycle holds no change request yet: an increment's
       proposal run authors it, so an increment's own cycle has none at creation. A repair or a
@@ -49,6 +50,9 @@ class ProductView:
     paths: tuple[str, ...]
     footprint: tuple[str, ...] | None
     _read: Callable[[str], Awaitable[str]] = field(repr=False, compare=False)
+    #: The place the Project plays on, as the Development Configuration revision the cycle pins
+    #: names it (``DevelopmentConfiguration.pinned_place``, #3475), or empty for none.
+    place: str = ""
 
     async def text(self, path: str) -> str:
         if path not in self.paths:

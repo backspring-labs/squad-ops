@@ -23,6 +23,10 @@ naming the rule and each file or path that breaks it. The rules:
   proposal run authors one, so the rule reads the footprint of the repair or retry that carries it.
   The increment's proposal is held to the Campaign's ``allowed_scope``, so its Campaign should
   scope ``src/Server/**``, ``src/Shared/**``, ``src/Client/**`` and ``tests/**/*.spec.luau``.
+- ``place_pinned`` (#3475, SIP-0117 R5.49): the Development Configuration the cycle pins names
+  the place the Project plays on (``place_states`` as ``squadops.place_states/2``). A worker holds
+  one place and refuses a request that pins another, or none; a Project that pins none is
+  refused here, before any cycle is spent, rather than at its first play.
 - **Placed at the worker, not here:** "no attributes or tags on scripts". Script Sync files can't
   carry them, so the tree can't show them. The worker's read-only harness reports any script in the
   three folders carrying attributes or CollectionService tags, and the transaction refuses it as
@@ -43,6 +47,7 @@ from adapters.remote_execution.game_dev_roblox_studio.place import (
 )
 from adapters.remote_execution.game_dev_roblox_studio.runner import PROVIDER
 from squadops.ports.tool_authority import BrokenRule, ProductView
+from squadops.remote_execution.place_map import STATES_SCHEMA_PINNED
 
 #: Where a criterion's spec lives (the Luau runner contract, SIP-0117 R5.13).
 SPECS = "tests/"
@@ -72,7 +77,20 @@ class RobloxStudioAuthority:
                     "cycle runs on none",
                 )
             ]
-        return [*await _layout(product), *_footprint(product.footprint)]
+        return [*_place(product), *await _layout(product), *_footprint(product.footprint)]
+
+
+def _place(product: ProductView) -> list[BrokenRule]:
+    if product.place:
+        return []
+    return [
+        BrokenRule(
+            "place_pinned",
+            f"Project {product.project_id}'s Development Configuration names no place it plays "
+            f"on, so no play could be held to it (technical.place_states as "
+            f"{STATES_SCHEMA_PINNED}, with its place's baseline digest)",
+        )
+    ]
 
 
 async def _layout(product: ProductView) -> list[BrokenRule]:
