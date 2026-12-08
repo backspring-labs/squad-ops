@@ -296,19 +296,27 @@ async def test_a_squad_without_the_roblox_skillsets_is_refused_by_name(catalog):
 async def test_the_roblox_squad_is_the_tensorfold_roster_without_its_builder():
     """Bug caught: the squad drifting from the roster the Spark serves (a model id TensorFold
     doesn't serve, or a completion budget of its own), which would make its cycles a different
-    experiment from every other cycle on that box."""
+    experiment from every other cycle on that box.
+
+    One budget is its own, and named here so a second can't arrive unseen (#3494): the proposal
+    author's. A proposal for a backlog item is the one call this squad makes that no cycle of
+    the served roster makes."""
     provider = ConfigSquadProfile(yaml_path=SQUAD_PROFILES)
     squad = await provider.get_profile(SQUAD)
     served = await provider.get_profile("full-38-tf")
+    its_own = {"nat": {"max_completion_tokens": 24576}}
 
-    def roster(profile):
+    def roster(profile, budgets=None):
         return [
-            (a.agent_id, a.role, a.model, a.enabled, a.config_overrides, a.serves_roles)
+            (
+                a.agent_id, a.role, a.model, a.enabled,
+                (budgets or {}).get(a.agent_id, a.config_overrides), a.serves_roles,
+            )
             for a in profile.agents
             if a.role != "builder"
-        ]
+        ]  # fmt: skip
 
-    assert roster(squad) == roster(served)
+    assert roster(squad) == roster(served, its_own)
     assert [a.agent_id for a in squad.agents if a.role == "builder"] == []
 
 

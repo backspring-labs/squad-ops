@@ -8147,3 +8147,50 @@ shown that the proposer's own earlier version didn't hold.
   four stored shapes that name no reading.
 
 **Who ruled.** The Spark lane, under the 2.10 grant, as a correction to §24bu found on the shakeout.
+
+### 24eu. A revision is shown its request as authored, and a footprint may name a placed criterion file (2026-12-07, §9.1, §9.2, §24bv point 5, §24cj; #3493)
+
+**What main did.** §9.2 shows a revision the change request the supervisor returned. The request shown was the stored
+document, after the rails ran. It carries what the rails add:
+- the fields the framework derives (on a campaign branch: `basis`, `criterion_files`, `goals_revision`, the hash, the
+  proposal's id, its version and the baseline's tree; on a sample application the footprint too);
+- on a campaign branch, each placed criterion file at the end of the footprint.
+
+The revision's prompt called that document "as you emitted it". An author that kept those lines was refused for them:
+`authored_derived_field`, and then `out_of_scope`, because §9.1's scope rail read the authored footprint before any
+criterion file was placed, so a placed file's own path counted as a product file. The scope refusal's text ended
+"Each criterion's own test file is the framework's and is not read against the scope", in the message that refused it.
+
+**The evidence.** The 2.10 certification's counted Campaign of 2026-12-07 (`cmp_a1250871ef6b`, on `dep_7d7ffa33f805`):
+- a returned proposal's revision run made 11 author calls. The two that wrote a change request were refused, one for
+  three derived fields and one for two criterion test files in the footprint. The stored request it was shown held all
+  of them;
+- the run ended `proposal_failed` after its revision budget, and its cycle with it. The same document was shown to the
+  revisions of the day's first rehearsal, which weren't refused for them.
+
+**What changed.**
+- A revision is shown the request as authored (`change_request.authored_view`): without the derived fields of its
+  basis, and without the placed criterion files in its footprint. The gate builds it where it builds the revision's
+  block (`workload_gate._proposal_revision`). The stored document, its hash and the version read from it are as before.
+- The scope rail on a repository-backed Project reads the footprint once the criterion files are placed, and a path
+  the framework places there is not read against the scope, as §24cj already ruled for the files it appends. A request
+  that names one is the request without it: same footprint, same hash.
+- The scope refusal says what to do with a criterion file's path: leave it out.
+
+**Unchanged:** a product's own test files are the scope's (§24cj); the refusal keeps its place among the rails; a test
+path the framework places nothing at is refused as before; what a fresh proposal is shown (§24bu, §24et).
+
+**Not built here:** what `**/` means in a scope entry or a footprint. `tests/**/*.spec.luau` doesn't cover a file
+directly under `tests/`, because the match is `fnmatch`. Reading it as zero or more directories widens every scope
+already written, so it waits for a ruling (#3493 stays open for it).
+
+**Evidence.**
+- `tests/unit/cycles/test_increment_gate_wiring.py::test_a_returned_proposal_is_revised_in_a_new_run_from_the_version_it_returned`
+  enters at the increment gate, and the revision's block holds the request without a derived field.
+- `tests/unit/campaigns/test_product_change_request.py::test_a_stored_request_shown_for_revision_is_as_authored_and_passes_the_rails_again`
+  feeds the shown request back through `validate_proposal` and gets the request that was ruled on; the stored
+  document, on the same input, is refused.
+- `tests/unit/campaigns/test_product_change_request.py::test_a_footprint_naming_its_own_placed_criterion_file_is_the_request_without_it`.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, as a correction to §9.2 found on the counted Campaign. It merges
+after that Campaign's window, by the pre-registration's §16.

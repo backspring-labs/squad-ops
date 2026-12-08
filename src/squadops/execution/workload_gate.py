@@ -26,7 +26,11 @@ from hashlib import sha256
 from typing import Any
 from uuid import uuid4
 
-from squadops.campaigns.change_request import apply_manifest_delta, load_stored_change_request
+from squadops.campaigns.change_request import (
+    apply_manifest_delta,
+    authored_view,
+    load_stored_change_request,
+)
 from squadops.campaigns.escalation import (
     EscalationIdentity,
     escalations,
@@ -788,8 +792,8 @@ class WorkloadGate:
         The budget is the campaign's ``max_proposal_revisions``, carried on the block; the
         revisions already made are the cycle's superseded proposal runs, read from the registry
         so a restart counts the same. The new version follows the one the supervisor returned,
-        read from its stored change request, and the block carries that change request and the
-        note: revise, don't re-roll (#811).
+        read from its stored change request, and the block carries that change request as it was
+        authored (``authored_view``) and the note: revise, don't re-roll (#811).
         """
         block = cycle.resolved_config().get("campaign_proposal")
         if not isinstance(block, dict) or "max_revisions" not in block:
@@ -819,7 +823,8 @@ class WorkloadGate:
             **block,
             "version": returned.version + 1,
             "supervisor_note": (decision.notes or "").strip(),
-            "prior_change_request": document,
+            # #3493: as its author emitted it, without what the rails added.
+            "prior_change_request": authored_view(document),
         }
 
     async def _seed_increment(self, cycle: Cycle, run: Any) -> None:
