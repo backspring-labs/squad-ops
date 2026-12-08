@@ -20,7 +20,8 @@ Sync, the console and the capture are steps of that transaction, never operation
 every request carries a scenario. The rest stands beside it:
 - ``health`` reads identity and the tool check;
 - ``tool_versions`` registers the provider's version, Studio's version and channel, the
-  tool-schema digest, the harness's program digests and the vocabulary's reader (R4.6);
+  tool-schema digest, the harness's program digests and the vocabulary's reader (R4.6), and the
+  place it holds (``PLACE_FACT``, R5.49);
 - ``reset`` restores the place from its read-only baseline file and reopens Studio (R5.17). A
   runner given no place files refuses to reset;
 - ``read_back``, ``sync`` and ``play_round`` are the transaction's parts, run by hand from
@@ -98,7 +99,7 @@ from squadops.remote_execution.scenario import (
     ScenarioDeclaration,
     handed_scenario_defects,
 )
-from squadops.remote_execution.workers import ServedOperation
+from squadops.remote_execution.workers import PLACE_FACT, ServedOperation
 from squadops.runtime.models import RuntimeStatus
 
 logger = logging.getLogger(__name__)
@@ -232,6 +233,33 @@ class _Drifted(RuntimeError):
     """The place's non-script state isn't its pinned baseline."""
 
 
+def _place_refusal(asked: str, held: str) -> str | None:
+    """Why a request can't run on the place this worker holds (#3475, SIP-0117 R5.49), or
+    ``None`` when the request pins the held place.
+
+    A worker holds one place, and every play syncs the request's scripts into it. A request for
+    another Project's place would play that Project's scripts on this one's world and report a
+    result, so it is refused before anything touches Studio. Both refusals are ``tool_unready``:
+    the candidate isn't at fault either way, and a Campaign reads an increment blocked by
+    anything else as one to repair. With the mark it is retried, then escalated (rows 10 and
+    11), and the reason's words say which it was:
+
+    - **none pinned:** a Project whose record names no place, or a caller that sent none. Cycle
+      creation refuses the first (``place_pinned``), so a Campaign meets this only by a bug;
+    - **another place pinned:** this worker holds a place the Project doesn't play on."""
+    if not asked:
+        return (
+            f"nothing was run: the request pins no place, and this worker holds place "
+            f"{held[:16]}…, so it can't confirm the request's Project plays on it"
+        )
+    if asked != held:
+        return (
+            f"nothing was run: the request's Project plays on place {asked[:16]}…, and this "
+            f"worker holds place {held[:16]}…"
+        )
+    return None
+
+
 @dataclass(frozen=True)
 class PlayRound:
     """A play round that held: the place's non-script baseline, equal before play and after
@@ -305,6 +333,9 @@ class RobloxStudioRunner(OperationRunnerPort):
             "reader": VOCABULARY.reader,
             "vocabulary": vocabulary_digest(),
             **{f"harness.{name}": digest[:16] for name, digest in harness.digests().items()},
+            # #3475: the place this worker holds, so a Project pinned to another is refused at
+            # its cycle's creation and at queueing. Each operation's own check stays the authority.
+            **({PLACE_FACT: self._files.baseline_digest} if self._files is not None else {}),
         }
 
     async def health(self) -> RuntimeStatus:
@@ -373,6 +404,10 @@ class RobloxStudioRunner(OperationRunnerPort):
                                f"nothing was run: {PROVIDER} was given no place files and "
                                "proved-on pins, so the place can't be confirmed as the one the "
                                "operation was proved on (R2.4)", tool_unready=True)  # fmt: skip
+        refused = _place_refusal(request.place, files.baseline_digest)
+        if refused is not None:
+            return self._ended(request, OperationStatus.NOT_EXECUTED, refused,
+                               tool_unready=True)  # fmt: skip
         if isinstance(pins, ProvedOn):
             return await self._played(request, declaration, manifest, files, pins)
         try:

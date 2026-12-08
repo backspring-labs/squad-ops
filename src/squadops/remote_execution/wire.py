@@ -57,6 +57,10 @@ _REQUEST_KEYS = frozenset(
         "dispatch_id",
     }
 )
+#: Keys a request may lack. ``place`` (#3475) is absent from a request that pins no place: one
+#: stored before it was written, or sent for a Project whose record pins none. That reads as
+#: naming none, which a worker that holds a place refuses.
+_REQUEST_OPTIONAL_KEYS = frozenset({"place"})
 _SCENARIO_KEYS = frozenset({"scenario_id", "digest", "assertions", "named_assertion", "document"})
 _RESULT_KEYS = frozenset(
     {"status", "reason", "records", "evidence", "provider_version", "ran_with", "dispatch_id"}
@@ -89,11 +93,13 @@ def request_to_wire(request: RemoteOperationRequest) -> dict[str, Any]:
         },
         "task_id": request.task_id,
         "dispatch_id": request.dispatch_id,
+        # Only when pinned, so a request that pins none is the document it was before #3475.
+        **({"place": request.place} if request.place else {}),
     }
 
 
 def request_from_wire(document: Any) -> RemoteOperationRequest:
-    body = _object(document, "request", _REQUEST_KEYS)
+    body = _object(document, "request", _REQUEST_KEYS, optional=_REQUEST_OPTIONAL_KEYS)
     scenario = _object(body["scenario"], "request.scenario", _SCENARIO_KEYS)
     return RemoteOperationRequest(
         contract=_text(body, "contract", "request"),
@@ -112,6 +118,7 @@ def request_from_wire(document: Any) -> RemoteOperationRequest:
         ),
         task_id=_named(body, "task_id", "request"),
         dispatch_id=_named(body, "dispatch_id", "request"),
+        place=_named(body, "place", "request") if "place" in body else "",
     )
 
 

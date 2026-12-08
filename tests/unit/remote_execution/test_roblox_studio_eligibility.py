@@ -30,11 +30,13 @@ LAYOUT = (
 )
 
 
-def _view(*paths: str, footprint: tuple[str, ...] | None = None) -> ProductView:
+def _view(
+    *paths: str, footprint: tuple[str, ...] | None = None, place: str = "c" * 64
+) -> ProductView:
     async def read(path: str) -> str:
         return ""
 
-    return ProductView("prj-tower", "a" * 40, tuple(paths), footprint, read)
+    return ProductView("prj-tower", "a" * 40, tuple(paths), footprint, read, place=place)
 
 
 async def _broken(product: ProductView | None) -> list[tuple[str, str]]:
@@ -110,6 +112,17 @@ async def test_a_footprint_naming_the_products_test_runner_is_refused_by_path(en
 
     assert rule == "footprint_scripts_only"
     assert why.startswith(f"{entry} is the product's test runner or its support, which a change")
+
+
+async def test_a_project_that_pins_no_place_is_refused_before_any_cycle_is_spent():
+    """#3475. Bug caught: a Project whose configuration names no place created a cycle whose
+    every play the worker then refused, after the proposal and the build were spent; or one
+    refused for the wrong rule, which names nothing the owner can fix."""
+    [(rule, why)] = await _broken(_view(*LAYOUT, place=""))
+
+    assert rule == "place_pinned"
+    assert why.startswith("Project prj-tower's Development Configuration names no place")
+    assert "squadops.place_states/2" in why
 
 
 async def test_a_cycle_on_no_repository_backed_product_breaks_the_provider_never_passes():

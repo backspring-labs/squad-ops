@@ -202,6 +202,17 @@ async def test_the_provider_is_asked_for_the_contract_by_the_skillsets_tool_on_t
     assert result.success
 
 
+@pytest.mark.parametrize(("given", "pinned"), [({"operation_place": "e" * 64}, "e" * 64), ({}, "")])
+async def test_the_place_laid_in_at_dispatch_reaches_the_request(held, given, pinned):
+    """#3475. Bug caught: the place the cycle's configuration pins dropped between the task's
+    inputs and the request, so the worker refuses every play as pinning none; or a place filled
+    in when none was laid in, so the worker's refusal never names the cycle's missing pin."""
+    _, provider = await _run(_completed(PASSED, SHOWN, CLOSES), **given)
+
+    (request,) = provider.requests
+    assert request.place == pinned
+
+
 async def test_the_operation_is_asked_for_as_the_tasks_own_cycles(held):
     """SIP-0117 R5.30 (#3236). Bug caught: an operation asked for with no owner, or another
     cycle's, which its own cycle's cancel then never reaches."""
@@ -532,6 +543,7 @@ async def test_a_supplier_the_deployment_cannot_vouch_for_fails_the_task_and_run
             {"operation_scenario": {"scenario_id": "s", "digest": "d", "assertions": ["a"]}},
             "'operation_scenario.path' is required",
         ),
+        ({"operation_place": 7}, "'operation_place' is the place's digest as text"),
     ],
 )
 def test_an_input_the_operation_needs_is_required_and_nothing_is_filled_in(change, expected):

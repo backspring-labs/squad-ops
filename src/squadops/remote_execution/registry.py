@@ -280,7 +280,11 @@ class WorkerRegistry:
                 superseded.append(older.operation_id)
             no_worker = (
                 leasing.no_worker_for(
-                    request.provider, request.operation, await tx.live_sessions(), now
+                    request.provider,
+                    request.operation,
+                    await tx.live_sessions(),
+                    now,
+                    place=request.place,
                 )
                 if only_with_worker
                 else None
@@ -387,11 +391,14 @@ class WorkerRegistry:
             )
         return reached
 
-    async def no_worker_for(self, provider: str, operation: str) -> NoWorker | None:
-        """Why no registered worker can run the operation now, or ``None`` when one can."""
+    async def no_worker_for(
+        self, provider: str, operation: str, *, place: str = ""
+    ) -> NoWorker | None:
+        """Why no registered worker can run the operation now, or ``None`` when one can. With a
+        ``place``, only a worker that registered it counts (#3475)."""
         async with self._store.exclusive() as tx:
             return leasing.no_worker_for(
-                provider, operation, await tx.live_sessions(), self._clock()
+                provider, operation, await tx.live_sessions(), self._clock(), place=place
             )
 
     # ------------------------------------------------------------------ reads

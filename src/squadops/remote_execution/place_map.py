@@ -784,6 +784,13 @@ def _compact(document: Mapping[str, Any]) -> str:
 #: declares one, and each state past the start with its reading and its route. The map's read
 #: plays each.
 STATES_SCHEMA = "squadops.place_states/1"
+#: /2 (#3475, SIP-0117 R5.49) also names the place itself: ``place``, the non-script baseline
+#: digest of the place the Project plays on, which every play's request pins and a worker that
+#: holds another refuses. /1 is still read, and pins none.
+STATES_SCHEMA_PINNED = "squadops.place_states/2"
+#: The place a /2 declaration names: a sha256, as the harness's baseline program reads it.
+_PLACE = "place"
+_PLACE_DIGEST = re.compile(r"^[0-9a-f]{64}$")
 #: What a map's cache is keyed on when its Project declares no states (R5.46): a value of its
 #: own, never the digest of an empty declaration.
 START_ONLY = "start-only/1"
@@ -818,6 +825,9 @@ class PlaceStates:
     #: ``None`` where none is declared: the provider's own start of a play is the start.
     ready: Mapping[str, Any] | None
     states: tuple[DeclaredState, ...]
+    #: The place the Project plays on (/2, #3475): what each play's request pins. Empty for a
+    #: /1 declaration and for a Project that declares none, which pin no place.
+    place: str = ""
 
     @classmethod
     def start_only(cls) -> PlaceStates:
@@ -834,13 +844,24 @@ class PlaceStates:
         """The declaration, read strictly. Raises ``PlaceMapError``."""
         if not isinstance(document, Mapping):
             raise PlaceMapError("a place's states are an object")
-        keys = {"schema", _READY, "states"}
+        schema = document.get("schema")
+        if schema not in (STATES_SCHEMA, STATES_SCHEMA_PINNED):
+            raise PlaceMapError(
+                f"place states: schema is {STATES_SCHEMA_PINNED!r}, or {STATES_SCHEMA!r} with no "
+                "place pinned"
+            )
+        pinned = schema == STATES_SCHEMA_PINNED
+        keys = {"schema", _READY, "states", *((_PLACE,) if pinned else ())}
         unknown = sorted(set(document) - keys)
         missing = sorted(keys - {_READY} - set(document))
         if unknown or missing:
             raise PlaceMapError(f"place states: unknown keys {unknown}, missing keys {missing}")
-        if document["schema"] != STATES_SCHEMA:
-            raise PlaceMapError(f"place states: schema is {STATES_SCHEMA!r}")
+        place = document[_PLACE] if pinned else ""
+        if pinned and not (isinstance(place, str) and _PLACE_DIGEST.match(place)):
+            raise PlaceMapError(
+                "place states: place is the place's non-script baseline digest, 64 lowercase hex "
+                f"characters, and {place!r} isn't"
+            )
         states = document["states"]
         if not isinstance(states, list):
             raise PlaceMapError("place states: states is a list, each past the start of a play")
@@ -852,7 +873,7 @@ class PlaceStates:
                 f"start of a play ({', '.join(ids)})"
             )
         ready = _reading(document[_READY], _READY) if _READY in document else None
-        return cls(ready=ready, states=declared)
+        return cls(ready=ready, states=declared, place=place)
 
     def scenarios(self, reader: str) -> list[tuple[str, Mapping[str, Any] | None, dict]]:
         """Each state's read as a scenario for ``reader``, the start first: its id, its reading

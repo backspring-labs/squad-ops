@@ -237,6 +237,25 @@ async def test_each_declared_state_is_read_and_the_map_is_given_stored_and_keyed
     ]
 
 
+@pytest.mark.parametrize(
+    ("states", "place"),
+    [({**STATES, "schema": "squadops.place_states/2", "place": "5" * 64}, "5" * 64),
+     (STATES, ""), (None, "")],
+    ids=["pinned", "first-schema", "none-declared"],
+)  # fmt: skip
+async def test_each_states_read_pins_the_place_the_states_are_declared_on(
+    monkeypatch, states, place
+):
+    """#3475, entered at ``place_map_input`` as a proposal's run calls it. Bug caught: the map's
+    reads sent with no place, so a worker holding another Project's place reads that place's map
+    and hands it to this proposal; or a place pinned where the states name none."""
+    port = _Port()
+
+    await _input(monkeypatch, port=port, projects=_Projects(states))
+
+    assert port.requests and {r.place for r, _ in port.requests} == {place}
+
+
 async def test_a_map_read_on_the_same_tree_states_and_tools_is_reused_and_any_change_reads_again(
     monkeypatch,
 ):

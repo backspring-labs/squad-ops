@@ -90,9 +90,8 @@ async def read_map(repo: Path, states_file: Path) -> tuple[dict, list[str]]:
     except (PlaceMapError, ValueError) as e:
         raise Refused(f"the states can't be read: {e}") from e
     tree = committed_tree(repo)
-    runner = worker.create_runner(
-        {name: os.environ.get(_PREFIX + name.upper(), "") for name in worker.SETTINGS}
-    )
+    settings = {name: os.environ.get(_PREFIX + name.upper(), "") for name in worker.SETTINGS}
+    runner = worker.create_runner(settings)
     files = {
         p.relative_to(repo).as_posix(): p.read_text(encoding="utf-8")
         for p in sorted((repo / "src").rglob("*"))
@@ -109,6 +108,7 @@ async def read_map(repo: Path, states_file: Path) -> tuple[dict, list[str]]:
             operation=READ_STATE_OPERATION, location="worker",
             source_revision=staged_revision(files), source_files=files, scenario=scenario,
             task_id="studio-read-place-map", dispatch_id=f"by-hand-{state_id}",
+            place=worker.held_place(settings),
         )  # fmt: skip
         result = await runner.run(request)
         # As the requester reads a worker's result, so a read by hand is held to the wire's

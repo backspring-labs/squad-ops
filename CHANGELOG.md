@@ -25,6 +25,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ### Added
 
+- **A dedicated Studio worker's window can repeat daily** (#3466; SIP-0117 R5.48): an optional
+  `SQUADOPS__WORKER__ROBLOX_STUDIO_WINDOW_DAILY`, written `HH:MM-HH:MM`, keeps the window to those hours of each day
+  inside its start and end, read in the start's UTC offset; hours past midnight wrap. One restart now covers a period
+  of nights. A value that can't be read is refused as `window_unreadable`, and without it the window is the span
+  alone, as before.
 - **A skills replay runs an answer's client specs** (#3334; SIP-0118 R5.20): `run_authoring_replay.py` never lays
   a client spec into its copy of the product, and runs each on the framework's own runner, on the built change and
   before it. A case can expect `client_specs_pass`, `client_specs_discriminate` or `no_client_spec`. Two cases files
@@ -280,6 +285,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A Studio worker registers the place it holds** (#3481, SIP-0117 R5.49 part 2). Cycle creation, dispatch and the
+  queue count only a worker holding the Project's place, so a Project whose place no worker holds waits for one,
+  before any proposal is spent. The worker's own check stays the authority, and `squadops workers show` names the
+  place.
+- **A Studio worker refuses a play for a place it doesn't hold** (#3475, SIP-0117 R5.49). A Project's place states
+  (`squadops.place_states/2`) name the place it plays on; every play's request carries it from the configuration
+  revision the cycle pins; the worker refuses a request that pins another place, or none, before Studio is touched;
+  and a Project that pins none is refused at cycle creation. Before this, a second Roblox Project's play could run on
+  the first one's place and report a result.
 - **A `qa.test` prompt and its repair show the file the task names, whatever its size** (#3486). A suite's prompt showed a file its task named only up to 16,000 characters, the cap set for a file a suite imports; past that it gave the file's name and size. A plan named one config file of 26,529 characters for a spec that asserts nineteen of its values, so the values were invented on the first writing and on each of three repairs, and the 2.10 shakeout of 2026-12-06 ended with nothing delivered. The files a task names are now shown whole while together they fit half of what a prompt shows of a product (48,000 characters), smallest first; one that doesn't fit is named with its size. A file reached only by an import keeps the 16,000 cap. A qa repair is shown the same files by the same rule: it carries the plan's sources for the failed task, which it didn't before, and reads the task's words.
 - **A revised proposal is shown its change request as it was authored** (SIP-0109 §24eu, #3493). A revision was shown the stored request, which carries the fields the framework derives and, on a product, each criterion's own test file at the end of the footprint. An author that kept those lines was refused for them, twice in one run of the 2.10 certification's counted Campaign, and the run failed. A revision is now shown the request without them, and a footprint that names a criterion test file the framework places is accepted as the request without it. The scope refusal now says to leave a criterion's own test file out.
 - **A fresh proposal is shown what a returned proposal observed** (#3483). After a proposal's revisions are spent, the next proposal was shown each unapproved proposal's ruling and its criteria's statements, and nothing of where a criterion looked. Each criterion is now shown with its surface, and a scenario criterion with what its named check read. Found on the 2.10 shakeout of 2026-12-06: a returned version's scenario read the right instance, and the fresh proposal after it read the wrong one again.
