@@ -1346,8 +1346,56 @@ class TestAPlaysReadingAsADiagnosisIsShownIt:
 
         shown = json.loads(reading_for_diagnosis(stored))
 
-        assert list(shown) == ["status", "reason", "assertions", "script_errors", "contract"]
+        assert list(shown) == ["status", "reason", "script_errors", "assertions", "contract"]
         assert shown["script_errors"] == [{"path": "src/a.luau", "line": 4, "message": "nil"}]
+
+    def test_a_script_error_is_inside_the_window_however_many_assertions_the_play_made(self):
+        """Bug caught: a play with five assertions filling the analysis's 1500 characters before
+        the one script error that explains all five is reached."""
+        from squadops.remote_execution.models import ASSERTION_RECORDS_ARTIFACT_TYPE
+
+        stored = json.dumps(
+            {
+                "assertions": [
+                    {
+                        "assertion_id": f"reads-{n}",
+                        "context": "client",
+                        "expected": "true",
+                        "observed": "setup 3 (wait_until) wasn't met within its deadline " * 5,
+                        "outcome": "setup_failed",
+                    }
+                    for n in range(5)
+                ],
+                "ran_with": {f"digest.{n}": "ab" * 32 for n in range(12)},
+                "script_errors": [
+                    {"path": "src/Server/Start.server.luau", "line": 49, "message": "call of nil"}
+                ],
+                "status": "completed",
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        envelope = TestBuildFailureEvidence()._envelope("qa.run_remote_operation")
+        result = TestBuildFailureEvidence()._result(
+            "1 failed",
+            {
+                "artifacts": [
+                    {
+                        "name": "operation_assertions.json",
+                        "type": ASSERTION_RECORDS_ARTIFACT_TYPE,
+                        "content": stored,
+                    }
+                ]
+            },
+        )
+
+        (shown,) = build_failure_evidence(envelope, result, prior_plan_deltas_count=0)[
+            "rejected_artifacts"
+        ]
+
+        assert len(stored) > 1500 and len(shown["content_snippet"]) == 1500
+        assert '"message":"call of nil"' in shown["content_snippet"]
+        assert '"assertion_id":"reads-0"' in shown["content_snippet"]
 
     @pytest.mark.parametrize(
         "content",

@@ -10,4 +10,4 @@ checks:
       from squadops.remote_execution.models import ASSERTION_RECORDS_ARTIFACT_TYPE
       stored = json.dumps({"assertions": [], "ran_with": {"k": "v"}, "script_errors": [], "status": "completed"}, sort_keys=True)
       print(list(json.loads(_SHOWN_AS[ASSERTION_RECORDS_ARTIFACT_TYPE](stored))))
-    expect: "['status', 'assertions', 'script_errors']"
+    expect: "['status', 'script_errors', 'assertions']"

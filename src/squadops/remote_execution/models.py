@@ -33,14 +33,16 @@ OPERATION_ARTIFACT_TYPES = frozenset(
 )
 
 #: What a diagnosis of a failed play reads of its reading, and the order it is shown them in
-#: (#3515): how the play ended, then each assertion, then the errors the scripts raised.
+#: (#3515): how the play ended, then the errors the scripts raised, then each assertion. The
+#: errors come before the assertions because they are short and usually explain every failed
+#: assertion after them, and a play with many assertions would otherwise fill the window first.
 READING_KEYS_A_DIAGNOSIS_LEADS_WITH = (
     "status",
     "reason",
-    "named_assertion",
-    "assertions",
     "script_errors",
     "not_staged",
+    "named_assertion",
+    "assertions",
 )
 #: What a diagnosis is not shown (#3515). ``ran_with`` is the play's provenance: the tool's
 #: versions and digests, and a provider's own readings of its environment. None of it is a
@@ -52,8 +54,9 @@ def reading_for_diagnosis(content: str) -> str:
     """A reading's assertion-records document as the failure analysis is shown it (#3515).
 
     The stored document is the record, and stays whole. This is its text for a model that has
-    to say why a play failed: how it ended, its assertions and its script errors first, and no
-    provenance. A document that can't be read as one is returned as it is.
+    to say why a play failed: how it ended, its script errors and its assertions first, and no
+    provenance, written without the stored text's indentation, since the analysis is shown a
+    fixed number of characters. A document that can't be read as one is returned as it is.
 
     The 2.10 certification's second rehearsal: a provider's ``ran_with`` said, of a healthy
     play, that it hadn't needed to bring its editor to the front, as a field reading ``false``.
@@ -71,7 +74,7 @@ def reading_for_diagnosis(content: str) -> str:
         for key, value in document.items()
         if key not in shown and key not in READING_KEYS_A_DIAGNOSIS_IS_NOT_SHOWN
     )
-    return json.dumps(shown, indent=2)
+    return json.dumps(shown, separators=(",", ":"))
 
 
 #: #3049, with #3118: the most a request's staged tree may hold, in UTF-8 bytes. It travels

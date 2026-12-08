@@ -37,6 +37,7 @@ from squadops.remote_execution.models import (
     OperationStatus,
     RemoteOperationRequest,
     RemoteOperationResult,
+    ScriptError,
     reading_for_want_of_a_worker,
 )
 from squadops.remote_execution.registry import WorkerRegistry
@@ -700,6 +701,7 @@ async def test_the_failure_analysis_is_shown_a_failed_play_without_its_provenanc
         records=(hidden, SHOWN, CLOSES),
         provider_version="fixture-editor@0.1",
         ran_with={"window.raised": "false", **{f"digest.{n}": "ab" * 32 for n in range(12)}},
+        script_errors=(ScriptError("src/Client/Map.local.luau", 12, "attempt to index nil"),),
         dispatch_id=request.dispatch_id,
     )
     result, _ = await _run(answer)
@@ -720,11 +722,14 @@ async def test_the_failure_analysis_is_shown_a_failed_play_without_its_provenanc
     ]
     shown = records["content_snippet"]
     assert "window.raised" not in shown and "ran_with" not in shown
-    assert shown.startswith('{\n  "status": "completed"')
-    # The failed assertion's own reading is inside what the model is shown, and the stored
-    # record is whole: its size is the record's, and the record still names what it ran with.
-    assert '"assertion_id": "map_opens"' in shown
-    assert '"observed": "false",\n      "outcome": "failed"' in shown
+    assert shown.startswith('{"status":"completed"')
+    # The error a script raised comes before the assertions it explains, and the failed
+    # assertion's own reading is inside what the model is shown.
+    assert '"message":"attempt to index nil"' in shown
+    assert shown.index('"script_errors"') < shown.index('"assertions"')
+    assert '"assertion_id":"map_opens"' in shown
+    assert '"observed":"false","outcome":"failed"' in shown
+    # The stored record is whole: its size is the record's, and it still names what it ran with.
     stored = result.outputs["artifacts"][0]["content"]
     assert records["size"] == len(stored)
     assert json.loads(stored)["ran_with"]["window.raised"] == "false"

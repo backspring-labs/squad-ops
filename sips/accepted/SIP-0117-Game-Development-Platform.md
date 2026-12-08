@@ -4205,11 +4205,14 @@ setup and failed its named assertion. The analysis wrote that the field reading 
 from being delivered", the correction decision asked for acceptance to require it `true`, and the run ended as a
 plan defect. The cause was in the candidate's own code. On that play's stored reading (3,744 characters) the
 window held ten keys, `ran_with` among them, and neither `status` nor `script_errors`. With this section it holds
-`status`, `reason`, the named assertion, every assertion and the script errors, and no provenance.
+`status`, `reason`, the script errors, the named assertion and every assertion, and no provenance.
 
 **What changed.** The analysis is shown a play's reading through `reading_for_diagnosis`: how the play ended, its
-assertions and its script errors first, then the rest in its stored order, without `ran_with`. The stored record
-is unchanged and whole. The size the evidence reports is the record's.
+script errors and then its assertions, then the rest in its stored order, without `ran_with` and without the
+stored text's indentation. The script errors come before the assertions because they are short and usually
+explain every failed assertion after them; a play with five assertions would otherwise fill the window before
+its one script error (the MacBook lane's review of the PR). The stored record is unchanged and whole. The size
+the evidence reports is the record's.
 
 **What didn't.**
 - The record keeps every field; the worker, its reader's digest and the qualification fingerprint don't move.
@@ -4220,8 +4223,9 @@ is unchanged and whole. The size the evidence reports is the record's.
 **The tests.**
 - `tests/unit/capabilities/test_run_remote_operation.py::test_the_failure_analysis_is_shown_a_failed_play_without_its_provenance`
   enters at the play task's handler with a provider's result and reads the evidence the correction runner builds.
-- `tests/unit/cycles/test_failure_evidence.py::TestAPlaysReadingAsADiagnosisIsShownIt`: the order, a document
-  that can't be read, and another artifact type left alone.
+- `tests/unit/cycles/test_failure_evidence.py::TestAPlaysReadingAsADiagnosisIsShownIt`: the order, a script
+  error inside the window of a play with five long assertions, a document that can't be read, and another
+  artifact type left alone.
 
 **Who ruled:** the Spark lane, under the 2.10 grant. The MacBook lane, which owns the worker's record, ruled
 that the record's fields stay as they are and the fix belongs on this side.
