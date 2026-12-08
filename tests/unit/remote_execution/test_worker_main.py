@@ -193,6 +193,24 @@ def test_a_studio_worker_is_built_with_the_runner_its_package_creates(env, tmp_p
     assert runner._proved.directory == tmp_path / "qualifications"
 
 
+def test_a_studio_workers_daily_hours_reach_its_runner(env, tmp_path):
+    """#3466, entered at ``build_worker`` from the environment, as the Mac's worker starts. Bug
+    caught: the daily hours accepted by the schema and dropped before the runner, so a worker
+    its owner gave the nights only plays all day inside the span."""
+    for key, value in _studio_section(tmp_path).items():
+        env.setenv(key, value)
+    env.setenv("SQUADOPS__WORKER__ROBLOX_STUDIO_DEDICATED", "true")
+    env.setenv("SQUADOPS__WORKER__ROBLOX_STUDIO_WINDOW_START", "2026-12-06T23:00:00-05:00")
+    env.setenv("SQUADOPS__WORKER__ROBLOX_STUDIO_WINDOW_END", "2026-12-20T07:00:00-05:00")
+    env.setenv("SQUADOPS__WORKER__ROBLOX_STUDIO_IDLE_THRESHOLD_S", "300")
+    env.setenv("SQUADOPS__WORKER__ROBLOX_STUDIO_WINDOW_DAILY", "23:00-07:00")
+
+    worker, _ = build_worker(worker_config_from_env(), _secret_manager())
+
+    policy = worker._runner._front_policy
+    assert (policy.window_end, policy.window_daily) == ("2026-12-20T07:00:00-05:00", "23:00-07:00")
+
+
 @pytest.mark.parametrize("dropped", sorted(PROVIDER_SETTINGS["roblox-studio"]))
 def test_a_studio_worker_needs_every_one_of_its_settings(env, tmp_path, dropped):
     """Bug caught: a Studio worker started without its baseline pin or its qualification records,

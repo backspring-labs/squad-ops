@@ -186,9 +186,11 @@ async def availability_findings(
     sandbox_client: Any,
     remote_execution: Any,
     agent_report: AgentReport | None,
+    place: str = "",
 ) -> list[CoverageFinding]:
     """Each required tool no provider can run now, as a cycle's creation asks: its agent is
-    being heard from as well (``agent_heard_from_now``)."""
+    being heard from as well (``agent_heard_from_now``), and a worker's tool is served by one
+    holding the Project's ``place`` (#3475)."""
     findings = []
     for required in tools:
         why = await unavailable(
@@ -199,6 +201,7 @@ async def availability_findings(
             remote_execution=remote_execution,
             agent_report=agent_report,
             agent_heard_from_now=True,
+            place=place,
         )
         if why is not None:
             findings.append(
@@ -220,8 +223,11 @@ async def unavailable(
     remote_execution: Any,
     agent_report: AgentReport | None,
     agent_heard_from_now: bool,
+    place: str = "",
 ) -> str | None:
-    """Why no provider can run ``tool`` now, or ``None`` when one can.
+    """Why no provider can run ``tool`` now, or ``None`` when one can. With a ``place`` (the
+    Project's, as its pinned configuration names it), a worker counts only if it registered
+    that place (#3475): the worker's own check at each operation stays the authority.
 
     A worker's tool needs every part of the way to it:
     - this runtime binds remote execution (``remote_execution``, its own port: ``None`` under
@@ -246,5 +252,5 @@ async def unavailable(
     )
     if cant_ask is not None:
         return cant_ask
-    no_worker = await worker_registry.no_worker_for(tool.provider, tool.id)
+    no_worker = await worker_registry.no_worker_for(tool.provider, tool.id, place=place)
     return None if no_worker is None else no_worker.reason

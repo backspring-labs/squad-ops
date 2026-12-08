@@ -268,9 +268,11 @@ def sequence_requests(
     scenarios: Mapping[str, Any],
     provider: str,
     operation: str,
+    place: str,
     steps: Sequence[Step] = SEQUENCE,
 ) -> list[RemoteOperationRequest]:
-    """Each step's request: its own tree, staged as its own revision, and its own scenario."""
+    """Each step's request: its own tree, staged as its own revision, and its own scenario,
+    each pinning the Project's ``place`` (#3475)."""
     from squadops.remote_execution.scenario import staged_revision
 
     return [
@@ -285,6 +287,7 @@ def sequence_requests(
             scenario=scenarios[step.scenario],
             task_id=f"{OWNER_PREFIX}{run}:{index:02d}-{step.name}",
             dispatch_id=f"{OWNER_PREFIX}{run}:{index:02d}-{step.name}:send-1",
+            place=place,
         )
         for index, step in enumerate(steps, start=1)
     ]
@@ -555,10 +558,12 @@ async def _play(args: argparse.Namespace) -> int:
             run = uuid.uuid4().hex[:8]
             requests = sequence_requests(
                 run, trees=trees, scenarios=scenarios,
-                provider=ports.provider, operation=ports.operation,
+                provider=ports.provider, operation=ports.operation, place=ports.place,
             )  # fmt: skip
             if args.dry_run:
-                no_worker = await ports.registry.no_worker_for(ports.provider, ports.operation)
+                no_worker = await ports.registry.no_worker_for(
+                    ports.provider, ports.operation, place=ports.place
+                )
                 print(json.dumps({
                     "dry_run": True,
                     "commit": ports.commit,

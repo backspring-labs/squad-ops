@@ -459,6 +459,11 @@ class WorkerConfig(BaseModel):
         description="Seconds without keyboard or mouse input before Studio may be brought to "
         "the front; at least 60",
     )
+    roblox_studio_window_daily: str | None = Field(
+        default=None,
+        description="Optional daily hours inside the window, HH:MM-HH:MM in the window start's "
+        "UTC offset; hours past midnight wrap (#3466)",
+    )
 
     @model_validator(mode="after")
     def _the_providers_settings_and_no_others(self) -> "WorkerConfig":
@@ -513,6 +518,7 @@ PROVIDER_OPTIONAL_SETTINGS: dict[str, tuple[str, ...]] = {
         "roblox_studio_window_start",
         "roblox_studio_window_end",
         "roblox_studio_idle_threshold_s",
+        "roblox_studio_window_daily",
     ),
 }
 

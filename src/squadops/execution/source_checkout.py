@@ -127,6 +127,23 @@ async def checkout_of(
     return tree, manifest
 
 
+async def pinned_place(registry: Any, project_id: str, context: ProjectSourceContext | None) -> str:
+    """The place a cycle plays on (#3475, SIP-0117 R5.49): the one its pinned Development
+    Configuration revision's place states name, never the Project's newest. Empty for a cycle
+    on no repository-backed product, and for a Project whose states pin none.
+
+    Raises:
+        DevelopmentConfigurationNotFoundError: the pinned revision can't be read. Each caller
+            says what that means where it stands.
+    """
+    if context is None:
+        return ""
+    configuration = await registry.get_development_configuration(
+        project_id, context.development_configuration_revision
+    )
+    return configuration.pinned_place
+
+
 async def _runners(
     registry: Any, project_id: str, context: ProjectSourceContext
 ) -> tuple[RunnerView, ...]:

@@ -52,6 +52,7 @@ def _request(files: dict[str, str], *, scenario=None, operation: str = OPERATION
         scenario=scenario if scenario is not None else door_opens(),
         task_id="task_1",
         dispatch_id="dispatch-3",
+        place="",  # the fixture provider holds no place
     )
 
 

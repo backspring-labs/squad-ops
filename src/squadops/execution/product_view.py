@@ -18,7 +18,13 @@ from typing import Any
 
 from squadops.campaigns.change_request import is_scenario_path
 from squadops.campaigns.increment_tree import approved_footprint, forwarded_change_request
-from squadops.execution.source_checkout import SourceCheckoutRefused, checkout_of, seeded_files
+from squadops.cycles.models import DevelopmentConfigurationNotFoundError
+from squadops.execution.source_checkout import (
+    SourceCheckoutRefused,
+    checkout_of,
+    pinned_place,
+    seeded_files,
+)
 from squadops.ports.tool_authority import ProductView
 from squadops.projects.checkout import CheckoutTooLarge
 from squadops.projects.models import SourceUnavailable
@@ -85,7 +91,20 @@ async def product_view(
         paths=tuple(sorted(seeded)),
         footprint=squad_footprint(document) if document is not None else None,
         _read=read,
+        place=await _pinned_place(context, registry),
     )
+
+
+async def _pinned_place(context: ProjectSourceContext, registry: Any) -> str:
+    """The place the cycle's pinned configuration names (#3475), or empty for none. One that
+    can't be read refuses the cycle, naming why, as a tree that can't be read does."""
+    try:
+        return await pinned_place(registry, context.project_id, context)
+    except DevelopmentConfigurationNotFoundError as e:
+        raise ProductUnreadable(
+            f"Project {context.project_id}'s Development Configuration revision "
+            f"{context.development_configuration_revision} can't be read for its place: {e}"
+        ) from e
 
 
 def squad_footprint(change_request: str) -> tuple[str, ...]:

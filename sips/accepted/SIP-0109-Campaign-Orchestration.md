@@ -142,7 +142,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a Campaign on a repository-backed Project, point 3's route rendering on a product: the profile's client routes rendered on the candidate, started in the sandbox from contract 7's start, read by the evaluator image's Chromium and judged by their views' root anchors (§24bv point 3, §24cl item 6, §24co; SIP-0102 §11k) | **shipped** | 2.5.0, PR #2777 |
 | a page criterion on a repository-backed change request names its view's anchor (required on a page the change adds, refused on one the profile judges), and a route the request adds is judged by it, so it can hold; an added page whose path needs a seed is refused, and a dev repair keeps the anchors (§24co item 11's remainder, §24cp items 1–5) | **shipped** | 2.5.0, PR #2780, closes #2779 |
 | a seed for a page a repository-backed change request adds whose path has a parameter, so it can be read instead of refused (§24cp item 5) | **placed** (re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): a design change to §7.2's change request, which needs its own design and an outside review; until then the refusal stands. Then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11), for the same reason. Then re-placed from 2.10 by the owner's ruling of 2026-12-06, in the Spark session ("Agree on all", to the Spark lane's recommendation to move it to 2.11): 2.10 is a game-development line, what is left of it goes to the certification, and the item still needs its own design and an outside review) | 2.11.0, #2781 |
-| a Campaign's contribution carries no SquadOps scenario file into the product: the files the framework places under its scenario directory (#3044) are left out of the review request, and the Campaign's replay of earlier criteria reads them from its own record (the owner's ruling of 2026-12-06, which applies SIP-0117 R5.46's rule to these files) | **placed** | 2.10.0, #3468: built by §24es; open until a Campaign's branch on a played product is read to carry none |
+| a Campaign's contribution carries no SquadOps scenario file into the product: the files the framework places under its scenario directory (#3044) are left out of the review request, and the Campaign's replay of earlier criteria reads them from its own record (the owner's ruling of 2026-12-06, which applies SIP-0117 R5.46's rule to these files) | **shipped** | 2.10 (PR #3476; closed #3468, by the readings §24es records) |
 | the anchors of pages earlier increments added, carried into a repository-backed proposal's input, so the rails and the renderer check an added page's anchor against them (§24cp; §24dq: the accepted-page inventory, recorded at promotion, read by the rails, the proposer and acceptance; §24dr: held against the candidate's own pages, refreshed at each promotion, and refused rather than read empty across a deploy) | **shipped** | 2.7.0, PR #2998, closes #2783 |
 | the accepted-page inventory across Campaigns on one product: a second Campaign shown the pages an earlier one's increments added (§24dq, not built) | **unplaced**: for the supervisor to place | #2997 |
 | retiring a page from the accepted-page inventory, and re-rendering the accepted pages at a rebase onto a moved upstream (§24dq, not built) | **unplaced, deliberately**: a removed accepted page is rejected, as a removed pinned route is, until a change request can say it retires one | §24dq |
@@ -8106,9 +8106,15 @@ under the directory while the squad's change beside it lands; `evaluate_product_
 declaration, which plays both sides and reads the criterion met; and a declaration a squad wrote into the candidate,
 which is never the one played. The first fails on the code before this section.
 
-**Not yet shown:** a closed Campaign's branch on a played product, and a second increment replaying the first's
-frozen scenario with the file absent. Both are read at the certification's first rehearsal, and #3468 stays open
-until they are.
+**Shown on 2026-12-07,** at the certification's first rehearsal (`cmp_e04e086bf70a`, uncounted, deploy
+`dep_7d7ffa33f805` on main `51ad3371`; two increments accepted, three scenarios frozen):
+- **the closed Campaign's branch carries no file under the scenario directory.** Its review request was pushed at the
+  Campaign's accepted commit, and that commit's tree, read through the hosting service's API, holds 0 paths under
+  the directory;
+- **the second increment replayed the first's frozen scenario with the file absent.**
+
+The same two readings were taken one Campaign earlier, on the second uncounted shakeout (`cmp_f3fbe4be4f87`, the
+same deploy). #3468 holds each reading as it was taken.
 
 ### 24et. A fresh proposal is shown what each unapproved criterion observed (2026-12-06, §24bu, §9.5; #3483)
 

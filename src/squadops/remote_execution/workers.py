@@ -58,6 +58,14 @@ class FenceRefusal(StrEnum):
     LEASE_EXPIRED = "lease_expired"
 
 
+#: The fact a worker registers about the place it holds (#3475, SIP-0117 R5.49): the non-script
+#: baseline digest of the one place its provider plays on. It travels in ``tool_versions``,
+#: though a place is no tool's version, because that map already crosses registration, the
+#: session store, the route and ``workers list`` with no schema change, and because a place map
+#: is keyed on what it was read with. If a second such fact arrives, sessions get their own field.
+PLACE_FACT = "place"
+
+
 @dataclass(frozen=True)
 class ServedOperation:
     """One operation of one provider that a worker can run."""
@@ -95,6 +103,12 @@ class WorkerSession:
 
     def serves(self, provider: str, operation: str) -> bool:
         return ServedOperation(provider, operation) in self.operations
+
+    @property
+    def place(self) -> str:
+        """The place this worker held when it registered (``PLACE_FACT``), or empty for one that
+        named none. The worker's own check at each operation stays the authority (R5.49)."""
+        return self.tool_versions.get(PLACE_FACT, "")
 
 
 @dataclass(frozen=True)

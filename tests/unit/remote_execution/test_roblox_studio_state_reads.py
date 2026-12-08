@@ -71,7 +71,7 @@ async def test_a_place_without_the_synced_root_its_scripts_go_into_is_refused_by
         **{**runner._files.__dict__, "baseline_digest": files_digest}
     )  # the pin is the rootless place, so the pin check holds and the root check is reached
 
-    result = await runner.run(_request())
+    result = await runner.run(_request(place=files_digest))  # its Project plays on that place
 
     assert (result.status, result.tool_unready) == (OperationStatus.NOT_EXECUTED, True)
     assert result.reason.startswith(

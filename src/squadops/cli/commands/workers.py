@@ -13,6 +13,7 @@ import typer
 from squadops.cli.client import CLIError
 from squadops.cli.client import get_client as _get_client
 from squadops.cli.output import print_detail, print_error, print_json, print_table
+from squadops.remote_execution.workers import PLACE_FACT
 
 app = typer.Typer(name="workers", help="The remote-execution workers: list them, show one")
 
@@ -95,7 +96,12 @@ def show_worker(ctx: typer.Context, worker_id: str = typer.Argument(..., help="T
             "registered": data["registered_at"],
             "last heartbeat": data["last_heartbeat_at"],
             "serves": _served(data),
-            "tool versions": ", ".join(f"{k} {v}" for k, v in data["tool_versions"].items()) or "-",
+            # #3475: the place it holds is said on its own line, never as a tool's version.
+            "place": data["tool_versions"].get(PLACE_FACT) or "-",
+            "tool versions": ", ".join(
+                f"{k} {v}" for k, v in data["tool_versions"].items() if k != PLACE_FACT
+            )
+            or "-",
             "holding": _holding(data),
         },
         quiet=quiet,

@@ -80,6 +80,15 @@ def _agents_say(provider: str | None = "runtime_api", *, fresh: bool = True):
     return report
 
 
+def _pins(place: str):
+    """The executor's ``_pinned_place``: the place a cycle's pinned configuration names."""
+
+    async def pinned(cycle_id: str) -> str:
+        return place
+
+    return pinned
+
+
 async def _agents_are_silent(agent_id: str) -> None:
     return None
 
@@ -410,6 +419,7 @@ async def test_an_operation_tasks_tool_is_read_available_again_as_it_is_dispatch
             if agent_says == "late"
             else _agents_say(agent_says)
         ),
+        _pinned_place=_pins(""),
     )
     method = executor_module.DispatchedFlowExecutor._require_tool_available
     task = _operation_task(catalog["fixture-qa"].digest)
@@ -493,3 +503,84 @@ class _Records:
     async def broken_rules(self, tool, *, project_id, config, product) -> list[BrokenRule]:
         self.shown.append(product)
         return []
+
+
+@pytest.mark.parametrize(
+    ("holds", "says"),
+    [
+        ("a" * 64, None),
+        ("b" * 64, f"holds place {'a' * 16}…: macbook holds place {'b' * 16}…"),
+        (None, f"holds place {'a' * 16}…: macbook holds no place"),
+    ],
+    ids=["holds-the-cycles-place", "holds-another", "registered-none"],
+)
+async def test_an_operation_task_waits_for_a_worker_holding_its_cycles_place(
+    monkeypatch, holds, says
+):
+    """#3475, entered at ``_require_tool_available``. Bugs caught: an operation for one place
+    sent to a worker that registered another, so the play is refused at the worker after the
+    build was spent; or a worker that registered no place assumed to hold the right one. Ended
+    as ``worker_unavailable``, so the Campaign waits and never repairs."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    from squadops.cycles.failure_attribution import WORKER_UNAVAILABLE
+    from squadops.execution import dispatched_flow_executor as executor_module
+    from squadops.execution.execution_errors import _ExecutionError
+    from squadops.remote_execution.workers import PLACE_FACT
+
+    catalog = _catalog(TOOL)
+    monkeypatch.setattr(executor_module, "packaged_skillsets", lambda: catalog)
+    registry = WorkerRegistry(MemoryWorkerRegistryStore(), clock=Clock())
+    base = registration()
+    held = {**base.tool_versions, **({PLACE_FACT: holds} if holds else {})}
+    await registry.register(dataclasses.replace(base, tool_versions=held))
+    executor = SimpleNamespace(
+        _worker_registry=registry, _sandbox=None, _remote_execution=BOUND,
+        _agent_report=_agents_say("runtime_api"), _pinned_place=_pins("a" * 64),
+    )  # fmt: skip
+    method = executor_module.DispatchedFlowExecutor._require_tool_available
+    task = _operation_task(catalog["fixture-qa"].digest)
+
+    if says is None:
+        await method(executor, task)
+        return
+    with pytest.raises(_ExecutionError) as ended:
+        await method(executor, task)
+    assert ended.value.terminal.failure_classification == WORKER_UNAVAILABLE
+    assert says in ended.value.terminal.termination_reason
+
+
+async def test_a_cycle_whose_place_no_worker_holds_is_refused_as_availability(config, monkeypatch):
+    """#3475, entered at ``_tool_preflight_decision`` as creation calls it, with the product view
+    its authorities are shown. Bug caught: a cycle created for a Project whose place no online
+    worker holds, so its proposal and build are spent before a play is refused at the worker; or
+    refused as authorization, which a Campaign escalates rather than waiting for the worker."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    from squadops.ports.tool_authority import ProductView
+    from squadops.remote_execution.workers import PLACE_FACT
+
+    async def view(tools):
+        async def read(path):
+            return ""
+
+        return ProductView("prj-1", "c" * 40, (), None, read, place="a" * 64), None
+
+    monkeypatch.setattr(route, "_product_for", view)
+    registry = WorkerRegistry(MemoryWorkerRegistryStore(), clock=Clock())
+    base = registration()
+    await registry.register(
+        dataclasses.replace(base, tool_versions={**base.tool_versions, PLACE_FACT: "b" * 64})
+    )
+
+    [refusal] = await _preflight(
+        config,
+        authorities={"fixture-editor": _Records()},
+        worker_registry=registry,
+        source_context=SimpleNamespace(project_id="prj-1", pinned_commit="c" * 40),
+    )
+
+    assert refusal.startswith("skillset_availability: tool play_scenario (fixture-editor")
+    assert f"holds place {'a' * 16}…: macbook holds place {'b' * 16}…" in refusal
