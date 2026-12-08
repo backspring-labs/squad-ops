@@ -89,12 +89,12 @@ profiles:
   # runs on the Spark (SIP-0118 R5.4).
   - profile_id: game-dev-roblox
     name: "Roblox Game Squad"
-    description: "The Roblox squad on the Spark: full-38-tf's models and completion budget with no builder. Nat carries roblox-increment-design, Neo roblox-luau-dev and Eve roblox-studio-qa (SIP-0118 R4.3). Its skills load only on a cycle whose development profile requires them."
-    version: 1
+    description: "The Roblox squad on the Spark: full-38-tf's models and completion budget with no builder, except the proposal author's budget, which is twice the others' (#3494: on a backlog item that was hard to prove, 18 of 24 of its calls spent 12288 tokens on reasoning and wrote nothing, and at 24576 both replayed calls finished). Nat carries roblox-increment-design, Neo roblox-luau-dev and Eve roblox-studio-qa (SIP-0118 R4.3). Its skills load only on a cycle whose development profile requires them."
+    version: 2
     agents:
       - { agent_id: max, role: lead, model: "qwen3.8-27b-tf-nvfp4", enabled: true, serves_roles: [lead], config_overrides: { max_completion_tokens: 12288 } }
       - { agent_id: neo, role: dev, model: "qwen3.8-27b-tf-nvfp4", enabled: true, serves_roles: [dev], config_overrides: { max_completion_tokens: 12288 }, skillsets: [roblox-luau-dev] }
-      - { agent_id: nat, role: strat, model: "qwen3.8-27b-tf-nvfp4", enabled: true, serves_roles: [strat], config_overrides: { max_completion_tokens: 12288 }, skillsets: [roblox-increment-design] }
+      - { agent_id: nat, role: strat, model: "qwen3.8-27b-tf-nvfp4", enabled: true, serves_roles: [strat], config_overrides: { max_completion_tokens: 24576 }, skillsets: [roblox-increment-design] }
       - { agent_id: eve, role: qa, model: "qwen3.8-27b-tf-nvfp4", enabled: true, config_overrides: { max_completion_tokens: 12288 }, serves_roles: [qa], skillsets: [roblox-studio-qa] }
       - { agent_id: data, role: data, model: "qwen3.8-27b-tf-nvfp4", enabled: true, config_overrides: { max_completion_tokens: 12288 }, serves_roles: [data] }
 
