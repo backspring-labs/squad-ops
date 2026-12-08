@@ -57,7 +57,8 @@ before it registers the set, and says in the record what it read.
 
 ## 3. What it runs on
 
-- **The deploy:** a new final deploy of main, named here by its deploy record's id and commit before it registers.
+- **The deploy:** `dep_e8fce05575e4`, main `98642d14`, made on 2026-12-08 (`verify_loaded.py`: 334 loaded, 0 not).
+  A change to the deploy before the run supersedes it by an amendment (§11).
   It carries what the first run's findings changed: #3495 (a revision is shown its request as authored), #3498 (a
   call that spends its budget reasoning is asked again with twice as much), the worker's place binding (#3478,
   #3485) and the worker's daily-hours setting (#3467), which changes nothing while the window declares no daily
@@ -66,6 +67,8 @@ before it registers the set, and says in the record what it read.
   the first file's §4 opening checks are read on it.
 - **The stack:** Phase 0's, with one change the owner decided on 2026-12-07: the proposal author's output budget is
   24,576 tokens (#3497). Every other role keeps 12,288.
+  The budget is read at launch from the squad profile as the runtime holds it, never from the config file: the
+  deploy left the registered profile at the old budget until it was corrected by hand (#3504).
 - **The Project:** `prj-z-tower-cert-2-10`, the first run's copy. No increment was accepted on it, so its repository
   is the baseline commit, unchanged. It gets the new goal set as a new revision, and a Development Configuration
   revision that pins the place the worker holds (#3478), on the owner's word.
@@ -131,10 +134,10 @@ The first file's §12, and beside it:
 | The rules the new set's items need that the game's documents don't state | The owner | Asked by the MacBook lane in its session |
 | The goal set: drafted, each item's route written and played on the baseline (§2) | The MacBook lane drafts; the Spark lane reads and registers; the owner is shown the items outside the repository | A candidate list exists, outside the repository. No route is played yet |
 | The window the route plays and the Campaign need | The owner, in the MacBook session | Declared 2026-12-06 to 2026-12-13 07:00 ET, with no daily hours (the first file's §14). A new word is needed only for plays after that |
-| The Development Configuration revision that pins the place, on both copies | The owner's word; the Spark lane registers it | The digest comes from the restarted worker |
+| The Development Configuration revision that pins the place, on both copies | The owner's word; the Spark lane registers it | **Supplied.** The owner's word of 2026-12-07 in the Spark session. Revision 3 was recorded on both copies on 2026-12-08, with the place the restarted worker reports |
 | Any place state an item's route needs past the two declared | The owner registers it | None named yet |
 | The held-out scenarios for the new set | The lanes draft; the owner approves | Not drafted |
-| The final deploy's id and commit, and its opening checks | The Spark lane | After the merges |
+| The final deploy's id and commit, and its opening checks | The Spark lane | The deploy is §3's. Read on it on 2026-12-08: the worker on the deploy's commit, its place the pinned one, and one qualification-scenario play completed with 2 of 2 assertions passed. The first file's §4 checks are read again at launch |
 | The owner's adoption of this file | The owner | Not asked yet |
 
 ## 10. If it misses
