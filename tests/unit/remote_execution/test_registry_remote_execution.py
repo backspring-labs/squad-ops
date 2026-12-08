@@ -104,6 +104,7 @@ def ask(world: dict, criterion: str = "C-2", dispatch: str = "eval-1") -> Remote
         scenario=door_opens(),
         task_id=acceptance_task_id("cmp_1", "inc_2", criterion, ReadingSide.CANDIDATE),
         dispatch_id=dispatch,
+        place="",  # the fixture provider holds no place
     )
 
 

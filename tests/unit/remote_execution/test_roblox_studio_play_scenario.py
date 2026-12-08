@@ -47,6 +47,9 @@ from tests.unit.remote_execution.test_roblox_studio_read_side import (
     _world,
 )
 
+#: The place the worker holds, its non-script baseline's digest: what a request pins (#3475).
+PLACE = hashlib.sha256("\n".join(BASELINE).encode()).hexdigest()
+
 PLAY_BUTTON = "@player.PlayerGui.Title.Play"
 TITLE = "@player.PlayerGui.Title"
 #: The title screen, then a click on Play opens the door on the server and drops the title.
@@ -116,6 +119,8 @@ def _request(scenario: Scenario | None = None, **changes) -> RemoteOperationRequ
         scenario=scenario or _scenario(),
         task_id="task-1",
         dispatch_id="dispatch-1",
+        # The place the worker holds (#3475): its Project plays on it.
+        place=PLACE,
     )
     return RemoteOperationRequest(**{**fields, **changes})
 
@@ -202,7 +207,7 @@ def _files(tmp_path: Path) -> PlaceFiles:
         place=place_file,
         baseline=baseline,
         baseline_sha256=hashlib.sha256(PRISTINE).hexdigest(),
-        baseline_digest=hashlib.sha256("\n".join(BASELINE).encode()).hexdigest(),
+        baseline_digest=PLACE,
     )
 
 
@@ -418,6 +423,30 @@ async def test_what_cant_be_run_as_frozen_is_never_started(tmp_path, scenario, s
         not (tmp_path / "calls.log").exists()
         or "execute_luau:sync" not in (tmp_path / "calls.log").read_text()
     )
+
+
+@pytest.mark.parametrize(
+    ("place", "says"),
+    [
+        ("", "the request pins no place"),
+        ("f" * 64, f"plays on place {'f' * 16}…, and this worker holds place {PLACE[:16]}…"),
+    ],
+    ids=["no-place-pinned", "another-projects-place"],
+)
+async def test_a_request_for_a_place_the_worker_doesnt_hold_is_never_started(tmp_path, place, says):
+    """#3475. Bug caught: a second Project's play, sent while the worker holds the first one's
+    place, synced its scripts into that place, played it and reported a result on a world it
+    never runs in; or either refusal routed as the work's, so the Campaign spends a repair cycle
+    on a candidate that isn't at fault (continuation row 8) rather than retrying and
+    escalating."""
+    world = _played(tmp_path)
+
+    result = await _runner(world).run(_request(place=place))
+
+    assert (result.status, says in result.reason) == (OperationStatus.NOT_EXECUTED, True)
+    assert result.tool_unready is True
+    # Refused before a session opened: Studio was never asked anything.
+    assert not (tmp_path / "calls.log").exists()
 
 
 async def test_a_place_changed_through_play_proves_nothing(tmp_path):

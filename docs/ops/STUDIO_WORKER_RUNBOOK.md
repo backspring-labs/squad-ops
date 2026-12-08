@@ -94,3 +94,14 @@ attempt's `front_s` (#3324).
 - Studio signed in, and the place open.
 - The worker's qualification current (`scripts/dev/studio_requalify.py`). Studio's tool list can change at any
   launch.
+
+## The place a Project plays on (R5.49)
+
+A worker holds one place and refuses a play for any other. Each Project that plays on Studio names its place in its
+place states, `squadops.place_states/2`, as `place`: the same non-script baseline digest the worker's settings pin
+(`SQUADOPS__WORKER__ROBLOX_STUDIO_BASELINE_DIGEST`). The owner registers it, as the states themselves are registered
+(R5.46). A Project with no `/2` place states is refused when a cycle is created on it (`place_pinned`), and a play
+whose Project names another place is refused on the worker as `tool_unready`, before Studio is touched.
+
+To move the worker to another Project's place, change its place file, baseline file and both baseline pins together,
+then restart it, as for a window. That Project's place states must name the new digest.

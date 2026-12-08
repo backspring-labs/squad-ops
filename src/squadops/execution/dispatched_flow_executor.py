@@ -98,6 +98,7 @@ from squadops.cycles.models import (
     ArtifactRef,
     Cycle,
     DerivedProfileNotFoundError,
+    DevelopmentConfigurationNotFoundError,
     FlowMode,
     GateDecision,
     GateDecisionValue,
@@ -194,7 +195,11 @@ from squadops.execution.setup_failure_correction import (
     unrepaired_reading,
 )
 from squadops.execution.skill_supply import SkillSupply
-from squadops.execution.source_checkout import seed_checkout_artifacts, task_source_repository
+from squadops.execution.source_checkout import (
+    pinned_place,
+    seed_checkout_artifacts,
+    task_source_repository,
+)
 from squadops.execution.source_delivery import (
     SourceDelivery,
     SourceDeliveryRefused,
@@ -3620,6 +3625,25 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 exc_info=True,
             )
 
+    async def _pinned_place(self, cycle_id: str) -> str:
+        """The place ``cycle_id``'s pinned Development Configuration names (#3475), or empty for
+        a cycle on no repository-backed product or a Project that pins none. A revision that
+        can't be read ends the run as infrastructure, naming it: an operation is never asked
+        with no place for want of reading one, and the work isn't at fault."""
+        if self._cycle_registry is None or self._project_registry is None:
+            return ""
+        cycle = await self._cycle_registry.get_cycle(cycle_id)
+        try:
+            return await pinned_place(
+                self._project_registry, cycle.project_id, cycle.source_context
+            )
+        except DevelopmentConfigurationNotFoundError as e:
+            raise _ExecutionError(
+                f"cycle {cycle_id}'s Development Configuration can't be read for the place its "
+                f"operations play on: {e}",
+                terminal=RunTerminalDecision(kind=TerminalKind.INFRASTRUCTURE_FAILED),
+            ) from e
+
     async def _enrich_envelope(
         self,
         envelope: TaskEnvelope,
@@ -3773,6 +3797,9 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                     **(workspace_files or {}),
                     scenario["path"]: scenario["document"],
                 }
+                # #3475: the place the cycle's pinned configuration names, which the operation's
+                # request pins and a worker holding another refuses.
+                extra_inputs["operation_place"] = await self._pinned_place(envelope.cycle_id)
                 # #3049: the tree the operation stages, the scenario's file in it, is what the
                 # port carries, so it is held to the same limit here and never refused there.
                 staged = sum(len(str(text).encode()) for text in workspace_files.values())

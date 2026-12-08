@@ -369,6 +369,29 @@ async def test_declared_place_states_are_recorded_with_the_project_and_read_back
     assert [s.state_id for s in PlaceStates.from_document(read_back).states] == ["crate_open"]
 
 
+@pytest.mark.parametrize(
+    ("states", "place"),
+    [
+        ({**_PLACE_STATES, "schema": "squadops.place_states/2", "place": "9" * 64}, "9" * 64),
+        (_PLACE_STATES, ""),
+        (None, ""),
+    ],
+    ids=["second-schema", "first-schema", "none-declared"],
+)
+async def test_a_recorded_configuration_names_the_place_its_states_pin(fixture_tree, states, place):
+    """#3475, entered at ``configure_project`` and read back as every play's builder reads it.
+    Bug caught: the place lost between the owner's submission and the stored record, so every
+    play pins none; or a Project with /1 states, or none, read as pinning a place."""
+    from squadops.projects.development_configuration import parse_configuration
+
+    registry = _Registry(commit=fixture_tree.commit)
+
+    await _configure_with_states(registry, _Clone(fixture_tree), states)
+
+    configuration, _ = registry.recorded
+    assert parse_configuration(configuration.to_document()).pinned_place == place
+
+
 async def test_a_configuration_declaring_no_states_is_stored_as_it_was_before(fixture_tree):
     """The edge every existing Project is. Bug caught: an empty declaration written to every
     stored configuration, which the map's read would take for states declared and key on."""
@@ -384,7 +407,11 @@ async def test_a_configuration_declaring_no_states_is_stored_as_it_was_before(fi
 @pytest.mark.parametrize(
     ("change", "says"),
     [
-        ({"schema": "squadops.place_states/2"}, "schema is 'squadops.place_states/1'"),
+        (
+            {"schema": "squadops.place_states/0"},
+            "schema is 'squadops.place_states/2', or 'squadops.place_states/1'",
+        ),
+        ({"schema": "squadops.place_states/2"}, "missing keys ['place']"),
         ({"states": "crate_open"}, "states is a list"),
         ({"ready": {"observe": {}}}, "ready is an object of observe and expect"),
         ({"extra": 1}, "unknown keys ['extra']"),
@@ -399,6 +426,7 @@ async def test_a_configuration_declaring_no_states_is_stored_as_it_was_before(fi
     ],
     ids=[
         "another-schema",
+        "a-second-schema-with-no-place",
         "not-a-list",
         "a-malformed-ready",
         "an-unknown-key",

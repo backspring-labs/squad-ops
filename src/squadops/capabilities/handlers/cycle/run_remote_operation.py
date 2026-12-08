@@ -111,6 +111,10 @@ class QARunRemoteOperationHandler(CapabilityHandler):
             )
             if not isinstance(operation.get("mode"), str):
                 errors.append("'operation.mode' is required, and is empty for a contract with none")
+        place = inputs.get("operation_place")
+        if place is not None and not isinstance(place, str):
+            # #3475: absent is a cycle that pins no place, which the worker refuses by name.
+            errors.append("'operation_place' is the place's digest as text, when it is given")
         scenario_errors = _scenario_errors(inputs.get("operation_scenario"))
         errors.extend(scenario_errors)
         files = inputs.get("acceptance_workspace_files")
@@ -165,6 +169,8 @@ class QARunRemoteOperationHandler(CapabilityHandler):
             scenario=scenario,
             task_id=context.task_id,
             dispatch_id=context.dispatch_id,
+            # #3475: the place the cycle's pinned configuration names, laid in at dispatch.
+            place=inputs.get("operation_place") or "",
         )
         port = getattr(context.ports, "remote_execution", None)
         if port is None:

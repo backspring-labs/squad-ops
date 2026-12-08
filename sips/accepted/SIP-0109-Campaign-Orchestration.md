@@ -142,7 +142,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a Campaign on a repository-backed Project, point 3's route rendering on a product: the profile's client routes rendered on the candidate, started in the sandbox from contract 7's start, read by the evaluator image's Chromium and judged by their views' root anchors (§24bv point 3, §24cl item 6, §24co; SIP-0102 §11k) | **shipped** | 2.5.0, PR #2777 |
 | a page criterion on a repository-backed change request names its view's anchor (required on a page the change adds, refused on one the profile judges), and a route the request adds is judged by it, so it can hold; an added page whose path needs a seed is refused, and a dev repair keeps the anchors (§24co item 11's remainder, §24cp items 1–5) | **shipped** | 2.5.0, PR #2780, closes #2779 |
 | a seed for a page a repository-backed change request adds whose path has a parameter, so it can be read instead of refused (§24cp item 5) | **placed** (re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): a design change to §7.2's change request, which needs its own design and an outside review; until then the refusal stands. Then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11), for the same reason. Then re-placed from 2.10 by the owner's ruling of 2026-12-06, in the Spark session ("Agree on all", to the Spark lane's recommendation to move it to 2.11): 2.10 is a game-development line, what is left of it goes to the certification, and the item still needs its own design and an outside review) | 2.11.0, #2781 |
-| a Campaign's contribution carries no SquadOps scenario file into the product: the files the framework places under its scenario directory (#3044) are left out of the review request, and the Campaign's replay of earlier criteria reads them from its own record (the owner's ruling of 2026-12-06, which applies SIP-0117 R5.46's rule to these files) | **placed** | 2.10.0, #3468: built by §24es; open until a Campaign's branch on a played product is read to carry none |
+| a Campaign's contribution carries no SquadOps scenario file into the product: the files the framework places under its scenario directory (#3044) are left out of the review request, and the Campaign's replay of earlier criteria reads them from its own record (the owner's ruling of 2026-12-06, which applies SIP-0117 R5.46's rule to these files) | **shipped** | 2.10 (PR #3476; closed #3468, by the readings §24es records) |
 | the anchors of pages earlier increments added, carried into a repository-backed proposal's input, so the rails and the renderer check an added page's anchor against them (§24cp; §24dq: the accepted-page inventory, recorded at promotion, read by the rails, the proposer and acceptance; §24dr: held against the candidate's own pages, refreshed at each promotion, and refused rather than read empty across a deploy) | **shipped** | 2.7.0, PR #2998, closes #2783 |
 | the accepted-page inventory across Campaigns on one product: a second Campaign shown the pages an earlier one's increments added (§24dq, not built) | **unplaced**: for the supervisor to place | #2997 |
 | retiring a page from the accepted-page inventory, and re-rendering the accepted pages at a rebase onto a moved upstream (§24dq, not built) | **unplaced, deliberately**: a removed accepted page is rejected, as a removed pinned route is, until a change request can say it retires one | §24dq |
@@ -8106,9 +8106,15 @@ under the directory while the squad's change beside it lands; `evaluate_product_
 declaration, which plays both sides and reads the criterion met; and a declaration a squad wrote into the candidate,
 which is never the one played. The first fails on the code before this section.
 
-**Not yet shown:** a closed Campaign's branch on a played product, and a second increment replaying the first's
-frozen scenario with the file absent. Both are read at the certification's first rehearsal, and #3468 stays open
-until they are.
+**Shown on 2026-12-07,** at the certification's first rehearsal (`cmp_e04e086bf70a`, uncounted, deploy
+`dep_7d7ffa33f805` on main `51ad3371`; two increments accepted, three scenarios frozen):
+- **the closed Campaign's branch carries no file under the scenario directory.** Its review request was pushed at the
+  Campaign's accepted commit, and that commit's tree, read through the hosting service's API, holds 0 paths under
+  the directory;
+- **the second increment replayed the first's frozen scenario with the file absent.**
+
+The same two readings were taken one Campaign earlier, on the second uncounted shakeout (`cmp_f3fbe4be4f87`, the
+same deploy). #3468 holds each reading as it was taken.
 
 ### 24et. A fresh proposal is shown what each unapproved criterion observed (2026-12-06, §24bu, §9.5; #3483)
 
@@ -8147,3 +8153,50 @@ shown that the proposer's own earlier version didn't hold.
   four stored shapes that name no reading.
 
 **Who ruled.** The Spark lane, under the 2.10 grant, as a correction to §24bu found on the shakeout.
+
+### 24eu. A revision is shown its request as authored, and a footprint may name a placed criterion file (2026-12-07, §9.1, §9.2, §24bv point 5, §24cj; #3493)
+
+**What main did.** §9.2 shows a revision the change request the supervisor returned. The request shown was the stored
+document, after the rails ran. It carries what the rails add:
+- the fields the framework derives (on a campaign branch: `basis`, `criterion_files`, `goals_revision`, the hash, the
+  proposal's id, its version and the baseline's tree; on a sample application the footprint too);
+- on a campaign branch, each placed criterion file at the end of the footprint.
+
+The revision's prompt called that document "as you emitted it". An author that kept those lines was refused for them:
+`authored_derived_field`, and then `out_of_scope`, because §9.1's scope rail read the authored footprint before any
+criterion file was placed, so a placed file's own path counted as a product file. The scope refusal's text ended
+"Each criterion's own test file is the framework's and is not read against the scope", in the message that refused it.
+
+**The evidence.** The 2.10 certification's counted Campaign of 2026-12-07 (`cmp_a1250871ef6b`, on `dep_7d7ffa33f805`):
+- a returned proposal's revision run made 11 author calls. The two that wrote a change request were refused, one for
+  three derived fields and one for two criterion test files in the footprint. The stored request it was shown held all
+  of them;
+- the run ended `proposal_failed` after its revision budget, and its cycle with it. The same document was shown to the
+  revisions of the day's first rehearsal, which weren't refused for them.
+
+**What changed.**
+- A revision is shown the request as authored (`change_request.authored_view`): without the derived fields of its
+  basis, and without the placed criterion files in its footprint. The gate builds it where it builds the revision's
+  block (`workload_gate._proposal_revision`). The stored document, its hash and the version read from it are as before.
+- The scope rail on a repository-backed Project reads the footprint once the criterion files are placed, and a path
+  the framework places there is not read against the scope, as §24cj already ruled for the files it appends. A request
+  that names one is the request without it: same footprint, same hash.
+- The scope refusal says what to do with a criterion file's path: leave it out.
+
+**Unchanged:** a product's own test files are the scope's (§24cj); the refusal keeps its place among the rails; a test
+path the framework places nothing at is refused as before; what a fresh proposal is shown (§24bu, §24et).
+
+**Not built here:** what `**/` means in a scope entry or a footprint. `tests/**/*.spec.luau` doesn't cover a file
+directly under `tests/`, because the match is `fnmatch`. Reading it as zero or more directories widens every scope
+already written, so it waits for a ruling (#3493 stays open for it).
+
+**Evidence.**
+- `tests/unit/cycles/test_increment_gate_wiring.py::test_a_returned_proposal_is_revised_in_a_new_run_from_the_version_it_returned`
+  enters at the increment gate, and the revision's block holds the request without a derived field.
+- `tests/unit/campaigns/test_product_change_request.py::test_a_stored_request_shown_for_revision_is_as_authored_and_passes_the_rails_again`
+  feeds the shown request back through `validate_proposal` and gets the request that was ruled on; the stored
+  document, on the same input, is refused.
+- `tests/unit/campaigns/test_product_change_request.py::test_a_footprint_naming_its_own_placed_criterion_file_is_the_request_without_it`.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, as a correction to §9.2 found on the counted Campaign. It merges
+after that Campaign's window, by the pre-registration's §16.

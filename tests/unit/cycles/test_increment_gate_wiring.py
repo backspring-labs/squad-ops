@@ -310,7 +310,12 @@ async def test_a_returned_proposal_is_revised_in_a_new_run_from_the_version_it_r
     assert step.current_run_id == "run_prop2"
     revising._cycle_registry.cancel_run.assert_awaited_once_with("run_prop")
     assert (revised["version"], revised["supervisor_note"]) == (2, "Keep it backend only.")
-    assert revised["prior_change_request"] == _CHANGE_REQUEST
+    # #3493: the request as its author emitted it. On a sample application every derived field
+    # is the framework's, the footprint included, and a revision that kept one was refused for it.
+    shown, stored = yaml.safe_load(revised["prior_change_request"]), yaml.safe_load(_CHANGE_REQUEST)
+    derived = {"footprint", "content_hash", "proposal_id", "version", "baseline_tree"}
+    assert derived <= set(stored)
+    assert shown == {k: v for k, v in stored.items() if k not in derived}
     assert revised["proposal_id"] == "prop_cap"
 
 

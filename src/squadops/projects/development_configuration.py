@@ -166,6 +166,17 @@ class DevelopmentConfiguration:
     #: repository. ``None`` when none is declared: the map is then read at the start of a play.
     place_states: Mapping[str, Any] | None = None
 
+    @property
+    def pinned_place(self) -> str:
+        """The place this Project plays on, as its place states name it (/2, #3475, SIP-0117
+        R5.49): what each play's request pins, and a worker holding another refuses. Empty when
+        the states are /1 or none are declared: the Project pins no place, and a cycle that
+        plays on Studio is refused at its creation."""
+        if self.place_states is None:
+            return ""
+        # Parsed when it was recorded (``parse_place_states``), so it reads here.
+        return PlaceStates.from_document(self.place_states).place
+
     def to_document(self) -> dict[str, Any]:
         """The record as it is stored and read (the shape the shared fixture records)."""
         return {

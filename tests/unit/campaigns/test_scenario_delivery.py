@@ -100,6 +100,7 @@ def _scenarios(port=None, **overrides) -> ScenarioRuns:
         "increment_id": "inc_2",
         "dispatch_id": "run_2:eval",
         "owner": OWNER,
+        "place": "",  # the fixture provider holds no place
         **overrides,
     }
     return ScenarioRuns(port, **settings)
@@ -246,14 +247,19 @@ async def test_the_delivery_builds_scenario_runs_only_for_an_increment_that_has_
     supplies none), or a scenario increment's missing pieces read as one vague reason."""
     from squadops.execution import product_acceptance
 
-    cycle = SimpleNamespace(skillset_record=None, campaign_id="cmp_1", cycle_id="cyc_1")
+    cycle = SimpleNamespace(
+        skillset_record=None, campaign_id="cmp_1", cycle_id="cyc_1", project_id="prj-door",
+        source_context=None,
+    )  # fmt: skip
     runner_only = (NewCriterion("R-1", "tests/test_criterion_R_1.py"),)
     scenario = (NewCriterion("C-2", SCENARIO_PATH),)
 
     none = await product_acceptance.scenario_runs_for(
-        cycle, "run_2", "inc_2", runner_only, None, None
+        cycle, "run_2", "inc_2", runner_only, None, None, None
     )
-    runs = await product_acceptance.scenario_runs_for(cycle, "run_2", "inc_2", scenario, None, None)
+    runs = await product_acceptance.scenario_runs_for(
+        cycle, "run_2", "inc_2", scenario, None, None, None
+    )
     reading = await runs.read("C-2", ReadingSide.CANDIDATE, _frozen_tree(), door_opens())
 
     assert none is None
@@ -262,6 +268,42 @@ async def test_the_delivery_builds_scenario_runs_only_for_an_increment_that_has_
         "this runtime binds no remote execution (remote_execution.provider none); "
     )
     assert "offers no operation contract" in reading.why
+
+
+async def test_every_delivery_play_pins_the_place_its_cycles_pinned_configuration_names(
+    monkeypatch,
+):
+    """#3475, entered at ``scenario_runs_for`` as delivery and the baseline step call it. Bug
+    caught: delivery's plays sent with no place, so the worker refuses every one and the
+    increment reads as unverified; or the place read from the Project's current configuration
+    rather than the revision the cycle pins."""
+    from squadops.execution import product_acceptance
+
+    asked = []
+
+    class _Projects:
+        async def get_development_configuration(self, project_id, revision=None):
+            asked.append((project_id, revision))
+            return SimpleNamespace(pinned_place="7" * 64)
+
+    async def kept(cycle, vault):
+        return VOCABULARY
+
+    monkeypatch.setattr(product_acceptance, "scenario_operation", lambda *_: OPERATION_SUPPLIED)
+    monkeypatch.setattr(product_acceptance, "kept_scenario_vocabulary", kept)
+    cycle = SimpleNamespace(
+        skillset_record=None, campaign_id="cmp_1", cycle_id="cyc_2", project_id="prj-door",
+        source_context=SimpleNamespace(development_configuration_revision=5),
+    )  # fmt: skip
+    port = _Port()
+
+    runs = await product_acceptance.scenario_runs_for(
+        cycle, "run_2", "inc_2", (NewCriterion("C-2", SCENARIO_PATH),), None, port, _Projects()
+    )
+    await runs.read("C-2", ReadingSide.CANDIDATE, _frozen_tree(), door_opens())
+
+    assert asked == [("prj-door", 5)]
+    assert [r.place for r in port.asked] == ["7" * 64]
 
 
 async def test_the_baseline_steps_overlay_is_the_one_delivery_plays_its_baseline_on():
@@ -387,6 +429,33 @@ async def test_delivery_reads_only_the_baseline_steps_readings_of_each_criterion
     stored = await product_acceptance._stored_baselines(SimpleNamespace(cycle_id="cyc_1"), _Vault())
 
     assert stored == {"C-2": [{"n": "new"}, {"n": "old"}]}
+
+
+async def test_a_play_refused_for_its_place_blocks_the_increment_only_for_want_of_a_worker():
+    """#3475, entered at ``evaluate_on_runner`` with the Studio runner's own refusal for a
+    request that pins no place. Bug caught: the refusal routed as the work's, so the Campaign
+    spends a repair cycle on a candidate that isn't at fault (continuation row 8) rather than
+    retrying and then escalating (rows 10 and 11)."""
+    from adapters.remote_execution.game_dev_roblox_studio.runner import _place_refusal
+    from squadops.remote_execution.models import OperationStatus, RemoteOperationResult
+
+    class _HoldsAnother(_Port):
+        async def run_operation(self, request, owner):
+            self.asked.append(request)
+            return RemoteOperationResult(
+                OperationStatus.NOT_EXECUTED,
+                reason=_place_refusal(request.place, "c" * 64),
+                dispatch_id=request.dispatch_id,
+                tool_unready=True,
+            )
+
+    port = _HoldsAnother()
+
+    evaluation, _ = await _judge(port, candidate_world=OPEN)
+
+    assert {r.place for r in port.asked} == {""}
+    assert evaluation.acceptance.verdict is IncrementVerdict.BLOCKED_UNVERIFIED
+    assert evaluation.acceptance.blocked_only_by_availability is True
 
 
 # ------------------------------------------- the declaration is the change request's (#3468)
