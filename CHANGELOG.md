@@ -285,6 +285,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A scope or footprint entry with `**/` covers the folder's own files** (SIP-0109 §24ex, #3493). `**/` now
+  stands for zero or more directories, as in gitignore and a shell's globstar: `tests/**/*.spec.luau` covers
+  `tests/a.spec.luau` as well as `tests/unit/a.spec.luau`. The match was `fnmatch`, which needs at least one
+  directory there, so a scope written to cover every test file under a folder refused the ones directly in it.
+  A product's reserved paths and an acceptance check's glob already read it this way; the three now agree. No
+  entry is narrowed.
 - **The Roblox dev skills teach general practice, and the scenario skill stops where no play can prove a change**
   (SIP-0116 §17ae; #3480, #3496). The gameplay skill, the shared Luau conventions and the QA loader skill no longer
   carry one product's folder layout, file suffix or module paths: a project's mapping is read from its project file

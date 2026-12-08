@@ -153,6 +153,44 @@ def test_the_products_own_tests_are_the_scopes_and_the_placed_criterion_file_is_
     assert widened.accepted, widened.refusals
 
 
+@pytest.mark.parametrize(
+    ("path", "pattern", "inside"),
+    [
+        ("checks/check_report.py", "checks/**/check_*.py", True),
+        ("checks/unit/check_report.py", "checks/**/check_*.py", True),
+        ("checks/unit/deep/check_report.py", "checks/**/check_*.py", True),
+        ("report.py", "**/report.py", True),
+        ("tally/a/b/report.py", "tally/**/a/**/report.py", True),
+        ("tally/a/report.py", "tally/**/a/**/report.py", True),
+        ("tally/report.py", "tally/**/a/**/report.py", False),
+        ("checksum/check_report.py", "checks/**/check_*.py", False),
+        ("checks/report_check.py", "checks/**/check_*.py", False),
+        ("tally/report.py", "checks/**", False),
+    ],
+)
+def test_a_double_star_directory_stands_for_none_too(path, pattern, inside):
+    """#3493. Bug caught: ``checks/**/check_*.py`` covering a file two folders down and refusing
+    the one directly under ``checks/``, which is where a product keeps most of them. And the
+    fix widening a pattern past its own folder or its file's name."""
+    from squadops.campaigns.change_request import in_footprint
+
+    assert in_footprint(path, (pattern,)) is inside
+
+
+def test_a_scope_written_with_a_double_star_covers_the_folders_own_files():
+    """#3493, entered at ``validate_proposal``. Bug caught: the 2.10 counted Campaign's scope,
+    written to cover every test file under one folder, refusing a product test file directly in
+    that folder as outside the objective's scope."""
+    own_test = _request(footprint=["tally/report.py", "checks/check_report.py"])
+
+    verdict = validate_proposal(own_test, _context(scope=("tally/**", "checks/**/check_*.py")))
+    elsewhere = validate_proposal(own_test, _context(scope=("tally/**", "other/**/check_*.py")))
+
+    assert verdict.accepted, verdict.refusals
+    [out] = [r for r in elsewhere.refusals if r.kind is RefusalKind.OUT_OF_SCOPE]
+    assert "checks/check_report.py" in out.detail
+
+
 def test_a_footprint_naming_its_own_placed_criterion_file_is_the_request_without_it():
     """#3493: the framework appends each placed criterion file to the footprint, so a request that
     names one asks for what it would get. Bugs caught: the placed file read against the scope, so

@@ -8247,3 +8247,43 @@ stopped proposal still names no item on the backlog's view. Whether a stop on a 
 item it was asked for is left to a later section.
 
 **Who ruled.** The Spark lane, under the 2.10 grant, from the counted Campaign's record and §17ae's replay.
+
+### 24ex. In a scope entry and a footprint, `**/` is zero or more directories (2026-12-08, §9.1, §24bj, §24eu; #3493)
+
+**The ruling §24eu left open.** `**/` stands for zero or more directories, as it does in gitignore and a shell's
+globstar. `tests/**/*.spec.luau` covers `tests/a.spec.luau` as well as `tests/unit/a.spec.luau`.
+
+**What main did.** Every match went through `fnmatch`, where `**/` needs at least one directory. An entry written to
+cover every file of a kind under a folder refused the ones directly in it.
+
+**Where it applies.** One function reads both (`change_request._path_match`):
+
+| What is read | What the ruling changes |
+|---|---|
+| The objective's allowed scope (§9.1's rail, §24bj's plan-review tier) | An entry with `**/` admits the folder's own files too |
+| A proposal's footprint (the rails, the implementation plan's check, a write authorization's slots, setup-failure attribution) | A footprint pattern with `**/` holds the folder's own files too |
+
+Two readers already read `**/` this way: a product's reserved paths (`projects/reserved_paths`, SIP-0112 H.35) and
+an acceptance check's glob (`acceptance_check_spec`). So a reservation written `**/secrets.py` reserved a file at the
+repository's root while a scope written the same way didn't admit one. The three now agree.
+
+**Why it is safe to widen.** No entry is narrowed, so nothing accepted before is refused now. What widens is what the
+entry's author meant: the certification's counted Campaign scoped its tests as `tests/**/*.spec.luau`, and the
+product keeps spec files directly under that folder.
+
+**Not changed here:** a product's reserved paths, which already read it so, and a runner's `files.test` glob
+(`runner_acceptance`, contract 8), which is the product's own declaration of its test files and keeps `fnmatch`.
+
+**What doesn't change.** A pattern is not widened past its own folder or its file's name; `*` still stops at nothing
+`fnmatch` didn't stop it at; a bracket is still literal (#2512); an entry with no `**/` reads as before.
+
+**Tests.**
+- `tests/unit/campaigns/test_product_change_request.py::test_a_double_star_directory_stands_for_none_too`: ten paths
+  and patterns, with two `**/` in one pattern, and four that must stay outside.
+- `test_a_scope_written_with_a_double_star_covers_the_folders_own_files` enters at `validate_proposal`: a product
+  test file directly under the scoped folder is accepted, and the same file under another folder's entry is refused.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, on 2026-12-08. §24eu had held it for a ruling because it widens
+scopes already written; the second counted Campaign's preparation made the cost of leaving it concrete, and the
+owner is told in that day's report.
+
