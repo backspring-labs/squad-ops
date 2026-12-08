@@ -1,7 +1,10 @@
 # 2.10 certification: pre-registration of a second counted Campaign
 
-**Status: DRAFT, the Spark lane's, 2026-12-07; adopted by the owner on 2026-12-08. Not registered.** It registers on
-its merge, once every row of §9 is supplied. Until then nothing counted runs under it.
+**Status: CLOSED WITHOUT REGISTERING, 2026-12-08. No counted Campaign ran under it.** The Spark lane drafted it on
+2026-12-07 and the owner adopted it on 2026-12-08. Its rehearsal ended at the stop stated in amendment 4 (§11,
+amendment 5), so it never registered, and §9's rows that were still to be supplied stay unsupplied. It is merged
+as the record of what was prepared and rehearsed. The result is in `2-10-0-certification-record.md` §10. A third
+attempt would be a third pre-registration (§10).
 
 **The adoption, as it was given.** The owner's words were typed in the MacBook lane's session and relayed to the
 Spark lane, which records them as relayed: "Approved and adopt", in answer to the MacBook lane's list of what was
@@ -260,4 +263,17 @@ Each is added here, dated, before the run it changes.
      rehearsing. The owner was told this before the round.
    - **Also filed from the two rounds:** #3513 (a plan that doesn't parse is read as naming no file, and goes to
      the supervisor), #3514 (a re-plan is shown only the latest refusal).
+5. **2026-12-08, after rehearsal 2's third round: the stop is taken, and this file closes.**
+   - **What the third round was.** It ran on `dep_e4fd4ac1577c` from 13:19 to 14:47 ET and accepted no increment:
+     the Campaign ended in failure with its first item unaccepted after a build and two repair cycles.
+   - **It was the candidate's defect, not a seam.** All nine plays were claimed and played. The proposal was
+     approved on its first pass, planning took one framing run, and R5.51 and R5.52 both ran live. The build and
+     both repairs failed the named assertion for one cause in the candidate's own code, which the candidate's own
+     console line names.
+   - **So amendment 4's stop applies.** Rehearsing ends at three of the four budgeted rounds. No counted Campaign
+     is launched under this file, the counted goal set's second revision is not registered, and the third
+     held-out scenario is not frozen. The seeded-defect and R5.38 diagnostics, the held-out plays and the
+     independent review, which follow a counted Campaign, are not run.
+   - **The cut's decision is the owner's** (the first file's §16), and was put to the owner the same afternoon
+     with the lanes' recommendation.
 
