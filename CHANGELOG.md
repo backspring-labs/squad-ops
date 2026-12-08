@@ -285,6 +285,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A deploy says when a registered squad profile isn't the config file's** (#3504). A registry seeds each
+  profile from `config/squad-profiles.yaml` once and never reads it again, so a merged change to a profile's agents
+  didn't reach a box that had seeded it: on 2026-12-08 a deploy left the Roblox squad's proposal author on its old
+  output budget with every loaded check passing. `verify_loaded.py` now compares each declared profile's agents
+  with the registry's and names the differences by agent and field. The change itself is still applied by a
+  person, through the API.
 - **A Studio worker registers the place it holds** (#3481, SIP-0117 R5.49 part 2). Cycle creation, dispatch and the
   queue count only a worker holding the Project's place, so a Project whose place no worker holds waits for one,
   before any proposal is spent. The worker's own check stays the authority, and `squadops workers show` names the

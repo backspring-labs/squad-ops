@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from collections.abc import Mapping
 from typing import Any
 
 from squadops.cycles.models import (
     ALLOWED_CONFIG_OVERRIDE_KEYS,
+    AgentProfileEntry,
     ProfileValidationError,
+    SquadProfile,
 )
 from squadops.llm.models import REASONING_LEVELS
 
@@ -160,3 +163,40 @@ def validate_agent_entries(agents: list[dict]) -> list[str]:
                     role_owner[role] = agent_id
 
     return errors
+
+
+def _comparable(value: Any) -> Any:
+    """A field's value without its container's type: a stored row holds lists where the file's
+    loader builds tuples."""
+    if isinstance(value, Mapping):
+        return {key: _comparable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_comparable(item) for item in value]
+    return value
+
+
+def profile_differences(registered: SquadProfile, declared: SquadProfile) -> tuple[str, ...]:
+    """Where a registered profile's agents differ from the ones its config file declares (#3504).
+
+    Each difference is ``<agent>.<field>``; an agent only the file has is ``+<agent>``, and one
+    only the registry has is ``-<agent>``. Empty when the agents are the same.
+
+    A registry seeds a profile from the file once and never reads it again, so a merged change to
+    a profile's agents leaves a box that seeded it earlier running the old ones. Name, description
+    and version aren't compared: the registry numbers a version by its own edits, and neither of
+    the other two changes what a cycle runs on.
+    """
+    held = {agent.agent_id: agent for agent in registered.agents}
+    wanted = {agent.agent_id: agent for agent in declared.agents}
+    differences = [f"+{agent_id}" for agent_id in wanted if agent_id not in held]
+    differences += [f"-{agent_id}" for agent_id in held if agent_id not in wanted]
+    for agent_id, agent in wanted.items():
+        if agent_id not in held:
+            continue
+        differences += [
+            f"{agent_id}.{field.name}"
+            for field in dataclasses.fields(AgentProfileEntry)
+            if _comparable(getattr(held[agent_id], field.name))
+            != _comparable(getattr(agent, field.name))
+        ]
+    return tuple(differences)
