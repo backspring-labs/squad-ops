@@ -152,7 +152,7 @@ class RemoteOperationRequest:
     #: newer send's request supersedes an older one's (SIP-0117 R5.6).
     dispatch_id: str
     #: The provider's place the requesting Project plays on, as its own record pins it (#3475,
-    #: SIP-0117 R5.49): for ``roblox-studio``, the place's non-script baseline digest. A worker
+    #: SIP-0117 R5.49): for the Studio provider, the place's non-script baseline digest. A worker
     #: holds one place, and refuses a request that pins another, or none. Empty names none.
     #: Required of every caller, never defaulted: a builder that forgot it is named by the type
     #: check, not found by the worker's refusal.
