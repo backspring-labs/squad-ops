@@ -41,6 +41,8 @@ CONTAINER_ONLY = {
     "2213": "the deploy's configuration (`SQUADOPS__*`), which only the container's environment holds",
     "2414-hook": "the deploy's configuration (`SQUADOPS__*`), which only the container's environment holds",
     "2457": "the deploy's configuration (`SQUADOPS__*`), which only the container's environment holds",
+    "3504-registered-profiles-are-the-files": "the deploy's configuration (`SQUADOPS__*`) and its "
+    "registry, which only the container reaches",
     "2324-agent": "the agent image's pinned aio-pika, whose version it prints",
     "2416": "docker, to inspect the evaluator's image",
     "2451-apps": "the sandbox service's environment, which names its apps network",
