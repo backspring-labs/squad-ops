@@ -272,7 +272,15 @@ def play_input(name, args):
     if name == "character_navigation":
         root = "@player.Character.HumanoidRootPart"
         # A walk that stops short ends where the world says; a transition's effects land.
-        x, y, z = world.get("navigation_stops_at") or (args["x"], args["y"], args["z"])
+        # ``navigation_stops`` (#3508): where each ask in turn stops, null for one that arrives;
+        # asks past the list arrive.
+        stops = world.get("navigation_stops")
+        stop = stops.pop(0) if stops else None
+        x, y, z = (
+            stop
+            or (None if stops is not None else world.get("navigation_stops_at"))
+            or (args["x"], args["y"], args["z"])
+        )
         world.setdefault("play", {}).setdefault("client", {})[root] = {
             "properties": {"Position": f"{x}, {y}, {z}"}
         }
