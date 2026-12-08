@@ -32,6 +32,7 @@ from squadops.capabilities.handlers.cycle.qa_test import QATestHandler
 from squadops.capabilities.prompt_budget import rendered_input_tokens
 from squadops.capabilities.qa_prompt_contents import (
     CODE_UNDER_TEST_MAX_CHARS,
+    NAMED_UNDER_TEST_MAX_CHARS,
     code_under_test,
     qa_test_prompt_contents,
 )
@@ -593,6 +594,74 @@ def test_a_package_named_by_its_folder_is_its_init_file():
     )
 
     assert list(found) == ["src/Shared/Util/init.luau"]
+
+
+# --- #3486: a file the task names is shown whole ---------------------------------------------------
+
+#: A config module larger than an import's cap: a table of invented values, one a line.
+_LARGE_SOURCE = (
+    "return {\n" + "".join(f"\t[{n}] = {{ Goal = {n * 7 % 31} }},\n" for n in range(1, 900)) + "}\n"
+)
+
+
+async def test_a_plan_source_larger_than_an_imports_cap_is_shown_whole_to_its_suite():
+    """Entered at ``_compose_user_prompt``, the handler's own step. Bug caught: the plan's source
+    named with its size and not shown because it is past the cap for an imported file, so a suite
+    that asserts its values is written without them (#3486: nineteen values invented, on the first
+    writing and on each of three repairs)."""
+    assert len(_LARGE_SOURCE) > CODE_UNDER_TEST_MAX_CHARS
+    tree = {**_BARE_TREE, "src/Shared/Modules/ShopDiscount.luau": _LARGE_SOURCE}
+
+    prompt = (
+        await _composed({**_BARE_SUITE, "artifact_contents": tree}, "product_neutral")
+    ).user_prompt
+
+    assert _LARGE_SOURCE in prompt
+    assert "(not shown:" not in _shown_section(prompt)
+
+
+def test_named_files_past_their_cap_are_named_with_their_size_and_the_smallest_shown_first():
+    """Edge: the task names more than the prompt can show. Bugs caught: the largest shown and the
+    small ones dropped, a file cut, or one left out with no word."""
+    tree = {
+        "src/a_small.luau": "s" * 10,
+        "src/b_fits_exactly.luau": "m" * (NAMED_UNDER_TEST_MAX_CHARS - 10),
+        "src/c_past_the_cap.luau": "l" * NAMED_UNDER_TEST_MAX_CHARS,
+    }
+
+    found = code_under_test({}, tree, "Read " + ", ".join(tree) + ".")
+
+    assert found == {
+        "src/a_small.luau": tree["src/a_small.luau"],
+        "src/b_fits_exactly.luau": tree["src/b_fits_exactly.luau"],
+        "src/c_past_the_cap.luau": (
+            f"(not shown: {NAMED_UNDER_TEST_MAX_CHARS} characters, past what this prompt shows of the "
+            "files its task names)"
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("text", "shown_whole"),
+    [("Count the shots tools/play.mjs returns.", True), ("Count the shots.", False)],
+    ids=["named-and-imported", "imported-only"],
+)
+def test_a_large_file_is_shown_whole_when_the_task_names_it_and_held_to_a_size_when_only_imported(
+    text, shown_whole
+):
+    """Bugs caught: an imported file the task also names held to the import's cap, and the cap
+    lifted for every import, which is what it was set against."""
+    big = "export const play = 1;\n" * 800
+    assert CODE_UNDER_TEST_MAX_CHARS < len(big) <= NAMED_UNDER_TEST_MAX_CHARS
+    suite = {"test/a.test.js": 'import { play } from "../tools/play.mjs";\n'}
+
+    found = code_under_test(suite, {**suite, "tools/play.mjs": big}, text)
+
+    assert found == {
+        "tools/play.mjs": big
+        if shown_whole
+        else f"(not shown: {len(big)} characters, too large for this prompt)"
+    }
 
 
 # --- SIP-0112 H.39 (#3182): a product's qa.test prompt is bounded ---------------------------------
