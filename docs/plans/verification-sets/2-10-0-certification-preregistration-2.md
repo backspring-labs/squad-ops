@@ -37,9 +37,17 @@ writes, outside the repository:
 2. the scripted route from that state to the item's main outcome, in the vocabulary as deployed;
 3. what the outcome's check reads on the baseline.
 
-Then the route is played once on the copy's baseline through the runtime and the worker. The outcome's check must
-execute and fail there, and every step before it must complete. An item that fails either step gets a place state
-the owner registers that reaches it, or leaves the set. The record lists each item's baseline play by operation id.
+Then the route is played once on the baseline through the runtime and the worker. The outcome's check must execute
+and fail there, and every step before it must complete. An item that fails either step gets a place state the owner
+registers that reaches it, or leaves the set. The record lists each item's baseline play by operation id.
+
+**Where the routes are played:** on the rehearsal Project, at the baseline commit by name, as the opening
+qualification play is (`measured_play_set.py play --project … --commit …`). The counted Project's record then holds
+no route the squad is later asked to prove.
+
+**A vocabulary step nothing has exercised is proved first.** A step that no qualification play and no rehearsal has
+run is proved by a baseline play of its own before an item that uses it is registered. One is known on 2026-12-07:
+no scenario has yet triggered a proximity prompt by holding its key.
 
 **Every rule in an item is the game's own or the owner's.** Neither lane invents one. Where the game's documents
 don't state a rule an item needs, the owner supplies it (§9).
@@ -51,8 +59,11 @@ before it registers the set, and says in the record what it read.
 
 - **The deploy:** a new final deploy of main, named here by its deploy record's id and commit before it registers.
   It carries what the first run's findings changed: #3495 (a revision is shown its request as authored), #3498 (a
-  call that spends its budget reasoning is asked again with twice as much) and the worker's place binding (#3478,
-  #3485).
+  call that spends its budget reasoning is asked again with twice as much), the worker's place binding (#3478,
+  #3485) and the worker's daily-hours setting (#3467), which changes nothing while the window declares no daily
+  hours.
+- **The worker** restarts onto the deploy's commit. The place digest the pin carries is read off that restart, and
+  the first file's §4 opening checks are read on it.
 - **The stack:** Phase 0's, with one change the owner decided on 2026-12-07: the proposal author's output budget is
   24,576 tokens (#3497). Every other role keeps 12,288.
 - **The Project:** `prj-z-tower-cert-2-10`, the first run's copy. No increment was accepted on it, so its repository
@@ -119,7 +130,7 @@ The first file's §12, and beside it:
 |---|---|---|
 | The rules the new set's items need that the game's documents don't state | The owner | Asked by the MacBook lane in its session |
 | The goal set: drafted, each item's route written and played on the baseline (§2) | The MacBook lane drafts; the Spark lane reads and registers; the owner is shown the items outside the repository | A candidate list exists, outside the repository. No route is played yet |
-| The plays the routes need | The owner's word for the worker's window, in the MacBook session | Not asked yet |
+| The window the route plays and the Campaign need | The owner, in the MacBook session | Declared 2026-12-06 to 2026-12-13 07:00 ET, with no daily hours (the first file's §14). A new word is needed only for plays after that |
 | The Development Configuration revision that pins the place, on both copies | The owner's word; the Spark lane registers it | The digest comes from the restarted worker |
 | Any place state an item's route needs past the two declared | The owner registers it | None named yet |
 | The held-out scenarios for the new set | The lanes draft; the owner approves | Not drafted |
