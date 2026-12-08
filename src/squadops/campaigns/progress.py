@@ -655,6 +655,7 @@ def derive_counters(
         retry_cycles=since_increment.count(CycleKind.RETRY),
         rejected_proposals_in_row=_in_row(CycleEnding.REJECTED_AT_GATE, ending, decisions),
         failed_proposals_in_row=_in_row(CycleEnding.PROPOSAL_FAILED, ending, decisions),
+        skill_stops_in_row=_in_row(CycleEnding.SKILL_STOPPED, ending, decisions),
         # An abandonment is counted wherever it was executed: by a decision under ``proceed``,
         # or by the owner's word (a held action resumed, an escalation ruled).
         unaccepted_increments=sum(

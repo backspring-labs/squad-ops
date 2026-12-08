@@ -299,6 +299,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   output budget with every loaded check passing. `verify_loaded.py` now compares each declared profile's agents
   with the registry's and names the differences by agent and field. The change itself is still applied by a
   person, through the API.
+- **A Campaign pauses when a skill stops its cycles twice in a row** (SIP-0109 §24ev; #3496). A cycle a skill stopped
+  goes to a new proposal shown the skill's line, counted toward no limit. A stopped proposal names no backlog item,
+  so on a goal set the same item was asked for again, and an item the skill's rule refuses would have been proposed
+  until the cycles ran out. The first stop still gets its proposal. The next stop in a row, past the retries a
+  failed proposal gets, holds the launch, paused by `skill_stops_in_row`, for the owner's word.
 - **A Studio worker registers the place it holds** (#3481, SIP-0117 R5.49 part 2). Cycle creation, dispatch and the
   queue count only a worker holding the Project's place, so a Project whose place no worker holds waits for one,
   before any proposal is spent. The worker's own check stays the authority, and `squadops workers show` names the

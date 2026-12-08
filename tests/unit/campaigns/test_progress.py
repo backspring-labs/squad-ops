@@ -771,14 +771,18 @@ def test_the_counters_are_read_from_the_campaigns_own_records():
 
 
 @pytest.mark.parametrize(
-    ("earlier", "ending", "failed", "rejected"),
+    ("earlier", "ending", "failed", "rejected", "stopped"),
     [
-        (["proposal_failed", "proposal_failed"], CycleEnding.PROPOSAL_FAILED, 3, 0),
-        (["proposal_failed", "rejected_at_gate"], CycleEnding.PROPOSAL_FAILED, 1, 0),
-        (["proposal_failed"], CycleEnding.REJECTED_AT_GATE, 0, 1),
-        (["proposal_failed"], CycleEnding.ASSESSED, 0, 0),
+        (["proposal_failed", "proposal_failed"], CycleEnding.PROPOSAL_FAILED, 3, 0, 0),
+        (["proposal_failed", "rejected_at_gate"], CycleEnding.PROPOSAL_FAILED, 1, 0, 0),
+        (["proposal_failed"], CycleEnding.REJECTED_AT_GATE, 0, 1, 0),
+        (["proposal_failed"], CycleEnding.ASSESSED, 0, 0, 0),
         # §24dz: a proposal a skill stopped didn't fail; it ends the run of failures.
-        (["proposal_failed"], CycleEnding.SKILL_STOPPED, 0, 0),
+        (["proposal_failed"], CycleEnding.SKILL_STOPPED, 0, 0, 1),
+        # §24ev (#3496): stops are a run of their own, ended by any other ending.
+        (["skill_stopped", "skill_stopped"], CycleEnding.SKILL_STOPPED, 0, 0, 3),
+        (["skill_stopped", "proposal_failed"], CycleEnding.SKILL_STOPPED, 0, 0, 1),
+        (["skill_stopped"], CycleEnding.PROPOSAL_FAILED, 1, 0, 0),
     ],
     ids=[
         "a-run-of-failures",
@@ -786,14 +790,17 @@ def test_the_counters_are_read_from_the_campaigns_own_records():
         "a-rejection-ends-it",
         "a-build-ends-it",
         "a-skill-stop-ends-it",
+        "a-run-of-stops",
+        "a-failure-breaks-the-stops",
+        "a-failure-ends-the-stops",
     ],
 )
 def test_failed_proposals_in_a_row_are_read_back_until_another_ending(
-    earlier, ending, failed, rejected
+    earlier, ending, failed, rejected, stopped
 ):
-    """§24bn (#2231). Bugs caught: failures counted across a rejection or a built increment, so
-    a campaign pauses on failures that were never consecutive; or failures and rejections
-    counted as one run."""
+    """§24bn (#2231), §24ev (#3496). Bugs caught: failures counted across a rejection or a built
+    increment, so a campaign pauses on failures that were never consecutive; or failures,
+    rejections and skill stops counted as one run."""
     started = MagicMock()
     started.operation, started.committed_at = ControlOperation.START, NOW
     rows = []
@@ -812,10 +819,11 @@ def test_failed_proposals_in_a_row_are_read_back_until_another_ending(
         objective_met=False,
     )
 
-    assert (counters.failed_proposals_in_row, counters.rejected_proposals_in_row) == (
-        failed,
-        rejected,
-    )
+    assert (
+        counters.failed_proposals_in_row,
+        counters.rejected_proposals_in_row,
+        counters.skill_stops_in_row,
+    ) == (failed, rejected, stopped)
 
 
 async def test_the_failure_past_the_proposal_retries_pauses_the_campaign(calibrating):
@@ -839,6 +847,33 @@ async def test_the_failure_past_the_proposal_retries_pauses_the_campaign(calibra
         6,
         "proposal_failed",
         "failed_proposals_in_row",
+    )
+    assert (await w.campaigns.get_campaign(CID)).state is CampaignState.PAUSED
+
+
+async def test_the_stop_past_the_proposal_retries_pauses_the_campaign(calibrating):
+    """§24ev (#3496), entered at the completion hook as each live proposal run ends. Bug caught:
+    the 2026-12-07 counted Campaign's shape with the skill's new stop. A stopped proposal names
+    no backlog item, so the item stays pending and row 20 proposes for it again, counted toward
+    no limit: an item no play can prove would be proposed until ``max_cycles``. The first stop
+    gets its proposal shown the line (§24dz); the second in a row pauses for the owner, with the
+    abandonment held."""
+    w, run = await calibrating(RunVerdict.ACCEPTED, max_proposal_run_retries=1)
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    w.verdict = None
+
+    first = await w.launched_cycle("increment", "cyc_inc1", "proposal", "failed")
+    await w.end("cyc_inc1", first, CycleStopReason.SKILL_STOPPED)
+    again = (await w.campaigns.control_log(CID))[-1]
+    second = await w.launched_cycle("increment", "cyc_inc2", "proposal", "failed")
+    await w.end("cyc_inc2", second, CycleStopReason.SKILL_STOPPED)
+
+    paused = (await w.campaigns.control_log(CID))[-1]
+    assert (again.binding["row"], again.binding["guard"]) == (20, "proceed")
+    assert (paused.binding["row"], paused.binding["ending"], paused.binding["paused_by"]) == (
+        20,
+        "skill_stopped",
+        "skill_stops_in_row",
     )
     assert (await w.campaigns.get_campaign(CID)).state is CampaignState.PAUSED
 
