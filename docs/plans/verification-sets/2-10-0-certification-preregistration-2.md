@@ -80,9 +80,10 @@ played on the baseline. Every step completed and every named check executed and 
 
 ## 3. What it runs on
 
-- **The deploy:** `dep_b6bb7e1ef1d8`, main `75942ff2`, made on 2026-12-08 at 09:34 ET (`verify_loaded.py`: 337
-  loaded, 0 not). It superseded `dep_e08bb5bb9772` (main `9da9719a`) by amendment 2 (§11). Rehearsal 2 and the
-  counted Campaign both run on it, with nothing merged or deployed between them.
+- **The deploy:** `dep_38e4d946bd35`, main `7b0447ef`, made on 2026-12-08 at 11:26 ET (`verify_loaded.py`: 338
+  loaded, 0 not). It superseded `dep_b6bb7e1ef1d8` (main `75942ff2`) by amendment 3 (§11), which had superseded
+  `dep_e08bb5bb9772` (main `9da9719a`) by amendment 2. Rehearsal 2's second round and the counted Campaign both
+  run on it, with nothing merged or deployed between them.
   It carries what the first run's findings changed:
   - #3495: a revision is shown its request as authored;
   - #3498: a call that spends its budget reasoning is asked again with twice as much;
@@ -92,11 +93,13 @@ played on the baseline. Every step completed and every named check executed and 
   - #3507 (SIP-0109 §24ew): that pause says which skill stopped the proposals and on what line, and a stopped
     cycle's ending carries it;
   - #3509 (SIP-0117 R5.50): the worker asks a walk that stops short again from where it stands (§2);
+  - #3512 (SIP-0117 R5.51): a play re-run inside a run carries the place its first dispatch pinned;
   - #3505: a loaded check that reads `not` when a registered squad profile isn't the config file's;
   - #3478 and #3485: the worker's place binding. #3467: the worker's daily-hours setting, which changes nothing
     while the window declares no daily hours.
 - **The worker** runs the deploy's commit at launch. It was restarted on 2026-12-08 onto `98642d14`, where the
-  place digest the pin carries was read, and again onto `75942ff2` after the deploy above, before rehearsal 2. The
+  place digest the pin carries was read, onto `75942ff2` before rehearsal 2's first round, and onto `7b0447ef`
+  after the deploy above, before its second. The
   first file's §4 opening checks are read on that restart.
 - **The stack:** Phase 0's, with one change the owner decided on 2026-12-07: the proposal author's output budget is
   24,576 tokens (#3497). Every other role keeps 12,288.
@@ -219,7 +222,7 @@ Each is added here, dated, before the run it changes.
    - **What ran live and clean:** a return and its revision at the increment gate (#3495's path); the author's
      calls, 8 of 8 ended by themselves; plan validation, and two plan-gate escalations the supervisor ruled.
    - **The deploy.** #3512 (SIP-0117 R5.51) carries the place on a play's re-run. The deploy that holds it
-     supersedes `dep_b6bb7e1ef1d8`; its id and commit are added here when it is made. The worker is restarted onto
+     supersedes `dep_b6bb7e1ef1d8`: it is `dep_38e4d946bd35` at main `7b0447ef` (§3). The worker is restarted onto
      it, and the second round and the counted Campaign both run on it.
    - **One limit, in the rehearsal and the counted Campaign alike:** an increment may have two repair cycles, where
      the first file's §7 allowed one. Every other limit stands, the counted Campaign's nine cycles and six hours
