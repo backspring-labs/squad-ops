@@ -23,11 +23,12 @@ under a runner the product has, so there is always one to follow.
 | `check.deepEqual(actual, expected, label)` | compares tables key by key |
 | `check.truthy(value, label)` / `check.falsy(value, label)` | |
 | `check.raises(fn, pattern, label)` | fails unless `fn` raises an error containing `pattern` |
-| `game`, `require` | the game's instance tree, built from `src/` the way Script Sync maps it |
+| `game`, `require` | the game's instance tree, built from the project's source the way the project maps it |
 
-The tree is the Script Sync layout: `src/Shared` is `ReplicatedStorage.Shared`, `src/Server` is
-`ServerScriptService.Server`, and `src/Client` is `StarterPlayer.StarterPlayerScripts.Client`. So a
-spec requires a module by the same path the game's own code uses.
+The tree is the project's own layout: each source folder sits in the service the project maps it
+to, by its project file or as the product's instructions say. So a spec requires a module by the
+same path the game's own code uses. Read that path from a script that already requires the
+module, or from the specs you are shown.
 
 ## A worked spec
 
@@ -104,8 +105,8 @@ tables. Roblox's data types (`Vector3`, `Color3`, `CFrame`, `Enum`, ...) work.
 A module that asks for the engine fails to load: a service such as `Players`, `RunService` or
 `DataStoreService`, `Instance.new`, `task`, or a remote. Its test reads `[setup]` and never counts
 as a pass or a failure. Test the rule that module calls, if it has one: a service's logic often
-lives in a `Shared/Modules/*Rules.luau` module. Behaviour that needs the engine is proved by a play
-scenario in Studio, which is not this skill's work.
+lives in a module of its own that only computes. Behaviour that needs the engine is proved by a
+play scenario in Studio, which is not this skill's work.
 
 ## How a result reads
 
