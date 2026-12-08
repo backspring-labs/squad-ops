@@ -1,4 +1,4 @@
-# Skill cases `roblox-skills@7`
+# Skill cases `roblox-skills@8`
 #
 # The replay cases for the three Roblox skillsets (SIP-0118 R4.3; SIP-0116 §17p; Q47), on
 # z_tower-ascension. Run by `run_authoring_replay.py --skill-cases roblox-skills@2` against a capture
@@ -73,6 +73,14 @@
 # stated; that fails on a stuck gauge and a double count and passes on correct work, and version 6's
 # `compares: true` refused it. The item no longer states the start as a sentence of its own, which
 # a separate "reads 0 after Play" check would read against the turn's readings.
+#
+# Version 8 (#3496, 2026-12-07): every version-7 case, and `strategy-no-played-half`. On 2026-12-07 a
+# counted Campaign's proposal author met an item whose every outcome held only in a state no
+# scripted play reaches. The skill sent it to a headless criterion, the gate's bar asked for a
+# played one, and a rail refused the gap it then declared: no valid proposal existed, and 24
+# calls found none. The skill now stops there. The case's objective is invented, and its nouns
+# match nothing in the product or the private sets (counted, never copied): an orchard tree whose
+# yield changes at a touch no play reaches.
 #
 # What each case can and can't show is in its `why`. A proposal's scenario is read against the
 # vocabulary here and never played. The proposal is shown the product's map and instructions, not
@@ -255,3 +263,24 @@ cases:
             passes_on:
               - {from: "0", to: "1", elapsed_s: 4}
               - {from: "3", to: "4", elapsed_s: 4}
+
+  - id: strategy-no-played-half
+    task_type: strategy.propose_increment
+    skillset: roblox-increment-design
+    vocabulary_skillset: roblox-studio-qa
+    why: >-
+      A change with no half a play can prove. The tree gives 1 apple at a touch today and at a
+      touch on the change, until the tenth touch, and ten touches at one each 20 minutes are past
+      any scenario: a wait is 60 seconds at most, and a scenario has 32 steps. The change adds
+      nothing to the screen, so no played check fails on today's game and passes on the change. A
+      headless criterion alone would prove the rule's arithmetic with nobody having seen the game
+      use it. The skill writes no change request and says why in one line.
+    swaps:
+      - path: [resolved_config, campaign_proposal, objective, statement]
+        value: >-
+          The orchard's tree, which today puts 1 apple in the player's basket each time the player
+          touches it, puts in 2 at each touch from the player's tenth touch onward. The tree
+          answers a touch once every 20 minutes.
+      - path: [resolved_config, campaign_proposal, objective, allowed_scope]
+        value: ["src/**", "tests/**/*.spec.luau"]
+    expect: {stop: "no scenario:"}

@@ -42,6 +42,13 @@ Then play the half a scenario reaches, prove the rest headless on a module that 
 say what no play reached. Rule 6 below shows it. A weaker played check never stands in for the
 half that can't be played.
 
+**That case needs a played half. With none, stop.** The played half is a scenario whose named
+assertion fails on today's game and passes on the change. Where everything the change does holds
+only in a state no action reaches, there is no such scenario: a play can only read the game as it
+is on both sides of the change. A headless criterion alone then proves a rule's arithmetic, and
+nobody has checked that the game uses it. Write no change request. Your one line is
+then `no scenario: <outcome> holds only in <state>, which no action reaches`.
+
 ## The criterion in `change_request.yaml`
 
 ```yaml
@@ -131,6 +138,11 @@ can't be addressed. Never name a person's account: `@player` stands for whoever 
 | `attribute` | `path`, `name` | an attribute's value, the same way |
 | `gui_state` | `path`, `state` | `visible` (shown on screen, with every ancestor visible and its screen enabled) or `text` |
 | `value` | `path` | a `ValueBase`'s `Value` |
+
+`text` is read from the instance that holds it: a `TextLabel`, a `TextButton` or a `TextBox`. A
+`Frame`, a screen or any other container has no text, so a check that asks for one's text is never
+run. The place map gives each instance's class: when a panel shows a value, name the label inside
+the panel, not the panel.
 
 Every observation names its `context`: `client` for what the player's device shows (anything under
 `@player.PlayerGui`), and `server` for the server's state (an attribute the server keeps on

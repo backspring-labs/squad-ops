@@ -285,6 +285,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **The Roblox dev skills teach general practice, and the scenario skill stops where no play can prove a change**
+  (SIP-0116 §17ae; #3480, #3496). The gameplay skill, the shared Luau conventions and the QA loader skill no longer
+  carry one product's folder layout, file suffix or module paths: a project's mapping is read from its project file
+  or its instructions.
+  The scenario skill says which instances hold text. Where everything a change does holds only in a state no
+  scripted action reaches, it stops with `no scenario:` and its reason; it used to lead to a headless criterion
+  alone, which no rail accepts on a main outcome. Replayed as `roblox-skills-v8-general-8fac` on cases version 8:
+  every case met in the last replay is still met.
 - **A Campaign pauses when a skill stops its cycles twice in a row** (SIP-0109 §24ev; #3496). A cycle a skill stopped
   goes to a new proposal shown the skill's line, counted toward no limit. A stopped proposal names no backlog item,
   so on a goal set the same item was asked for again, and an item the skill's rule refuses would have been proposed
