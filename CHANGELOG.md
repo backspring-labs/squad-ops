@@ -225,6 +225,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ### Changed
 - **The Roblox squad's proposal author has an output budget of 24,576 tokens** (#3494; the owner's decision of 2026-12-07). Every role on `game-dev-roblox` had 12,288, and on this model reasoning counts against it. In the 2.10 certification's counted Campaign, 18 of the author's 24 calls on one backlog item spent the whole budget reasoning and wrote nothing; replayed at 24,576, both calls finished. The other roles keep 12,288, and the prompt keeps 40,960 tokens of the window.
+- **A call that spends its whole output budget reasoning is asked again with twice the budget** (#3494). The re-ask repeated the same call with a note to reason less; in the 2.10 certification's counted Campaign that second call wrote something 2 times in 10, and replayed at twice the budget both calls finished. The larger budget is bounded by what the model's window leaves after the prompt, and is given only where the provider reports how a generation ended; elsewhere the re-ask is as it was. The re-ask's fact names the budget it has. Every role gets it, so two squads on one model are still asked under one rule.
 - **An approval that cites a stored replay is checked against it** (SIP-0110 §5ax; #3205's last slice, the 2.10
   plan's item 9): a replay check whose reference is `replay:<id>` is refused unless that replay is the project's,
   completed, ran the revision being approved and authored at least once with the lesson handed in. An interrupted
