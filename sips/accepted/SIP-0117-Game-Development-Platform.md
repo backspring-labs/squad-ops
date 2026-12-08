@@ -227,6 +227,7 @@ phases are in its own ledger.
 | A worker registers the place it holds, and creation, dispatch and the queue count only a worker holding the Project's place (R5.49, part 2) | **shipped** | 2.10 (PR #3485, closing #3481) |
 | A walk that stops short of its target is asked again from where it stands, inside its deadline (R5.50) | **shipped** | 2.10 (PR #3509, closing #3508) |
 | A play re-run inside a run carries the place its first dispatch pinned (R5.51) | **shipped** | 2.10 (PR #3512, closing #3511) |
+| The failure analysis is shown a failed play's reading with its outcome first and without its provenance (R5.52) | **shipped** | 2.10 (PR #PRNUM, closing #3515) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
 shipped, then G-1 and U-1 shipped or dropped by a numbered amendment. B-1 is optional. "The squad can build and improve a playable game" is the companion's to close
@@ -4187,3 +4188,41 @@ sends none.
 
 **Who ruled:** the Spark lane, under the 2.10 grant, as a correction to R5.49 found on the rehearsal. The MacBook
 lane, which built R5.49, read the worker's side and the fix.
+
+## R5.52 The failure analysis is shown a failed play's reading, outcome first and without provenance (#3515, 2026-12-08; R5.32, R5.37)
+
+**What was wrong.** When a play fails, the failure analysis is shown the first 1500 characters of each of the
+task's artifacts. For the play's assertion records that was the head of the stored document, whose keys are
+sorted. Two things followed:
+- **The play's provenance was inside the window.** `ran_with` holds the tool's versions, a dozen digests and the
+  provider's own readings of its environment. One of them (R5.37) says whether the provider had to bring its
+  editor to the front, and reads `false` on a healthy play where the editor already was.
+- **What a diagnosis needs was outside it.** `status`, `reason` and `script_errors` sort after `ran_with`, past
+  the cut. R5.32's script errors never reached the analysis from this document.
+
+**The evidence.** The 2.10 certification's second rehearsal, round 2, 2026-12-08. A candidate's play met its
+setup and failed its named assertion. The analysis wrote that the field reading `false` "may prevent key input
+from being delivered", the correction decision asked for acceptance to require it `true`, and the run ended as a
+plan defect. The cause was in the candidate's own code. On that play's stored reading (3,744 characters) the
+window held ten keys, `ran_with` among them, and neither `status` nor `script_errors`. With this section it holds
+`status`, `reason`, the named assertion, every assertion and the script errors, and no provenance.
+
+**What changed.** The analysis is shown a play's reading through `reading_for_diagnosis`: how the play ended, its
+assertions and its script errors first, then the rest in its stored order, without `ran_with`. The stored record
+is unchanged and whole. The size the evidence reports is the record's.
+
+**What didn't.**
+- The record keeps every field; the worker, its reader's digest and the qualification fingerprint don't move.
+- A play its environment refused still says so, in `status` and `reason`.
+- No provider's field is named in shared code: all of `ran_with` is left out, as provenance.
+- Other artifacts are shown as before. The rule is keyed by artifact type, not by what the content looks like.
+
+**The tests.**
+- `tests/unit/capabilities/test_run_remote_operation.py::test_the_failure_analysis_is_shown_a_failed_play_without_its_provenance`
+  enters at the play task's handler with a provider's result and reads the evidence the correction runner builds.
+- `tests/unit/cycles/test_failure_evidence.py::TestAPlaysReadingAsADiagnosisIsShownIt`: the order, a document
+  that can't be read, and another artifact type left alone.
+
+**Who ruled:** the Spark lane, under the 2.10 grant. The MacBook lane, which owns the worker's record, ruled
+that the record's fields stay as they are and the fix belongs on this side.
+

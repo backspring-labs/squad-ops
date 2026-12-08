@@ -32,6 +32,48 @@ OPERATION_ARTIFACT_TYPES = frozenset(
     {ASSERTION_RECORDS_ARTIFACT_TYPE, OPERATION_EVIDENCE_ARTIFACT_TYPE}
 )
 
+#: What a diagnosis of a failed play reads of its reading, and the order it is shown them in
+#: (#3515): how the play ended, then each assertion, then the errors the scripts raised.
+READING_KEYS_A_DIAGNOSIS_LEADS_WITH = (
+    "status",
+    "reason",
+    "named_assertion",
+    "assertions",
+    "script_errors",
+    "not_staged",
+)
+#: What a diagnosis is not shown (#3515). ``ran_with`` is the play's provenance: the tool's
+#: versions and digests, and a provider's own readings of its environment. None of it is a
+#: failure's cause, and a play its environment refused says so in ``status`` and ``reason``.
+READING_KEYS_A_DIAGNOSIS_IS_NOT_SHOWN = frozenset({"ran_with"})
+
+
+def reading_for_diagnosis(content: str) -> str:
+    """A reading's assertion-records document as the failure analysis is shown it (#3515).
+
+    The stored document is the record, and stays whole. This is its text for a model that has
+    to say why a play failed: how it ended, its assertions and its script errors first, and no
+    provenance. A document that can't be read as one is returned as it is.
+
+    The 2.10 certification's second rehearsal: a provider's ``ran_with`` said, of a healthy
+    play, that it hadn't needed to bring its editor to the front, as a field reading ``false``.
+    The analysis named that field as a likely cause, the decision asked for acceptance to
+    require it ``true``, and the run ended as a plan defect. The cause was in the candidate."""
+    try:
+        document = json.loads(content)
+    except ValueError:
+        return content
+    if not isinstance(document, dict):
+        return content
+    shown = {key: document[key] for key in READING_KEYS_A_DIAGNOSIS_LEADS_WITH if key in document}
+    shown.update(
+        (key, value)
+        for key, value in document.items()
+        if key not in shown and key not in READING_KEYS_A_DIAGNOSIS_IS_NOT_SHOWN
+    )
+    return json.dumps(shown, indent=2)
+
+
 #: #3049, with #3118: the most a request's staged tree may hold, in UTF-8 bytes. It travels
 #: inline, is stored with the operation and is sent again at every claim. It is the evaluation
 #: tree's own limit (``context_assembly.ARTIFACT_CONTENTS_LIMIT_BYTES``, held equal by a test),

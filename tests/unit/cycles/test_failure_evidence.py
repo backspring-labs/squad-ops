@@ -7,6 +7,8 @@ domain module); only the call syntax changed — assertions are unmodified.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from squadops.cycles.failure_evidence import (
@@ -1319,3 +1321,56 @@ def test_a_refusal_on_the_head_reaches_the_suites_author_for_the_passing_file_on
     # Without the reading, the same passing suite is no own-artifact failure.
     del evidence[CRITERIA_PASS_ON_HEAD_KEY]
     assert classify_failure_locus(evidence) == FailureLocus.UNKNOWN
+
+
+class TestAPlaysReadingAsADiagnosisIsShownIt:
+    """#3515: a play's provenance is no part of what the failure analysis reads."""
+
+    def test_what_a_diagnosis_reads_comes_first_and_the_rest_keeps_its_order(self):
+        """Bug caught: the errors the scripts raised sorted past the 1500-character window, behind
+        the contract, the provider and a block of digests."""
+        from squadops.remote_execution.models import reading_for_diagnosis
+
+        stored = json.dumps(
+            {
+                "assertions": [{"assertion_id": "opens", "outcome": "failed"}],
+                "contract": "editor.play",
+                "ran_with": {"window.raised": "false"},
+                "reason": "",
+                "script_errors": [{"path": "src/a.luau", "line": 4, "message": "nil"}],
+                "status": "completed",
+            },
+            indent=2,
+            sort_keys=True,
+        )
+
+        shown = json.loads(reading_for_diagnosis(stored))
+
+        assert list(shown) == ["status", "reason", "assertions", "script_errors", "contract"]
+        assert shown["script_errors"] == [{"path": "src/a.luau", "line": 4, "message": "nil"}]
+
+    @pytest.mark.parametrize(
+        "content",
+        ["", "the tool wrote no document", "[1, 2]", '{"status": "comple'],
+        ids=["empty", "prose", "a list", "cut short"],
+    )
+    def test_a_document_that_cant_be_read_is_shown_as_it_is(self, content):
+        """Bug caught: an unreadable reading raising in the evidence builder, so a failed play
+        gets no analysis at all."""
+        from squadops.remote_execution.models import reading_for_diagnosis
+
+        assert reading_for_diagnosis(content) == content
+
+    def test_another_artifact_types_text_is_shown_as_stored(self):
+        """Bug caught: the rendering applied by content, so a product file that happens to be
+        JSON with a ``ran_with`` key is shown to the analysis reordered and cut."""
+        content = json.dumps({"ran_with": {"x": "1"}, "status": "ok"})
+        envelope = TestBuildFailureEvidence()._envelope("builder.assemble")
+        result = TestBuildFailureEvidence()._result(
+            "validation failed",
+            {"artifacts": [{"name": "data/seed.json", "type": "source", "content": content}]},
+        )
+
+        evidence = build_failure_evidence(envelope, result, prior_plan_deltas_count=0)
+
+        assert evidence["rejected_artifacts"][0]["content_snippet"] == content

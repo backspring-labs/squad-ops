@@ -1,0 +1,13 @@
+# SIP-0117 R5.52 (#3515): the failure analysis is shown a failed play's reading with its outcome
+# first and without its provenance.
+checks:
+  - id: "3515-the-analysis-reads-a-play-without-provenance"
+    what: the runtime shows the failure analysis a failed play's status and script errors first and none of what the play ran with, so a provenance field isn't taken for the failure's cause (SIP-0117 R5.52)
+    container: squadops-runtime-api
+    code: |
+      import json
+      from squadops.cycles.failure_evidence import _SHOWN_AS
+      from squadops.remote_execution.models import ASSERTION_RECORDS_ARTIFACT_TYPE
+      stored = json.dumps({"assertions": [], "ran_with": {"k": "v"}, "script_errors": [], "status": "completed"}, sort_keys=True)
+      print(list(json.loads(_SHOWN_AS[ASSERTION_RECORDS_ARTIFACT_TYPE](stored))))
+    expect: "['status', 'assertions', 'script_errors']"
