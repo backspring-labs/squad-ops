@@ -754,7 +754,7 @@ _SHOP = {
     "id": "T1",
     "statement": "Ten or more items cost 10% less",
     "surface_kind": "package",
-    "observable": "Headless. ShopRules.total(10, 5) is 45. Fails on: no discount.",
+    "observable": "Headless. StallRules.total(10, 5) is 45. Fails on: no discount.",
 }
 
 

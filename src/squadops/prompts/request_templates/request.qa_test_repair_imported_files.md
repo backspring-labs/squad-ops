@@ -5,9 +5,9 @@ required_variables:
   - imported_files
 optional_variables: []
 ---
-### The Code the Suite Imports
+### The Code the Suite Reads
 
-What the suite above calls, as it is now. A name, a field or a return value the suite reads is
+What the suite above calls and what its task names, as it is now. A name, a field or a return value the suite reads is
 spelled here: copy it from this text. These files are for reading; a repair here doesn't change
 them.
 

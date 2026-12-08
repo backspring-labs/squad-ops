@@ -2727,10 +2727,10 @@ checks:
     container: squadops-runtime-api
     code: |
       from squadops.projects.reserved_paths import reached_by, reserved_among
-      reserved = ("src/Server/Data", "**/SaveConfig.luau")
-      paths = ["src/Server/Data/P.luau", "src/Server/DataStore.luau", "SaveConfig.luau"]
+      reserved = ("src/Server/Data", "**/StoreConfig.luau")
+      paths = ["src/Server/Data/P.luau", "src/Server/DataStore.luau", "StoreConfig.luau"]
       print(reserved_among(paths, reserved), reached_by(["src/**"], reserved))
-    expect: "[('src/Server/Data/P.luau', 'src/Server/Data'), ('SaveConfig.luau', '**/SaveConfig.luau')] [('src/**', 'src/Server/Data')]"
+    expect: "[('src/Server/Data/P.luau', 'src/Server/Data'), ('StoreConfig.luau', '**/StoreConfig.luau')] [('src/**', 'src/Server/Data')]"
   - id: "3155-reserved-paths-assets"
     what: the two assets that show a plan's authors and a proposal the product's reserved paths are in the image (SIP-0112 H.35)
     container: squadops-nat
@@ -2755,8 +2755,8 @@ checks:
     code: |
       from squadops.capabilities.handlers.fault_injection import FAULTS
       held = "level.Text = 'LV 1'"
-      emission = "```luau:src/Client/HUD.luau\n" + held + "\nhint.Text = 'The tower is waiting'\n```"
-      cut = FAULTS["luau_player_text_drops_a_word"].product_transform(emission, {"src/Client/HUD.luau": held})
+      emission = "```luau:src/Client/Scoreboard.luau\n" + held + "\nhint.Text = 'The tower is waiting'\n```"
+      cut = FAULTS["luau_player_text_drops_a_word"].product_transform(emission, {"src/Client/Scoreboard.luau": held})
       print("'LV 1'" in cut, "'The tower is'\n" in cut)
     expect: "True True"
   - id: "3173-squad-footprint"
@@ -2793,11 +2793,11 @@ checks:
     container: squadops-runtime-api
     code: |
       from squadops.projects.checkout import MAP_PATH_LIMIT, manifest_of, repository_map, source_repository_input
-      files = {f"art/a{n}.png": b"\xff" for n in range(MAP_PATH_LIMIT)} | {"src/UI/Screens/HUD.luau": b"hud"}
+      files = {f"art/a{n}.png": b"\xff" for n in range(MAP_PATH_LIMIT)} | {"src/UI/Screens/Scoreboard.luau": b"hud"}
       manifest = manifest_of("c" * 40, files, (), (), classify=lambda path: "source")
-      view = source_repository_input(manifest, {"src/UI/Screens/HUD.luau": "hud"}, ["src/UI/HUD.luau"])
+      view = source_repository_input(manifest, {"src/UI/Screens/Scoreboard.luau": "hud"}, ["src/UI/Scoreboard.luau"])
       print(repository_map(manifest).split("\n"), view["new_files"])
-    expect: "['- `art/` (400 binary or generated files)', '- `src/UI/Screens/HUD.luau` (3 bytes)'] ['src/UI/HUD.luau']"
+    expect: "['- `art/` (400 binary or generated files)', '- `src/UI/Screens/Scoreboard.luau` (3 bytes)'] ['src/UI/Scoreboard.luau']"
   - id: "3178-new-files-asset"
     what: the block that tells a task which of its files the product doesn't hold is in the image (SIP-0112 H.36)
     container: squadops-neo

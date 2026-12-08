@@ -126,6 +126,23 @@ class TestFull38QaCompletionBudget:
         assert all(not a.config_overrides for a in profile.agents)
 
 
+async def test_the_roblox_squads_proposal_author_has_twice_the_budget_and_room_for_its_prompt(
+    provider,
+):
+    """#3494. Bugs caught: the raised budget landing on every role (each development call then
+    reserves twice the window), or dropped from the proposal author; and a later raise that
+    leaves the prompt guard less room than a proposal's prompt takes, so it strips sections of
+    the prompt silently. The counted Campaign's proposal prompts ran to 30,398 tokens."""
+    from squadops.llm.model_registry import get_model_spec
+
+    profile = await provider.get_profile("game-dev-roblox")
+
+    caps = {a.role: a.config_overrides.get("max_completion_tokens") for a in profile.agents}
+    author = next(a for a in profile.agents if a.role == "strat")
+    assert caps == {"lead": 12288, "dev": 12288, "strat": 24576, "qa": 12288, "data": 12288}
+    assert get_model_spec(author.model).context_window - caps["strat"] >= 40_000
+
+
 def test_the_14b_lite_squad_is_lite_on_the_14b():
     """#2435. Bug caught: ``lite-14b`` drifting from ``lite`` in a role, a member or a budget, so
     a MacBook build check that passes on it and fails on ``lite`` measures the roster rather than

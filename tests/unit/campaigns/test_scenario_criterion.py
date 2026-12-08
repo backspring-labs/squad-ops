@@ -26,7 +26,7 @@ from squadops.capabilities.handlers.planning.proposal import product_context
 from squadops.cycles.implementation_plan import ImplementationPlan
 from squadops.cycles.task_plan import _inject_increment_indexes
 from squadops.execution.source_delivery import placed_framework_files
-from squadops.remote_execution.scenario import frozen_scenario, scenario_digest
+from squadops.remote_execution.scenario import frozen_scenario
 from tests.unit.campaigns.test_product_change_request import _PRODUCT, _context
 from tests.unit.campaigns.test_product_page_loader import _Vault, increment
 from tests.unit.remote_execution.scenario_fixture import DOOR_OPENS, SCENARIO_PATH
@@ -186,19 +186,104 @@ def _stored_with_a_suite_criterion() -> str:
     return stored_change_request(verdict.change_request)
 
 
-async def test_delivery_writes_the_frozen_declaration_into_the_candidate():
-    """The wiring, entered at the delivery hook every repository-backed increment's candidate
-    passes through. Bugs caught: a scenario's declaration missing from the delivered candidate,
-    so Campaign acceptance finds nothing to run; or a text other than the frozen one, so the
-    provider refuses it as changed after freezing."""
+async def test_delivery_lays_no_scenario_declaration_into_the_candidate():
+    """SIP-0109 §24es (#3468). Bug caught: the declaration written into the product's tree again,
+    so an accepted increment's commit, and the review request pushed from it, store a SquadOps
+    file with the product."""
     vault = _Vault()
     cycle = increment(vault, _stored_with_a_suite_criterion())
 
-    files = await placed_framework_files(cycle, vault)
+    assert await placed_framework_files(cycle, vault) == {}
 
-    text = files[SCENARIO_PATH].decode("utf-8")
-    assert scenario_digest(text) == frozen_scenario(DOOR_OPENS, VOCABULARY).digest
-    assert set(files) == {SCENARIO_PATH}
+
+async def test_a_delivered_commit_holds_no_scenario_file_whatever_the_squad_wrote_there(tmp_path):
+    """The wiring, entered at ``deliver_source_change``, which every repository-backed increment's
+    candidate passes through, over a real clone. Bugs caught:
+    - the commit an accepted increment is promoted from carrying a file under the scenario
+      directory: the framework's, or one a squad wrote at a declaration's path;
+    - the squad's file there dropped without the verification record naming it."""
+    from squadops.campaigns.change_request import SCENARIO_CRITERIA_DIR
+    from squadops.execution.source_delivery import deliver_source_change
+    from tests.fixtures.shared_contract.repository import tracked_files
+    from tests.unit.campaigns.test_campaign_branch import REPORT, _added, _World
+
+    world = _World(tmp_path)
+    await world.started()
+    request = _stored_with_a_suite_criterion()
+    proposal = increment(_Vault(), request).execution_overrides["campaign_proposal"]
+    cycle, run, _commit = await world.delivered("cyc_first0001", _added("first"))
+    cycle = dataclasses.replace(
+        cycle,
+        cycle_id="cyc_scenario01",
+        execution_overrides={"campaign_proposal": proposal, "plan_artifact_refs": []},
+    )
+    stored_request = await world._stored(
+        cycle, run, "change_request.yaml", "change_request", request.encode()
+    )
+    cycle = dataclasses.replace(
+        cycle,
+        execution_overrides={
+            "campaign_proposal": proposal,
+            "plan_artifact_refs": [stored_request[0]],
+        },
+    )
+    original = tracked_files(world.repo.path, world.repo.second_commit)[REPORT]
+    emitted = [
+        await world._stored(cycle, run, REPORT, "source", original + _added("second")),
+        await world._stored(cycle, run, SCENARIO_PATH, "source", b'{"the squad\'s": "own"}'),
+    ]
+
+    delivery = await deliver_source_change(
+        cycle,
+        run.run_id,
+        emitted,
+        vault=world.vault,
+        registry=world.projects,
+        repository=world.clones,
+        sandbox=world.sandbox,
+    )
+
+    assert delivery.captured_commit is not None, delivery.verification.to_document()
+    held = tracked_files(tmp_path / "cache" / "prj-tally.git", delivery.captured_commit)
+    assert [p for p in held if p.startswith(SCENARIO_CRITERIA_DIR)] == []
+    assert b"def second(" in held[REPORT]
+    assert delivery.verification.left_out == (SCENARIO_PATH,)
+    assert delivery.verification.changed_paths == (REPORT,)
+
+
+@pytest.mark.parametrize("artifact_type", ["source", "deletion"])
+def test_a_squad_changes_no_declaration_an_earlier_contribution_left_in_the_product(artifact_type):
+    """A product merged before #3468 holds the directory, so a path under it reads as one of the
+    product's own. Bug caught: a squad's edit, or its removal, of a declaration there taken as a
+    change to the product, where it is left out and named."""
+    from datetime import UTC, datetime
+
+    from squadops.cycles.models import ArtifactRef
+    from squadops.execution.source_delivery import squad_changes
+
+    def ref(path: str, kind: str) -> ArtifactRef:
+        return ArtifactRef(
+            artifact_id=f"art_{kind}_{len(path)}",
+            project_id="p",
+            cycle_id="c",
+            run_id="r",
+            artifact_type=kind,
+            filename=path,
+            content_hash="h",
+            size_bytes=1,
+            media_type="text/plain",
+            created_at=datetime(2026, 12, 6, tzinfo=UTC),
+            metadata={"producing_task_type": "development.develop"},
+        )
+
+    checkout = {SCENARIO_PATH: b"{}", "tally/report.py": b"old\n"}
+    stored = [ref("tally/report.py", "source"), ref(SCENARIO_PATH, artifact_type)]
+    contents = {r.artifact_id: b"new\n" for r in stored}
+
+    changes, left_out = squad_changes([(r.artifact_id, r) for r in stored], contents, checkout)
+
+    assert changes == {"tally/report.py": b"new\n"}
+    assert left_out == (SCENARIO_PATH,)
 
 
 def test_a_qa_suite_is_held_to_its_criteria_and_never_to_a_scenarios_declaration():

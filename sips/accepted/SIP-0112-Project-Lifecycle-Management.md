@@ -141,15 +141,16 @@ update history and archive/restore are features. Dependencies are in E.4. Game-s
 | a product's package roots declared in its Development Configuration where its tree names none (a Luau product under Script Sync), read by the derivation as package surfaces, with `package_root_missing` for one the tree lacks (H.33) | **shipped** | 2.8 (PR #3135, closing #3134) |
 | a product's reserved paths declared in its Development Configuration, carried on its derived profile, and refused by path at a proposal's rails, both plan gates, an operator's plan at create and delivery (H.35) | **shipped** | 2.8 (PR #3168, closes #3155) |
 | the repository map past its limit folds binary and generated files first and lists every other path, and a task is told which files it names the product doesn't hold (H.36) | **shipped** | 2.8 (PR #3180, closes #3178) |
-| E.4.5 lifecycle completeness: update history, archive/restore, concurrency and conflict recovery (before close; not required in 2.4) | **placed** (the owner, 2026-10-23; then re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): its additional lifecycle operations are new capabilities. The authorization, idempotency and conflict protections already required of existing operations are kept, and concurrency hardening comes into 2.7 only on a concrete defect; then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11): the MacBook lane holds the 2.8 headline, and its files are that lane's) | 2.10.0, #2709 |
+| E.4.5 lifecycle completeness: update history, archive/restore, concurrency and conflict recovery (before close; not required in 2.4) | **placed** (the owner, 2026-10-23; then re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): its additional lifecycle operations are new capabilities. The authorization, idempotency and conflict protections already required of existing operations are kept, and concurrency hardening comes into 2.7 only on a concrete defect; then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11): the MacBook lane holds the 2.8 headline, and its files are that lane's; then re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run) | 2.11.0, #2709 |
 | E.4.6 greenfield Project creation at an owner-approved external destination (required, Q34; shipped by the 2.4 cut, G6) | **shipped** | 2.4.0, PR #2584, closes #2412: the greenfield proof ran on the Spark's deploy (`cyc_7bf35ffb4cc5`; `backspring-labs/z_shelfnote#1`, merged as `9bcdc7c0`) and is read in `docs/plans/2-4-0-demonstrations-readout.md`. IR-7, a greenfield Project's first Campaign, waits on H.4 (#2619, 2.5.0), as the integration record says |
 | a Project's declared contribution identity: the request's token checked against it at the forge before anything is pushed, another's refused, and the forge identity recorded beside the caller (H.34, ruled 2026-11-17, not yet built) | **unplaced**, deliberately: the owner ruled the text as drafted (2026-11-17) and placed its build after the 2.8 cut (2026-11-16), for the next line's plan | #3137 |
 | a test-id reader validated on vitest 4, which the first real product's Campaign needs (H.10 reads vitest 2 alone; H.34) | **unplaced**, deliberately: the owner placed it after the 2.8 cut (2026-11-16), for the next line's plan | #3138 |
 | E.4.7 direct attachment: writing in place in an existing checkout (optional, FR-02) | **unplaced**, deliberately: optional, and not in 2.6 (H.27). The line that closes this SIP ships it or drops it by a numbered amendment | — |
 
 **What closes this SIP:** the shared fixture, E.4.1–E.4.6, H.4 and H.4's remainder shipped, and E.4.7 shipped or dropped. It was to close in 2.6
-(the owner, 2026-10-23). It can't close before 2.10: E.4.5 (#2709) moved to 2.8 by the 2.7 plan's R1 (the owner,
-2026-11-08), then to 2.10 by the 2.8 plan's decision 9 (the owner, 2026-11-11). Greenfield creation (E.4.6)
+(the owner, 2026-10-23). It can't close before 2.11: E.4.5 (#2709) moved to 2.8 by the 2.7 plan's R1 (the owner,
+2026-11-08), then to 2.10 by the 2.8 plan's decision 9 (the owner, 2026-11-11), then to 2.11 by the owner's ruling
+of 2026-12-07. Greenfield creation (E.4.6)
 is in the completion scope by the owner's ruling of 2026-10-17 (Q34), and leaves it only by a numbered
 amendment the owner rules. The 2.4 cut requires it shipped (G6, ruled the same day).
 
@@ -3677,7 +3678,7 @@ Now:
      document, and its digest, is unchanged. No version moves.
 2. **The derivation reads them** (H.7): each declared root the tree holds is a `package` surface named by its
    folder.
-   - A criterion on `Shared.Modules.ShopRules`, or on a new `Shared.Modules.Pricing`, passes by prefix, as a name
+   - A criterion on `Shared.Modules.StallRules`, or on a new `Shared.Modules.Pricing`, passes by prefix, as a name
      inside a Python package does.
    - A root the tree no longer holds is no surface. A new disclosed gap, `package_root_missing` (stops
      `criterion_surfaces`), names it.
@@ -3689,7 +3690,7 @@ Now:
 
 **z_tower's roots** are `src/Shared`, `src/Server` and `src/Client`. Each is one instance named for its folder
 (`ReplicatedStorage.Shared`, `ServerScriptService.Server`, `StarterPlayer.StarterPlayerScripts.Client`), and a spec
-requires a module by that path (`require(Shared.Modules.LivesRules)`). This is the MacBook lane's read of the
+requires a module by that path (`require(Shared.Modules.<a module>)`). This is the MacBook lane's read of the
 product at `0beaac0`. `X/init.luau` is the module `X`.
 
 **Not changed here:**
@@ -3704,7 +3705,7 @@ product at `0beaac0`. `X/init.luau` is the module `X`.
     root;
   - no roots declared: no surface and no gap;
   - wiring: the profile's document read by the proposal's rails (`planning.proposal.product_context`), admitting
-    `Shared.Modules.ShopRules`, `Shared.Modules.Pricing` and `Shared`, and refusing `blender.studio_pull` and
+    `Shared.Modules.StallRules`, `Shared.Modules.Pricing` and `Shared`, and refusing `tools.export_mesh` and
     `SharedModules.X`.
 - **`test_configuration.py`:** entered at `configure_project`:
   - the roots recorded and read back by `parse_configuration`;
@@ -3956,8 +3957,8 @@ on z_tower-ascension at `0beaac09c606`:
   top-level directory with a count, so every author read `src/ (137 files)` and no source path. The proposal's
   prompt calls that map "every file the product holds", and says a footprint names its paths.
 - **The proposals named a path the product doesn't hold.** Two of four approved footprints were
-  `src/Client/UI/HUD.luau`, and a third's plan named it under a glob. The game's HUD is
-  `src/Client/UI/Screens/HUD.luau`.
+  the HUD's file one folder above where it is, and a third's plan named it under a glob. The game's HUD is
+  one level deeper.
 - **The developer was shown nothing.** `existing_files` is keyed by the files a task names, so it was empty, and
   the prompt gave no reason. The task wrote a new 42-line module that builds its own `TA_HUD`. Nothing requires
   it, so no candidate play could have passed.
@@ -3988,7 +3989,7 @@ a proposal for its approver today: the approver reads the stored change request.
 **What it costs.** The map is in every authoring prompt on the product. On the game it grows from 11 lines to
 250, about 3,300 tokens. The Campaign's size preflight measures it, since it reads the same view.
 
-**Not shown:** a proposal on the game that names `src/Client/UI/Screens/HUD.luau`. That is read on the next
+**Not shown:** a proposal on the game that names the HUD's file where it is. That is read on the next
 full-path gate.
 
 **Who ruled.** The Spark lane read the record. The MacBook lane read the cause and made the change.

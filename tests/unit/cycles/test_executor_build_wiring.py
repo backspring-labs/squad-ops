@@ -315,7 +315,7 @@ class TestArtifactContentsPreResolution:
             "unreachable": ConnectionError("the vault didn't answer"),
         }[error]
         kept = self._source_ref("art_1", "src/Shared/Rules.luau")
-        lost = self._source_ref("art_2", "src/Server/Main.server.luau")
+        lost = self._source_ref("art_2", "src/Server/Boot.server.luau")
 
         async def retrieve(art_id):
             if art_id == "art_2":
@@ -337,7 +337,7 @@ class TestArtifactContentsPreResolution:
             kind,
             "t-qa",
         )
-        assert "src/Server/Main.server.luau (artifact art_2)" in terminal.termination_reason
+        assert "src/Server/Boot.server.luau (artifact art_2)" in terminal.termination_reason
 
     async def test_repair_patch_wins_over_original_on_filename_collision(self, executor):
         """RC3 (pf-23): when stored_artifacts accumulates a correction repair's
