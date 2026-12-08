@@ -1508,7 +1508,7 @@ and a new experiment, and nothing is rerun under the old one.
 3. **The QA skill's stop asked for a state no cycle reaches, and its case didn't show that state.**
    - A criterion's spec is placed only under a runner the product has, so a `qa.test` task for a tree with no
      runner isn't planned.
-   - The case removed `tests/run.luau` and `tests/loader.luau` and left `tests/LivesRules.spec.luau`, whose
+   - The case removed `tests/run.luau` and its loader and left the product's one spec file, whose
      header says how it is run and which uses the runner's globals. Writing a spec as that one is written was a
      sound answer.
    - **The stop is removed.** In its place the skill says the product's own specs come first: where they are run
@@ -2031,6 +2031,50 @@ and 61,312 characters, the skills arm differing by its section alone).
 
 **Who ruled.** The Spark lane, under the owner's 2.10 grant (2026-12-01); the MacBook lane agreed the gap was to be
 filed against the replay.
+
+### 17ad. A skill names no product's facts, and the replay refuses one that does (2026-12-06, §17ab; SIP-0118 R4.3; #3470)
+
+**What changed.** §17ab kept a private product's facts out of the skills replay's public cases file, and said
+what it left: versions 1 and 2 of that file, and every other tracked file. Two of those other files were skills.
+The owner's rule for them, given on 2026-12-06: **a skill mentions no specific game's details.**
+
+| | Before | Now |
+|---|---|---|
+| **A skill's worked example** | The QA skill for headless Luau tests showed the opening of one of the product's own spec files, named by path. The shared Luau conventions skill used the product's module names, one of its function signatures and one of its log lines | Both are written on an invented mechanic with invented names. What each example teaches is unchanged: the requires, the fresh state, the labelled checks, the values read from a config |
+| **The product's own test files** | The QA skill named the product's runner and one more of its files as never to be written | It names the stack's runner path, and any file under `tests/` that isn't a spec |
+| **What a product's facts are** | Its files' paths, the names its code gives by a literal, the lines its code holds | Those, and its **modules' names**: a source file's name that joins two words or more, by capitals or an underscore, and a folder's name for a module that is a folder. One word is any game's. The form leans wide, since a name wrongly counted only refuses a replay |
+| **What the runner reads** | The public cases file | That, and **every text file of the repository's skills**. Given `--product-checkout`, a skills replay stops before anything runs when one carries a fact, naming the file and a count by kind, never the fact |
+| **Versions 1 and 2 of the cases file** | In the repository, as they ran | Held outside it, unchanged, beside version 3. The repository's oldest version is 5 |
+
+**The texts moved, by sha256,** which the earlier experiments' manifests pin:
+- `roblox-skills@1`: `b3e3b9a1462f46e8639c2b68decc8b75f4a5395728df55747d2f487ce73014c8`
+- `roblox-skills@2`: `422f329c5dab5c28fd5642bea06e55d9bc61ff82f13d12473761b0c87c1c28e6`
+
+**The evidence.** Read against the product's checkout on 2026-12-06, by the runner's own reading and the source
+files' names (counts only): the QA skill carried two of the product's paths, three of its lines and two of its
+modules; the conventions skill one line and two modules; versions 1 and 2 of the cases file one source path each.
+After the change every file of the skills and every cases file in the repository reads none. The examples were
+drafted on 2026-11-16 from the one Roblox product the lanes had, nine days after the rule of 2026-11-07.
+
+**The replay.** The changed skills were replayed on the QA control case of 2026-12-06 (a `qa.test` that owes the
+suite; one capture, three generations, seed 7), against that afternoon's arm on the text as it stood: met 3 of 3
+with no finding in both (`client-specs-none-v1-today`, `client-specs-none-v3-renamed`). It shows the examples'
+nouns weren't what the authorings leaned on. It doesn't show the skills work on another game: the capture is
+the same product's, as every Roblox replay so far is.
+
+**Why it matters past the rule.** A skill is read by every run of its stack, on any product. An example lifted
+from one product hands a run on that same product its real names, which a skills replay then reads as the skill
+working.
+
+**Deliberately not done here, so silence doesn't read as done.**
+- **The rest of the tracked tree.** Tests, plans, SIP text and some source carry the product's names too. That is
+  #3471.
+- **The check doesn't run in CI,** which has no product checkout. It runs where a skill change is proved: the
+  skills replay, which a change to a skill's text owes before it merges.
+- **Git history still holds what was removed.** The owner ruled on 2026-12-06 that it is left as it is.
+
+**Who ruled.** The owner, in the Spark session on 2026-12-06: "skills should not mention specific game details!".
+The Spark lane found the files, proposed the replacement and built it.
 
 ## Appendix A. A paper compatibility matrix
 

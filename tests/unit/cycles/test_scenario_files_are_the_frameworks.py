@@ -39,12 +39,12 @@ SCENARIO_T1 = ".squadops/scenarios/criterion_T1.json"
 SCENARIO_T2 = ".squadops/scenarios/criterion_T2.json"
 #: A Script Sync product's tree, as the checkout seeds a run with it.
 TREE = (
-    "src/Client/UI/HUD.luau",
+    "src/Client/UI/Scoreboard.luau",
     "src/Server/Game.server.luau",
     "src/Shared/Rules.luau",
     "tests/run.luau",
     "tests/Rules.spec.luau",
-    "docs/GAME_CONTEXT.md",
+    "docs/DESIGN_NOTES.md",
     SCENARIO_T1,
 )
 
@@ -120,12 +120,12 @@ async def test_a_retrys_creation_asks_its_provider_about_the_squads_footprint_al
     by ``footprint_scripts_only``, naming the declaration the framework itself placed. Entered at
     ``product_view`` with the change request a retry carries, and judged by the Studio provider's
     own authority."""
-    document = _stored("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1)
+    document = _stored("src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1)
 
     view = await _view_of(monkeypatch, document)
 
     assert approved_footprint(document)[-1] == SCENARIO_T1
-    assert view.footprint == ("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau")
+    assert view.footprint == ("src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau")
     assert SCENARIO_T1 in view.paths  # the tree is shown whole: only the footprint is the squad's
     assert await _refused_by_the_studio_provider(view) == []
 
@@ -151,7 +151,7 @@ async def test_creation_shows_the_provider_the_place_the_cycles_pinned_configura
     ("entry", "rule_says"),
     [
         ("tests/run.luau", "the product's test runner or its support"),
-        ("docs/GAME_CONTEXT.md", "outside what a change may carry"),
+        ("docs/DESIGN_NOTES.md", "outside what a change may carry"),
         (".squadops/notes.json", "outside what a change may carry"),
         ("src/Client/UI/Hud.rbxm", "outside what a change may carry"),
     ],
@@ -163,7 +163,9 @@ async def test_everything_else_in_the_footprint_is_still_the_providers_to_refuse
     """The edge the exemption must not widen. Bug caught: every path under the framework's
     folder, or every non-script, let through with the scenario declarations, so a change could
     carry what the provider can't place."""
-    document = _stored("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1, entry)
+    document = _stored(
+        "src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1, entry
+    )
 
     view = await _view_of(monkeypatch, document)
 
@@ -184,10 +186,13 @@ async def test_an_increments_first_cycle_still_has_no_footprint_to_show(monkeypa
 
 def test_only_the_scenario_declarations_leave_the_footprint_and_their_order_is_kept():
     document = _stored(
-        SCENARIO_T2, "src/Client/UI/HUD.luau", SCENARIO_T1, "tests/criterion_R1.spec.luau"
+        SCENARIO_T2, "src/Client/UI/Scoreboard.luau", SCENARIO_T1, "tests/criterion_R1.spec.luau"
     )
 
-    assert squad_footprint(document) == ("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau")
+    assert squad_footprint(document) == (
+        "src/Client/UI/Scoreboard.luau",
+        "tests/criterion_R1.spec.luau",
+    )
 
 
 # --- the framing roles are told which footprint files the framework writes -----------------------
@@ -209,7 +214,7 @@ async def test_the_briefs_author_is_told_the_scenario_declarations_are_the_frame
     so both proposers raise a blocking conflict that no task covers them, and the plan gate
     stops for a person on every increment with a scenario criterion."""
     document = _stored(
-        "src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1, SCENARIO_T2
+        "src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1, SCENARIO_T2
     )
 
     section = await _brief_section(document)
@@ -227,8 +232,8 @@ async def test_the_briefs_author_is_told_the_scenario_declarations_are_the_frame
 async def test_an_increment_with_no_scenario_criterion_is_sent_the_section_it_always_was():
     """The edge every increment on every other stack is. Bug caught: an empty section, or a
     blank line where it would stand, changing those increments' framing prompts."""
-    document = _stored("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau")
-    with_one = _stored("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1)
+    document = _stored("src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau")
+    with_one = _stored("src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1)
 
     section = await _brief_section(document)
 

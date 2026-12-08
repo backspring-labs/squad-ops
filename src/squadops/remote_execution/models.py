@@ -35,7 +35,7 @@ OPERATION_ARTIFACT_TYPES = frozenset(
 #: #3049, with #3118: the most a request's staged tree may hold, in UTF-8 bytes. It travels
 #: inline, is stored with the operation and is sent again at every claim. It is the evaluation
 #: tree's own limit (``context_assembly.ARTIFACT_CONTENTS_LIMIT_BYTES``, held equal by a test),
-#: so a tree a run carries whole is never refused here. Measured on z_tower-ascension at
+#: so a tree a run carries whole is never refused here. Measured on the first played product at
 #: ``0beaac0`` (2026-11-16): its 2.3 MB of source and config, and 3.06 MB as a request on the wire.
 REQUEST_TREE_LIMIT_BYTES = 4 * 1024 * 1024
 #: #3049: the most one evidence item may hold, in UTF-8 bytes. Measured on the real Studio

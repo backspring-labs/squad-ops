@@ -106,9 +106,10 @@ are observed on a `scenario` surface, "the HUD in a play session". Its backlog, 
     on this deploy.
 - **SIP-0112 H.35** (#3168, `fed77db3`; z_tower's configuration revision 3):
   - **What it does:** z_tower reserves three paths. A proposal, plan or run that reaches one is refused by path:
-    - `src/Server/Util/ProfileSchema.luau`
-    - `src/Shared/Config/SaveConfig.luau`
-    - `src/Server/Services/PersistenceService.luau`
+    - the saved profile's schema;
+    - the save configuration;
+    - the service that loads and saves a profile.
+    (The three paths were listed here until 2026-12-06. They are the product's, and are in its configuration.)
   - **For this run:** B-1 and B-2 touch no saved data, by the goal set's constraints.
 - **SIP-0116 §17w** (#3162, `4fd813b8`):
   - **What it does:** a `game_dev_roblox` cycle is refused at creation unless remote execution is bound, and a
@@ -511,8 +512,8 @@ grant for uncounted runs.
   scenario-only increment is the first with none.
 
 **Finding 2: the path named didn't exist** (#3178).
-- The approved footprint named `src/Client/UI/HUD.luau`, as attempt 1's had. The product holds
-  `src/Client/UI/Screens/HUD.luau` (26,586 bytes at `0beaac09`) and no `src/Client/UI/HUD.luau`.
+- The approved footprint named the HUD's file one folder above where it is, as attempt 1's had. The product
+  holds that file one level deeper (26,586 bytes at `0beaac09`) and nothing at the path named.
 - The repository map shown to every author was top-level only (`src/ (137 files)`). The developer's
   `existing_files` was empty, and its prompt never showed the real HUD.
 - It wrote a new 42-line module at the named path, inventing its own `TA_HUD`. Nothing requires that module, so the
@@ -523,7 +524,7 @@ grant for uncounted runs.
 **The fix: PR #3180** (the MacBook lane's; it closes #3178 and #3179), merged as `2ea70253` (2026-11-17 11:55 ET):
 1. **The repository map** (SIP-0112 H.36): past 400 paths, binary and generated files fold first, by directory, and
    every other path stays listed with its size. On this game at `0beaac09`: all 234 text files listed, including
-   `src/Client/UI/Screens/HUD.luau (26586 bytes)`.
+   the HUD's file with its size (26586 bytes).
 2. **New files are named:** `source_repository.new_files`. A task is told which of the files it names the product
    doesn't hold.
 3. **An increment whose plan authors no `qa.test` dispatches none** (SIP-0109 §24eg). A scenario-only increment
@@ -560,7 +561,7 @@ These are readings, not gates. G1, G2, G4 and G5 still decide the gate (§5).
 **Its readings:**
 - G1: every prompt fit, the largest 77 K chars, with no budget cut.
 - G2: `roblox-increment-design` and `roblox-luau-dev` loaded; `roblox-studio-qa` wasn't exercised (no `qa.test`, as 12b expected).
-- G3: the developer's `existing_files` held `src/Client/UI/Screens/HUD.luau`, and `new_files` was empty.
+- G3: the developer's `existing_files` held the HUD's file, and `new_files` was empty.
 - G4: no conflicts.
 - G5: all four tasks ended, accepted 7 of 7.
 

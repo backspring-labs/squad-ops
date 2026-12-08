@@ -299,7 +299,7 @@ such text **on a line the product doesn't already hold**, and a pass of the task
 to that one line.
 
 **The evidence.** The repair diagnostic ran on 2026-11-18 as `cmp_31ca1eef7424`. Its increment added a lobby
-hint to z_tower-ascension's `src/Client/UI/Screens/HUD.luau`, and its frozen scenario read the hint's text.
+hint to the game's HUD file, and its frozen scenario read the hint's text.
 - The squad emitted the script whole. Its first text of two words is the level label's, `Text = "LV 1"`, at
   line 106. The hint was at line 252.
 - The fault logged APPLIED, and the candidate read `Text = "LV"` at line 106 with the hint whole.
@@ -845,7 +845,7 @@ against Studio, and its header says where the two differ:
 
 **Not built here, so silence doesn't read as done.**
 - **A squad's QA can't use it yet, and that is the owner's to rule.** A product's specs run on the product's own
-  runner and loader (`tests/run.luau`, `tests/loader.luau`), which the QA skill never writes, and the skill tells the
+  runner and loader (`tests/run.luau` and the file it loads specs through), which the QA skill never writes, and the skill tells the
   author that a module which asks for the engine can't be tested headless. For a product's specs to reach this
   stand-in, a copy has to live in the product and its loader has to expose it. That is a write to the product and a
   reserved path. The two lanes' recommendation: a pinned copy in the product, with a header naming its version and

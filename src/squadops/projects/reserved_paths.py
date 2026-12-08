@@ -7,10 +7,10 @@ naming the entry that reserves it. The refusal is decided here, from the declara
 and never from what a model answered.
 
 An entry is read one way everywhere:
-- a **glob** (``src/Server/Data/*``, ``**/SaveConfig.luau``), matched against the whole
+- a **glob** (``src/Server/Data/*``, ``**/StoreConfig.luau``), matched against the whole
   repository-relative path, case kept. ``*`` is the one wildcard and crosses ``/``, as it does
   in a footprint and in every glob the derived profile holds. ``**/`` also stands for no folder
-  at all, so ``**/SaveConfig.luau`` reserves that file at the root too. ``[`` and ``?`` are
+  at all, so ``**/StoreConfig.luau`` reserves that file at the root too. ``[`` and ``?`` are
   literal, so a bracketed directory is itself (#2512);
 - a **path with no ``*``:** a file, or a directory and everything beneath it.
 """
@@ -52,7 +52,7 @@ def reached_by(footprint: Iterable[str], reserved: Sequence[str]) -> list[tuple[
     - read as a path, it is reserved: a file an entry reserves, or a glob inside a reserved
       directory (``src/Server/Data/**`` under ``src/Server/Data``);
     - or a reserved entry with no wildcard lies inside it: ``src/**`` reaches
-      ``src/Server/Data/ProfileSchema.luau``.
+      ``src/Server/Data/RecordSchema.luau``.
 
     A reserved glob and a footprint glob that only might share a file are not decided here: no
     tree is read. The plan's named files and the run's changed files are (``reserved_among``)."""

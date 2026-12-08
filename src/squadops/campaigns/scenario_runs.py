@@ -6,8 +6,9 @@ operation on each overlay, through its own remote-execution port, and reads the 
 ``acceptance.discrimination_on_scenario`` and ``acceptance.held_on_scenario``.
 
 - **What a scenario criterion is:** one whose placed file is ``scenario_criterion_path`` of its
-  id, the one place the framework puts a scenario. Its bundle is that one file, with no runner
-  invocation.
+  id, the one path the framework addresses a scenario by. Its bundle is that one file, with no
+  runner invocation, built from the approved change request's text: the candidate holds no
+  declaration (SIP-0109 §24es, #3468).
 - **Its frozen scenario** is rebuilt from the bundle's bytes against the cycle's kept vocabulary
   (``frozen_scenario``). A new criterion's is compared with the digest its approved change
   request froze: a declaration that differs is never run as if it were the one approved.
