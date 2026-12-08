@@ -225,6 +225,7 @@ phases are in its own ledger.
 | A dedicated worker's window can repeat daily inside its span (R5.48) | **shipped** | 2.10 (PR #3467, closing #3466) |
 | A Project pins the place it plays on, every play's request carries it, and a worker refuses a request that pins another place or none (R5.49) | **shipped** | 2.10 (PR #3478, closing #3475) |
 | A worker registers the place it holds, and creation, dispatch and the queue count only a worker holding the Project's place (R5.49, part 2) | **shipped** | 2.10 (PR #3485, closing #3481) |
+| A walk that stops short of its target is asked again from where it stands, inside its deadline (R5.50) | **shipped** | 2.10 (PR #3509, closing #3508) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
 shipped, then G-1 and U-1 shipped or dropped by a numbered amendment. B-1 is optional. "The squad can build and improve a playable game" is the companion's to close
@@ -2449,7 +2450,8 @@ arrive:
   - **The play log records** the target, its position, where the character ended and the distance.
   - **A walk that stands still short of the target** for 3 s reads as stopped short, apart from a deadline. That's a
     blocked path, or the engine giving its move up. Motion under 0.1 stud is standing still, since a character
-    idling under physics jitters by hundredths (after the Spark's review).
+    idling under physics jitters by hundredths (after the Spark's review). Since R5.50 a stopped walk is asked
+    again from where it stands, twice at most, before it fails.
 - **`move_until {path, observe, expect, deadline_s}`** walks the character to a named instance, and arrives when the
   declared reading holds.
   - **What it's for:** a target behind a gameplay transition, such as a teleport that freezes the character, is
@@ -2919,6 +2921,35 @@ map reads each pin the revision's place. Seven planted defects in the check and 
 **Who ruled:** the owner said "Yes go" in the MacBook lane's session on 2026-12-06 to building it. The pin's place
 in the place states, and refusing at creation, were agreed with the Spark lane the same day. It merges after the
 2.10 counted run, so the worker that is certified is the one that was rehearsed.
+
+## R5.50 A walk that stops short is asked again from where it stands (#3508, 2026-12-08; R5.40)
+
+**What was wrong.** `move_to_instance` asked the engine's navigation once. A walk that stood still short of its
+target for 3 s failed the step, and a play's setup with it. On 2026-12-08, in baseline route plays for the 2.10
+certification's second set, one target was reached in four walks of six from the same scenario setup, target,
+tolerance and deadline. The other two stood still short of it, below a step of about two studs at a doorway. A walk
+whose outcome depends on where the character happened to start is a flaky play. A squad's own scenarios meet it too,
+and a stall on a candidate's play reads as `setup_failed`, which is attributed to the candidate.
+
+**What changed.**
+- **A stall is asked again.** After a walk stops short, the navigation is asked again to the same target from where
+  the character stands, up to `WALK_ASKED_AGAIN` (2) times.
+- **One deadline.** The asks share the walk's own `deadline_s`; asking again never extends it.
+- **The play log records each ask:** where the character stood and how far it was from the target. A walk that
+  arrives after asking again reads as arrived, with its asks listed, so a rescued walk is told apart from a clean one.
+- **A walk that stalls on every ask fails as before,** and its reason says how often it was asked again.
+- **What it leaves alone:** `move_to` to a point, whose walk may end in a teleport, and `move_until`, which arrives by
+  its reading. Neither reads a stall.
+
+**The tests:** `test_roblox_studio_move_to_instance.py`, entered at the runner over the stand-in `StudioMCP`, whose
+navigation can stop short on given asks (`navigation_stops`). A walk that stops short once and then arrives; one that
+stops short on every ask. Four planted defects were caught: no ask again, the ask sent to where the character stood
+rather than to the target, the asks not recorded, and asking without a bound.
+
+**Who ruled:** the Spark lane recommended it on 2026-12-08 from the measured stall rate, for the 2.10 certification's
+final deploy, so the squad's own walks are covered as well as the routes the lanes wrote. The MacBook lane built it
+as a fix to its own worker. No owner ruling was asked, since it changes no rule a scenario or a criterion is written
+to. It changes no scenario's vocabulary, so the vocabulary's digest is unchanged.
 
 ## R4.1 What takes the specialty's place
 

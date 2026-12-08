@@ -285,6 +285,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A Studio walk that stops short of its target is asked again from where it stands** (SIP-0117 R5.50, #3508).
+  `move_to_instance` asked the engine's navigation once, and failed the play's setup at the first stall. One target
+  was reached in four walks of six from the same setup. A stopped walk is now asked again up to twice inside its own
+  deadline, and the play log lists each ask. A walk that stalls on every ask fails as before, saying so.
 - **The Roblox dev skills teach general practice, and the scenario skill stops where no play can prove a change**
   (SIP-0116 §17ae; #3480, #3496). The gameplay skill, the shared Luau conventions and the QA loader skill no longer
   carry one product's folder layout, file suffix or module paths: a project's mapping is read from its project file
