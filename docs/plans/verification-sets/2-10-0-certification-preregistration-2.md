@@ -57,14 +57,20 @@ before it registers the set, and says in the record what it read.
 
 ## 3. What it runs on
 
-- **The deploy:** `dep_e8fce05575e4`, main `98642d14`, made on 2026-12-08 (`verify_loaded.py`: 334 loaded, 0 not).
+- **The deploy:** `dep_e08bb5bb9772`, main `9da9719a`, made on 2026-12-08 (`verify_loaded.py`: 336 loaded, 0 not).
   A change to the deploy before the run supersedes it by an amendment (§11).
-  It carries what the first run's findings changed: #3495 (a revision is shown its request as authored), #3498 (a
-  call that spends its budget reasoning is asked again with twice as much), the worker's place binding (#3478,
-  #3485) and the worker's daily-hours setting (#3467), which changes nothing while the window declares no daily
-  hours.
-- **The worker** restarts onto the deploy's commit. The place digest the pin carries is read off that restart, and
-  the first file's §4 opening checks are read on it.
+  It carries what the first run's findings changed:
+  - #3495: a revision is shown its request as authored;
+  - #3498: a call that spends its budget reasoning is asked again with twice as much;
+  - #3503 (SIP-0116 §17ae): the Roblox skills teach general practice, and the scenario-writing skill stops with its
+    declared line where no play can prove a change;
+  - #3506 (SIP-0109 §24ev): a Campaign pauses at the second skill stop in a row, by the limit `skill_stops_in_row`;
+  - #3505: a loaded check that reads `not` when a registered squad profile isn't the config file's;
+  - #3478 and #3485: the worker's place binding. #3467: the worker's daily-hours setting, which changes nothing
+    while the window declares no daily hours.
+- **The worker** runs the deploy's commit at launch. It was restarted on 2026-12-08 onto `98642d14`, where the
+  place digest the pin carries was read, and it is restarted onto the deploy's commit before the launch. The first
+  file's §4 opening checks are read on that restart.
 - **The stack:** Phase 0's, with one change the owner decided on 2026-12-07: the proposal author's output budget is
   24,576 tokens (#3497). Every other role keeps 12,288.
   The budget is read at launch from the squad profile as the runtime holds it, never from the config file: the
@@ -83,8 +89,12 @@ before it registers the set, and says in the record what it read.
    item was found unprovable 89 minutes later.
 2. **The first file's escalation of "a declared coverage gap that covers an increment's main player outcome" is
    withdrawn.** It could never fire: the `gap_on_main_outcome` rail refuses such a proposal before the gate (#3496).
-   In its place: a proposal run that ends on a skill's stop, or that fails with `gap_on_main_outcome` among its
-   refusals, is read by the supervisor as a possible unprovable item, and (1) applies before the next proposal.
+   In its place:
+   - **A proposal run that ends on a skill's stop** is read by the supervisor as a possible unprovable item, and
+     (1) applies. The Campaign proposes once more by itself, shown the skill's line, and pauses at a second stop
+     in a row (`skill_stops_in_row`, SIP-0109 §24ev). Resuming that pause is the owner's, as any limit's is.
+   - **A proposal run that fails with `gap_on_main_outcome` among its refusals** is read the same way, and (1)
+     applies before the next proposal.
 
 Everything else in the first file's §6 stands, with the limits of its §7.
 
@@ -137,7 +147,7 @@ The first file's §12, and beside it:
 | The Development Configuration revision that pins the place, on both copies | The owner's word; the Spark lane registers it | **Supplied.** The owner's word of 2026-12-07 in the Spark session. Revision 3 was recorded on both copies on 2026-12-08, with the place the restarted worker reports |
 | Any place state an item's route needs past the two declared | The owner registers it | None named yet |
 | The held-out scenarios for the new set | The lanes draft; the owner approves | Not drafted |
-| The final deploy's id and commit, and its opening checks | The Spark lane | The deploy is §3's. Read on it on 2026-12-08: the worker on the deploy's commit, its place the pinned one, and one qualification-scenario play completed with 2 of 2 assertions passed. The first file's §4 checks are read again at launch |
+| The final deploy's id and commit, and its opening checks | The Spark lane | The deploy is §3's. Read on 2026-12-08, two deploys earlier (`dep_e8fce05575e4`, main `98642d14`): the worker on that commit, its place the pinned one, and one qualification-scenario play completed with 2 of 2 assertions passed. The later deploys changed skills, a Campaign limit and a loaded check, and nothing the worker runs. The first file's §4 checks, the qualification play included, are read again at launch on §3's deploy |
 | The owner's adoption of this file | The owner | Not asked yet |
 
 ## 10. If it misses
