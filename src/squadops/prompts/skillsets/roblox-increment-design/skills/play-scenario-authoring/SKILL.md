@@ -46,8 +46,8 @@ half that can't be played.
 assertion fails on today's game and passes on the change. Where everything the change does holds
 only in a state no action reaches, there is no such scenario: a play can only read the game as it
 is on both sides of the change. A headless criterion alone then proves a rule's arithmetic, and
-nobody has checked that the game uses it. Write no change request, and say in one line:
-`no scenario: <outcome> holds only in <state>, which no action reaches`.
+nobody has checked that the game uses it. Write no change request. Your one line is
+then `no scenario: <outcome> holds only in <state>, which no action reaches`.
 
 ## The criterion in `change_request.yaml`
 
