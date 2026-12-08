@@ -80,10 +80,11 @@ played on the baseline. Every step completed and every named check executed and 
 
 ## 3. What it runs on
 
-- **The deploy:** `dep_38e4d946bd35`, main `7b0447ef`, made on 2026-12-08 at 11:26 ET (`verify_loaded.py`: 338
-  loaded, 0 not). It superseded `dep_b6bb7e1ef1d8` (main `75942ff2`) by amendment 3 (§11), which had superseded
-  `dep_e08bb5bb9772` (main `9da9719a`) by amendment 2. Rehearsal 2's second round and the counted Campaign both
-  run on it, with nothing merged or deployed between them.
+- **The deploy:** `dep_e4fd4ac1577c`, main `982ba5f2`, made on 2026-12-08 at 13:15 ET (`verify_loaded.py`: 339
+  loaded, 0 not). It superseded `dep_38e4d946bd35` (main `7b0447ef`) by amendment 4 (§11), which had superseded
+  `dep_b6bb7e1ef1d8` (main `75942ff2`) by amendment 3, and that `dep_e08bb5bb9772` (main `9da9719a`) by
+  amendment 2. Rehearsal 2's third round and the counted Campaign both run on it, with nothing merged or
+  deployed between them.
   It carries what the first run's findings changed:
   - #3495: a revision is shown its request as authored;
   - #3498: a call that spends its budget reasoning is asked again with twice as much;
@@ -94,12 +95,14 @@ played on the baseline. Every step completed and every named check executed and 
     cycle's ending carries it;
   - #3509 (SIP-0117 R5.50): the worker asks a walk that stops short again from where it stands (§2);
   - #3512 (SIP-0117 R5.51): a play re-run inside a run carries the place its first dispatch pinned;
+  - #3516 (SIP-0117 R5.52): the failure analysis is shown a failed play's outcome and script errors, not its
+    provenance;
   - #3505: a loaded check that reads `not` when a registered squad profile isn't the config file's;
   - #3478 and #3485: the worker's place binding. #3467: the worker's daily-hours setting, which changes nothing
     while the window declares no daily hours.
 - **The worker** runs the deploy's commit at launch. It was restarted on 2026-12-08 onto `98642d14`, where the
-  place digest the pin carries was read, onto `75942ff2` before rehearsal 2's first round, and onto `7b0447ef`
-  after the deploy above, before its second. The
+  place digest the pin carries was read, onto `75942ff2` before rehearsal 2's first round, onto `7b0447ef`
+  before its second, and onto `982ba5f2` after the deploy above, before its third. The
   first file's §4 opening checks are read on that restart.
 - **The stack:** Phase 0's, with one change the owner decided on 2026-12-07: the proposal author's output budget is
   24,576 tokens (#3497). Every other role keeps 12,288.
@@ -247,8 +250,8 @@ Each is added here, dated, before the run it changes.
      failure analysis was shown the head of the play's stored reading: the play's provenance was inside its
      window and the play's status and script errors were past the cut. The analysis named a provenance field as
      the likely cause, and one run ended as a plan defect on it.
-   - **The deploy.** The one that carries #3516 supersedes `dep_38e4d946bd35`. Its id and commit are added here
-     when it is made; the worker is restarted onto it, and the third round and the counted Campaign run on it.
+   - **The deploy.** The one that carries #3516 supersedes `dep_38e4d946bd35`: it is `dep_e4fd4ac1577c` at main
+     `982ba5f2` (§3); the worker is restarted onto it, and the third round and the counted Campaign run on it.
    - **The third round's stop, stated before it.** It is the third of the four budgeted rounds, with the same two
      items and limits. If it passes whole, the counted Campaign follows on the same deploy. If its hard item
      fails again on the candidate's own defect, rehearsing ends there: no counted Campaign is launched on this
