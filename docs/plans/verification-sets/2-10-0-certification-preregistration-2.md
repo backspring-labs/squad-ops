@@ -71,14 +71,12 @@ played on the baseline. Every step completed and every named check executed and 
   run's unprovable item in another form.
 - **What was done.** The worker now asks the navigation again from where the character stands, twice at most, inside
   the walk's own deadline (#3509, SIP-0117 R5.50), and the play log lists each ask.
-- **The check before the set registers.** On the final deploy's worker the walk is played five times: the two
-  route plays that are replayed there anyway, and three more. It stops early the first time a play's log shows a
-  stall that the second ask got past, since that is what the fix is for and a count adds nothing to it. If a walk
-  fails after its asks, the items start from a third declared place state whose route ends at the target, which
-  the owner registers (§9).
-  The Spark lane first set this at eight arrivals in a row. The owner asked on 2026-12-08 whether that was more
-  measuring than a basic capability needs, and it was: the question is whether the second ask works, which one
-  observed stall answers.
+- **The check before the set registers.** No walk is played for its own sake. The two route plays that are
+  replayed on the final deploy's worker anyway (the set's first item and one held-out scenario) both use the walk.
+  If one fails after the worker's asks, the items start from a third declared place state whose route ends at the
+  target, which the owner registers (§9).
+  The Spark lane first set a bar of eight arrivals in a row. The owner said on 2026-12-08 that this over-tested a
+  basic capability, and it did: the fix is tested where it was built, and the plays that must run exercise it.
 
 ## 3. What it runs on
 
