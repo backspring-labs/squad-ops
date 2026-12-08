@@ -415,6 +415,20 @@ def _carry_clause(termination: CorrectionTermination) -> str:
     )
 
 
+#: The failed dispatch's inputs a re-run of its operation carries as they were (SIP-0117 R4.4).
+#: ``operation_place`` is the place the cycle's configuration pins, laid in at the first dispatch
+#: (#3475): a re-run without it pins none, and a worker holding a place refuses it (#3511).
+OPERATION_RERUN_KEYS = (
+    "resolved_config",
+    "operation",
+    "operation_scenario",
+    "operation_place",
+    "implementation_artifacts",
+    "subtask_focus",
+    "subtask_description",
+)
+
+
 class CorrectionRunner:
     """Runs the correction protocol for a failed task (SIP-0079 semantics).
 
@@ -1957,19 +1971,9 @@ class CorrectionRunner:
                 files=tree,
             ).revision_id,
             # What the operation is, unchanged: the contract and its recorded supplier, the
-            # frozen scenario, and the surface a further repair would be aimed at.
-            **{
-                key: failed_inputs[key]
-                for key in (
-                    "resolved_config",
-                    "operation",
-                    "operation_scenario",
-                    "implementation_artifacts",
-                    "subtask_focus",
-                    "subtask_description",
-                )
-                if key in failed_inputs
-            },
+            # frozen scenario, the place its cycle pins, and the surface a further repair
+            # would be aimed at.
+            **{key: failed_inputs[key] for key in OPERATION_RERUN_KEYS if key in failed_inputs},
         }
         rerun_envelope = TaskEnvelope(
             task_id=correction_task_id(
