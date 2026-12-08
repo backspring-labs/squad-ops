@@ -213,6 +213,68 @@ async def test_the_place_laid_in_at_dispatch_reaches_the_request(held, given, pi
     assert request.place == pinned
 
 
+async def test_a_rerun_after_a_repair_asks_for_the_place_the_first_dispatch_pinned(held):
+    """#3511, the wiring: entered at the correction runner's re-run of a failed operation, whose
+    envelope goes to this handler, and read at the request the provider receives. Bug caught:
+    the place dropped where the re-run's envelope is built, so every in-run retest of a play
+    pins none and a worker that holds a place refuses it before the editor is touched. The
+    2.10 certification's second rehearsal found it live; this fails first."""
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock
+
+    from adapters.noop.ports import NoOpFailurePatternRecall
+    from squadops.cycles.models import AgentProfileEntry, Cycle, SquadProfile, TaskFlowPolicy
+    from squadops.execution.correction_runner import CorrectionRunner
+    from squadops.tasks.models import TaskEnvelope, TaskResult
+
+    provider = FixtureProvider(_completed(PASSED, SHOWN, CLOSES))
+
+    class _ToTheHandler:
+        async def dispatch_task(self, envelope, run_id, **_kwargs):
+            await QARunRemoteOperationHandler().handle(_context(provider), dict(envelope.inputs))
+            return TaskResult(task_id=envelope.task_id, status="SUCCEEDED")
+
+        async def create_task_run_if_enabled(self, _flow_run_id, _envelope):
+            return None
+
+    now = datetime(2026, 12, 8, tzinfo=UTC)
+    runner = CorrectionRunner(
+        cycle_registry=AsyncMock(),
+        artifact_vault=AsyncMock(),
+        event_bus=MagicMock(),
+        task_dispatcher=_ToTheHandler(),
+        store_artifact=AsyncMock(),
+        failure_recall=NoOpFailurePatternRecall(),
+    )
+    failed = TaskEnvelope(
+        task_id="task-run_001-m002-qa.run_remote_operation", agent_id="eve", cycle_id="cyc_1",
+        pulse_id="p", project_id="proj", task_type="qa.run_remote_operation",
+        correlation_id="c", causation_id=None, trace_id="t", span_id="s",
+        inputs=_inputs(operation_place="e" * 64), metadata={"role": "qa"},
+    )  # fmt: skip
+
+    await runner.reexecute_operation(
+        "run_001",
+        Cycle(
+            cycle_id="cyc_1", project_id="proj", created_at=now, created_by="s", prd_ref="prd",
+            squad_profile_id="full", squad_profile_snapshot_ref="sha",
+            task_flow_policy=TaskFlowPolicy(mode="sequential"), build_strategy="fresh",
+        ),  # fmt: skip
+        failed,
+        [{"name": "src/Client/Map.local.luau", "content": "-- map, repaired"}],
+        1,
+        profile=SquadProfile(
+            profile_id="full", name="F", description="", version=1, created_at=now,
+            agents=(AgentProfileEntry("eve", "qa", "m", True, {}, ("qa",)),),
+        ),  # fmt: skip
+        prior_outputs={}, all_artifact_refs=[], stored_artifacts=[], completed_task_ids=[],
+        plan_delta_refs=[],
+    )  # fmt: skip
+
+    (request,) = provider.requests
+    assert request.place == "e" * 64
+
+
 async def test_the_operation_is_asked_for_as_the_tasks_own_cycles(held):
     """SIP-0117 R5.30 (#3236). Bug caught: an operation asked for with no owner, or another
     cycle's, which its own cycle's cancel then never reaches."""

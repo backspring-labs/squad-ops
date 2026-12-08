@@ -226,6 +226,7 @@ phases are in its own ledger.
 | A Project pins the place it plays on, every play's request carries it, and a worker refuses a request that pins another place or none (R5.49) | **shipped** | 2.10 (PR #3478, closing #3475) |
 | A worker registers the place it holds, and creation, dispatch and the queue count only a worker holding the Project's place (R5.49, part 2) | **shipped** | 2.10 (PR #3485, closing #3481) |
 | A walk that stops short of its target is asked again from where it stands, inside its deadline (R5.50) | **shipped** | 2.10 (PR #3509, closing #3508) |
+| A play re-run inside a run carries the place its first dispatch pinned (R5.51) | **shipped** | 2.10 (PR #PRNUM, closing #3511) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
 shipped, then G-1 and U-1 shipped or dropped by a numbered amendment. B-1 is optional. "The squad can build and improve a playable game" is the companion's to close
@@ -4145,3 +4146,44 @@ QA Task on Spark
 - Godot CLI documentation: https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html
 
 **Source distinction:** SquadOps architectural semantics and SIP structure come from the supplied project files. Engine CLI/MCP/Open Cloud/Rojo mechanisms are from external vendor documentation. The proposed remote worker contracts, verification taxonomy and GameBench metrics are *design requirements in this draft*, not claims that they already exist.
+
+## R5.51 A play re-run inside a run carries the place its first dispatch pinned (#3511, 2026-12-08; R5.49, R4.4, R5.38)
+
+**What was wrong.** R5.49 has every play's request carry the place its cycle's configuration pins, and a worker
+refuse a request that pins another place or none. One dispatch didn't carry it: the re-run of a failed play inside
+a run, after a repair. `CorrectionRunner.reexecute_operation` builds that envelope from a fixed list of the failed
+dispatch's inputs, and the place wasn't in the list. #3478's seam table didn't list the re-run.
+
+**The evidence.** The 2.10 certification's second rehearsal, 2026-12-08, on `dep_b6bb7e1ef1d8`. A candidate's first
+play failed its setup on a script error in a file the change touched. The run corrected it and re-ran the play. The
+worker refused the re-run 54 ms after claiming it: "the request pins no place, and this worker holds place …". The
+task's first play and the Campaign's baseline and candidate plays, in the same run, carried the place.
+
+**What it cost.** With a worker that holds a place, no in-run repair of a play could be shown to work. The
+verifier's re-run and the re-run after a setup-failure correction (R5.38) both go through this builder.
+
+**What changed.** The re-run carries `operation_place` forward with the rest of what the operation is
+(`OPERATION_RERUN_KEYS`): the contract, the scenario, the place and the surface. A cycle that pins no place still
+sends none.
+
+**Every dispatch of a play, and where its place comes from:**
+
+| Dispatch | Where the place is laid in | Before this section |
+|---|---|---|
+| A play task's first dispatch | `_enrich_envelope`, from the cycle's pinned configuration revision | carried |
+| A play re-run inside the run, after a repair or a setup-failure correction | `reexecute_operation`, from the failed dispatch's inputs | **missing** |
+| A Campaign's baseline and candidate plays | `campaigns/scenario_runs` | carried |
+| Delivery's plays and the product's acceptance | `execution/product_acceptance` | carried |
+| The place map's read | `execution/product_view` | carried |
+| The worker check at cycle creation and at a tool check | `api/routes/cycles`, `capabilities/tool_checks` | carried |
+
+**The tests.**
+- `tests/unit/capabilities/test_run_remote_operation.py::test_a_rerun_after_a_repair_asks_for_the_place_the_first_dispatch_pinned`
+  enters at the correction runner's re-run, hands its envelope to the handler, and reads the request the provider
+  receives.
+- `tests/unit/cycles/test_operation_correction.py::test_the_rerun_pins_the_place_the_failed_dispatch_pinned`: a
+  cycle that pins a place, and one that pins none.
+- With the key taken out of the list, both fail.
+
+**Who ruled:** the Spark lane, under the 2.10 grant, as a correction to R5.49 found on the rehearsal. The MacBook
+lane, which built R5.49, read the worker's side and the fix.

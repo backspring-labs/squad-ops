@@ -285,6 +285,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **A play re-run inside a run carries the place its first dispatch pinned** (SIP-0117 R5.51, #3511). After a
+  repair, a failed play is re-run on the repaired tree. That re-run's request pinned no place, so a worker that
+  holds a place refused it before the editor was touched, and no in-run repair of a play could be shown to work.
+  The 2.10 certification's second rehearsal found it. The re-run now carries the place with the rest of what the
+  operation is.
 - **A Studio walk that stops short of its target is asked again from where it stands** (SIP-0117 R5.50, #3508).
   `move_to_instance` asked the engine's navigation once, and failed the play's setup at the first stall. One target
   was reached in four walks of six from the same setup. A stopped walk is now asked again up to twice inside its own
