@@ -209,3 +209,26 @@ Each is added here, dated, before the run it changes.
    `dep_e08bb5bb9772`. It adds #3507 and #3509 (§3). Both passed CI before they merged, the deploy's loaded
    checks read 337 loaded and 0 not, and the worker was restarted onto the commit before any play. No rehearsal
    ran on the deploy it replaces.
+3. **2026-12-08, after rehearsal 2's first round and before its second: the deploy again, and one limit.**
+   - **What the first round was.** Rehearsal 2 ran on `dep_b6bb7e1ef1d8` from 09:38 to 11:16 ET and accepted no
+     increment. Its first item's build failed its play's setup on a script error in a changed file. The run
+     repaired it, and the worker refused the repair's re-run: the re-run's request pinned no place (#3511). The
+     repair was dropped as unverified. The Campaign's one repair cycle cleared that error and met another, raised
+     inside a module the change didn't touch, which the setup-failure rule doesn't attribute to the candidate. The
+     cycle ended unverified and the Campaign escalated. The supervisor ended it there.
+   - **What ran live and clean:** a return and its revision at the increment gate (#3495's path); the author's
+     calls, 8 of 8 ended by themselves; plan validation, and two plan-gate escalations the supervisor ruled.
+   - **The deploy.** #3512 (SIP-0117 R5.51) carries the place on a play's re-run. The deploy that holds it
+     supersedes `dep_b6bb7e1ef1d8`; its id and commit are added here when it is made. The worker is restarted onto
+     it, and the second round and the counted Campaign both run on it.
+   - **One limit, in the rehearsal and the counted Campaign alike:** an increment may have two repair cycles, where
+     the first file's §7 allowed one. Every other limit stands, the counted Campaign's nine cycles and six hours
+     included. The reason is the first round: with a worker that verifies each repair by a play, a change that
+     wires new code into the game's start files met two different script errors in a row, and one repair cycle
+     ends the Campaign at the second. The Spark lane ruled it under the grant, before either run it changes, and
+     told the owner the same morning. It is the owner's to overrule before the counted Campaign.
+   - **Recorded, not fixed before the counted run:** a script error raised inside an unchanged module by the
+     change's own code isn't attributed to the candidate (SIP-0117 R5.38's conditions read the error's own file),
+     so no in-run repair is tried for it; a plan that doesn't parse goes to the supervisor with a reading that
+     says it names no file; and a re-plan is shown only the latest refusal, so it can repeat an earlier one.
+
