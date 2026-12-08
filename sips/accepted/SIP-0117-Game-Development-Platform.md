@@ -225,6 +225,9 @@ phases are in its own ledger.
 | A dedicated worker's window can repeat daily inside its span (R5.48) | **shipped** | 2.10 (PR #3467, closing #3466) |
 | A Project pins the place it plays on, every play's request carries it, and a worker refuses a request that pins another place or none (R5.49) | **shipped** | 2.10 (PR #3478, closing #3475) |
 | A worker registers the place it holds, and creation, dispatch and the queue count only a worker holding the Project's place (R5.49, part 2) | **shipped** | 2.10 (PR #3485, closing #3481) |
+| A walk that stops short of its target is asked again from where it stands, inside its deadline (R5.50) | **shipped** | 2.10 (PR #3509, closing #3508) |
+| A play re-run inside a run carries the place its first dispatch pinned (R5.51) | **shipped** | 2.10 (PR #3512, closing #3511) |
+| The failure analysis is shown a failed play's reading with its outcome first and without its provenance (R5.52) | **shipped** | 2.10 (PR #3516, closing #3515) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
 shipped, then G-1 and U-1 shipped or dropped by a numbered amendment. B-1 is optional. "The squad can build and improve a playable game" is the companion's to close
@@ -2449,7 +2452,8 @@ arrive:
   - **The play log records** the target, its position, where the character ended and the distance.
   - **A walk that stands still short of the target** for 3 s reads as stopped short, apart from a deadline. That's a
     blocked path, or the engine giving its move up. Motion under 0.1 stud is standing still, since a character
-    idling under physics jitters by hundredths (after the Spark's review).
+    idling under physics jitters by hundredths (after the Spark's review). Since R5.50 a stopped walk is asked
+    again from where it stands, twice at most, before it fails.
 - **`move_until {path, observe, expect, deadline_s}`** walks the character to a named instance, and arrives when the
   declared reading holds.
   - **What it's for:** a target behind a gameplay transition, such as a teleport that freezes the character, is
@@ -2919,6 +2923,35 @@ map reads each pin the revision's place. Seven planted defects in the check and 
 **Who ruled:** the owner said "Yes go" in the MacBook lane's session on 2026-12-06 to building it. The pin's place
 in the place states, and refusing at creation, were agreed with the Spark lane the same day. It merges after the
 2.10 counted run, so the worker that is certified is the one that was rehearsed.
+
+## R5.50 A walk that stops short is asked again from where it stands (#3508, 2026-12-08; R5.40)
+
+**What was wrong.** `move_to_instance` asked the engine's navigation once. A walk that stood still short of its
+target for 3 s failed the step, and a play's setup with it. On 2026-12-08, in baseline route plays for the 2.10
+certification's second set, one target was reached in four walks of six from the same scenario setup, target,
+tolerance and deadline. The other two stood still short of it, below a step of about two studs at a doorway. A walk
+whose outcome depends on where the character happened to start is a flaky play. A squad's own scenarios meet it too,
+and a stall on a candidate's play reads as `setup_failed`, which is attributed to the candidate.
+
+**What changed.**
+- **A stall is asked again.** After a walk stops short, the navigation is asked again to the same target from where
+  the character stands, up to `WALK_ASKED_AGAIN` (2) times.
+- **One deadline.** The asks share the walk's own `deadline_s`; asking again never extends it.
+- **The play log records each ask:** where the character stood and how far it was from the target. A walk that
+  arrives after asking again reads as arrived, with its asks listed, so a rescued walk is told apart from a clean one.
+- **A walk that stalls on every ask fails as before,** and its reason says how often it was asked again.
+- **What it leaves alone:** `move_to` to a point, whose walk may end in a teleport, and `move_until`, which arrives by
+  its reading. Neither reads a stall.
+
+**The tests:** `test_roblox_studio_move_to_instance.py`, entered at the runner over the stand-in `StudioMCP`, whose
+navigation can stop short on given asks (`navigation_stops`). A walk that stops short once and then arrives; one that
+stops short on every ask. Four planted defects were caught: no ask again, the ask sent to where the character stood
+rather than to the target, the asks not recorded, and asking without a bound.
+
+**Who ruled:** the Spark lane recommended it on 2026-12-08 from the measured stall rate, for the 2.10 certification's
+final deploy, so the squad's own walks are covered as well as the routes the lanes wrote. The MacBook lane built it
+as a fix to its own worker. No owner ruling was asked, since it changes no rule a scenario or a criterion is written
+to. It changes no scenario's vocabulary, so the vocabulary's digest is unchanged.
 
 ## R4.1 What takes the specialty's place
 
@@ -4114,3 +4147,86 @@ QA Task on Spark
 - Godot CLI documentation: https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html
 
 **Source distinction:** SquadOps architectural semantics and SIP structure come from the supplied project files. Engine CLI/MCP/Open Cloud/Rojo mechanisms are from external vendor documentation. The proposed remote worker contracts, verification taxonomy and GameBench metrics are *design requirements in this draft*, not claims that they already exist.
+
+## R5.51 A play re-run inside a run carries the place its first dispatch pinned (#3511, 2026-12-08; R5.49, R4.4, R5.38)
+
+**What was wrong.** R5.49 has every play's request carry the place its cycle's configuration pins, and a worker
+refuse a request that pins another place or none. One dispatch didn't carry it: the re-run of a failed play inside
+a run, after a repair. `CorrectionRunner.reexecute_operation` builds that envelope from a fixed list of the failed
+dispatch's inputs, and the place wasn't in the list. #3478's seam table didn't list the re-run.
+
+**The evidence.** The 2.10 certification's second rehearsal, 2026-12-08, on `dep_b6bb7e1ef1d8`. A candidate's first
+play failed its setup on a script error in a file the change touched. The run corrected it and re-ran the play. The
+worker refused the re-run 54 ms after claiming it: "the request pins no place, and this worker holds place …". The
+task's first play and the Campaign's baseline and candidate plays, in the same run, carried the place.
+
+**What it cost.** With a worker that holds a place, no in-run repair of a play could be shown to work. The
+verifier's re-run and the re-run after a setup-failure correction (R5.38) both go through this builder.
+
+**What changed.** The re-run carries `operation_place` forward with the rest of what the operation is
+(`OPERATION_RERUN_KEYS`): the contract, the scenario, the place and the surface. A cycle that pins no place still
+sends none.
+
+**Every dispatch of a play, and where its place comes from:**
+
+| Dispatch | Where the place is laid in | Before this section |
+|---|---|---|
+| A play task's first dispatch | `_enrich_envelope`, from the cycle's pinned configuration revision | carried |
+| A play re-run inside the run, after a repair or a setup-failure correction | `reexecute_operation`, from the failed dispatch's inputs | **missing** |
+| A Campaign's baseline and candidate plays | `campaigns/scenario_runs` | carried |
+| Delivery's plays and the product's acceptance | `execution/product_acceptance` | carried |
+| The place map's read | `execution/product_view` | carried |
+| The worker check at cycle creation and at a tool check | `api/routes/cycles`, `capabilities/tool_checks` | carried |
+
+**The tests.**
+- `tests/unit/capabilities/test_run_remote_operation.py::test_a_rerun_after_a_repair_asks_for_the_place_the_first_dispatch_pinned`
+  enters at the correction runner's re-run, hands its envelope to the handler, and reads the request the provider
+  receives.
+- `tests/unit/cycles/test_operation_correction.py::test_the_rerun_pins_the_place_the_failed_dispatch_pinned`: a
+  cycle that pins a place, and one that pins none.
+- With the key taken out of the list, both fail.
+
+**Who ruled:** the Spark lane, under the 2.10 grant, as a correction to R5.49 found on the rehearsal. The MacBook
+lane, which built R5.49, read the worker's side and the fix.
+
+## R5.52 The failure analysis is shown a failed play's reading, outcome first and without provenance (#3515, 2026-12-08; R5.32, R5.37)
+
+**What was wrong.** When a play fails, the failure analysis is shown the first 1500 characters of each of the
+task's artifacts. For the play's assertion records that was the head of the stored document, whose keys are
+sorted. Two things followed:
+- **The play's provenance was inside the window.** `ran_with` holds the tool's versions, a dozen digests and the
+  provider's own readings of its environment. One of them (R5.37) says whether the provider had to bring its
+  editor to the front, and reads `false` on a healthy play where the editor already was.
+- **What a diagnosis needs was outside it.** `status`, `reason` and `script_errors` sort after `ran_with`, past
+  the cut. R5.32's script errors never reached the analysis from this document.
+
+**The evidence.** The 2.10 certification's second rehearsal, round 2, 2026-12-08. A candidate's play met its
+setup and failed its named assertion. The analysis wrote that the field reading `false` "may prevent key input
+from being delivered", the correction decision asked for acceptance to require it `true`, and the run ended as a
+plan defect. The cause was in the candidate's own code. On that play's stored reading (3,744 characters) the
+window held ten keys, `ran_with` among them, and neither `status` nor `script_errors`. With this section it holds
+`status`, `reason`, the script errors, the named assertion and every assertion, and no provenance.
+
+**What changed.** The analysis is shown a play's reading through `reading_for_diagnosis`: how the play ended, its
+script errors and then its assertions, then the rest in its stored order, without `ran_with` and without the
+stored text's indentation. The script errors come before the assertions because they are short and usually
+explain every failed assertion after them; a play with five assertions would otherwise fill the window before
+its one script error (the MacBook lane's review of the PR). The stored record is unchanged and whole. The size
+the evidence reports is the record's.
+
+**What didn't.**
+- The record keeps every field; the worker, its reader's digest and the qualification fingerprint don't move.
+- A play its environment refused still says so, in `status` and `reason`.
+- No provider's field is named in shared code: all of `ran_with` is left out, as provenance.
+- Other artifacts are shown as before. The rule is keyed by artifact type, not by what the content looks like.
+
+**The tests.**
+- `tests/unit/capabilities/test_run_remote_operation.py::test_the_failure_analysis_is_shown_a_failed_play_without_its_provenance`
+  enters at the play task's handler with a provider's result and reads the evidence the correction runner builds.
+- `tests/unit/cycles/test_failure_evidence.py::TestAPlaysReadingAsADiagnosisIsShownIt`: the order, a script
+  error inside the window of a play with five long assertions, a document that can't be read, and another
+  artifact type left alone.
+
+**Who ruled:** the Spark lane, under the 2.10 grant. The MacBook lane, which owns the worker's record, ruled
+that the record's fields stay as they are and the fix belongs on this side.
+

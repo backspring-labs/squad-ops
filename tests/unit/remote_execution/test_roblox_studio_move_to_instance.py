@@ -108,6 +108,54 @@ async def test_a_walk_that_stops_short_fails_the_setup_naming_the_target_and_the
     assert (entry["stopped_short"], entry["distance"]) == (True, 30.0)
 
 
+async def test_a_walk_that_stops_short_is_asked_again_from_where_it_stands_and_arrives(
+    tmp_path, monkeypatch
+):
+    """#3508. Entered at the runner with a world whose first navigation stops short and whose
+    second arrives, as a step the engine's first path didn't take. Bugs caught: the walk failed
+    on its first stall, so a target reached four times in six fails a candidate's play as
+    setup_failed; or the second ask sent to where it stood rather than to the target; or the
+    record silent that it was asked again, so a reader can't tell a clean walk from a rescued one."""
+    monkeypatch.setattr(play, "STALL_SECONDS", 0.3)
+    move = {"action": "move_to_instance", "path": "Workspace.Plinth", "tolerance": 2,
+            "deadline_s": 20}  # fmt: skip
+
+    result = await _runner(_world(tmp_path, navigation_stops=[[12, 3, -10]])).run(
+        _request(_moving(move))
+    )
+
+    assert result.status is OperationStatus.COMPLETED, result.reason
+    assert [r.outcome.value for r in result.records] == ["passed"]
+    [entry] = [e for e in _log(result)["setup"] if e["action"] == "move_to_instance"]
+    assert (entry["arrived"], entry["distance"]) == (True, 0.0)
+    assert [a["distance"] for a in entry["asked_again"]] == [30.0]
+    assert "stopped_short" not in entry
+
+
+async def test_a_walk_that_stops_short_on_every_ask_fails_naming_how_often_it_was_asked(
+    tmp_path, monkeypatch
+):
+    """#3508. Bugs caught: asking again without end, so a blocked target spends the whole
+    deadline (or past it); or the failure not saying it was asked again, which reads as the
+    first-stall failure that #3508 removed."""
+    monkeypatch.setattr(play, "STALL_SECONDS", 0.3)
+    move = {"action": "move_to_instance", "path": "Workspace.Plinth", "tolerance": 2,
+            "deadline_s": 20}  # fmt: skip
+    stops = [[12, 3, -10]] * (play.WALK_ASKED_AGAIN + 1)
+
+    result = await _runner(_world(tmp_path, navigation_stops=stops)).run(_request(_moving(move)))
+
+    [record] = result.records
+    assert record.outcome.value == "setup_failed"
+    assert (
+        f"it stopped short, 30.0 studs from it, and stood still, after asking again "
+        f"{play.WALK_ASKED_AGAIN} times" in record.observed
+    )
+    [entry] = [e for e in _log(result)["setup"] if e["action"] == "move_to_instance"]
+    assert len(entry["asked_again"]) == play.WALK_ASKED_AGAIN
+    assert entry["stopped_short"] is True
+
+
 @pytest.mark.parametrize(
     ("target", "says"),
     [

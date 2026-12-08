@@ -285,6 +285,28 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     unchanged.
 
 ### Fixed
+- **The failure analysis is shown a failed play's outcome and script errors, and not its provenance**
+  (SIP-0117 R5.52, #3515). It was shown the head of the play's stored reading: the tool's versions and digests
+  were inside its 1500-character window, and the play's status and the errors its scripts raised were past the
+  cut. In the 2.10 certification's second rehearsal the analysis took a provenance field for the cause of a
+  failure and the run ended as a plan defect. The stored record is unchanged.
+- **A play re-run inside a run carries the place its first dispatch pinned** (SIP-0117 R5.51, #3511). After a
+  repair, a failed play is re-run on the repaired tree. That re-run's request pinned no place, so a worker that
+  holds a place refused it before the editor was touched, and no in-run repair of a play could be shown to work.
+  The 2.10 certification's second rehearsal found it. The re-run now carries the place with the rest of what the
+  operation is.
+- **A Studio walk that stops short of its target is asked again from where it stands** (SIP-0117 R5.50, #3508).
+  `move_to_instance` asked the engine's navigation once, and failed the play's setup at the first stall. One target
+  was reached in four walks of six from the same setup. A stopped walk is now asked again up to twice inside its own
+  deadline, and the play log lists each ask. A walk that stalls on every ask fails as before, saying so.
+- **A Campaign paused on skill stops says which skill stopped its proposals, and on what line** (SIP-0109 §24ew,
+  #3496). §24ev pauses a Campaign at the second proposal in a row that a skill stopped, and the pause named only
+  the limit. The line saying what was refused was on each run's loop summary.
+  - A cycle that ends `skill_stopped` records `<skillset>/<skill>: <the line>` as its ending's detail, read from the
+    run's terminal decision at the completion boundary.
+  - The decision row carries it as `ending_detail`, and the pause's question quotes it and says the backlog's next
+    item is the one the stopped proposals were written for.
+  - Still open in #3496: the backlog's view says nothing of the stop, and the pause doesn't abandon the item.
 - **A scope or footprint entry with `**/` covers the folder's own files** (SIP-0109 §24ex, #3493). `**/` now
   stands for zero or more directories, as in gitignore and a shell's globstar: `tests/**/*.spec.luau` covers
   `tests/a.spec.luau` as well as `tests/unit/a.spec.luau`. The match was `fnmatch`, which needs at least one

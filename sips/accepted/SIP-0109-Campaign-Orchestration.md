@@ -163,6 +163,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a criterion's test credited on the candidate by its id among the passes, never by its absence from the failures: each test-id reader keeps its passing ids, and a baseline failure the candidate never collected reads `not_run` (§24ci (a); as built: §24dy) | **shipped** | 2.8.0, PR #3109, closes #3089 |
 | a cycle a skill stopped (SIP-0116 §17o), a proposal run's included, abandoned at row 20, counted toward no unaccepted limit, for a proposal shown the skill's line from the run's terminal decision (§24dz) | **shipped** | 2.8.0, PR #3133, refs #3041 |
 | cycles a skill stopped in a row hold the launch at the second, paused by `skill_stops_in_row`, so an item a skill's rule refuses isn't proposed until the cycles run out (§24ev) | **shipped** | 2.10 (PR #3506; refs #3496) |
+| a `skill_stopped` ending records the skill and the line it stopped on, carried on the decision row and quoted in the pause's question (§24ew) | **shipped** | 2.10 (PR #3507; refs #3496) |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
@@ -8249,6 +8250,41 @@ item it was asked for is left to a later section.
 
 **Who ruled.** The Spark lane, under the 2.10 grant, from the counted Campaign's record and §17ae's replay.
 
+### 24ew. A pause on skill stops says which skill stopped the proposals, and on what line (2026-12-08, §12a, §24ei, §24ev; #3496)
+
+**What changed.** A cycle that ends `skill_stopped` now records what it names, as a cycle whose gate couldn't read an
+artifact does (§24ei): the skill and the line the run stopped on.
+
+| | Before | Now |
+|---|---|---|
+| **The cycle's recorded ending** (§12a) | `skill_stopped`, no detail | Its detail is `<skillset>/<skill>: <the line>`, read from the run's terminal decision at the completion boundary, kept to 400 characters |
+| **The decision row** (row 20) | Named the ending | Carries `ending_detail`, on the row that proposes again and on the row that pauses |
+| **What the owner is asked at the pause** | "A limit (skill_stops_in_row) holds `abandon_and_propose`. Your resume executes it as recorded." | The same, then the skill and its line, that the backlog's next item is the one the stopped proposals were written for, and that the item is changed or dropped in the goal set first if the line is right about it |
+
+**Why.** §24ev pauses a Campaign at the second stop in a row, and said the owner or a supervisor then decides between
+resuming, revising the goal set and abandoning. The pause gave them the limit's name only. The line that says what was
+refused was on each run's loop summary, which a person at the pause would have had to go and read. A resume made
+without it proposes for the same item and meets the same stop.
+
+**Why the detail is read at the completion boundary.** The boundary already reads the run's terminal decision there to
+name the ending (#2890), and the recorded ending is the one record a restart re-hears from (§12a). A decision row built
+from a re-heard ending carries the same detail.
+
+**Tests.**
+- `tests/unit/cycles/test_execute_cycle.py::test_a_stopped_run_s_ending_names_the_skill_and_its_line` enters at
+  `execute_cycle`: the recorded ending names the skill and line, a long line is bounded, and an ending that names
+  nothing records none.
+- `tests/unit/campaigns/test_progress.py::test_the_pause_on_skill_stops_names_the_skill_and_its_line` enters at the
+  completion boundary with each proposal run failed and its loop summary carrying the stop: both row-20 decisions
+  carry the detail, and the pause's question reads as above.
+- `test_a_pause_on_another_limit_asks_what_it_always_asked` holds every other pause's question as it was.
+
+**Still not done, so silence doesn't read as done.** The backlog's view shows the item as `pending` with no word of
+the stop, and no row records the item a stopped proposal was asked for: the question says it is the backlog's next
+item, which is true while the goal set's order is unchanged. The pause still doesn't abandon the item. #3496 stays
+open for both.
+
+**Who ruled.** The Spark lane, under the 2.10 grant.
 ### 24ex. In a scope entry and a footprint, `**/` is zero or more directories (2026-12-08, §9.1, §24bj, §24eu; #3493)
 
 **The ruling §24eu left open.** `**/` stands for zero or more directories, as it does in gitignore and a shell's

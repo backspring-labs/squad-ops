@@ -37,6 +37,7 @@ from squadops.remote_execution.models import (
     OperationStatus,
     RemoteOperationRequest,
     RemoteOperationResult,
+    ScriptError,
     reading_for_want_of_a_worker,
 )
 from squadops.remote_execution.registry import WorkerRegistry
@@ -211,6 +212,68 @@ async def test_the_place_laid_in_at_dispatch_reaches_the_request(held, given, pi
 
     (request,) = provider.requests
     assert request.place == pinned
+
+
+async def test_a_rerun_after_a_repair_asks_for_the_place_the_first_dispatch_pinned(held):
+    """#3511, the wiring: entered at the correction runner's re-run of a failed operation, whose
+    envelope goes to this handler, and read at the request the provider receives. Bug caught:
+    the place dropped where the re-run's envelope is built, so every in-run retest of a play
+    pins none and a worker that holds a place refuses it before the editor is touched. The
+    2.10 certification's second rehearsal found it live; this fails first."""
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock
+
+    from adapters.noop.ports import NoOpFailurePatternRecall
+    from squadops.cycles.models import AgentProfileEntry, Cycle, SquadProfile, TaskFlowPolicy
+    from squadops.execution.correction_runner import CorrectionRunner
+    from squadops.tasks.models import TaskEnvelope, TaskResult
+
+    provider = FixtureProvider(_completed(PASSED, SHOWN, CLOSES))
+
+    class _ToTheHandler:
+        async def dispatch_task(self, envelope, run_id, **_kwargs):
+            await QARunRemoteOperationHandler().handle(_context(provider), dict(envelope.inputs))
+            return TaskResult(task_id=envelope.task_id, status="SUCCEEDED")
+
+        async def create_task_run_if_enabled(self, _flow_run_id, _envelope):
+            return None
+
+    now = datetime(2026, 12, 8, tzinfo=UTC)
+    runner = CorrectionRunner(
+        cycle_registry=AsyncMock(),
+        artifact_vault=AsyncMock(),
+        event_bus=MagicMock(),
+        task_dispatcher=_ToTheHandler(),
+        store_artifact=AsyncMock(),
+        failure_recall=NoOpFailurePatternRecall(),
+    )
+    failed = TaskEnvelope(
+        task_id="task-run_001-m002-qa.run_remote_operation", agent_id="eve", cycle_id="cyc_1",
+        pulse_id="p", project_id="proj", task_type="qa.run_remote_operation",
+        correlation_id="c", causation_id=None, trace_id="t", span_id="s",
+        inputs=_inputs(operation_place="e" * 64), metadata={"role": "qa"},
+    )  # fmt: skip
+
+    await runner.reexecute_operation(
+        "run_001",
+        Cycle(
+            cycle_id="cyc_1", project_id="proj", created_at=now, created_by="s", prd_ref="prd",
+            squad_profile_id="full", squad_profile_snapshot_ref="sha",
+            task_flow_policy=TaskFlowPolicy(mode="sequential"), build_strategy="fresh",
+        ),  # fmt: skip
+        failed,
+        [{"name": "src/Client/Map.local.luau", "content": "-- map, repaired"}],
+        1,
+        profile=SquadProfile(
+            profile_id="full", name="F", description="", version=1, created_at=now,
+            agents=(AgentProfileEntry("eve", "qa", "m", True, {}, ("qa",)),),
+        ),  # fmt: skip
+        prior_outputs={}, all_artifact_refs=[], stored_artifacts=[], completed_task_ids=[],
+        plan_delta_refs=[],
+    )  # fmt: skip
+
+    (request,) = provider.requests
+    assert request.place == "e" * 64
 
 
 async def test_the_operation_is_asked_for_as_the_tasks_own_cycles(held):
@@ -620,3 +683,53 @@ async def test_the_send_an_agent_was_dispatched_reaches_the_request(held, metada
     else:
         assert result.status == "FAILED"
         assert failure in f"{result.error} {result.execution_evidence}"
+
+
+async def test_the_failure_analysis_is_shown_a_failed_play_without_its_provenance(held):
+    """#3515, the wiring: entered at this handler with a provider's result, as a play task is,
+    and read at the evidence the correction runner builds for the failure analysis. Bug caught:
+    a play's provenance shown to the model beside its failure. A provider said of a healthy
+    play that it hadn't needed to bring its editor to the front, as a field reading ``false``;
+    the analysis named it as the likely cause and the run ended as a plan defect. The record
+    itself keeps its provenance."""
+    from squadops.cycles.failure_evidence import build_failure_evidence
+    from squadops.tasks.models import TaskResult
+
+    hidden = AssertionRecord("map_opens", AssertionOutcome.FAILED, "false", "true", "client")
+    answer = lambda request: RemoteOperationResult(  # noqa: E731
+        OperationStatus.COMPLETED,
+        records=(hidden, SHOWN, CLOSES),
+        provider_version="fixture-editor@0.1",
+        ran_with={"window.raised": "false", **{f"digest.{n}": "ab" * 32 for n in range(12)}},
+        script_errors=(ScriptError("src/Client/Map.local.luau", 12, "attempt to index nil"),),
+        dispatch_id=request.dispatch_id,
+    )
+    result, _ = await _run(answer)
+    envelope = TaskEnvelope(
+        task_id="task-7", agent_id="eve", cycle_id="cyc_1", pulse_id="p", project_id="proj",
+        task_type="qa.run_remote_operation", correlation_id="c", causation_id=None,
+        trace_id="t", span_id="s", inputs={}, metadata={},
+    )  # fmt: skip
+
+    evidence = build_failure_evidence(
+        envelope,
+        TaskResult(task_id="task-7", status="FAILED", outputs=result.outputs, error=result.error),
+        prior_plan_deltas_count=0,
+    )
+
+    (records,) = [
+        a for a in evidence["rejected_artifacts"] if a["type"] == ASSERTION_RECORDS_ARTIFACT_TYPE
+    ]
+    shown = records["content_snippet"]
+    assert "window.raised" not in shown and "ran_with" not in shown
+    assert shown.startswith('{"status":"completed"')
+    # The error a script raised comes before the assertions it explains, and the failed
+    # assertion's own reading is inside what the model is shown.
+    assert '"message":"attempt to index nil"' in shown
+    assert shown.index('"script_errors"') < shown.index('"assertions"')
+    assert '"assertion_id":"map_opens"' in shown
+    assert '"observed":"false","outcome":"failed"' in shown
+    # The stored record is whole: its size is the record's, and it still names what it ran with.
+    stored = result.outputs["artifacts"][0]["content"]
+    assert records["size"] == len(stored)
+    assert json.loads(stored)["ran_with"]["window.raised"] == "false"

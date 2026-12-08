@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+from squadops.campaigns.continuation import CampaignLimit
 from squadops.campaigns.escalation import ANSWERABLE, EscalationState, escalations
 from squadops.campaigns.models import CampaignState, ControlOperation, ControlOutcome
 from squadops.campaigns.safety_guarantees import GuaranteeStatus, all_intact, safety_guarantees
@@ -660,6 +661,25 @@ def _escalation_question(last: dict) -> str:
     return f"The campaign is escalated ({why}). Resume it naming an action, or abort it."
 
 
+def _limit_question(binding: dict) -> str:
+    """What the owner is asked about a pause, by the limit that holds the action. Cycles a skill
+    stopped in a row (§24ev) say which skill and on what line (§24ew): resuming proposes for the
+    same backlog item, so the owner reads the line against that item first."""
+    held = (
+        f"A limit ({binding.get('paused_by')}) holds `{binding.get('action')}`. "
+        "Your resume executes it as recorded."
+    )
+    if binding.get("paused_by") != CampaignLimit.SKILL_STOPS_IN_ROW:
+        return held
+    stopped = binding.get("ending_detail") or "the stop's line wasn't recorded"
+    return (
+        f"{held} A skill stopped the last proposals in a row ({stopped}). A stopped proposal "
+        "names no item, so the backlog's next item is the one it was written for, and a resume "
+        "proposes for it again. If the line is right about that item, change or drop the item "
+        "in the goal set first."
+    )
+
+
 def _questions(campaign: dict, rows: list[dict]) -> list[str]:
     applied = [r for r in rows if r["outcome"] == ControlOutcome.APPLIED]
     last = applied[-1] if applied else None
@@ -671,10 +691,7 @@ def _questions(campaign: dict, rows: list[dict]) -> list[str]:
         and last is not None
         and last["binding"].get("guard")
     ):
-        asks.append(
-            f"A limit ({last['binding'].get('paused_by')}) holds "
-            f"`{last['binding'].get('action')}`. Your resume executes it as recorded."
-        )
+        asks.append(_limit_question(last["binding"]))
     if campaign["state"] == CampaignState.AWAITING_RULING:
         asks.append(_awaiting_ruling(campaign, applied))
     waiting = _plan_gate_waiting(applied)
