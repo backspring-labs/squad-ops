@@ -1891,7 +1891,7 @@ class _CycleTaskHandler(CapabilityHandler):
         spent, within what the model's window leaves after the prompt it was sent. None where
         it is asked again as it was.
 
-        The same call with the same budget and a note to reason less wrote something 1 time in 9
+        The same call with the same budget and a note to reason less wrote something 2 times in 10
         on the 2.10 certification's counted Campaign; replayed at twice the budget, both calls
         finished reasoning. It grows only where both bounds are known:
         - the provider said the generation ended at its limit. Where it reports no ending, the

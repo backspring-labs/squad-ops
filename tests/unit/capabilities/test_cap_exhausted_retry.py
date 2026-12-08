@@ -159,8 +159,8 @@ async def test_an_exhausted_call_the_provider_ended_at_its_limit_is_asked_again_
     caplog,
 ):
     """Wiring, entered at ``handle``. Bug this catches: the re-ask repeating the call that just
-    failed. On the 2.10 certification's counted Campaign that second call wrote something 1 time
-    in 9; replayed at twice the budget, both calls finished reasoning."""
+    failed. On the 2.10 certification's counted Campaign that second call wrote something 2 times
+    in 10; replayed at twice the budget, both calls finished reasoning."""
     ctx, calls = _context(_AtCap("", Termination.LENGTH), _EDIT)
     with caplog.at_level(logging.WARNING):
         result = await DevelopmentCorrectionRepairHandler().handle(
