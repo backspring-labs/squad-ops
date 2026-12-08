@@ -188,7 +188,7 @@ The first file's §16 applies. A third counted Campaign would be a third pre-reg
 
 Each is added here, dated, before the run it changes.
 
-1. **2026-12-08, before rehearsal 2: it is one increment, on the deploy that stands.** The owner said on
+1. **2026-12-08, before rehearsal 2: it is one increment.** The owner said on
    2026-12-08, in the Spark session, that 2.10 is taking too long to develop and test and asked the lanes to get
    tighter. Under the grant the Spark lane cut the following, and names what each cut leaves unshown.
    - **One item, not two.** Rehearsal 2 carries the hard item only (§5's first requirement) and reads the
@@ -197,11 +197,11 @@ Each is added here, dated, before the run it changes.
    - **A return is exercised if a proposal warrants one.** The supervisor rules on the merits and returns
      nothing to make the path run. If no proposal is returned, #3495's path is reported as not shown live; it has
      a test that enters at the gate and one that feeds the shown request back through the rails.
-   - **It runs on `dep_e08bb5bb9772`, before the final deploy,** and not on it. Every change the rehearsal is
-     for is on that deploy (§3's list). The counted run's deploy adds what merges before it, named in a later
-     amendment with whether each is additive or behavioural. Known now: #3507 (what a pause on skill stops says,
-     and a stopped cycle's ending names the skill's line) and #3509 (the worker asks a stalled walk again), which
-     the route plays and the qualification play on the restarted worker exercise before the launch.
+   - **It runs on the final deploy,** as §5 says. The Spark lane first launched it on `dep_e08bb5bb9772` at
+     09:08 ET, before the last two changes for the counted run's deploy had passed CI, to save the wait. The owner
+     asked whether a rehearsal shouldn't come after CI. It should: a rehearsal on a deploy that then changes
+     doesn't rehearse what the counted run runs on. That Campaign was aborted at about two minutes, before any
+     proposal reached the gate, and is reported as a launch out of order, not as a round.
    - **No walk is played for its own sake** (§2).
    - **#3510 is not waited for.** Both Campaign definitions name the test folder's own files in their scope, so
      neither run depends on how `**/` is read.
