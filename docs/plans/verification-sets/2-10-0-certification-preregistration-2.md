@@ -71,10 +71,14 @@ played on the baseline. Every step completed and every named check executed and 
   run's unprovable item in another form.
 - **What was done.** The worker now asks the navigation again from where the character stands, twice at most, inside
   the walk's own deadline (#3509, SIP-0117 R5.50), and the play log lists each ask.
-- **The bar before the set registers.** Eight walks in a row to that target arrive on the final deploy's worker. An
-  unfixed walk at the measured rate passes three in a row about four times in ten, and eight in a row about one time
-  in ten. If one stalls, the items start from a third declared place state whose route ends at the target, which the
-  owner registers (§9), and the eight are played again from it.
+- **The check before the set registers.** On the final deploy's worker the walk is played five times: the two
+  route plays that are replayed there anyway, and three more. It stops early the first time a play's log shows a
+  stall that the second ask got past, since that is what the fix is for and a count adds nothing to it. If a walk
+  fails after its asks, the items start from a third declared place state whose route ends at the target, which
+  the owner registers (§9).
+  The Spark lane first set this at eight arrivals in a row. The owner asked on 2026-12-08 whether that was more
+  measuring than a basic capability needs, and it was: the question is whether the second ask works, which one
+  observed stall answers.
 
 ## 3. What it runs on
 
@@ -170,11 +174,11 @@ The first file's §12, and beside it:
 | What | Who | State on 2026-12-08 |
 |---|---|---|
 | The rules the new set's items need that the game's documents don't state | The owner | **Supplied.** The owner accepted the rules the MacBook lane proposed, in its session on 2026-12-08, and told the lanes to use their judgement on rules of that size. Relayed to the Spark lane and recorded as relayed |
-| The goal set: drafted, each item's route written and played on the baseline (§2) | The MacBook lane drafts; the Spark lane reads and registers; the owner is shown the items outside the repository | Drafted: three items, each with its route played on the baseline on 2026-12-08 and its named check executed and failing. The Spark lane read each route and play. The rehearsal copy's set (two items, routes played the same way) is registered as that copy's revision 2. The counted set registers as the counted copy's revision 2 once §2's walk bar is met |
+| The goal set: drafted, each item's route written and played on the baseline (§2) | The MacBook lane drafts; the Spark lane reads and registers; the owner is shown the items outside the repository | Drafted: three items, each with its route played on the baseline on 2026-12-08 and its named check executed and failing. The Spark lane read each route and play. The rehearsal copy's set (two items, routes played the same way) is registered as that copy's revision 2. The counted set registers as the counted copy's revision 2 once §2's walk check is read |
 | The window the route plays and the Campaign need | The owner, in the MacBook session | Declared 2026-12-06 to 2026-12-13 07:00 ET, with no daily hours (the first file's §14). A new word is needed only for plays after that |
 | The Development Configuration revision that pins the place, on both copies | The owner's word; the Spark lane registers it | **Supplied.** The owner's word of 2026-12-07 in the Spark session. Revision 3 was recorded on both copies on 2026-12-08, with the place the restarted worker reports |
-| Any place state an item's route needs past the two declared | The owner registers it | None so far. One is needed only if §2's walk bar isn't met on the final deploy's worker; the MacBook lane has asked the owner for it in advance |
-| The held-out scenarios for the new set | The lanes draft; the owner approves | Three: one stands from the first set, two are new. The owner's approval of 2026-12-08 (relayed, as the adoption below) was given before the two were drafted, and is recorded as that: an approval in advance, with the texts held outside the repository for the owner to read. Both were played on the baseline, and each named check executed and failed. One is frozen; the other shares the walk §2 names and is frozen when that bar is met. Digests are in §7 |
+| Any place state an item's route needs past the two declared | The owner registers it | None so far. One is needed only if §2's walk check fails on the final deploy's worker; the MacBook lane has asked the owner for it in advance |
+| The held-out scenarios for the new set | The lanes draft; the owner approves | Three: one stands from the first set, two are new. The owner's approval of 2026-12-08 (relayed, as the adoption below) was given before the two were drafted, and is recorded as that: an approval in advance, with the texts held outside the repository for the owner to read. Both were played on the baseline, and each named check executed and failed. One is frozen; the other shares the walk §2 names and is frozen when that check is read. Digests are in §7 |
 | The final deploy's id and commit, and its opening checks | The Spark lane | The deploy is §3's. Read on 2026-12-08, two deploys earlier (`dep_e8fce05575e4`, main `98642d14`): the worker on that commit, its place the pinned one, and one qualification-scenario play completed with 2 of 2 assertions passed. The later deploys changed skills, a Campaign limit and a loaded check, and nothing the worker runs. The first file's §4 checks, the qualification play included, are read again at launch on §3's deploy |
 | The owner's adoption of this file | The owner | **Supplied,** 2026-12-08, relayed (the status line above) |
 
