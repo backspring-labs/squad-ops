@@ -80,20 +80,24 @@ played on the baseline. Every step completed and every named check executed and 
 
 ## 3. What it runs on
 
-- **The deploy:** `dep_e08bb5bb9772`, main `9da9719a`, made on 2026-12-08 (`verify_loaded.py`: 336 loaded, 0 not).
-  A change to the deploy before the run supersedes it by an amendment (§11).
+- **The deploy:** `dep_b6bb7e1ef1d8`, main `75942ff2`, made on 2026-12-08 at 09:34 ET (`verify_loaded.py`: 337
+  loaded, 0 not). It superseded `dep_e08bb5bb9772` (main `9da9719a`) by amendment 2 (§11). Rehearsal 2 and the
+  counted Campaign both run on it, with nothing merged or deployed between them.
   It carries what the first run's findings changed:
   - #3495: a revision is shown its request as authored;
   - #3498: a call that spends its budget reasoning is asked again with twice as much;
   - #3503 (SIP-0116 §17ae): the Roblox skills teach general practice, and the scenario-writing skill stops with its
     declared line where no play can prove a change;
   - #3506 (SIP-0109 §24ev): a Campaign pauses at the second skill stop in a row, by the limit `skill_stops_in_row`;
+  - #3507 (SIP-0109 §24ew): that pause says which skill stopped the proposals and on what line, and a stopped
+    cycle's ending carries it;
+  - #3509 (SIP-0117 R5.50): the worker asks a walk that stops short again from where it stands (§2);
   - #3505: a loaded check that reads `not` when a registered squad profile isn't the config file's;
   - #3478 and #3485: the worker's place binding. #3467: the worker's daily-hours setting, which changes nothing
     while the window declares no daily hours.
 - **The worker** runs the deploy's commit at launch. It was restarted on 2026-12-08 onto `98642d14`, where the
-  place digest the pin carries was read, and it is restarted onto the deploy's commit before the launch. The first
-  file's §4 opening checks are read on that restart.
+  place digest the pin carries was read, and again onto `75942ff2` after the deploy above, before rehearsal 2. The
+  first file's §4 opening checks are read on that restart.
 - **The stack:** Phase 0's, with one change the owner decided on 2026-12-07: the proposal author's output budget is
   24,576 tokens (#3497). Every other role keeps 12,288.
   The budget is read at launch from the squad profile as the runtime holds it, never from the config file: the
@@ -201,3 +205,7 @@ Each is added here, dated, before the run it changes.
        run's deploy had passed CI. The owner asked whether a rehearsal shouldn't come after CI. It should. That
        Campaign was aborted at about two minutes, before any proposal reached the gate, and is reported as a
        launch out of order, not as a round.
+2. **2026-12-08, before rehearsal 2: the deploy.** `dep_b6bb7e1ef1d8` at main `75942ff2` replaces
+   `dep_e08bb5bb9772`. It adds #3507 and #3509 (§3). Both passed CI before they merged, the deploy's loaded
+   checks read 337 loaded and 0 not, and the worker was restarted onto the commit before any play. No rehearsal
+   ran on the deploy it replaces.
