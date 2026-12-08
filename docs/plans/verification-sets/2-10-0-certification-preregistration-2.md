@@ -1,0 +1,135 @@
+# 2.10 certification: pre-registration of a second counted Campaign
+
+**Status: DRAFT, the Spark lane's, 2026-12-07. Not registered.** It registers on its merge, after the owner adopts
+it and every row of §9 is supplied. Until then nothing counted runs under it.
+
+**Why there is a second.** The first counted Campaign (`cmp_a1250871ef6b`, 2026-12-07) accepted no increment
+(`2-10-0-certification-record.md`). The first pre-registration's §16 says a counted Campaign isn't repeated to get a
+cleaner one: a second is a new pre-registration. This is that file.
+
+**How to read it.** The first pre-registration (`2-10-0-certification-preregistration.md`) stands as registered and
+is not edited. Every section of it applies here unchanged, except what §2 to §8 below replace. Where the two
+disagree, this file governs the second Campaign.
+
+## 1. What it counts
+
+The same claim, read the same way (the first file's §1): three consecutive useful improvements; at least two change
+gameplay and one extends an earlier accepted increment; each verified by play and replayed; a seeded gameplay defect
+recovered; everything on the record.
+
+**What a play can reach narrows what "gameplay" can be on this copy.** Every play starts from a fresh profile, and the
+scripted vocabulary has no action that fights (the record's §3). So an item here changes a rule whose outcome shows
+from a fresh profile. An outcome that follows combat or earned progress waits for a vocabulary that can reach it,
+which is placed for 2.11. The first file's §7 still classes each increment, and still reports the mix as not met if
+the set's order leaves it unmet.
+
+**It is the second attempt at the claim, and the record says so.** The first attempt's result stays on the record
+beside this one's, whatever this one shows.
+
+## 2. The goal set, and how it is prepared
+
+**A new set, which the squad has not been shown.** The first set's three items were shown to the squad's proposal
+author and are not used again.
+
+**Each item is proved reachable before the set is registered** (the record's §3). For each item the drafting lane
+writes, outside the repository:
+1. the declared place state its play starts from;
+2. the scripted route from that state to the item's main outcome, in the vocabulary as deployed;
+3. what the outcome's check reads on the baseline.
+
+Then the route is played once on the copy's baseline through the runtime and the worker. The outcome's check must
+execute and fail there, and every step before it must complete. An item that fails either step gets a place state
+the owner registers that reaches it, or leaves the set. The record lists each item's baseline play by operation id.
+
+**Every rule in an item is the game's own or the owner's.** Neither lane invents one. Where the game's documents
+don't state a rule an item needs, the owner supplies it (§9).
+
+**The reading lane checks the drafting lane's work.** The Spark lane reads each item's route and its baseline play
+before it registers the set, and says in the record what it read.
+
+## 3. What it runs on
+
+- **The deploy:** a new final deploy of main, named here by its deploy record's id and commit before it registers.
+  It carries what the first run's findings changed: #3495 (a revision is shown its request as authored), #3498 (a
+  call that spends its budget reasoning is asked again with twice as much) and the worker's place binding (#3478,
+  #3485).
+- **The stack:** Phase 0's, with one change the owner decided on 2026-12-07: the proposal author's output budget is
+  24,576 tokens (#3497). Every other role keeps 12,288.
+- **The Project:** `prj-z-tower-cert-2-10`, the first run's copy. No increment was accepted on it, so its repository
+  is the baseline commit, unchanged. It gets the new goal set as a new revision, and a Development Configuration
+  revision that pins the place the worker holds (#3478), on the owner's word.
+- **The lessons:** none, read at launch as before.
+
+## 4. The supervisor's bar: two changes
+
+1. **A first proposal that says its main outcome can't be played is checked before it is ruled on.** The supervisor
+   reads the claim against the item's registered route (§2). If the route stands, the proposal is returned with
+   that said. If the claim is right, the item should not have been registered: the supervisor pauses the Campaign
+   and escalates, and the increment is reported as not completed. In the first run this check wasn't made, and the
+   item was found unprovable 89 minutes later.
+2. **The first file's escalation of "a declared coverage gap that covers an increment's main player outcome" is
+   withdrawn.** It could never fire: the `gap_on_main_outcome` rail refuses such a proposal before the gate (#3496).
+   In its place: a proposal run that ends on a skill's stop, or that fails with `gap_on_main_outcome` among its
+   refusals, is read by the supervisor as a possible unprovable item, and (1) applies before the next proposal.
+
+Everything else in the first file's §6 stands, with the limits of its §7.
+
+## 5. The rehearsals
+
+The first file's §11 applies, with its exit rule: one rehearsal on the final deploy that passes whole with no new
+seam finding. The rehearsals run on the rehearsal copy, which gets the same place pin.
+
+**What a rehearsal must exercise here, beyond the first file's list:**
+- **An item whose proof is hard:** one whose route to its outcome takes several steps past the start, prepared by
+  §2's rule. The first run's rehearsals carried none, and the counted run met what they hadn't.
+- **A return and its revision,** so #3495's path runs live.
+- **The author's budget:** every author call's ending and token counts are read from the strategy agent's log and
+  reported, and each call that ended at its budget with what its re-ask did.
+
+A finding that changes the deploy supersedes it, as before.
+
+## 6. The seeded defect and the R5.38 diagnostic
+
+The first file's §8 applies, after the counted Campaign, on the same copy and deploy. The seeded item is one of the
+new set's whose change states a number, and its approved proposal must hold a played check on that number, so that
+a play can read the seeded value (#3491). If the headless criterion still fails first, the record says so and the
+played failure is reported as not shown.
+
+## 7. The held-out scenarios, the review and the sitting
+
+- **The held-out scenarios are drafted again for the new set.** Of the three the owner approved on 2026-12-07, the
+  one that reads that the game still plays stands, and it is played here. The other two read the first set's
+  results and are retired unplayed. The lanes draft their replacements for the new set, each is played on the
+  baseline before it is frozen, and the owner approves them (§9). Ids and labels stay opaque.
+- **The independent review** is the owner's, after the Campaign, as the first file's §10 has it.
+- **The sitting** is not held, by the owner's ruling of 2026-12-07, which is carried here unless the owner says
+  otherwise.
+
+## 8. What is reported
+
+The first file's §12, and beside it:
+- the first counted Campaign's result, from its record;
+- each item's baseline route play (§2), by operation id;
+- the author's calls by how each ended (§5), for the rehearsal and the counted Campaign;
+- how many rehearsals the exit rule took.
+
+## 9. What is to be supplied before this registers
+
+| What | Who | State on 2026-12-07 |
+|---|---|---|
+| The rules the new set's items need that the game's documents don't state | The owner | Asked by the MacBook lane in its session |
+| The goal set: drafted, each item's route written and played on the baseline (§2) | The MacBook lane drafts; the Spark lane reads and registers; the owner is shown the items outside the repository | A candidate list exists, outside the repository. No route is played yet |
+| The plays the routes need | The owner's word for the worker's window, in the MacBook session | Not asked yet |
+| The Development Configuration revision that pins the place, on both copies | The owner's word; the Spark lane registers it | The digest comes from the restarted worker |
+| Any place state an item's route needs past the two declared | The owner registers it | None named yet |
+| The held-out scenarios for the new set | The lanes draft; the owner approves | Not drafted |
+| The final deploy's id and commit, and its opening checks | The Spark lane | After the merges |
+| The owner's adoption of this file | The owner | Not asked yet |
+
+## 10. If it misses
+
+The first file's §16 applies. A third counted Campaign would be a third pre-registration.
+
+## 11. Amendments
+
+Each is added here, dated, before the run it changes. None yet.
