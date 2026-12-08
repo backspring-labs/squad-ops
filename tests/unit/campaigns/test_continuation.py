@@ -95,6 +95,7 @@ def counters(**overrides) -> CampaignCounters:
         retry_cycles=0,
         rejected_proposals_in_row=0,
         failed_proposals_in_row=0,
+        skill_stops_in_row=0,
         unaccepted_increments=0,
         objective_met=False,
     )
@@ -245,6 +246,23 @@ def test_each_row_is_reached_by_a_crafted_input(verdict, kwargs, expected):
             dict(ending=CycleEnding.PROPOSAL_FAILED, failed_proposals_in_row=2),
             (6, PendingAction.PROPOSE, Guard.PAUSED, CampaignLimit.FAILED_PROPOSALS_IN_ROW),
         ),
+        # §24ev (#3496): a skill's stop gets its one proposal shown the line; the next stop in a
+        # row, past the policy's retries (1 here), holds the launch.
+        (
+            None,
+            dict(ending=CycleEnding.SKILL_STOPPED, skill_stops_in_row=1),
+            (20, PendingAction.ABANDON_AND_PROPOSE, _GO, None),
+        ),
+        (
+            None,
+            dict(ending=CycleEnding.SKILL_STOPPED, skill_stops_in_row=2),
+            (
+                20,
+                PendingAction.ABANDON_AND_PROPOSE,
+                Guard.PAUSED,
+                CampaignLimit.SKILL_STOPS_IN_ROW,
+            ),
+        ),
         # The cycle that reaches the no-progress limit by its own abandonment stops the campaign,
         # rather than launching one more proposal first.
         (
@@ -262,6 +280,8 @@ def test_each_row_is_reached_by_a_crafted_input(verdict, kwargs, expected):
         "rejections-pause",
         "a-failed-proposal-is-retried",
         "failures-past-the-retries-pause",
+        "a-skill-stop-is-proposed-again",
+        "skill-stops-past-the-retries-pause",
         "abandonment-counts",
     ],
 )

@@ -129,6 +129,8 @@ class CampaignCounters:
     rejected_proposals_in_row: int
     #: Proposal cycles in a row that ended ``proposal_failed`` (§24bn, #2231).
     failed_proposals_in_row: int
+    #: Cycles in a row that ended ``skill_stopped`` (§24ev, #3496).
+    skill_stops_in_row: int
     unaccepted_increments: int
     #: The objective's measurement, read with this increment counted (row 3).
     objective_met: bool
@@ -143,6 +145,7 @@ class CampaignLimit(StrEnum):
     BUDGET = "budget"
     REJECTED_PROPOSALS_IN_ROW = "rejected_proposals_in_row"
     FAILED_PROPOSALS_IN_ROW = "failed_proposals_in_row"
+    SKILL_STOPS_IN_ROW = "skill_stops_in_row"
 
 
 class TerminalCause(StrEnum):
@@ -348,6 +351,7 @@ def calibration_record_decision(
         retry_cycles=0,
         rejected_proposals_in_row=0,
         failed_proposals_in_row=0,
+        skill_stops_in_row=0,
         unaccepted_increments=0,
         objective_met=False,
     )
@@ -426,4 +430,12 @@ def _pausing_limit(policy: CampaignPolicy, counters: CampaignCounters) -> Campai
     # policy's retries; the failure past them holds that launch for the owner.
     if counters.failed_proposals_in_row > policy.max_proposal_run_retries:
         return CampaignLimit.FAILED_PROPOSALS_IN_ROW
+    # §24ev (#3496): row 20 proposes again after a skill's stop, told the skill's line, and counts
+    # it toward no unaccepted limit. A stopped proposal names no backlog item, so on a goal set the
+    # next proposal is asked for the same item, and a stop the item itself causes would repeat
+    # until the cycles ran out. The first stop always gets its one proposal shown the line
+    # (§24dz), whatever the retries: that proposal is the stop's answer, not a retry. Stops in a
+    # row past that, and past the retries a failed proposal gets, hold the launch for the owner.
+    if counters.skill_stops_in_row > max(1, policy.max_proposal_run_retries):
+        return CampaignLimit.SKILL_STOPS_IN_ROW
     return None
