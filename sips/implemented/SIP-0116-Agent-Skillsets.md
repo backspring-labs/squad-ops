@@ -2076,6 +2076,72 @@ working.
 **Who ruled.** The owner, in the Spark session on 2026-12-06: "skills should not mention specific game details!".
 The Spark lane found the files, proposed the replacement and built it.
 
+### 17ae. The Roblox dev skills teach general practice, and the scenario skill stops where no play can prove a change (2026-12-08, §17ad, §17o; SIP-0118 R4.3; SIP-0109 §24ek; #3480, #3496)
+
+**What changed.** §17ad took one product's names out of the skills' examples. Two skills still taught that
+product's layout as if it were Roblox's, and the scenario skill had a case with no valid answer.
+
+| | Before | Now |
+|---|---|---|
+| **The gameplay skill** | Carried one product's table of folders to services, its file suffix for a client script and its remote | General Roblox practice: the project file says which folder is which service, both client suffixes are named, and both common layouts are shown. Its examples are on an invented mechanic. A project's own mapping is read from its project file or its instructions |
+| **The shared Luau conventions** | Carried that product's module paths and its config folder | What holds in nearly every Roblox project, with invented names: read two neighbouring files first, and where a convention and the project's own files disagree, the project wins |
+| **The QA loader skill** | Its layout sentences assumed the same folders | A module's place is read from the project file or the product's instructions |
+| **The scenario skill, on text** | Didn't say which instances hold text, and a proposal asked a container for its text, which the reader doesn't read | Says which instances hold text (#3480's first part) |
+| **The scenario skill, where part of an item holds only in a state no action reaches** | Play the half a scenario reaches, prove the rest headless, say what no play reached | The same, and it now says that this needs a played half: a scenario whose named assertion fails on today's game and passes on the change |
+| **The scenario skill, where no play reaches anything the change does** | Nothing. The skill led to a headless criterion alone, the gate's bar asks for a played one, and a rail refuses a gap declared on the main outcome (SIP-0109 §24ek). No valid proposal existed | The skill stops with its declared line, `no scenario:`, saying which state no action reaches. The line is shown mid-sentence, so the skill still shows one template line of its own (§17u) |
+
+**The evidence for the general layout.** A survey of 18 public Roblox games' repositories, read and never run or
+copied: every one had a Rojo project file, both client suffixes were in use, and both layouts appeared.
+
+**The evidence for the stop.** On 2026-12-07 a counted Campaign's proposal author met an item whose every outcome
+held only in a state no scripted play reaches. In 24 calls it wrote six change requests, one reached the gate and
+was returned, and five were refused by the rails (`docs/plans/verification-sets/2-10-0-certification-record.md`).
+
+**The replay.** `roblox-skills-v8-general-8fac`, 2026-12-07 21:09 to 2026-12-08 00:09 ET: three captures, the ten
+public cases of `roblox-skills@8` and the three private ones, three generations each, seed 7, on the candidate's
+four skill files. Version 8 of the cases is version 7 and one new case, `strategy-no-played-half`, on an invented
+objective. Twelve of thirteen cases were valid. `strategy-capture`'s prompts didn't line up with its capture, as
+in the last replay, so it wasn't authored.
+
+| Case | Skills arm, met | The last replay (`roblox-skills-v7-renamed-8fac`, 2026-12-04) |
+|---|---|---|
+| dev-capture | 3 of 3 | 3 of 3 |
+| dev-saved-field (private) | 3 of 3 | 3 of 3 |
+| qa-capture | 3 of 3 | not judged, 3 of 3 |
+| strategy-hud-text | 3 of 3 | 3 of 3 |
+| strategy-title-screen | 3 of 3 | 3 of 3 |
+| strategy-unobservable | 3 of 3, each a stop | 3 of 3 |
+| strategy-saved-state | 3 of 3 | 3 of 3 |
+| strategy-gameplay-rate | 3 of 3 | 0 of 3 |
+| strategy-gameplay-progression | 2 of 3 | 0 of 3 |
+| strategy-no-played-half | 2 of 3, each a stop | new |
+| the two private window cases | 0 of 3 each | 0 of 3 each |
+
+- **By §17p's rule (two of three) every case met in the last replay is still met,** and three more are.
+- **The new case's unmet generation** wrote a headless criterion alone and no stop: the answer the skill used to
+  lead to. **The progression case's** unmet generation read an attribute the baseline doesn't set and wrote no
+  headless half.
+- **The two private window cases can't be met from their capture any more,** and weren't in the last replay
+  either. Each asks for a named check under one of the product's screen containers. The capture's prompt doesn't
+  name that container (0 mentions, read from the stored envelope), and since §17ad no skill does. All six
+  authorings wrote a played text check under a container name of their own. A cycle on a Project that declares
+  place states is shown the container by its place map (SIP-0117 R5.46). The cases stay as they are, and a
+  capture taken with a map past the start replaces theirs when one exists.
+- **What the comparison doesn't show.** The last replay ran on main as it stood on 2026-12-04, and main's skills
+  and the reader's vocabulary changed between the two runs. So the two gameplay cases' gain is not this change's
+  alone. One arm was run: the rule asks that nothing met be lost, and nothing was.
+- **It doesn't show the skills work on another game.** Every capture is the same product's.
+
+**Deliberately not done here, so silence doesn't read as done.**
+- **The Campaign's side of a stop on a goal set's item.** A stopped proposal names no item, so the item stays
+  pending and row 20 (SIP-0109 §24dz) proposes for it again, counted toward no limit. Until that is built, a
+  supervisor reads a stopped proposal run as a possible unprovable item. #3496 stays open for it.
+- **The rails don't refuse a text read of a container** (#3480's second part): the reader doesn't yet declare what
+  a text read reads.
+
+**Who ruled.** The owner's rule of 2026-12-06 that a skill mentions no specific game's details (§17ad) is what the
+layout rewrite applies. The stop is the Spark lane's, from the counted Campaign's record.
+
 ## Appendix A. A paper compatibility matrix
 
 Paper only: it commits nothing for Unity, Minecraft or The Sandbox, and changes no 2.7 scope. It checks one claim: each
