@@ -1291,8 +1291,23 @@ def footprint_product_files(footprint: tuple[str, ...]) -> tuple[str, ...]:
 def _path_match(path: str, pattern: str) -> bool:
     """``fnmatch`` with ``[`` literal (#2512). A footprint or a scope uses ``*`` and ``**`` only,
     and a Next.js dynamic route is a bracketed directory: read as a class, ``[run_id]`` matched
-    ``r`` and never itself."""
-    return fnmatch(path, pattern.replace("[", "[[]"))
+    ``r`` and never itself.
+
+    ``**/`` is zero or more directories (#3493), as in gitignore and a shell's globstar:
+    ``tests/**/*.spec.luau`` covers ``tests/a.spec.luau`` as well as ``tests/unit/a.spec.luau``.
+    ``fnmatch`` alone needs at least one directory there, so an entry written to cover every
+    spec file under ``tests/`` refused the ones directly in it."""
+    literal = pattern.replace("[", "[[]")
+    return any(fnmatch(path, variant) for variant in _with_no_directories(literal))
+
+
+def _with_no_directories(pattern: str) -> tuple[str, ...]:
+    """``pattern``, and each reading of it with some of its ``**/`` standing for no directory."""
+    head, *rest = pattern.split("**/")
+    variants = [head]
+    for part in rest:
+        variants = [v + joint + part for v in variants for joint in ("**/", "")]
+    return tuple(variants)
 
 
 def in_footprint(path: str, footprint: tuple[str, ...]) -> bool:

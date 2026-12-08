@@ -164,6 +164,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a cycle a skill stopped (SIP-0116 §17o), a proposal run's included, abandoned at row 20, counted toward no unaccepted limit, for a proposal shown the skill's line from the run's terminal decision (§24dz) | **shipped** | 2.8.0, PR #3133, refs #3041 |
 | cycles a skill stopped in a row hold the launch at the second, paused by `skill_stops_in_row`, so an item a skill's rule refuses isn't proposed until the cycles run out (§24ev) | **shipped** | 2.10 (PR #3506; refs #3496) |
 | a `skill_stopped` ending records the skill and the line it stopped on, carried on the decision row and quoted in the pause's question (§24ew) | **shipped** | 2.10 (PR #3507; refs #3496) |
+| in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -8284,3 +8285,42 @@ item, which is true while the goal set's order is unchanged. The pause still doe
 open for both.
 
 **Who ruled.** The Spark lane, under the 2.10 grant.
+### 24ex. In a scope entry and a footprint, `**/` is zero or more directories (2026-12-08, §9.1, §24bj, §24eu; #3493)
+
+**The ruling §24eu left open.** `**/` stands for zero or more directories, as it does in gitignore and a shell's
+globstar. `tests/**/*.spec.luau` covers `tests/a.spec.luau` as well as `tests/unit/a.spec.luau`.
+
+**What main did.** Every match went through `fnmatch`, where `**/` needs at least one directory. An entry written to
+cover every file of a kind under a folder refused the ones directly in it.
+
+**Where it applies.** One function reads both (`change_request._path_match`):
+
+| What is read | What the ruling changes |
+|---|---|
+| The objective's allowed scope (§9.1's rail, §24bj's plan-review tier) | An entry with `**/` admits the folder's own files too |
+| A proposal's footprint (the rails, the implementation plan's check, a write authorization's slots, setup-failure attribution) | A footprint pattern with `**/` holds the folder's own files too |
+
+Two readers already read `**/` this way: a product's reserved paths (`projects/reserved_paths`, SIP-0112 H.35) and
+an acceptance check's glob (`acceptance_check_spec`). So a reservation written `**/secrets.py` reserved a file at the
+repository's root while a scope written the same way didn't admit one. The three now agree.
+
+**Why it is safe to widen.** No entry is narrowed, so nothing accepted before is refused now. What widens is what the
+entry's author meant: the certification's counted Campaign scoped its tests as `tests/**/*.spec.luau`, and the
+product keeps spec files directly under that folder.
+
+**Not changed here:** a product's reserved paths, which already read it so, and a runner's `files.test` glob
+(`runner_acceptance`, contract 8), which is the product's own declaration of its test files and keeps `fnmatch`.
+
+**What doesn't change.** A pattern is not widened past its own folder or its file's name; `*` still stops at nothing
+`fnmatch` didn't stop it at; a bracket is still literal (#2512); an entry with no `**/` reads as before.
+
+**Tests.**
+- `tests/unit/campaigns/test_product_change_request.py::test_a_double_star_directory_stands_for_none_too`: ten paths
+  and patterns, with two `**/` in one pattern, and four that must stay outside.
+- `test_a_scope_written_with_a_double_star_covers_the_folders_own_files` enters at `validate_proposal`: a product
+  test file directly under the scoped folder is accepted, and the same file under another folder's entry is refused.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, on 2026-12-08. §24eu had held it for a ruling because it widens
+scopes already written; the second counted Campaign's preparation made the cost of leaving it concrete, and the
+owner is told in that day's report.
+
