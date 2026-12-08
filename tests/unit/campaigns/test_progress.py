@@ -878,6 +878,78 @@ async def test_the_stop_past_the_proposal_retries_pauses_the_campaign(calibratin
     assert (await w.campaigns.get_campaign(CID)).state is CampaignState.PAUSED
 
 
+async def test_the_pause_on_skill_stops_names_the_skill_and_its_line(calibrating):
+    """§24ew (#3496), entered at the completion boundary with each proposal run failed and its
+    loop summary carrying the stop, as the executor leaves it. Bug caught: the paused row and
+    the owner's question say only that a limit holds the next proposal, so the owner resumes
+    into the same refusal or reads run summaries to learn what was refused."""
+    from squadops.campaigns.evidence import _questions
+    from squadops.cycles.failure_attribution import TerminalKind
+    from squadops.cycles.llm_usage import RunUsage
+    from squadops.cycles.run_loop_summary import RunLoopSummary, RunTerminalDecision
+
+    w, run = await calibrating(RunVerdict.ACCEPTED, max_proposal_run_retries=1)
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    w.verdict = None
+    stop = {
+        "skillset": "garden",
+        "skill": "pruning",
+        "opening": "no cut:",
+        "line": "no cut: the branch is bare",
+    }
+    for cycle_id in ("cyc_inc1", "cyc_inc2"):
+        stopped = await w.launched_cycle("increment", cycle_id, "proposal", "failed")
+        await w.cycles.record_run_loop_summary(
+            stopped.run_id,
+            RunLoopSummary(
+                run_id=stopped.run_id,
+                usage=RunUsage(by_task_type={}, tasks_reported=0, tasks_unreported=()),
+                terminal=RunTerminalDecision(kind=TerminalKind.SKILL_STOPPED, skill_stop=stop),
+            ),
+        )
+        # The sequence reads a failed run; the run's own decision declares the ending.
+        await w.end(cycle_id, stopped, CycleStopReason.RUN_FAILED)
+
+    decided = [r for r in await w.campaigns.control_log(CID) if (r.binding or {}).get("row") == 20]
+    proposed_again, paused = decided
+    assert proposed_again.binding["ending_detail"] == "garden/pruning: no cut: the branch is bare"
+    assert (paused.binding["paused_by"], paused.binding["ending_detail"]) == (
+        "skill_stops_in_row",
+        "garden/pruning: no cut: the branch is bare",
+    )
+    [question] = _questions(
+        {"state": CampaignState.PAUSED, "policy": {}},
+        [{"operation": "decide", "outcome": "applied", "binding": paused.binding}],
+    )
+    assert question == (
+        "A limit (skill_stops_in_row) holds `abandon_and_propose`. Your resume executes it as "
+        "recorded. A skill stopped the last proposals in a row (garden/pruning: no cut: the "
+        "branch is bare). A stopped proposal names no item, so the backlog's next item is the "
+        "one it was written for, and a resume proposes for it again. If the line is right about "
+        "that item, change or drop the item in the goal set first."
+    )
+
+
+def test_a_pause_on_another_limit_asks_what_it_always_asked():
+    """Bug caught: the skill-stop wording, or a missing detail, leaking into every pause."""
+    from squadops.campaigns.evidence import _questions
+
+    [question] = _questions(
+        {"state": CampaignState.PAUSED, "policy": {}},
+        [
+            {
+                "operation": "decide",
+                "outcome": "applied",
+                "binding": {"action": "propose", "guard": "paused", "paused_by": "max_cycles"},
+            }
+        ],
+    )
+
+    assert question == (
+        "A limit (max_cycles) holds `propose`. Your resume executes it as recorded."
+    )
+
+
 def test_the_increment_launch_reads_its_profile_from_the_policy():
     """The increment cycle is the policy's proposal profile, run by the policy's squad."""
     from squadops.campaigns.launch_requests import increment_launch

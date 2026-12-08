@@ -21,6 +21,7 @@ from squadops.cycles.cycle_end import (
     CycleEnd,
     CycleStopReason,
     RecordedEnd,
+    declared_detail,
     declared_stop_reason,
 )
 from squadops.execution.cycle_evidence import record_cycle_failures
@@ -50,11 +51,14 @@ class CycleCompletion:
         detail: str | None = None,
     ) -> CycleEnd:
         """``detail`` is what the stop names beyond its reason (#3128: the artifact a gate
-        couldn't read). It is recorded with the ending, before the campaign is told."""
+        couldn't read). It is recorded with the ending, before the campaign is told. An ending
+        the run declared names its own (#3496: the skill and the line a run was stopped on)."""
         summary = await self._cycle_registry.get_run_loop_summary(last_run.run_id)
+        terminal = getattr(summary, "terminal", None)
         # #2890: a failed run whose raise site declared the cycle's own ending (a criterion already
         # met on the head) is recorded and heard as that ending, never as a failed build.
-        stopped_because = declared_stop_reason(stopped_because, getattr(summary, "terminal", None))
+        stopped_because = declared_stop_reason(stopped_because, terminal)
+        detail = detail or declared_detail(stopped_because, terminal)
         await self._record_failures(cycle_id, last_run.run_id)
         await self._record_end(cycle_id, last_run.run_id, stopped_because, detail)
         await self._hear_campaign(cycle_id, last_run, stopped_because)
