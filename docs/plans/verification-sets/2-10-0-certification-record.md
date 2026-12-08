@@ -190,3 +190,97 @@ Campaign's result would have been the same: one unaccepted increment ends it.
   list for a next set.
 
 The cut's decision, and whether a second counted Campaign is pre-registered, are the owner's (§16).
+
+## 10. The second attempt: stopped at rehearsal, 2026-12-08
+
+**The claim is not met, and the second attempt did not reach a counted Campaign.** Its pre-registration
+(`2-10-0-certification-preregistration-2.md`) requires one rehearsal on the final deploy that passes whole with no
+new seam finding. Three rounds ran on 2026-12-08 and none accepted an increment. The third ended at a stop stated
+before it (that file's amendment 4): if the rehearsal's hard item failed again on the candidate's own defect,
+rehearsing would end. It did. §1's table stands as it is for every line.
+
+**What "not reached" says, and what it doesn't.** The item is reachable and the play path works: the walk to the
+item's place arrives, a held key reaches the game, and all 19 plays of the last two rounds were claimed and played.
+The squad's build and repair of a change that adds a new interaction to the game did not converge in a build and
+two repair cycles. That is the finding.
+
+### 10.1 The three rounds
+
+Each round is a Campaign on the rehearsal copy, with two items and the hard one first. Times are ET.
+
+| | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| Campaign | `cmp_022b2bc0599a` | `cmp_be8e4cb8de37` | `cmp_e82d919dfb21` |
+| Deploy, main | `dep_b6bb7e1ef1d8`, `75942ff2` | `dep_38e4d946bd35`, `7b0447ef` | `dep_e4fd4ac1577c`, `982ba5f2` |
+| Ran | 09:38 to 11:16 | 11:30 to 12:45 | 13:19 to 14:47 |
+| How it ended | Aborted by the supervisor at its §10 row 9 escalation | Completed, failure (§10 row 4) | Completed, failure (§10 row 4) |
+| Repair cycles allowed, used | 1, 1 | 2, 2 | 2, 2 |
+| Proposal at the increment gate | Returned once, then approved | Returned once, then approved (3 min) | Approved on the first pass |
+| Framing runs for the plan | 4 (54 min), two plan-gate escalations ruled | 1 (11 min) | 1 (11 min) |
+| Plays asked of the worker | 7: 6 played, 1 refused (and 3 place-map reads) | 10, all played | 9, all played |
+| The author's calls | 8, all ended by themselves | 5, all ended by themselves | 3, all ended by themselves |
+| Increments accepted | 0 | 0 | 0 |
+
+**Why the item wasn't accepted, by round.** Each is a fact about the candidate, read from the plays' records and
+the candidate's tree; the product's paths and names are not given.
+- **Round 1.** The build's play failed its setup on a script error in a file the change touched. The in-run
+  repair's re-run was refused by the worker (the seam finding below), so the repair was dropped as unverified.
+  The repair cycle cleared that error and met another, raised inside a module the change didn't touch by the
+  change's own code. The setup-failure rule attributes an error by the file that raised it, so no in-run repair
+  was tried.
+- **Round 2.** Every candidate met the scenario's setup and failed its named assertion. The change adds an
+  instance and measures the player's distance to it, and never places the instance where the item is. The build
+  and both repairs had the same fault.
+- **Round 3.** Every candidate met the scenario's setup and failed its named assertion. The change connects to an
+  instance that no code creates, and the candidate's own console line says it wasn't found. The build and both
+  repairs had the same fault.
+
+**No failure analysis named a file in any round.** The analysis classed each failure as the work product's and
+described it in general terms. In-run repair of a played failure was in effect one attempt: both correction
+decisions named a structural plan change, and with the failure repeated the loop ended the run as a plan defect.
+That is the correction policy as built, and is recorded here as what it cost.
+
+### 10.2 What the rounds found in the framework
+
+| Finding | Round | Where it stands |
+|---|---|---|
+| A play re-run inside a run pinned no place, so a worker holding a place refused it | 1 | Fixed: #3512 (SIP-0117 R5.51). Ran live in rounds 2 and 3: six re-runs played, none refused |
+| The failure analysis was shown a play's provenance, and not its status or script errors | 2 | Fixed: #3516 (SIP-0117 R5.52). Ran live in round 3: no analysis named a provenance field |
+| A plan that doesn't parse is read as naming no file, and goes to the supervisor | 1 | Open: #3513 |
+| A re-plan is shown only the latest refusal, so an earlier fault comes back | 1 | Open: #3514 |
+| A script error keeps only its raising frame, so a changed caller can't be attributed | 1 | Open: #3517 |
+| The worker's log says an operation wasn't executed without the refusal's reason | 1 | Open: #3518 |
+| An operation's re-run can fall back to the plan's envelope and lose what dispatch laid in | 1 (by reading #3512) | Open: #3519 |
+
+**One limit was changed between rounds,** before the rounds it changed: two repair cycles an increment, where the
+first pre-registration allowed one (the second file's amendment 3).
+
+**What ran live for the first time and held:** a return and its revision at the increment gate (#3495), in rounds
+1 and 2; the author's doubled budget, 16 of 16 calls ended by themselves; R5.38's attribution and repair dispatch,
+in round 1; R5.50's walk: of the day's 26 plays, none ended on a walk that didn't arrive.
+
+### 10.3 Not run under the second pre-registration
+
+- **The counted Campaign,** and with it the counted goal set's second revision, which was not registered.
+- **The seeded-defect Campaign and the R5.38 diagnostic** of that file's §6.
+- **The held-out plays, the independent review and the sitting** of its §7. Two of the three held-out scenarios
+  were frozen; the third was not.
+
+### 10.4 What this evidence does and doesn't say
+
+- **It says** the platform refused every candidate that didn't work: none of the 17 plays of a candidate passed
+  its named assertion, and nothing was accepted on an unverified reading.
+- **It says** the proposal, planning and play path ran without a seam finding in the last round.
+- **It doesn't say** the squad can't make this kind of change: three rounds is a small number, and each round's
+  fault was a different one. It says the repair path didn't find any of the three.
+- **It doesn't say** anything about the counted goal set, which no Campaign ran.
+
+### 10.5 Who did what
+
+- **The Spark lane** ran the three rounds, ruled their gates as the supervisor, built #3512 and #3516, and stated
+  and took the stop.
+- **The MacBook lane** restarted the worker onto each deploy, read both fixes before they merged (its review
+  changed #3516's order), and filed the worker's findings.
+- **The owner** was told of the repair-cycle limit and of the stop before the rounds they governed, and holds the
+  cut's decision.
+
