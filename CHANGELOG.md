@@ -5,6 +5,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **The pre-push held-out scan read main's own content when a branch merged main** (#3528). A fast-forward was
+  scanned from the branch's last push to its new head, and after a merge of main that range holds everything main
+  added in between. On 2026-12-08 a branch that merged 81 of main's commits was refused for a marker whose stored
+  form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
+  whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
+  and a fast-forward with no merge of main is scanned from its last push as before.
+
 ## [2.10.0] — 2026-12-08
 
 ### Security
