@@ -32,10 +32,55 @@ OPERATION_ARTIFACT_TYPES = frozenset(
     {ASSERTION_RECORDS_ARTIFACT_TYPE, OPERATION_EVIDENCE_ARTIFACT_TYPE}
 )
 
+#: What a diagnosis of a failed play reads of its reading, and the order it is shown them in
+#: (#3515): how the play ended, then the errors the scripts raised, then each assertion. The
+#: errors come before the assertions because they are short and usually explain every failed
+#: assertion after them, and a play with many assertions would otherwise fill the window first.
+READING_KEYS_A_DIAGNOSIS_LEADS_WITH = (
+    "status",
+    "reason",
+    "script_errors",
+    "not_staged",
+    "named_assertion",
+    "assertions",
+)
+#: What a diagnosis is not shown (#3515). ``ran_with`` is the play's provenance: the tool's
+#: versions and digests, and a provider's own readings of its environment. None of it is a
+#: failure's cause, and a play its environment refused says so in ``status`` and ``reason``.
+READING_KEYS_A_DIAGNOSIS_IS_NOT_SHOWN = frozenset({"ran_with"})
+
+
+def reading_for_diagnosis(content: str) -> str:
+    """A reading's assertion-records document as the failure analysis is shown it (#3515).
+
+    The stored document is the record, and stays whole. This is its text for a model that has
+    to say why a play failed: how it ended, its script errors and its assertions first, and no
+    provenance, written without the stored text's indentation, since the analysis is shown a
+    fixed number of characters. A document that can't be read as one is returned as it is.
+
+    The 2.10 certification's second rehearsal: a provider's ``ran_with`` said, of a healthy
+    play, that it hadn't needed to bring its editor to the front, as a field reading ``false``.
+    The analysis named that field as a likely cause, the decision asked for acceptance to
+    require it ``true``, and the run ended as a plan defect. The cause was in the candidate."""
+    try:
+        document = json.loads(content)
+    except ValueError:
+        return content
+    if not isinstance(document, dict):
+        return content
+    shown = {key: document[key] for key in READING_KEYS_A_DIAGNOSIS_LEADS_WITH if key in document}
+    shown.update(
+        (key, value)
+        for key, value in document.items()
+        if key not in shown and key not in READING_KEYS_A_DIAGNOSIS_IS_NOT_SHOWN
+    )
+    return json.dumps(shown, separators=(",", ":"))
+
+
 #: #3049, with #3118: the most a request's staged tree may hold, in UTF-8 bytes. It travels
 #: inline, is stored with the operation and is sent again at every claim. It is the evaluation
 #: tree's own limit (``context_assembly.ARTIFACT_CONTENTS_LIMIT_BYTES``, held equal by a test),
-#: so a tree a run carries whole is never refused here. Measured on z_tower-ascension at
+#: so a tree a run carries whole is never refused here. Measured on the first played product at
 #: ``0beaac0`` (2026-11-16): its 2.3 MB of source and config, and 3.06 MB as a request on the wire.
 REQUEST_TREE_LIMIT_BYTES = 4 * 1024 * 1024
 #: #3049: the most one evidence item may hold, in UTF-8 bytes. Measured on the real Studio
@@ -151,6 +196,12 @@ class RemoteOperationRequest:
     #: dispatch, and the result echoes it. A task's operation is asked for once per send, and a
     #: newer send's request supersedes an older one's (SIP-0117 R5.6).
     dispatch_id: str
+    #: The provider's place the requesting Project plays on, as its own record pins it (#3475,
+    #: SIP-0117 R5.49): for the Studio provider, the place's non-script baseline digest. A worker
+    #: holds one place, and refuses a request that pins another, or none. Empty names none.
+    #: Required of every caller, never defaulted: a builder that forgot it is named by the type
+    #: check, not found by the worker's refusal.
+    place: str
 
 
 @dataclass(frozen=True)
@@ -341,7 +392,9 @@ def result_defects(request: RemoteOperationRequest, result: RemoteOperationResul
                 f"a script error in {error.path!r}, which the request's staged tree doesn't hold"
             )
     declared = set(request.scenario.assertions)
-    if request.scenario.named_assertion not in declared:
+    # A scenario that declares none names no criterion's assertion (SIP-0117 R5.47, #3442): only
+    # a caller that says so can freeze one, and its provider refuses it for a play.
+    if declared and request.scenario.named_assertion not in declared:
         defects.append(
             f"the request names {request.scenario.named_assertion!r} as its criterion's "
             "assertion, and its scenario doesn't declare it"

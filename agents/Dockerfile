@@ -99,6 +99,23 @@ RUN npm_pkgs="agents/instances/${AGENT_ROLE}/npm-global-packages.txt"; \
       fi; \
     fi
 
+# Install per-role pinned tools: a single binary fetched as one release and checked against a
+# pinned digest, for a tool neither apt nor npm carries (#3339). A role declares them in
+# agents/instances/<role>/pinned-tools.txt, one name per line (comments and blank lines
+# ignored), and each name has its installer here. `lune` is scripts/dev/install_lune.py: one
+# version, the sha256 of each platform's archive, and a refusal of any download that differs.
+# A name with no installer fails the build, loudly, rather than shipping a skipped check.
+COPY scripts/dev/install_lune.py ./scripts/install_lune.py
+RUN pinned="agents/instances/${AGENT_ROLE}/pinned-tools.txt"; \
+    if [ -f "$pinned" ]; then \
+      for tool in $(grep -vE '^\s*#|^\s*$' "$pinned"); do \
+        case "$tool" in \
+          lune) python scripts/install_lune.py --dest /usr/local/bin || exit 1 ;; \
+          *) echo "no installer for the pinned tool '$tool'" >&2; exit 1 ;; \
+        esac; \
+      done; \
+    fi
+
 # Cache-bust: when SOURCE_HASH changes, Docker invalidates this layer and below
 ARG SOURCE_HASH=unknown
 # #1720: the commit the image was built from (#80's source hash, `-dirty` from a modified

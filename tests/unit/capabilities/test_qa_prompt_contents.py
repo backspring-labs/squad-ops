@@ -32,6 +32,7 @@ from squadops.capabilities.handlers.cycle.qa_test import QATestHandler
 from squadops.capabilities.prompt_budget import rendered_input_tokens
 from squadops.capabilities.qa_prompt_contents import (
     CODE_UNDER_TEST_MAX_CHARS,
+    NAMED_UNDER_TEST_MAX_CHARS,
     code_under_test,
     qa_test_prompt_contents,
 )
@@ -403,10 +404,10 @@ def test_the_composer_counts_the_imported_code_the_handler_shows():
 _LUAU_TREE = {
     "run_report.md": "# Run\n",
     "src/Shared/Modules/SalePricing.luau": "return { computeSaleTotal = function() end }\n",
-    "src/Shared/Modules/LivesRules.luau": "return { New = function() end }\n",
+    "src/Shared/Modules/PlotRules.luau": "return { New = function() end }\n",
     "src/Shared/Modules/Sale.luau": "return {}\n",
     "src/Shared/Util/init.luau": "return { clamp = math.clamp }\n",
-    "tests/LivesRules.spec.luau": "local Rules = require(Shared.Modules.LivesRules)\n",
+    "tests/PlotRules.spec.luau": "local Rules = require(Shared.Modules.PlotRules)\n",
     "tests/run.luau": "-- the product's runner\n",
 }
 _LUAU_SUITE = {
@@ -433,7 +434,7 @@ async def test_a_luau_products_first_spec_is_shown_the_module_it_tests_in_luau_f
 
     section = _shown_section(prompt)
     assert _section_names(section) == [
-        "tests/LivesRules.spec.luau",
+        "tests/PlotRules.spec.luau",
         "tests/run.luau",
         "src/Shared/Modules/SalePricing.luau",
     ]
@@ -455,12 +456,12 @@ async def test_a_luau_products_first_spec_is_shown_the_module_it_tests_in_luau_f
         ),
         # As the product's own comments write an instance path.
         ("Lives in Shared > Modules > SalePricing.", ["src/Shared/Modules/SalePricing.luau"]),
-        ("the module src.Shared.Modules.LivesRules", ["src/Shared/Modules/LivesRules.luau"]),
+        ("the module src.Shared.Modules.PlotRules", ["src/Shared/Modules/PlotRules.luau"]),
         # A package's init file is its folder's module.
         ("require(Shared.Util).clamp", ["src/Shared/Util/init.luau"]),
         # Each names nothing: a tail below the source root, one word, a longer name, a shorter
         # name inside this one, and a name the tree doesn't hold.
-        ("Modules.SalePricing and Modules.LivesRules", []),
+        ("Modules.SalePricing and Modules.PlotRules", []),
         ("SalePricing computes the total", []),
         ("require(Shared.Modules.SalePricingV2)", []),
         ("require(Shared.Modules.Sal)", []),
@@ -516,7 +517,7 @@ def test_the_composer_counts_the_module_a_task_names_by_its_module_path():
     fewer = rendered_input_tokens(SimpleNamespace(task_type="qa.test", inputs=unnamed))
 
     assert list(qa_test_prompt_contents(unnamed)) == [
-        "tests/LivesRules.spec.luau",
+        "tests/PlotRules.spec.luau",
         "tests/run.luau",
     ]
     assert named > fewer
@@ -525,10 +526,10 @@ def test_the_composer_counts_the_module_a_task_names_by_its_module_path():
 #: The second #3041 capture's shape (#3146): the plan names the module by its bare name alone.
 _BARE_TREE = {
     "src/Shared/Modules/ShopDiscount.luau": "return { calcBulkDiscount = function() end }\n",
-    "src/Shared/Modules/ShopRules.luau": "return {}\n",
+    "src/Shared/Modules/StallRules.luau": "return {}\n",
     "src/Server/Services/Shop.luau": "return {}\n",
     "src/Shared/Util/init.luau": "return {}\n",
-    "tests/LivesRules.spec.luau": "-- the product's own\n",
+    "tests/PlotRules.spec.luau": "-- the product's own\n",
     "tests/run.luau": "-- the product's runner\n",
 }
 _BARE_SUITE = {
@@ -541,7 +542,7 @@ _BARE_SUITE = {
     "expected_artifacts": ["tests/criterion_T1.spec.luau"],
     "implementation_artifacts": [
         "src/Shared/Modules/ShopDiscount.luau",
-        "src/Shared/Modules/ShopRules.luau",
+        "src/Shared/Modules/StallRules.luau",
     ],
     "acceptance_criteria": ["The spec does NOT require the ShopDiscount module at file top."],
     "artifact_contents": _BARE_TREE,
@@ -557,7 +558,7 @@ async def test_a_plan_source_the_task_names_by_its_bare_name_is_shown():
     prompt = (await _composed(_BARE_SUITE, "product_neutral")).user_prompt
 
     assert _section_names(_shown_section(prompt)) == [
-        "tests/LivesRules.spec.luau",
+        "tests/PlotRules.spec.luau",
         "tests/run.luau",
         "src/Shared/Modules/ShopDiscount.luau",
     ]
@@ -593,6 +594,74 @@ def test_a_package_named_by_its_folder_is_its_init_file():
     )
 
     assert list(found) == ["src/Shared/Util/init.luau"]
+
+
+# --- #3486: a file the task names is shown whole ---------------------------------------------------
+
+#: A config module larger than an import's cap: a table of invented values, one a line.
+_LARGE_SOURCE = (
+    "return {\n" + "".join(f"\t[{n}] = {{ Goal = {n * 7 % 31} }},\n" for n in range(1, 900)) + "}\n"
+)
+
+
+async def test_a_plan_source_larger_than_an_imports_cap_is_shown_whole_to_its_suite():
+    """Entered at ``_compose_user_prompt``, the handler's own step. Bug caught: the plan's source
+    named with its size and not shown because it is past the cap for an imported file, so a suite
+    that asserts its values is written without them (#3486: nineteen values invented, on the first
+    writing and on each of three repairs)."""
+    assert len(_LARGE_SOURCE) > CODE_UNDER_TEST_MAX_CHARS
+    tree = {**_BARE_TREE, "src/Shared/Modules/ShopDiscount.luau": _LARGE_SOURCE}
+
+    prompt = (
+        await _composed({**_BARE_SUITE, "artifact_contents": tree}, "product_neutral")
+    ).user_prompt
+
+    assert _LARGE_SOURCE in prompt
+    assert "(not shown:" not in _shown_section(prompt)
+
+
+def test_named_files_past_their_cap_are_named_with_their_size_and_the_smallest_shown_first():
+    """Edge: the task names more than the prompt can show. Bugs caught: the largest shown and the
+    small ones dropped, a file cut, or one left out with no word."""
+    tree = {
+        "src/a_small.luau": "s" * 10,
+        "src/b_fits_exactly.luau": "m" * (NAMED_UNDER_TEST_MAX_CHARS - 10),
+        "src/c_past_the_cap.luau": "l" * NAMED_UNDER_TEST_MAX_CHARS,
+    }
+
+    found = code_under_test({}, tree, "Read " + ", ".join(tree) + ".")
+
+    assert found == {
+        "src/a_small.luau": tree["src/a_small.luau"],
+        "src/b_fits_exactly.luau": tree["src/b_fits_exactly.luau"],
+        "src/c_past_the_cap.luau": (
+            f"(not shown: {NAMED_UNDER_TEST_MAX_CHARS} characters, past what this prompt shows of the "
+            "files its task names)"
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("text", "shown_whole"),
+    [("Count the shots tools/play.mjs returns.", True), ("Count the shots.", False)],
+    ids=["named-and-imported", "imported-only"],
+)
+def test_a_large_file_is_shown_whole_when_the_task_names_it_and_held_to_a_size_when_only_imported(
+    text, shown_whole
+):
+    """Bugs caught: an imported file the task also names held to the import's cap, and the cap
+    lifted for every import, which is what it was set against."""
+    big = "export const play = 1;\n" * 800
+    assert CODE_UNDER_TEST_MAX_CHARS < len(big) <= NAMED_UNDER_TEST_MAX_CHARS
+    suite = {"test/a.test.js": 'import { play } from "../tools/play.mjs";\n'}
+
+    found = code_under_test(suite, {**suite, "tools/play.mjs": big}, text)
+
+    assert found == {
+        "tools/play.mjs": big
+        if shown_whole
+        else f"(not shown: {len(big)} characters, too large for this prompt)"
+    }
 
 
 # --- SIP-0112 H.39 (#3182): a product's qa.test prompt is bounded ---------------------------------

@@ -1,0 +1,19 @@
+# Skill cases `roblox-client-specs-none@1`
+#
+# The control for `roblox-client-specs@1` (SIP-0118 R5.19): the same test task on a capture whose
+# change holds no script under `src/Client`. It names nothing of any product.
+
+cases:
+  - id: qa-no-client-script
+    task_type: qa.test
+    skillset: roblox-studio-qa
+    why: >-
+      The captured test task, whose change holds no client script. The answer is the suite the
+      plan expected and nothing else: a skill that makes its author write a client spec for
+      every change would have one written here, against a script that isn't there.
+    expect:
+      accepted: true
+      emits_expected: true
+      specs_pass: true
+      discriminates: true
+      no_client_spec: true

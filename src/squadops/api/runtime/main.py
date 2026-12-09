@@ -57,6 +57,7 @@ from squadops.api.routes.cycles import (
 from squadops.api.routes.cycles.cycles import CreationPorts
 from squadops.api.routes.memory import (
     memory_records_router,
+    memory_replays_router,
     memory_router,
     memory_snapshots_router,
 )
@@ -85,7 +86,9 @@ from squadops.config import config_fingerprint, load_config, redact_config
 from squadops.config.schema import AppConfig
 from squadops.cycles.cycle_assessment import AssessorIdentity
 from squadops.execution.cycle_evidence import assess_cycle
+from squadops.execution.replay_runner import ReplayRunner, interrupt_replays_left_running
 from squadops.execution.reply_router import ReplyRouter
+from squadops.execution.task_dispatcher import TaskDispatcher
 from squadops.memory.reconcile import reconcile_recent
 from squadops.outcomes.campaign_package import campaign_interventions, campaign_outcomes
 from squadops.outcomes.proposal_reader import StoredProposalEvidence
@@ -182,6 +185,7 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(memory_router)  # SIP-0110 §0.6 (slice 3d): lessons, approvals, revocations
     app.include_router(memory_records_router)  # SIP-0110 Appendix A (#2177): the typed records
     app.include_router(memory_snapshots_router)  # Appendix A §3.7 (#2179): re-binding a unit
+    app.include_router(memory_replays_router)  # SIP-0110 §5aw (#3205): a lesson's replay check
     app.include_router(outcomes_router)  # SIP-0113 §4.3 (#2417): the intervention ledger
     app.include_router(scenarios_router)  # SIP-0113 §4.1 (#2413): held-out scenario suites
     # SIP-0113 §10p ruling 8 (#2564): a page scenario's evidence, the owner's alone
@@ -211,6 +215,7 @@ _STATE_SLOTS = (
     "memory_records",  # SIP-0110 Appendix A (#2177): notes, preferences and instructions
     "reference_resolvers",  # SIP-0110 Appendix A §3.7 (#2179 T16): @current, bound at admission
     "memory_reconcile_task",  # SIP-0110 §0.3: the observation passes; cancelled on shutdown
+    "replay_runner",  # SIP-0110 §5av (#3205): replays an API client asked for; stopped on shutdown
 )
 
 
@@ -686,6 +691,9 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
     # Read-only, last: a post-crash boot immediately names every cycle
     # stranded between workloads and its recovery command (#481).
     await detect_stranded_cycles(cycle_registry, project_registry)
+    # SIP-0110 §5av: a replay a dead process left running is settled as interrupted, since
+    # nothing is running it now. Before the runner below can start another.
+    await interrupt_replays_left_running(state.memory_store)
 
     # SIP-0109 §10: a campaign hears its cycles end, at the completion boundary. The launch it
     # writes is made by the launch service, built below; the drain is read when it is called.
@@ -844,6 +852,7 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
     state.squad_profile = squad_profile
     state.artifact_vault = artifact_vault
     state.flow_executor = flow_executor
+    state.replay_runner = _replay_runner(state, config, queue_adapter, cycle_registry)
     logger.info("SIP-0064 cycle ports + SIP-0066 orchestrator initialized")
 
     # #1157 (the LLM half of #301): the configured provider through the factory, never
@@ -1059,6 +1068,25 @@ async def _start_subsystems(app: FastAPI) -> None:
     state.memory_reconcile_task = asyncio.create_task(_reconcile_memory(state))
 
 
+def _replay_runner(state, config, queue_adapter, cycle_registry) -> ReplayRunner:
+    """SIP-0110 §5av (#3205): the runner of replays an API client asks for. It sends each part
+    of a replay to the agent of its role through a dispatcher of its own, on the runtime's
+    queue and reply router and held to the deploy's per-task wait. Its dispatcher has no
+    cancellation probe, workflow tracker or envelope recorder: a replay belongs to no run,
+    shows in no flow, and records no envelope."""
+    dispatcher = TaskDispatcher(
+        queue=queue_adapter,
+        reply_router=state.reply_router,
+        task_timeout=config.task_timeout_seconds(),
+    )
+    return ReplayRunner(
+        store=state.memory_store,
+        cycle_registry=cycle_registry,
+        dispatch=dispatcher.dispatch_task,
+        framework_git_sha=resolve_git_sha() or "unknown",
+    )
+
+
 def _init_memory(state, config, pool) -> None:
     """SIP-0110 (the 2.2 plan's D13): Cross-Cycle Memory's store, beside the cycle registry and
     selected by its required provider."""
@@ -1198,6 +1226,10 @@ async def _stop_work(state) -> None:
     # tick can't race a closing connection.
     if state.duty_scheduler is not None:
         await state.duty_scheduler.stop()
+    # SIP-0110 §5av: each replay this process runs is settled as interrupted while the store
+    # can still be written.
+    if state.replay_runner is not None:
+        await state.replay_runner.stop()
     if state.health_checker:
         state.health_checker._reconciliation_running = False
     if state.reconciliation_task:

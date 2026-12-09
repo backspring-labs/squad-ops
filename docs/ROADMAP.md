@@ -23,7 +23,30 @@ Each even-minor consumer sits strictly behind the release that earns its trust: 
 
 ## Release Timeline
 
-### v2.9.1 (2026-11-29) — Current — what the 2.9 certification window met, fixed small
+### v2.10.0 (2026-12-08) — Current — a squad's tools for gameplay changes, with the certification claim not met
+
+**v2.10.0, a feature release** (`docs/plans/2-10-0-plan.md`, adopted 2026-11-29; the cut record is
+`docs/plans/verification-sets/2-10-0-cut-record.md`):
+- **the claim is not met.** No supervised Campaign made three consecutive improvements to the game. The counted
+  Campaign accepted none of one attempted: no item of its goal set could be proved by a scripted play, which the lanes
+  hadn't checked. A second attempt stopped at rehearsal: a change adding a new interaction was built with a different
+  fault in each of three rounds, and the repair path found none of them (`2-10-0-certification-record.md`). The owner
+  cut the line with that on the record, and the certification is a separate run after the cut;
+- **all twelve headline items shipped:** a move to a named place or state with its arrival read (SIP-0117 R5.40),
+  readings compared across steps (R5.41), a map of the place for the proposer (R5.39), screenshots tied to their play
+  (R5.43), a headless harness for the framework's client modules (SIP-0118), declared coverage gaps and mechanical
+  checks at the proposal seam (SIP-0109 §24ek), a compile check before any play (SIP-0118 R5.13), a lesson replay an
+  API client can run (#3205) and the supplied lesson's correction (SIP-0110 §5as);
+- **Phase 0 measured and kept the stack:** TensorFold 1.3.7 and Flash Next were each compared with the 27B on
+  TensorFold 0.6.6, neither was eligible on its frozen recipe, and the owner kept the current stack (SIP-0111 §9z).
+  The production recipe at two streams was qualified first;
+- **a Project pins the place it plays on,** and a worker counts only for the place it holds (R5.49);
+- **what the certification attempts fixed:** a walk that stops short is asked again (R5.50), a play re-run carries its
+  place (R5.51), and the failure analysis is shown a failed play's outcome and script errors (R5.52);
+- **what it isn't:** evidence that a squad can deliver a gameplay increment under supervision. That is still to be
+  shown.
+
+### v2.9.1 (2026-11-29) — what the 2.9 certification window met, fixed small
 
 **v2.9.1, the 2.9 line's first patch** (`docs/plans/2-9-1-plan.md`, adopted 2026-11-28; the cut record is
 `docs/plans/verification-sets/2-9-1-cut-record.md`):
@@ -1202,7 +1225,7 @@ The following areas are identified for future work but do not block 1.0 readines
 | 2.7 | stabilization, feature-free by rule, **shipped 2026-11-10** (the cut record: `docs/plans/verification-sets/2-7-0-cut-record.md`); **the plan, adopted 2026-11-08** (R1–R9 ruled by the owner), is `docs/plans/2-7-0-plan.md`: the 2.6 line's debts closed. A verdict says what happened (D1, #2933, and the page and criterion readers); a run survives a power loss, a reboot or a redelivered task (#2931, #2932); the overnight soak, scripted on `z_shelfnote`, is a release gate (#2495, #2892); an accepted product increment read end to end on `z_continuum` (#2827) | **one named exception (R2):** a merged contribution syncs its Project (#2862). **Moved to 2.8 (R1, R2):** #2287, #2421, #950, #2781, #2709's lifecycle operations and #2954, so SIP-0112 stays open. **Deferred (R5):** #2782, to the next evaluator cut. Expected: 25 of the 44 issues open at the plan, 20 by work and 5 administrative |
 | 2.8 | **Game development: a squad develops and tests a Roblox game** (SIP-0116 Agent Skillsets, SIP-0117 Game Development Platform, SIP-0118 Game Development Capability Packs; the headline), **shipped 2026-11-18** | **the plan, adopted 2026-11-11** (#3051, after an outside review; the nine decisions ruled and the lanes reconciled), is `docs/plans/2-8-0-plan.md`. **The claim:** two consecutive increments of a private copy of Tower Ascension accepted on Studio play evidence, each criterion's named assertion executed and failing on the baseline and passing on the candidate, with a repair diagnostic labelled apart. A go, narrow or stop gate on the Studio adapter, each with its own cut evidence. **Rides along:** #2954, #2287, #2421. **Moved to 2.10 (decision 9):** #2709, #950, #2781 |
 | 2.9 | **Stabilization, feature-free by rule: execution evidence a supervised Roblox Campaign can trust, an unattended worker that is safe, and faster plays**, **shipped 2026-11-28** (the cut record: `docs/plans/verification-sets/2-9-0-cut-record.md`) | **the plan, adopted 2026-11-26** (#3249, revision 3, after the owner's outside review of revision 1; rulings D1–D16), is `docs/plans/2-9-0-plan.md`. **The claim:** a recorded result says what ran, what failed and why; an abort, a cancel and a recovery behave deterministically; a dedicated worker plays with nobody at the Mac and never overrides a person; the median play is at least 20% faster on a matched set, or the record says why not. What a squad can be asked to build is unchanged. **Operational truth:** #3235, #3236, #3224, #3244, #3128, #3000, #3110. **Candidate evaluation:** #3200, #3182, #3240, #3243, #3230. **Unattended running and speed:** #3193, #3250. **Dependencies:** #3101, landed before the first live window. **Two lanes,** the Spark and the MacBook, split by host (the plan's §11). **To 2.10:** the game-development capabilities and the certification Campaign |
-| 2.10 | **A supervised Campaign improves a playable Roblox game** (SIP-0117, SIP-0118, SIP-0109 and SIP-0110 amendments; the headline), **in progress** | **the plan, adopted 2026-11-29** (#3308, revision 3, after the owner's outside review of revision 2; D1–D8 ruled as recommended), is `docs/plans/2-10-0-plan.md`. **Phase 0 opens the line:** the inference stack is qualified and compared (TensorFold 1.3.7 against 0.6.6 on the 27B, and Flash Next against the 27B on it; SIP-0111 §9o, #3310), and it ends at the decision on the engine and the model, which may keep the current stack. The MacBook lane builds the headline beside it. **The claim:** a supervised Campaign makes three consecutive useful improvements to a private copy of a Roblox game, at least two changing gameplay and one extending an earlier increment, each verified by play and replayed against the earlier increments' frozen criteria, with a seeded gameplay defect recovered and every attempt, return, repair, escalation and intervention on the record |
+| 2.10 | **A supervised Campaign improves a playable Roblox game** (SIP-0117, SIP-0118, SIP-0109 and SIP-0110 amendments; the headline), **shipped 2026-12-08 with its claim not met** (the cut record: `docs/plans/verification-sets/2-10-0-cut-record.md`) | **the plan, adopted 2026-11-29** (#3308, revision 3, after the owner's outside review of revision 2; D1–D8 ruled as recommended), is `docs/plans/2-10-0-plan.md`. **Phase 0 opens the line:** the inference stack is qualified and compared (TensorFold 1.3.7 against 0.6.6 on the 27B, and Flash Next against the 27B on it; SIP-0111 §9o, #3310), and it ends at the decision on the engine and the model, which may keep the current stack. **Phase 0 ended on 2026-12-03:** neither candidate was eligible on its frozen recipe, and the owner kept the 27B on TensorFold 0.6.6 ("let's stick with 27b on 0.6.6; we can revisit later"; SIP-0111 §9z). The rest of the line runs on that stack. The MacBook lane builds the headline beside it. **The claim:** a supervised Campaign makes three consecutive useful improvements to a private copy of a Roblox game, at least two changing gameplay and one extending an earlier increment, each verified by play and replayed against the earlier increments' frozen criteria, with a seeded gameplay defect recovered and every attempt, return, repair, escalation and intervention on the record |
 
 **3.x: agents running continuously in the world (duty mode).** Deferred here by ruling, and placed by 3.0's plan:
 - SIP-0088 Agent Runtime Modes (umbrella);
@@ -1250,10 +1273,10 @@ The following areas are identified for future work but do not block 1.0 readines
 
 ## Stats
 
-*As of 2026-11-29 (v2.9.1):*
+*As of 2026-12-08 (v2.10.0):*
 
-- **Framework version**: 2.9.1
-- **SIPs** (2026-11-29, after the 2.9.1 sweep, which promoted none; unchanged since the 2.8.0 sweep, which promoted SIP-0116): 71 implemented, 16 accepted (SIP-0088, 0090–0093, 0101, 0102, 0105, 0109–0113, 0115, 0117, 0118), 34 deprecated, plus the unnumbered proposals indexed in `sips/PORTFOLIO.md`
+- **Framework version**: 2.10.0
+- **SIPs** (2026-12-08, after the 2.10.0 sweep, which promoted none; unchanged since the 2.8.0 sweep, which promoted SIP-0116): 71 implemented, 16 accepted (SIP-0088, 0090–0093, 0101, 0102, 0105, 0109–0113, 0115, 0117, 0118), 34 deprecated, plus the unnumbered proposals indexed in `sips/PORTFOLIO.md`
 - **Tests**: 10,000+ passing in the regression suite (all of `tests/unit`, #1316)
 - **Python source**: ~109,000 lines measured 2026-09-17 (`src/` ~84,000 + `adapters/` ~25,000; ~168,000 test lines; ~144,000 lines of Markdown under `docs/` and `sips/`)
 - **~6 months** from initial repo (2025-09-20) to 1.0.0 release (2026-03-10)

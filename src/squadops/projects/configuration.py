@@ -19,6 +19,7 @@ from squadops.projects.development_configuration import (
     DevelopmentConfiguration,
     discover_instruction_sources,
     parse_package_roots,
+    parse_place_states,
     parse_reserved_paths,
     parse_technical,
     submission_digest,
@@ -58,6 +59,7 @@ async def configure_project(
     project_type, target, stack, commands = parse_technical(technical)
     package_roots = parse_package_roots(technical)
     reserved = parse_reserved_paths(technical)
+    place_states = parse_place_states(technical)
     await _check_stack(registry, project_id, stack)
     tree = await baseline_tree(
         repository, project_id, project.source.repo_uri, project.source.base_ref, commit
@@ -77,6 +79,7 @@ async def configure_project(
         quality_contract_ref=quality.get("contract_ref"),
         package_roots=package_roots,
         reserved_paths=reserved,
+        place_states=place_states,
     )
     return await registry.record_development_configuration(
         configuration,

@@ -355,6 +355,16 @@ class MemoryCycleRegistry(CycleRegistryPort):
         recorded = self._authoring_envelopes.get(run_id, {})
         return sorted((copy.deepcopy(e) for e in recorded.values()), key=lambda e: e["captured_at"])
 
+    async def get_authoring_envelopes(self, envelope_ids: Sequence[str]) -> list[dict[str, Any]]:
+        wanted = set(envelope_ids)
+        found = [
+            (key, copy.deepcopy(envelope))
+            for recorded in self._authoring_envelopes.values()
+            for key, envelope in recorded.items()
+            if key in wanted
+        ]
+        return [e for _key, e in sorted(found, key=lambda pair: (pair[1]["captured_at"], pair[0]))]
+
     async def record_failure_records(
         self, cycle_id: str, last_run_id: str, records: tuple[FailureRecord, ...]
     ) -> int:

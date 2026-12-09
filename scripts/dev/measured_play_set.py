@@ -455,8 +455,10 @@ def set_requests(
     scenario: Any,
     provider: str,
     operation: str,
+    place: str,
 ) -> list[RemoteOperationRequest]:
-    """The set's requests: one frozen scenario on one staged tree, each its own task and send.
+    """The set's requests: one frozen scenario on one staged tree, each its own task and send,
+    each pinning the Project's ``place`` (#3475).
     ``run`` tells this run of the label from an earlier one, whose sends the registry still
     holds and would answer with."""
     from squadops.remote_execution.scenario import staged_revision
@@ -474,6 +476,7 @@ def set_requests(
             scenario=scenario,
             task_id=f"{OWNER_PREFIX}{label}:{run}:play-{index:02d}",
             dispatch_id=f"{OWNER_PREFIX}{label}:{run}:play-{index:02d}:send-1",
+            place=place,
         )
         for index in range(1, plays + 1)
     ]
@@ -507,6 +510,9 @@ class RuntimePorts:
     provider: str
     operation: str
     vocabulary: Any
+    #: The place the Project plays on, as its current Development Configuration names it
+    #: (#3475), which every play pins.
+    place: str
 
 
 @asynccontextmanager
@@ -522,6 +528,7 @@ async def runtime_ports(project_id: str, commit: str) -> AsyncIterator[RuntimePo
     from adapters.tools.factory import create_source_repository
     from squadops.bootstrap.secrets import secret_provider_for
     from squadops.config import load_config
+    from squadops.cycles.models import DevelopmentConfigurationNotFoundError
     from squadops.projects.configuration import baseline_tree
     from squadops.projects.registration import LocatorPolicy
     from squadops.remote_execution.registry import WorkerRegistry
@@ -545,6 +552,17 @@ async def runtime_ports(project_id: str, commit: str) -> AsyncIterator[RuntimePo
             committer_email=config.projects.committer_email,
         )
         project = await projects.get_project(project_id)
+        # #3475: the place the Project's current configuration names. One that names none, or
+        # can't be read, stops the set here, naming it: every play would be refused.
+        try:
+            place = (await projects.get_development_configuration(project_id)).pinned_place
+        except DevelopmentConfigurationNotFoundError as e:
+            raise RuntimeError(f"Project {project_id}'s place can't be read: {e}") from e
+        if not place:
+            raise RuntimeError(
+                f"Project {project_id}'s place states name no place it plays on "
+                "(squadops.place_states/2), so the worker would refuse every play"
+            )
         checkout = await baseline_tree(
             repository, project_id, project.source.repo_uri, project.source.base_ref, commit
         )
@@ -552,7 +570,7 @@ async def runtime_ports(project_id: str, commit: str) -> AsyncIterator[RuntimePo
         store = create_worker_registry_store("postgres", pool=pool)
         yield RuntimePorts(
             WorkerRegistry(store), store, checkout.commit, staged, not_staged,
-            PROVIDER, OPERATION, VOCABULARY,
+            PROVIDER, OPERATION, VOCABULARY, place,
         )  # fmt: skip
     finally:
         await pool.close()
@@ -575,7 +593,9 @@ async def _play(args: argparse.Namespace) -> int:
         async with runtime_ports(args.project, args.commit) as ports:
             if args.dry_run:
                 # Everything the set needs, read and said, and nothing queued.
-                no_worker = await ports.registry.no_worker_for(ports.provider, ports.operation)
+                no_worker = await ports.registry.no_worker_for(
+                    ports.provider, ports.operation, place=ports.place
+                )
                 print(
                     json.dumps(
                         {
@@ -594,7 +614,7 @@ async def _play(args: argparse.Namespace) -> int:
             requests = set_requests(
                 args.label, run, args.plays,
                 source_files=ports.staged, scenario=scenario,
-                provider=ports.provider, operation=ports.operation,
+                provider=ports.provider, operation=ports.operation, place=ports.place,
             )  # fmt: skip
             plays, stopped = await run_set(
                 ports.registry,

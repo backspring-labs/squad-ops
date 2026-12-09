@@ -4,7 +4,7 @@ SIP-0117 R5.13).
 Entered at ``derive_profile``, what a baseline capture calls. Two layouts, both run by a runner
 script in the product's own tree (``lune run tests/run.luau``):
 - a Rojo project, whose ``default.project.json`` names the sources;
-- Roblox's Script Sync, as ``z_tower-ascension`` is laid out: ``src/Server``, ``src/Shared`` and
+- Roblox's Script Sync, as the first played product is laid out: ``src/Server``, ``src/Shared`` and
   ``src/Client`` with its own suffixes, and no project file (the MacBook lane's read, ``ddfd2cf``).
 
 What bugs would these catch?
@@ -46,11 +46,11 @@ _ROJO = {
         }
     ).encode(),
     "src/shared/Scoreboard.luau": b"return {}\n",
-    "src/server/Main.server.luau": b"",
+    "src/server/Boot.server.luau": b"",
     "tests/run.luau": b"",
     "tests/Scoreboard.spec.luau": SPEC,
 }
-#: z_tower-ascension's shape: Script Sync, its own suffixes, no project file.
+#: the first played product's shape: Script Sync, its own suffixes, no project file.
 _SCRIPT_SYNC = {
     "src/Server/Game.server.luau": b"",
     "src/Shared/Scoreboard.luau": b"return {}\n",
@@ -139,12 +139,12 @@ def test_a_lune_call_that_runs_no_script_is_no_runner_and_the_specs_are_unclasse
 
 # --- H.33 (#3134): the package roots a Luau product declares -------------------------------------
 
-#: z_tower's shape around its roots: art/ holds Luau that is Studio tooling, never synced (the
+#: the first played product's shape around its roots: art/ holds Luau that is Studio tooling, never synced (the
 #: MacBook lane's read of 0beaac0), so "every folder holding Luau" would name it a package.
 _SYNCED_AND_TOOLING = {
     **_SCRIPT_SYNC,
-    "art/blender/studio_pull.luau": b"",
-    "art/studio-bridge/TABridge.luau": b"",
+    "art/tools/export_mesh.luau": b"",
+    "art/bridge/GardenBridge.luau": b"",
 }
 
 
@@ -183,11 +183,11 @@ def test_a_luau_product_that_declares_no_roots_has_no_package_surface_and_no_gap
 @pytest.mark.parametrize(
     ("surface", "admitted"),
     [
-        ("Shared.Modules.ShopRules", True),
+        ("Shared.Modules.StallRules", True),
         # A new module inside a declared package passes by prefix, as a name in a Python one does.
         ("Shared.Modules.Pricing", True),
         ("Shared", True),
-        ("blender.studio_pull", False),
+        ("tools.export_mesh", False),
         ("SharedModules.X", False),
     ],
 )

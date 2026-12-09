@@ -210,7 +210,8 @@ def psql(sql: str) -> str:
 
 
 def box_work() -> list[str]:
-    """What holds the box: runs in flight and open campaigns. Empty means the switch may hold it."""
+    """What holds the box: runs in flight, open campaigns, a lease and running replays. Empty
+    means the switch may hold it."""
     held = []
     runs = psql("select count(*) from cycle_runs where status in ('running','queued','paused')")
     if runs != "0":
@@ -226,6 +227,13 @@ def box_work() -> list[str]:
     )
     if lease:
         held.append(f"the {lease} holds the box's lease")
+    # SIP-0110 §5av (#3205): a replay the runtime is running authors on the engine, in no run
+    # and no campaign. A switch under it would end it interrupted.
+    # A database migrated before the replay store holds no such table, and so no replay.
+    if psql("select to_regclass('public.memory_replays') is not null") == "t":
+        replays = psql("select count(*) from memory_replays where state = 'running'")
+        if replays != "0":
+            held.append(f"{replays} replay(s) running")
     return held
 
 
@@ -262,6 +270,32 @@ def resident_recipe() -> Path | None:
 def container_running(name: str) -> bool:
     proc = run("docker", "inspect", "-f", "{{.State.Running}}", name, check=False)
     return proc.returncode == 0 and proc.stdout.strip() == "true"
+
+
+def startup_failure(name: str) -> str | None:
+    """Why a starting container can't come up, or None while it still may. Docker reports a
+    container in a restart loop as running between attempts, so its restart count is what tells an
+    engine that refused its command line from one still loading (#3405: a refused flag
+    restart-looped for the whole 2,400 s ready timeout, 2026-12-02). The engine's last lines go in
+    the failure, since they are the reason."""
+    proc = run(
+        "docker",
+        "inspect",
+        "-f",
+        "{{.State.Running}} {{.State.Restarting}} {{.RestartCount}}",
+        name,
+        check=False,
+    )
+    fields = proc.stdout.split()
+    if proc.returncode != 0 or len(fields) != 3 or fields[0] != "true":
+        why = "tensorfold exited during startup"
+    elif fields[1] == "true" or fields[2] != "0":
+        why = f"tensorfold exited during startup and Docker restarted it ({fields[2]} restarts)"
+    else:
+        return None
+    logs = run("docker", "logs", "--tail", "20", name, check=False)
+    said = [line.strip() for line in (logs.stdout + logs.stderr).splitlines() if line.strip()]
+    return f"{why}: {' | '.join(said[-3:])[-350:]}" if said else f"{why} (its log is empty)"
 
 
 def wait_released(rec: Record, step: str, timeout: float = 180) -> None:
@@ -463,8 +497,9 @@ def start_tensorfold(rec: Record, recipe: dict[str, Any], ready_timeout: float) 
     deadline = time.monotonic() + ready_timeout
     unauthorized = 0
     while time.monotonic() < deadline:
-        if not container_running(TF_CONTAINER):
-            raise SwitchFailed("tensorfold exited during startup (see the record's log)")
+        failure = startup_failure(TF_CONTAINER)
+        if failure:
+            raise SwitchFailed(failure)
         try:
             resp = tf_get("/v1/models")
             if resp.status_code == 200:

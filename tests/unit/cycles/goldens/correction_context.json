@@ -74,6 +74,10 @@
        "summary": "1/2 checks passed"
       }
      },
+     "implementation_artifacts": [
+      "backend/routes.py",
+      "backend/models.py"
+     ],
      "max_correction_attempts": 3,
      "prd": "PRD-CONTENT",
      "prior_outputs": {
@@ -214,6 +218,10 @@
       "- `.dockerignore`",
       "- `frontend/src/api.js` \u2014 classes `ApiError(code, message, status)`; functions `apiFetch(path, options = {})`",
       "- `frontend/src/App.jsx` \u2014 its own imports `./views/CreateRunView.jsx`, `./views/RunDetailView.jsx`, `./views/RunsListView.jsx`, `react-router-dom`"
+     ],
+     "implementation_artifacts": [
+      "backend/routes.py",
+      "backend/models.py"
      ],
      "max_correction_attempts": 3,
      "model_surface": [

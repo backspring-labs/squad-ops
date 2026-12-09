@@ -186,35 +186,36 @@ class TestRevising:
 
 # --- §10h: a result seen in a play session is observed on a scenario ---------------------------
 
-#: The goal set the owner approved for z_tower-ascension on 2026-11-17 (#3042), as written.
+#: A played product's goal set, in the shape #3042 registered one: every result is seen in a play
+#: session. The game and its results are invented.
 _PLAYED = """
-goal: A player in the lobby can tell at a glance where to go and how long they have been playing
+goal: A player in the garden can tell at a glance which plot is ready and what day it is
 expected_results:
-  - id: ER-lobby-hint
-    statement: While the player stands in the lobby, the HUD shows one line telling them to step into the portal. On a floor the line is gone
-    surface: {kind: scenario, ref: the HUD in a play session}
-  - id: ER-session-clock
-    statement: The HUD shows how long this play session has lasted, in minutes and seconds, and the time advances
-    surface: {kind: scenario, ref: the HUD in a play session}
+  - id: ER-ready-marker
+    statement: While a plot's crop is ripe, a marker floats over the plot. Once it is harvested the marker is gone
+    surface: {kind: scenario, ref: the garden in a play session}
+  - id: ER-day-counter
+    statement: The screen shows the garden's day as a whole number, and it goes up by one at each dawn
+    surface: {kind: scenario, ref: the garden in a play session}
 constraints:
   - Nothing a player's save holds is added, renamed, moved or removed
-  - "Scripts only: nothing is built in Studio, and each new HUD element is created in code from Client/UI/Theme"
-  - Each rule that only computes (which line to show, how a duration is written) is a module the headless tests load
-  - No existing HUD element changes its text
+  - "Scripts only: nothing is built in Studio, and each new screen element is created in code"
+  - Each rule that only computes (whether a crop is ripe, which day it is) is a module the headless tests load
+  - No existing screen element changes its text
 out_of_scope:
   - Sound
-  - Anything that needs a fight, a second player or a saved value to observe
-  - Time played across sessions
+  - Anything that needs a second player or a saved value to observe
+  - Days counted across sessions
 backlog:
   - id: B-1
-    title: The lobby hint
-    description: In the lobby the HUD shows "Step into the portal to climb". It is hidden on a floor.
-    serves: [ER-lobby-hint]
+    title: The ripe marker
+    description: A ripe plot shows a marker over it. The marker is hidden once the plot is harvested.
+    serves: [ER-ready-marker]
     size: one increment
   - id: B-2
-    title: The session clock
-    description: The HUD shows the time since the session began as m:ss, such as 1:05, and counts up each second.
-    serves: [ER-session-clock]
+    title: The day counter
+    description: The screen shows "Day 3", and the number goes up at each dawn.
+    serves: [ER-day-counter]
     size: one increment
 """
 
@@ -232,12 +233,12 @@ def test_a_goal_set_whose_results_are_seen_in_play_is_read_as_written():
     assert [
         (r.id, r.surface.kind, r.surface.ref, r.surface.reason) for r in parsed.expected_results
     ] == [
-        ("ER-lobby-hint", "scenario", "the HUD in a play session", None),
-        ("ER-session-clock", "scenario", "the HUD in a play session", None),
+        ("ER-ready-marker", "scenario", "the garden in a play session", None),
+        ("ER-day-counter", "scenario", "the garden in a play session", None),
     ]
     assert [(b.id, b.serves) for b in parsed.backlog] == [
-        ("B-1", ("ER-lobby-hint",)),
-        ("B-2", ("ER-session-clock",)),
+        ("B-1", ("ER-ready-marker",)),
+        ("B-2", ("ER-day-counter",)),
     ]
     assert parsed.to_document() == {"api_version": API_VERSION, **doc, "candidates": []}
 

@@ -32,6 +32,7 @@ real one.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -485,7 +486,7 @@ def _luau_text_drops_a_word(path: str, body: str, product: Mapping[str, str] | N
 
     **A text the product already holds is left alone** (#3208). ``product`` is the text the
     product holds for each path, and a literal on a line its file already has is an existing
-    element's, which no criterion of this change reads. On z_tower's HUD the file's first text
+    element's, which no criterion of this change reads. On the first played product's HUD the file's first text
     is the level label, 146 lines above the hint the diagnostic's increment added: the cut
     landed there, the scenario passed and no repair was asked for. A path ``product`` doesn't
     hold is a new file, and every line of it is the change's."""
@@ -527,22 +528,117 @@ def _luau_player_text_drops_a_word(content: str, product: Mapping[str, str] | No
     return content
 
 
+#: #3452: a script the engine runs on the server. A headless spec loads none.
+_LUAU_SERVER = re.compile(r"(?:^|/)Server/|\.server\.luau?$")
+#: A whole number of two or more, as code writes one: never part of a name, a decimal, a hex
+#: literal or an index. 0 and 1 are left: they are flags, first items and identities far more
+#: often than a rule's value.
+_LUAU_WHOLE = re.compile(r"(?<![\w.\[])(?P<n>[2-9]|[1-9]\d+)(?![\w.\]])")
+#: A line whose numbers place, size, colour or time something, and state no rule a player meets.
+_LUAU_NOT_A_RULE = re.compile(
+    r"\b(?:UDim2?|Vector[23]|Color3|CFrame|Rect|TweenInfo|NumberRange|NumberSequence|"
+    r"BrickColor|Font|Enum|task|wait|delay|tick|random)\b|\bfrom(?:RGB|HSV|Scale|Offset)\b"
+    r"|^\s*for\b"
+    # An engine property that sizes, layers or fades what is shown. Found on stored emissions of
+    # this product's increments: the first number two of them added was a label's text size.
+    r"|\.(?:\w*Size\w*|\w*Transparency|\w*Padding\w*|\w*Radius|\w*Thickness|ZIndex|LayoutOrder|"
+    r"DisplayOrder|Rotation|LineHeight|Volume|PlaybackSpeed|FieldOfView|Brightness)\s*="
+)
+#: A line that computes or decides something: it assigns, compares, does arithmetic or returns.
+_LUAU_COMPUTES = re.compile(r"[=<>+\-*/%]|\breturn\b")
+
+
+def _luau_rule_number_changed(
+    path: str, body: str, product: Mapping[str, str] | None = None
+) -> str:
+    """``body`` with the first rule's number the change adds raised by one, or unchanged.
+
+    The certification's seeded gameplay defect (#3452): a rule that plays and is wrong, such as
+    a reward of 6 where its criterion's scenario reads 5. The candidate still loads and plays,
+    and the assertion executes and fails with the two values side by side, which is what the
+    run's correction is shown.
+
+    **What is a rule's number here:** a whole number of two or more, on a code line that assigns,
+    compares, computes or returns, outside every string and comment. A line that places, sizes,
+    colours or times something is passed over, and so is a loop's header: a changed bound more
+    often breaks the script than changes what a player meets.
+
+    **A line the product already holds is left alone,** as ``_luau_text_drops_a_word`` leaves
+    one (#3208): a number on it is an existing rule's, which no criterion of this change reads."""
+    if not _LUAU_SOURCE.search(path) or _is_suite_path(path):
+        return body
+    held = _held_lines((product or {}).get(path))
+    lines = body.split("\n")
+    for i, line in enumerate(lines):
+        if line.strip() in held:
+            continue
+        code = _luau_code(line)
+        bare = _LUAU_STRING.sub(lambda m: " " * len(m.group(0)), code)
+        if _LUAU_NOT_A_RULE.search(bare) or not _LUAU_COMPUTES.search(bare):
+            continue
+        number = _LUAU_WHOLE.search(bare)
+        if number is None:
+            continue
+        raised = str(int(number.group("n")) + 1)
+        lines[i] = line[: number.start("n")] + raised + line[number.end("n") :]
+        return "\n".join(lines)
+    return body
+
+
+def _luau_rule_number_is_off_by_one(content: str, product: Mapping[str, str] | None = None) -> str:
+    """The emission with one file's rule number raised (``_luau_rule_number_changed``): the first
+    server script that adds one, since a headless spec loads none and a play is then the
+    verifier that meets it; failing that the first client script; failing that the first other
+    Luau source, which a spec may meet before any play does."""
+    blocks = [
+        m
+        for m in _ADDRESSED_BLOCK.finditer(content)
+        if _LUAU_SOURCE.search(m.group("info").partition(":")[2])
+    ]
+
+    def rank(block: re.Match[str]) -> int:
+        path = block.group("info").partition(":")[2]
+        return 0 if _LUAU_SERVER.search(path) else 1 if _LUAU_CLIENT.search(path) else 2
+
+    for block in sorted(blocks, key=rank):
+        body = block.group("body")
+        faulted = _luau_rule_number_changed(block.group("info").partition(":")[2], body, product)
+        if faulted != body:
+            return content[: block.start("body")] + faulted + content[block.end("body") :]
+    return content
+
+
 #: #3222 (the 2.8.1 plan's item 5): the line a client script gets, which throws where the engine loads
 #: the script and nowhere else. ``typeof(game)`` is ``"Instance"`` only where ``game`` is the
-#: engine's DataModel: the product's headless loader builds ``game`` as a table (z_tower's
-#: ``tests/loader.luau``), so its specs load the file and pass, and only the play meets the throw.
+#: engine's DataModel: the product's headless loader builds ``game`` as a table (the first played product's
+#: ``tests/harness.luau``), so its specs load the file and pass, and only the play meets the throw.
 #: Named for the marker, so a console line or a diff reads as injected, never as the squad's.
+#:
+#: #3272: the thrown text ends with its run's own mark (``run_mark``), which ``inject`` puts in
+#: place of :data:`RUN_MARK_UNSET`. A play's reading then names an error no other run threw, so
+#: a later prompt that holds the mark was told about this run's failure and no other's.
+RUN_MARK_UNSET = "run mark unset"
 LUAU_CLIENT_THROW = (
     f'if typeof(game) == "Instance" then error("{INJECTED_CLAIM_MARKER} (#3222): the client '
-    'stops at start") end'
+    f'stops at start [{RUN_MARK_UNSET}]") end'
 )
+_RUN_ID = re.compile(r"run_[0-9a-f]+")
+
+
+def run_mark(task_id: str) -> str:
+    """The mark an injected fault's own text carries for the run ``task_id`` belongs to: twelve
+    hex digits of the run id's digest, so every task of a run gives the same one and a reader
+    can work it out from a task id alone. A task id that names no run is marked by itself."""
+    run = _RUN_ID.search(task_id)
+    digest = hashlib.sha256((run.group(0) if run else task_id).encode()).hexdigest()
+    return f"run mark {digest[:12]}"
 
 
 def _luau_client_throws_at_start(content: str) -> str:
     """The emission with its first client script made to throw where the engine loads it, or
     unchanged when the change touches no client script.
 
-    Rehearsal 3's B-2 shape (#3200): the candidate's ``HUD.luau`` threw at the client's start, so
+    Rehearsal 3's B-2 shape (#3200): the candidate's ``Scoreboard.luau`` threw at the client's start, so
     the title screen never appeared and every play read ``setup_failed`` where the baseline's had
     been met. Not executed, so the cycle reads ``blocked_unverified`` and a Campaign routes it to
     §10 row 8, which is what the diagnostic is about. A spec that failed would read ``rejected``
@@ -859,13 +955,29 @@ FAULTS: dict[str, Fault] = {
         "same scenario, by digest, passes",
         stacks=PLAYED_PROFILES,
     ),
+    # #3452, the 2.10 certification's seeded gameplay defect: a rule that plays and is wrong.
+    # A campaign's increments declare it through `campaign-increment-source-wrong-rule`.
+    "luau_rule_number_off_by_one": Fault(
+        task=TaskType.DEVELOPMENT_DEVELOP,
+        transform=_luau_rule_number_is_off_by_one,
+        product_transform=_luau_rule_number_is_off_by_one,
+        found_in="#3452 — no roll produced it: modelled on #3170's wrong-text fault, with the "
+        "defect in a rule's value where that one's is in a text",
+        exercises="the 2.10 certification's seeded defect: the increment's frozen play scenario "
+        "executes and fails on the candidate with the rule's wrong value, the run's correction "
+        "repairs the seeded line, and the same scenario, by digest, passes",
+        stacks=PLAYED_PROFILES,
+        # A Campaign-level repair or retry of the increment builds clean, as #3222's does: the
+        # defect is the first candidate's, and what follows it is the recovery.
+        bound_cycles=False,
+    ),
     # #3222, the 2.8.1 plan's item 5: the Campaign-level repair at §10 row 8 on a played product.
     # A campaign's increments declare it through `campaign-increment-source-client-stops`.
     "luau_client_throws_at_start": Fault(
         task=TaskType.DEVELOPMENT_DEVELOP,
         transform=_luau_client_throws_at_start,
         found_in="#3200 — the 2.8 demonstration's rehearsal 3, B-2 (cyc_4c0ec08c327d): the "
-        "candidate's HUD.luau threw at the client's start and every play read setup_failed",
+        "candidate's Scoreboard.luau threw at the client's start and every play read setup_failed",
         exercises="#3222: the increment's plays read not executed where the baseline's setup was "
         "met, the cycle ends blocked_unverified, the Campaign routes §10 row 8, and its repair "
         "cycle, built without the fault, passes the same frozen scenarios",
@@ -1179,6 +1291,8 @@ def inject(
             if fault.product_transform is not None
             else fault.transform(content)
         )
+        if faulted != content:
+            faulted = faulted.replace(RUN_MARK_UNSET, run_mark(task_id))
         if faulted == content:
             # #1300: "applied" and "applied and inert" used to print the same word, so a
             # fault that could not bite read as an exercise. The only signal was the two

@@ -289,7 +289,7 @@ The two largest files (about 28 KB and 31 KB) were left out on purpose.
   the live place (S1). The copy's repository gained one local commit taking the game's 5 newer scripts.
 
 **Registered as a Project (phase 2g, #3042; the Spark, 2026-11-15).** The owner merged the copy's PR #1 at
-`0beaac09`. The PR added the headless runner (`tests/run.luau`, `tests/loader.luau`), 9 `LivesRules` specs, and the
+`0beaac09`. The PR added the headless runner (`tests/run.luau` and its loader), 9 specs of one rules module, and the
 pushed `ddfd2cf`.
 - **The registration:** `prj-z-tower-ascension`, READY at `0beaac09`.
   - Base ref `refs/heads/main`.
@@ -314,8 +314,7 @@ pushed `ddfd2cf`.
   - **With the real repository (read only):** its `main` is still `f2113a6` (last pushed 2026-11-05). The copy
     differs from it by exactly:
     - the sweep: the workflow and the two upload scripts removed, and the notice added;
-    - `ddfd2cf`'s 5 scripts: `EnemyService`, `MusicConfig`, `WeaponSoundConfig`, `CombatController`,
-      `MusicController`;
+    - `ddfd2cf`'s 5 scripts: one server service, two configs and two client controllers;
     - the new `tests/`.
   - **With the live game:** this can be read only in Studio, on the MacBook. S1's comparison (2026-11-08) is the
     latest: 132 of 137 scripts matched, and the copy took the 5 that didn't. A publish of the live game after that
@@ -323,7 +322,7 @@ pushed `ddfd2cf`.
 - **roblox-studio's eligibility rules (#3111) on the registered tree,** run directly on its 619 files:
   - **Eligible:** with no footprint, and with the planned Campaign scope (`src/Server/**`, `src/Shared/**`,
     `src/Client/**`, `tests/**/*.spec.luau`).
-  - **Refused:** a change carrying `tests/run.luau` (the product's runner), and one carrying `art/blender/Logo.py`
+  - **Refused:** a change carrying `tests/run.luau` (the product's runner), and one carrying a script under the art tooling
     (outside the footprint).
 - **Still open for phase 2g's exit:**
   - The goal set.

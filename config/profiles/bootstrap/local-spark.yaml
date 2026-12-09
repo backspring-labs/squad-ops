@@ -43,6 +43,13 @@ system_deps:
     package: "curl"
     required: true
 
+  # Lune runs the harness's Luau tests (SIP-0118 R5.11, #3334). Installed by
+  # scripts/dev/install_lune.py, which pins the release by sha256, into ~/.local/bin.
+  - name: lune
+    check: "lune --version"
+    install: script
+    required: true
+
   # GPU deps — validate only, do not install (R9/R10 in plan).
   # NVIDIA pre-installs drivers on DGX hardware.
   - name: nvidia-smi

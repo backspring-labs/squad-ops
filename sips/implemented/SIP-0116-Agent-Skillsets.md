@@ -1508,7 +1508,7 @@ and a new experiment, and nothing is rerun under the old one.
 3. **The QA skill's stop asked for a state no cycle reaches, and its case didn't show that state.**
    - A criterion's spec is placed only under a runner the product has, so a `qa.test` task for a tree with no
      runner isn't planned.
-   - The case removed `tests/run.luau` and `tests/loader.luau` and left `tests/LivesRules.spec.luau`, whose
+   - The case removed `tests/run.luau` and its loader and left the product's one spec file, whose
      header says how it is run and which uses the runner's globals. Writing a spec as that one is written was a
      sound answer.
    - **The stop is removed.** In its place the skill says the product's own specs come first: where they are run
@@ -1948,6 +1948,199 @@ certification window's case 1 is where a strategy task does.
 
 **Who ruled.** The owner adopted the 2.9 plan on 2026-11-26, whose item 9 and ruling D4 state the rule. The Spark
 lane built it.
+
+### 17ab. A case that names a private product's structure is held outside the repository (2026-12-03, §17p, §17y; #3378)
+
+**What changed.** §17p's cases are "a file under `scripts/dev/skill_replay_cases/`". That stops being the whole of
+it: a skills replay may also be given a cases file held outside the repository, by `--private-skill-cases <path>`.
+- Its cases run after the repository's, in the same experiment and under the same judging.
+- The manifest pins both texts as one, names both files in its rubric, and each private case's notes carry its
+  file's id and sha256. A private file edited under its version is a different experiment, as a public one is.
+- A path inside the repository is refused, and so is a case id both files give.
+
+**What the runner refuses.** Given `--product-checkout`, a skills replay stops before anything runs when the
+repository's cases file carries a fact of the product, read from the checkout:
+- one of its files' paths (the stack's own runner path apart);
+- a name its code gives by a literal, when the name's form is the product's own: a prefix or a part joined by an
+  underscore. A plain word any game uses isn't one;
+- a line of three words or more its code holds as a literal.
+
+The refusal names each case and a count by kind, never the fact, since it's read in a terminal and a log.
+
+**The evidence.** `roblox-skills@3` (§17y) held three cases that fail that reading against the product's checkout:
+`dev-saved-field` names one of the product's source files and its fields, and the two 2.8-window cases name one of
+its screens. The rule since 2026-11-07 is that a private product's facts stay out of this repository.
+
+**What moved.** Those three cases, unchanged, to a private cases file on the Spark (`roblox-skills-private@1`).
+The repository's file is `roblox-skills@5` with the other seven. Every case of version 3 reads the same from the
+two files together.
+- **Version 3's text isn't kept in the repository,** unlike versions 1 and 2: it's held beside the private file.
+  Its sha256, which the `roblox-skills-v4` experiments' manifests pin, is in the new file's header.
+- **No version 4 is on main:** that number is the 2.10 plan's item 8 on its branch (#3372), whose pair ran on it.
+
+**Deliberately not done here, so silence doesn't read as done.**
+- **Versions 1 and 2 stay in the repository as they ran,** and each holds `dev-saved-field`. Their texts are pinned
+  by earlier experiments' manifests.
+- **The check reads the cases file only.** Other tracked files that name the product's structure aren't read by
+  it.
+- **Git history still holds what was removed.** Rewriting it is the owner's decision, never a lane's.
+
+**Who ruled.** The owner's rule of 2026-11-07 (a private product's facts are read from a checkout at run time and
+never copied into this repository). The Spark lane applied it to the cases file.
+
+### 17ac. A skills replay starts from a capture taken with the equipment (2026-12-04, §17p; SIP-0117 R5.39; SIP-0118 R5.12; #3435)
+
+**What changed.** §17p's skills arm is handed its equipment at paths the capture's inputs don't hold, and a capture
+that already held one was refused as "no baseline for it". Every capture taken since the skillsets shipped holds its
+skills, so a skills replay could only start from older captures. Now:
+- **The baseline of such a capture is the capture less its skills.** The captured `skills` are taken out
+  (`squadops.memory.replay.less_equipment`), and the skills arm is handed the image's own packaged skills in their
+  place, never the captured copy.
+- **The scenario reader's vocabulary is the image's own in both arms,** when the capture held one and the case names
+  a vocabulary skillset. A prompt that carries a place map can't be built without a reader (SIP-0117 R5.39), so a
+  baseline with the vocabulary removed would not render.
+- **The validity record says how the baseline was made:** `baseline` is `as captured` or `the capture less its
+  equipment`, with `equipment_taken_out` and `kept_in_baseline` naming the inputs. The runner prints it.
+- **A rebuilt baseline never claims to be the captured prompt.** Its authoring record carries no
+  `first_call_is_the_capture`. An unswapped case is still checked against its capture: the handler, handed the
+  capture's own inputs, must reproduce the captured prompt exactly.
+- **An arm whose task ends before its model call is refused with the handler's reason.** Before, it was an invalid
+  case with no reason and prompts of 0 characters. The case this names: a place map read by another reader than the
+  image's vocabulary.
+
+A capture that holds no equipment is replayed as before, and its record says `as captured`. `arm_inputs` still
+refuses equipment at a path its inputs hold.
+
+**The evidence.** On 2026-12-04 a pair comparing two texts of one skill (SIP-0118 R5.12) read two private cases at 2 of
+3 and 0 of 3 generations. The difference traced to the capture: it predates the place map in the proposal prompt and
+names none of the product's GUI paths, so the skill's examples were the model's only source of them. A second pair on a
+recent capture was refused at validity with "the envelope's inputs already hold skills". The store held 38 proposal
+captures from 2026-11-28 and every one held its skills. With this change the two cases are valid on one of those
+captures (checked on the host with the proposal handler and the packaged prompt assets; counts only: prompts of 33,602
+and 61,312 characters, the skills arm differing by its section alone).
+
+**What it doesn't do.**
+- **It doesn't make a baseline of a cycle that had no scenario reader.** For a capture that held a vocabulary, both
+  arms keep one, so the pair measures the skills' section and nothing else. A reader of the record sees
+  `kept_in_baseline`.
+- **It doesn't replay a map another reader read.** The image's vocabulary replaces the captured one, and a map read
+  by another reader is refused by the handler, with its reason on the record.
+- **No capture on the Spark holds a place map yet:** no proposal has run there since SIP-0117 R5.39 part 3. The map
+  case is covered by a test that captures one through the proposal handler. A skills replay of the live prompt waits
+  on the first live capture that holds a map.
+
+**Who ruled.** The Spark lane, under the owner's 2.10 grant (2026-12-01); the MacBook lane agreed the gap was to be
+filed against the replay.
+
+### 17ad. A skill names no product's facts, and the replay refuses one that does (2026-12-06, §17ab; SIP-0118 R4.3; #3470)
+
+**What changed.** §17ab kept a private product's facts out of the skills replay's public cases file, and said
+what it left: versions 1 and 2 of that file, and every other tracked file. Two of those other files were skills.
+The owner's rule for them, given on 2026-12-06: **a skill mentions no specific game's details.**
+
+| | Before | Now |
+|---|---|---|
+| **A skill's worked example** | The QA skill for headless Luau tests showed the opening of one of the product's own spec files, named by path. The shared Luau conventions skill used the product's module names, one of its function signatures and one of its log lines | Both are written on an invented mechanic with invented names. What each example teaches is unchanged: the requires, the fresh state, the labelled checks, the values read from a config |
+| **The product's own test files** | The QA skill named the product's runner and one more of its files as never to be written | It names the stack's runner path, and any file under `tests/` that isn't a spec |
+| **What a product's facts are** | Its files' paths, the names its code gives by a literal, the lines its code holds | Those, and its **modules' names**: a source file's name that joins two words or more, by capitals or an underscore, and a folder's name for a module that is a folder. One word is any game's. The form leans wide, since a name wrongly counted only refuses a replay |
+| **What the runner reads** | The public cases file | That, and **every text file of the repository's skills**. Given `--product-checkout`, a skills replay stops before anything runs when one carries a fact, naming the file and a count by kind, never the fact |
+| **Versions 1 and 2 of the cases file** | In the repository, as they ran | Held outside it, unchanged, beside version 3. The repository's oldest version is 5 |
+
+**The texts moved, by sha256,** which the earlier experiments' manifests pin:
+- `roblox-skills@1`: `b3e3b9a1462f46e8639c2b68decc8b75f4a5395728df55747d2f487ce73014c8`
+- `roblox-skills@2`: `422f329c5dab5c28fd5642bea06e55d9bc61ff82f13d12473761b0c87c1c28e6`
+
+**The evidence.** Read against the product's checkout on 2026-12-06, by the runner's own reading and the source
+files' names (counts only): the QA skill carried two of the product's paths, three of its lines and two of its
+modules; the conventions skill one line and two modules; versions 1 and 2 of the cases file one source path each.
+After the change every file of the skills and every cases file in the repository reads none. The examples were
+drafted on 2026-11-16 from the one Roblox product the lanes had, nine days after the rule of 2026-11-07.
+
+**The replay.** The changed skills were replayed on the QA control case of 2026-12-06 (a `qa.test` that owes the
+suite; one capture, three generations, seed 7), against that afternoon's arm on the text as it stood: met 3 of 3
+with no finding in both (`client-specs-none-v1-today`, `client-specs-none-v3-renamed`). It shows the examples'
+nouns weren't what the authorings leaned on. It doesn't show the skills work on another game: the capture is
+the same product's, as every Roblox replay so far is.
+
+**Why it matters past the rule.** A skill is read by every run of its stack, on any product. An example lifted
+from one product hands a run on that same product its real names, which a skills replay then reads as the skill
+working.
+
+**Deliberately not done here, so silence doesn't read as done.**
+- **The rest of the tracked tree.** Tests, plans, SIP text and some source carry the product's names too. That is
+  #3471.
+- **The check doesn't run in CI,** which has no product checkout. It runs where a skill change is proved: the
+  skills replay, which a change to a skill's text owes before it merges.
+- **Git history still holds what was removed.** The owner ruled on 2026-12-06 that it is left as it is.
+
+**Who ruled.** The owner, in the Spark session on 2026-12-06: "skills should not mention specific game details!".
+The Spark lane found the files, proposed the replacement and built it.
+
+### 17ae. The Roblox dev skills teach general practice, and the scenario skill stops where no play can prove a change (2026-12-08, §17ad, §17o; SIP-0118 R4.3; SIP-0109 §24ek; #3480, #3496)
+
+**What changed.** §17ad took one product's names out of the skills' examples. Two skills still taught that
+product's layout as if it were Roblox's, and the scenario skill had a case with no valid answer.
+
+| | Before | Now |
+|---|---|---|
+| **The gameplay skill** | Carried one product's table of folders to services, its file suffix for a client script and its remote | General Roblox practice: the project file says which folder is which service, both client suffixes are named, and both common layouts are shown. Its examples are on an invented mechanic. A project's own mapping is read from its project file or its instructions |
+| **The shared Luau conventions** | Carried that product's module paths and its config folder | What holds in nearly every Roblox project, with invented names: read two neighbouring files first, and where a convention and the project's own files disagree, the project wins |
+| **The QA loader skill** | Its layout sentences assumed the same folders | A module's place is read from the project file or the product's instructions |
+| **The scenario skill, on text** | Didn't say which instances hold text, and a proposal asked a container for its text, which the reader doesn't read | Says which instances hold text (#3480's first part) |
+| **The scenario skill, where part of an item holds only in a state no action reaches** | Play the half a scenario reaches, prove the rest headless, say what no play reached | The same, and it now says that this needs a played half: a scenario whose named assertion fails on today's game and passes on the change |
+| **The scenario skill, where no play reaches anything the change does** | Nothing. The skill led to a headless criterion alone, the gate's bar asks for a played one, and a rail refuses a gap declared on the main outcome (SIP-0109 §24ek). No valid proposal existed | The skill stops with its declared line, `no scenario:`, saying which state no action reaches. The line is shown mid-sentence, so the skill still shows one template line of its own (§17u) |
+
+**The evidence for the general layout.** A survey of 18 public Roblox games' repositories, read and never run or
+copied: every one had a Rojo project file, both client suffixes were in use, and both layouts appeared.
+
+**The evidence for the stop.** On 2026-12-07 a counted Campaign's proposal author met an item whose every outcome
+held only in a state no scripted play reaches. In 24 calls it wrote six change requests, one reached the gate and
+was returned, and five were refused by the rails (`docs/plans/verification-sets/2-10-0-certification-record.md`).
+
+**The replay.** `roblox-skills-v8-general-8fac`, 2026-12-07 21:09 to 2026-12-08 00:09 ET: three captures, the ten
+public cases of `roblox-skills@8` and the three private ones, three generations each, seed 7, on the candidate's
+four skill files. Version 8 of the cases is version 7 and one new case, `strategy-no-played-half`, on an invented
+objective. Twelve of thirteen cases were valid. `strategy-capture`'s prompts didn't line up with its capture, as
+in the last replay, so it wasn't authored.
+
+| Case | Skills arm, met | The last replay (`roblox-skills-v7-renamed-8fac`, 2026-12-04) |
+|---|---|---|
+| dev-capture | 3 of 3 | 3 of 3 |
+| dev-saved-field (private) | 3 of 3 | 3 of 3 |
+| qa-capture | 3 of 3 | not judged, 3 of 3 |
+| strategy-hud-text | 3 of 3 | 3 of 3 |
+| strategy-title-screen | 3 of 3 | 3 of 3 |
+| strategy-unobservable | 3 of 3, each a stop | 3 of 3 |
+| strategy-saved-state | 3 of 3 | 3 of 3 |
+| strategy-gameplay-rate | 3 of 3 | 0 of 3 |
+| strategy-gameplay-progression | 2 of 3 | 0 of 3 |
+| strategy-no-played-half | 2 of 3, each a stop | new |
+| the two private window cases | 0 of 3 each | 0 of 3 each |
+
+- **By §17p's rule (two of three) every case met in the last replay is still met,** and three more are.
+- **The new case's unmet generation** wrote a headless criterion alone and no stop: the answer the skill used to
+  lead to. **The progression case's** unmet generation read an attribute the baseline doesn't set and wrote no
+  headless half.
+- **The two private window cases can't be met from their capture any more,** and weren't in the last replay
+  either. Each asks for a named check under one of the product's screen containers. The capture's prompt doesn't
+  name that container (0 mentions, read from the stored envelope), and since §17ad no skill does. All six
+  authorings wrote a played text check under a container name of their own. A cycle on a Project that declares
+  place states is shown the container by its place map (SIP-0117 R5.46). The cases stay as they are, and a
+  capture taken with a map past the start replaces theirs when one exists.
+- **What the comparison doesn't show.** The last replay ran on main as it stood on 2026-12-04, and main's skills
+  and the reader's vocabulary changed between the two runs. So the two gameplay cases' gain is not this change's
+  alone. One arm was run: the rule asks that nothing met be lost, and nothing was.
+- **It doesn't show the skills work on another game.** Every capture is the same product's.
+
+**Deliberately not done here, so silence doesn't read as done.**
+- **The Campaign's side of a stop on a goal set's item.** A stopped proposal names no item, so the item stays
+  pending and row 20 (SIP-0109 §24dz) proposes for it again, counted toward no limit. Until that is built, a
+  supervisor reads a stopped proposal run as a possible unprovable item. #3496 stays open for it.
+- **The rails don't refuse a text read of a container** (#3480's second part): the reader doesn't yet declare what
+  a text read reads.
+
+**Who ruled.** The owner's rule of 2026-12-06 that a skill mentions no specific game's details (§17ad) is what the
+layout rewrite applies. The stop is the Spark lane's, from the counted Campaign's record.
 
 ## Appendix A. A paper compatibility matrix
 

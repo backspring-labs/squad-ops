@@ -29,7 +29,7 @@ from squadops.remote_execution.models import (
 )
 from squadops.remote_execution.registry import WorkerRegistry
 from squadops.remote_execution.scenario import frozen_scenario, staged_revision
-from squadops.remote_execution.workers import ServedOperation, WorkerRegistration
+from squadops.remote_execution.workers import PLACE_FACT, ServedOperation, WorkerRegistration
 from tests.unit.remote_execution.registry_contract import Clock
 
 _SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "dev" / "play_isolation_sequence.py"
@@ -260,7 +260,8 @@ async def _played(**worker):
         WorkerRegistration(
             worker_id="macbook",
             platform="macos-arm64",
-            tool_versions={"roblox-studio": "0.1"},
+            # #3475: the place the sequence's plays pin, which the queue holds them to.
+            tool_versions={"roblox-studio": "0.1", PLACE_FACT: "a" * 64},
             operations=(PLAY,),
         )  # fmt: skip
     )
@@ -285,7 +286,7 @@ async def _played(**worker):
     }
     requests = isolation.sequence_requests(
         "run1", trees=trees, scenarios=scenarios, provider=PLAY.provider,
-        operation=PLAY.operation, steps=steps,
+        operation=PLAY.operation, place="a" * 64, steps=steps,
     )  # fmt: skip
     plays, stopped = await isolation.run_sequence(
         registry, store, steps, requests, OWNER,

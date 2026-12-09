@@ -40,7 +40,6 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
-from squadops.campaigns.proposed_behaviours import QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE
 from squadops.capabilities.context_assembly import (
     retest_forwarded_inputs,
 )
@@ -69,7 +68,7 @@ from squadops.cycles.failure_evidence import (
     prior_emission_history,
 )
 from squadops.cycles.interface_conformance import detect_interface_drift
-from squadops.cycles.models import ArtifactRef
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES, ArtifactRef
 from squadops.cycles.patch_verification import EVIDENCE_ARTIFACT_TYPES
 from squadops.cycles.plan_delta import PlanDelta
 from squadops.cycles.run_loop_summary import (
@@ -414,6 +413,20 @@ def _carry_clause(termination: CorrectionTermination) -> str:
         f"({len(termination.cleared_signature)} cleared, "
         f"{len(termination.added_signature)} added)"
     )
+
+
+#: The failed dispatch's inputs a re-run of its operation carries as they were (SIP-0117 R4.4).
+#: ``operation_place`` is the place the cycle's configuration pins, laid in at the first dispatch
+#: (#3475): a re-run without it pins none, and a worker holding a place refuses it (#3511).
+OPERATION_RERUN_KEYS = (
+    "resolved_config",
+    "operation",
+    "operation_scenario",
+    "operation_place",
+    "implementation_artifacts",
+    "subtask_focus",
+    "subtask_description",
+)
 
 
 class CorrectionRunner:
@@ -1749,9 +1762,10 @@ class CorrectionRunner:
     # Artifact types a qa.test task emits *about* its run, not *into* its
     # workspace — excluded from re-execution so the repaired suite matches
     # the original workspace composition (#456).
-    # #1884: the qa author's proposal outlet is stored and never run.
-    _NON_WORKSPACE_ARTIFACT_TYPES = frozenset(
-        {"test_report", "typed_check_evaluation", QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE}
+    # #1884, SIP-0118 R5.19: an artifact stored and never a file of a tree (the qa author's
+    # proposal outlet, a client spec) is never run with the suite either.
+    _NON_WORKSPACE_ARTIFACT_TYPES = (
+        frozenset({"test_report", "typed_check_evaluation"}) | NEVER_IN_A_TREE_ARTIFACT_TYPES
     )
 
     async def reexecute_repaired_suite(
@@ -1924,6 +1938,7 @@ class CorrectionRunner:
             if isinstance(art, dict)
             and isinstance(art.get("name"), str)
             and art.get("type") not in EVIDENCE_ARTIFACT_TYPES
+            and art.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES
         }
         # The role that ran the operation, as its envelope recorded it. Never assumed: a
         # re-run sent to a role nobody named would be evidence from another agent.
@@ -1956,19 +1971,9 @@ class CorrectionRunner:
                 files=tree,
             ).revision_id,
             # What the operation is, unchanged: the contract and its recorded supplier, the
-            # frozen scenario, and the surface a further repair would be aimed at.
-            **{
-                key: failed_inputs[key]
-                for key in (
-                    "resolved_config",
-                    "operation",
-                    "operation_scenario",
-                    "implementation_artifacts",
-                    "subtask_focus",
-                    "subtask_description",
-                )
-                if key in failed_inputs
-            },
+            # frozen scenario, the place its cycle pins, and the surface a further repair
+            # would be aimed at.
+            **{key: failed_inputs[key] for key in OPERATION_RERUN_KEYS if key in failed_inputs},
         }
         rerun_envelope = TaskEnvelope(
             task_id=correction_task_id(

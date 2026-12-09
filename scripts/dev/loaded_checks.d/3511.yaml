@@ -1,0 +1,9 @@
+# SIP-0117 R5.51 (#3511): a play re-run inside a run carries the place its first dispatch pinned.
+checks:
+  - id: "3511-a-play-rerun-carries-the-place"
+    what: the runtime's re-run of a failed play after a repair carries the place its first dispatch pinned, with the contract and the scenario, so a worker that holds a place doesn't refuse it (SIP-0117 R5.51)
+    container: squadops-runtime-api
+    code: |
+      from squadops.execution.correction_runner import OPERATION_RERUN_KEYS
+      print([k for k in ("operation", "operation_scenario", "operation_place") if k in OPERATION_RERUN_KEYS])
+    expect: "['operation', 'operation_scenario', 'operation_place']"

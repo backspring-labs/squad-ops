@@ -157,7 +157,7 @@ in the portfolio's §4).
   `docs/ideas/Testing protocol.txt`, `docs/ideas/Task logging and metrics.txt` and
   `docs/ideas/Doc traceability.txt`; the repository's SIP template, `sips/TEMPLATE.md`.
 
-## Delivery ledger (current as of 2026-11-29, the 2.9.1 cut)
+## Delivery ledger (current as of 2026-12-08, the 2.10.0 cut)
 
 One row per part that ships separately. Statuses: *shipped* (the release, the PR, and the issue it closed),
 *placed* (the release and the open issue tracking it, labelled `sip:NNNN` once numbered), *unplaced* (said
@@ -221,6 +221,13 @@ phases are in its own ledger.
 | 2.10 item 4: one screenshot per play step, tied to its play's source revision, place pin, scenario and session; never an assertion (R5.43) | **shipped** | 2.10 (PR #3371; closed #3333) |
 | 2.10 item 7: a criterion whose effect needs more than one client is a declared gap until a multi-client path exists; that path isn't built in 2.10 (R5.42) | **shipped** | 2.10 (PR #3367; closed #3336) |
 | A private product's place map, declared states and state reads are left out of a Release's records by type, named with their reason, whatever a withhold list says (R5.39's evidence; `attach_release_records.py`) | **shipped** | 2.10 (PR #3349, closing #3348) |
+| A place map's start read may be a scenario that asserts nothing; a play's may not (R5.47) | **shipped** | 2.10 (PR #3445, closing #3442) |
+| A dedicated worker's window can repeat daily inside its span (R5.48) | **shipped** | 2.10 (PR #3467, closing #3466) |
+| A Project pins the place it plays on, every play's request carries it, and a worker refuses a request that pins another place or none (R5.49) | **shipped** | 2.10 (PR #3478, closing #3475) |
+| A worker registers the place it holds, and creation, dispatch and the queue count only a worker holding the Project's place (R5.49, part 2) | **shipped** | 2.10 (PR #3485, closing #3481) |
+| A walk that stops short of its target is asked again from where it stands, inside its deadline (R5.50) | **shipped** | 2.10 (PR #3509, closing #3508) |
+| A play re-run inside a run carries the place its first dispatch pinned (R5.51) | **shipped** | 2.10 (PR #3512, closing #3511) |
+| The failure analysis is shown a failed play's reading with its outcome first and without its provenance (R5.52) | **shipped** | 2.10 (PR #3516, closing #3515) |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
 shipped, then G-1 and U-1 shipped or dropped by a numbered amendment. B-1 is optional. "The squad can build and improve a playable game" is the companion's to close
@@ -2399,7 +2406,7 @@ design was agreed with the Spark lane before it was built, after five points of 
 |---|---|---|
 | **The contract** | `game.place_map` (mode `play`, over `qa.run_remote_operation`). `roblox-studio-qa` version 2 declares it, with the tool `read_place_state`, and the Roblox development profile needs it of the qa role (SIP-0118 R5.9). `scenario_operation` leaves it out, and `map_operation` resolves it | One contract gives one tool (`tool_request`). Both contracts run an operation in `play` mode, so without the exclusion every Roblox scenario read two suppliers and was refused. A test on the record the deploy's squad gets pins both |
 | **Required at creation** | Creation's tool check reads every offered contract's tools, so a Roblox cycle whose worker can't serve `read_place_state` is refused at creation | A proposal now depends on the worker being online, and a missing worker must be found at creation, not 75 s into a read |
-| **The states** | The product's declaration, `.squadops/place_states.json` at the pinned commit. Its owner can reserve the path from a cycle's change. A cycle whose record offers the map, on a product that declares none, fails at provisioning, before the proposal's generation | A refusal at validation would spend a whole generation to refuse every scenario criterion |
+| **The states** | *(Superseded by R5.46: the states are kept with the Project, and none declared is the start of a play.)* The product's declaration, `.squadops/place_states.json` at the pinned commit. Its owner can reserve the path from a cycle's change. A cycle whose record offers the map, on a product that declares none, fails at provisioning, before the proposal's generation | A refusal at validation would spend a whole generation to refuse every scenario criterion |
 | **Where it's read** | `product_proposal_input`, at `RunProvisioning.prepare`, through the runtime's own port (`RegistryRemoteExecution`). The read is owned by the cycle and its Campaign, as a baseline's play is, so a cancel stops it | Before the proposal is composed, so the map reaches its input |
 | **The cache** | A map is stored in the vault (`place_map`) under (project, tree, the states' digest, the digest of the serving worker's tools), and is reused only on all four. When the live workers that serve the read hold different tools, the map is read fresh and never reused. The map's provenance carries the key | A changed states file, or a harness fix that moves the worker's tools, would otherwise reuse a map nobody read on them (the Spark's review) |
 | **A state not reached** | A read that doesn't complete, that the requester can't read, or whose reading didn't hold after its route fails the run as infrastructure (`INFRASTRUCTURE_FAILED`). Nothing is stored | A setup wait that times out doesn't stop a scenario, so without the check a map labelled with one state could hold another. Infrastructure, so the certification's record counts it apart from the squad's attempts |
@@ -2445,7 +2452,8 @@ arrive:
   - **The play log records** the target, its position, where the character ended and the distance.
   - **A walk that stands still short of the target** for 3 s reads as stopped short, apart from a deadline. That's a
     blocked path, or the engine giving its move up. Motion under 0.1 stud is standing still, since a character
-    idling under physics jitters by hundredths (after the Spark's review).
+    idling under physics jitters by hundredths (after the Spark's review). Since R5.50 a stopped walk is asked
+    again from where it stands, twice at most, before it fails.
 - **`move_until {path, observe, expect, deadline_s}`** walks the character to a named instance, and arrives when the
   declared reading holds.
   - **What it's for:** a target behind a gameplay transition, such as a teleport that freezes the character, is
@@ -2597,6 +2605,68 @@ can't be redacted as text is (R5.18). So screenshots stay in the run's evidence:
 - four refusals: another session, another scenario, changed bytes and a missing image;
 - an image with no index.
 
+## R5.44 A correction that leaves the candidate as it was isn't followed by a replay (#3309, 2026-12-03; R4.4, R5.1, R5.32, R5.38; the 2.10 plan's item 11, taken with it)
+
+**What changed.** A played task is no longer dispatched again by a correction round. When a round's repair isn't
+in the candidate's tree, the reading in hand is routed as a replay's would have been, and the candidate isn't
+played a second time on the same tree.
+
+**The evidence.** The 2.9 certification window's case 1, 2026-11-28, read again on the deploy's records on
+2026-12-03:
+- two played tasks of one run each had a setup failure that R5.32 attributed, and each got its one correction;
+- each repair wrote no file. The first was `cap_exhausted` on its call and on its one retry, and the second read
+  `empty`. Every completion token of the three calls was reasoning;
+- each round was refunded as an empty emission, and the route answered "continue", which re-dispatches the failed
+  task. The run's four `play_scenario` operations are two per task, and each task's second followed its empty
+  repair;
+- each replay's screen then read "this task's one setup-failure correction was already spent" and accepted the play
+  unverified. So the replay could change nothing, and the record of the repair said only that one was dispatched.
+
+**The gap.** "Continue" is right for a task that authors its own work: its re-dispatch writes something new. A
+step that runs an operation authors nothing (R4.4). The tree it would read changes only when a repair is accepted
+or kept, and each of those comes with its own re-run (R4.4, R5.38). So every "continue" a correction round answers
+for a played task replays a tree that has already been read. An empty repair is the plainest case. A refused
+re-run, a repair whose files were dropped and a failed repair step are the same.
+
+**As built** (`dispatched_flow_executor.NOT_REPLAYED`, answered by `_handle_task_outcome` and taken by
+`_TaskOutcomeRouter.route`; `setup_failure_correction.unrepaired_reading`):
+
+| Point | As built | Why |
+|---|---|---|
+| **Which rounds** | Every correction round of a task that runs an operation whose answer was "continue": an empty repair, a refused or failed one, and a re-run short of what keeps it | None of them changed the tree a replay would read |
+| **Which tasks** | Only a task that runs an operation (`TaskType.runs_an_operation`). A task that authors a suite or source is re-dispatched as before | Its re-dispatch is a new authoring, which is what the refund is for |
+| **A retry before any correction** | Unchanged: a play that returned no reading is dispatched again | Nothing was read, so nothing would be repeated |
+| **A setup failure's round** (R5.32) | The refused play is given back as it was before the refusal: succeeded, every assertion not executed, no row touched. It is what the replay's screen returned | R5.32 spends one correction per task, and this was it |
+| **What its record says** | The kept `setup_attribution.json` gains `repair_not_applied`, the round's own sentence: for an empty repair, that it emitted no content, with its signature | Before, the record said a repair was dispatched and nothing of what became of it |
+| **An executed failure's round** (R5.1) | The same failed reading goes to the next round, which is told what became of the last repair. The budget and the refund allowance end it, as before | A replay would have failed the same way and reached the same round |
+| **What the repair cycle is told** | SIP-0109 §24em's brief adds, for an attributed play whose own correction left the candidate as it was, that its files are as they were, and the sentence the run recorded | Item 11's "a repair's provenance reaches the row-8 repair cycle": the successor can tell a failure nobody repaired from one whose repair never reached the tree |
+
+**Not changed.** R5.32's six conditions and its one correction per task, the correction budget, the refund's
+allowance, and what a refunded round hands back to the run. No repair is recorded as accepted for a play given back.
+
+**Not built.**
+- **A larger completion budget for a repair that ran out.** The issue's second option names it. The handler
+  already retries a `cap_exhausted` call once with the fact (`_cap_exhausted_fact`). A budget sized to the file is a
+  change to the repair's own call, and it isn't made here.
+- **A second sample of a flaky play.** A replay on an unchanged tree was also a second reading of the same tree.
+  No rule read it as one, and a provider's own attempts are where a play that didn't settle is tried again.
+
+**The tests**, in `tests/unit/cycles/test_setup_failure_correction.py`, enter at the two calls the dispatcher makes
+for a play, `screen` then `route`, over real run state, with only the correction protocol's answer supplied:
+- a setup failure whose repair wrote nothing is given back without a "continue", with its rows untouched, the
+  attribution saying what became of the repair, no repair recorded as accepted and the round refunded;
+- an executed failure whose repair wrote nothing goes to its next round on the same reading and ends as exhausted
+  after one refund;
+- a task that authors a suite is still re-dispatched after an empty repair;
+- a play given back with no sentence recorded still says its repair wasn't applied.
+
+The first two fail on main `b0ee87c1`, where the route goes on to the re-dispatch's supply.
+`tests/unit/campaigns/test_prior_cycle.py` holds the brief's sentence.
+
+**Who ruled.** The 2.10 plan, adopted by the owner on 2026-11-29: "#3309, a correction that emits nothing is not
+retested", taken with item 11. The Spark lane, which owns this code, widened it from an empty repair to every round
+that leaves the tree as it was, for the reason in "The gap".
+
 # R4. Revision 4 (2026-11-09): Roblox as skillsets, a provider and a development profile
 
 **What prompted it.** SIP-0116, Agent Skillsets, was accepted on 2026-11-09. The owner split it from Capability-Backed
@@ -2617,6 +2687,271 @@ development-profile seams. SIP-0116 names this SIP as its first consumer and lea
 - the assertion protocol (R3.7);
 - the product and publishing (R3.8);
 - the owner's decisions D2–D5, D9 and D10. D7 and D8 are read as R4.4 and R4.8 say.
+
+## R5.45 The worker's proof covers the tools it calls, and every tool's name (#3425, 2026-12-04; R2.4, R5.21, R5.29)
+
+**What changed.** The tool digest that pins the Studio worker's proof (`studio_tools`, the count and a digest) covers two
+things:
+- every tool's **name**, so a tool added or removed still unproves the worker;
+- the whole definitions of only the tools the worker **sends** (`CALLED_TOOLS`): its read-only allow-list,
+  `execute_luau`, the play controls and `screen_capture`.
+
+A definition change in a tool it never sends no longer moves the pin. Each tool's own digest (#3230) still names
+every change, in the qualification record's `tools_changed` and in a refusal.
+- **What a sendable tool needs:** a session refuses, at construction, a tool it could send outside `CALLED_TOOLS`,
+  so the set is the one place one is named. A new send path (as `screen_capture` once was) has to add its tool there
+  first (the Spark lane's review).
+- **Every earlier proof reads `NotProved` once after this ships.** It was written in the old digest. The refusal then
+  says the tools were proved on another digest "(no tool was added, removed or changed)", because the per-tool digests
+  and names all match. That is the change of digest, and one requalification per worker writes the new one.
+
+**The evidence.** Studio updated itself to 0.749.0.7491426. Requalifying the Mac's worker on it (2026-12-04, the
+owner's "go"), play 1 completed with both assertions passing. Play 2 then read `not_executed: NotProved`: the reset
+had relaunched Studio, and `open_cloud_invoke`, `generate_mesh`, `generate_scene` and `generate_texture` came back
+with other definitions, with nothing installed. The worker calls none of them. Digesting the whole list meant any
+launch could unprove the worker, and a requalification couldn't pass across its own reset. The 2.8 notes record the
+same churn.
+
+**The tests:** `test_roblox_studio_tool_digest.py`. An unused tool changing leaves the pin. A called tool changing,
+or a tool added or removed, moves it. A play runs at the runner after an unused tool was rewritten.
+
+**What it doesn't cover:** an unused tool's change that alters Studio's behaviour through a tool the worker does call.
+The called tools' definitions and the qualification's two plays are what prove that.
+
+## R5.46 A place's states are kept with the Project, and a Project that declares none is mapped at the start of a play (#3443, 2026-12-05; R5.39; SIP-0112 H.40)
+
+**What changed.** R5.39 read a place's declared states from the product's own repository,
+`.squadops/place_states.json` at the pinned commit, and failed the run when the product declared none. Now:
+
+| | Before | Now |
+|---|---|---|
+| **Where the states are declared** | A file in the product's repository | The Project's Development Configuration, `technical.place_states` (SIP-0112 H.40), registered with `squadops projects configure`. The map's read takes them at the configuration revision the cycle pinned |
+| **The product's repository** | Read for the file at the pinned commit; its owner could reserve the path | Not read for states at all. There is no fallback to the file, and nothing to reserve |
+| **A broken declaration** | Found when a proposal's run read it | Refused when it is recorded, naming the defect, and read strictly again at the map's read |
+| **No declaration** | The run failed before the proposal's generation | The states are the start of a play and nothing past it. The map's cache keys them as `start-only/1`, a value of its own |
+| **`ready`** | Required: the reading that says a play has started | Optional. Where none is declared, the provider's own start of a play is the condition, and each declared state's setup is its route and its reading's wait |
+
+**The start of states with no `ready` asserts nothing.** Its scenario has no setup and declares no assertion, which
+R5.47 lets through for the map's read alone. A play that didn't start doesn't complete, and that already fails the
+run as infrastructure. A completed read is the start reached, and no record is asked for. A record that didn't pass
+still fails it, and every declared reading still needs its passed record.
+
+**The map says how its start was known.** Its provenance carries `started_by`: the declared ready reading, or the
+provider's own start of a play.
+
+**The limit of an undeclared start, stated so a reader of a map knows which moment it shows.** The provider's start
+of a play is the session's player having a character on the client. A game with a title or loading screen may not
+have built its GUI at that moment, so a start-only map can hold less than a play sees a second later. A Project
+whose owner declares a `ready` reading is mapped when that reading holds.
+
+**The evidence.**
+- A Roblox product on the Spark declared no states on any branch, so from 2026-11-30 no proposal on it could run.
+  Nothing named that before a run: it was found on 2026-12-04, when a diagnostic's Campaign was about to launch.
+- The same day a skills replay showed what a proposer does with no source for a place's real paths: in six of six
+  generations its scenarios read under a GUI root the product doesn't have (SIP-0118 R5.12). So the map is kept, and
+  only its hard requirement goes.
+- No live proposal had run with a map on either lane's box before this.
+
+**Not built here, so silence doesn't read as done.**
+- **The squad drafting a place's states for the owner's approval** (#3444). Until then states past the start are
+  written by the owner, in the reader's vocabulary.
+- **A declared state whose route broke** still fails the run as infrastructure, naming the state. Nothing redrafts it.
+- **No migration of a declaration from a product.** No product held the file: the one live declaration is the
+  MacBook lane's, held outside every repository, and reaches a Project only when its owner registers it.
+
+**Who ruled.** The owner, in the Spark session on 2026-12-05: asked whether the states have to be in the product,
+then for the approach's costs and alternatives, they chose the recommended one and said they don't want a SquadOps
+file stored with the product. The Spark lane built this part; the MacBook lane reviewed the design, chose how an
+undeclared start is let through, and built that half (R5.47).
+## R5.47 A place map's start read may assert nothing; a play still may not (#3442, 2026-12-05; R5.8, R5.39)
+
+**What changed.** A scenario that asserts nothing is admitted only when its caller says so:
+`read_declaration`, `frozen_scenario` and `handed_scenario_defects` take `may_assert_nothing`, default False.
+- **Who passes it:** the Studio provider, for `read_place_state` only, and R5.46's start read, for a place with no
+  declared `ready`. Its condition is the provider's own start wait: the session's player has a character on the
+  client, which a play that didn't start never passes, so it reads `interrupted` or `not_executed` as before.
+- **A play's scenario that asserts nothing is still refused,** before Studio is touched, with the text it always
+  had ("a scenario that asserts nothing verifies nothing"). A play verifies a criterion, and an empty one would
+  complete with nothing judged.
+- **The result check:** `result_defects` checks the request's named assertion against the declared ones only when
+  the scenario declares some. A scenario with none names no criterion's assertion, and its `named_assertion` is read
+  as text only.
+- **Only an empty list is admitted.** A value that isn't a list, or an assertion that's malformed, is refused as
+  before.
+- **A provider that serves `read_place_state` passes the flag, or a place with no declared states gets no map.**
+  Once R5.46 ships, a start read that asserts nothing is the default for every provider that serves the map. Today
+  only `roblox-studio` serves it. The fixture runner calls `handed_scenario_defects` without the flag, and no fixture
+  skillset offers `game.place_map`, so no machinery Campaign reaches a start read. A second provider's author adds the
+  flag with the operation, or every undeclared start is refused as asserting nothing.
+
+**Why this shape.** R5.46 reads a start-only map when a product declares no states, with no `ready` reading to
+assert. Two shapes were weighed with the Spark lane on 2026-12-05:
+- **This one:** a scoped rule beside the one `read_place_state` already has (it takes no steps).
+- **The reader's vocabulary gaining a `started` reading for core to assert:** it would put reader data in core's
+  default, and core's operators can't say "present" (`absent` is the only presence test). Adding one would move the
+  vocabulary digest every play's facts carry.
+
+R5.46 owns the start-only states and how their read is judged. This section owns only the parse, the provider and the
+result check.
+
+**The tests:** `test_roblox_studio_place_map_read.py`, entered at the runner with a request taken off the wire:
+- a start read that asserts nothing completes, with no records and no result defects, and its map read;
+- a play of the same scenario is refused before Studio is touched;
+- a named assertion its scenario doesn't declare is still a defect when the scenario declares some.
+
+`test_scenario.py`: only an empty list is admitted, and without the flag an empty one is refused at both entry
+points. Eight planted defects were caught.
+
+**Who ruled:** the owner chose, in the Spark lane's session on 2026-12-04, not to store a SquadOps file with the
+product. That ruling is R5.46's. The split and this shape were agreed between the lanes, and the MacBook lane built it.
+
+## R5.48 A dedicated worker's window can repeat daily inside its span (#3466, 2026-12-06; R5.33, R5.37)
+
+**What changed.** R5.33's condition 1 read one span, start ≤ now < end, and the runbook said to write a new one for
+each period. An optional fifth setting, `ROBLOX_STUDIO_WINDOW_DAILY`, written `HH:MM-HH:MM`, now narrows the span to
+those hours of each day:
+
+| | Before | Now |
+|---|---|---|
+| **The window** | start ≤ now < end | The same, and, when daily hours are written, the time of day inside them |
+| **Whose clock** | The system's, against two instants with offsets | The same. The time of day is read in the **start's** UTC offset, so a clock in UTC reads the same hours |
+| **Hours past midnight** | — | Wrap: `23:00-07:00` holds from 23:00 to 06:59:59 the next morning. The end is outside, as the span's is |
+| **A value that can't be read** | — | Refused at each check as `window_unreadable`, as a broken start or end is: not two times `HH:MM-HH:MM`, an hour past 23 or a minute past 59, the same time twice, or a line written empty. Nothing is defaulted |
+| **Absent** | — | The span alone, as before |
+
+Every read of the window uses the one check: condition 1, the clock again before the activation, and the guard's
+read before the first input action (R5.37 point 4). The refusals keep their names (`outside_window`,
+`outside_window_at_activation`, `outside_window_before_input`), so a record doesn't say whether the span or the hours
+closed it.
+
+**The limit, stated.** The hours are read in the start's fixed offset. A period that crosses a change of the clocks
+keeps the old offset, so its hours move by one against the wall clock. The runbook says to write a new start after
+one.
+
+**Why.** The 2.10 certification runs its rehearsals and its counted Campaign on nights the Mac's owner gives over,
+through the cut. With one span, each night needed the file edited and the worker restarted, and a restart needs an
+unlocked, idle Mac and resets Studio, so one missed evening lost the night. With daily hours, one restart covers the
+period.
+
+**The values stay the owner's** (D16, #3193): the code ships with none, and no lane writes them.
+
+**The tests:** `test_roblox_studio_front.py`, entered at the runner with a request off the wire. It covers:
+- hours past midnight, read before and after it, and on a clock in UTC;
+- a play outside the hours inside the span, at the hours' end, inside the hours past the span, and at an hour that
+  is inside them only in UTC: each refused, with nothing sent;
+- the hours ending between condition 1 and the activation, and between the activation and the first input;
+- each unreadable value.
+
+`test_worker_main.py` enters at `build_worker` from the environment and reads the hours on the runner's policy.
+Nine planted defects were caught. A tenth, the clock before the activation reading the span alone, survived until
+its test was added.
+
+**Who ruled.** The owner, in the MacBook session on 2026-12-06: a nightly window until the cut, and this setting
+built. The MacBook lane built it.
+
+## R5.49 A Project pins the place it plays on, and a worker refuses any other (#3475, 2026-12-06; R5.17, R5.46)
+
+**What was wrong.** A Studio worker holds one place: its settings pin one place file and its non-script baseline
+digest, and R5.17 checks the place against that pin before each play. Nothing said which place a request's Project
+plays on. Once a second Roblox Project exists, a play for it sent while the worker holds the first one's place would
+sync its scripts into that place, play it, and report a result on a world the Project never runs in. It was found by
+reading the adapter for a second Project, before one existed. No play ran on a wrong place.
+
+**What changed.**
+- **The pin is the place states' (R5.46).** `squadops.place_states/2` adds `place`: the non-script baseline digest of
+  the place the Project plays on, as the harness's baseline program reads it, 64 lowercase hex characters. `/1` is
+  still read and pins none. One owner-registered document says both what states the place has and which place it is.
+  `DevelopmentConfiguration.pinned_place` reads it.
+- **Every play's request carries it.** `RemoteOperationRequest.place` is required of every caller, never defaulted,
+  so the type check names a builder that forgot it. On the wire it is sent only when set, so a stored request that
+  pins none reads as it did. One function reads it from the configuration revision the cycle pins, never the
+  Project's newest (`source_checkout.pinned_place`), for:
+  - the place map's state reads (`place_map_read`);
+  - delivery's and the baseline step's scenario plays (`scenario_runs_for`);
+  - the in-cycle operation, through the input `operation_place`, which the executor lays in at dispatch.
+- **The dev tools pin a place too.** A tool run by hand on the Mac pins the place its worker settings hold
+  (`held_place`). One that takes `--project` pins the place the Project's current configuration names, and stops
+  if it names none.
+- **The worker refuses before anything touches Studio.** A request that pins another place, or none, is
+  `not_executed` and `tool_unready`, and the reason's words say which. Neither is the candidate's fault, and the
+  mark is what keeps a blocked increment from a repair cycle (row 8): with it, the increment is retried and then
+  escalated (rows 10 and 11). A request that pins none reaches a worker only by a bug, since creation refuses its
+  Project.
+- **Where the pinned revision can't be read:**
+  - at creation, it refuses the cycle, naming why;
+  - at dispatch, it ends the run as infrastructure;
+  - at delivery, each reading is absent with the reason.
+- **A Project that pins no place is refused at cycle creation.** The Studio authority's rule `place_pinned` reads the
+  place from the product view, built from the cycle's pinned revision, so no proposal or build is spent on a cycle
+  whose every play would be refused.
+
+**How a Campaign reads each refusal** (each seam that plays):
+
+| Seam | Pins another place | Pins none |
+|---|---|---|
+| Cycle creation | — | refused by `place_pinned`, as an authorization finding |
+| The place map's read, before a proposal | the state read doesn't complete, and the run fails as infrastructure (R5.39) | as for another place |
+| The in-cycle operation | its checks are not executed, and the run is blocked, never failed. No in-run correction takes it up: the setup-failure correction needs a completed reading with no environment refusal | as for another place |
+| The baseline step, and delivery's plays | the reading is for want of a worker (`tool_unready`), so the increment is retried (row 10) and then escalated (row 11), never repaired | as for another place |
+
+**What it needs before a play.** Each Project that plays on Studio registers its place states as `/2` with its
+place's digest, on its owner's word (R5.46). The worker is deployed before the runtime: a worker built before this
+refuses `place` as an unknown key, and a runtime built before it sends none, which this worker refuses.
+
+**The tests:** the runner refuses both cases before a session opens; through `Worker.serve()`, a request for another
+place is refused and the next for the held place plays; the wire carries the place and leaves it out when there is
+none; creation reads the place from the pinned revision and the authority refuses none; the dispatch, delivery and
+map reads each pin the revision's place. Seven planted defects in the check and the wire were caught.
+
+**Part 2: the worker registers the place it holds** (#3481).
+- **What travels:** the Studio worker's `tool_versions` carries `place`, the baseline digest it holds
+  (`PLACE_FACT`). A place is no tool's version. It travels there because that map already crosses registration, the
+  session store, the route and `workers list` with no schema change, and because a place map is keyed on what it was
+  read with. `WorkerSession.place` reads it, and nothing else spells the key. `workers show` names it on its own line.
+- **Who reads it:** `no_worker_for` takes the Project's place, and counts only a worker that registered it. A worker
+  that registered none is never assumed to hold it. Three callers pass it, each refusing in the same words (no
+  worker holds the place, and each serving worker's place named):
+  - cycle creation, from the product view, as an availability finding, so a Campaign waits and never escalates;
+  - dispatch, from the cycle's pinned revision, ending the run `worker_unavailable`;
+  - the queue, from the request: `not_executed`, taken by no worker, retried and never repaired.
+- **The worker's own check stays the authority.** The registered place is what the worker held when it registered.
+  An operation that reaches a worker holding another place is still refused there.
+- **Intended:** the place map's cache key is a digest of the serving workers' `tool_versions`. So every Project's map
+  is read once more after this deploys, and from then on a map read on one place is never reused for a worker that
+  holds another.
+
+**Who ruled:** the owner said "Yes go" in the MacBook lane's session on 2026-12-06 to building it. The pin's place
+in the place states, and refusing at creation, were agreed with the Spark lane the same day. It merges after the
+2.10 counted run, so the worker that is certified is the one that was rehearsed.
+
+## R5.50 A walk that stops short is asked again from where it stands (#3508, 2026-12-08; R5.40)
+
+**What was wrong.** `move_to_instance` asked the engine's navigation once. A walk that stood still short of its
+target for 3 s failed the step, and a play's setup with it. On 2026-12-08, in baseline route plays for the 2.10
+certification's second set, one target was reached in four walks of six from the same scenario setup, target,
+tolerance and deadline. The other two stood still short of it, below a step of about two studs at a doorway. A walk
+whose outcome depends on where the character happened to start is a flaky play. A squad's own scenarios meet it too,
+and a stall on a candidate's play reads as `setup_failed`, which is attributed to the candidate.
+
+**What changed.**
+- **A stall is asked again.** After a walk stops short, the navigation is asked again to the same target from where
+  the character stands, up to `WALK_ASKED_AGAIN` (2) times.
+- **One deadline.** The asks share the walk's own `deadline_s`; asking again never extends it.
+- **The play log records each ask:** where the character stood and how far it was from the target. A walk that
+  arrives after asking again reads as arrived, with its asks listed, so a rescued walk is told apart from a clean one.
+- **A walk that stalls on every ask fails as before,** and its reason says how often it was asked again.
+- **What it leaves alone:** `move_to` to a point, whose walk may end in a teleport, and `move_until`, which arrives by
+  its reading. Neither reads a stall.
+
+**The tests:** `test_roblox_studio_move_to_instance.py`, entered at the runner over the stand-in `StudioMCP`, whose
+navigation can stop short on given asks (`navigation_stops`). A walk that stops short once and then arrives; one that
+stops short on every ask. Four planted defects were caught: no ask again, the ask sent to where the character stood
+rather than to the target, the asks not recorded, and asking without a bound.
+
+**Who ruled:** the Spark lane recommended it on 2026-12-08 from the measured stall rate, for the 2.10 certification's
+final deploy, so the squad's own walks are covered as well as the routes the lanes wrote. The MacBook lane built it
+as a fix to its own worker. No owner ruling was asked, since it changes no rule a scenario or a criterion is written
+to. It changes no scenario's vocabulary, so the vocabulary's digest is unchanged.
 
 ## R4.1 What takes the specialty's place
 
@@ -3812,3 +4147,86 @@ QA Task on Spark
 - Godot CLI documentation: https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html
 
 **Source distinction:** SquadOps architectural semantics and SIP structure come from the supplied project files. Engine CLI/MCP/Open Cloud/Rojo mechanisms are from external vendor documentation. The proposed remote worker contracts, verification taxonomy and GameBench metrics are *design requirements in this draft*, not claims that they already exist.
+
+## R5.51 A play re-run inside a run carries the place its first dispatch pinned (#3511, 2026-12-08; R5.49, R4.4, R5.38)
+
+**What was wrong.** R5.49 has every play's request carry the place its cycle's configuration pins, and a worker
+refuse a request that pins another place or none. One dispatch didn't carry it: the re-run of a failed play inside
+a run, after a repair. `CorrectionRunner.reexecute_operation` builds that envelope from a fixed list of the failed
+dispatch's inputs, and the place wasn't in the list. #3478's seam table didn't list the re-run.
+
+**The evidence.** The 2.10 certification's second rehearsal, 2026-12-08, on `dep_b6bb7e1ef1d8`. A candidate's first
+play failed its setup on a script error in a file the change touched. The run corrected it and re-ran the play. The
+worker refused the re-run 54 ms after claiming it: "the request pins no place, and this worker holds place …". The
+task's first play and the Campaign's baseline and candidate plays, in the same run, carried the place.
+
+**What it cost.** With a worker that holds a place, no in-run repair of a play could be shown to work. The
+verifier's re-run and the re-run after a setup-failure correction (R5.38) both go through this builder.
+
+**What changed.** The re-run carries `operation_place` forward with the rest of what the operation is
+(`OPERATION_RERUN_KEYS`): the contract, the scenario, the place and the surface. A cycle that pins no place still
+sends none.
+
+**Every dispatch of a play, and where its place comes from:**
+
+| Dispatch | Where the place is laid in | Before this section |
+|---|---|---|
+| A play task's first dispatch | `_enrich_envelope`, from the cycle's pinned configuration revision | carried |
+| A play re-run inside the run, after a repair or a setup-failure correction | `reexecute_operation`, from the failed dispatch's inputs | **missing** |
+| A Campaign's baseline and candidate plays | `campaigns/scenario_runs` | carried |
+| Delivery's plays and the product's acceptance | `execution/product_acceptance` | carried |
+| The place map's read | `execution/product_view` | carried |
+| The worker check at cycle creation and at a tool check | `api/routes/cycles`, `capabilities/tool_checks` | carried |
+
+**The tests.**
+- `tests/unit/capabilities/test_run_remote_operation.py::test_a_rerun_after_a_repair_asks_for_the_place_the_first_dispatch_pinned`
+  enters at the correction runner's re-run, hands its envelope to the handler, and reads the request the provider
+  receives.
+- `tests/unit/cycles/test_operation_correction.py::test_the_rerun_pins_the_place_the_failed_dispatch_pinned`: a
+  cycle that pins a place, and one that pins none.
+- With the key taken out of the list, both fail.
+
+**Who ruled:** the Spark lane, under the 2.10 grant, as a correction to R5.49 found on the rehearsal. The MacBook
+lane, which built R5.49, read the worker's side and the fix.
+
+## R5.52 The failure analysis is shown a failed play's reading, outcome first and without provenance (#3515, 2026-12-08; R5.32, R5.37)
+
+**What was wrong.** When a play fails, the failure analysis is shown the first 1500 characters of each of the
+task's artifacts. For the play's assertion records that was the head of the stored document, whose keys are
+sorted. Two things followed:
+- **The play's provenance was inside the window.** `ran_with` holds the tool's versions, a dozen digests and the
+  provider's own readings of its environment. One of them (R5.37) says whether the provider had to bring its
+  editor to the front, and reads `false` on a healthy play where the editor already was.
+- **What a diagnosis needs was outside it.** `status`, `reason` and `script_errors` sort after `ran_with`, past
+  the cut. R5.32's script errors never reached the analysis from this document.
+
+**The evidence.** The 2.10 certification's second rehearsal, round 2, 2026-12-08. A candidate's play met its
+setup and failed its named assertion. The analysis wrote that the field reading `false` "may prevent key input
+from being delivered", the correction decision asked for acceptance to require it `true`, and the run ended as a
+plan defect. The cause was in the candidate's own code. On that play's stored reading (3,744 characters) the
+window held ten keys, `ran_with` among them, and neither `status` nor `script_errors`. With this section it holds
+`status`, `reason`, the script errors, the named assertion and every assertion, and no provenance.
+
+**What changed.** The analysis is shown a play's reading through `reading_for_diagnosis`: how the play ended, its
+script errors and then its assertions, then the rest in its stored order, without `ran_with` and without the
+stored text's indentation. The script errors come before the assertions because they are short and usually
+explain every failed assertion after them; a play with five assertions would otherwise fill the window before
+its one script error (the MacBook lane's review of the PR). The stored record is unchanged and whole. The size
+the evidence reports is the record's.
+
+**What didn't.**
+- The record keeps every field; the worker, its reader's digest and the qualification fingerprint don't move.
+- A play its environment refused still says so, in `status` and `reason`.
+- No provider's field is named in shared code: all of `ran_with` is left out, as provenance.
+- Other artifacts are shown as before. The rule is keyed by artifact type, not by what the content looks like.
+
+**The tests.**
+- `tests/unit/capabilities/test_run_remote_operation.py::test_the_failure_analysis_is_shown_a_failed_play_without_its_provenance`
+  enters at the play task's handler with a provider's result and reads the evidence the correction runner builds.
+- `tests/unit/cycles/test_failure_evidence.py::TestAPlaysReadingAsADiagnosisIsShownIt`: the order, a script
+  error inside the window of a play with five long assertions, a document that can't be read, and another
+  artifact type left alone.
+
+**Who ruled:** the Spark lane, under the 2.10 grant. The MacBook lane, which owns the worker's record, ruled
+that the record's fields stay as they are and the fix belongs on this side.
+

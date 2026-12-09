@@ -1,7 +1,7 @@
 # Rubric `lesson.scenario_check_discriminates@1`
 
 **Version 1 (2026-11-18), from the 2.8 demonstration's gate returns** (#3043; the record's §3 and §4). It is the one
-fixed rubric for two lessons on z_tower's proposal seam, which share a target:
+fixed rubric for two lessons on the first played product's proposal seam, which share a target:
 - `named_check_passes_on_broken_work` (`pat_6d8e5eb97e1bcb13`);
 - `named_check_fails_on_working_work` (`pat_0e0dfc199afe0bed`).
 

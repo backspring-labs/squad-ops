@@ -23,6 +23,7 @@ from squadops.cycles.check_registry import (
     CHECK_NO_STUB_FALLBACK_TESTS,
 )
 from squadops.cycles.emission_integrity import extraction_loss_suspected
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
 from squadops.cycles.scaffold_evidence import (
     CLASS_APP_CONTRACT,
     CLASS_FILL,
@@ -32,6 +33,10 @@ from squadops.cycles.scaffold_evidence import (
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.cycles.verification_normalize import row_is_blocking_failure
 from squadops.cycles.write_authorization import normalize_ws_path
+from squadops.remote_execution.models import (
+    ASSERTION_RECORDS_ARTIFACT_TYPE,
+    reading_for_diagnosis,
+)
 
 #: Check rows whose failure means the suite contradicts a declaration (the contract's
 #: pinned statuses, the manifest's field kinds, the manifest's DOM anchors — #668) — the
@@ -116,6 +121,16 @@ def prior_emission_history(
     return history
 
 
+def _as_it_is(content: str) -> str:
+    return content
+
+
+#: How an artifact's content is shown to the analysis, by its type, where that isn't the stored
+#: text's head. A play's assertion records lead with what a diagnosis reads and leave the
+#: play's provenance out (#3515); the size the evidence reports is still the stored text's.
+_SHOWN_AS = {ASSERTION_RECORDS_ARTIFACT_TYPE: reading_for_diagnosis}
+
+
 def build_failure_evidence(
     envelope: TaskEnvelope,
     result: TaskResult,
@@ -139,10 +154,15 @@ def build_failure_evidence(
     validation_result = result_outputs.get("validation_result") or {}
     rejected_artifacts: list[dict[str, Any]] = []
     for art in result_outputs.get("artifacts", []) or []:
+        # An artifact stored for the run and never a file of a tree (the qa author's outlet, a
+        # client spec) wasn't judged, so it wasn't rejected: the analyzer and the repair it
+        # steers are shown the suite's files only (SIP-0118 R5.19).
+        if art.get("type") in NEVER_IN_A_TREE_ARTIFACT_TYPES:
+            continue
         content = art.get("content", "")
         if isinstance(content, str):
             size = len(content)
-            snippet = content[:1500]
+            snippet = _SHOWN_AS.get(art.get("type", ""), _as_it_is)(content)[:1500]
         else:
             size = 0
             snippet = ""

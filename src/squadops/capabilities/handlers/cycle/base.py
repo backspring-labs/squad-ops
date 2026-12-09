@@ -43,11 +43,12 @@ from squadops.cycles.emission_integrity import (
     reached_cap,
 )
 from squadops.cycles.implementation_plan import TypedCheck
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
 from squadops.cycles.patch_verification import materialize_artifacts
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.llm.exceptions import LLMContextOverflowError, LLMError
 from squadops.llm.model_registry import get_model_spec, thinking_headroom
-from squadops.llm.models import ChatMessage
+from squadops.llm.models import ChatMessage, Termination
 from squadops.stacks.app_invocation import JS_SUITE_SUFFIXES
 from squadops.stacks.scaffold import scaffold_stack_for
 from squadops.tasks.task_types import first_call_keeps_reasoning_short
@@ -101,6 +102,10 @@ from squadops.telemetry.llm_metrics import record_llm_call
 from squadops.telemetry.models import PromptLayer, PromptLayerMetadata, build_generation_record
 
 logger = logging.getLogger(__name__)
+
+#: #3494: what a larger re-ask leaves of the window beside the prompt and its own budget: the
+#: re-ask's fact, which the first call's prompt count doesn't hold, and the count's own error.
+_REASK_FACT_TOKENS = 512
 
 
 #: Which emitted artifacts a framework-injected ``file`` check applies to, by the scope
@@ -655,6 +660,9 @@ class _CycleTaskHandler(CapabilityHandler):
         failed wording distinction), RC-9b (per-criterion error count with
         2-strikes escalation), RC-12a (skipped-not-error for unset stack).
         """
+        # #1884, SIP-0118 R5.19: an artifact stored for the run and never a file of a tree is
+        # neither written into the tree the checks read nor given a check of its own.
+        artifacts = [a for a in artifacts if a.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES]
         split = split_acceptance_criteria(inputs.get("acceptance_criteria", []))
 
         # Prose strings stay informational, evidence-only — same as Rev 1's
@@ -1525,6 +1533,8 @@ class _CycleTaskHandler(CapabilityHandler):
         # call — the discarded one included — is accounted, shape-logged and recorded here,
         # and the declared fault applies only to the emission this returns.
         call_messages = first_messages
+        # #3494: the re-ask of an exhausted call may carry a larger budget than the first call's.
+        call_kwargs = chat_kwargs
         retried = False
         label = shape_label or self._handler_name
         while True:
@@ -1534,7 +1544,7 @@ class _CycleTaskHandler(CapabilityHandler):
             call_started = time.perf_counter()
             try:
                 response = await context.ports.llm.chat_stream_with_usage(
-                    call_messages, **chat_kwargs
+                    call_messages, **call_kwargs
                 )
             except BaseException as exc:
                 context.llm_usage.record_failed_call(
@@ -1554,18 +1564,19 @@ class _CycleTaskHandler(CapabilityHandler):
             # before anything reads the response, so no extractor can store it as one.
             content, disputes = split_disputed_checks(response.content)
             context.disputed_checks.extend(d for d in disputes if d not in context.disputed_checks)
-            retry_fact = (
+            exhausted = (
                 None
                 if retried
-                else await self._cap_exhausted_fact(context, response, content, chat_kwargs, label)
+                else await self._cap_exhausted_retry(context, response, content, chat_kwargs, label)
             )
+            retry_fact = exhausted[0] if exhausted is not None else None
             # #2149: a call the budget stopped mid-block. The cut block is dropped here, before
             # any parser can take it as written (#431's close at EOF would), and the call is asked
             # again once, as an exhausted one is. ``cut`` is what was dropped, for the shape log.
             cut: str | None = None
             if retry_fact is None:
                 content, cut, retry_fact = await self._cap_truncated(
-                    context, response, content, chat_kwargs, label, retried
+                    context, response, content, call_kwargs, label, retried
                 )
 
             # #1251: a declared fault transforms the emission HERE, before the shape is
@@ -1649,6 +1660,8 @@ class _CycleTaskHandler(CapabilityHandler):
                 return response, content
             retried = True
             call_messages = [*first_messages, ChatMessage(role="user", content=retry_fact)]
+            if exhausted is not None and exhausted[1] is not None:
+                call_kwargs = {**chat_kwargs, "max_tokens": exhausted[1]}
 
     def _capture_authoring_envelope(
         self,
@@ -1809,24 +1822,26 @@ class _CycleTaskHandler(CapabilityHandler):
         note = await self._keep_reasoning_short(renderer)
         return [*messages, ChatMessage(role="user", content=note)]
 
-    async def _cap_exhausted_fact(
+    async def _cap_exhausted_retry(
         self,
         context: ExecutionContext,
         response: ChatMessage,
         content: str,
         chat_kwargs: dict[str, Any],
         label: str,
-    ) -> str | None:
-        """The retry's fact for a call that spent its whole budget and wrote nothing, or None
-        (1.8.2 plan §3.2 item 2, the R1 shape of #1372).
+    ) -> tuple[str, int | None] | None:
+        """The re-ask of a call that spent its whole budget and wrote nothing: its fact and the
+        budget it is asked again with, or None (1.8.2 plan §3.2 item 2, the R1 shape of #1372;
+        #3494).
 
         The provider's completion limit counts reasoning tokens: 1.8.1's cap-exhausted
         emissions each report ``completion_tokens=12288`` (the squad profile's flat cap) with
         ``chars=0`` and 44–49k reasoning characters — a qa self-eval pass, a qa repair and a
         dev repair. The budget cannot be separated on this provider, so the call is asked
-        again once with what happened. Content that did come back, or a response under the
-        cap, is not a cap exhaustion and answers None; so does a handler with no renderer to
-        state the fact from its asset.
+        again once with what happened, and with a larger budget where one can be given
+        (``_regrown_budget``). Content that did come back, or a response under the cap, is not
+        a cap exhaustion and answers None; so does a handler with no renderer to state the
+        fact from its asset.
         """
 
         cap = chat_kwargs.get("max_tokens")
@@ -1846,18 +1861,55 @@ class _CycleTaskHandler(CapabilityHandler):
                 cap,
             )
             return None
+        retry_cap = self._regrown_budget(
+            response,
+            # A call that names no model is answered by the provider's default one.
+            {"model": getattr(context.ports.llm, "default_model", None), **chat_kwargs},
+        )
         fact = await renderer.render(
             "request.cycle_cap_exhausted_retry",
-            {"completion_cap": str(cap), "completion_tokens": str(response.completion_tokens)},
+            {
+                "completion_cap": str(cap),
+                "completion_tokens": str(response.completion_tokens),
+                "retry_cap": str(cap if retry_cap is None else retry_cap),
+            },
         )
         logger.warning(
-            "cap_exhausted_retry handler=%s tokens=%s cap=%s — the whole budget went to "
-            "reasoning and nothing was written; asked again once with the fact (1.8.2 item 2)",
+            "cap_exhausted_retry handler=%s tokens=%s cap=%s retry_cap=%s — the whole budget "
+            "went to reasoning and nothing was written; asked again once with the fact "
+            "(1.8.2 item 2, #3494)",
             label,
             response.completion_tokens,
             cap,
+            retry_cap,
         )
-        return fact.content
+        return fact.content, retry_cap
+
+    @staticmethod
+    def _regrown_budget(response: ChatMessage, chat_kwargs: dict[str, Any]) -> int | None:
+        """The larger budget an exhausted call is asked again with (#3494): twice the one it
+        spent, within what the model's window leaves after the prompt it was sent. None where
+        it is asked again as it was.
+
+        The same call with the same budget and a note to reason less wrote something 2 times in 10
+        on the 2.10 certification's counted Campaign; replayed at twice the budget, both calls
+        finished reasoning. It grows only where both bounds are known:
+        - the provider said the generation ended at its limit. Where it reports no ending, the
+          token count against the requested budget is how a cap is read (``reached_cap``), by
+          this call's caller too, and a second budget would make that reading wrong;
+        - the model's window and the prompt's size are known, so the larger budget still fits.
+        """
+        cap = chat_kwargs.get("max_tokens")
+        spec = get_model_spec(str(chat_kwargs.get("model") or ""))
+        if (
+            response.termination != Termination.LENGTH
+            or spec is None
+            or not isinstance(cap, int)
+            or not isinstance(response.prompt_tokens, int)
+        ):
+            return None
+        grown = min(2 * cap, spec.context_window - response.prompt_tokens - _REASK_FACT_TOKENS)
+        return grown if grown > cap else None
 
     # Prompt-layer naming for _record_generation; BuilderAssembleHandler
     # overrides with "assemble" (its layer set is {role}-assemble).

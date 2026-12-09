@@ -1,0 +1,32 @@
+name: flash-next-mlx4mtp-tf137-think4096-parallel2
+status: 'side reading only (2.10 Phase 0, Arm C''s tuning): Flash Next''s recipe with a thinking budget.
+  It changes the replies, so it can''t become Arm C''s recipe; not frozen, and no counted run serves it.'
+why: 'One setting changed from flash-next-mlx4mtp-tf137-parallel2.yaml, for the model comparison''s pre-registration,
+  §3 (docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-preregistration.md): --thinking-budget
+  4096, read as orientation for a later recipe question, as the 27B''s side reading was.'
+served_id: flash-next-tf-mlx4
+image: squadops-tensorfold-native:1.3.7-7ad9c145
+image_id: sha256:b5d311a61a596fdf2124fbc15ce9d522fe13e44588b178de6173e935515cd580
+tensorfold_commit: 7ad9c1456bec75fa340b44d6e6c27fcea43f538c
+native:
+  version: 1.3.7
+  source: https://github.com/ashhart/TensorFold.git
+fetch_image: squadops-tensorfold:0.6.6-cb2ebf05
+checkpoint:
+  repo: TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP
+  revision: 2b170fa6309d5d1ee380b35636075fac7945f286
+  container_path: /cache/hf/hub/models--TensorFold--Qwen3.8-Flash-Next-MLX-4bit-MTP/snapshots/2b170fa6309d5d1ee380b35636075fac7945f286
+parity_effort: medium
+context: 65536
+memory_reserve_gib: 20
+serve_flags:
+- --thinking-budget
+- '4096'
+- --parallel
+- '2'
+- --no-update-check
+sampling:
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0

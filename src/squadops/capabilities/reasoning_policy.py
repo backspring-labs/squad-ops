@@ -69,6 +69,9 @@ REASONING_BY_TASK_TYPE: dict[str, str] = {
     TaskType.QA_EVALUATE_INCREMENT: ReasoningLevel.NONE,
     # SIP-0117 R4.4: tool-backed, so no model is called. Declared for the same reason.
     TaskType.QA_RUN_REMOTE_OPERATION: ReasoningLevel.NONE,
+    # SIP-0110 §5av: the replay task makes no model call of its own. Each task it replays
+    # generates under its own type's level, through that handler's own seam.
+    TaskType.MEMORY_REPLAY_AUTHORING: ReasoningLevel.NONE,
     TaskType.DEVELOPMENT_DEVELOP: ReasoningLevel.MEDIUM,
     TaskType.DEVELOPMENT_REPAIR: ReasoningLevel.MEDIUM,
     TaskType.DEVELOPMENT_CORRECTION_REPAIR: ReasoningLevel.MEDIUM,

@@ -296,6 +296,19 @@ def test_each_declared_state_is_read_by_a_scenario_its_reader_runs():
     assert second["assertions"] == [{"id": "in-state", **reading}]
 
 
+def test_a_declaration_names_the_place_it_pins_only_as_its_second_schema():
+    """#3475. Bugs caught: the place dropped on reading, so every play pins none and is refused;
+    or a /1 declaration read as pinning some place."""
+    from squadops.remote_execution.place_map import PlaceStates
+
+    pinned = {**_STATES, "schema": "squadops.place_states/2", "place": "b" * 64}
+
+    assert PlaceStates.from_document(pinned).place == "b" * 64
+    assert PlaceStates.from_document(pinned).states == PlaceStates.from_document(_STATES).states
+    assert PlaceStates.from_document(_STATES).place == ""
+    assert PlaceStates.start_only().place == ""
+
+
 @pytest.mark.parametrize(
     ("changes", "says"),
     [
@@ -304,6 +317,11 @@ def test_each_declared_state_is_read_by_a_scenario_its_reader_runs():
         ({"states": [{**_STATES["states"][0], "route": []}]}, "non-empty list of actions"),
         ({"ready": {"observe": {}}}, "ready is an object of observe and expect"),
         ({"states": [_STATES["states"][0], _STATES["states"][0]]}, "named twice"),
+        # #3475: a /2 declaration names its place, as a digest; a /1 one names none.
+        ({"schema": "squadops.place_states/2"}, r"missing keys \['place'\]"),
+        ({"schema": "squadops.place_states/2", "place": "A" * 64}, "64 lowercase hex"),
+        ({"schema": "squadops.place_states/2", "place": "a" * 63}, "64 lowercase hex"),
+        ({"place": "a" * 64}, r"unknown keys \['place'\]"),
     ],
 )
 def test_a_states_declaration_that_cant_be_read_is_refused_by_name(changes, says):

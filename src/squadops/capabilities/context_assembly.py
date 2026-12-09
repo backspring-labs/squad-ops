@@ -28,7 +28,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from squadops.campaigns.proposed_behaviours import QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
 from squadops.cycles.scaffold_evidence import CLASS_FILL, CLASS_INFRASTRUCTURE
 from squadops.cycles.write_authorization import normalize_ws_path
 from squadops.memory.authoring_envelope import AuthoringSeam
@@ -127,7 +127,13 @@ class ArtifactFilter:
         """Whether a stored artifact is selected: produced by one of ``by_producing_task``, or of
         one of ``by_type`` whoever produced it, or, with no producing task recorded, of one of
         ``by_type_fallback``. The one rule, for the executor's resolution and the size preflight's
-        (#2889)."""
+        (#2889).
+
+        An artifact stored for the run and never a file of a tree (the qa author's outlet, a
+        client spec) is never selected, whoever produced it: what this hands on becomes a later
+        task's workspace and its prompt (#1884, SIP-0118 R5.19)."""
+        if artifact_type in NEVER_IN_A_TREE_ARTIFACT_TYPES:
+            return False
         if producing_task and producing_task in self.by_producing_task:
             return True
         if not producing_task and artifact_type in self.by_type_fallback:
@@ -139,7 +145,7 @@ class ArtifactFilter:
 #: carries, the evaluation tree's and the curated context's alike. A resolution past it is refused
 #: by name, never cut short (:class:`ContentsOverLimit`): a task given part of a tree reads it as
 #: the whole. The executor and the size preflight (#2889) both refuse here. What a prompt shows is
-#: bounded by the composer's budget, never by this. It was 512 KB, and z_tower-ascension's 2.3 MB of
+#: bounded by the composer's budget, never by this. It was 512 KB, and the first played product's 2.3 MB of
 #: source and config is the measured product (2026-11-16); the checkout cap leaves room under it for
 #: the squad's own files (``projects.checkout.MAX_WORKSPACE_BYTES``).
 ARTIFACT_CONTENTS_LIMIT_BYTES = 4 * 1024 * 1024
@@ -895,6 +901,9 @@ REPAIR_PRESENCE_KEYS: tuple[str, ...] = (
     # #2612 (SIP-0112 H.23): a source-backed run's view of the product, which a repair's removal
     # is judged against. No repair prompt renders it.
     "source_repository",
+    # #3486: the plan's own sources for the failed task. A qa repair is shown the one its task
+    # names, as the suite's first author was (``repair_prompt_contents.imported_files``).
+    "implementation_artifacts",
 )
 
 #: #1264: the failed task's own emitted files, forwarded to its repair from the failed
@@ -994,8 +1003,9 @@ def failed_task_artifacts(result_outputs: Mapping[str, Any] | None) -> list[dict
     overlays, in the shape the handler materialises. Entries without both are not files."""
     out: list[dict[str, str]] = []
     for art in (result_outputs or {}).get("artifacts") or ():
-        # #1884: the qa author's proposal outlet is stored, never overlaid on a tree.
-        if not isinstance(art, dict) or art.get("type") == QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE:
+        # #1884, SIP-0118 R5.19: the qa author's proposal outlet and a client spec are
+        # stored, never overlaid on a tree.
+        if not isinstance(art, dict) or art.get("type") in NEVER_IN_A_TREE_ARTIFACT_TYPES:
             continue
         name, content = art.get("name"), art.get("content")
         if isinstance(name, str) and name and isinstance(content, str):

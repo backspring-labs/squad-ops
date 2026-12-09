@@ -587,18 +587,39 @@ async def _move_to_instance(
     await _input(session, studio_id, "character_navigation", dict(zip("xyz", target, strict=True)))
     if action.action == "move_to_instance":
         tolerance = float(args["tolerance"])
-        arrived, stalled, ended = await _walk(
-            session, studio_id, target, tolerance, args["deadline_s"]
-        )
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + float(args["deadline_s"])
+        asked_again: list[dict[str, Any]] = []
+        while True:
+            arrived, stalled, ended = await _walk(
+                session, studio_id, target, tolerance, max(0.0, deadline - loop.time())
+            )
+            if arrived or not stalled or len(asked_again) >= WALK_ASKED_AGAIN:
+                break
+            # #3508: the navigation gave up short of the target. It's asked again from where the
+            # character stands, inside the walk's one deadline, and each ask is recorded.
+            asked_again.append(
+                {"from": _shown(ended), "distance": round(_distance(ended, target), 3)}
+            )
+            await _input(
+                session, studio_id, "character_navigation", dict(zip("xyz", target, strict=True))
+            )
         distance = _distance(ended, target)
         entry.update(arrived=arrived, ended_at=_shown(ended), distance=round(distance, 3))
+        if asked_again:
+            entry["asked_again"] = asked_again
         if stalled:
             entry["stopped_short"] = True
         if not arrived:
+            again = (
+                f", after asking again {len(asked_again)} time{'' if len(asked_again) == 1 else 's'}"
+                if asked_again
+                else ""
+            )
             how = (
-                f"it stopped short, {distance:.1f} studs from it, and stood still"
+                f"it stopped short, {distance:.1f} studs from it, and stood still{again}"
                 if stalled
-                else f"it was {distance:.1f} studs from it at the deadline"
+                else f"it was {distance:.1f} studs from it at the deadline{again}"
             )
             raise ActionFailed(
                 f"the character didn't reach {path} within {tolerance:g} studs in "
@@ -633,6 +654,10 @@ async def _move_to_instance(
 #: and how far it may drift and still be standing still (physics jitter, the Spark's review).
 STALL_SECONDS = 3.0
 STILL_STUDS = 0.1
+#: How many times a walk that stopped short is asked again from where it stands, inside its own
+#: deadline, before it fails (#3508). On 2026-12-08 one target was reached in four walks of six
+#: from the same setup; the two others stood still short of it.
+WALK_ASKED_AGAIN = 2
 
 
 async def _walk(

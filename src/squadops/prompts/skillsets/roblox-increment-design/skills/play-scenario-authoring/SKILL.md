@@ -42,17 +42,24 @@ Then play the half a scenario reaches, prove the rest headless on a module that 
 say what no play reached. Rule 6 below shows it. A weaker played check never stands in for the
 half that can't be played.
 
+**That case needs a played half. With none, stop.** The played half is a scenario whose named
+assertion fails on today's game and passes on the change. Where everything the change does holds
+only in a state no action reaches, there is no such scenario: a play can only read the game as it
+is on both sides of the change. A headless criterion alone then proves a rule's arithmetic, and
+nobody has checked that the game uses it. Write no change request. Your one line is
+then `no scenario: <outcome> holds only in <state>, which no action reaches`.
+
 ## The criterion in `change_request.yaml`
 
 ```yaml
 criteria:
   - id: S1
-    statement: The HUD's energy label reads "50 / 50"
+    statement: The HUD's oxygen label reads "50 / 50"
     surface_kind: scenario
-    surface: "@player.PlayerGui.TA_HUD.EnergyLabel"   # the path the named assertion observes
+    surface: "@player.PlayerGui.VitalsPanel.OxygenLabel"   # the path the named assertion observes
     observable: >-
-      Played. After Play, the HUD's EnergyLabel's text is exactly "50 / 50".
-      Reads: "The HUD shows the player's energy as 50 / 50."
+      Played. After Play, the HUD's OxygenLabel's text is exactly "50 / 50".
+      Reads: "The HUD shows the player's oxygen as 50 / 50."
       Fails on: a label with no text, and one reading "50" alone.
     scenario:
       schema: squadops.scenario/1
@@ -60,13 +67,13 @@ criteria:
       reader: roblox-studio/1
       setup:                                          # the world the steps start in
         - action: wait_until
-          observe: {kind: gui_state, path: "@player.PlayerGui.TA_Title.Content.Column.Play", state: visible, context: client}
+          observe: {kind: gui_state, path: "@player.PlayerGui.StartScreen.LaunchButton", state: visible, context: client}
           expect: {op: equals, value: true}
           deadline_s: 20
         - action: click_gui
-          path: "@player.PlayerGui.TA_Title.Content.Column.Play"
+          path: "@player.PlayerGui.StartScreen.LaunchButton"
         - action: wait_until
-          observe: {kind: property, path: "@player.PlayerGui.TA_Title", name: Name, context: client}
+          observe: {kind: property, path: "@player.PlayerGui.StartScreen", name: Name, context: client}
           expect: {op: absent}
           deadline_s: 10
       steps:                                          # what the player does
@@ -75,20 +82,22 @@ criteria:
           seconds: 1
       assertions:                                     # what the player then sees
         - id: hud-shown
-          observe: {kind: property, path: "@player.PlayerGui.TA_HUD", name: Enabled, context: client}
+          observe: {kind: property, path: "@player.PlayerGui.VitalsPanel", name: Enabled, context: client}
           expect: {op: equals, value: true}
-        - id: energy-full
-          observe: {kind: attribute, path: "@player", name: Energy, context: server}
+        - id: oxygen-full
+          observe: {kind: attribute, path: "@player", name: Oxygen, context: server}
           expect: {op: equals, value: 50}
-        - id: energy-text
-          observe: {kind: gui_state, path: "@player.PlayerGui.TA_HUD.EnergyLabel", state: text, context: client}
+        - id: oxygen-text
+          observe: {kind: gui_state, path: "@player.PlayerGui.VitalsPanel.OxygenLabel", state: text, context: client}
           expect: {op: equals, value: "50 / 50"}
-      named_assertion: energy-text                    # the one the criterion is about
+      named_assertion: oxygen-text                    # the one the criterion is about
 ```
 
-The setup is this game's own title screen: it opens on `TA_Title`, and pressing Play removes it and
-shows `TA_HUD`, with the player's `Energy` at 50 on the server. On today's game `hud-shown` and
-`energy-full` pass, and `energy-text` fails, because the `EnergyLabel` the example change adds
+The example's game is invented: it opens on a `StartScreen`, and pressing its `LaunchButton` removes
+it and shows `VitalsPanel`, with the player's `Oxygen` at 50 on the server. Your game's own screens,
+controls and values are on the product's map and in its instructions: take every path from there,
+never from these examples. On today's game `hud-shown` and
+`oxygen-full` pass, and `oxygen-text` fails, because the `OxygenLabel` the example change adds
 isn't there yet. `equals` holds the text to exactly what the criterion promises, where `contains`
 would also accept `150 / 500`. `Reads:` quotes the sentence of the item this criterion reads
 (rule 1).
@@ -98,8 +107,8 @@ That the player sees it is a criterion of its own, beside this one in the same c
 named assertion is the label's visibility:
 
 ```yaml
-        - id: energy-label-shown
-          observe: {kind: gui_state, path: "@player.PlayerGui.TA_HUD.EnergyLabel", state: visible, context: client}
+        - id: oxygen-label-shown
+          observe: {kind: gui_state, path: "@player.PlayerGui.VitalsPanel.OxygenLabel", state: visible, context: client}
           expect: {op: equals, value: true}
 ```
 
@@ -129,6 +138,11 @@ can't be addressed. Never name a person's account: `@player` stands for whoever 
 | `attribute` | `path`, `name` | an attribute's value, the same way |
 | `gui_state` | `path`, `state` | `visible` (shown on screen, with every ancestor visible and its screen enabled) or `text` |
 | `value` | `path` | a `ValueBase`'s `Value` |
+
+`text` is read from the instance that holds it: a `TextLabel`, a `TextButton` or a `TextBox`. A
+`Frame`, a screen or any other container has no text, so a check that asks for one's text is never
+run. The place map gives each instance's class: when a panel shows a value, name the label inside
+the panel, not the panel.
 
 Every observation names its `context`: `client` for what the player's device shows (anything under
 `@player.PlayerGui`), and `server` for the server's state (an attribute the server keeps on
@@ -185,7 +199,7 @@ this skill, is the reader's own declaration of all of this.
   pressing it does is a later increment's criterion, once the button exists.
 - **The named assertion fails on today's game, and the rest pass.** The named one reads something the
   change brings about. The others are its preconditions, such as the HUD being up and the player's
-  energy at its start, which hold today and after the change.
+  oxygen at its start, which hold today and after the change.
 - **Setup establishes; steps act.** Put getting past the title screen and any waiting for the world
   in setup. Put what the criterion's player does in steps.
 - **Wait for what you then read.** After a step whose effect takes time, add a `wait_until` on it
@@ -193,7 +207,7 @@ this skill, is the reader's own declaration of all of this.
 
 ## Six rules, each with an example
 
-The examples are about two changes this game doesn't have: a shield label that counts down, and a
+The examples are about two changes this game doesn't have: an eclipse label that counts down, and a
 low-health warning. Yours is another change. Take the shape, never the values.
 
 ### 1. Coverage: every sentence of the item is read by some criterion
@@ -248,14 +262,14 @@ Before you write the named assertion, name two wrong builds of the change:
 - **a partial one:** half of what was asked, such as the right number with its words missing.
 
 The named assertion fails on both, and on today's game. It passes on every correct build, whatever
-start point or timing the item leaves open. For "the shield label counts down from `Shield in 30 s`":
+start point or timing the item leaves open. For "the eclipse label counts down from `Eclipse in 30 s`":
 
 | a named check | what is wrong with it |
 |---|---|
-| `contains "Shield in"` | passes on a label stuck at its first text: it reads the format only |
-| `not_equals "Shield in 30 s"` | passes on any other text, and where the label is missing |
-| `equals "Shield in 15 s"` | fails on correct work: that text holds for one second |
-| an attribute `ShieldSeconds` `less_than 30` | passes with no label at all: the player reads the text, not a counter |
+| `contains "Eclipse in"` | passes on a label stuck at its first text: it reads the format only |
+| `not_equals "Eclipse in 30 s"` | passes on any other text, and where the label is missing |
+| `equals "Eclipse in 15 s"` | fails on correct work: that text holds for one second |
+| an attribute `EclipseSeconds` `less_than 30` | passes with no label at all: the player reads the text, not a counter |
 
 ### 4. Timing: a band, from a start the criterion states, with margin on both edges
 
@@ -287,13 +301,13 @@ its rule is proved headless (rule 6).
 ```yaml
 criteria:
   - id: S2
-    statement: The HUD's shield label counts down by one each second from "Shield in 30 s", starting when the HUD shows
+    statement: The HUD's eclipse label counts down by one each second from "Eclipse in 30 s", starting when the HUD shows
     surface_kind: scenario
-    surface: "@player.PlayerGui.TA_HUD.ShieldLabel"
+    surface: "@player.PlayerGui.VitalsPanel.EclipseLabel"
     observable: >-
       Played. From 11 to 20 s after the HUD shows, the label's text holds "in 1".
-      Reads: "The shield label counts down from Shield in 30 s."
-      Fails on: a label written once, which stays "Shield in 30 s", and a number with no words.
+      Reads: "The eclipse label counts down from Eclipse in 30 s."
+      Fails on: a label written once, which stays "Eclipse in 30 s", and a number with no words.
       Band: the count starts when the HUD shows, and the band opens 11 s later. The wait is the
       first step, so it starts with the count, and allows 25 s: 14 s to spare. The read at the
       band's opening has 9 s before it closes.
@@ -303,33 +317,33 @@ criteria:
       reader: roblox-studio/1
       setup:
         - action: wait_until
-          observe: {kind: gui_state, path: "@player.PlayerGui.TA_Title.Content.Column.Play", state: visible, context: client}
+          observe: {kind: gui_state, path: "@player.PlayerGui.StartScreen.LaunchButton", state: visible, context: client}
           expect: {op: equals, value: true}
           deadline_s: 20
         - action: click_gui
-          path: "@player.PlayerGui.TA_Title.Content.Column.Play"
+          path: "@player.PlayerGui.StartScreen.LaunchButton"
         - action: wait_until
-          observe: {kind: property, path: "@player.PlayerGui.TA_Title", name: Name, context: client}
+          observe: {kind: property, path: "@player.PlayerGui.StartScreen", name: Name, context: client}
           expect: {op: absent}
           deadline_s: 10
       steps:
         - action: wait_until                          # time passes, and the player doesn't move
-          observe: {kind: gui_state, path: "@player.PlayerGui.TA_HUD.ShieldLabel", state: text, context: client}
+          observe: {kind: gui_state, path: "@player.PlayerGui.VitalsPanel.EclipseLabel", state: text, context: client}
           expect: {op: contains, value: "in 1"}
           deadline_s: 25
       assertions:
         - id: hud-shown
-          observe: {kind: property, path: "@player.PlayerGui.TA_HUD", name: Enabled, context: client}
+          observe: {kind: property, path: "@player.PlayerGui.VitalsPanel", name: Enabled, context: client}
           expect: {op: equals, value: true}
-        - id: shield-counting
-          observe: {kind: gui_state, path: "@player.PlayerGui.TA_HUD.ShieldLabel", state: text, context: client}
+        - id: eclipse-counting
+          observe: {kind: gui_state, path: "@player.PlayerGui.VitalsPanel.EclipseLabel", state: text, context: client}
           expect: {op: contains, value: "in 1"}
-      named_assertion: shield-counting
+      named_assertion: eclipse-counting
 ```
 
-The wait is on the label the footprint adds, so on today's game it times out and `shield-counting`
+The wait is on the label the footprint adds, so on today's game it times out and `eclipse-counting`
 fails, as it must. A stuck label never reaches the band, and fails the same way. A working one
-reaches `Shield in 19 s` from any start within the first seconds, and the read comes straight after.
+reaches `Eclipse in 19 s` from any start within the first seconds, and the read comes straight after.
 
 If you let time pass with a `hold_key` instead, hold to the middle of the band (15 s for a band of
 11 to 20 s), never to its edge: a count that starts a little late reads the second before. And the
@@ -352,7 +366,7 @@ criteria:
   - id: S3
     statement: At full health the low-health warning is on the HUD and hidden
     surface_kind: scenario
-    surface: "@player.PlayerGui.TA_HUD.LowHealthWarning"
+    surface: "@player.PlayerGui.VitalsPanel.LowHealthWarning"
     observable: >-
       Played. After Play, at full health, the warning is there and not visible.
       Reads: "It is hidden otherwise."
@@ -364,22 +378,22 @@ criteria:
       reader: roblox-studio/1
       setup:
         - action: wait_until
-          observe: {kind: gui_state, path: "@player.PlayerGui.TA_Title.Content.Column.Play", state: visible, context: client}
+          observe: {kind: gui_state, path: "@player.PlayerGui.StartScreen.LaunchButton", state: visible, context: client}
           expect: {op: equals, value: true}
           deadline_s: 20
         - action: click_gui
-          path: "@player.PlayerGui.TA_Title.Content.Column.Play"
+          path: "@player.PlayerGui.StartScreen.LaunchButton"
         - action: wait_until
-          observe: {kind: property, path: "@player.PlayerGui.TA_Title", name: Name, context: client}
+          observe: {kind: property, path: "@player.PlayerGui.StartScreen", name: Name, context: client}
           expect: {op: absent}
           deadline_s: 10
       steps: []
       assertions:
         - id: hud-shown
-          observe: {kind: property, path: "@player.PlayerGui.TA_HUD", name: Enabled, context: client}
+          observe: {kind: property, path: "@player.PlayerGui.VitalsPanel", name: Enabled, context: client}
           expect: {op: equals, value: true}
         - id: warning-hidden
-          observe: {kind: gui_state, path: "@player.PlayerGui.TA_HUD.LowHealthWarning", state: visible, context: client}
+          observe: {kind: gui_state, path: "@player.PlayerGui.VitalsPanel.LowHealthWarning", state: visible, context: client}
           expect: {op: equals, value: false}
       named_assertion: warning-hidden
   - id: P1

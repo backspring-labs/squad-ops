@@ -50,6 +50,9 @@ CONTROL_TOOLS = frozenset(
 #: an image of Studio's own view, never the Mac's desktop.
 CAPTURE_TOOL = "screen_capture"
 
+#: #3425: every tool the worker sends: what its proof's tool digest covers whole.
+CALLED_TOOLS = frozenset({*READ_ONLY_TOOLS, HARNESS_TOOL, *CONTROL_TOOLS, CAPTURE_TOOL})
+
 #: The MCP protocol version this session speaks.
 PROTOCOL_VERSION = "2025-06-18"
 
@@ -73,7 +76,8 @@ class StudioToolError(StudioSessionError):
 @dataclass(frozen=True)
 class ToolCheck:
     """The live ``tools/list``, as the worker registers it (R4.6): how many tools, and the digest
-    of their schemas, so an operation can read ``not_executed`` when Studio changed under it. The
+    of every tool's name and of the definitions of the tools it sends (#3425), so an operation can
+    read ``not_executed`` when Studio changed under it. The
     names, sorted, let a re-qualification name the tools an update added or removed (#3048)."""
 
     count: int
@@ -137,7 +141,18 @@ def tool_check(
         ]
     if problems:
         raise StudioSessionError("Studio's tool list fails the allow-list: " + "; ".join(problems))
-    canonical = json.dumps(sorted(tools, key=lambda t: str(t.get("name"))), sort_keys=True)
+    # #3425: the pin covers every tool's name, so one added or removed is caught, and the whole
+    # definition only of the tools the worker sends. A Studio launch can change a tool it never
+    # calls (``open_cloud_invoke`` and the ``generate_*`` tools moved between two launches of
+    # 0.749 with nothing installed), and that must not unprove it. Each tool's own digest still
+    # names any change.
+    canonical = json.dumps(
+        {
+            "names": sorted(by_name),
+            "called": [by_name[n] for n in sorted(CALLED_TOOLS) if n in by_name],
+        },
+        sort_keys=True,
+    )
     return ToolCheck(
         len(tools),
         hashlib.sha256(canonical.encode()).hexdigest(),
@@ -166,6 +181,14 @@ class StudioMcpSession:
         if HARNESS_TOOL in allowed:
             raise ValueError(
                 f"{HARNESS_TOOL} runs only the harness's programs, never a direct call"
+            )
+        # #3425: the worker's proof covers whole only the tools it can send, so a tool this
+        # session could call outside them would go out under a pin that never read it.
+        uncovered = sorted(allowed - CALLED_TOOLS)
+        if uncovered:
+            raise ValueError(
+                f"{', '.join(uncovered)} would be sent under a proof that doesn't cover "
+                "it: add it to CALLED_TOOLS first"
             )
         self._harness = harness
         self._command = tuple(command)

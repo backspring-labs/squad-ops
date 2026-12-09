@@ -26,7 +26,14 @@ _ROOTS = (_REPO / "src", _REPO / "adapters")
 #: the fault hook and the generation record wrap it as they wrap any port. Its own override of
 #: the method is kept so an engine's streaming-with-usage still runs (dropping it would send
 #: every engine call through ``chat()``).
-_PASS_THROUGH: set[str] = {"adapters/llm/scripted.py"}
+#:
+#: The replay's recording port (SIP-0110 §5at) is the same kind: it stands where the model port
+#: stands in a replayed task's context, hands each call to the image's own port and keeps what
+#: was sent and answered. The handler under replay still calls it through ``_llm_call``.
+_PASS_THROUGH: set[str] = {
+    "adapters/llm/scripted.py",
+    "src/squadops/capabilities/handlers/authoring_replay.py",
+}
 
 
 def _seam_counts(path: Path) -> tuple[int, int]:

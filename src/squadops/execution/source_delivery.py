@@ -49,11 +49,12 @@ from pathlib import PurePosixPath
 from typing import Any
 from uuid import uuid4
 
+from squadops.campaigns.change_request import is_scenario_path
 from squadops.campaigns.evaluator_trees import FileTree
 from squadops.cycles.deletions import is_deletion
 from squadops.cycles.delivered_tree import WORKSPACE_ARTIFACT_TYPES
 from squadops.cycles.emission_integrity import banked_as
-from squadops.cycles.models import ArtifactRef, Cycle
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES, ArtifactRef, Cycle
 from squadops.cycles.patch_verification import EVIDENCE_ARTIFACT_TYPES
 from squadops.cycles.task_outcome import TaskOutcome
 from squadops.cycles.task_plan import REPAIR_TASK_TYPES
@@ -111,6 +112,33 @@ class SourceDelivery:
     changes: Mapping[str, bytes | None] = field(default_factory=dict)
 
 
+#: Never the product's files, wherever a path would put one: a task's evidence about its own
+#: run (#2591), and an artifact stored for the run and never a file of a tree (#1884, SIP-0118
+#: R5.19). Without the second, a file of such a type under one of the product's directories
+#: would be delivered, by ``_is_product_file``'s reading of its place.
+_NEVER_THE_PRODUCTS = EVIDENCE_ARTIFACT_TYPES | NEVER_IN_A_TREE_ARTIFACT_TYPES
+
+
+def _is_an_authors_accepted_file(ref: ArtifactRef) -> bool:
+    """Whether a stored artifact is a file a source or test author's accepted work holds: what
+    ``squad_changes`` reads, before it asks whose file it is."""
+    producer = ref.metadata.get("producing_task_type", "")
+    # As the executor's own resolution reads the workspace: a banked emission is never
+    # input, and a repair candidate is unaccepted until it is re-stored as the task's own.
+    if banked_as(ref.metadata.get("emission_status")) is not None:
+        return False
+    if producer in REPAIR_TASK_TYPES or producer == SOURCE_CHECKOUT:
+        return False
+    # SIP-0117 R4.4: a repair accepted from a failed remote operation is re-stored as that
+    # task's own, like any accepted patch, and it is source. Its evidence is left out by
+    # type below.
+    if not (authors_source(producer) or authors_qa_suite(producer) or runs_an_operation(producer)):
+        return False
+    # #2591: a task's own records (its test report, its typed-check evaluation) are the
+    # squad's evidence, never the product's files (FR-19).
+    return ref.artifact_type not in _NEVER_THE_PRODUCTS
+
+
 def squad_changes(
     stored_artifacts: list[tuple[str, ArtifactRef]],
     contents: Mapping[str, bytes],
@@ -127,23 +155,14 @@ def squad_changes(
     latest: dict[str, str] = {}
     left_out: set[str] = set()
     for art_id, ref in stored_artifacts:
-        producer = ref.metadata.get("producing_task_type", "")
-        # As the executor's own resolution reads the workspace: a banked emission is never
-        # input, and a repair candidate is unaccepted until it is re-stored as the task's own.
-        if banked_as(ref.metadata.get("emission_status")) is not None:
+        if not _is_an_authors_accepted_file(ref):
             continue
-        if producer in REPAIR_TASK_TYPES or producer == SOURCE_CHECKOUT:
-            continue
-        # SIP-0117 R4.4: a repair accepted from a failed remote operation is re-stored as that
-        # task's own, like any accepted patch, and it is source. Its evidence is left out by
-        # type below.
-        if not (
-            authors_source(producer) or authors_qa_suite(producer) or runs_an_operation(producer)
-        ):
-            continue
-        # #2591: a task's own records (its test report, its typed-check evaluation) are the
-        # squad's evidence, never the product's files (FR-19).
-        if ref.artifact_type in EVIDENCE_ARTIFACT_TYPES:
+        # SIP-0109 §24es (#3468): a scenario's declaration is the framework's, held in the
+        # change request. Whatever a squad writes or removes at one's path reaches no candidate,
+        # even where an earlier contribution left the directory in the checkout.
+        if is_scenario_path(ref.filename):
+            latest.pop(ref.filename, None)
+            left_out.add(ref.filename)
             continue
         if is_deletion(ref):
             if ref.filename in checkout:
@@ -187,17 +206,20 @@ def with_framework_files(
 
 
 async def placed_framework_files(cycle: Cycle, vault: Any) -> dict[str, bytes]:
-    """#2799: the framework's files a repository-backed increment's change request placed: the
-    page loaders its page criteria's tests import, and its scenarios' declarations (#3044). Laid over the squad's change at delivery
-    (``with_framework_files``), so the candidate verified, captured and judged holds them as the
-    framework wrote them, and the bundles frozen from it carry them. Empty for every other run,
-    and for a change request that placed none."""
+    """#2799: the framework's files a repository-backed increment's change request placed in the
+    product's tree: the page loaders its page criteria's tests import. Laid over the squad's
+    change at delivery (``with_framework_files``), so the candidate verified, captured and judged
+    holds them as the framework wrote them, and the bundles frozen from it carry them. Empty for
+    every other run, and for a change request that placed none.
+
+    A scenario's declaration is not one of them (SIP-0109 §24es, #3468): it is read from the
+    approved change request wherever it is played, and no tree the product is contributed from
+    holds it."""
     # deferred (cycle): campaigns.increment_tree loads the cycles package, which loads this one
     from squadops.campaigns.increment_tree import (
         approved_change_request,
         increment_basis,
         increment_page_loader_files,
-        increment_scenario_files,
     )
 
     basis = increment_basis(cycle.resolved_config())
@@ -205,11 +227,7 @@ async def placed_framework_files(cycle: Cycle, vault: Any) -> dict[str, bytes]:
         return {}
     try:
         document = await approved_change_request(vault, cycle)
-        files = (
-            {**increment_page_loader_files(document), **increment_scenario_files(document)}
-            if document is not None
-            else {}
-        )
+        files = increment_page_loader_files(document) if document is not None else {}
     except ValueError as e:
         # The acceptance after delivery would refuse it too: nothing is judged unread.
         raise SourceDeliveryRefused(

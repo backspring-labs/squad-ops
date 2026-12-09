@@ -273,9 +273,17 @@ def parse_text(text: str) -> Any:
         raise ScenarioRefused([f"the declaration isn't JSON: {e}"]) from e
 
 
-def read_declaration(document: Any, vocabulary: ScenarioVocabulary) -> ScenarioDeclaration:
+def read_declaration(
+    document: Any, vocabulary: ScenarioVocabulary, *, may_assert_nothing: bool = False
+) -> ScenarioDeclaration:
     """The declaration ``document`` holds, checked against ``vocabulary``. Raises
-    ``ScenarioRefused`` naming every defect."""
+    ``ScenarioRefused`` naming every defect.
+
+    ``may_assert_nothing`` (SIP-0117 R5.47, #3442) admits a declaration with no assertions, and
+    only its caller can say so: a place map's start read, whose condition is the provider's own
+    start wait. Every scenario that verifies a criterion is read without it, and is refused when
+    it asserts nothing. A declaration with no assertions names no criterion's assertion, so its
+    ``named_assertion`` is checked as text and against nothing."""
     defects: list[str] = []
     if not isinstance(document, Mapping):
         raise ScenarioRefused(["a declaration is a JSON object"])
@@ -298,7 +306,9 @@ def read_declaration(document: Any, vocabulary: ScenarioVocabulary) -> ScenarioD
         )
     setup = _actions(document["setup"], "setup", MAX_SETUP, vocabulary, defects, allow_empty=True)
     steps = _actions(document["steps"], "steps", MAX_STEPS, vocabulary, defects, allow_empty=True)
-    assertions = _assertions(document["assertions"], vocabulary, defects)
+    assertions = _assertions(
+        document["assertions"], vocabulary, defects, may_be_empty=may_assert_nothing
+    )
     named = document["named_assertion"]
     ids = [a.assertion_id for a in assertions]
     if not _is_text(named):
@@ -335,10 +345,13 @@ def _reading_defects(
             )
 
 
-def frozen_scenario(document: Mapping[str, Any], vocabulary: ScenarioVocabulary) -> Scenario:
+def frozen_scenario(
+    document: Mapping[str, Any], vocabulary: ScenarioVocabulary, *, may_assert_nothing: bool = False
+) -> Scenario:
     """Freeze a declaration: check it, then take its canonical text and that text's digest.
-    What the change request stores and the operation task carries."""
-    declaration = read_declaration(document, vocabulary)
+    What the change request stores and the operation task carries. ``may_assert_nothing`` is
+    :func:`read_declaration`'s."""
+    declaration = read_declaration(document, vocabulary, may_assert_nothing=may_assert_nothing)
     text = canonical_text(document)
     return Scenario(
         scenario_id=declaration.scenario_id,
@@ -350,11 +363,13 @@ def frozen_scenario(document: Mapping[str, Any], vocabulary: ScenarioVocabulary)
 
 
 def handed_scenario_defects(
-    scenario: Scenario, vocabulary: ScenarioVocabulary
+    scenario: Scenario, vocabulary: ScenarioVocabulary, *, may_assert_nothing: bool = False
 ) -> tuple[ScenarioDeclaration | None, list[str]]:
     """What a provider checks before it runs anything: the text it was handed is the frozen
     one (its digest), it is for this provider's reader, it reads under the vocabulary, and the
     request's ids are the declaration's. Returns the declaration, or ``None`` with the defects.
+    ``may_assert_nothing`` is :func:`read_declaration`'s: a provider passes it only for an
+    operation that reads a place's state, never for a play that verifies a criterion.
     """
     actual = scenario_digest(scenario.document)
     if actual != scenario.digest:
@@ -363,7 +378,9 @@ def handed_scenario_defects(
             f"{scenario.digest}: it was changed after it was frozen"
         ]
     try:
-        declaration = read_declaration(parse_text(scenario.document), vocabulary)
+        declaration = read_declaration(
+            parse_text(scenario.document), vocabulary, may_assert_nothing=may_assert_nothing
+        )
     except ScenarioRefused as refused:
         return None, list(refused.defects)
     defects = []
@@ -383,6 +400,15 @@ def handed_scenario_defects(
             f"the declaration {declaration.named_assertion!r}"
         )
     return (None, defects) if defects else (declaration, [])
+
+
+def read_expectation(value: Any) -> Expectation | None:
+    """An assertion's ``expect`` as the reader takes it, comparisons (R5.41) included, or
+    ``None`` when the reader would refuse it. For a judge that holds an ``expect`` outside a
+    declaration, such as a skill replay's rule for a named check."""
+    defects: list[str] = []
+    expectation = _expectation(value, "expect", defects, comparisons=True)
+    return None if defects else expectation
 
 
 def expectation_met(expect: Expectation, observed: Any) -> bool:
@@ -569,8 +595,10 @@ def _actions(
 
 
 def _assertions(
-    value: Any, vocabulary: ScenarioVocabulary, defects: list[str]
+    value: Any, vocabulary: ScenarioVocabulary, defects: list[str], *, may_be_empty: bool = False
 ) -> tuple[DeclaredAssertion, ...]:
+    if may_be_empty and value == []:
+        return ()
     if not isinstance(value, list) or not value:
         defects.append(
             "'assertions' is a non-empty list: a scenario that asserts nothing verifies nothing"

@@ -99,7 +99,7 @@ from squadops.campaigns.models import (
     StopWhen,
     TransitionResult,
 )
-from squadops.campaigns.prior_cycle import evaluation_findings, prior_cycle_brief
+from squadops.campaigns.prior_cycle import blocked_plays, evaluation_findings, prior_cycle_brief
 from squadops.campaigns.product_routes import (
     ACCEPTED_PAGES,
     AcceptedPagesUnreadable,
@@ -138,6 +138,11 @@ from squadops.cycles.models import (
 )
 from squadops.cycles.vault_reads import retrieve_or_absent
 from squadops.cycles.verification_integrity import RunVerdict
+from squadops.remote_execution.models import (
+    ASSERTION_RECORDS_ARTIFACT_TYPE,
+    OPERATION_EVIDENCE_ARTIFACT_TYPE,
+)
+from squadops.remote_execution.setup_attribution import ATTRIBUTION_FILENAME
 
 if TYPE_CHECKING:
     from squadops.ports.projects.goal_sets import GoalSetRegistryPort
@@ -376,6 +381,12 @@ def _decided(
     if unbuilt is not None:
         return binding | {"unbuilt": unbuilt}, CampaignState.ESCALATED, None
     return binding, _LAUNCH_STATES[decision.action], None
+
+
+#: The endings whose recorded detail a decision row carries (§24ei, §24ew).
+_ENDINGS_THAT_NAME_SOMETHING = frozenset(
+    {CycleEnding.GATE_INPUT_UNAVAILABLE, CycleEnding.SKILL_STOPPED}
+)
 
 
 class CannotLaunch(ValueError):
@@ -650,6 +661,7 @@ def derive_counters(
         retry_cycles=since_increment.count(CycleKind.RETRY),
         rejected_proposals_in_row=_in_row(CycleEnding.REJECTED_AT_GATE, ending, decisions),
         failed_proposals_in_row=_in_row(CycleEnding.PROPOSAL_FAILED, ending, decisions),
+        skill_stops_in_row=_in_row(CycleEnding.SKILL_STOPPED, ending, decisions),
         # An abandonment is counted wherever it was executed: by a decision under ``proceed``,
         # or by the owner's word (a held action resumed, an escalation ruled).
         unaccepted_increments=sum(
@@ -1116,10 +1128,11 @@ class CampaignProgress:
         return result.campaign
 
     async def _ending_detail(self, cycle_id: str, ending: CycleEnding) -> str | None:
-        """What the cycle's recorded ending names beyond its reason (§24ei), for the endings
-        that name something. Read from the record the completion boundary wrote before this
+        """What the cycle's recorded ending names beyond its reason, for the endings that name
+        something: the artifact a gate couldn't read (§24ei), and the skill and line a run was
+        stopped on (§24ew). Read from the record the completion boundary wrote before this
         campaign was told (§12a)."""
-        if ending is not CycleEnding.GATE_INPUT_UNAVAILABLE:
+        if ending not in _ENDINGS_THAT_NAME_SOMETHING:
             return None
         end = await self._cycles.get_cycle_end(cycle_id)
         return end.detail if end is not None else None
@@ -2094,12 +2107,54 @@ class CampaignProgress:
                 )
                 if findings:
                     brief["evaluation"] = findings
+            plays = await self._blocked_plays(cycle)
+            if plays:
+                brief["blocked_plays"] = plays
             return brief
         except Exception:  # noqa: BLE001 — an unreadable record is absent, never a blocked launch
             logger.warning(
                 "cycle %s: no prior-cycle brief: its records are unreadable", cycle.cycle_id
             )
             return None
+
+    async def _blocked_plays(self, cycle: Cycle) -> list[dict[str, Any]]:
+        """#3272: the cycle's plays that stopped at setup, from its stored readings and the
+        attributions kept beside them (``blocked_plays``). A cycle that played nothing holds
+        neither, and reads as none. A document that can't be read is left out with a warning:
+        the brief is an aid, and its other parts still go."""
+
+        async def documents(artifact_type: str, filename: str | None, what: str) -> list[dict]:
+            refs = await self._vault.list_artifacts(
+                cycle_id=cycle.cycle_id, artifact_type=artifact_type
+            )
+            read = []
+            for ref in sorted(refs, key=lambda r: (r.created_at, r.artifact_id)):
+                if ref.artifact_type != artifact_type:
+                    continue
+                if filename is not None and ref.filename != filename:
+                    continue
+                try:
+                    _ref, content = await self._vault.retrieve(ref.artifact_id)
+                    document = json.loads(content)
+                except Exception:  # noqa: BLE001 — named and left out, never a blocked launch
+                    logger.warning(
+                        "cycle %s: %s %s is unreadable, and its brief leaves it out",
+                        cycle.cycle_id,
+                        what,
+                        ref.artifact_id,
+                    )
+                    continue
+                if isinstance(document, dict):
+                    read.append(document)
+            return read
+
+        readings = await documents(ASSERTION_RECORDS_ARTIFACT_TYPE, None, "the play reading")
+        if not readings:
+            return []
+        attributions = await documents(
+            OPERATION_EVIDENCE_ARTIFACT_TYPE, ATTRIBUTION_FILENAME, "the setup attribution"
+        )
+        return blocked_plays(readings, attributions)
 
     async def _evaluation_stated(self, cycle: Cycle, run: Run) -> dict[str, dict]:
         """What each criterion an increment's evaluation judged asserts (#2318): the frozen ones as

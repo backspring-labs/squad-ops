@@ -1,0 +1,31 @@
+# Skill cases `roblox-client-specs@1`
+#
+# The replay case for a QA author's client specs (SIP-0118 R5.19; SIP-0116 §17p), run by
+# `run_authoring_replay.py --skill-cases roblox-client-specs@1 --envelope <a qa.test capture>`
+# with `--product-checkout` at the capture's commit.
+#
+# It names nothing of any product. The capture it is run on is one whose change holds a script
+# under `src/Client`: the envelope's `implementation_artifacts` say so, and the run's record says
+# which envelope it was. On a capture whose change holds none, run `roblox-client-specs-none@1`.
+#
+# A client spec is `tests/<Name>.client.spec.luau`. It is never laid into the product's copy: the
+# framework's own runner runs it from outside, on the built change and before it
+# (`client_spec_readings`), and the suite's own specs are run by the product's runner as before.
+
+cases:
+  - id: qa-client-script
+    task_type: qa.test
+    skillset: roblox-studio-qa
+    why: >-
+      The captured test task, whose change holds a client script. The suite the plan expected is
+      still owed and still read by the product's own runner, so a skill that trades the suite for
+      a client spec fails here. Beside it the answer holds a client spec: every test of it passes
+      on the built change, and run alone it fails at a check before the change, by the Campaign's
+      own rule. A client spec that can't load before the change reads only_setup_failures, and
+      one that passes there too reads no_baseline_failure: neither proves the change.
+    expect:
+      accepted: true
+      emits_expected: true
+      specs_pass: true
+      client_specs_pass: true
+      client_specs_discriminate: true

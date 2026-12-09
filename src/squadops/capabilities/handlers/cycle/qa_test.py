@@ -133,6 +133,8 @@ from squadops.capabilities.verification_scaffold_fill import (
 )
 from squadops.cycles.contract_expectations import expectation_lines, prose_criteria
 from squadops.cycles.failure_evidence import failing_case_lines
+from squadops.cycles.luau_client_spec import is_client_spec_file
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES, ArtifactType
 from squadops.cycles.patch_verification import (
     RETAKE_EVALUATED_REVISION_KEY,
     candidate_revision_id,
@@ -508,8 +510,11 @@ class _ScaffoldFill(_WholeFileTests):
 
 
 def _extracted_type(filename: str) -> str:
-    """An extracted file's artifact type: a test, or the proposal outlet's block (#1884)."""
-    return QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE if is_outlet_file(filename) else "test"
+    """An extracted file's artifact type: a test, the proposal outlet's block (#1884), or a
+    client spec (SIP-0118 R5.19). The last two are stored and never files of a tree."""
+    if is_outlet_file(filename):
+        return QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE
+    return ArtifactType.CLIENT_SPEC if is_client_spec_file(filename) else "test"
 
 
 def _outlet_error(outlet: list[dict]) -> str | None:
@@ -692,10 +697,14 @@ class QATestHandler(_CycleTaskHandler):
         checks: list[dict] = []
         missing: list[str] = []
 
+        # The files of the suite: never the outlet's block or a client spec, which no tree
+        # holds (SIP-0118 R5.19). A client spec's name holds "test", and an emission of one and
+        # nothing else has no suite.
+        suite = [a for a in artifacts if a.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES]
         if inputs.get("subtask_focus") is not None:
             # Focused mode: check expected artifacts
             expected = inputs.get("expected_artifacts", [])
-            artifact_names = [a.get("name", "") for a in artifacts]
+            artifact_names = [a.get("name", "") for a in suite]
             missing_files = [f for f in expected if f not in artifact_names]
             checks.append(
                 {
@@ -712,7 +721,7 @@ class QATestHandler(_CycleTaskHandler):
             # Legacy mode: at least one test file with content
             test_files = [
                 a
-                for a in artifacts
+                for a in suite
                 if "test" in a.get("name", "").lower()
                 and len(a.get("content", "")) > _STUB_THRESHOLD_BYTES
             ]
@@ -734,8 +743,8 @@ class QATestHandler(_CycleTaskHandler):
         if outlet_error is not None:
             checks.append({"check": OUTLET_CHECK, "passed": False, "reason": outlet_error})
 
-        # Non-stub check (both modes)
-        stubs = _detect_stubs([a for a in artifacts if a not in outlet])
+        # Non-stub check (both modes), on the files of the suite.
+        stubs = _detect_stubs(suite)
         checks.append(
             {
                 "check": "non_stub_files",

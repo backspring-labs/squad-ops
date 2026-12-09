@@ -2,12 +2,13 @@
 
 When the cycle's skillset record offers the map's contract (``map_operation``), a repository-backed
 proposal is given the place's map of the tree it changes:
-- **The states** are the product's declaration, ``.squadops/place_states.json`` at the pinned
-  commit (``squadops.place_states/1``). A product that declares none fails the run before the
-  proposal's generation is spent, naming the file.
+- **The states** are the owner's declaration in the Project's Development Configuration
+  (``technical.place_states``, ``squadops.place_states/1``), at the revision the cycle pinned.
+  Nothing is read from the product's repository (R5.46). A Project that declares none has the
+  start of a play and nothing past it, and the provider's own start of a play is its condition.
 - **A stored map** is reused when it was read on the same tree, from the same states, by a worker
   with the same tools: its key is (project, tree, the states' digest, the serving worker's tool
-  digest). Anything else is read again.
+  digest). Undeclared states key as ``start-only/1``. Anything else is read again.
 - **Each state is read** by the runtime's own remote-execution port, as a baseline's scenario is
   (``ScenarioRuns``), owned by the cycle and its Campaign. A read that doesn't complete, or whose
   reading didn't hold after its route, fails the run as infrastructure, never the squad's work:
@@ -30,11 +31,11 @@ from squadops.capabilities.operation_supply import OperationSupplyError, map_ope
 from squadops.capabilities.skillsets import packaged_skillsets
 from squadops.core.hashing import canonical_json
 from squadops.cycles.failure_attribution import TerminalKind
-from squadops.cycles.models import ArtifactRef, Cycle
+from squadops.cycles.models import ArtifactRef, Cycle, DevelopmentConfigurationNotFoundError
 from squadops.cycles.run_loop_summary import RunTerminalDecision
 from squadops.cycles.vault_reads import retrieve_recorded
 from squadops.execution.execution_errors import _ExecutionError
-from squadops.projects.models import SourceUnavailable
+from squadops.projects.development_configuration import ConfigurationInvalid
 from squadops.remote_execution.models import (
     AssertionOutcome,
     OperationStatus,
@@ -42,6 +43,9 @@ from squadops.remote_execution.models import (
     result_defects,
 )
 from squadops.remote_execution.place_map import (
+    START,
+    START_ONLY,
+    STARTED_BY,
     PlaceMapError,
     PlaceStates,
     assembled_map,
@@ -55,8 +59,6 @@ from squadops.remote_execution.scenario import (
 )
 from squadops.remote_execution.workers import OperationOwner, ServedOperation
 
-#: Where a product declares its place's states.
-STATES_PATH = ".squadops/place_states.json"
 PLACE_MAP_ARTIFACT_TYPE = "place_map"
 PLACE_MAP_FILENAME = "place_map.json"
 _INFRASTRUCTURE = RunTerminalDecision(kind=TerminalKind.INFRASTRUCTURE_FAILED)
@@ -68,7 +70,7 @@ async def place_map_input(
     tree_identity: str,
     files: Mapping[str, bytes],
     vocabulary: ScenarioVocabulary | None,
-    repository: Any,
+    projects: Any,
     vault: Any,
     remote_execution: Any,
     worker_registry: Any,
@@ -92,7 +94,7 @@ async def place_map_input(
             "the cycle's squad reads the place's map, and keeps no scenario reader's vocabulary "
             "to read its states with"
         )
-    states, states_digest = await _states(cycle, repository)
+    states, states_digest = await _states(cycle, projects)
     tools = await _serving_tools(worker_registry, supplied.provider, supplied.operation)
     key = {"tree": tree_identity, "states": states_digest, "tools": tools}
     cached = await _cached(vault, cycle.project_id, key) if tools else None
@@ -108,24 +110,32 @@ async def place_map_input(
     return {"place_map": document}
 
 
-async def _states(cycle: Cycle, repository: Any) -> tuple[PlaceStates, str]:
+async def _states(cycle: Cycle, projects: Any) -> tuple[PlaceStates, str]:
+    """The Project's declared states at the configuration revision the cycle pinned, and what a
+    stored map is keyed on for them. Read strictly here too: a revision recorded before a rule,
+    or changed at the store, is refused before the proposal's generation is spent."""
     context = cycle.source_context
     assert context is not None  # a repository-backed proposal pins one
     try:
-        raw = await repository.file_at(cycle.project_id, context.pinned_commit, STATES_PATH)
-    except SourceUnavailable as e:
+        configuration = await projects.get_development_configuration(
+            cycle.project_id, context.development_configuration_revision
+        )
+    except DevelopmentConfigurationNotFoundError as e:
         raise _ExecutionError(
-            f"the cycle's squad reads the place's map, and the product declares no states at "
-            f"{STATES_PATH} (commit {context.pinned_commit[:12]}): its owner declares each state "
-            f"a map is read in, as squadops.place_states/1 ({e})"
+            f"the cycle's squad reads the place's map, and the Project's Development "
+            f"Configuration can't be read for its states: {e}"
         ) from e
+    except ConfigurationInvalid as e:
+        raise _ExecutionError(f"the Project's place states can't be read: {e}") from e
+    declared = configuration.place_states
+    if declared is None:
+        return PlaceStates.start_only(), START_ONLY
     try:
-        document = json.loads(raw)
-        return PlaceStates.from_document(document), sha256(
-            canonical_json(document).encode()
+        return PlaceStates.from_document(declared), sha256(
+            canonical_json(dict(declared)).encode()
         ).hexdigest()
-    except (ValueError, PlaceMapError) as e:
-        raise _ExecutionError(f"the product's {STATES_PATH} can't be read: {e}") from e
+    except PlaceMapError as e:
+        raise _ExecutionError(f"the Project's place states can't be read: {e}") from e
 
 
 async def _serving_tools(worker_registry: Any, provider: str, operation: str) -> str:
@@ -174,8 +184,11 @@ async def _read(
     reads = []
     provenance: dict[str, str] = {}
     for state_id, reading, document in states.scenarios(vocabulary.reader):
+        # R5.46: the start of states with no ``ready`` asserts nothing. The provider's own start
+        # of a play is its condition, and no other scenario is let through without an assertion.
+        undeclared_start = state_id == START and states.ready is None
         try:
-            scenario = frozen_scenario(document, vocabulary)
+            scenario = frozen_scenario(document, vocabulary, may_assert_nothing=undeclared_start)
         except ScenarioRefused as e:
             raise _ExecutionError(f"the place's state {state_id} can't be read: {e}") from e
         request = RemoteOperationRequest(
@@ -189,9 +202,11 @@ async def _read(
             scenario=scenario,
             task_id=f"place-map:{cycle.cycle_id}:{state_id}",
             dispatch_id=f"place-map:{dispatch}",
+            # #3475: the place the states are declared on, which the worker holds or refuses.
+            place=states.place,
         )
         result = await port.run_operation(request, owner)
-        held = _state_read(state_id, request, result)
+        held = _state_read(state_id, request, result, asserts=not undeclared_start)
         route = next((s.route for s in states.states if s.state_id == state_id), ())
         reads.append((state_id, reading, route, held))
         provenance = {
@@ -206,6 +221,7 @@ async def _read(
                 **{k: v for k, v in provenance.items() if v},
                 **{
                     "states": key["states"],
+                    STARTED_BY: states.started_by,
                     "tools": key["tools"],
                     "read_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 },
@@ -232,9 +248,15 @@ def _declared(reads: list, key: str) -> list[str]:
     return list(next(iter(said)))
 
 
-def _state_read(state_id: str, request: RemoteOperationRequest, result: Any) -> dict:
+def _state_read(
+    state_id: str, request: RemoteOperationRequest, result: Any, *, asserts: bool = True
+) -> dict:
     """The state's read, or ``_ExecutionError`` as infrastructure: a result the requester can't
-    read, a read that didn't complete, or one whose reading didn't hold after its route."""
+    read, a read that didn't complete, or one whose reading didn't hold after its route.
+
+    ``asserts`` is False only for the start of states with no ``ready`` (R5.46): its scenario
+    declares no reading, so a completed operation is the start reached, and no record is asked
+    for. A record that didn't pass still fails it."""
     defects = result_defects(request, result)
     if defects:
         raise _ExecutionError(
@@ -247,7 +269,7 @@ def _state_read(state_id: str, request: RemoteOperationRequest, result: Any) -> 
             terminal=_INFRASTRUCTURE,
         )
     missed = [r for r in result.records if r.outcome is not AssertionOutcome.PASSED]
-    if missed or not result.records:
+    if missed or (asserts and not result.records):
         raise _ExecutionError(
             f"the place's state {state_id} wasn't reached: its reading didn't hold after its "
             "route ("

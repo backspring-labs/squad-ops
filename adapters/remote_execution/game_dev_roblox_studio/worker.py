@@ -34,7 +34,7 @@ from adapters.remote_execution.game_dev_roblox_studio.studio_app import (
 )
 from squadops.remote_execution.workers import HostCheck
 
-__all__ = ["PROVIDER", "SETTINGS", "create_qualifier", "create_runner", "host_checks"]
+__all__ = ["PROVIDER", "SETTINGS", "create_qualifier", "create_runner", "held_place", "host_checks"]
 
 #: The settings the runner is created with.
 SETTINGS = (
@@ -45,6 +45,14 @@ SETTINGS = (
     "roblox_studio_baseline_digest",
     "roblox_studio_qualifications",
 )
+
+
+def held_place(settings: Mapping[str, str]) -> str:
+    """The place a worker created from ``settings`` holds (#3475, SIP-0117 R5.49): its pinned
+    non-script baseline digest. A tool run by hand on the Mac pins this place on its request, as
+    a Project's record pins its own; empty when the settings name none, which the runner then
+    refuses by name."""
+    return settings.get("roblox_studio_baseline_digest", "")
 
 
 def create_runner(settings: Mapping[str, str]) -> RobloxStudioRunner:

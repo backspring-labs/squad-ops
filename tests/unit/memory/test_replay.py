@@ -9,6 +9,7 @@ the intervention, so a difference in outcome is not the lesson's; arms always ru
 
 from __future__ import annotations
 
+import copy
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -20,6 +21,8 @@ from squadops.memory.replay import (
     ClaimKind,
     ReplayLesson,
     arm_inputs,
+    equipped,
+    less_equipment,
     manifest,
     schedule,
     swapped_inputs,
@@ -217,6 +220,50 @@ def test_the_skills_arm_refuses_equipment_it_cant_hand_as_an_intervention(own, e
     baseline (skills against skills), or a vocabulary dropped because its input isn't there."""
     with pytest.raises(ValueError, match=says):
         arm_inputs(own, Arm.SKILLS, experiment_id="x", equipment=equipment)
+
+
+def test_a_capture_taken_with_the_equipment_is_made_a_baseline_by_taking_it_out():
+    """SIP-0116 §17ac (#3435). Bug caught: equipment left in the baseline (skills against
+    skills), an input beside the equipment removed with it, or the capture itself changed, so the
+    next case built from it starts without its skills."""
+    own = {
+        "prd": "p",
+        "skills": [_SKILL],
+        "product_proposal": {"head": {"commit": "c"}, "scenario_vocabulary": {"reader": "r/1"}},
+    }
+    kept = copy.deepcopy(own)
+    paths = [("skills",), ("product_proposal", "scenario_vocabulary")]
+
+    bare, taken = less_equipment(own, paths)
+
+    assert bare == {"prd": "p", "product_proposal": {"head": {"commit": "c"}}}
+    assert taken == ["skills", "product_proposal.scenario_vocabulary"]
+    assert own == kept
+    # What was taken out can be handed again, which the capture itself refuses.
+    assert equipped(bare, [(("skills",), ["new"])])["skills"] == ["new"]
+    with pytest.raises(ValueError, match="already hold skills"):
+        equipped(own, [(("skills",), ["new"])])
+
+
+@pytest.mark.parametrize(
+    ("own", "taken"),
+    [
+        ({"prd": "p"}, []),
+        ({"prd": "p", "product_proposal": {"head": {}}}, []),
+        ({"prd": "p", "product_proposal": "not a mapping"}, []),
+        ({"prd": "p", "skills": []}, ["skills"]),
+    ],
+    ids=["no-equipment", "a-holder-without-it", "a-holder-that-holds-no-keys", "held-but-empty"],
+)
+def test_taking_equipment_out_of_a_capture_that_lacks_it_changes_nothing_else(own, taken):
+    """Bug caught: a capture from before the skillsets (no equipment, or no product input at
+    all) failing to become a case, or reported as rebuilt when nothing was taken out."""
+    paths = [("skills",), ("product_proposal", "scenario_vocabulary")]
+
+    bare, out = less_equipment(own, paths)
+
+    assert out == taken
+    assert bare == {k: v for k, v in own.items() if k != "skills"}
 
 
 def test_a_swapped_case_changes_the_named_inputs_and_leaves_the_capture_as_it_was():

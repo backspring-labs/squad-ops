@@ -191,7 +191,7 @@ async def product_proposal_input(
                 if vocabulary_input
                 else None
             ),
-            repository=repository,
+            projects=projects,
             vault=vault,
             remote_execution=remote_execution,
             worker_registry=worker_registry,

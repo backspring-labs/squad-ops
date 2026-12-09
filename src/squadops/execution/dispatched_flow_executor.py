@@ -98,6 +98,7 @@ from squadops.cycles.models import (
     ArtifactRef,
     Cycle,
     DerivedProfileNotFoundError,
+    DevelopmentConfigurationNotFoundError,
     FlowMode,
     GateDecision,
     GateDecisionValue,
@@ -191,9 +192,14 @@ from squadops.execution.scenario_baseline import (
 from squadops.execution.setup_failure_correction import (
     attributed_setup_failure,
     screen_setup_failure,
+    unrepaired_reading,
 )
 from squadops.execution.skill_supply import SkillSupply
-from squadops.execution.source_checkout import seed_checkout_artifacts, task_source_repository
+from squadops.execution.source_checkout import (
+    pinned_place,
+    seed_checkout_artifacts,
+    task_source_repository,
+)
 from squadops.execution.source_delivery import (
     SourceDelivery,
     SourceDeliveryRefused,
@@ -275,6 +281,14 @@ logger = logging.getLogger(__name__)
 #: #870: per-entry and per-task bounds on the rejected-repair record — evidence for a
 #: prompt block, not a transcript. Three entries covers every correction attempt any
 #: profile currently budgets; 500 chars keeps a verbose check reason from bloating it.
+
+
+#: The route's answer for a played task whose correction round left its tree as it was
+#: (#3309): the task is not dispatched again. A step that runs an operation authors nothing,
+#: so its re-dispatch reads the tree it has already read. Only an accepted or kept repair
+#: changes that tree, and each of those comes with its own re-run. ``_TaskOutcomeRouter.route``
+#: takes it from there, and the dispatcher never sees this token.
+NOT_REPLAYED = "not_replayed"
 
 
 def refund_empty_emission_attempt(
@@ -775,7 +789,25 @@ class _TaskOutcomeRouter:
             result = judged
             _holder["result"] = result
         action = await _next_action(result, _envelope, _enriched, _holder)
-        while action == KEEP_PROGRESS:
+        while action in (KEEP_PROGRESS, NOT_REPLAYED):
+            if action == NOT_REPLAYED:
+                # #3309: the round's repair wrote no file, or was refused, so the candidate's
+                # tree is the one this play read. Playing it again reads the same thing (the
+                # 2.9 window's case 1: two repairs that wrote nothing, two replays). The
+                # reading in hand is routed as the replay's would have been, and the attempt
+                # is recorded as a re-dispatched one is (#379).
+                _record_task_evidence(result)
+                if attributed_setup_failure(result.outputs):
+                    # R5.32 spends one correction on a setup failure, and this was it. The
+                    # play is given back unverified, and its kept attribution says what
+                    # became of the repair. No repair was accepted, so the task is not
+                    # recorded as holding one (#994).
+                    told = state.correction.rejection_carry.get(_envelope.task_id) or [""]
+                    _holder["patched_result"] = unrepaired_reading(result, told[-1])
+                    return "accept_patch"
+                # An executed failure stands, and is the next round's: the budget ends it.
+                action = await _next_action(result, _envelope, _enriched, _holder)
+                continue
             # #1522: the repair made progress and broke nothing (``retest_reduction``). It
             # becomes accepted state, and the retest's failure (the task run on the kept
             # tree) is routed as the next round's: nothing is re-dispatched. Every round
@@ -3555,6 +3587,8 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             # The agent has just finished a task or is about to take this one. A heartbeat it
             # is late with says nothing of its port, so what it last said decides.
             agent_heard_from_now=False,
+            # #3475: and a worker holding the place the cycle's pinned configuration names.
+            place=await self._pinned_place(envelope.cycle_id),
         )
         if why is not None:
             raise _ExecutionError(
@@ -3592,6 +3626,25 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 cycle.cycle_id,
                 exc_info=True,
             )
+
+    async def _pinned_place(self, cycle_id: str) -> str:
+        """The place ``cycle_id``'s pinned Development Configuration names (#3475), or empty for
+        a cycle on no repository-backed product or a Project that pins none. A revision that
+        can't be read ends the run as infrastructure, naming it: an operation is never asked
+        with no place for want of reading one, and the work isn't at fault."""
+        if self._cycle_registry is None or self._project_registry is None:
+            return ""
+        cycle = await self._cycle_registry.get_cycle(cycle_id)
+        try:
+            return await pinned_place(
+                self._project_registry, cycle.project_id, cycle.source_context
+            )
+        except DevelopmentConfigurationNotFoundError as e:
+            raise _ExecutionError(
+                f"cycle {cycle_id}'s Development Configuration can't be read for the place its "
+                f"operations play on: {e}",
+                terminal=RunTerminalDecision(kind=TerminalKind.INFRASTRUCTURE_FAILED),
+            ) from e
 
     async def _enrich_envelope(
         self,
@@ -3740,11 +3793,15 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             scenario = envelope.inputs.get("operation_scenario")
             if runs_an_operation(envelope.task_type) and isinstance(scenario, Mapping):
                 # #3044: a scenario's declaration is the framework's file, laid into the tree its
-                # operation stages as the approved change request froze it.
+                # operation stages as the approved change request froze it. That tree is staged
+                # for the play and is never the delivered candidate (§24es, #3468).
                 workspace_files = {
                     **(workspace_files or {}),
                     scenario["path"]: scenario["document"],
                 }
+                # #3475: the place the cycle's pinned configuration names, which the operation's
+                # request pins and a worker holding another refuses.
+                extra_inputs["operation_place"] = await self._pinned_place(envelope.cycle_id)
                 # #3049: the tree the operation stages, the scenario's file in it, is what the
                 # port carries, so it is held to the same limit here and never refused there.
                 staged = sum(len(str(text).encode()) for text in workspace_files.values())
@@ -4009,6 +4066,10 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 re-rolls its artifacts and clobbers the repair).
             "break_correction" — correction handled without re-run (governance
                 "continue": advance without repair), advance to next task.
+            ``NOT_REPLAYED`` — (#3309) a correction round that left the tree of a task that
+                runs an operation as it was. ``_TaskOutcomeRouter.route`` gives a setup failure's
+                play back unverified and routes an executed failure as the next round's, so the
+                dispatcher never sees this token and the candidate is not played again.
             ``KEEP_PROGRESS`` — (#1522) a ``patch`` correction whose retest made progress
                 and broke nothing (``retest_reduction``, #2306); ``_route_outcome`` stores the kept
                 repair and routes the retest's failure as the next round's, so the
@@ -4093,7 +4154,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             ledger=ledger,
         )
 
-        return await self._route_correction_path(
+        action = await self._route_correction_path(
             round_,
             result,
             envelope,
@@ -4116,6 +4177,12 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             compliance_counter=compliance_counter,
             ledger=ledger,
         )
+        if action == "continue" and runs_an_operation(envelope.task_type):
+            # #3309: every "continue" a correction round answers means its repair is not in
+            # the tree. For a step that authors nothing, a re-dispatch would read that tree
+            # again.
+            return NOT_REPLAYED
+        return action
 
     def _carry_facts_to_the_next_attempt(
         self,

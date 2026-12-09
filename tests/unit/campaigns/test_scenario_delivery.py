@@ -100,6 +100,7 @@ def _scenarios(port=None, **overrides) -> ScenarioRuns:
         "increment_id": "inc_2",
         "dispatch_id": "run_2:eval",
         "owner": OWNER,
+        "place": "",  # the fixture provider holds no place
         **overrides,
     }
     return ScenarioRuns(port, **settings)
@@ -114,13 +115,28 @@ def _runs() -> RunnerAcceptance:
     )
 
 
-async def _judge(port, *, candidate_world, frozen=(), new=True, scenarios=None, digests=None):
+#: The declaration as the approved change request holds it (``increment_scenario_files``): where
+#: delivery reads it, since no candidate carries one (SIP-0109 §24es, #3468).
+DECLARED = {SCENARIO_PATH: DECLARATION.decode()}
+
+
+async def _judge(
+    port,
+    *,
+    candidate_world,
+    frozen=(),
+    new=True,
+    scenarios=None,
+    digests=None,
+    declared=DECLARED,
+    squad_wrote=None,
+):
     accepted = SandboxTree(_tree(SHUT, scenario=False))
     candidate = SandboxTree(
         accepted.files,
         changes={
             WORLD_PATH: json.dumps(candidate_world).encode(),
-            **({SCENARIO_PATH: DECLARATION} if new else {}),
+            **({SCENARIO_PATH: squad_wrote} if squad_wrote is not None else {}),
         },
     )
     evaluation, done = await evaluate_on_runner(
@@ -134,6 +150,7 @@ async def _judge(port, *, candidate_world, frozen=(), new=True, scenarios=None, 
         routes=(),
         scenarios=scenarios if scenarios is not None else _scenarios(port),
         approved_digests=digests if digests is not None else {"C-2": door_opens().digest},
+        scenario_declarations=declared,
     )
     return evaluation, done
 
@@ -230,14 +247,19 @@ async def test_the_delivery_builds_scenario_runs_only_for_an_increment_that_has_
     supplies none), or a scenario increment's missing pieces read as one vague reason."""
     from squadops.execution import product_acceptance
 
-    cycle = SimpleNamespace(skillset_record=None, campaign_id="cmp_1", cycle_id="cyc_1")
+    cycle = SimpleNamespace(
+        skillset_record=None, campaign_id="cmp_1", cycle_id="cyc_1", project_id="prj-door",
+        source_context=None,
+    )  # fmt: skip
     runner_only = (NewCriterion("R-1", "tests/test_criterion_R_1.py"),)
     scenario = (NewCriterion("C-2", SCENARIO_PATH),)
 
     none = await product_acceptance.scenario_runs_for(
-        cycle, "run_2", "inc_2", runner_only, None, None
+        cycle, "run_2", "inc_2", runner_only, None, None, None
     )
-    runs = await product_acceptance.scenario_runs_for(cycle, "run_2", "inc_2", scenario, None, None)
+    runs = await product_acceptance.scenario_runs_for(
+        cycle, "run_2", "inc_2", scenario, None, None, None
+    )
     reading = await runs.read("C-2", ReadingSide.CANDIDATE, _frozen_tree(), door_opens())
 
     assert none is None
@@ -246,6 +268,42 @@ async def test_the_delivery_builds_scenario_runs_only_for_an_increment_that_has_
         "this runtime binds no remote execution (remote_execution.provider none); "
     )
     assert "offers no operation contract" in reading.why
+
+
+async def test_every_delivery_play_pins_the_place_its_cycles_pinned_configuration_names(
+    monkeypatch,
+):
+    """#3475, entered at ``scenario_runs_for`` as delivery and the baseline step call it. Bug
+    caught: delivery's plays sent with no place, so the worker refuses every one and the
+    increment reads as unverified; or the place read from the Project's current configuration
+    rather than the revision the cycle pins."""
+    from squadops.execution import product_acceptance
+
+    asked = []
+
+    class _Projects:
+        async def get_development_configuration(self, project_id, revision=None):
+            asked.append((project_id, revision))
+            return SimpleNamespace(pinned_place="7" * 64)
+
+    async def kept(cycle, vault):
+        return VOCABULARY
+
+    monkeypatch.setattr(product_acceptance, "scenario_operation", lambda *_: OPERATION_SUPPLIED)
+    monkeypatch.setattr(product_acceptance, "kept_scenario_vocabulary", kept)
+    cycle = SimpleNamespace(
+        skillset_record=None, campaign_id="cmp_1", cycle_id="cyc_2", project_id="prj-door",
+        source_context=SimpleNamespace(development_configuration_revision=5),
+    )  # fmt: skip
+    port = _Port()
+
+    runs = await product_acceptance.scenario_runs_for(
+        cycle, "run_2", "inc_2", (NewCriterion("C-2", SCENARIO_PATH),), None, port, _Projects()
+    )
+    await runs.read("C-2", ReadingSide.CANDIDATE, _frozen_tree(), door_opens())
+
+    assert asked == [("prj-door", 5)]
+    assert [r.place for r in port.asked] == ["7" * 64]
 
 
 async def test_the_baseline_steps_overlay_is_the_one_delivery_plays_its_baseline_on():
@@ -276,13 +334,14 @@ async def test_the_baseline_steps_overlay_is_the_one_delivery_plays_its_baseline
         _runs(),
         increment_id="inc_2",
         accepted=SandboxTree(head),
-        candidate=SandboxTree(head, changes={**declaration, WORLD_PATH: json.dumps(OPEN).encode()}),
+        candidate=SandboxTree(head, changes={WORLD_PATH: json.dumps(OPEN).encode()}),
         new=[NewCriterion("C-2", SCENARIO_PATH)],
         frozen=[FrozenCriterion("F1", earlier, None)],
         retired=(),
         routes=(),
         scenarios=_scenarios(port),
         approved_digests={"C-2": door_opens().digest},
+        scenario_declarations=declaration,
     )
     on_baseline = next(r for r in port.asked if r.task_id.endswith(":baseline"))
 
@@ -370,3 +429,112 @@ async def test_delivery_reads_only_the_baseline_steps_readings_of_each_criterion
     stored = await product_acceptance._stored_baselines(SimpleNamespace(cycle_id="cyc_1"), _Vault())
 
     assert stored == {"C-2": [{"n": "new"}, {"n": "old"}]}
+
+
+async def test_a_play_refused_for_its_place_blocks_the_increment_only_for_want_of_a_worker():
+    """#3475, entered at ``evaluate_on_runner`` with the Studio runner's own refusal for a
+    request that pins no place. Bug caught: the refusal routed as the work's, so the Campaign
+    spends a repair cycle on a candidate that isn't at fault (continuation row 8) rather than
+    retrying and then escalating (rows 10 and 11)."""
+    from adapters.remote_execution.game_dev_roblox_studio.runner import _place_refusal
+    from squadops.remote_execution.models import OperationStatus, RemoteOperationResult
+
+    class _HoldsAnother(_Port):
+        async def run_operation(self, request, owner):
+            self.asked.append(request)
+            return RemoteOperationResult(
+                OperationStatus.NOT_EXECUTED,
+                reason=_place_refusal(request.place, "c" * 64),
+                dispatch_id=request.dispatch_id,
+                tool_unready=True,
+            )
+
+    port = _HoldsAnother()
+
+    evaluation, _ = await _judge(port, candidate_world=OPEN)
+
+    assert {r.place for r in port.asked} == {""}
+    assert evaluation.acceptance.verdict is IncrementVerdict.BLOCKED_UNVERIFIED
+    assert evaluation.acceptance.blocked_only_by_availability is True
+
+
+# ------------------------------------------- the declaration is the change request's (#3468)
+
+
+async def test_a_declaration_the_squad_wrote_into_the_candidate_is_never_the_one_played():
+    """SIP-0109 §24es. Bug caught: the scenario read from the candidate tree, so a squad that
+    writes an easier one at the declaration's path is judged by its own."""
+    port = _Port()
+
+    evaluation, _ = await _judge(port, candidate_world=OPEN, squad_wrote=b'{"steps": []}')
+
+    assert [(d.met, d.reason) for d in evaluation.discriminations] == [
+        (True, DiscriminationReason.DISCRIMINATES)
+    ]
+    assert [r.source_files[SCENARIO_PATH] for r in port.asked] == [DECLARATION.decode()] * 2
+    assert evaluation.new_bundles["C-2"].files.as_dict() == {SCENARIO_PATH: DECLARATION}
+
+
+async def test_a_scenario_criterion_the_change_request_placed_no_declaration_for_is_not_run():
+    """Bug caught: a criterion with no declaration read as met, or played from whatever the
+    candidate holds at its path."""
+    port = _Port()
+
+    evaluation, _ = await _judge(port, candidate_world=OPEN, declared={}, squad_wrote=DECLARATION)
+
+    [d] = evaluation.discriminations
+    assert (d.reason, d.detail) == (
+        DiscriminationReason.NOT_RUN,
+        f"the approved change request placed no scenario at {SCENARIO_PATH}",
+    )
+    assert port.asked == []
+    assert evaluation.acceptance.verdict is IncrementVerdict.BLOCKED_UNVERIFIED
+
+
+async def test_the_increments_evaluator_plays_a_scenario_its_candidate_does_not_hold(monkeypatch):
+    """The wiring, entered at ``evaluate_product_increment``, the evaluator delivery calls, with
+    the candidate as delivery now makes it: the squad's change and no declaration. Bug caught:
+    the evaluator still handing acceptance only the candidate, so every scenario criterion of a
+    counted Campaign reads ``not_run`` and its increments are blocked."""
+    from unittest.mock import AsyncMock
+
+    from squadops.campaigns.change_request import stored_change_request, validate_proposal
+    from squadops.execution import product_acceptance
+    from squadops.projects.models import CheckoutTree
+    from tests.unit.campaigns.test_product_page_loader import _Vault, increment
+    from tests.unit.campaigns.test_scenario_criterion import _ctx
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+
+    request = stored_change_request(validate_proposal(scenario_request(), _ctx()).change_request)
+    vault = _Vault()
+    cycle = increment(vault, request)
+    port = _Port()
+
+    async def scenario_runs(*_a, **_k):
+        return _scenarios(port)
+
+    async def read_profile(_cycle):
+        return _profile()
+
+    monkeypatch.setattr(product_acceptance, "scenario_runs_for", scenario_runs)
+    projects = AsyncMock()
+    projects.get_development_configuration.return_value = SimpleNamespace(
+        commands=SimpleNamespace(working_directory=".", check_setup=(), readings=())
+    )
+    head = _tree(SHUT, scenario=False)
+    delivery = SimpleNamespace(
+        head=CheckoutTree("c" * 40, dict(head), frozenset(), frozenset(), frozenset()),
+        changes={WORLD_PATH: json.dumps(OPEN).encode()},
+        verification=SimpleNamespace(candidate_revision_id="rev_candidate"),
+    )
+
+    stored_id = await product_acceptance.evaluate_product_increment(
+        cycle, "run_impl", delivery, vault=vault, projects=projects, sandbox=object(),
+        route_renderer=None, read_profile=read_profile,
+    )  # fmt: skip
+    document = json.loads(vault.stored[stored_id][1])
+
+    assert SCENARIO_PATH not in delivery.changes
+    assert sorted(r.task_id.rsplit(":", 1)[1] for r in port.asked) == ["baseline", "candidate"]
+    assert {r.source_files[SCENARIO_PATH] for r in port.asked} == {DECLARATION.decode()}
+    assert [(d["criterion_id"], d["met"]) for d in document["discriminations"]] == [("C-2", True)]

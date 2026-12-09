@@ -39,12 +39,12 @@ SCENARIO_T1 = ".squadops/scenarios/criterion_T1.json"
 SCENARIO_T2 = ".squadops/scenarios/criterion_T2.json"
 #: A Script Sync product's tree, as the checkout seeds a run with it.
 TREE = (
-    "src/Client/UI/HUD.luau",
+    "src/Client/UI/Scoreboard.luau",
     "src/Server/Game.server.luau",
     "src/Shared/Rules.luau",
     "tests/run.luau",
     "tests/Rules.spec.luau",
-    "docs/GAME_CONTEXT.md",
+    "docs/DESIGN_NOTES.md",
     SCENARIO_T1,
 )
 
@@ -73,9 +73,21 @@ class _Vault:
         return ref, self.document.encode()
 
 
-async def _view_of(monkeypatch, document: str | None):
+class _Projects:
+    """The project registry, as ``product_view`` reads the cycle's pinned configuration."""
+
+    def __init__(self, place: str) -> None:
+        self.place, self.asked = place, []
+
+    async def get_development_configuration(self, project_id, revision=None):
+        self.asked.append((project_id, revision))
+        return SimpleNamespace(pinned_place=self.place)
+
+
+async def _view_of(monkeypatch, document: str | None, *, projects: _Projects | None = None):
     """The product a retry's creation shows its authorities: the real ``product_view``, over a
-    checkout that holds ``TREE`` and a vault that holds the cycle's carried change request."""
+    checkout that holds ``TREE``, a vault that holds the cycle's carried change request, and a
+    configuration that pins a place."""
 
     async def checkout_of(project_id, context, *, repository, registry):
         return SimpleNamespace(), SimpleNamespace()
@@ -88,10 +100,12 @@ async def _view_of(monkeypatch, document: str | None):
     )
     overrides = {"plan_artifact_refs": ["art_change"]} if document is not None else {}
     return await product_view(
-        SimpleNamespace(project_id="prj-tower", pinned_commit="c" * 40),
+        SimpleNamespace(
+            project_id="prj-tower", pinned_commit="c" * 40, development_configuration_revision=3
+        ),
         execution_overrides=overrides,
         repository=object(),
-        registry=object(),
+        registry=projects if projects is not None else _Projects("d" * 64),
         vault=_Vault(document) if document is not None else None,
     )
 
@@ -106,21 +120,38 @@ async def test_a_retrys_creation_asks_its_provider_about_the_squads_footprint_al
     by ``footprint_scripts_only``, naming the declaration the framework itself placed. Entered at
     ``product_view`` with the change request a retry carries, and judged by the Studio provider's
     own authority."""
-    document = _stored("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1)
+    document = _stored("src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1)
 
     view = await _view_of(monkeypatch, document)
 
     assert approved_footprint(document)[-1] == SCENARIO_T1
-    assert view.footprint == ("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau")
+    assert view.footprint == ("src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau")
     assert SCENARIO_T1 in view.paths  # the tree is shown whole: only the footprint is the squad's
     assert await _refused_by_the_studio_provider(view) == []
+
+
+@pytest.mark.parametrize(("place", "refused"), [("d" * 64, []), ("", ["place_pinned"])])
+async def test_creation_shows_the_provider_the_place_the_cycles_pinned_configuration_names(
+    monkeypatch, place, refused
+):
+    """#3475's wiring, entered at ``product_view`` as a cycle's creation calls it. Bug caught:
+    the place read from the Project's current configuration rather than the revision the cycle
+    pins, or never handed to the authority, so a Project that pins none creates cycles whose
+    every play is then refused."""
+    projects = _Projects(place)
+
+    view = await _view_of(monkeypatch, None, projects=projects)
+
+    assert projects.asked == [("prj-tower", 3)]
+    assert view.place == place
+    assert [rule for rule, _ in await _refused_by_the_studio_provider(view)] == refused
 
 
 @pytest.mark.parametrize(
     ("entry", "rule_says"),
     [
         ("tests/run.luau", "the product's test runner or its support"),
-        ("docs/GAME_CONTEXT.md", "outside what a change may carry"),
+        ("docs/DESIGN_NOTES.md", "outside what a change may carry"),
         (".squadops/notes.json", "outside what a change may carry"),
         ("src/Client/UI/Hud.rbxm", "outside what a change may carry"),
     ],
@@ -132,7 +163,9 @@ async def test_everything_else_in_the_footprint_is_still_the_providers_to_refuse
     """The edge the exemption must not widen. Bug caught: every path under the framework's
     folder, or every non-script, let through with the scenario declarations, so a change could
     carry what the provider can't place."""
-    document = _stored("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1, entry)
+    document = _stored(
+        "src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1, entry
+    )
 
     view = await _view_of(monkeypatch, document)
 
@@ -153,10 +186,13 @@ async def test_an_increments_first_cycle_still_has_no_footprint_to_show(monkeypa
 
 def test_only_the_scenario_declarations_leave_the_footprint_and_their_order_is_kept():
     document = _stored(
-        SCENARIO_T2, "src/Client/UI/HUD.luau", SCENARIO_T1, "tests/criterion_R1.spec.luau"
+        SCENARIO_T2, "src/Client/UI/Scoreboard.luau", SCENARIO_T1, "tests/criterion_R1.spec.luau"
     )
 
-    assert squad_footprint(document) == ("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau")
+    assert squad_footprint(document) == (
+        "src/Client/UI/Scoreboard.luau",
+        "tests/criterion_R1.spec.luau",
+    )
 
 
 # --- the framing roles are told which footprint files the framework writes -----------------------
@@ -178,7 +214,7 @@ async def test_the_briefs_author_is_told_the_scenario_declarations_are_the_frame
     so both proposers raise a blocking conflict that no task covers them, and the plan gate
     stops for a person on every increment with a scenario criterion."""
     document = _stored(
-        "src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1, SCENARIO_T2
+        "src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1, SCENARIO_T2
     )
 
     section = await _brief_section(document)
@@ -196,8 +232,8 @@ async def test_the_briefs_author_is_told_the_scenario_declarations_are_the_frame
 async def test_an_increment_with_no_scenario_criterion_is_sent_the_section_it_always_was():
     """The edge every increment on every other stack is. Bug caught: an empty section, or a
     blank line where it would stand, changing those increments' framing prompts."""
-    document = _stored("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau")
-    with_one = _stored("src/Client/UI/HUD.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1)
+    document = _stored("src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau")
+    with_one = _stored("src/Client/UI/Scoreboard.luau", "tests/criterion_R1.spec.luau", SCENARIO_T1)
 
     section = await _brief_section(document)
 

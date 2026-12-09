@@ -120,15 +120,16 @@ def arm_inputs(
     and for a memory arm the intervention on ``LESSONS_INPUT``, as a live seam is handed it.
 
     The skills arm is handed ``equipment``: each an input's path and the value a cycle that
-    required the task's skillset would put there. A path the envelope already holds is refused:
-    it was captured from a cycle that had the equipment, so it is no baseline for it."""
+    required the task's skillset would put there. A path the inputs already hold is refused: they
+    are a capture from a cycle that had the equipment, which is a baseline only once
+    ``less_equipment`` has taken it out."""
     inputs = {k: v for k, v in own_inputs.items() if k != LESSONS_INPUT}
     if arm is Arm.BASELINE:
         return inputs
     if arm is Arm.SKILLS:
         if not equipment:
             raise ValueError("the skills arm has no equipment to hand")
-        return _equipped(inputs, equipment)
+        return equipped(inputs, equipment)
     if arm is Arm.SCOPED_MEMORY:
         handed = [{"revision_id": r.revision_id, "text": r.text} for r in lessons]
     else:
@@ -139,9 +140,31 @@ def arm_inputs(
     return inputs
 
 
-def _equipped(
+def less_equipment(
+    own_inputs: Mapping[str, Any], paths: Sequence[Sequence[str]]
+) -> tuple[dict[str, Any], list[str]]:
+    """``own_inputs`` without each of ``paths`` it holds, and the ones taken out, dotted
+    (SIP-0116 §17ac): a capture from a cycle that had the equipment, made a baseline for it.
+
+    A path whose holder the inputs lack isn't there to take out, and is left for ``equipped``
+    to refuse by name."""
+    out = copy.deepcopy(dict(own_inputs))
+    taken: list[str] = []
+    for path in paths:
+        try:
+            holder, key = _holder(out, path)
+        except ValueError:
+            continue
+        if isinstance(holder, dict) and key in holder:
+            del holder[key]
+            taken.append(".".join(path))
+    return out, taken
+
+
+def equipped(
     inputs: Mapping[str, Any], equipment: Sequence[tuple[Sequence[str], Any]]
 ) -> dict[str, Any]:
+    """``inputs`` with each of ``equipment`` put at its path. A path already held is refused."""
     out = copy.deepcopy(dict(inputs))
     for path, value in equipment:
         holder, key = _holder(out, path)

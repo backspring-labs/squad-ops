@@ -7,7 +7,7 @@ description: Writes a Roblox game's headless Luau tests as tests/*.spec.luau fil
 
 The product runs its own tests: `lune run tests/run.luau` runs every `tests/*.spec.luau`, and
 `lune run tests/run.luau tests/X.spec.luau` runs one. You write spec files. You never write or
-change `tests/run.luau` or `tests/loader.luau`: they belong to the product.
+change `tests/run.luau` or any file under `tests/` that isn't a spec: they belong to the product.
 
 **The product's own specs come first.** Where the specs you are shown are run another way, or
 use other globals than the ones below, write yours as they are written. A spec's file is placed
@@ -23,42 +23,43 @@ under a runner the product has, so there is always one to follow.
 | `check.deepEqual(actual, expected, label)` | compares tables key by key |
 | `check.truthy(value, label)` / `check.falsy(value, label)` | |
 | `check.raises(fn, pattern, label)` | fails unless `fn` raises an error containing `pattern` |
-| `game`, `require` | the game's instance tree, built from `src/` the way Script Sync maps it |
+| `game`, `require` | the game's instance tree, built from the project's source the way the project maps it |
 
-The tree is the Script Sync layout: `src/Shared` is `ReplicatedStorage.Shared`, `src/Server` is
-`ServerScriptService.Server`, and `src/Client` is `StarterPlayer.StarterPlayerScripts.Client`. So a
-spec requires a module by the same path the game's own code uses.
+The tree is the project's own layout: each source folder sits in the service the project maps it
+to, by its project file or as the product's instructions say. So a spec requires a module by the
+same path the game's own code uses. Read that path from a script that already requires the
+module, or from the specs you are shown.
 
 ## A worked spec
 
-The product's `tests/LivesRules.spec.luau` begins like this:
+A spec for a module the game already has. The names are illustrative: use the module's own.
 
 ```luau
 local Shared = game:GetService("ReplicatedStorage").Shared
-local Rules = require(Shared.Modules.LivesRules)
-local Config = require(Shared.Config.LivesConfig)
+local Rules = require(Shared.Modules.PlotRules)
+local Config = require(Shared.Config.PlotConfig)
 
-local profile
+local garden
 
 beforeEach(function()
-	profile = { Lives = Rules.New() }
+	garden = { Plots = Rules.New() }
 end)
 
-test("dying on a floor costs one life and records the floor", function()
-	check.truthy(Rules.Die(profile, 3), "Die returns true")
-	check.equal(profile.Lives.Remaining, Config.StartingLives - 1, "lives left")
-	check.equal(profile.Lives.DeathFloor, 3, "death floor")
+test("planting a plot uses one seed and records the day", function()
+	check.truthy(Rules.Plant(garden, 3), "Plant returns true")
+	check.equal(garden.Plots.Seeds, Config.StartingSeeds - 1, "seeds left")
+	check.equal(garden.Plots.PlantedOn, 3, "day planted")
 end)
 
-test("a death that is already pending can't be charged twice", function()
-	Rules.Die(profile, 3)
-	check.falsy(Rules.Die(profile, 3), "second Die")
-	check.equal(profile.Lives.Remaining, Config.StartingLives - 1, "lives left")
+test("a plot already planted can't be planted twice", function()
+	Rules.Plant(garden, 3)
+	check.falsy(Rules.Plant(garden, 3), "second Plant")
+	check.equal(garden.Plots.Seeds, Config.StartingSeeds - 1, "seeds left")
 end)
 ```
 
 What it shows:
-- values come from the module's own config (`Config.StartingLives`), so a tuning change doesn't
+- values come from the module's own config (`Config.StartingSeeds`), so a tuning change doesn't
   break the test;
 - each test builds fresh state in `beforeEach`;
 - each check has a label, which is what a failure prints.
@@ -104,8 +105,8 @@ tables. Roblox's data types (`Vector3`, `Color3`, `CFrame`, `Enum`, ...) work.
 A module that asks for the engine fails to load: a service such as `Players`, `RunService` or
 `DataStoreService`, `Instance.new`, `task`, or a remote. Its test reads `[setup]` and never counts
 as a pass or a failure. Test the rule that module calls, if it has one: a service's logic often
-lives in a `Shared/Modules/*Rules.luau` module. Behaviour that needs the engine is proved by a play
-scenario in Studio, which is not this skill's work.
+lives in a module of its own that only computes. Behaviour that needs the engine is proved by a
+play scenario in Studio, which is not this skill's work.
 
 ## How a result reads
 

@@ -326,6 +326,47 @@ class TestAuthoringEnvelopes:
 
         assert await registry.list_authoring_envelopes(run.run_id) == [envelope]
 
+    async def test_envelopes_are_read_by_id_across_runs_and_a_missing_id_is_absent(self, registry):
+        """SIP-0110 §5av (#3205). Bug caught: the ``ANY($1)`` read disagreeing with the table's
+        id column (a cast, a wrong key), so a replay finds none of the cases it names; or an
+        empty request reading every row."""
+        from squadops.memory.authoring_envelope import AuthoringSeam, capture_envelope, envelope_id
+
+        cycle = _make_cycle()
+        await registry.create_cycle(cycle)
+        first = await registry.create_run(_make_run(cycle.cycle_id))
+        second = await registry.create_run(_make_run(cycle.cycle_id))
+
+        def captured(task_id: str, at: str) -> dict:
+            return capture_envelope(
+                seam=AuthoringSeam.REPAIR,
+                task_type="qa.test_repair",
+                task_id=task_id,
+                cycle_id=cycle.cycle_id,
+                project_id="test-project",
+                agent_id="eve",
+                role="qa",
+                handler_name="qa_test_repair_handler",
+                captured_at=at,
+                messages=[("system", "s"), ("user", f"fix {task_id}")],
+                chat_kwargs={"model": "qwen"},
+                inputs={"n": 3},
+            ).to_dict()
+
+        later = captured("repair-2", "2026-10-08T03:00:00+00:00")
+        earlier = captured("repair-1", "2026-10-08T02:00:00+00:00")
+        unasked = captured("repair-3", "2026-10-08T02:30:00+00:00")
+        await registry.record_authoring_envelope(second.run_id, later)
+        await registry.record_authoring_envelope(first.run_id, earlier)
+        await registry.record_authoring_envelope(first.run_id, unasked)
+
+        found = await registry.get_authoring_envelopes(
+            [envelope_id(later), "sha256:no-such-envelope", envelope_id(earlier)]
+        )
+
+        assert found == [earlier, later]
+        assert await registry.get_authoring_envelopes([]) == []
+
     async def test_an_envelopes_keys_come_back_in_the_order_they_were_sent(self, registry):
         """#2105's live finding: JSONB reordered the prior outputs a planning prompt renders in
         order, so the re-run rendered another prompt. ``==`` on dicts ignores order, so the test

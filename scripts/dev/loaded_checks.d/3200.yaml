@@ -16,7 +16,7 @@ checks:
     code: |
       from squadops.remote_execution.models import OperationStatus, ReadingSide, RemoteOperationRequest, RemoteOperationResult, Scenario, ScriptError, records_document
       s = Scenario("s1", "sha256:d", ("a1",), "a1", "doc")
-      q = RemoteOperationRequest("c", "m", "p", "o", "worker", "rev", {"src/a.luau": "x"}, s, "t", "d")
+      q = RemoteOperationRequest("c", "m", "p", "o", "worker", "rev", {"src/a.luau": "x"}, s, "t", "d", place="")
       named = RemoteOperationResult(OperationStatus.COMPLETED, script_errors=(ScriptError("src/a.luau", 3, "m"),), dispatch_id="d")
       none = RemoteOperationResult(OperationStatus.COMPLETED, dispatch_id="d")
       print(records_document(q, named, ReadingSide.CANDIDATE, not_staged=())["script_errors"], records_document(q, none, ReadingSide.CANDIDATE, not_staged=())["script_errors"])

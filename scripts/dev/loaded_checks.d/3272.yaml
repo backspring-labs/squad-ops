@@ -1,0 +1,14 @@
+# SIP-0109 §24en (#3272): the diagnostic's thrown client error carries its run's own mark.
+checks:
+  - id: "3272-thrown-error-carries-the-runs-mark"
+    what: the dev agent's fault injection puts the run's own mark into the client's thrown error, the same for every task of a run (SIP-0109 §24en)
+    container: squadops-neo
+    code: |
+      from squadops.capabilities.handlers.fault_injection import (
+          DECLARATION_KEY, LUAU_CLIENT_THROW, RUN_MARK_UNSET, inject, run_mark)
+      emission = "```luau:src/Client/Start.local.luau\nprint(1)\n```\n"
+      out = inject(emission, handler_name="h", task_id="task-run_0a1b-003-development.develop",
+                   resolved_config={DECLARATION_KEY: ["luau_client_throws_at_start"]})
+      mark = run_mark("retest-run_0a1b-00-s00-qa.run_remote_operation")
+      print(RUN_MARK_UNSET in LUAU_CLIENT_THROW, RUN_MARK_UNSET in out, f"[{mark}]" in out, len(mark))
+    expect: "True False True 21"

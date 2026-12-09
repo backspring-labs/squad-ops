@@ -17,6 +17,7 @@ read from ``agents/instances/<role>/system-packages.txt`` (apt) and
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,17 @@ def _provisioned(role: str) -> set[str]:
     globals_ = {p.split("@", 1)[0] for p in _packages(INSTANCES / role / "npm-global-packages.txt")}
     tools = {tool for tool, pkg in _APT_PROVIDES.items() if pkg in apt}
     tools |= {tool for tool, pkg in _NPM_GLOBAL_PROVIDES.items() if pkg in globals_}
+    # A pinned tool is declared by its own name (#3339), and the image installs it only when
+    # agents/Dockerfile has an installer for that name.
+    tools |= _packages(INSTANCES / role / "pinned-tools.txt") & _pinned_installers()
     return tools
+
+
+def _pinned_installers() -> set[str]:
+    """The pinned-tool names ``agents/Dockerfile`` installs: the arms of its ``case``."""
+    dockerfile = (REPO_ROOT / "agents" / "Dockerfile").read_text(encoding="utf-8")
+    step = dockerfile.split("pinned-tools.txt", 2)[-1].split("esac", 1)[0]
+    return {arm for arm in re.findall(r"^\s*([a-z][a-z0-9_-]*)\) ", step, re.MULTILINE)}
 
 
 def _roles_that_evaluate_typed_checks() -> set[str]:
@@ -115,3 +126,17 @@ def test_the_environment_union_carries_every_provisioned_tool():
     the images can run."""
     provisioned = set().union(*(_provisioned(r) for r in _roles_that_evaluate_typed_checks()))
     assert provisioned <= CHECK_ENV_TOOLS, sorted(provisioned - CHECK_ENV_TOOLS)
+
+
+def test_every_pinned_tool_a_role_declares_has_an_installer_in_the_image():
+    """Bug caught: a role's pinned-tools.txt naming a tool agents/Dockerfile has no arm for,
+    which fails the image build; and the guard above reading a name as provisioned when
+    nothing installs it."""
+    installers = _pinned_installers()
+    assert "lune" in installers
+    undeclared = {
+        f"{path.parent.name}: {tool}"
+        for path in INSTANCES.glob("*/pinned-tools.txt")
+        for tool in _packages(path) - installers
+    }
+    assert undeclared == set()

@@ -1,0 +1,38 @@
+# #3504: a registry seeds each squad profile from the config file once, and a merged change to a
+# profile's agents never reached a box that had seeded it. On 2026-12-08 a deploy left the Roblox
+# squad's proposal author on its old output budget, with every loaded check passing.
+#
+# This row reads state, not code: the registered profiles against the file the image carries. A
+# profile whose agents were changed in the registry on purpose reads here until the file says the
+# same, which is where a squad's change is made.
+checks:
+  - id: "3504-registered-profiles-are-the-files"
+    what: every squad profile the config file declares is registered with the same agents (models, budgets, roles served and skillsets), so a merged change to a profile is the one cycles run on (reads the registry; writes nothing)
+    container: squadops-runtime-api
+    code: |
+      import asyncio
+      from adapters.cycles.config_squad_profile import ConfigSquadProfile
+      from adapters.cycles.factory import create_squad_profile_port
+      from adapters.persistence.pool import create_pool
+      from squadops.bootstrap.secrets import secret_provider_for
+      from squadops.config import load_config
+      from squadops.cycles.profile_utils import profile_differences
+      async def differing():
+          config = load_config(secret_provider_factory=secret_provider_for)
+          if config.cycles.squad_profile_provider != "postgres":
+              return {}
+          pool = await create_pool(config.db.url, min_size=1, max_size=1)
+          try:
+              registry = create_squad_profile_port("postgres", pool=pool)
+              held = {p.profile_id: p for p in await registry.list_profiles()}
+          finally:
+              await pool.close()
+          found = {}
+          for declared in await ConfigSquadProfile().list_profiles():
+              if declared.profile_id not in held:
+                  found[declared.profile_id] = ("not registered",)
+              elif differences := profile_differences(held[declared.profile_id], declared):
+                  found[declared.profile_id] = differences
+          return found
+      print(asyncio.run(differing()))
+    expect: "{}"

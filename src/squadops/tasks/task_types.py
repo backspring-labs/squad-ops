@@ -90,6 +90,11 @@ class TaskType(StrEnum):
     DATA_PROFILE_CYCLE_METRICS = "data.profile_cycle_metrics"
     DATA_COMPOSE_CYCLE_SUMMARY = "data.compose_cycle_summary"
 
+    # --- memory ---
+    # SIP-0110 §5av (#3205): an authoring replay, run on the agent of the envelopes' role. Sent
+    # by the runtime's replay service and never planned: no step list holds it.
+    MEMORY_REPLAY_AUTHORING = "memory.replay_authoring"
+
     # --- properties: the kind of step, declared once beside the members (rule 3) ---
 
     @property

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from squadops.capabilities.handlers.source_repository import source_backed
 from squadops.capabilities.qa_run_tree import product_runners
+from squadops.cycles.acceptance_check_spec import CHECK_SPECS
 from squadops.cycles.acceptance_evaluation import resolve_check_stack
 from squadops.cycles.check_registry import (
     CHECK_TESTS_PASS,
@@ -332,6 +333,18 @@ class _PatchSubject:
     #: What a repaired suite is read by: the product's runners, or ``()`` for the stack's
     #: vocabulary (``suite_runners``).
     runners: SuiteRunners
+
+
+def _refusal_detail(record: Any) -> str:
+    """A failed row as the next round is told it: the check and its reason, and, for a check
+    that holds a repair to its own files (#3430), every finding it carried. Such a row's reason
+    is only the stage that failed, and the finding is the file and line."""
+    said = f"{record.check}: {record.reason or 'failed'}"
+    spec = CHECK_SPECS.get(record.check)
+    found = record.actual.get("diagnostics") if isinstance(record.actual, dict) else None
+    if spec is None or not spec.repair_gate or not found:
+        return said
+    return f"{said} ({'; '.join(str(line) for line in found)})"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -828,9 +841,7 @@ class PatchAcceptance:
         if verification.status != PATCH_PASSED and not retest_decides:
             # #870: tell the next round WHY this repair was rejected — the named
             # failed checks with reasons, not just a status in the log.
-            failed_detail = "; ".join(
-                f"{record.check}: {record.reason or 'failed'}" for record in failed_records
-            )
+            failed_detail = "; ".join(_refusal_detail(record) for record in failed_records)
             _record_repair_rejection(
                 repair_rejection_carry,
                 envelope.task_id,

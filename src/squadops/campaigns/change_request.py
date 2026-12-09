@@ -104,7 +104,9 @@ class DeltaTarget(StrEnum):
     ERROR_CODE = "error_code"  # by code
 
 
-#: #3044: where the framework places a scenario criterion's declaration in a product's tree.
+#: #3044: the directory a scenario criterion's declaration is addressed under: its place in the
+#: change request's footprint and in a tree staged for a play. No tree the product is contributed
+#: from holds a file there (SIP-0109 §24es, #3468).
 SCENARIO_CRITERIA_DIR = ".squadops/scenarios"
 
 
@@ -688,6 +690,23 @@ def role_view(document: str) -> str:
     return _dumped({k: v for k, v in data.items() if k != "moves_goals"})
 
 
+def authored_view(document: str) -> str:
+    """A stored change request as its proposer is shown it to revise (§9.2, #3493): as authored.
+    The stored document carries what the rails added: the fields the framework derives, and on a
+    campaign branch each placed criterion file at the end of the footprint. A revision that kept
+    either was refused (``authored_derived_field``, ``out_of_scope``) for the text it was told was
+    its own. For showing only: its hash is the whole request's, so it is never loaded back."""
+    data = yaml.safe_load(document)
+    if not isinstance(data, dict):
+        return document
+    basis = IncrementBasis(data.get("basis") or IncrementBasis.MANIFEST)
+    placed = {f["path"] for f in data.get("criterion_files") or ()}
+    shown = {k: v for k, v in data.items() if k not in _derived_fields(basis)}
+    if "footprint" in shown:
+        shown["footprint"] = [p for p in shown["footprint"] if p not in placed]
+    return _dumped(shown)
+
+
 def _authored_fields(payload: dict) -> dict:
     """``payload`` without what a request before them never carried, when it is empty: absent, as
     in every request before §4.5 (``moves_goals``), §24bv point 5 (``basis``,
@@ -1033,8 +1052,9 @@ def _review_actions(actions: Sequence[Mapping[str, Any]]) -> str:
 
 def placed_scenarios(request: ChangeRequest) -> dict[str, str]:
     """#3044: each scenario criterion's declaration, as the framework writes it, by its placed
-    path: the canonical text its digest is taken over. The framework's files, as page loaders
-    are, laid into every tree the scenario is run on and into the delivered candidate."""
+    path: the canonical text its digest is taken over. The framework's own, read from the change
+    request by everything that plays one and laid only into a tree staged for a play: never into
+    the delivered candidate, so never into what a Campaign contributes (SIP-0109 §24es)."""
     return {
         scenario_criterion_path(c.id): canonical_text(c.scenario)
         for c in request.criteria
@@ -1271,8 +1291,23 @@ def footprint_product_files(footprint: tuple[str, ...]) -> tuple[str, ...]:
 def _path_match(path: str, pattern: str) -> bool:
     """``fnmatch`` with ``[`` literal (#2512). A footprint or a scope uses ``*`` and ``**`` only,
     and a Next.js dynamic route is a bracketed directory: read as a class, ``[run_id]`` matched
-    ``r`` and never itself."""
-    return fnmatch(path, pattern.replace("[", "[[]"))
+    ``r`` and never itself.
+
+    ``**/`` is zero or more directories (#3493), as in gitignore and a shell's globstar:
+    ``tests/**/*.spec.luau`` covers ``tests/a.spec.luau`` as well as ``tests/unit/a.spec.luau``.
+    ``fnmatch`` alone needs at least one directory there, so an entry written to cover every
+    spec file under ``tests/`` refused the ones directly in it."""
+    literal = pattern.replace("[", "[[]")
+    return any(fnmatch(path, variant) for variant in _with_no_directories(literal))
+
+
+def _with_no_directories(pattern: str) -> tuple[str, ...]:
+    """``pattern``, and each reading of it with some of its ``**/`` standing for no directory."""
+    head, *rest = pattern.split("**/")
+    variants = [head]
+    for part in rest:
+        variants = [v + joint + part for v in variants for joint in ("**/", "")]
+    return tuple(variants)
 
 
 def in_footprint(path: str, footprint: tuple[str, ...]) -> bool:
@@ -1546,17 +1581,9 @@ def _validate_product_proposal(
                 "product's files (path globs) the change touches",
             )
         )
-    outside = outside_allowed_scope(footprint, context.allowed_scope, stack="")
-    if outside:
-        refusals.append(
-            ProposalRefusal(
-                RefusalKind.OUT_OF_SCOPE,
-                f"the footprint reaches {', '.join(outside)}, outside the objective's allowed "
-                f"scope ({', '.join(context.allowed_scope)}); a proposal is refused, never "
-                "trimmed. Each criterion's own test file is the framework's and is not read "
-                "against the scope; every other file, the product's own tests included, is",
-            )
-        )
+    # The scope's refusal keeps its place among the rails; it is read below, once the criterion
+    # files are placed, so a footprint that names one is not refused for it (#3493).
+    scope_refusal_at = len(refusals)
     refusals.extend(_product_surface_refusals(request, product))
     refusals.extend(_anchor_refusals(request, product))
     refusals.extend(_adds_refusals(request, product))
@@ -1593,6 +1620,21 @@ def _validate_product_proposal(
             else ""
         )
         placed.append(PlacedCriterionFile(c.id, path, loader))
+    outside = outside_allowed_scope(
+        footprint, context.allowed_scope, stack="", placed=(f.path for f in placed)
+    )
+    if outside:
+        refusals.insert(
+            scope_refusal_at,
+            ProposalRefusal(
+                RefusalKind.OUT_OF_SCOPE,
+                f"the footprint reaches {', '.join(outside)}, outside the objective's allowed "
+                f"scope ({', '.join(context.allowed_scope)}); a proposal is refused, never "
+                "trimmed. The framework places each criterion's own test file and adds it to "
+                "the footprint itself, so leave those out. Every other file, the product's own "
+                "tests included, is read against the scope",
+            ),
+        )
     refusals.extend(_reserved_path_refusals(footprint, placed, product))
     if not any(r.kind in _IDENTITY_REFUSALS for r in refusals):
         # A collision the ids already show is named once, by them.
@@ -1876,12 +1918,13 @@ def _unseedable(route: str) -> bool:
 
 
 def is_scenario_path(path: str) -> bool:
-    """Whether ``path`` is where the framework places scenario declarations (#3044)."""
+    """Whether ``path`` is under the directory scenario declarations are addressed by (#3044)."""
     return path.startswith(SCENARIO_CRITERIA_DIR + "/")
 
 
 def scenario_criterion_path(criterion_id: str) -> str:
-    """Where the framework places a scenario criterion's declaration in the product's tree."""
+    """The path a scenario criterion's declaration is addressed by: in its change request, its
+    one-file bundle and a tree staged for its play. The product's tree holds none (§24es)."""
     return f"{SCENARIO_CRITERIA_DIR}/{CRITERION_STEM}{criterion_module_name(criterion_id)}.json"
 
 

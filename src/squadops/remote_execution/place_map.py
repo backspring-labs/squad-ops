@@ -604,7 +604,7 @@ def value_lines(place_map: PlaceMap) -> list[str]:
 
 
 #: The proposer's view's budget, in characters of the instances and values it lists. A map
-#: read from a whole place holds far more (Tower Ascension's, about 13,000 instances a state).
+#: read from a whole place holds far more (the first played product's, about 13,000 instances a state).
 VIEW_CHARS = 30_000
 #: How many names of a path name the container an instance or value the view leaves out is
 #: counted under, and how many containers it names before it sums the rest.
@@ -780,11 +780,29 @@ def _compact(document: Mapping[str, Any]) -> str:
     return json.dumps(document, separators=(",", ":"), sort_keys=True)
 
 
-#: A place's declared states (R5.39): the reading that says a play has started, and each state
-#: past the start with its reading and its route. The map's read plays each.
+#: A place's declared states (R5.39): the reading that says a play has started, where the owner
+#: declares one, and each state past the start with its reading and its route. The map's read
+#: plays each.
 STATES_SCHEMA = "squadops.place_states/1"
+#: /2 (#3475, SIP-0117 R5.49) also names the place itself: ``place``, the non-script baseline
+#: digest of the place the Project plays on, which every play's request pins and a worker that
+#: holds another refuses. /1 is still read, and pins none.
+STATES_SCHEMA_PINNED = "squadops.place_states/2"
+#: The place a /2 declaration names: a sha256, as the harness's baseline program reads it.
+_PLACE = "place"
+_PLACE_DIGEST = re.compile(r"^[0-9a-f]{64}$")
+#: What a map's cache is keyed on when its Project declares no states (R5.46): a value of its
+#: own, never the digest of an empty declaration.
+START_ONLY = "start-only/1"
+#: A map's provenance says how its start was known (R5.46): by the declared reading, or by
+#: the provider's own wait for a play to start, which a title or loading screen can precede.
+STARTED_BY = "started_by"
+STARTED_BY_READING = "the declared ready reading"
+STARTED_BY_PROVIDER = "the provider's own start of a play"
 #: The play's start, the map's first state.
 START = "start"
+#: A declaration's optional key for the reading that says a play has started.
+_READY = "ready"
 #: The one assertion of a state's read: the reading that says the play is in the state.
 IN_STATE = "in-state"
 #: How long a state's read waits for the play to start, and for each state's reading.
@@ -804,20 +822,46 @@ class PlaceStates:
     """The states a place's map is read in, as the product's owner declares them: bounded, each
     reached from the start of a play by its route, in the reader's vocabulary."""
 
-    ready: Mapping[str, Any]
+    #: ``None`` where none is declared: the provider's own start of a play is the start.
+    ready: Mapping[str, Any] | None
     states: tuple[DeclaredState, ...]
+    #: The place the Project plays on (/2, #3475): what each play's request pins. Empty for a
+    #: /1 declaration and for a Project that declares none, which pin no place.
+    place: str = ""
+
+    @classmethod
+    def start_only(cls) -> PlaceStates:
+        """What a Project that declares no states has (R5.46): the start of a play, and nothing
+        past it."""
+        return cls(ready=None, states=())
+
+    @property
+    def started_by(self) -> str:
+        return STARTED_BY_READING if self.ready is not None else STARTED_BY_PROVIDER
 
     @classmethod
     def from_document(cls, document: Any) -> PlaceStates:
         """The declaration, read strictly. Raises ``PlaceMapError``."""
         if not isinstance(document, Mapping):
             raise PlaceMapError("a place's states are an object")
-        keys = {"schema", "ready", "states"}
-        unknown, missing = sorted(set(document) - keys), sorted(keys - set(document))
+        schema = document.get("schema")
+        if schema not in (STATES_SCHEMA, STATES_SCHEMA_PINNED):
+            raise PlaceMapError(
+                f"place states: schema is {STATES_SCHEMA_PINNED!r}, or {STATES_SCHEMA!r} with no "
+                "place pinned"
+            )
+        pinned = schema == STATES_SCHEMA_PINNED
+        keys = {"schema", _READY, "states", *((_PLACE,) if pinned else ())}
+        unknown = sorted(set(document) - keys)
+        missing = sorted(keys - {_READY} - set(document))
         if unknown or missing:
             raise PlaceMapError(f"place states: unknown keys {unknown}, missing keys {missing}")
-        if document["schema"] != STATES_SCHEMA:
-            raise PlaceMapError(f"place states: schema is {STATES_SCHEMA!r}")
+        place = document[_PLACE] if pinned else ""
+        if pinned and not (isinstance(place, str) and _PLACE_DIGEST.match(place)):
+            raise PlaceMapError(
+                "place states: place is the place's non-script baseline digest, 64 lowercase hex "
+                f"characters, and {place!r} isn't"
+            )
         states = document["states"]
         if not isinstance(states, list):
             raise PlaceMapError("place states: states is a list, each past the start of a play")
@@ -828,12 +872,17 @@ class PlaceStates:
                 f"place states: a state id is named twice, or a state is named {START!r}, the "
                 f"start of a play ({', '.join(ids)})"
             )
-        return cls(ready=_reading(document["ready"], "ready"), states=declared)
+        ready = _reading(document[_READY], _READY) if _READY in document else None
+        return cls(ready=ready, states=declared, place=place)
 
     def scenarios(self, reader: str) -> list[tuple[str, Mapping[str, Any] | None, dict]]:
         """Each state's read as a scenario for ``reader``, the start first: its id, its reading
-        (``None`` for the start), and the scenario. Its setup waits for the play to start, takes
-        the state's route, and waits for its reading. Its one assertion is the reading."""
+        (``None`` for the start), and the scenario. Its setup waits for the play to start, where
+        a ``ready`` reading is declared, takes the state's route, and waits for its reading. Its
+        one assertion is the reading.
+
+        The start of states with no ``ready`` asserts nothing (R5.46): the provider's own start
+        of a play is its condition, and a play that didn't start doesn't complete."""
         out: list[tuple[str, Mapping[str, Any] | None, dict]] = [
             (START, None, _state_scenario(START, self.ready, (), self.ready, reader))
         ]
@@ -873,16 +922,18 @@ def _reading(raw: Any, where: str) -> dict[str, Any]:
 
 def _state_scenario(
     state_id: str,
-    reading: Mapping[str, Any],
+    reading: Mapping[str, Any] | None,
     route: Sequence[Mapping[str, Any]],
-    ready: Mapping[str, Any],
+    ready: Mapping[str, Any] | None,
     reader: str,
 ) -> dict:
+    """``reading`` is ``None`` only for the start of states with no ``ready``."""
+
     def wait(r: Mapping[str, Any]) -> dict:
         return {"action": "wait_until", **r, "deadline_s": READING_DEADLINE_S}
 
-    setup = [wait(ready), *(dict(a) for a in route)]
-    if route:
+    setup = [*([wait(ready)] if ready is not None else []), *(dict(a) for a in route)]
+    if route and reading is not None:
         setup.append(wait(reading))
     return {
         "schema": "squadops.scenario/1",
@@ -890,7 +941,8 @@ def _state_scenario(
         "reader": reader,
         "setup": setup,
         "steps": [],
-        "assertions": [{"id": IN_STATE, **reading}],
+        "assertions": [{"id": IN_STATE, **reading}] if reading is not None else [],
+        # Named even where none is declared: a name is checked as text, and against nothing.
         "named_assertion": IN_STATE,
     }
 
@@ -931,7 +983,7 @@ def assembled_map(
 
 #: A state read's evidence (R5.39): its instances and values as JSON, gzipped and base64-encoded,
 #: in as many parts as the evidence limit needs, each named ``place_state.<n>-of-<total>.gz.b64``.
-#: A whole place's state is about 4 MB as JSON and 200 KB as one part (Tower Ascension, 2026-11-29).
+#: A whole place's state is about 4 MB as JSON and 200 KB as one part (the first played product, 2026-11-29).
 STATE_EVIDENCE_PREFIX = "place_state."
 STATE_EVIDENCE_MEDIA_TYPE = "application/gzip+base64"
 

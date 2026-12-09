@@ -81,7 +81,7 @@ class InProcessWorkerApi(WorkerApiPort):
         return None
 
 
-def _request(repo: Path, scenario_file: Path, round_no: int) -> RemoteOperationRequest:
+def _request(repo: Path, scenario_file: Path, round_no: int, place: str) -> RemoteOperationRequest:
     files = {
         p.relative_to(repo).as_posix(): p.read_text(encoding="utf-8")
         for p in sorted((repo / "src").rglob("*"))
@@ -93,6 +93,7 @@ def _request(repo: Path, scenario_file: Path, round_no: int) -> RemoteOperationR
         source_files=files,
         scenario=frozen_scenario(json.loads(scenario_file.read_text()), VOCABULARY),
         task_id=f"proof-round-{round_no}", dispatch_id=f"proof-round-{round_no}-send-1",
+        place=place,
     )  # fmt: skip
 
 
@@ -142,7 +143,8 @@ def worker_settings(environ: Mapping[str, str]) -> dict[str, str]:
 
 
 async def _main(repo: Path, scenario_file: Path) -> int:
-    runner = studio_worker.create_runner(worker_settings(os.environ))
+    settings = worker_settings(os.environ)
+    runner = studio_worker.create_runner(settings)
     registry = WorkerRegistry(MemoryWorkerRegistryStore())
     worker = Worker(
         InProcessWorkerApi(registry),
@@ -166,7 +168,9 @@ async def _main(repo: Path, scenario_file: Path) -> int:
         ):
             print(f"round {round_no}: {label}")
             done = await _round(
-                registry, _request(repo, scenario_file, round_no), cancel_after=cancel_after
+                registry,
+                _request(repo, scenario_file, round_no, studio_worker.held_place(settings)),
+                cancel_after=cancel_after,
             ) and done  # fmt: skip
         return 0 if done else 1
     finally:

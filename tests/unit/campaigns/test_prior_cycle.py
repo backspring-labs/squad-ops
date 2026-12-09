@@ -10,7 +10,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from squadops.campaigns.prior_cycle import brief_lines, evaluation_findings, prior_cycle_brief
+from squadops.campaigns.prior_cycle import (
+    blocked_plays,
+    brief_lines,
+    evaluation_findings,
+    prior_cycle_brief,
+)
 from squadops.cycles.cycle_assessment import (
     AssessorIdentity,
     AttributionReading,
@@ -98,6 +103,182 @@ def test_why_each_check_failed_is_its_latest_runs_own_reason():
     assert "`tests_pass`:\n````\n" in lines  # a longer fence than any backtick run inside
     assert "Its producer disputed `tests_pass`." in lines
     assert "an earlier run's reason" not in lines and "frontend_build" not in lines
+
+
+def _play(
+    scenario_id, outcome, *, errors=(), side="candidate", revision="rev_c", status="completed"
+):
+    """One stored play reading (``remote_execution.models.records_document``'s shape)."""
+    return {
+        "side": side,
+        "source_revision": revision,
+        "status": status,
+        "scenario": {"scenario_id": scenario_id},
+        "script_errors": [{"path": p, "line": n, "message": m} for p, n, m in errors],
+        "assertions": [{"assertion_id": "a1", "outcome": outcome}],
+    }
+
+
+def _attribution(scenario_id, *, not_held=(), revision="rev_c"):
+    """One stored ``setup_attribution.json`` (``SetupAttribution.document``'s shape)."""
+    conditions = [
+        {
+            "condition": name,
+            "holds": name not in dict(not_held),
+            "evidence": dict(not_held).get(name, "read"),
+        }
+        for name in ("baseline_setup_met", "error_in_changed_footprint_file")
+    ]
+    return {
+        "scenario_id": scenario_id,
+        "candidate_revision": revision,
+        "attributed": not not_held,
+        "conditions": conditions,
+        "errors": [],
+    }
+
+
+_THROW = ("src/Client/Dock.luau", 12, "attempt to call a nil value")
+
+
+def test_a_blocked_play_carries_every_error_its_newest_reading_named_and_its_attribution():
+    """#3272. Bugs caught: a baseline's reading, or a play a later correction got past, shown as
+    what stopped the candidate; a play that executed and failed shown as a setup failure; an
+    attribution read on another revision shown as this reading's; only the first error kept."""
+    second = ("src/Client/Tide.luau", None, "Tide is not a valid member of Folder")
+    plays = blocked_plays(
+        [
+            _play("S1", "setup_failed", errors=[("src/Old.luau", 1, "an earlier attempt's error")]),
+            _play("S1", "setup_failed", errors=[_THROW, second]),
+            _play(
+                "S1",
+                "setup_failed",
+                errors=[("src/Base.luau", 3, "the baseline's")],
+                side="baseline",
+            ),
+            _play("S2", "setup_failed", errors=[_THROW]),
+            _play("S2", "passed"),
+            _play("S3", "failed", errors=[_THROW]),
+            _play("S4", "setup_failed"),
+            _play("S5", "setup_failed", errors=[_THROW], status="failed"),
+        ],
+        [
+            _attribution(
+                "S1",
+                not_held=[("baseline_setup_met", "the baseline's setup also failed")],
+                revision="rev_old",
+            ),
+            _attribution("S1"),
+            _attribution(
+                "S4", not_held=[("error_in_changed_footprint_file", "the log named no error")]
+            ),
+        ],
+    )
+
+    assert plays == [
+        {
+            "scenario_id": "S1",
+            "errors": [
+                {
+                    "path": "src/Client/Dock.luau",
+                    "line": 12,
+                    "message": "attempt to call a nil value",
+                },
+                {"path": "src/Client/Tide.luau", "line": None, "message": second[2]},
+            ],
+            "attribution": {"attributed": True, "not_held": []},
+        },
+        {
+            "scenario_id": "S4",
+            "errors": [],
+            "attribution": {
+                "attributed": False,
+                "not_held": [
+                    {
+                        "condition": "error_in_changed_footprint_file",
+                        "evidence": "the log named no error",
+                    }
+                ],
+            },
+        },
+    ]
+
+
+def test_a_cycle_with_no_play_stopped_at_setup_has_no_blocked_plays():
+    """Bug caught: a brief that tells a repair its plays stopped at setup when none did, or that
+    breaks on a stored document of another shape."""
+    assert blocked_plays([_play("S1", "passed"), {"scenario": "not a mapping"}, {}], [{}]) == []
+
+
+def test_the_brief_shows_each_blocked_play_its_errors_verbatim_and_what_was_attributed():
+    """#3272. Bugs caught: the error's file and line dropped from the text; error text that
+    closes its own fence; one error repeated under every scenario it stopped; a failure that
+    wasn't attributed told to the repair as its own fault; and a play with no error left out,
+    so the repair reads the list as complete."""
+    fenced = ("src/Client/Dock.luau", 12, "expected ``` near 'end'")
+    brief = prior_cycle_brief(_failed())
+    brief["blocked_plays"] = blocked_plays(
+        [
+            _play("S1", "setup_failed", errors=[fenced]),
+            _play("S2", "setup_failed", errors=[fenced]),
+            _play("S3", "setup_failed"),
+            _play("S4", "setup_failed", errors=[_THROW]),
+        ],
+        [
+            _attribution("S1"),
+            _attribution("S2"),
+            _attribution(
+                "S3", not_held=[("baseline_setup_met", "the baseline's setup also failed")]
+            ),
+        ],
+    )
+
+    lines = brief_lines(brief)
+
+    assert "Plays that stopped at setup, before any assertion was read" in lines
+    assert "`S1, S2`:\n````\nsrc/Client/Dock.luau line 12: expected ``` near 'end'\n````" in lines
+    assert lines.count("expected ``` near 'end'") == 1
+    assert (
+        lines.count(
+            "The run attributed it to this change: every condition of the attribution held."
+        )
+        == 1
+    )
+    assert "`S3`: its log named no script error." in lines
+    assert (
+        "The run did not attribute it to this change. Didn't hold: `baseline_setup_met` "
+        "(the baseline's setup also failed). The record doesn't say this change caused it."
+    ) in lines
+    assert "`S4`:\n```\nsrc/Client/Dock.luau line 12: attempt to call a nil value\n```" in lines
+    assert "The run recorded no attribution for it" in lines
+    assert "Plays that stopped at setup" not in brief_lines(prior_cycle_brief(_failed()))
+
+
+def test_a_blocked_play_says_when_the_runs_own_correction_left_the_candidate_as_it_was():
+    """#3309. Bug caught: the successor told only that the failure was attributed, so it can't
+    tell a failure nobody tried to repair from one whose repair never reached the tree. A play whose
+    correction was never dispatched, or was applied, carries no such sentence."""
+    told = (
+        "correction attempt 0: the repair emitted no content (cap_exhausted) — nothing was "
+        "applied, verified or retested"
+    )
+    brief = prior_cycle_brief(_failed())
+    brief["blocked_plays"] = blocked_plays(
+        [_play("S1", "setup_failed", errors=[_THROW]), _play("S2", "setup_failed")],
+        [{**_attribution("S1"), "repair_not_applied": told}, _attribution("S2")],
+    )
+
+    assert [p["attribution"] for p in brief["blocked_plays"]] == [
+        {"attributed": True, "not_held": [], "repair_not_applied": told},
+        {"attributed": True, "not_held": []},
+    ]
+    lines = brief_lines(brief)
+    assert (
+        "The run attributed it to this change: every condition of the attribution held. The "
+        "run's own correction of it left the candidate's files as they were. What the run "
+        f"recorded of that repair: {told}"
+    ) in lines
+    assert lines.count("left the candidate's files as they were") == 1
 
 
 async def _rendered(handler, inputs):
@@ -290,13 +471,17 @@ async def test_every_author_a_bound_cycle_runs_is_shown_the_failed_cycle(
     shown: list = []
     plain: list = []
 
-    brief = brief_lines(prior_cycle_brief(_failed()))
+    failed = prior_cycle_brief(_failed())
+    failed["blocked_plays"] = blocked_plays([_play("S1", "setup_failed", errors=[_THROW])])
+    brief = brief_lines(failed)
     await author().handle(_author_context(shown), {**base, "prior_cycle_brief": brief})
     await author().handle(_author_context(plain), base)
 
     prompt = "\n".join(str(m.content) for m in shown[0])
     assert "THIS INCREMENT WAS ATTEMPTED BEFORE, AND FAILED" in prompt
     assert "- failed checks: `tests_pass`" in prompt
+    # #3272: the script error that stopped a play reaches each author, with its file and line.
+    assert "src/Client/Dock.luau line 12: attempt to call a nil value" in prompt
     assert "ATTEMPTED BEFORE" not in "\n".join(str(m.content) for m in plain[0])
 
 

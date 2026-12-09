@@ -11,7 +11,7 @@ include = ["squadops*", "adapters*"]  # Include both packages
 
 [project]
 name = "squadops"
-version = "2.9.1"
+version = "2.10.0"
 description = "SquadOps: a production-grade multi-agent orchestration framework."
 requires-python = ">=3.12"
 authors = [
@@ -87,7 +87,7 @@ auth = ["PyJWT[crypto]>=2.10"] # adapters/auth/keycloak (JWT validation, #2073)
 # next to the code that reads them through importlib.resources. Without this a wheel
 # (any non-editable install) carries the .py files alone and `load_profile()` finds no
 # profiles — the images sidestep it with `pip install -e .`, a bare install does not.
-squadops = ["**/*.yaml", "**/*.md", "**/*.json", "**/*.cjs"]
+squadops = ["**/*.yaml", "**/*.md", "**/*.json", "**/*.cjs", "**/*.luau"]
 # An adapter's fixed programs, read next to it (#3039: the Studio harness).
 adapters = ["**/*.luau", "**/*.json"]
 

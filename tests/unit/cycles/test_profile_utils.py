@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
+import json
+
 import pytest
 
+from adapters.cycles.config_squad_profile import ConfigSquadProfile
+from adapters.cycles.postgres_squad_profile import PostgresSquadProfile
 from squadops.cycles.models import ProfileValidationError
 from squadops.cycles.profile_utils import (
+    profile_differences,
     slugify_profile_name,
     validate_agent_entries,
     validate_config_overrides,
@@ -228,3 +234,76 @@ class TestValidateAgentEntries:
             {"agent_id": "neo", "role": "dev", "model": "qwen2.5:7b", "serves_roles": ["dev"]}
         ]
         assert validate_agent_entries(agents) == []
+
+
+def _stored_and_read_back(profile):
+    """A profile as the Postgres registry holds it: written by its own write path, through
+    JSON, and rebuilt by its own read path."""
+    registry = PostgresSquadProfile(pool=None)
+    stored = registry._agents_to_dicts(profile.agents)
+    agents = json.loads(stored if isinstance(stored, str) else json.dumps(stored))
+    row = {
+        "profile_id": profile.profile_id,
+        "name": profile.name,
+        "description": profile.description,
+        "version": profile.version,
+        "agents": agents,
+        "created_at": profile.created_at,
+    }
+    return registry._row_to_profile(row), row
+
+
+async def _declared():
+    return {p.profile_id: p for p in await ConfigSquadProfile().list_profiles()}
+
+
+class TestProfileDifferences:
+    """#3504: a registry seeds a profile once, so a merged change to the config file's agents
+    left a box on the old ones with every loaded check passing."""
+
+    async def test_every_profile_of_the_config_file_reads_the_same_once_stored(self):
+        """Entered at the registry's own write and read paths, on the repository's file. Bug
+        caught: a difference reported for every profile because a stored row holds lists where
+        the file's loader builds tuples, or drops an empty field."""
+        declared = await _declared()
+
+        found = {
+            pid: profile_differences(_stored_and_read_back(p)[0], p) for pid, p in declared.items()
+        }
+
+        assert len(declared) >= 5
+        assert found == {pid: () for pid in declared}
+
+    async def test_a_budget_the_registry_still_holds_is_named_by_agent_and_field(self):
+        """The 2026-12-08 deploy: the file gives the proposal author its own budget and the
+        registry still holds the seeded one."""
+        declared = (await _declared())["game-dev-roblox"]
+        _profile, row = _stored_and_read_back(declared)
+        for agent in row["agents"]:
+            agent["config_overrides"] = {"max_completion_tokens": 12288}
+        registered = PostgresSquadProfile(pool=None)._row_to_profile(row)
+
+        assert profile_differences(registered, declared) == ("nat.config_overrides",)
+
+    async def test_an_agent_on_one_side_only_is_named_with_its_side(self):
+        """A roster change isn't reported as a field difference on a neighbour."""
+        declared = (await _declared())["game-dev-roblox"]
+        registered = dataclasses.replace(
+            declared,
+            agents=tuple(
+                dataclasses.replace(a, agent_id="bob", model="another-model")
+                if a.agent_id == "data"
+                else a
+                for a in declared.agents
+            ),
+        )
+
+        assert profile_differences(registered, declared) == ("+data", "-bob")
+
+    async def test_the_same_agents_under_another_name_and_version_are_no_difference(self):
+        """The registry numbers a version by its own edits, so the file's number and a
+        description say nothing about what a cycle runs on."""
+        declared = (await _declared())["game-dev-roblox"]
+        registered = dataclasses.replace(declared, version=9, name="x", description="y")
+
+        assert profile_differences(registered, declared) == ()

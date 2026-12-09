@@ -771,14 +771,18 @@ def test_the_counters_are_read_from_the_campaigns_own_records():
 
 
 @pytest.mark.parametrize(
-    ("earlier", "ending", "failed", "rejected"),
+    ("earlier", "ending", "failed", "rejected", "stopped"),
     [
-        (["proposal_failed", "proposal_failed"], CycleEnding.PROPOSAL_FAILED, 3, 0),
-        (["proposal_failed", "rejected_at_gate"], CycleEnding.PROPOSAL_FAILED, 1, 0),
-        (["proposal_failed"], CycleEnding.REJECTED_AT_GATE, 0, 1),
-        (["proposal_failed"], CycleEnding.ASSESSED, 0, 0),
+        (["proposal_failed", "proposal_failed"], CycleEnding.PROPOSAL_FAILED, 3, 0, 0),
+        (["proposal_failed", "rejected_at_gate"], CycleEnding.PROPOSAL_FAILED, 1, 0, 0),
+        (["proposal_failed"], CycleEnding.REJECTED_AT_GATE, 0, 1, 0),
+        (["proposal_failed"], CycleEnding.ASSESSED, 0, 0, 0),
         # §24dz: a proposal a skill stopped didn't fail; it ends the run of failures.
-        (["proposal_failed"], CycleEnding.SKILL_STOPPED, 0, 0),
+        (["proposal_failed"], CycleEnding.SKILL_STOPPED, 0, 0, 1),
+        # §24ev (#3496): stops are a run of their own, ended by any other ending.
+        (["skill_stopped", "skill_stopped"], CycleEnding.SKILL_STOPPED, 0, 0, 3),
+        (["skill_stopped", "proposal_failed"], CycleEnding.SKILL_STOPPED, 0, 0, 1),
+        (["skill_stopped"], CycleEnding.PROPOSAL_FAILED, 1, 0, 0),
     ],
     ids=[
         "a-run-of-failures",
@@ -786,14 +790,17 @@ def test_the_counters_are_read_from_the_campaigns_own_records():
         "a-rejection-ends-it",
         "a-build-ends-it",
         "a-skill-stop-ends-it",
+        "a-run-of-stops",
+        "a-failure-breaks-the-stops",
+        "a-failure-ends-the-stops",
     ],
 )
 def test_failed_proposals_in_a_row_are_read_back_until_another_ending(
-    earlier, ending, failed, rejected
+    earlier, ending, failed, rejected, stopped
 ):
-    """§24bn (#2231). Bugs caught: failures counted across a rejection or a built increment, so
-    a campaign pauses on failures that were never consecutive; or failures and rejections
-    counted as one run."""
+    """§24bn (#2231), §24ev (#3496). Bugs caught: failures counted across a rejection or a built
+    increment, so a campaign pauses on failures that were never consecutive; or failures,
+    rejections and skill stops counted as one run."""
     started = MagicMock()
     started.operation, started.committed_at = ControlOperation.START, NOW
     rows = []
@@ -812,10 +819,11 @@ def test_failed_proposals_in_a_row_are_read_back_until_another_ending(
         objective_met=False,
     )
 
-    assert (counters.failed_proposals_in_row, counters.rejected_proposals_in_row) == (
-        failed,
-        rejected,
-    )
+    assert (
+        counters.failed_proposals_in_row,
+        counters.rejected_proposals_in_row,
+        counters.skill_stops_in_row,
+    ) == (failed, rejected, stopped)
 
 
 async def test_the_failure_past_the_proposal_retries_pauses_the_campaign(calibrating):
@@ -841,6 +849,105 @@ async def test_the_failure_past_the_proposal_retries_pauses_the_campaign(calibra
         "failed_proposals_in_row",
     )
     assert (await w.campaigns.get_campaign(CID)).state is CampaignState.PAUSED
+
+
+async def test_the_stop_past_the_proposal_retries_pauses_the_campaign(calibrating):
+    """§24ev (#3496), entered at the completion hook as each live proposal run ends. Bug caught:
+    the 2026-12-07 counted Campaign's shape with the skill's new stop. A stopped proposal names
+    no backlog item, so the item stays pending and row 20 proposes for it again, counted toward
+    no limit: an item no play can prove would be proposed until ``max_cycles``. The first stop
+    gets its proposal shown the line (§24dz); the second in a row pauses for the owner, with the
+    abandonment held."""
+    w, run = await calibrating(RunVerdict.ACCEPTED, max_proposal_run_retries=1)
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    w.verdict = None
+
+    first = await w.launched_cycle("increment", "cyc_inc1", "proposal", "failed")
+    await w.end("cyc_inc1", first, CycleStopReason.SKILL_STOPPED)
+    again = (await w.campaigns.control_log(CID))[-1]
+    second = await w.launched_cycle("increment", "cyc_inc2", "proposal", "failed")
+    await w.end("cyc_inc2", second, CycleStopReason.SKILL_STOPPED)
+
+    paused = (await w.campaigns.control_log(CID))[-1]
+    assert (again.binding["row"], again.binding["guard"]) == (20, "proceed")
+    assert (paused.binding["row"], paused.binding["ending"], paused.binding["paused_by"]) == (
+        20,
+        "skill_stopped",
+        "skill_stops_in_row",
+    )
+    assert (await w.campaigns.get_campaign(CID)).state is CampaignState.PAUSED
+
+
+async def test_the_pause_on_skill_stops_names_the_skill_and_its_line(calibrating):
+    """§24ew (#3496), entered at the completion boundary with each proposal run failed and its
+    loop summary carrying the stop, as the executor leaves it. Bug caught: the paused row and
+    the owner's question say only that a limit holds the next proposal, so the owner resumes
+    into the same refusal or reads run summaries to learn what was refused."""
+    from squadops.campaigns.evidence import _questions
+    from squadops.cycles.failure_attribution import TerminalKind
+    from squadops.cycles.llm_usage import RunUsage
+    from squadops.cycles.run_loop_summary import RunLoopSummary, RunTerminalDecision
+
+    w, run = await calibrating(RunVerdict.ACCEPTED, max_proposal_run_retries=1)
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    w.verdict = None
+    stop = {
+        "skillset": "garden",
+        "skill": "pruning",
+        "opening": "no cut:",
+        "line": "no cut: the branch is bare",
+    }
+    for cycle_id in ("cyc_inc1", "cyc_inc2"):
+        stopped = await w.launched_cycle("increment", cycle_id, "proposal", "failed")
+        await w.cycles.record_run_loop_summary(
+            stopped.run_id,
+            RunLoopSummary(
+                run_id=stopped.run_id,
+                usage=RunUsage(by_task_type={}, tasks_reported=0, tasks_unreported=()),
+                terminal=RunTerminalDecision(kind=TerminalKind.SKILL_STOPPED, skill_stop=stop),
+            ),
+        )
+        # The sequence reads a failed run; the run's own decision declares the ending.
+        await w.end(cycle_id, stopped, CycleStopReason.RUN_FAILED)
+
+    decided = [r for r in await w.campaigns.control_log(CID) if (r.binding or {}).get("row") == 20]
+    proposed_again, paused = decided
+    assert proposed_again.binding["ending_detail"] == "garden/pruning: no cut: the branch is bare"
+    assert (paused.binding["paused_by"], paused.binding["ending_detail"]) == (
+        "skill_stops_in_row",
+        "garden/pruning: no cut: the branch is bare",
+    )
+    [question] = _questions(
+        {"state": CampaignState.PAUSED, "policy": {}},
+        [{"operation": "decide", "outcome": "applied", "binding": paused.binding}],
+    )
+    assert question == (
+        "A limit (skill_stops_in_row) holds `abandon_and_propose`. Your resume executes it as "
+        "recorded. A skill stopped the last proposals in a row (garden/pruning: no cut: the "
+        "branch is bare). A stopped proposal names no item, so the backlog's next item is the "
+        "one it was written for, and a resume proposes for it again. If the line is right about "
+        "that item, change or drop the item in the goal set first."
+    )
+
+
+def test_a_pause_on_another_limit_asks_what_it_always_asked():
+    """Bug caught: the skill-stop wording, or a missing detail, leaking into every pause."""
+    from squadops.campaigns.evidence import _questions
+
+    [question] = _questions(
+        {"state": CampaignState.PAUSED, "policy": {}},
+        [
+            {
+                "operation": "decide",
+                "outcome": "applied",
+                "binding": {"action": "propose", "guard": "paused", "paused_by": "max_cycles"},
+            }
+        ],
+    )
+
+    assert question == (
+        "A limit (max_cycles) holds `propose`. Your resume executes it as recorded."
+    )
 
 
 def test_the_increment_launch_reads_its_profile_from_the_policy():
@@ -1694,6 +1801,12 @@ async def test_a_rejected_proposals_reason_reaches_the_fresh_proposal_after_it(c
     }
     assert [(s["id"], s["op"]) for s in shown["prd_delta"]] == [("capacity-limit", "add")]
     assert [c["id"] for c in shown["criteria"]] == ["C1", "C2", "C3"]
+    # #3483: what each criterion observed travels with it, from the ruled document itself.
+    assert [(c["surface_kind"], c["surface"]) for c in shown["criteria"]] == [
+        ("endpoint", "POST /runs"),
+        ("endpoint", "POST /runs/{run_id}/join"),
+        ("client_route", "/runs/:run_id"),
+    ]
 
 
 async def test_a_ruled_request_whose_read_fails_launches_nothing_and_the_rehearing_shows_it(
@@ -1814,6 +1927,90 @@ async def test_a_retry_whose_failed_cycle_cant_be_read_carries_no_brief_not_an_o
     block = retry.cycle_request["body"]["execution_overrides"]["campaign_proposal"]
     assert retry.cycle_kind is CycleKind.RETRY
     assert "prior_cycle" not in block
+
+
+async def test_a_repairs_launch_carries_what_stopped_the_failed_cycles_plays_at_setup(
+    calibrating, stored
+):
+    """#3272. Wiring, entered at the cycle's end, where the Campaign decides the repair and
+    builds its launch. Bugs caught: the repair's brief built from the assessment alone, so it
+    says a play was unverified and never what broke; a stored document of another type read as
+    a play; and one unreadable reading costing the repair its whole brief."""
+    import dataclasses
+
+    def held(art_id, filename, kind, created, document):
+        ref = dataclasses.replace(_ref(art_id, filename, kind, created), cycle_id="cyc_inc")
+        content = document if isinstance(document, bytes) else json.dumps(document).encode()
+        stored[art_id] = (ref, content)
+
+    reading = {
+        "side": "candidate",
+        "source_revision": "rev_c",
+        "status": "completed",
+        "scenario": {"scenario_id": "S1"},
+        "script_errors": [
+            {"path": "src/Client/Dock.luau", "line": 12, "message": "attempt to call a nil value"}
+        ],
+        "assertions": [{"assertion_id": "a1", "outcome": "setup_failed"}],
+    }
+    held("art_play", "operation_assertions.json", "remote_operation_assertions", 10, reading)
+    held("art_torn", "operation_assertions.json", "remote_operation_assertions", 11, b"{not json")
+    held(
+        "art_attr",
+        "setup_attribution.json",
+        "remote_operation_evidence",
+        12,
+        {
+            "scenario_id": "S1",
+            "candidate_revision": "rev_c",
+            "attributed": False,
+            "conditions": [
+                {"condition": "baseline_setup_met", "holds": True, "evidence": "it passed"},
+                {
+                    "condition": "error_absent_from_baseline",
+                    "holds": False,
+                    "evidence": "the baseline's log names the same error",
+                },
+            ],
+            "errors": [],
+        },
+    )
+    held("art_shot", "play.json", "remote_operation_evidence", 13, {"scenario_id": "S1"})
+    # A repair re-runs the approved plan, so the failed cycle holds one.
+    stored["art_plan"] = (
+        dataclasses.replace(
+            _ref("art_plan", "implementation_plan.yaml", "control_implementation_plan", 5),
+            promotion_status="promoted",
+        ),
+        b"version: 1",
+    )
+
+    w = await _increment_failed_by_the_environment(calibrating, stored, environment=False)
+
+    *_, repair = await w.campaigns.launch_intents(CID)
+    brief = repair.cycle_request["body"]["execution_overrides"]["campaign_proposal"]["prior_cycle"]
+    assert repair.cycle_kind is CycleKind.REPAIR and brief["cycle_id"] == "cyc_inc"
+    assert brief["blocked_plays"] == [
+        {
+            "scenario_id": "S1",
+            "errors": [
+                {
+                    "path": "src/Client/Dock.luau",
+                    "line": 12,
+                    "message": "attempt to call a nil value",
+                }
+            ],
+            "attribution": {
+                "attributed": False,
+                "not_held": [
+                    {
+                        "condition": "error_absent_from_baseline",
+                        "evidence": "the baseline's log names the same error",
+                    }
+                ],
+            },
+        }
+    ]
 
 
 @pytest.mark.parametrize(

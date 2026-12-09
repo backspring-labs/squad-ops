@@ -735,10 +735,40 @@ def test_a_switch_waits_for_the_one_in_progress_and_touches_nothing_past_the_wai
 def test_the_switch_reads_a_held_lease_as_work_on_the_box(monkeypatch, lease, held):
     """SIP-0109 §24dw (#2287). Bug caught: a switch moving the engine an operator's lease holds
     the box for, mid-session, because only runs and campaigns were read."""
-    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": lease}
+    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": lease, "memory_replays": "0"}
 
     def psql(sql):
+        if "to_regclass" in sql:
+            return "t"
         return next(v for table, v in answers.items() if f"from {table}" in sql)
+
+    monkeypatch.setattr(es, "psql", psql)
+
+    assert es.box_work() == held
+
+
+@pytest.mark.parametrize(
+    ("table", "running", "held"),
+    [
+        ("t", "2", ["2 replay(s) running"]),
+        ("t", "0", []),
+        ("f", None, []),
+    ],
+    ids=["replays are running", "none is", "the database predates the replay store"],
+)
+def test_the_switch_reads_a_running_replay_as_work_on_the_box(monkeypatch, table, running, held):
+    """SIP-0110 §5av (#3205). Bugs caught: a switch stopping the engine under a replay the
+    runtime is running, which belongs to no run and no campaign, so nothing else reads it; and
+    a database migrated before the replay store failing every switch on a table it lacks."""
+    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": ""}
+
+    def psql(sql):
+        if "to_regclass('public.memory_replays')" in sql:
+            return table
+        if "from memory_replays where state = 'running'" in sql:
+            assert running is not None, "the count was asked of a table the database lacks"
+            return running
+        return next(v for name, v in answers.items() if f"from {name}" in sql)
 
     monkeypatch.setattr(es, "psql", psql)
 
@@ -856,3 +886,91 @@ def test_a_failed_measure_only_switch_restores_what_served_clients_and_all(monke
 
     assert es.main() == 2
     assert calls == [("cand.yaml", False), ("serving.yaml", True)]
+
+
+_REFUSAL = "tensorfold: --mtp-drafts: this CUDA family's drafts are not tunable"
+_RESTARTED = "tensorfold exited during startup and Docker restarted it"
+
+
+def _docker(inspect: str, logs: str = "", inspect_rc: int = 0):
+    """A ``run`` that answers the container's inspect and log reads, and records every command."""
+    seen: list[tuple[str, ...]] = []
+
+    def run(*cmd, check=True, timeout=120):
+        seen.append(cmd)
+        if cmd[:2] == ("docker", "inspect"):
+            return subprocess.CompletedProcess(cmd, inspect_rc, inspect, "")
+        if cmd[:2] == ("docker", "logs"):
+            return subprocess.CompletedProcess(cmd, 0, "", logs)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    run.seen = seen
+    return run
+
+
+@pytest.mark.parametrize(
+    "inspect, inspect_rc, logs, said",
+    [
+        # Docker's own reading of a restart loop between attempts: running and restarting.
+        ("true true 7\n", 0, f"{_REFUSAL}\n", f"{_RESTARTED} (7 restarts): {_REFUSAL}"),
+        # Caught while an attempt runs: only the count says it has already exited once.
+        ("true false 1\n", 0, f"{_REFUSAL}\n", f"{_RESTARTED} (1 restarts): {_REFUSAL}"),
+        ("false false 0\n", 0, "Killed\n", "tensorfold exited during startup: Killed"),
+        ("", 1, "", "tensorfold exited during startup (its log is empty)"),
+    ],
+)
+def test_a_container_that_exited_or_restart_loops_is_a_failed_start_with_its_reason(
+    monkeypatch, inspect, inspect_rc, logs, said
+):
+    """#3405 (2026-12-02): the engine refused a recipe's flag and exited at once, Docker restarted
+    it in a loop, and a loop reads as running. Bug caught: the ready wait running out its whole
+    timeout on an engine that can never answer, and a failure that doesn't say why."""
+    monkeypatch.setattr(es, "run", _docker(inspect, logs, inspect_rc))
+
+    assert es.startup_failure(es.TF_CONTAINER) == said
+
+
+def test_a_container_still_loading_is_not_a_failed_start(monkeypatch):
+    """Bug caught: a 4-minute model load read as a failure, or its log read on every poll."""
+    run = _docker("true false 0\n")
+    monkeypatch.setattr(es, "run", run)
+
+    assert es.startup_failure(es.TF_CONTAINER) is None
+    assert [cmd[:2] for cmd in run.seen] == [("docker", "inspect")]
+
+
+def test_a_refused_command_line_fails_the_switch_at_its_first_poll(monkeypatch, tmp_path):
+    """#3405, entered at ``main``: 40 minutes of an exclusive window went to waiting on an engine
+    that had refused its command line in under a second. Bug caught: the switch sleeping through
+    its ready timeout, and its record not carrying the engine's own message."""
+    sleeps = []
+    restored = []
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(
+        es.sys,
+        "argv",
+        ["engine_switch.py", "to-tensorfold", str(tmp_path / "cand.yaml"), "--measure-only"],
+    )
+    monkeypatch.setattr(es, "load_recipe", lambda path: RECIPE)
+    monkeypatch.setattr(es, "box_work", lambda: [])
+    for step in ("stop_ollama", "stop_tensorfold", "wait_released"):
+        monkeypatch.setattr(es, step, lambda *a, **k: None)
+    monkeypatch.setattr(es, "squad_network", lambda: "squadnet")
+    monkeypatch.setattr(es, "run", _docker("true true 2\n", f"{_REFUSAL}\n"))
+    monkeypatch.setattr(es, "tf_get", lambda path, **kw: pytest.fail("the engine was polled"))
+    monkeypatch.setattr(es.time, "sleep", sleeps.append)
+    monkeypatch.setattr(
+        es, "restore_after_failed_switch", lambda *a: restored.append(a[1].name) or 2
+    )
+
+    assert es.main() == 2
+
+    (record,) = tmp_path.glob("*.jsonl")
+    failed = [
+        step
+        for line in record.read_text().splitlines()
+        if (step := json.loads(line))["step"] == "failed"
+    ]
+    assert [f["error"] for f in failed] == [f"{_RESTARTED} (2 restarts): {_REFUSAL}"]
+    assert sleeps == []
+    assert restored == ["cand.yaml"]
