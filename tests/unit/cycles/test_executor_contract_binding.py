@@ -68,6 +68,9 @@ def _make_cycle(**overrides) -> MagicMock:
     cycle = MagicMock()
     cycle.execution_overrides = {}
     cycle.applied_defaults = {"implementation_plan": True}
+    # SIP-0116: a fake cycle says what its record is. None is a cycle created before records
+    # existed; a bare MagicMock attribute is refused at the plan gate as unreadable.
+    cycle.skillset_record = None
     cycle.project_id = "group_run"
     cycle.cycle_id = "cyc"
     for k, v in overrides.items():
@@ -221,7 +224,7 @@ async def test_net_b_rejects_when_contract_ref_unparseable():
 
     errors = await executor._reject_invalid_plan_before_workload_gate(run, cycle, "plan-review")
 
-    assert any("contract_ref is seeded but the contract is" in e for e in errors)
+    assert any("contract_ref is seeded but the contract doesn't parse" in e for e in errors)
 
 
 async def test_net_b_auto_binds_missing_coverage_instead_of_rejecting():

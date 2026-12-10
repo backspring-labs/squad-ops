@@ -489,6 +489,8 @@ class TestCorrectionPatch:
                     "validation_result": {
                         "persisted_revision_id": candidate_revision_id(None, [kept])
                     },
+                    # #2612: the failed task's removal, kept with the candidate.
+                    "deletions": ["src/app_old.py"],
                 }
                 holder[KEPT_NEXT_FAILURE_KEY] = TaskResult(
                     task_id=envelope.task_id,
@@ -520,6 +522,7 @@ class TestCorrectionPatch:
             for c in mock_vault.store.call_args_list
         ]
         assert ("src/app_fix.py", "development.develop") in stored
+        assert ("src/app_old.py", "development.develop") in stored
         # ...and the next round verified against the tree that includes it.
         workspace = calls[1]["enriched_envelope"].inputs["acceptance_workspace_files"]
         assert workspace["src/app_fix.py"] == "fixed = True\n"
@@ -3361,6 +3364,13 @@ class TestReexecuteRepairedSuite:
                 "content": "proposed_behaviours: []",
                 "type": "qa_proposed_behaviours",
             },
+            # SIP-0118 R5.19: a client spec is stored and never run with the suite, though its
+            # name sits under the suite's directory.
+            {
+                "name": "tests/Kettle.client.spec.luau",
+                "content": 'test("boils", function() end)',
+                "type": "client_spec",
+            },
         ]
 
         await runner.reexecute_repaired_suite(
@@ -3994,6 +4004,77 @@ class TestOwnArtifactLocusRouting(TestCorrectionRunnerStandalone):
             )
 
         return responder
+
+    @pytest.mark.parametrize("plan_names_a_source", [True, False])
+    async def test_a_qa_repair_is_shown_the_plan_source_its_task_names(
+        self, cycle, plan_names_a_source
+    ):
+        """#3486, entered at ``run_correction_protocol``, where the live cycle builds a repair.
+        The task names its source by a bare name, which counts only among the plan's own sources,
+        and the repair's envelope is built from a fixed key list and ``REPAIR_PRESENCE_KEYS``.
+        Bug caught: the sources dropped at that handoff, so the repair of a spec is shown the
+        spec and not the file it is written from (three repairs each rebuilt a table of a config
+        file's values without the file). Edge: a task with no plan source carries none and is
+        shown none."""
+        import dataclasses as _dc
+
+        from squadops.capabilities.repair_prompt_contents import imported_files
+
+        config = (
+            "return {\n" + "".join(f"\t[{n}] = {{ Yield = {n} }},\n" for n in range(900)) + "}\n"
+        )
+        tree = {
+            "tests/criterion_G1.spec.luau": "check.equal(GardenConfig[2].Yield, 15)\n",
+            "src/Shared/Config/GardenConfig.luau": config,
+        }
+        failed = self._failed_qa_envelope()
+        inputs = {
+            **failed.inputs,
+            "expected_artifacts": ["tests/criterion_G1.spec.luau"],
+            "subtask_description": "Assert each bed's Yield as GardenConfig holds it.",
+            "resolved_config": {"development_profile": "product_neutral"},
+            "acceptance_workspace_files": tree,
+            "workspace_revision_id": "r" * 64,
+        }
+        if plan_names_a_source:
+            inputs["implementation_artifacts"] = ["src/Shared/Config/GardenConfig.luau"]
+        captured: list = []
+        runner, _registry, _vault, _bus = self._make_runner(self._patch_responder(captured))
+
+        await runner.run_correction_protocol(
+            run_id="run_001",
+            cycle=cycle,
+            envelope=_dc.replace(failed, inputs=inputs),
+            result=TaskResult(
+                task_id="task_qa_failed",
+                status="FAILED",
+                error="No valid fenced code blocks found",
+                outputs={
+                    "emission_failure": {
+                        "reason": "no_fenced_blocks",
+                        "response_chars": 6203,
+                        "expected_artifacts": ["tests/criterion_G1.spec.luau"],
+                    }
+                },
+            ),
+            correction_attempts=0,
+            prior_outputs={},
+            all_artifact_refs=[],
+            stored_artifacts=[],
+            completed_task_ids=[],
+            plan_delta_refs=[],
+            correction_budget=3,
+        )
+
+        [repair] = [e for e in captured if e.task_type == "qa.test_repair"]
+        if plan_names_a_source:
+            assert repair.inputs["implementation_artifacts"] == [
+                "src/Shared/Config/GardenConfig.luau"
+            ]
+            assert config in imported_files(repair.inputs)
+        else:
+            assert "implementation_artifacts" not in repair.inputs
+            assert imported_files(repair.inputs) == ""
 
     @pytest.mark.parametrize("in_a_campaign", [True, False])
     async def test_a_qa_repair_carries_the_increment_test_scope_and_is_shown_the_rule(
@@ -4823,6 +4904,43 @@ class TestProgressAwareTermination:
             call.args[0].artifact_type for call in runner._artifact_vault.store.call_args_list
         ]
         assert "correction_termination" in stored_types
+
+    async def test_a_played_failure_that_repeats_is_repaired_again_whatever_its_candidate(
+        self, cycle
+    ):
+        """#3520, entered at ``run_correction_protocol``. Bug caught: a played assertion of the
+        approved change's criterion, failing again after one repair, ended as a plan defect
+        because both decisions answered the diagnostic field their prompt presses for. Every run
+        of the 2.10 certification's rehearsal ended so after one repair, each with its cause in
+        the candidate's own code. The control is the test above: the same repeat on a task that
+        authors its own suite still terminates."""
+        import dataclasses
+
+        runner = self._runner()
+        self._wire_steps(runner, "tighten_acceptance")
+        state: dict = {}
+        played = dataclasses.replace(self._envelope(), task_type="qa.run_remote_operation")
+
+        for attempt in (0, 1, 2):
+            await runner.run_correction_protocol(
+                run_id="run_001",
+                cycle=cycle,
+                envelope=played,
+                result=self._failed_result(),
+                correction_attempts=attempt,
+                prior_outputs={},
+                all_artifact_refs=[],
+                stored_artifacts=[],
+                completed_task_ids=[],
+                plan_delta_refs=[],
+                signature_state=state,
+                correction_budget=3,
+            )
+
+        stored_types = [
+            call.args[0].artifact_type for call in runner._artifact_vault.store.call_args_list
+        ]
+        assert "correction_termination" not in stored_types
 
     async def test_candidate_none_never_terminates(self, cycle):
         runner = self._runner()
@@ -8047,6 +8165,133 @@ class TestARepairWriteAuthorizationDroppedIsSpent:
         assert repair_not_applied_in_round(carry[envelope.task_id], 1) is True
 
 
+class TestARepairsRemovalIsCarriedAndRefusedInsideThePlan:
+    """#2612 (SIP-0112 H.23): a repair's removal rides beside its files, out of the overlay. Inside
+    the plan it can't be verified, so the round is refused by name; at a source-backed run's end
+    of plan the delivery judges it (``test_source_backed_run``)."""
+
+    _make_runner = TestCorrectionRunnerStandalone._make_runner
+    _failed_envelope = TestCorrectionRunnerStandalone._failed_envelope
+
+    @staticmethod
+    def _repair_outputs(outputs):
+        def responder(envelope):
+            if envelope.task_type == "governance.correction_decision":
+                return TaskResult(
+                    task_id=envelope.task_id,
+                    status="SUCCEEDED",
+                    outputs={
+                        "correction_path": "patch",
+                        "decision_rationale": "patchable",
+                        "affected_task_types": ["development.develop"],
+                    },
+                )
+            if envelope.task_type == "development.correction_repair":
+                return TaskResult(task_id=envelope.task_id, status="SUCCEEDED", outputs=outputs)
+            return TaskResult(task_id=envelope.task_id, status="SUCCEEDED", outputs={})
+
+        return responder
+
+    async def _round(self, cycle, outputs):
+        runner, _r, _v, bus = self._make_runner(self._repair_outputs(outputs))
+        protocol = await runner.run_correction_protocol(
+            run_id="run_001",
+            cycle=cycle,
+            envelope=self._failed_envelope(),
+            result=TaskResult(task_id="task_failed", status="FAILED", error="failed"),
+            correction_attempts=0,
+            prior_outputs={},
+            all_artifact_refs=[],
+            stored_artifacts=[],
+            completed_task_ids=[],
+            plan_delta_refs=[],
+            correction_budget=3,
+        )
+        return protocol
+
+    async def test_a_round_whose_one_act_is_a_removal_is_not_an_empty_emission(self, cycle):
+        """Entry point: `run_correction_protocol`. Bug caught: the round refunded as having
+        emitted nothing, and re-taken unchanged until the budget is spent (#2521's shape)."""
+        protocol = await self._round(cycle, {"artifacts": [], "deletions": ["lib/old.py"]})
+
+        assert protocol.repair_deletions == ("lib/old.py",)
+        assert protocol.emission_empty is False and protocol.repair_dropped == ()
+
+    async def test_a_refused_removal_is_a_dropped_write_and_the_round_is_spent(self, cycle):
+        """Bug caught: a refused removal refunded as an empty emission, its reason lost."""
+        refused = {"path": "lib/ghost.py", "reason": "not_in_view", "detail": "no such file"}
+        protocol = await self._round(
+            cycle,
+            {
+                "artifacts": [],
+                "deletions_refused": [refused],
+                "emission_failure": {"reason": "deletion_refused"},
+            },
+        )
+
+        assert protocol.emission_empty is False and protocol.repair_deletions == ()
+        assert protocol.repair_dropped == (
+            {
+                "path": "lib/ghost.py",
+                "producer_task_type": "development.correction_repair",
+                "reason": "removal refused: no such file (not_in_view)",
+            },
+        )
+
+    async def test_inside_the_plan_the_round_is_refused_by_name(self, executor, cycle):
+        """Entry point: `_route_correction_path`. Bugs caught: the repair's files accepted on a
+        verdict that read the file as present while the removal goes unapplied, or applied on no
+        verdict; the next round told nothing."""
+        from squadops.cycles.correction_signature import repair_not_applied_in_round
+        from squadops.execution.correction_runner import CorrectionProtocolResult
+        from squadops.execution.dispatched_flow_executor import _CorrectionRound
+
+        executor._try_accept_patch = AsyncMock(return_value="accept_patch")
+        envelope = TestProgressAwareTermination._envelope()
+        counter = {"n": 1, "empty_refunds": 0}
+        carry: dict = {}
+        action = await executor._route_correction_path(
+            _CorrectionRound(
+                protocol=CorrectionProtocolResult(
+                    correction_path="patch",
+                    repair_artifacts=[{"name": "lib/a.py", "content": "x\n"}],
+                    repair_deletions=("lib/old.py",),
+                ),
+                attempt=1,
+                max_attempts=3,
+            ),
+            TaskResult(task_id=envelope.task_id, status="FAILED", error="suite failed"),
+            envelope,
+            "run_001",
+            cycle=cycle,
+            correction_counter=counter,
+            patched_result_holder=None,
+            prior_outputs={},
+            all_artifact_refs=[],
+            stored_artifacts=[],
+            completed_task_ids=[],
+            plan_delta_refs=[],
+            profile=None,
+            flow_run_id=None,
+            enriched_envelope=None,
+            budget_guard=None,
+            interface_manifest=None,
+            repair_rejection_carry=carry,
+            bound_record=None,
+            compliance_counter=None,
+        )
+
+        assert action == "continue"
+        executor._try_accept_patch.assert_not_awaited()
+        assert counter == {"n": 1, "empty_refunds": 0}
+        [entry] = carry[envelope.task_id]
+        assert entry.startswith(
+            "correction attempt 1: the repair removes a file, which no in-plan verdict can judge "
+            "(lib/old.py)"
+        )
+        assert repair_not_applied_in_round(carry[envelope.task_id], 1) is True
+
+
 class TestASlotRepairThatDropsItsFailingSubjectIsSpent:
     """#2664 (SIP-0104 §13f): a qa repair of a failing slot assertion that keeps no assertion on
     its subject, where the declarations show that field present, is refused whole. Its round is
@@ -9138,3 +9383,248 @@ class TestAProposalRunCompletesOnlyWithItsChangeRequest:
         assert RunStatus.COMPLETED in [
             c.args[1] for c in mock_registry.update_run_status.call_args_list
         ]
+
+
+class TestAFailedRepairStepIsNamedAndSplitByWhatARetryDoes:
+    """#3020. The 2.7 soak's second repair failed on a missing scripted answer, and the round was
+    read as "emitted no content", refunded and re-taken: the replay's rounds drifted from the
+    recording, and its run then ended on a later scripted decision, stored as a bare "Rewinding to
+    checkpoint". A correction step is dispatched once, so the refund is a failed step's only
+    retry: a failure a retry repeats is spent, every other one is refunded, and both are named.
+
+    Entry point: ``run_correction_protocol``'s real round, then the executor's
+    ``_route_correction_path`` with what that round returned, where the refund and the carry are
+    decided."""
+
+    _make_runner = TestCorrectionRunnerStandalone._make_runner
+    _failed_envelope = TestCorrectionRunnerStandalone._failed_envelope
+
+    @staticmethod
+    def _responder(repair_result):
+        def responder(envelope):
+            if envelope.task_type == "governance.correction_decision":
+                return TaskResult(
+                    task_id=envelope.task_id,
+                    status="SUCCEEDED",
+                    outputs={
+                        "correction_path": "patch",
+                        "decision_rationale": "Patch the handler. It reads the wrong field.",
+                        "affected_task_types": ["development.develop"],
+                    },
+                )
+            if envelope.task_type.endswith("correction_repair"):
+                return repair_result(envelope)
+            return TaskResult(task_id=envelope.task_id, status="SUCCEEDED", outputs={})
+
+        return responder
+
+    async def _round(self, cycle, repair_result):
+        runner, _r, _v, _b = self._make_runner(self._responder(repair_result))
+        return await runner.run_correction_protocol(
+            run_id="run_001",
+            cycle=cycle,
+            envelope=self._failed_envelope(),
+            result=TaskResult(task_id="task_failed", status="FAILED", error="route failed"),
+            correction_attempts=0,
+            prior_outputs={},
+            all_artifact_refs=[],
+            stored_artifacts=[],
+            completed_task_ids=[],
+            plan_delta_refs=[],
+            correction_budget=3,
+        )
+
+    async def _route(self, executor, cycle, protocol, counter, carry, path=None):
+        import dataclasses as _dc
+
+        from squadops.execution.dispatched_flow_executor import _CorrectionRound
+
+        if path is not None:
+            protocol = _dc.replace(protocol, correction_path=path)
+        return await executor._route_correction_path(
+            _CorrectionRound(protocol=protocol, attempt=1, max_attempts=3),
+            TaskResult(task_id="task_failed", status="FAILED", error="route failed"),
+            self._failed_envelope(),
+            "run_001",
+            cycle=cycle,
+            correction_counter=counter,
+            patched_result_holder=None,
+            prior_outputs={},
+            all_artifact_refs=[],
+            stored_artifacts=[],
+            completed_task_ids=[],
+            plan_delta_refs=[],
+            profile=None,
+            flow_run_id=None,
+            enriched_envelope=None,
+            budget_guard=None,
+            interface_manifest=None,
+            repair_rejection_carry=carry,
+            bound_record=None,
+            compliance_counter=None,
+        )
+
+    @pytest.mark.parametrize(
+        ("outputs", "refunded"),
+        [
+            ({"outcome_class": "semantic_failure"}, False),
+            (None, True),
+            ({"outcome_class": "retryable_failure"}, True),
+        ],
+        ids=["a-retry-repeats-it", "unclassified", "classed-retryable"],
+    )
+    async def test_a_failed_step_is_named_in_the_carry_and_spent_only_when_a_retry_repeats_it(
+        self, executor, cycle, outputs, refunded
+    ):
+        error = (
+            "script s@0123456789ab has no answer for development.correction_repair "
+            "occurrence 2 call 2"
+        )
+        protocol = await self._round(
+            cycle,
+            lambda env: TaskResult(
+                task_id=env.task_id, status="FAILED", outputs=outputs, error=error
+            ),
+        )
+        counter = {"n": 1}
+        carry: dict[str, list[str]] = {}
+
+        routed = await self._route(executor, cycle, protocol, counter, carry)
+
+        failed = protocol.repair_failed_refundable or protocol.repair_failed_spent
+        assert [(s["task_type"], s["error"]) for s in failed] == [
+            ("development.correction_repair", error)
+        ]
+        assert (protocol.emission_empty, bool(protocol.repair_failed_spent)) == (
+            refunded,
+            not refunded,
+        )
+        assert counter.get("empty_refunds", 0) == (1 if refunded else 0)
+        assert routed == "continue"
+        (entry,) = carry["task_failed"]
+        assert entry.startswith("correction attempt 1: a repair step failed (")
+        assert error in entry
+        assert ("a retry repeats it" in entry) is not refunded
+        assert "emitted no content" not in entry
+
+    async def test_a_step_that_succeeded_with_nothing_is_still_the_empty_emission(
+        self, executor, cycle
+    ):
+        """The edge: no failed step, an empty file. Bug caught: the split reading every empty
+        round as a failed step, or naming a step that never failed."""
+        protocol = await self._round(
+            cycle,
+            lambda env: TaskResult(
+                task_id=env.task_id,
+                status="SUCCEEDED",
+                outputs={"artifacts": [{"name": "repair_output.md", "content": ""}]},
+            ),
+        )
+        carry: dict[str, list[str]] = {}
+
+        await self._route(executor, cycle, protocol, {"n": 1}, carry)
+
+        assert (protocol.repair_failed_refundable, protocol.repair_failed_spent) == ((), ())
+        (entry,) = carry["task_failed"]
+        assert entry.startswith("correction attempt 1: the repair emitted no content")
+
+    @pytest.mark.parametrize("path", ["rewind", "abort"])
+    async def test_a_decision_that_ends_the_run_names_its_round_classification_and_record(
+        self, executor, cycle, path
+    ):
+        from squadops.execution.execution_errors import _ExecutionError
+
+        protocol = await self._round(
+            cycle,
+            lambda env: TaskResult(task_id=env.task_id, status="SUCCEEDED", outputs={}),
+        )
+        record = protocol.decision_record
+
+        with pytest.raises(_ExecutionError) as raised:
+            await self._route(executor, cycle, protocol, {"n": 1}, {}, path=path)
+
+        reason = str(raised.value)
+        assert record["artifact_id"].startswith("delta_")
+        assert reason.endswith(
+            ": the correction decision ended the run at round 1 of 3, leaving 2 attempts "
+            f"unspent; classification {record['classification']}; "
+            f'"Patch the handler" (see {record["artifact_id"]})'
+        )
+
+    async def test_a_decision_no_delta_recorded_says_so(self, executor, cycle):
+        """The edge: a protocol result with no banked delta. Bug caught: a reason that reads as
+        complete with the record silently missing."""
+        from squadops.execution.correction_runner import CorrectionProtocolResult
+        from squadops.execution.execution_errors import _ExecutionError
+
+        with pytest.raises(_ExecutionError, match="no plan delta recorded the decision$"):
+            await self._route(
+                executor, cycle, CorrectionProtocolResult(correction_path="rewind"), {"n": 1}, {}
+            )
+
+    @staticmethod
+    def _mixed(spent: bool):
+        """A round in which one repair step failed and another emitted a file."""
+        from squadops.execution.correction_runner import CorrectionProtocolResult
+
+        step = {
+            "task_type": "qa.test_repair",
+            "task_id": "repair-qa",
+            "error": "the model timed out" if not spent else "no answer for occurrence 2 call 2",
+            "outcome_class": "semantic_failure" if spent else None,
+        }
+        return CorrectionProtocolResult(
+            correction_path="patch",
+            repair_artifacts=[{"name": "backend/routes.py", "content": "def fill(): return 1\n"}],
+            **(
+                {"repair_failed_spent": (step,)} if spent else {"repair_failed_refundable": (step,)}
+            ),
+        )
+
+    async def test_a_spent_failure_beside_another_steps_files_says_they_were_not_applied(
+        self, executor, cycle
+    ):
+        """The MacBook lane's review of #3056. Bug caught: the other step's files discarded with
+        the round and nothing saying so, so the next round re-emits them blind."""
+        from squadops.cycles.correction_signature import repair_not_applied_in_round
+
+        carry: dict[str, list[str]] = {}
+        routed = await self._route(executor, cycle, self._mixed(spent=True), {"n": 1}, carry)
+
+        (entry,) = carry["task_failed"]
+        assert routed == "continue"
+        assert entry.startswith("correction attempt 1: a repair step failed (qa.test_repair ")
+        assert entry.endswith(
+            "; the files the round's other steps emitted were not applied either "
+            "(backend/routes.py): the round was one attempt at the failure"
+        )
+        assert repair_not_applied_in_round(carry["task_failed"], 1) is True
+
+    async def test_a_refundable_failure_beside_another_steps_files_is_named_and_they_verified(
+        self, executor, cycle, monkeypatch, caplog
+    ):
+        """The MacBook lane's review of #3056. Bug caught: the failed step named nowhere but the
+        event's ids while its sibling's files are verified. And the other way: an entry the
+        plan_defect rule reads as an unapplied round, when this round's files may be applied."""
+        from unittest.mock import AsyncMock
+
+        from squadops.cycles.correction_signature import repair_not_applied_in_round
+
+        verified = AsyncMock(return_value="continue")
+        monkeypatch.setattr(executor, "_try_accept_patch", verified)
+        carry: dict[str, list[str]] = {}
+
+        with caplog.at_level("WARNING"):
+            await self._route(executor, cycle, self._mixed(spent=False), {"n": 1}, carry)
+
+        (entry,) = carry["task_failed"]
+        assert entry == (
+            "correction attempt 1: beside the files its other steps emitted, a repair step failed "
+            "(qa.test_repair repair-qa: the model timed out (outcome unclassified)) — those files "
+            "are verified as the round's repair, without that step's part"
+        )
+        assert verified.await_args.args[2] == [
+            {"name": "backend/routes.py", "content": "def fill(): return 1\n"}
+        ]
+        assert repair_not_applied_in_round(carry["task_failed"], 1) is False
+        assert any("repair-qa: the model timed out" in r.getMessage() for r in caplog.records)

@@ -11,7 +11,11 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from squadops.capabilities.handlers.authoring_replay_task import AuthoringReplayHandler
 from squadops.capabilities.handlers.cycle.evaluate_increment import QAEvaluateIncrementHandler
+from squadops.capabilities.handlers.cycle.run_remote_operation import (
+    QARunRemoteOperationHandler,
+)
 from squadops.capabilities.handlers.cycle_tasks import (
     BuilderAssembleHandler,
     DataReportHandler,
@@ -140,6 +144,13 @@ HANDLER_CONFIGS: list[tuple[type[CapabilityHandler], tuple[str, ...]]] = [
     (GovernancePublishHandoffHandler, ("lead",)),
     # SIP-0109 §8: an increment's acceptance, deterministic, on the stack's runner.
     (QAEvaluateIncrementHandler, ("qa",)),
+    # SIP-0117 R4.4: a provider's operation, run for a capability contract. Registered for
+    # every stack and offered to none: a cycle plans it only where its requirements name a
+    # contract over it (SIP-0116 §6.3).
+    (QARunRemoteOperationHandler, ("qa",)),
+    # SIP-0110 §5av (#3205): the replay, run by the agent whose handlers authored the envelopes.
+    # Every authoring role holds it, and each agent replays only what its own handlers hold.
+    (AuthoringReplayHandler, ("lead", "strat", "dev", "qa", "builder", "data")),
 ]
 
 
@@ -178,6 +189,12 @@ def create_handler_registry(
             logger.debug(f"Registered handler: {handler.task_type} for roles {handler_roles}")
         except Exception as e:
             logger.warning(f"Failed to register handler {handler_class}: {e}")
+
+    # A handler that runs other handlers is given the registry it sits in (SIP-0110 §5av).
+    for task_type in registry.list_task_types():
+        bind = getattr(registry.get(task_type), "bind_handlers", None)
+        if callable(bind):
+            bind(registry)
 
     logger.info(f"Created handler registry with {len(registry.list_task_types())} handlers")
 

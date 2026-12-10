@@ -30,6 +30,13 @@ Recognized formats, in priority order (most explicit first):
    own line, then code. Same acceptance guard as #470 (contains ``/``, known
    source extension, or special name). A lone path line is not valid code in any
    emitted language, so stripping it never eats real content.
+7. A labelled path comment just before the fence (SIP-0118 S6) — ``-- path: x.luau``
+   (or ``//``/``#``) on its own line, within a few lines above a fence no other
+   strategy resolves. Tried last, so nothing that resolves today is read differently.
+
+**The unfenced form** (SIP-0118 S6): a response with no fence at all, whose files are
+separated by labelled path comments. Read only when no fence is present. A Luau model
+emitted both this and strategy 7's shape on a three-file change, and each dropped the task.
 
 Models naturally drift between these formats; the parser tolerates all of
 them so a one-character format slip doesn't drop the whole task on the floor.
@@ -52,6 +59,17 @@ guard is deliberate: if any fence remains, a close may merely be missing
 *between* two files, and abandoning the opener is safer than swallowing the next
 file's content into this one.
 
+**The deletion form** (#2612, SIP-0112 H.23): a strict fence whose language slot is ``delete``,
+naming the path to remove, with nothing inside::
+
+    ```delete:tally/legacy_report.py
+    ```
+
+It is never a file: :func:`extract_fenced_files` leaves it out, so no caller writes an empty file
+for it, and says so in its log unless the caller takes deletions (``deletions_taken``). A caller
+that takes them reads them with :func:`extract_fenced_deletions`, which reads a body under the
+fence, or an unsafe path, as malformed and names it rather than guessing.
+
 Part of SIP-Enhanced-Agent-Build-Capabilities, Phase 1.
 """
 
@@ -59,10 +77,18 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterator
+from dataclasses import dataclass
 
 from squadops.capabilities.handlers.impl._json_extraction import _strip_think_blocks
 
 logger = logging.getLogger(__name__)
+
+#: The fence language that marks a deletion (``delete:<path>``, #2612).
+DELETION_FENCE_LANGUAGE = "delete"
+#: Why a deletion fence could not be read.
+MALFORMED_DELETION_UNSAFE_PATH = "unsafe_path"
+MALFORMED_DELETION_WITH_CONTENT = "deletion_with_content"
 
 # Strict format header: ```<lang>:<path>
 _STRICT_HEADER_RE = re.compile(r"^```(\w+):(\S+)\s*$", re.MULTILINE)
@@ -87,9 +113,23 @@ _HEADING_RE = re.compile(
 )
 
 # First line of fence body containing a filename inside a comment. Recognizes
-# Python/shell ``#``, C/JS ``//``, SQL ``--``, and C-block ``/*`` openers.
+# Python/shell ``#``, C/JS ``//``, SQL and Luau ``--``, and C-block ``/*`` openers, with an
+# optional ``path:`` label (``-- path: src/Shared/Log.luau``, the form a Luau prompt asks for;
+# SIP-0118 S6). Without the label, ``path`` would be read as the filename and fail its shape.
 _FILENAME_COMMENT_RE = re.compile(
-    rf"^\s*(?:#|//|--|/\*)\s*(?P<path>[\w./-]+\.[a-zA-Z0-9]+|{_SPECIAL_NAMES_RE})\b",
+    r"^\s*(?:#|//|--|/\*)\s*(?:(?:path|file|filename|filepath)\s*:\s*)?"
+    rf"(?P<path>[\w./-]+\.[a-zA-Z0-9]+|{_SPECIAL_NAMES_RE})\b",
+    re.IGNORECASE,
+)
+
+# A comment line that labels a file outside any fence (SIP-0118 S6, a three-file Luau change):
+# ``-- path: src/Server/Services/HarvestService.luau`` on its own line. The label is required, so a
+# comment that merely mentions a file never names one. Strategy 7 reads it just before a fence;
+# the unfenced form reads a response of nothing but these lines and the code under each.
+_LABELED_PATH_LINE_RE = re.compile(
+    r"^(?:--|//|#)\s*(?:path|file|filename|filepath)\s*:\s*"
+    rf"`?(?P<path>[\w./-]+\.[a-zA-Z0-9]+|{_SPECIAL_NAMES_RE})`?\s*$",
+    re.MULTILINE | re.IGNORECASE,
 )
 
 # First line of fence body as a bare ``path:code`` prefix (#470). No comment
@@ -139,8 +179,49 @@ _SOURCE_EXTENSIONS = frozenset(
         "sql",
         "xml",
         "svg",
+        # SIP-0118: a Luau product's sources.
+        "luau",
+        "lua",
     }
 )
+
+#: The language a prompt names on the fence of a file it shows, or asks for on a file's own
+#: fence, by the file's extension (#3136). ``qa.test`` named Python on every file that wasn't
+#: JavaScript or TypeScript, so a Luau product's sources were shown as Python and its spec was
+#: asked for in a Python fence.
+_FENCE_LANGUAGE_BY_EXTENSION = {
+    "py": "python",
+    "js": "javascript",
+    "jsx": "javascript",
+    "mjs": "javascript",
+    "cjs": "javascript",
+    "ts": "typescript",
+    "tsx": "typescript",
+    "luau": "luau",
+    "lua": "lua",
+    "json": "json",
+    "yaml": "yaml",
+    "yml": "yaml",
+    "toml": "toml",
+    "md": "markdown",
+    "html": "html",
+    "htm": "html",
+    "css": "css",
+    "sh": "bash",
+    "sql": "sql",
+}
+#: The fence language for a file whose extension the table doesn't hold: the neutral word the
+#: build prompts already use, never another language's name.
+NEUTRAL_FENCE_LANGUAGE = "text"
+
+
+def fence_language(path: str) -> str:
+    """The language to name on ``path``'s fence: its extension's, or ``NEUTRAL_FENCE_LANGUAGE``
+    for one the table doesn't hold or a name with none."""
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    extension = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    return _FENCE_LANGUAGE_BY_EXTENSION.get(extension, NEUTRAL_FENCE_LANGUAGE)
+
 
 # Filenames that LLMs often emit as the language slot (``` ```Dockerfile``` ```).
 _SPECIAL_FILENAMES_AS_LANG = set(_SPECIAL_NAMES)
@@ -373,8 +454,60 @@ def _resolve_block(
                     if bare_filename is not None:
                         filename = bare_filename
                         body = bare_body
+                    else:
+                        # Strategy 7 (SIP-0118 S6): a labelled path comment just before the
+                        # fence. Last, so nothing that resolves by the first six changes.
+                        filename, last_used_heading_pos = _resolve_filename_from_labeled_line(
+                            response, fence_start, last_used_heading_pos
+                        )
 
     return filename, language, body, last_used_heading_pos
+
+
+def _resolve_filename_from_labeled_line(
+    response: str, fence_start: int, last_used_pos: int
+) -> tuple[str | None, int]:
+    """Strategy 7: ``(filename, line_end)`` when a labelled path comment
+    (``-- path: x.luau``) sits within ``_HEADING_PROSE_DISTANCE_LINES`` lines before
+    ``fence_start`` and after the last one used. Otherwise ``(None, last_used_pos)``."""
+    window_start = max(last_used_pos + 1, max(0, fence_start - 500))
+    window = response[window_start:fence_start]
+    for match in reversed(list(_LABELED_PATH_LINE_RE.finditer(window))):
+        if window[match.end() :].count("\n") <= _HEADING_PROSE_DISTANCE_LINES:
+            logger.warning(
+                "read %s's path from a comment before its fence, not inside it (SIP-0118 S6)",
+                match.group("path"),
+            )
+            return match.group("path"), window_start + match.end()
+    return None, last_used_pos
+
+
+def _unfenced_files(response: str) -> list[dict]:
+    """SIP-0118 S6's unfenced form: a response with no fence at all, whose files are separated by
+    labelled path comments, each file being the lines up to the next. Read only when the response
+    holds no fence, so a fenced response is never re-read this way. Text before the first label
+    is prose and is left out; an unsafe path is left out, as a fenced one is."""
+    labels = list(_LABELED_PATH_LINE_RE.finditer(response))
+    files: list[dict] = []
+    for i, label in enumerate(labels):
+        end = labels[i + 1].start() if i + 1 < len(labels) else len(response)
+        path = label.group("path")
+        content = response[label.end() : end].lstrip("\n")
+        if not _path_is_safe(path) or not content.strip():
+            continue
+        files.append(
+            {
+                "filename": path,
+                "content": _as_file(content),
+                "language": path.rsplit(".", 1)[-1].lower() if "." in path else "text",
+            }
+        )
+    if files:
+        logger.warning(
+            "read %d file(s) from a response with no fences, by their path comments (SIP-0118 S6)",
+            len(files),
+        )
+    return files
 
 
 def cut_final_block(response: str) -> int | None:
@@ -401,9 +534,84 @@ def cut_final_block(response: str) -> int | None:
             pos = body_start
 
 
+def _is_deletion_token(token: str) -> bool:
+    language, colon, _path = token.partition(":")
+    return bool(colon) and language == DELETION_FENCE_LANGUAGE
+
+
+@dataclass(frozen=True)
+class FencedDeletions:
+    """The deletion fences of a response (#2612): each path it removes, in emission order, and
+    each fence that couldn't be read as one, as ``(path, reason, detail)``."""
+
+    paths: tuple[str, ...] = ()
+    malformed: tuple[tuple[str, str, str], ...] = ()
+
+    @property
+    def found(self) -> bool:
+        return bool(self.paths or self.malformed)
+
+
+def _fenced_blocks(response: str) -> Iterator[tuple[re.Match[str], str]]:
+    """Each block of ``response`` as ``(open_match, body)``, closed or #431's implicit close at
+    EOF. An opener with no close, and none safe to infer, is abandoned."""
+    pos = 0
+    while pos < len(response):
+        open_match = _OPEN_FENCE_RE.search(response, pos)
+        if not open_match:
+            return
+        body_start = open_match.end() + 1  # skip newline after header
+        close_match = _find_block_close(response, body_start)
+        if close_match:
+            yield open_match, response[body_start : close_match.start()]
+            pos = close_match.end()
+        elif _is_implicit_eof_close(response, body_start):
+            # #431: a single unterminated fence whose body runs cleanly to EOF: infer the dropped
+            # close rather than losing the whole file.
+            yield open_match, response[body_start:]
+            pos = len(response)
+        else:
+            # No closing fence and inferring one is unsafe: abandon this opener.
+            pos = body_start
+
+
+def extract_fenced_deletions(response: str) -> FencedDeletions:
+    """The deletion form's fences in ``response`` (#2612). A path named twice is one removal.
+
+    A fence with anything but whitespace inside is malformed, never a removal: it reads as a file
+    the model meant to write under the wrong language as much as a removal, and guessing either
+    loses the other. So is an unsafe path (absolute, ``..``, a colon)."""
+    if not response:
+        return FencedDeletions()
+    paths: list[str] = []
+    malformed: list[tuple[str, str, str]] = []
+    for open_match, body in _fenced_blocks(_strip_think_blocks(response)):
+        token = open_match.group(1)
+        if not _is_deletion_token(token):
+            continue
+        path = _strip_path_label(token.partition(":")[2])
+        if not _path_is_safe(path):
+            malformed.append(
+                (path, MALFORMED_DELETION_UNSAFE_PATH, "an absolute path, `..` or a colon")
+            )
+        elif body.strip():
+            malformed.append(
+                (
+                    path,
+                    MALFORMED_DELETION_WITH_CONTENT,
+                    f"the fence carries {len(body.strip())} characters; a removal carries none",
+                )
+            )
+        elif path not in paths:
+            paths.append(path)
+    return FencedDeletions(tuple(paths), tuple(malformed))
+
+
 def extract_fenced_files(
     response: str,
     expected_artifacts: list[str] | None = None,
+    *,
+    deletions_taken: bool = False,
 ) -> list[dict]:
     """Parse fenced code blocks into structured file records.
 
@@ -427,6 +635,9 @@ def extract_fenced_files(
         response: Raw LLM response text.
         expected_artifacts: The task envelope's expected output paths, used
             only by the #566 fallback. ``None``/empty disables the fallback.
+        deletions_taken: The caller reads the response's deletion fences itself
+            (``extract_fenced_deletions``). Either way a deletion fence is never a
+            file; a caller that doesn't take them has each one logged as refused.
 
     Returns:
         List of dicts with keys ``filename``, ``content``, ``language``.
@@ -440,30 +651,27 @@ def extract_fenced_files(
     # first is what PR #128's JSON extractor already does for impl handlers.
     response = _strip_think_blocks(response)
 
+    if _OPEN_FENCE_RE.search(response) is None:
+        # SIP-0118 S6: no fence at all, files separated by labelled path comments.
+        unfenced = _unfenced_files(response)
+        if unfenced:
+            return _strip_placeholder_prefix(unfenced, expected_artifacts)
+
     results: list[dict] = []
     unlabeled: list[dict] = []  # #566 fallback candidates: no strategy resolved a name
     saw_labeled = False  # any fence that DID resolve a name (safe or not)
-    pos = 0
     last_used_heading_pos = -1
 
-    while pos < len(response):
-        open_match = _OPEN_FENCE_RE.search(response, pos)
-        if not open_match:
-            break
-
-        body_start = open_match.end() + 1  # skip newline after header
-        close_match = _find_block_close(response, body_start)
-        if close_match:
-            body = response[body_start : close_match.start()]
-            next_pos = close_match.end()
-        elif _is_implicit_eof_close(response, body_start):
-            # #431: a single unterminated fence whose body runs cleanly to EOF —
-            # infer the dropped close rather than losing the whole file.
-            body = response[body_start:]
-            next_pos = len(response)
-        else:
-            # No closing fence and inferring one is unsafe — abandon this opener.
-            pos = body_start
+    for open_match, body in _fenced_blocks(response):
+        if _is_deletion_token(open_match.group(1)):
+            # #2612: a removal, never a file. Read as one it was an empty file at the path.
+            saw_labeled = True
+            if not deletions_taken:
+                logger.warning(
+                    "deletion form refused: %r names a removal, and this step takes none; the "
+                    "file is neither removed nor emptied (#2612)",
+                    open_match.group(1),
+                )
             continue
 
         filename, language, body, last_used_heading_pos = _resolve_block(
@@ -475,7 +683,6 @@ def extract_fenced_files(
                 unlabeled.append({"content": body, "language": language or "text"})
             else:
                 saw_labeled = True
-            pos = next_pos
             continue
 
         saw_labeled = True
@@ -486,7 +693,6 @@ def extract_fenced_files(
                 "language": language or "text",
             }
         )
-        pos = next_pos
 
     if not results:
         fallback = _single_expected_artifact_fallback(unlabeled, expected_artifacts, saw_labeled)

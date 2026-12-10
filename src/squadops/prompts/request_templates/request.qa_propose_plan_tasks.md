@@ -1,7 +1,9 @@
 ---
 template_id: request.qa_propose_plan_tasks
-version: "10"
+version: "13"
 required_variables:
+  - brief_conflicts_shape
+  - qa_task_example
   - brief_content
   - planning_content
   - proposal_id
@@ -18,6 +20,7 @@ optional_variables:
   - prior_cycle_section
   - task_instructions_section
   - project_instructions_section
+  - skills_section
   - source_repository_section
   - cross_cycle_lessons_section
   - authoring_rules_section
@@ -58,24 +61,8 @@ proposing_role: qa
 scope_statement: |
   One-paragraph self-assessment of what this proposal covers.
 tasks:
-  - task_type: qa.test
-    role: qa
-    focus: "Backend user-CRUD pytest suite"
-    description: |
-      Distinguish the faults the brief's user requirements could be built
-      with: a duplicate email accepted, a deleted user still readable.
-      One test per fault, each failing on that wrong implementation.
-    expected_artifacts:
-      - "backend/tests/test_users.py"
-    acceptance_criteria:
-      - check: function_defined
-        file: backend/tests/test_users.py
-        name_prefix: "test_"
-        min_count: 1
-        severity: error
-    depends_on_focus:
-      - "dev:user crud routes"
-brief_conflicts: []  # Raise structured disagreements here if needed (see SIP-0093 §5.5).
+  {{qa_task_example}}
+{{brief_conflicts_shape}}
 # Optional Rev 1 fields — include only if you have substantive content.
 source_artifact_refs: []
 assumptions: []
@@ -89,4 +76,4 @@ confidence: ""  # low | medium | high
 {{frozen_surface_section}}
 {{increment_sections}}
 {{rejection_context_section}}
-{{source_repository_section}}{{prior_cycle_section}}{{task_instructions_section}}{{project_instructions_section}}{{cross_cycle_lessons_section}}
+{{source_repository_section}}{{prior_cycle_section}}{{task_instructions_section}}{{project_instructions_section}}{{skills_section}}{{cross_cycle_lessons_section}}

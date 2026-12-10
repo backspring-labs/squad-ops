@@ -18,6 +18,8 @@ from squadops.campaigns.change_request import (
     ProductContext,
     ProposalContext,
     RefusalKind,
+    authored_view,
+    content_hash,
     load_stored_change_request,
     stored_change_request,
     validate_proposal,
@@ -55,7 +57,14 @@ def _context(scope=("tally/**",), product=_PRODUCT, prior=()) -> ProposalContext
 def _request(**overrides) -> dict:
     authored = {
         "kind": "feature",
-        "prd_delta": [{"id": "report-totals", "op": "add", "text": "The report ends in a total."}],
+        "prd_delta": [
+            {
+                "id": "report-totals",
+                "op": "add",
+                "text": "The report ends in a total.",
+                "main": True,
+            }
+        ],
         "footprint": ["tally/report.py"],
         "criteria": [
             {
@@ -142,6 +151,92 @@ def test_the_products_own_tests_are_the_scopes_and_the_placed_criterion_file_is_
     assert "checks/check_report.py" in out.detail and "tally/report.py" not in out.detail
     assert placed_only.accepted, placed_only.refusals
     assert widened.accepted, widened.refusals
+
+
+@pytest.mark.parametrize(
+    ("path", "pattern", "inside"),
+    [
+        ("checks/check_report.py", "checks/**/check_*.py", True),
+        ("checks/unit/check_report.py", "checks/**/check_*.py", True),
+        ("checks/unit/deep/check_report.py", "checks/**/check_*.py", True),
+        ("report.py", "**/report.py", True),
+        ("tally/a/b/report.py", "tally/**/a/**/report.py", True),
+        ("tally/a/report.py", "tally/**/a/**/report.py", True),
+        ("tally/report.py", "tally/**/a/**/report.py", False),
+        ("checksum/check_report.py", "checks/**/check_*.py", False),
+        ("checks/report_check.py", "checks/**/check_*.py", False),
+        ("tally/report.py", "checks/**", False),
+    ],
+)
+def test_a_double_star_directory_stands_for_none_too(path, pattern, inside):
+    """#3493. Bug caught: ``checks/**/check_*.py`` covering a file two folders down and refusing
+    the one directly under ``checks/``, which is where a product keeps most of them. And the
+    fix widening a pattern past its own folder or its file's name."""
+    from squadops.campaigns.change_request import in_footprint
+
+    assert in_footprint(path, (pattern,)) is inside
+
+
+def test_a_scope_written_with_a_double_star_covers_the_folders_own_files():
+    """#3493, entered at ``validate_proposal``. Bug caught: the 2.10 counted Campaign's scope,
+    written to cover every test file under one folder, refusing a product test file directly in
+    that folder as outside the objective's scope."""
+    own_test = _request(footprint=["tally/report.py", "checks/check_report.py"])
+
+    verdict = validate_proposal(own_test, _context(scope=("tally/**", "checks/**/check_*.py")))
+    elsewhere = validate_proposal(own_test, _context(scope=("tally/**", "other/**/check_*.py")))
+
+    assert verdict.accepted, verdict.refusals
+    [out] = [r for r in elsewhere.refusals if r.kind is RefusalKind.OUT_OF_SCOPE]
+    assert "checks/check_report.py" in out.detail
+
+
+def test_a_footprint_naming_its_own_placed_criterion_file_is_the_request_without_it():
+    """#3493: the framework appends each placed criterion file to the footprint, so a request that
+    names one asks for what it would get. Bugs caught: the placed file read against the scope, so
+    a revision that kept the footprint it was shown is refused for the framework's own file; and
+    the excuse reaching a test path the framework places nothing at."""
+    plain = validate_proposal(_request(), _context()).change_request
+    naming_placed = _request(footprint=["tally/report.py", "checks/check_criterion_R1.py"])
+    naming_another = _request(footprint=["tally/report.py", "checks/check_criterion_R2.py"])
+
+    accepted = validate_proposal(naming_placed, _context())
+    refused = validate_proposal(naming_another, _context())
+
+    assert accepted.accepted, accepted.refusals
+    assert accepted.change_request == plain
+    [out] = [r for r in refused.refusals if r.kind is RefusalKind.OUT_OF_SCOPE]
+    assert "checks/check_criterion_R2.py" in out.detail and "leave those out" in out.detail
+    assert "tally/report.py" not in out.detail.split("outside the objective")[0]
+
+
+def test_a_stored_request_shown_for_revision_is_as_authored_and_passes_the_rails_again():
+    """#3493, entered where the gate builds a revision's block (``authored_view``) and fed back
+    through the rails the revision meets. Bug caught: the revision shown the stored document, whose
+    derived fields and placed criterion file it is refused for keeping (``authored_derived_field``
+    on basis, criterion_files and goals_revision, then ``out_of_scope``)."""
+    first = validate_proposal(_request(), _context()).change_request
+    stored = stored_change_request(first)
+
+    shown = yaml.safe_load(authored_view(stored))
+    again = validate_proposal(shown, _context())
+
+    assert shown["footprint"] == ["tally/report.py"]
+    assert not {
+        "basis", "criterion_files", "goals_revision", "content_hash",
+        "proposal_id", "version", "baseline_tree",
+    } & set(shown)  # fmt: skip
+    assert again.accepted, again.refusals
+    assert again.change_request == first
+    # The stored document itself is what the rails refuse: the defect, on the same input.
+    kept = validate_proposal(yaml.safe_load(stored), _context())
+    assert [r.kind for r in kept.refusals] == [RefusalKind.AUTHORED_DERIVED_FIELD]
+
+
+def test_a_document_that_is_no_mapping_is_shown_as_it_is():
+    """Bug caught: a stored artifact that isn't a change request raising inside the gate, where
+    the loader's own refusal should name it."""
+    assert authored_view("- not\n- a request\n") == "- not\n- a request\n"
 
 
 @pytest.mark.parametrize(
@@ -428,7 +523,12 @@ def test_a_request_that_names_no_anchor_keeps_the_document_and_hash_it_had():
     verdict = validate_proposal(_request(criteria=[_on_a_page("/")]), _context(product=_WITH_PAGES))
 
     assert verdict.accepted, verdict.refusals
-    assert verdict.change_request.content_hash == _HASH_BEFORE_ANCHORS
+    # A request stored before §24ek's main mark existed: the same request, its mark taken off.
+    unmarked = dataclasses.replace(
+        verdict.change_request,
+        prd_delta=tuple(dataclasses.replace(s, main="") for s in verdict.change_request.prd_delta),
+    )
+    assert content_hash(unmarked) == _HASH_BEFORE_ANCHORS
     [criterion] = yaml.safe_load(stored_change_request(verdict.change_request))["criteria"]
     assert "anchor" not in criterion
 
@@ -606,3 +706,136 @@ def test_an_added_page_with_an_anchor_no_page_carries_is_accepted():
     )
 
     assert verdict.accepted, verdict.refusals
+
+
+# --- §24dq (#2783): the pages earlier increments added, from the inventory the launch pinned ---
+
+#: ``/totals``, which an earlier increment added and acceptance held, with the ids its page carried
+#: then, its anchor first, as ``product_context`` reads the launch block's inventory.
+_TOTALS = (("/totals", ("totals-view", "totals-row")),)
+
+
+@pytest.mark.parametrize(
+    "product",
+    [
+        dataclasses.replace(_ANCHORED_PAGES, accepted_pages=_TOTALS),
+        dataclasses.replace(_WITH_PAGES, judged_routes=(), accepted_pages=_TOTALS),
+    ],
+    ids=["beside-an-approved-manifest", "a-product-with-no-manifest"],
+)
+@pytest.mark.parametrize("anchor", ["totals-view", "totals-row"], ids=["its-root", "another-id"])
+def test_an_added_pages_anchor_an_earlier_increments_page_carries_is_refused(product, anchor):
+    """The issue's case at the rails: ``/summary`` is never built, and the app's fallback renders
+    the totals view there. No manifest names ``/totals``, and it isn't in this request, so before
+    the inventory nothing knew its ids. Bugs caught: the inventory unread, so ``/summary`` holds
+    on the totals view; only its root read; or a product with no manifest read as having no
+    other page at all."""
+    verdict = validate_proposal(
+        _request(criteria=[_on_a_page("/summary", anchor)]), _context(product=product)
+    )
+
+    [refusal] = verdict.refusals
+    assert refusal.kind is RefusalKind.ANCHOR_NOT_UNIQUE
+    assert f"name anchor {anchor!r} for /summary" in refusal.detail
+    assert "and /totals already carries it" in refusal.detail
+
+
+@pytest.mark.parametrize(
+    ("anchor", "refused"),
+    [(None, []), ("totals-view", [RefusalKind.ANCHOR_ON_JUDGED_ROUTE])],
+    ids=["naming-none", "naming-one"],
+)
+def test_a_criterion_on_an_earlier_increments_page_is_judged_by_its_accepted_anchor(
+    anchor, refused
+):
+    """A change to a page an earlier increment added. Acceptance reads that page by the anchor it
+    was accepted with, as a pinned page by its manifest's. Bugs caught: the page read as added
+    again, so a criterion changing it is refused for naming no anchor; or a second anchor
+    accepted on it, one acceptance never reads."""
+    product = dataclasses.replace(_WITH_PAGES, judged_routes=(), accepted_pages=_TOTALS)
+
+    verdict = validate_proposal(
+        _request(criteria=[_on_a_page("/totals", anchor)]), _context(product=product)
+    )
+
+    assert [r.kind for r in verdict.refusals] == refused
+
+
+@pytest.mark.parametrize("anchor", ["totals-link", "totals-row"], ids=["the-manifests", "accepted"])
+def test_a_page_the_manifest_and_the_inventory_both_name_keeps_both_their_ids(anchor):
+    """A route a later profile pins that an earlier increment added (its pin moved after the
+    acceptance). Bug caught: one reading replacing the other, so an id only the manifest's view
+    declares (or only the accepted page showed) is free to reuse."""
+    product = dataclasses.replace(
+        _ANCHORED_PAGES,
+        route_anchors=(("/totals", ("totals-view", "totals-link")),),
+        accepted_pages=_TOTALS,
+    )
+
+    verdict = validate_proposal(
+        _request(criteria=[_on_a_page("/summary", anchor)]), _context(product=product)
+    )
+
+    assert [r.kind for r in verdict.refusals] == [RefusalKind.ANCHOR_NOT_UNIQUE]
+
+
+# --- SIP-0112 H.35 (#3155): a path the product's owner reserves is no proposal's to change -------
+
+
+def _reserving(*reserved: str) -> ProductContext:
+    return dataclasses.replace(_PRODUCT, reserved_paths=reserved)
+
+
+@pytest.mark.parametrize(
+    ("reserved", "footprint", "detail"),
+    [
+        (("tally/report.py",), ["tally/report.py"], "the footprint reaches tally/report.py, "),
+        (("tally",), ["tally/report.py"], "the footprint reaches tally/report.py (tally), "),
+        (("tally/ledger.py",), ["tally/**"], "the footprint reaches tally/** (tally/ledger.py), "),
+        (
+            ("**/report.py",),
+            ["tally/ledger.py", "tally/report.py"],
+            "the footprint reaches tally/report.py (**/report.py), ",
+        ),
+    ],
+    ids=["the file", "its folder", "a glob that holds it", "a reserved glob"],
+)
+def test_a_request_whose_footprint_reaches_a_reserved_path_is_refused_by_path(
+    reserved, footprint, detail
+):
+    """Entered at ``validate_proposal``. Bug caught: a proposal to change what a save holds
+    reaching the increment gate and a build, on a product whose owner reserved the schema."""
+    verdict = validate_proposal(
+        _request(footprint=footprint), _context(product=_reserving(*reserved))
+    )
+
+    assert not verdict.accepted
+    [refusal] = [r for r in verdict.refusals if r.kind is RefusalKind.RESERVED_PATH]
+    assert refusal.detail.startswith(detail)
+    assert "which the product's owner reserves from a cycle's change" in refusal.detail
+
+
+def test_a_criterion_file_the_framework_would_place_at_a_reserved_path_is_refused():
+    """The framework writes too. Bug caught: a criterion's own test placed under a folder the
+    owner reserved, so the framework changes what no cycle may."""
+    verdict = validate_proposal(_request(), _context(product=_reserving("checks")))
+
+    assert not verdict.accepted
+    [refusal] = [r for r in verdict.refusals if r.kind is RefusalKind.RESERVED_PATH]
+    assert refusal.detail.startswith(
+        "a criterion's own test file would be placed at checks/check_criterion_R1.py (checks)"
+    )
+
+
+@pytest.mark.parametrize(
+    "reserved",
+    [(), ("tally/ledger.py",), ("docs", "**/secrets.py")],
+    ids=["none reserved", "a file beside the change", "a folder and a glob elsewhere"],
+)
+def test_a_request_beside_the_reserved_paths_is_accepted_as_before(reserved):
+    """Bug caught: every proposal on a product refused once it reserves one path, or a product
+    reserving none held to a rule it never declared."""
+    verdict = validate_proposal(_request(), _context(product=_reserving(*reserved)))
+
+    assert verdict.accepted, verdict.refusals
+    assert verdict.change_request.footprint == ("tally/report.py", "checks/check_criterion_R1.py")

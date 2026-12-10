@@ -369,6 +369,160 @@ class ServiceClientConfig(BaseModel):
     )
 
 
+class WorkerConfig(BaseModel):
+    """A remote-execution worker's own section, ``SQUADOPS__WORKER__*`` (SIP-0117 R3.3, R5.5).
+
+    The worker runs on the machine that hosts a tool and connects outward to the runtime API.
+    It loads this section alone, never the platform config. Every field is required: a worker
+    that guessed where the runtime is, or who it is, would serve the wrong deploy.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    worker_id: str = Field(
+        min_length=1,
+        description="The worker's identity, the same across its restarts (its machine's name)",
+    )
+    runtime_api_url: str = Field(
+        min_length=1, description="The runtime API the worker connects outward to"
+    )
+    token_endpoint: str = Field(
+        min_length=1,
+        description="The identity provider's token endpoint for the client-credentials grant",
+    )
+    client_id: str = Field(min_length=1, description="The worker's service client")
+    client_secret: str = Field(
+        min_length=1,
+        description="The service client's secret (supports a secret:// reference)",
+    )
+    status_file: str = Field(
+        min_length=1,
+        description=(
+            "Where the worker records its own status (#3046): its tool's reset at start, the "
+            "session it registered as and when the runtime last answered. Its host's doctor "
+            "reads it, since the host never calls the runtime itself"
+        ),
+    )
+    provider: Literal["fixture", "roblox-studio"] = Field(
+        description=(
+            "The provider whose operations this worker runs (required; the vocabulary is the "
+            "schema's, R2). 'fixture' checks the files a request stages and drives no tool. "
+            "'roblox-studio' drives Roblox Studio on this machine (SIP-0117 R3.6, #3039)"
+        )
+    )
+
+    # The roblox-studio provider's settings (SIP-0117 R3.6, R5.17; #3039). This section is the
+    # one R4.6 lets name a provider. Each is required when it is the provider, and refused when
+    # it isn't: a setting the worker ignores would read as configured.
+    roblox_studio_mcp: str | None = Field(
+        default=None,
+        description="StudioMCP's path (…/RobloxStudio.app/Contents/MacOS/StudioMCP)",
+    )
+    roblox_studio_place_file: str | None = Field(
+        default=None, description="The local place file Studio holds open"
+    )
+    roblox_studio_baseline_file: str | None = Field(
+        default=None, description="The read-only place file a reset restores from"
+    )
+    roblox_studio_baseline_sha256: str | None = Field(
+        default=None, description="The baseline file's pinned sha256"
+    )
+    roblox_studio_baseline_digest: str | None = Field(
+        default=None, description="The pinned digest of the place's non-script baseline"
+    )
+    roblox_studio_qualifications: str | None = Field(
+        default=None,
+        description=(
+            "The directory of the worker's re-qualification records (#3048). The newest passing "
+            "one names the Studio version and tool list the operation was proved on, and another "
+            "Studio reads not executed"
+        ),
+    )
+
+    # R5.33 (#3193): a dedicated worker's declaration, written by the person who owns the Mac.
+    # Each is optional: none written is a worker that isn't dedicated, and nothing is defaulted.
+    # They are read as written and checked at each activation, so a value that can't be read
+    # refuses that activation by name and never stops the worker from serving.
+    roblox_studio_dedicated: str | None = Field(
+        default=None,
+        description="'true' declares this worker dedicated: its runner may bring Studio to the "
+        "front inside the window below (SIP-0117 R5.33)",
+    )
+    roblox_studio_window_start: str | None = Field(
+        default=None, description="The dedicated window's start, ISO 8601 with a UTC offset"
+    )
+    roblox_studio_window_end: str | None = Field(
+        default=None, description="The dedicated window's end, ISO 8601 with a UTC offset"
+    )
+    roblox_studio_idle_threshold_s: str | None = Field(
+        default=None,
+        description="Seconds without keyboard or mouse input before Studio may be brought to "
+        "the front; at least 60",
+    )
+    roblox_studio_window_daily: str | None = Field(
+        default=None,
+        description="Optional daily hours inside the window, HH:MM-HH:MM in the window start's "
+        "UTC offset; hours past midnight wrap (#3466)",
+    )
+
+    @model_validator(mode="after")
+    def _the_providers_settings_and_no_others(self) -> "WorkerConfig":
+        own = PROVIDER_SETTINGS[self.provider]
+        missing = [name for name in own if not getattr(self, name)]
+        if missing:
+            raise ValueError(
+                f"provider {self.provider} needs "
+                + ", ".join(f"SQUADOPS__WORKER__{n.upper()}" for n in missing)  # fmt: skip
+            )
+        foreign = [
+            name
+            for provider in PROVIDER_SETTINGS
+            if provider != self.provider
+            for name in (*PROVIDER_SETTINGS[provider], *PROVIDER_OPTIONAL_SETTINGS[provider])
+            if getattr(self, name) is not None
+        ]
+        if foreign:
+            raise ValueError(
+                f"provider {self.provider} doesn't read "
+                + ", ".join(f"SQUADOPS__WORKER__{n.upper()}" for n in foreign)
+            )
+        return self
+
+    def provider_settings(self) -> dict[str, str]:
+        """The provider's own settings, by field name, as its runner is created with them: every
+        required one, and each optional one that is written."""
+        own = {name: getattr(self, name) for name in PROVIDER_SETTINGS[self.provider]}
+        for name in PROVIDER_OPTIONAL_SETTINGS[self.provider]:
+            if getattr(self, name) is not None:
+                own[name] = getattr(self, name)
+        return own
+
+
+#: Each provider's own settings in :class:`WorkerConfig`.
+PROVIDER_SETTINGS: dict[str, tuple[str, ...]] = {
+    "fixture": (),
+    "roblox-studio": (
+        "roblox_studio_mcp",
+        "roblox_studio_place_file",
+        "roblox_studio_baseline_file",
+        "roblox_studio_baseline_sha256",
+        "roblox_studio_baseline_digest",
+        "roblox_studio_qualifications",
+    ),
+}
+#: Each provider's optional settings in :class:`WorkerConfig`, refused for any other provider.
+PROVIDER_OPTIONAL_SETTINGS: dict[str, tuple[str, ...]] = {
+    "fixture": (),
+    "roblox-studio": (
+        "roblox_studio_dedicated",
+        "roblox_studio_window_start",
+        "roblox_studio_window_end",
+        "roblox_studio_idle_threshold_s",
+        "roblox_studio_window_daily",
+    ),
+}
+
+
 class SandboxConfig(BaseModel):
     """Ephemeral Application Sandbox configuration (SIP-0102).
 
@@ -423,6 +577,43 @@ class SandboxConfig(BaseModel):
             "Bearer token for the sandbox service's narrow API (supports secret:// "
             "references). Interim shared-secret auth; the Keycloak service-identity "
             "(#326) upgrade rides SIP-0102 phase 102.3 when runtime-api becomes the caller."
+        ),
+    )
+
+
+class RemoteExecutionConfig(BaseModel):
+    """How an agent's ``qa.run_remote_operation`` reaches a provider (SIP-0117 R5.3, R5.6).
+
+    ``provider`` is required on every deploy and has no default: ``none`` is a deploy that
+    runs no remote execution, said deliberately, and ``runtime_api`` queues each operation at
+    the runtime API for a worker on another machine. The two numbers are tunables of
+    ``runtime_api`` (R5 of the composition-root rules), read only by it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["none", "runtime_api"] = Field(
+        ...,
+        description=(
+            "Remote execution provider (required, never defaulted; the vocabulary is the "
+            "schema's, R2). none: no port is bound, and an operation reads not executed"
+        ),
+    )
+    wait_seconds: int = Field(
+        default=900,
+        ge=1,
+        description=(
+            "Seconds an agent waits for an operation's result before it asks for the "
+            "operation to stop. Keep it under dispatch.task_timeout, so the task ends with "
+            "the operation's own named ending and not as a hung agent"
+        ),
+    )
+    max_attempts: int = Field(
+        default=2,
+        ge=1,
+        description=(
+            "How many times a worker may claim one operation. A lease that runs out with an "
+            "attempt left queues it again: the second is for a worker that restarted"
         ),
     )
 
@@ -1104,6 +1295,12 @@ class AppConfig(BaseModel):
     sandbox: SandboxConfig = Field(
         ...,
         description="Ephemeral Application Sandbox configuration (SIP-0102; required selector, #1568)",
+    )
+    # Remote execution (SIP-0117 R5.3, R5.6): required on every process that loads this, with
+    # ``none`` for a deploy that runs none. The agents compose it; the runtime API loads it.
+    remote_execution: RemoteExecutionConfig = Field(
+        ...,
+        description="Remote execution's adapter selector (SIP-0117; required, never defaulted)",
     )
     # The runtime API's client of the sandbox service (#2451). Optional here because only the
     # runtime API reads it, and it refuses to start without it (``create_sandbox_client``).

@@ -26,7 +26,8 @@ from squadops.cycles.models import (
 )
 from squadops.cycles.run_loop_summary import RunTerminalDecision
 from squadops.cycles.task_outcome import TaskOutcome
-from squadops.tasks.models import INPUT_REFUSAL_EVIDENCE, TaskResult
+from squadops.execution.execution_errors import _ExecutionError
+from squadops.tasks.models import INPUT_REFUSAL_EVIDENCE, SKILL_STOP_EVIDENCE, TaskResult
 
 NOW = datetime(2026, 1, 15, 12, 0, 0, tzinfo=UTC)
 
@@ -513,6 +514,51 @@ class TestInputRefusal:
             kind=TerminalKind.INPUT_REFUSED, task_id=refused_ids[0]
         )
 
+    async def test_a_task_stopped_by_its_skill_ends_the_run_carrying_the_stop(
+        self, executor, mock_queue, mock_registry
+    ):
+        """SIP-0116 §17o. Bug caught: a stopped task retried (the model asked again for what its
+        skill refused) or sent to correction (a repair with no defect to mend), and a run whose
+        ending doesn't say which skill stopped it or with what line."""
+        stop = {
+            "skillset": "roblox-luau-dev",
+            "skill": "luau-gameplay",
+            "opening": "saved data:",
+            "line": "saved data: coins would be renamed",
+        }
+        stopped_ids: list[str] = []
+
+        def responder(env):
+            stopped_ids.append(env["task_id"])
+            return TaskResult(
+                task_id=env["task_id"],
+                status="FAILED",
+                error="stopped by the skill roblox-luau-dev/luau-gameplay: " + stop["line"],
+                execution_evidence={SKILL_STOP_EVIDENCE: stop},
+            )
+
+        mock_queue.reply_router.responder = responder
+
+        with patch(
+            "squadops.execution.dispatched_flow_executor.asyncio.sleep",
+            new_callable=AsyncMock,
+        ):
+            await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        assert mock_queue.publish.call_count == 1
+        [failed] = [
+            c for c in mock_registry.update_run_status.call_args_list
+            if c.args[1] == RunStatus.FAILED
+        ]  # fmt: skip
+        assert (
+            "was stopped by the skill roblox-luau-dev/luau-gameplay: saved data: coins would be "
+            "renamed" in failed.kwargs["failure_reason"]
+        )
+        _, summary = mock_registry.record_run_loop_summary.await_args.args
+        assert summary.terminal == RunTerminalDecision(
+            kind=TerminalKind.SKILL_STOPPED, task_id=stopped_ids[0], skill_stop=stop
+        )
+
     async def test_a_failure_without_a_refusal_still_retries(
         self, executor, mock_queue, mock_registry
     ):
@@ -777,6 +823,8 @@ class TestAcceptPatch:
         from squadops.cycles.verification_normalize import normalize_task_checks
 
         failed = self._failed_builder_result_1318()
+        # #2612: the corrected result is the failed one, so a removal it made is stored with it.
+        failed.outputs["deletions"] = ["old_start.sh"]
         holder: dict = {}
         action = await executor._try_accept_patch(
             self._builder_envelope_1318(),
@@ -786,6 +834,7 @@ class TestAcceptPatch:
         )
         assert action == "accept_patch"
         corrected = holder["patched_result"]
+        assert corrected.outputs["deletions"] == ["old_start.sh"]
         rows = corrected.outputs["validation_result"]["checks"]
 
         # The spine row is re-derived from the PATCHED set, and it passes.
@@ -1170,6 +1219,29 @@ class TestAcceptPatchRetest:
         assert entry.startswith(
             "correction attempt 0: repaired suite retest cleared 2 of 3 failure(s) and added none"
         )
+
+    async def test_a_kept_repair_keeps_the_failed_tasks_removals(self, executor, cycle):
+        """#2612. The next round starts from the retest, whose result carries no removal. Bug
+        caught: a removal the failed task made lost with a kept round, so the file stays in a
+        candidate the task's author meant to drop it from."""
+        from squadops.execution.patch_acceptance import KEPT_OUTPUTS_KEY
+
+        executor._correction_runner.reexecute_repaired_suite = AsyncMock(
+            return_value=self._retest_failing("c")
+        )
+        failed = self._round_failing("a", "b", "c")
+        failed.outputs["deletions"] = ["tests/test_old.py"]
+        holder: dict = {}
+        await executor._try_accept_patch(
+            self._qa_envelope(),
+            failed,
+            self._repair(),
+            holder,
+            repair_rejection_carry={},
+            **self._kwargs(cycle),
+        )
+
+        assert holder[KEPT_OUTPUTS_KEY]["deletions"] == ["tests/test_old.py"]
 
     @pytest.mark.parametrize(
         "round_titles, retest_titles, round_extra",
@@ -2657,17 +2729,21 @@ class TestRetestIsKeyedOnWhatThePatchContains:
         would miss the very case this fixes."""
         from squadops.execution.patch_acceptance import _repaired_suite_files
 
-        assert _repaired_suite_files([{"name": self._SUITE, "type": "code"}], self._CONFIG) == [
-            self._SUITE
-        ]
-        assert _repaired_suite_files([{"name": "backend/routes.py"}], self._CONFIG) == []
+        # A sample application's run: no product runners (SIP-0112 H.29), so the stack decides.
+        sample = ()
+        assert _repaired_suite_files(
+            [{"name": self._SUITE, "type": "code"}], self._CONFIG, sample
+        ) == [self._SUITE]
+        assert _repaired_suite_files([{"name": "backend/routes.py"}], self._CONFIG, sample) == []
         # The other stack answers with its own conventions, not pytest's.
         assert _repaired_suite_files(
-            [{"name": "__tests__/runs.test.ts"}], {"development_profile": "nextjs_ts"}
+            [{"name": "__tests__/runs.test.ts"}], {"development_profile": "nextjs_ts"}, sample
         ) == ["__tests__/runs.test.ts"]
         assert (
             _repaired_suite_files(
-                [{"name": "backend/tests/test_runs.py"}], {"development_profile": "nextjs_ts"}
+                [{"name": "backend/tests/test_runs.py"}],
+                {"development_profile": "nextjs_ts"},
+                sample,
             )
             == []
         )
@@ -3447,3 +3523,527 @@ class TestQaSuiteRepairAfterAnEmissionFailureIsRetested:
         assert action == "break_correction"
         assert holder == {}
         executor._correction_runner.reexecute_repaired_suite.assert_not_awaited()
+
+
+class TestAProductsRepairedSuiteIsReadByTheProductsRunners:
+    """SIP-0112 H.29: a repository-backed product's repaired suite is the files its own runners
+    hold, not what its stack's vocabulary collects. ``nextjs_ts``'s collects under the scaffold's
+    ``__tests__/`` only (#1534), and a product made from that blueprint runs under it (H.13's pin),
+    though its own vitest collects wherever its configuration says.
+
+    Entered at ``_try_accept_patch``, as the correction loop calls it, with the dispatched
+    (enriched) envelope carrying the product's view, on the config ``prepare_cycle`` pins for a
+    product made from ``nextjs_ts``. The failed task is #1586's shape: it failed at emission, so the
+    suite the repair carries is the only evidence a retest could run. Bugs caught: a product's
+    repair placed where its runner collects it never retested (the round ends as a deadlock); one
+    placed by the scaffold's rule, where the product's runner never looks, retested as if it
+    counted; a sample application's reading changed."""
+
+    #: A Next.js product whose vitest collects ``*.test.ts`` under ``app`` (invented).
+    _VIEW = {
+        "commit": "c" * 40,
+        "map": "- `app/runs/page.tsx`\n- `app/runs/route.ts`",
+        "checks": [{"id": "unit", "argv": ["npx", "vitest", "run"]}],
+        "runners": [
+            {"runner": "vitest", "checks": ["unit"], "roots": ["app"],
+             "file_pattern": "*.test.ts", "covers": ["app/**"]},
+        ],
+        "instructions": {},
+        "existing_files": {},
+    }  # fmt: skip
+    _SUITE = "import { test } from 'vitest'\ntest('lists runs', () => {})\n"
+
+    @pytest.fixture
+    async def nextjs_config(self, monkeypatch):
+        from tests.unit.cycles.test_blueprint_conventions import _made_from, _prepared
+
+        monkeypatch.setenv("SQUADOPS__SANDBOX__PROVIDER", "noop")
+        prepared = await _prepared(_made_from("nextjs_ts"))
+        config = prepared.cycle.resolved_config()
+        assert config["development_profile"] == "nextjs_ts"
+        return config
+
+    @staticmethod
+    def _envelopes(config, expected, view):
+        import dataclasses
+
+        from squadops.tasks.models import TaskEnvelope
+
+        base = TaskEnvelope(
+            task_id="task_6",
+            agent_id="eve",
+            cycle_id="cyc_001",
+            pulse_id="p",
+            project_id="prj-tally",
+            task_type="qa.test",
+            correlation_id="corr",
+            causation_id=None,
+            trace_id="t",
+            span_id="s",
+            inputs={
+                "resolved_config": config,
+                "artifact_contents": {},
+                "expected_artifacts": [expected],
+                "acceptance_criteria": ["The run list shows every run."],
+            },
+            metadata={"role": "qa"},
+        )
+        if view is None:
+            return base, base
+        return base, dataclasses.replace(base, inputs={**base.inputs, "source_repository": view})
+
+    @staticmethod
+    def _emission_failed():
+        return TaskResult(
+            task_id="task_6",
+            status="FAILED",
+            outputs={
+                "artifacts": [],
+                "validation_result": {"passed": False, "checks": []},
+                "outcome_class": TaskOutcome.SEMANTIC_FAILURE,
+            },
+            error="qa emission carried no suite",
+        )
+
+    @staticmethod
+    def _kwargs(cycle):
+        return {
+            "run_id": "run_001",
+            "cycle": cycle,
+            "correction_attempts": 0,
+            "prior_outputs": {},
+            "all_artifact_refs": [],
+            "stored_artifacts": [],
+            "completed_task_ids": [],
+            "plan_delta_refs": [],
+            "profile": None,
+            "flow_run_id": None,
+        }
+
+    @pytest.mark.parametrize(
+        ("path", "view", "retested"),
+        [
+            # the product's runner collects it, though the scaffold's rule doesn't
+            ("app/runs/runs.test.ts", _VIEW, True),
+            # the scaffold's rule collects it, though the product's runner never looks there
+            ("__tests__/runs.test.ts", _VIEW, False),
+            # under the runner's root, but not a name it takes
+            ("app/runs/runs.spec.ts", _VIEW, False),
+            # a sample application keeps the stack's reading, both ways
+            ("__tests__/runs.test.ts", None, True),
+            ("app/runs/runs.test.ts", None, False),
+            # a product with no runner to read keeps the stack's reading
+            ("__tests__/runs.test.ts", {**_VIEW, "runners": []}, True),
+        ],
+        ids=[
+            "product-runner-holds",
+            "scaffold-rule-only",
+            "product-pattern-misses",
+            "sample-scaffold-rule",
+            "sample-outside-rule",
+            "product-without-runners",
+        ],
+    )
+    async def test_a_repaired_suite_is_the_one_its_runner_collects(
+        self, executor, cycle, nextjs_config, path, view, retested
+    ):
+        retest = AsyncMock(
+            return_value=TaskResult(
+                task_id="retest",
+                status="SUCCEEDED",
+                outputs={"test_result": {"executed": True, "exit_code": 0, "tests_passed": True}},
+            )
+        )
+        executor._correction_runner.reexecute_repaired_suite = retest
+        base, enriched = self._envelopes(nextjs_config, path, view)
+        holder: dict = {}
+
+        action = await executor._try_accept_patch(
+            base,
+            self._emission_failed(),
+            [{"name": path, "content": self._SUITE}],
+            holder,
+            enriched_envelope=enriched,
+            **self._kwargs(cycle),
+        )
+
+        if retested:
+            assert action == "accept_patch"
+            assert holder["patched_result"].outputs["test_result"]["tests_passed"] is True
+            retest.assert_awaited_once()
+            assert [a["name"] for a in retest.await_args.args[3]] == [path]
+        else:
+            # nothing could decide: no typed criteria, no prior result and no suite in the patch
+            assert action == "break_correction"
+            assert holder == {}
+            retest.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# SIP-0117 R4.4, R5.1: a remote operation in the outcome router and at patch acceptance
+# ---------------------------------------------------------------------------
+
+_OPERATION = {
+    "contract": "game.scenario_verification",
+    "mode": "play",
+    "role": "qa",
+    "skillset": "fixture-qa",
+    "skillset_digest": "digest-1",
+    "agent_id": "eve",
+}
+_SCENARIO = {"scenario_id": "open-the-map", "digest": "sha256:s", "assertions": ["opens", "closes"]}
+_OPERATION_TASK_ID = "task-run_001-m002-qa.run_remote_operation"
+
+
+def _row(assertion: str, status: str, reason: str = "") -> dict:
+    check = f"scenario:open-the-map:{assertion}"
+    row = {"check": check, "criterion_id": check, "status": status, "reason": reason}
+    if status == "skipped":
+        row["evidence_gap"] = True
+    return row
+
+
+def _records(content: str = "{}") -> dict:
+    return {
+        "name": "operation_assertions.json",
+        "content": content,
+        "type": "remote_operation_assertions",
+    }
+
+
+def _envelope():
+    from squadops.tasks.models import TaskEnvelope
+
+    return TaskEnvelope(
+        task_id=_OPERATION_TASK_ID,
+        agent_id="eve",
+        cycle_id="cyc_001",
+        pulse_id="p",
+        project_id="hello_squad",
+        task_type="qa.run_remote_operation",
+        correlation_id="corr",
+        causation_id=None,
+        trace_id="t",
+        span_id="s",
+        inputs={
+            "resolved_config": {},
+            "operation": _OPERATION,
+            "operation_scenario": _SCENARIO,
+            "implementation_artifacts": ["src/map.py"],
+            "acceptance_workspace_files": {"src/map.py": "def open_map():\n    return False\n"},
+            "workspace_revision_id": "rev_before",
+            "acceptance_criteria": [],
+        },
+        metadata={"role": "qa"},
+    )
+
+
+def _failed_result(*rows: dict, error: str = "scenario:open-the-map:opens: observed") -> TaskResult:
+    return TaskResult(
+        task_id=_OPERATION_TASK_ID,
+        status="FAILED",
+        outputs={
+            "summary": "[qa] 1 passed, 1 failed",
+            "role": "qa",
+            "validation_result": {"checks": list(rows)},
+            "artifacts": [_records(content='{"status": "completed", "run": "first"}')],
+            "outcome_class": TaskOutcome.SEMANTIC_FAILURE,
+        },
+        error=error,
+    )
+
+
+FAILED = _failed_result(
+    _row("opens", "failed", "observed 'False', expected 'True'"), _row("closes", "passed")
+)
+REPAIR = [{"name": "src/map.py", "content": "def open_map():\n    return True\n"}]
+
+
+def _classify(executor, cycle, result):
+    return executor._classify_unhandled_outcome(
+        (result.outputs or {}).get("outcome_class"),
+        result,
+        _envelope(),
+        cycle,
+        {},
+        enriched_envelope=None,
+    )
+
+
+def test_an_executed_assertion_failure_goes_on_to_correction(executor, cycle):
+    assert _classify(executor, cycle, FAILED) is None
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        TaskResult(
+            task_id="t",
+            status="FAILED",
+            outputs={"summary": "s", "outcome_class": TaskOutcome.SEMANTIC_FAILURE},
+            error="skillset `fixture-qa` has changed since the cycle was created",
+        ),
+        _failed_result(_row("opens", "skipped", "operation_not_executed"), error="provider raised"),
+    ],
+    ids=["a supplier the deployment can't vouch for", "an operation that never ran"],
+)
+def test_a_failure_with_no_executed_assertion_ends_the_run_without_a_repair(
+    executor, cycle, result
+):
+    """Bug caught: the loop's default sending any failure of this type to a dev repair, so a
+    developer is asked to fix an application that was never run."""
+    with pytest.raises(_ExecutionError, match="no executed failure to repair"):
+        _classify(executor, cycle, result)
+
+
+def _accept_kwargs(cycle, carry):
+    return {
+        "run_id": "run_001",
+        "cycle": cycle,
+        "correction_attempts": 0,
+        "prior_outputs": {},
+        "all_artifact_refs": [],
+        "stored_artifacts": [],
+        "completed_task_ids": [],
+        "plan_delta_refs": [],
+        "profile": None,
+        "flow_run_id": None,
+        "repair_rejection_carry": carry,
+    }
+
+
+def _rerun_result(*rows, status="SUCCEEDED", error=None) -> TaskResult:
+    return TaskResult(
+        task_id="retest-run_001-00-s00-qa.run_remote_operation",
+        status=status,
+        outputs={
+            "summary": "[qa] 2 passed, 0 failed",
+            "validation_result": {"checks": list(rows)},
+            "artifacts": [_records(content='{"status": "completed", "run": "rerun"}')],
+        },
+        error=error,
+    )
+
+
+async def test_a_repair_is_accepted_when_the_rerun_executes_and_passes_every_assertion(
+    executor, cycle
+):
+    """Enters at ``_try_accept_patch``, as the executor's outcome router does. Bug caught: the
+    repair refused unheard because the operation's task carries no typed criterion, or
+    accepted with the failed run's rows and records still standing as the task's state."""
+    executor._correction_runner.reexecute_operation = AsyncMock(
+        return_value=_rerun_result(_row("opens", "passed"), _row("closes", "passed"))
+    )
+    holder: dict = {}
+
+    action = await executor._try_accept_patch(
+        _envelope(), FAILED, REPAIR, holder, **_accept_kwargs(cycle, {})
+    )
+
+    assert action == "accept_patch"
+    corrected = holder["patched_result"]
+    assert corrected.status == "SUCCEEDED" and corrected.error is None
+    checks = corrected.outputs["validation_result"]["checks"]
+    assert [(c["check"], c["status"]) for c in checks] == [
+        ("scenario:open-the-map:opens", "passed"),
+        ("scenario:open-the-map:closes", "passed"),
+    ]
+    stored = {a["name"]: a for a in corrected.outputs["artifacts"]}
+    assert stored["src/map.py"]["content"] == "def open_map():\n    return True\n"
+    assert '"run": "rerun"' in stored["operation_assertions.json"]["content"]
+    assert corrected.outputs["summary"] == "[qa] 2 passed, 0 failed"
+    # The re-run was handed the repaired file over the failed run's artifacts.
+    handed = executor._correction_runner.reexecute_operation.await_args.args[3]
+    assert {a["name"]: a["content"] for a in handed}["src/map.py"].endswith("return True\n")
+
+
+@pytest.mark.parametrize(
+    ("rerun", "why"),
+    [
+        (
+            _rerun_result(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("closes", "passed"),
+                status="FAILED",
+            ),
+            "the operation still fails on the repaired tree: scenario:open-the-map:opens",
+        ),
+        (
+            _rerun_result(
+                _row("opens", "skipped", "operation_not_executed"),
+                _row("closes", "skipped", "operation_not_executed"),
+            ),
+            "the operation's re-run did not execute, so the repair is unverified",
+        ),
+        (
+            _rerun_result(_row("opens", "passed"), _row("closes", "skipped", "missing")),
+            "the operation's re-run did not execute, so the repair is unverified: "
+            "scenario:open-the-map:closes: missing",
+        ),
+        (_rerun_result(error="no rows"), "the operation's re-run produced no assertion rows"),
+        (None, "the operation could not be re-run on the repaired tree"),
+    ],
+    ids=["still failing", "did not run", "one assertion unexecuted", "no rows", "not dispatched"],
+)
+async def test_a_repair_is_refused_unless_the_rerun_passes_whole_and_the_next_round_is_told_why(
+    executor, cycle, rerun, why
+):
+    """A repair is the claim that the scenario now holds. Bug caught: accepting it on a re-run
+    that executed nothing or only some assertions, and stamping the patch as verified."""
+    executor._correction_runner.reexecute_operation = AsyncMock(return_value=rerun)
+    holder: dict = {}
+    carry: dict = {}
+
+    action = await executor._try_accept_patch(
+        _envelope(), FAILED, REPAIR, holder, **_accept_kwargs(cycle, carry)
+    )
+
+    assert action == "continue"
+    assert "patched_result" not in holder
+    (recorded,) = carry[_envelope().task_id]
+    assert why in recorded
+
+
+# SIP-0117 R5.32 (#3312): a setup-failure correction is judged by what it was sent to fix.
+
+_ATTRIBUTED_ERROR = {"path": "src/map.py", "line": 2, "message": "attempt to call a nil value"}
+
+
+def _setup_failed_round() -> TaskResult:
+    """The play's result as R5.32's screen refuses it: every assertion not executed, the
+    attribution on the outputs, and no row added."""
+    return TaskResult(
+        task_id=_OPERATION_TASK_ID,
+        status="FAILED",
+        outputs={
+            "summary": "[qa] 0 passed, 0 failed, 2 not executed of 2",
+            "role": "qa",
+            "validation_result": {
+                "checks": [
+                    _row("opens", "skipped", "setup_failed"),
+                    _row("closes", "skipped", "setup_failed"),
+                ]
+            },
+            "artifacts": [_records(content='{"status": "completed", "run": "first"}')],
+            "outcome_class": TaskOutcome.SEMANTIC_FAILURE,
+            "setup_attribution": {"attributed": True, "errors": [dict(_ATTRIBUTED_ERROR)]},
+        },
+        error="scenario open-the-map: its setup failed on the candidate",
+    )
+
+
+def _played_rerun(*rows: dict, script_errors: tuple[dict, ...] = ()) -> TaskResult:
+    reading = {"status": "completed", "run": "rerun", "script_errors": list(script_errors)}
+    rerun = _rerun_result(*rows, status="FAILED")
+    return TaskResult(
+        task_id=rerun.task_id,
+        status=rerun.status,
+        outputs={**rerun.outputs, "artifacts": [_records(content=json.dumps(reading))]},
+        error="scenario:open-the-map:opens: observed",
+    )
+
+
+async def test_a_setup_failure_repair_that_establishes_the_setup_is_kept_and_what_then_fails_is_next(
+    executor, cycle
+):
+    """Enters at ``_try_accept_patch``, as the outcome router does. Bug caught (#3312, the 2.9
+    window's case 1): the repair cleared the attributed error and every assertion executed,
+    one then failing on a separate defect. It was refused as "still fails", the unrepaired tree
+    was replayed for the same compile error, and the next task re-made the same repair."""
+    from squadops.execution.patch_acceptance import KEEP_PROGRESS, KEPT_NEXT_FAILURE_KEY
+
+    executor._correction_runner.reexecute_operation = AsyncMock(
+        return_value=_played_rerun(
+            _row("opens", "failed", "observed 'False', expected 'True'"), _row("closes", "passed")
+        )
+    )
+    holder: dict = {}
+    carry: dict = {}
+
+    action = await executor._try_accept_patch(
+        _envelope(), _setup_failed_round(), REPAIR, holder, **_accept_kwargs(cycle, carry)
+    )
+
+    assert action == KEEP_PROGRESS
+    next_failure = holder[KEPT_NEXT_FAILURE_KEY]
+    assert next_failure.task_id == _OPERATION_TASK_ID
+    assert [
+        (c["check"], c["status"]) for c in next_failure.outputs["validation_result"]["checks"]
+    ] == [
+        ("scenario:open-the-map:opens", "failed"),
+        ("scenario:open-the-map:closes", "passed"),
+    ]
+    (recorded,) = carry[_OPERATION_TASK_ID]
+    assert "the repair is kept" in recorded
+    assert "scenario:open-the-map:opens" in recorded
+
+
+@pytest.mark.parametrize(
+    ("round_result", "rerun"),
+    [
+        (
+            _setup_failed_round(),
+            _played_rerun(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("closes", "skipped", "setup_failed"),
+            ),
+        ),
+        (
+            _setup_failed_round(),
+            _played_rerun(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("closes", "passed"),
+                script_errors=({**_ATTRIBUTED_ERROR, "line": 3},),
+            ),
+        ),
+        (
+            FAILED,
+            _played_rerun(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("closes", "passed"),
+            ),
+        ),
+        (
+            _setup_failed_round(),
+            _played_rerun(_row("opens", "failed", "observed 'False', expected 'True'")),
+        ),
+        (
+            _setup_failed_round(),
+            _played_rerun(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("closes", "passed"),
+                _row("closes", "passed"),
+            ),
+        ),
+        (
+            _setup_failed_round(),
+            _played_rerun(
+                _row("opens", "failed", "observed 'False', expected 'True'"),
+                _row("spins", "passed"),
+            ),
+        ),
+    ],
+    ids=[
+        "an assertion still not executed",
+        "the attributed error still raised",
+        "a round that was no setup-failure correction",
+        "an assertion missing from the re-run",
+        "an assertion repeated in the re-run",
+        "an assertion the round never had",
+    ],
+)
+async def test_a_failing_rerun_is_kept_only_for_a_setup_correction_that_cleared_what_it_was_sent_for(
+    executor, cycle, round_result, rerun
+):
+    """Bug caught: keeping a repair whose setup still fails or whose named error still raises,
+    extending the setup rule to an executed failure's repair, which #1522's rule judges, or
+    keeping a re-run whose rows aren't the round's assertions, each once (the 2026-11-29 review)."""
+    executor._correction_runner.reexecute_operation = AsyncMock(return_value=rerun)
+    holder: dict = {}
+
+    action = await executor._try_accept_patch(
+        _envelope(), round_result, REPAIR, holder, **_accept_kwargs(cycle, {})
+    )
+
+    assert action == "continue"
+    assert "patched_result" not in holder

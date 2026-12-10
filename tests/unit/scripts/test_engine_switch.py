@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from tests.unit.scripts import meminfo_reading
+
 ROOT = Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location(
     "engine_switch", ROOT / "scripts/dev/ops/engine_switch.py"
@@ -33,6 +35,12 @@ RECIPE = {
 
 
 _RECORD_DEPLOY = es.record_deploy
+
+
+@pytest.fixture(autouse=True)
+def _no_resident_recipe(monkeypatch):
+    """No test reads the box's own TensorFold container: none runs unless a test says so (#3353)."""
+    monkeypatch.setattr(es, "resident_recipe", lambda: None)
 
 
 @pytest.fixture
@@ -63,6 +71,13 @@ def recorded(monkeypatch):
     return asked
 
 
+@pytest.fixture(autouse=True)
+def _a_known_memory_reading(monkeypatch, tmp_path):
+    """Every record line carries the box's memory, read from ``/proc/meminfo``. No test reads the
+    real box's: macOS has none to read (#2976), and a Linux box's is whatever it happens to be."""
+    meminfo_reading.install(monkeypatch, es, tmp_path)
+
+
 class _Resp:
     def __init__(self, body, status=200):
         self._body, self.status_code = body, status
@@ -87,15 +102,30 @@ def test_the_serve_command_carries_every_pin_the_recipe_names():
     assert "127.0.0.1:8090:8080" in cmd  # never published beyond the host's loopback
 
 
+def test_the_engine_comes_back_after_a_reboot_unless_it_was_stopped():
+    """#2932: started with no policy, TensorFold stayed down after the 11-05 power loss while every
+    compose service came back. Bug caught: the policy dropped, set to ``always`` (which restarts a
+    container the watchdog killed on memory pressure, at the next daemon start), or placed after the
+    image, where the engine reads it as its own argument and docker never sees it."""
+    cmd = es.serve_command(RECIPE)
+    options = cmd[: cmd.index(RECIPE["image"])]
+    serve = cmd[cmd.index(RECIPE["image"]) :]
+
+    assert options[options.index("--restart") + 1] == "unless-stopped"
+    assert "--restart" not in serve
+
+
 def test_key_registry_selects_squadops_without_disabling_independent_callers(tmp_path):
     path = tmp_path / "keys"
-    original = "# shared engine\nnostromo-mother: mother-fixture\nsquadops: squad-fixture\nnostromo-brett: brett-fixture\n"
+    original = (
+        "# shared engine\ncaller-a: a-fixture\nsquadops: squad-fixture\ncaller-b: b-fixture\n"
+    )
     path.write_text(original)
     assert es.api_key(path) == "squad-fixture"
     assert path.read_text() == original
     path.write_text("legacy-fixture\n")
     assert es.api_key(path) == "legacy-fixture"
-    for malformed in ("squadops: first\nsquadops: second", "nostromo-mother: fixture", "# empty\n"):
+    for malformed in ("squadops: first\nsquadops: second", "caller-a: fixture", "# empty\n"):
         path.write_text(malformed)
         with pytest.raises(es.SwitchFailed, match="values withheld"):
             es.api_key(path)
@@ -132,15 +162,34 @@ def test_verification_refuses_what_the_recipe_did_not_ask_for(
         lambda *a, **k: type(
             "P",
             (),
-            {
-                "stdout": json.dumps(
-                    ["serve", RECIPE["checkpoint"]["container_path"], *RECIPE["serve_flags"]]
-                )
-            },
+            {"stdout": json.dumps(es.serve_args(RECIPE))},
         )(),
     )
     monkeypatch.setattr(es, "mem_available", lambda: available)
     with pytest.raises(es.SwitchFailed, match=match):
+        es.verify_tensorfold(rec, RECIPE)
+
+
+@pytest.mark.parametrize(
+    "running",
+    [
+        [*es.serve_args(RECIPE), "--parallel", "2"],
+        es.serve_args(RECIPE)[:-2],
+    ],
+    ids=["a-flag-the-recipe-lacks", "a-flag-it-has-missing"],
+)
+def test_a_command_line_that_isnt_exactly_the_recipes_is_refused(monkeypatch, rec, running):
+    """#3340. Bug caught: the subset check took the single-stream recipe's flags for a
+    `--parallel 2` container's, so production's two recipes read as one."""
+    monkeypatch.setattr(
+        es, "tf_get", lambda path, **kw: _Resp({"data": [{"id": RECIPE["served_id"]}]})
+    )
+    monkeypatch.setattr(
+        es, "tf_post", lambda path, body, timeout=600: _Resp({"max_model_len": 65536})
+    )
+    monkeypatch.setattr(es, "run", lambda *a, **k: type("P", (), {"stdout": json.dumps(running)})())
+    monkeypatch.setattr(es, "mem_available", lambda: 100 * GIB)
+    with pytest.raises(es.SwitchFailed, match="not the recipe's"):
         es.verify_tensorfold(rec, RECIPE)
 
 
@@ -155,6 +204,31 @@ def test_the_release_is_not_confirmed_while_anything_holds_the_gpu(monkeypatch, 
         es.wait_released(rec, "released_for_tensorfold", timeout=0)
 
 
+def test_a_memory_reading_is_the_kernels_kibibytes_in_gib(rec):
+    """Bug caught: the kernel's kibibytes read as bytes, so 100 GiB available reads as 0.1 and the
+    residency check that guards the switch compares against the wrong thousandth; or swap in use
+    taken as the swap that is free."""
+    assert es.mem_available() == 100 * GIB
+    assert es.memory() == {
+        "mem_available_gib": meminfo_reading.MEM_AVAILABLE_GIB,
+        "swap_used_gib": meminfo_reading.SWAP_USED_GIB,
+    }
+
+    rec.write("probe")
+
+    line = json.loads(rec.path.read_text())
+    assert (line["step"], line["mem_available_gib"], line["swap_used_gib"]) == ("probe", 100.0, 1.5)
+
+
+def test_a_reading_without_memavailable_fails_the_switch(monkeypatch, tmp_path):
+    """Bug caught: a kernel reading with no ``MemAvailable`` taken as zero, or as plenty. Residency
+    is then unknown, and the switch says so."""
+    meminfo_reading.install(monkeypatch, es, tmp_path, "MemTotal: 127535064 kB\n")
+
+    with pytest.raises(es.SwitchFailed, match="MemAvailable unreadable"):
+        es.mem_available()
+
+
 def test_a_failed_switch_restores_ollama_and_says_so(monkeypatch, tmp_path, recorded):
     """Entered at ``main``, as the overnight driver runs it. Bug caught: a switch that fails after Ollama was
     stopped and leaves the box with no engine, or restores without recording that it failed."""
@@ -164,7 +238,7 @@ def test_a_failed_switch_restores_ollama_and_says_so(monkeypatch, tmp_path, reco
     )
     calls = []
 
-    def fail(rec, recipe_path, ready_timeout):
+    def fail(rec, recipe_path, ready_timeout, *, move_clients):
         calls.append("to_tensorfold")
         raise es.SwitchFailed("tensorfold exited during startup")
 
@@ -179,13 +253,63 @@ def test_a_failed_switch_restores_ollama_and_says_so(monkeypatch, tmp_path, reco
     assert recorded.commands == ["to-ollama (restoration)"]
 
 
+@pytest.mark.parametrize(
+    ("previous_restores", "calls", "steps", "commands"),
+    [
+        (
+            True,
+            ["to_tensorfold:new.yaml", "to_tensorfold:qwen27b-nvfp4.yaml"],
+            ["resident", "failed", "restored", "deploy_recorded"],
+            ["to-tensorfold (restoration)"],
+        ),
+        (
+            False,
+            ["to_tensorfold:new.yaml", "to_tensorfold:qwen27b-nvfp4.yaml", "to_ollama"],
+            ["resident", "failed", "restoration_to_previous_failed", "restored", "deploy_recorded"],
+            ["to-ollama (restoration)"],
+        ),
+    ],
+    ids=["back-to-the-recipe-that-served", "then-ollama-if-that-fails"],
+)
+def test_a_failed_switch_restores_the_recipe_that_was_serving_before_ollama(
+    monkeypatch, tmp_path, recorded, previous_restores, calls, steps, commands
+):
+    """#3353, entered at ``main``. Bug caught: a candidate recipe that failed its switch leaving
+    production on Ollama, though the qualified TensorFold recipe had been serving: the rollback
+    Phase 0's 0A asks to show landed on another engine."""
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(es, "RECIPES", tmp_path / "recipes")
+    previous = tmp_path / "recipes" / "qwen27b-nvfp4.yaml"
+    monkeypatch.setattr(es, "resident_recipe", lambda: previous)
+    monkeypatch.setattr(
+        es.sys, "argv", ["engine_switch.py", "to-tensorfold", str(tmp_path / "new.yaml")]
+    )
+    made: list[str] = []
+
+    def switch_to(rec, recipe_path, ready_timeout, *, move_clients):
+        made.append(f"to_tensorfold:{recipe_path.name}")
+        if recipe_path.name == "new.yaml" or not previous_restores:
+            raise es.SwitchFailed("tensorfold exited during startup")
+
+    monkeypatch.setattr(es, "to_tensorfold", switch_to)
+    monkeypatch.setattr(es, "to_ollama", lambda rec: made.append("to_ollama"))
+
+    assert es.main() == 2
+    (record,) = tmp_path.glob("*.jsonl")
+    lines = [json.loads(line) for line in record.read_text().splitlines()]
+    assert made == calls
+    assert [line["step"] for line in lines] == steps
+    assert lines[0]["recipe"] == "qwen27b-nvfp4.yaml"
+    assert recorded.commands == commands
+
+
 def test_a_restoration_that_fails_is_reported_loudly(monkeypatch, tmp_path, recorded):
     monkeypatch.setattr(es, "RECORDS", tmp_path)
     monkeypatch.setattr(
         es.sys, "argv", ["engine_switch.py", "to-tensorfold", str(tmp_path / "r.yaml")]
     )
     monkeypatch.setattr(
-        es, "to_tensorfold", lambda *a: (_ for _ in ()).throw(es.SwitchFailed("no"))
+        es, "to_tensorfold", lambda *a, **k: (_ for _ in ()).throw(es.SwitchFailed("no"))
     )
     monkeypatch.setattr(
         es, "to_ollama", lambda rec: (_ for _ in ()).throw(es.SwitchFailed("still held"))
@@ -219,7 +343,7 @@ def test_a_completed_switch_records_the_deploy_it_leaves(
     monkeypatch.setattr(es, "RECORDS", tmp_path)
     monkeypatch.setattr(es.sys, "argv", ["engine_switch.py", *argv])
     monkeypatch.setattr(es, "box_work", lambda: [])
-    monkeypatch.setattr(es, direction, lambda *a: None)
+    monkeypatch.setattr(es, direction, lambda *a, **k: None)
     recorded.ok = ok
 
     assert es.main() == code
@@ -447,7 +571,7 @@ def test_the_clients_move_only_after_the_engine_is_verified(monkeypatch, rec, tm
         es, "switch_clients", lambda rec, engine, model: order.append(("clients", engine, model))
     )
 
-    es.to_tensorfold(rec, recipe, 60)
+    es.to_tensorfold(rec, recipe, 60, move_clients=True)
 
     assert order[-2:] == ["verify_tensorfold", ("clients", "tensorfold", RECIPE["served_id"])]
 
@@ -595,3 +719,258 @@ def test_a_switch_waits_for_the_one_in_progress_and_touches_nothing_past_the_wai
         code, steps = _main(monkeypatch, tmp_path, *argv)
 
     assert (code, steps) == (5, ["busy"])
+
+
+@pytest.mark.parametrize(
+    ("lease", "held"),
+    [
+        (
+            "operator (ada) until 10:30:00Z",
+            ["the operator (ada) until 10:30:00Z holds the box's lease"],
+        ),
+        ("", []),
+    ],
+    ids=["the operator holds the box", "the squad holds it"],
+)
+def test_the_switch_reads_a_held_lease_as_work_on_the_box(monkeypatch, lease, held):
+    """SIP-0109 §24dw (#2287). Bug caught: a switch moving the engine an operator's lease holds
+    the box for, mid-session, because only runs and campaigns were read."""
+    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": lease, "memory_replays": "0"}
+
+    def psql(sql):
+        if "to_regclass" in sql:
+            return "t"
+        return next(v for table, v in answers.items() if f"from {table}" in sql)
+
+    monkeypatch.setattr(es, "psql", psql)
+
+    assert es.box_work() == held
+
+
+@pytest.mark.parametrize(
+    ("table", "running", "held"),
+    [
+        ("t", "2", ["2 replay(s) running"]),
+        ("t", "0", []),
+        ("f", None, []),
+    ],
+    ids=["replays are running", "none is", "the database predates the replay store"],
+)
+def test_the_switch_reads_a_running_replay_as_work_on_the_box(monkeypatch, table, running, held):
+    """SIP-0110 §5av (#3205). Bugs caught: a switch stopping the engine under a replay the
+    runtime is running, which belongs to no run and no campaign, so nothing else reads it; and
+    a database migrated before the replay store failing every switch on a table it lacks."""
+    answers = {"cycle_runs": "0", "campaigns": "0", "box_lease": ""}
+
+    def psql(sql):
+        if "to_regclass('public.memory_replays')" in sql:
+            return table
+        if "from memory_replays where state = 'running'" in sql:
+            assert running is not None, "the count was asked of a table the database lacks"
+            return running
+        return next(v for name, v in answers.items() if f"from {name}" in sql)
+
+    monkeypatch.setattr(es, "psql", psql)
+
+    assert es.box_work() == held
+
+
+def test_a_switch_refused_for_a_held_box_stops_nothing_and_restores_nothing(
+    monkeypatch, tmp_path, recorded
+):
+    """2026-11-30, entered at ``main``: the box check refused the switch (a Campaign was open)
+    before anything stopped, and the failure path restored Ollama all the same, stopping the
+    TensorFold that served. Bug caught: a refusal that changed nothing changing the engine."""
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(
+        es.sys, "argv", ["engine_switch.py", "to-tensorfold", str(tmp_path / "r.yaml")]
+    )
+    monkeypatch.setattr(es, "load_recipe", lambda path: RECIPE)
+    monkeypatch.setattr(es, "box_work", lambda: ["1 campaign(s) open"])
+    for step in ("stop_ollama", "stop_tensorfold", "to_ollama", "start_tensorfold"):
+        monkeypatch.setattr(es, step, lambda *a, _s=step, **k: pytest.fail(f"{_s} ran"))
+
+    assert es.main() == 2
+
+    (record,) = tmp_path.glob("*.jsonl")
+    lines = [json.loads(line) for line in record.read_text().splitlines()]
+    assert [line["step"] for line in lines] == ["refused"]
+    assert "the box is not free: 1 campaign(s) open" in lines[0]["error"]
+    assert recorded.commands == []
+
+
+@pytest.mark.parametrize(
+    "content, said",
+    [
+        (None, "No such file"),
+        ("name: half\n", "lacks served_id"),
+        ("name: [unclosed\n", "recipe"),
+    ],
+)
+def test_a_recipe_the_switch_cannot_read_stops_nothing_and_restores_nothing(
+    monkeypatch, tmp_path, recorded, content, said
+):
+    """2026-12-01, entered at ``main``: a recipe path missing from a stale checkout failed the switch
+    with TensorFold serving, and the failure path stopped that engine and started it again. Bug
+    caught: an unreadable or partial recipe changing the engine instead of being refused."""
+    path = tmp_path / "r.yaml"
+    if content is not None:
+        path.write_text(content)
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(es.sys, "argv", ["engine_switch.py", "to-tensorfold", str(path)])
+    monkeypatch.setattr(es, "resident_recipe", lambda: es.RECIPES / "serving.yaml")
+    monkeypatch.setattr(es, "box_work", lambda: [])
+    for step in ("stop_ollama", "stop_tensorfold", "to_ollama", "start_tensorfold"):
+        monkeypatch.setattr(es, step, lambda *a, _s=step, **k: pytest.fail(f"{_s} ran"))
+
+    assert es.main() == 2
+
+    (record,) = tmp_path.glob("*.jsonl")
+    lines = [json.loads(line) for line in record.read_text().splitlines()]
+    assert [line["step"] for line in lines] == ["resident", "refused"]
+    assert said in lines[1]["error"]
+    assert recorded.commands == []
+
+
+def test_a_measure_only_switch_serves_and_verifies_the_candidate_and_leaves_the_clients(
+    monkeypatch, tmp_path, recorded
+):
+    """2.10 Phase 0, Flash Next's screening: the adapter refuses an unfrozen candidate's served id, so
+    step 7 would fail the switch for that alone and restore production. Bugs caught: the clients
+    moved to a served id no client can call; the candidate never verified, so the measurement reads
+    an engine nobody checked; or the deploy record not saying the clients weren't moved."""
+    order = []
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(
+        es.sys,
+        "argv",
+        ["engine_switch.py", "to-tensorfold", str(tmp_path / "r.yaml"), "--measure-only"],
+    )
+    monkeypatch.setattr(es, "load_recipe", lambda path: RECIPE)
+    monkeypatch.setattr(es, "box_work", lambda: [])
+    for step in ("stop_ollama", "stop_tensorfold"):
+        monkeypatch.setattr(es, step, lambda rec, step=step: order.append(step))
+    monkeypatch.setattr(es, "wait_released", lambda rec, step: order.append("wait_released"))
+    monkeypatch.setattr(es, "start_tensorfold", lambda rec, r, t: order.append("start_tensorfold"))
+    monkeypatch.setattr(es, "verify_tensorfold", lambda rec, r: order.append("verify_tensorfold"))
+    monkeypatch.setattr(es, "switch_clients", lambda *a: pytest.fail("the clients were moved"))
+
+    assert es.main() == 0
+
+    assert order[-2:] == ["start_tensorfold", "verify_tensorfold"]
+    (record,) = tmp_path.glob("*.jsonl")
+    steps = [json.loads(line) for line in record.read_text().splitlines()]
+    held = next(s for s in steps if s["step"] == "clients_held")
+    assert held["served_id"] == RECIPE["served_id"]
+    assert recorded.commands == ["to-tensorfold --measure-only"]
+
+
+def test_a_failed_measure_only_switch_restores_what_served_clients_and_all(monkeypatch, tmp_path):
+    """Bug caught: a candidate's failed serve restoring production without its clients, which a
+    measure-only switch never moved but whose engine it stopped."""
+    calls = []
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(
+        es.sys,
+        "argv",
+        ["engine_switch.py", "to-tensorfold", str(tmp_path / "cand.yaml"), "--measure-only"],
+    )
+    monkeypatch.setattr(es, "resident_recipe", lambda: es.RECIPES / "serving.yaml")
+
+    def fake(rec, path, timeout, *, move_clients):
+        calls.append((path.name, move_clients))
+        if path.name == "cand.yaml":
+            raise es.SwitchFailed("never answered")
+
+    monkeypatch.setattr(es, "to_tensorfold", fake)
+
+    assert es.main() == 2
+    assert calls == [("cand.yaml", False), ("serving.yaml", True)]
+
+
+_REFUSAL = "tensorfold: --mtp-drafts: this CUDA family's drafts are not tunable"
+_RESTARTED = "tensorfold exited during startup and Docker restarted it"
+
+
+def _docker(inspect: str, logs: str = "", inspect_rc: int = 0):
+    """A ``run`` that answers the container's inspect and log reads, and records every command."""
+    seen: list[tuple[str, ...]] = []
+
+    def run(*cmd, check=True, timeout=120):
+        seen.append(cmd)
+        if cmd[:2] == ("docker", "inspect"):
+            return subprocess.CompletedProcess(cmd, inspect_rc, inspect, "")
+        if cmd[:2] == ("docker", "logs"):
+            return subprocess.CompletedProcess(cmd, 0, "", logs)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    run.seen = seen
+    return run
+
+
+@pytest.mark.parametrize(
+    "inspect, inspect_rc, logs, said",
+    [
+        # Docker's own reading of a restart loop between attempts: running and restarting.
+        ("true true 7\n", 0, f"{_REFUSAL}\n", f"{_RESTARTED} (7 restarts): {_REFUSAL}"),
+        # Caught while an attempt runs: only the count says it has already exited once.
+        ("true false 1\n", 0, f"{_REFUSAL}\n", f"{_RESTARTED} (1 restarts): {_REFUSAL}"),
+        ("false false 0\n", 0, "Killed\n", "tensorfold exited during startup: Killed"),
+        ("", 1, "", "tensorfold exited during startup (its log is empty)"),
+    ],
+)
+def test_a_container_that_exited_or_restart_loops_is_a_failed_start_with_its_reason(
+    monkeypatch, inspect, inspect_rc, logs, said
+):
+    """#3405 (2026-12-02): the engine refused a recipe's flag and exited at once, Docker restarted
+    it in a loop, and a loop reads as running. Bug caught: the ready wait running out its whole
+    timeout on an engine that can never answer, and a failure that doesn't say why."""
+    monkeypatch.setattr(es, "run", _docker(inspect, logs, inspect_rc))
+
+    assert es.startup_failure(es.TF_CONTAINER) == said
+
+
+def test_a_container_still_loading_is_not_a_failed_start(monkeypatch):
+    """Bug caught: a 4-minute model load read as a failure, or its log read on every poll."""
+    run = _docker("true false 0\n")
+    monkeypatch.setattr(es, "run", run)
+
+    assert es.startup_failure(es.TF_CONTAINER) is None
+    assert [cmd[:2] for cmd in run.seen] == [("docker", "inspect")]
+
+
+def test_a_refused_command_line_fails_the_switch_at_its_first_poll(monkeypatch, tmp_path):
+    """#3405, entered at ``main``: 40 minutes of an exclusive window went to waiting on an engine
+    that had refused its command line in under a second. Bug caught: the switch sleeping through
+    its ready timeout, and its record not carrying the engine's own message."""
+    sleeps = []
+    restored = []
+    monkeypatch.setattr(es, "RECORDS", tmp_path)
+    monkeypatch.setattr(
+        es.sys,
+        "argv",
+        ["engine_switch.py", "to-tensorfold", str(tmp_path / "cand.yaml"), "--measure-only"],
+    )
+    monkeypatch.setattr(es, "load_recipe", lambda path: RECIPE)
+    monkeypatch.setattr(es, "box_work", lambda: [])
+    for step in ("stop_ollama", "stop_tensorfold", "wait_released"):
+        monkeypatch.setattr(es, step, lambda *a, **k: None)
+    monkeypatch.setattr(es, "squad_network", lambda: "squadnet")
+    monkeypatch.setattr(es, "run", _docker("true true 2\n", f"{_REFUSAL}\n"))
+    monkeypatch.setattr(es, "tf_get", lambda path, **kw: pytest.fail("the engine was polled"))
+    monkeypatch.setattr(es.time, "sleep", sleeps.append)
+    monkeypatch.setattr(
+        es, "restore_after_failed_switch", lambda *a: restored.append(a[1].name) or 2
+    )
+
+    assert es.main() == 2
+
+    (record,) = tmp_path.glob("*.jsonl")
+    failed = [
+        step
+        for line in record.read_text().splitlines()
+        if (step := json.loads(line))["step"] == "failed"
+    ]
+    assert [f["error"] for f in failed] == [f"{_RESTARTED} (2 restarts): {_REFUSAL}"]
+    assert sleeps == []
+    assert restored == ["cand.yaml"]

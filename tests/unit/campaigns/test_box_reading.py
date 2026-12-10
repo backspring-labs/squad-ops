@@ -117,11 +117,11 @@ def _tensorfold(running: int | None) -> object:
         (2, True, None),
         (None, False, "could not be read"),
     ],
-    ids=["idle", "serving the crew", "refused the key"],
+    ids=["idle", "serving the operator", "refused the key"],
 )
 async def test_tensorfold_is_quiet_while_it_serves_its_declared_model(running, quiet, said):
     """SIP-0109 §24cu, entered at the TensorFold adapter. Bugs caught: a campaign launch, or a
-    run start, refused because the crew is mid-call on the shared engine, which serves the
+    run start, refused because the operator is mid-call on the shared engine, which serves the
     squad beside it (the 2026-11-01 launch Mother's own model call blocked); an alias read as a
     second model; and a refused key read as an idle engine (SIP-0111 §5.5, kept)."""
     readings = await read_engines({"tensorfold": _tensorfold(running)})
@@ -134,3 +134,35 @@ async def test_tensorfold_is_quiet_while_it_serves_its_declared_model(running, q
         assert any(said in reason for reason in quietness.reasons), quietness.reasons
     else:
         assert quietness.reasons == ()
+
+
+async def test_the_operators_acquire_reads_queued_runs_and_the_supervisors_doesnt():
+    """§24dw (#2287), over the memory cycle registry. Bugs caught: the operator taking the box
+    under a queued run, which starts the moment the lease ends; or a paused or ended run read as
+    on the box, which would refuse every acquire after a gate."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
+    from squadops.campaigns.box_reading import BoxReader
+    from squadops.cycles.models import Run
+    from tests.unit.campaigns.builders import cycle_for
+
+    cycles = MemoryCycleRegistry()
+    for n, status in enumerate(("queued", "running", "paused", "completed"), start=1):
+        intent = SimpleNamespace(campaign_id=None, cycle_kind=SimpleNamespace(value=None))
+        cycle = dataclasses.replace(cycle_for(intent), cycle_id=f"cyc_{status}")
+        await cycles.create_cycle(cycle)
+        await cycles.create_run(Run(f"run_{status}", cycle.cycle_id, n, status, "system", "cfg"))
+
+    class _Projects:
+        async def list_projects(self):
+            return [SimpleNamespace(project_id=cycle.project_id)]
+
+    reader = BoxReader(
+        campaigns=None, deploy_registry=None, engines={}, project_registry=_Projects(),
+        cycle_registry=cycles,
+    )  # fmt: skip
+
+    assert await reader.runs_in_flight() == ("run_running",)
+    assert sorted(await reader.runs_running_or_queued()) == ["run_queued", "run_running"]

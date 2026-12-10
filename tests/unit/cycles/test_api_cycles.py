@@ -2,6 +2,7 @@
 Tests for SIP-0064 cycle API routes.
 """
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -11,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from adapters.cycles.memory_deploy_registry import MemoryDeployRegistry
+from adapters.remote_execution.memory_worker_registry_store import MemoryWorkerRegistryStore
 from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.cycles.cycles import router
 from squadops.cycles.deploy_record import DeployRecord, ModelWeights, ServiceImage
@@ -24,7 +26,11 @@ from squadops.cycles.models import (
     SquadProfile,
     TaskFlowPolicy,
 )
+from squadops.remote_execution.models import OperationStatus
+from squadops.remote_execution.registry import WorkerRegistry
+from squadops.remote_execution.workers import OperationState, OwnerCancelled
 from tests.unit.campaigns.builders import QuietBox
+from tests.unit.remote_execution.registry_contract import Clock, owned, request
 
 pytestmark = [pytest.mark.domain_orchestration]
 
@@ -48,6 +54,9 @@ def mock_project_registry():
 @pytest.fixture
 def mock_cycle_registry():
     mock = AsyncMock()
+    # #3201: the cycle route reads the latest recorded ending; none recorded here.
+    mock.get_cycle_end.return_value = None
+    mock.get_cycle_ends.return_value = {}
     mock.create_cycle.side_effect = lambda c: c
     mock.create_run.side_effect = lambda r: r
     mock.list_cycles.return_value = []
@@ -258,6 +267,82 @@ class TestCreateCycleCodeLineage:
         )
 
 
+class TestCycleReadsItsRecordedEnding:
+    """#3201, entered at the cycle routes the CLI's ``cycles show`` and ``cycles list`` read."""
+
+    @staticmethod
+    def _ended_at_gate():
+        from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
+
+        cycle = Cycle(
+            cycle_id="cyc_001",
+            project_id="hello_squad",
+            created_at=NOW,
+            created_by="campaign",
+            prd_ref=None,
+            squad_profile_id="full",
+            squad_profile_snapshot_ref="sha256:abc",
+            task_flow_policy=TaskFlowPolicy(mode="sequential"),
+            build_strategy="fresh",
+            applied_defaults={
+                "workload_sequence": [
+                    {"type": "proposal", "gate": "progress_increment_ruling"},
+                    {"type": "framing", "gate": "progress_plan_review"},
+                    {"type": "implementation"},
+                ]
+            },
+        )
+        runs = [
+            Run(
+                run_id=f"run_{n}",
+                cycle_id="cyc_001",
+                run_number=n,
+                status=status,
+                initiated_by="campaign",
+                resolved_config_hash="h",
+                workload_type="proposal",
+            )
+            for n, status in ((1, "cancelled"), (2, "cancelled"), (3, "completed"))
+        ]
+        end = RecordedEnd("cyc_001", "run_3", CycleStopReason.REVISION_UNAVAILABLE)
+        return cycle, runs, end
+
+    def test_the_detail_route_reads_a_cycle_ended_at_the_gate_as_ended(
+        self, client, mock_cycle_registry
+    ):
+        """Bug caught: rehearsal 3's cycle read ``active`` here for 40 minutes after the
+        Campaign ended it, because its later workloads were still pending."""
+        cycle, runs, end = self._ended_at_gate()
+        mock_cycle_registry.get_cycle.return_value = cycle
+        mock_cycle_registry.list_runs.return_value = runs
+        mock_cycle_registry.get_cycle_end.return_value = end
+
+        body = client.get("/api/v1/projects/hello_squad/cycles/cyc_001").json()
+
+        assert (body["status"], body["recorded_ending"], body["status_conflict"]) == (
+            "failed",
+            "revision_unavailable",
+            None,
+        )
+
+    def test_the_list_route_reads_the_same_ending_from_one_batch_read(
+        self, client, mock_cycle_registry
+    ):
+        """Bug caught: the list and the detail disagreeing on one cycle, or the list reading
+        its endings with a query per cycle (#1976's cost)."""
+        cycle, runs, end = self._ended_at_gate()
+        mock_cycle_registry.list_cycles.return_value = [cycle]
+        mock_cycle_registry.list_runs_for_cycles.side_effect = None
+        mock_cycle_registry.list_runs_for_cycles.return_value = {"cyc_001": runs}
+        mock_cycle_registry.get_cycle_ends.return_value = {"cyc_001": end}
+
+        [body] = client.get("/api/v1/projects/hello_squad/cycles").json()
+
+        assert (body["status"], body["recorded_ending"]) == ("failed", "revision_unavailable")
+        mock_cycle_registry.get_cycle_ends.assert_awaited_once_with(["cyc_001"])
+        mock_cycle_registry.get_cycle_end.assert_not_awaited()
+
+
 class TestCreateCycleDeployLineage:
     """#1720: the deploy a cycle was created on, referenced at the create route.
 
@@ -408,6 +493,78 @@ class TestGetCycle:
 
 
 class TestCancelCycle:
+    def test_cancel_stops_the_cycles_remote_operations_and_shuts_it_to_new_ones(
+        self, client, mock_cycle_registry
+    ):
+        """SIP-0117 R5.30 (#3236), entered at the cycle's cancel route, which a Campaign's abort
+        calls too. Bug caught (2026-11-19): the cancel ended the cycle's flag, its flow runs,
+        its leases and its activities, and left its play with the worker: it ran to its end,
+        and its result was accepted."""
+        registry = WorkerRegistry(MemoryWorkerRegistryStore(), clock=Clock())
+        client.app.state.worker_registry = registry
+        mock_cycle_registry.cancel_cycle.return_value = None
+        mine = asyncio.run(owned(registry, "cyc_001"))
+        another_cycles = asyncio.run(owned(registry, "cyc_other"))
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles/cyc_001/cancel")
+
+        stopped = asyncio.run(registry.operation(mine.operation_id))
+        asked_after = asyncio.run(
+            registry.enqueue(
+                request(), {"cycle_id": "cyc_001"}, max_attempts=1, only_with_worker=False
+            )
+        )
+        assert (resp.status_code, resp.json()["remote_operations_cancelled"]) == (200, 1)
+        assert (stopped.state, stopped.result.status, stopped.result.reason) == (
+            OperationState.SETTLED,
+            OperationStatus.NOT_EXECUTED,
+            "cancelled before a worker claimed it: cycle cyc_001 was cancelled",
+        )
+        assert asyncio.run(registry.operation(another_cycles.operation_id)).state is (
+            OperationState.QUEUED
+        )
+        assert isinstance(asked_after, OwnerCancelled)
+
+    def test_cancel_with_no_worker_registry_reports_none_stopped(self, client, mock_cycle_registry):
+        """A deploy that runs no remote execution has no registry. Bug caught: the cancel
+        failing, or its other teardown skipped, because there was nothing to ask."""
+        mock_cycle_registry.cancel_cycle.return_value = None
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles/cyc_001/cancel")
+
+        body = resp.json()
+        assert resp.status_code == 200
+        assert (
+            body["remote_operations_cancelled"],
+            body["remote_operations_cancel_failure"],
+        ) == (0, None)
+
+    def test_cancel_goes_through_and_says_so_when_its_operations_couldnt_be_asked(
+        self, client, mock_cycle_registry
+    ):
+        """The MacBook lane's review finding on #3256. Bug caught: a registry that can't be
+        asked answered as "none were out". The play stays with its worker, runs to its end and
+        is taken as any result, which is the 2026-11-19 defect, and the answer hides it."""
+
+        class Unreachable:
+            async def cancel_owned(self, *args, **kwargs):
+                raise ConnectionError("the pool is closed")
+
+        client.app.state.worker_registry = Unreachable()
+        mock_cycle_registry.cancel_cycle.return_value = None
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles/cyc_001/cancel")
+
+        body = resp.json()
+        assert (resp.status_code, body["status"]) == (200, "cancelled")
+        assert body["remote_operations_cancelled"] is None
+        assert body["remote_operations_cancel_failure"] == (
+            "the worker registry couldn't be asked (ConnectionError): see the log"
+        )
+        # The rest of the cancel still ran: its flag, and the teardown the answer counts.
+        mock_cycle_registry.cancel_cycle.assert_awaited_once_with("cyc_001")
+        assert body["activities_ended"] == 0
+
     def test_cancel_success(self, client, mock_cycle_registry):
         mock_cycle_registry.cancel_cycle.return_value = None
         resp = client.post("/api/v1/projects/hello_squad/cycles/cyc_001/cancel")
@@ -673,6 +830,41 @@ class TestCreateCyclePreflight:
         resp = client.post("/api/v1/projects/hello_squad/cycles", json=self._REQUEST)
         assert resp.status_code == 201
 
+    def test_an_agent_whose_own_llm_lacks_its_model_refuses_the_create_before_persist(
+        self, client, mock_cycle_registry
+    ):
+        """#3261, entered at the create route with the runtime's health checker wired as the
+        runtime wires it. Bug caught: the per-agent check written and never asked by creation,
+        so an agent left on another engine passes on the runtime's port and fails at its first
+        generation."""
+        from squadops.cycles.agent_llm import AgentLLMReport
+
+        said = {
+            aid: AgentLLMReport(
+                "tensorfold", "http://tensorfold:8080", models, None, "3f2a91c", NOW, True
+            )
+            for aid, models in [
+                ("max", ("gpt-4",)), ("nat", ("gpt-4",)), ("neo", ("gpt-4",)),
+                ("eve", ("qwen3.6:27b",)), ("data", ("gpt-4",)),
+            ]
+        }  # fmt: skip
+
+        async def agent_llm(agent_id):
+            return said.get(agent_id)
+
+        client.app.state.health_checker = SimpleNamespace(
+            agent_llm=agent_llm, agent_remote_execution=AsyncMock(return_value=None)
+        )
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles", json=self._REQUEST)
+
+        assert resp.status_code == 422
+        err = resp.json()["detail"]["error"]
+        assert err["code"] == "PREFLIGHT_REJECTED"
+        assert "gives agent eve model `gpt-4`" in err["message"]
+        assert "lists `qwen3.6:27b`" in err["message"]
+        mock_cycle_registry.create_cycle.assert_not_called()
+
     def test_an_unnamed_sandbox_provider_refuses_the_create_before_persist(
         self, client, mock_cycle_registry, monkeypatch
     ):
@@ -817,7 +1009,7 @@ class TestCreateReadsTheBox:
     """SIP-0109 §9.3 (#1802), entering at the create route with the runtime's own box reader:
     the lease from the campaign registry, the declared models from the active deploy record,
     and the resident models from a real Ollama adapter's ``/api/ps``. Bug caught: a CLI or
-    driver launch beside a crew model, or while the supervisor holds the box, or a refusal that
+    driver launch beside an operator model, or while the supervisor holds the box, or a refusal that
     leaves no audit event."""
 
     _REQUEST = {"squad_profile_id": "full", "task_flow_policy": {"mode": "sequential"}}
@@ -845,12 +1037,12 @@ class TestCreateReadsTheBox:
                 "cmp_c",
                 CampaignTransition(
                     operation=ControlOperation.LEASE_ACQUIRE,
-                    actor="crew",
+                    actor="operator",
                     actor_role="campaign-supervisor",
                     reason="gate",
                     idempotency_key="lease",
                     next_state=None,
-                    binding={"held_by": "crew", "expires_in_s": 600},
+                    binding={"held_by": "operator", "expires_in_s": 600},
                 ),
                 runs_in_flight=(),
             )
@@ -889,7 +1081,7 @@ class TestCreateReadsTheBox:
             ("qwen2.5:3b-instruct", "9" * 64, False, 409, "box_not_quiet"),
             ("qwen3.8:27b", _DECLARED, False, 201, None),
         ],
-        ids=["the-supervisor-holds-it", "a-crew-model-is-resident", "quiet"],
+        ids=["the-supervisor-holds-it", "a-operator-model-is-resident", "quiet"],
     )
     async def test_a_create_is_refused_on_a_held_or_loud_box_and_audited(
         self, client, mock_cycle_registry, resident, digest, holds, status, refusal
@@ -993,6 +1185,127 @@ class TestListCyclesPages:
     @pytest.mark.parametrize("query", ["?limit=0", "?limit=501", "?offset=-1"])
     async def test_a_page_outside_the_bounds_is_refused(self, paged, query):
         assert paged.get(f"/api/v1/projects/hello_squad/cycles{query}").status_code == 422
+
+
+_TWO_WORKLOADS = {"workload_sequence": [{"type": "framing", "gate": "plan"}, {"type": "implementation"}]}  # fmt: skip
+
+
+class TestTheStatusFilterAgreesWithEachCyclesOwnRow:
+    """#3224 and #3244 (the 2.9 plan's item 3). Entered at the HTTP list route over a real memory
+    registry: every cycle is listed under the status its own row reads, and under no other.
+
+    Bugs caught:
+    - the filter reading the latest run alone, so a cycle its gate ended is listed as
+      ``completed`` while its row reads ``failed``, and one waiting between workloads is listed
+      as ``completed`` while its row reads ``active``;
+    - a one-workload cycle's row naming no ending, or reading ``created`` for a cancelled run.
+    """
+
+    #: Each cycle, and what its own row must read: its status and the ending it names.
+    EXPECTED = {
+        "cyc_completed": ("completed", None),
+        "cyc_failed": ("failed", None),
+        "cyc_cancelled": ("cancelled", None),
+        "cyc_active": ("active", None),
+        "cyc_waiting_at_its_gate": ("paused", None),
+        "cyc_between_workloads": ("active", None),
+        "cyc_ended_at_its_gate": ("failed", "plan_rejected"),
+        "cyc_cancelled_after_it_ended": ("completed", "sequence_completed"),
+        "cyc_repair_completed": ("completed", "single_workload_ended"),
+        "cyc_repair_cancelled": ("cancelled", "single_workload_ended"),
+    }
+
+    @pytest.fixture
+    async def listing(self, mock_project_registry, mock_squad_profile, mock_flow_executor):
+        from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
+        from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
+
+        registry = MemoryCycleRegistry()
+        start = datetime(2026, 11, 26, tzinfo=UTC)
+
+        async def cycle(cycle_id, *run_statuses, defaults=None, end=None, cancel=False):
+            await registry.create_cycle(
+                Cycle(
+                    cycle_id=cycle_id,
+                    project_id="hello_squad",
+                    created_at=start + timedelta(minutes=len(registry._cycles)),
+                    created_by="t",
+                    prd_ref=None,
+                    squad_profile_id="full",
+                    squad_profile_snapshot_ref="sha256:abc",
+                    task_flow_policy=TaskFlowPolicy(mode="sequential"),
+                    build_strategy="fresh",
+                    applied_defaults=defaults or {},
+                )
+            )
+            for n, status in enumerate(run_statuses, start=1):
+                await registry.create_run(
+                    Run(
+                        run_id=f"run_{cycle_id}_{n}",
+                        cycle_id=cycle_id,
+                        run_number=n,
+                        status=status,
+                        initiated_by="api",
+                        resolved_config_hash="h",
+                    )
+                )
+            if end is not None:
+                last = f"run_{cycle_id}_{len(run_statuses)}"
+                await registry.record_cycle_end(RecordedEnd(cycle_id, last, end))
+            if cancel:
+                await registry.cancel_cycle(cycle_id)
+
+        await cycle("cyc_completed", "completed")
+        await cycle("cyc_failed", "failed")
+        await cycle("cyc_cancelled", "cancelled", cancel=True)
+        await cycle("cyc_active", "running")
+        # Its framing run is paused at the gate: the latest run alone reads this one ``active``.
+        await cycle("cyc_waiting_at_its_gate", "paused", defaults=_TWO_WORKLOADS)
+        await cycle("cyc_between_workloads", "completed", defaults=_TWO_WORKLOADS)
+        await cycle(
+            "cyc_ended_at_its_gate",
+            "completed",
+            defaults=_TWO_WORKLOADS,
+            end=CycleStopReason.PLAN_REJECTED,
+        )
+        await cycle(
+            "cyc_cancelled_after_it_ended",
+            "completed",
+            end=CycleStopReason.SEQUENCE_COMPLETED,
+            cancel=True,
+        )
+        await cycle("cyc_repair_completed", "completed", end=CycleStopReason.SINGLE_WORKLOAD_ENDED)
+        await cycle("cyc_repair_cancelled", "cancelled", end=CycleStopReason.SINGLE_WORKLOAD_ENDED)
+        app = FastAPI()
+        app.include_router(router)
+        register_domain_error_handlers(app)
+        app.state.project_registry = mock_project_registry
+        app.state.cycle_registry = registry
+        app.state.squad_profile = mock_squad_profile
+        app.state.flow_executor = mock_flow_executor
+        app.state.box_reader = QuietBox()
+        return TestClient(app)
+
+    def _rows(self, client, query: str = "") -> dict[str, tuple]:
+        resp = client.get(f"/api/v1/projects/hello_squad/cycles{query}")
+        assert resp.status_code == 200, resp.text
+        return {c["cycle_id"]: (c["status"], c["recorded_ending"]) for c in resp.json()}
+
+    async def test_each_cycles_row_reads_its_status_and_names_its_ending(self, listing):
+        assert self._rows(listing) == self.EXPECTED
+
+    @pytest.mark.parametrize("status", sorted({s for s, _ in EXPECTED.values()} | {"created"}))
+    async def test_a_status_lists_exactly_the_cycles_whose_row_reads_it(self, listing, status):
+        listed = self._rows(listing, f"?status={status}")
+
+        assert listed == {c: row for c, row in self.EXPECTED.items() if row[0] == status}
+
+    async def test_the_cancelled_after_ending_conflict_is_named_on_the_row(self, listing):
+        """The ending came first and stands; the row says the cycle was cancelled afterwards."""
+        resp = listing.get("/api/v1/projects/hello_squad/cycles?status=completed")
+        row = next(c for c in resp.json() if c["cycle_id"] == "cyc_cancelled_after_it_ended")
+
+        assert row["status_conflict"] == "cancelled_after_ending"
 
 
 class TestCreatePinsTheMemorySnapshot:
@@ -1347,3 +1660,297 @@ class TestTheConsolesResolvedRequestCreatesTheCLIsCycle:
             cycle.applied_defaults, cycle.execution_overrides
         ) == compute_config_hash(cli["applied_defaults"], cli["execution_overrides"])
         assert cycle.resolved_config()["build_profile"] == "nextjs_ts"
+
+
+class TestCreateCycleRefusesAnUnknownDevelopmentProfile:
+    """Enters at the create route. Bug caught: a development profile nothing resolves being
+    accepted and recorded as if it were known, or surfacing as a server error, where the
+    operator needs the name and the list to choose from."""
+
+    def test_an_unknown_profile_is_a_named_refusal_and_nothing_is_stored(
+        self, client, mock_cycle_registry
+    ):
+        resp = client.post(
+            "/api/v1/projects/hello_squad/cycles",
+            json={
+                "squad_profile_id": "full",
+                "execution_overrides": {"development_profile": "python_clii"},
+            },
+        )
+
+        assert resp.status_code == 422, resp.text
+        assert "`development_profile` is `python_clii`, which this deployment doesn't hold" in (
+            resp.text
+        )
+        assert "`python_cli`" in resp.text
+        mock_cycle_registry.create_cycle.assert_not_called()
+
+
+class TestCreateCycleSkillsetRecord:
+    """SIP-0116 §10, phase 1: the record a cycle is created with.
+
+    Enters at ``POST /api/v1/projects/{project}/cycles`` and asserts what reaches the
+    registry. Bug caught: the record's builder and column existing while the create path
+    never writes one, so every cycle reads ``None`` and a Campaign has nothing to pin."""
+
+    def _created(self, client, mock_cycle_registry, **body):
+        resp = client.post(
+            "/api/v1/projects/hello_squad/cycles", json={"squad_profile_id": "full", **body}
+        )
+        assert resp.status_code == 201, resp.text
+        (cycle,) = mock_cycle_registry.create_cycle.call_args[0]
+        return cycle
+
+    def test_an_ordinary_cycle_records_the_base_set_and_no_requirements(
+        self, client, mock_cycle_registry
+    ):
+        from squadops.cycles.skillset_record import skillset_record_digest
+        from squadops.stacks.development_profiles import development_profile_fingerprint
+
+        record = self._created(client, mock_cycle_registry).skillset_record
+
+        digest = record.pop("digest")
+        assert record == {
+            "schema": "squadops.skillset-record/v1",
+            "base_set": {
+                "version": "base@1",
+                "plannable": ["builder.assemble", "development.develop", "qa.test"],
+            },
+            "squad": {"profile_id": "full", "roster_hash": "sha256:abc123"},
+            "development_profile": {
+                "name": "python_cli",
+                "origin": "default",
+                "fingerprint": development_profile_fingerprint("python_cli"),
+                "platform": None,
+            },
+            "requirements": [],
+            "assignment": [],
+            "offered": [],
+            "content": [],
+        }
+        assert digest == skillset_record_digest(record)
+
+    @pytest.mark.parametrize(
+        ("body", "name", "origin"),
+        [
+            (
+                {"execution_overrides": {"development_profile": "python_api"}},
+                "python_api",
+                "operator",
+            ),
+            (
+                {"applied_defaults": {"build_profile": "fullstack_fastapi_react"}},
+                "fullstack_fastapi_react",
+                "stack",
+            ),
+        ],
+    )
+    def test_the_record_names_the_profile_dispatch_will_run_and_how_it_was_selected(
+        self, client, mock_cycle_registry, body, name, origin
+    ):
+        record = self._created(client, mock_cycle_registry, **body).skillset_record
+
+        assert (record["development_profile"]["name"], record["development_profile"]["origin"]) == (
+            name,
+            origin,
+        )
+
+
+class TestCreateCycleSkillsetCoverage:
+    """SIP-0116 §9, phase 2: coverage at cycle creation, on the routed agent.
+
+    Enters at ``POST /api/v1/projects/{project}/cycles`` with a fixture profile that requires a
+    skillset (none is registered). Bug caught: the coverage check existing as a function the
+    create path never calls, so a squad that can't do the work is admitted and fails at
+    dispatch, after framing."""
+
+    @pytest.fixture
+    def requiring_stack(self, monkeypatch):
+        import dataclasses
+
+        from squadops.api.routes.cycles import cycles as cycles_route
+        from squadops.capabilities.skillsets import Skillset, SkillsetCapability
+        from squadops.stacks import development_profiles
+        from squadops.stacks.requirements import (
+            ContractNeed,
+            PlatformTarget,
+            ResponsibilityRequirement,
+            SkillsetRequirement,
+        )
+
+        requires = (
+            ResponsibilityRequirement(
+                "qa", (SkillsetRequirement("fixture-qa", ">=2", (ContractNeed("qa.test"),)),)
+            ),
+        )
+        profile = dataclasses.replace(
+            development_profiles.DEVELOPMENT_PROFILES["python_cli"],
+            name="fixture_stack",
+            platform=PlatformTarget("fixture", "local"),
+            requires=requires,
+        )
+        monkeypatch.setitem(development_profiles.DEVELOPMENT_PROFILES, "fixture_stack", profile)
+        catalog = {
+            "fixture-qa": Skillset(
+                id="fixture-qa",
+                version=2,
+                description="fixture",
+                roles=("qa",),
+                platform_id="fixture",
+                platform_variants=("local",),
+                prerequisites=(),
+                capabilities=(SkillsetCapability("qa.test"),),
+                skill_digests={},
+                digest="digest-of-fixture-qa",
+            )
+        }
+        monkeypatch.setattr(cycles_route, "packaged_skillsets", lambda: catalog)
+        return {
+            "squad_profile_id": "full",
+            "execution_overrides": {"development_profile": "fixture_stack"},
+        }
+
+    def _equip(self, mock_squad_profile, agent_id, *skillsets):
+        import dataclasses
+
+        profile = _full_plan_profile()
+        mock_squad_profile.resolve_snapshot.return_value = (
+            dataclasses.replace(
+                profile,
+                agents=tuple(
+                    dataclasses.replace(a, skillsets=skillsets) if a.agent_id == agent_id else a
+                    for a in profile.agents
+                ),
+            ),
+            "sha256:equipped",
+        )
+
+    def test_a_squad_whose_routed_agent_lacks_the_skillset_is_refused_before_anything_is_stored(
+        self, client, mock_cycle_registry, mock_squad_profile, requiring_stack
+    ):
+        # Neo carries it, and qa routes to Eve: an agent elsewhere doesn't help.
+        self._equip(mock_squad_profile, "neo", "fixture-qa")
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles", json=requiring_stack)
+
+        assert resp.status_code == 422, resp.text
+        assert (
+            "Squad skillset requirements not met. Selected squad: `full`. Missing: "
+            "`fixture-qa` for `qa` (agent `eve`)." in resp.text
+        )
+        mock_cycle_registry.create_cycle.assert_not_called()
+
+    def test_an_equipped_squad_is_admitted_and_its_record_names_who_supplied_what(
+        self, client, mock_cycle_registry, mock_squad_profile, requiring_stack
+    ):
+        self._equip(mock_squad_profile, "eve", "fixture-qa")
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles", json=requiring_stack)
+
+        assert resp.status_code == 201, resp.text
+        (cycle,) = mock_cycle_registry.create_cycle.call_args[0]
+        record = cycle.skillset_record
+        assert record["assignment"] == [
+            {
+                "role": "qa",
+                "agent_id": "eve",
+                "skillset": "fixture-qa",
+                "version": 2,
+                "digest": "digest-of-fixture-qa",
+            }
+        ]
+        assert record["offered"] == [
+            {
+                "contract": "qa.test",
+                "mode": "",
+                "task_type": "qa.test",
+                "role": "qa",
+                "agent_id": "eve",
+                "skillset": "fixture-qa",
+            }
+        ]
+        assert record["development_profile"]["platform"] == {"id": "fixture", "variant": "local"}
+
+    def test_a_cycle_whose_skillset_loads_skills_keeps_a_copy_its_tasks_can_load(
+        self,
+        client,
+        mock_cycle_registry,
+        mock_squad_profile,
+        requiring_stack,
+        monkeypatch,
+        tmp_path,
+    ):
+        """SIP-0116 §10, phase 3, entered at the create route. Bug caught: the record naming
+        skills no copy was kept of (the route builds the record and never stores the copy), a
+        copy stored under another cycle's id, or one the cycle's own record refuses."""
+        import asyncio
+        import dataclasses
+
+        from adapters.cycles.filesystem_artifact_vault import FilesystemArtifactVault
+        from squadops.api.routes.cycles import cycles as cycles_route
+        from squadops.capabilities.skillsets import SkillsetCapability, skill_files_digest
+        from squadops.cycles.skillset_content import kept_document_of, skills_for
+
+        files = {"SKILL.md": "---\nname: suite\n---\nWrite the suite first.\n"}
+        catalog = cycles_route.packaged_skillsets()
+        catalog["fixture-qa"] = dataclasses.replace(
+            catalog["fixture-qa"],
+            capabilities=(SkillsetCapability("qa.test", (), ("suite",)),),
+            skill_digests={"suite": skill_files_digest(files)},
+            skill_files={"suite": files},
+        )
+        vault = FilesystemArtifactVault(tmp_path)
+        client.app.state.artifact_vault = vault
+        self._equip(mock_squad_profile, "eve", "fixture-qa")
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles", json=requiring_stack)
+
+        assert resp.status_code == 201, resp.text
+        (cycle,) = mock_cycle_registry.create_cycle.call_args[0]
+        record = cycle.skillset_record
+        assert [(e["skillset"], e["skill"], e["digest"]) for e in record["content"]] == [
+            ("fixture-qa", "suite", skill_files_digest(files))
+        ]
+        kept = asyncio.run(kept_document_of(vault, cycle_id=cycle.cycle_id, record=record))
+        (suite,) = skills_for(kept, record, task_type="qa.test", agent_id="eve")
+        assert suite.files == files
+        assert skills_for(kept, record, task_type="qa.test", agent_id="neo") == ()
+
+    def test_a_cycle_whose_skills_cant_be_kept_is_not_created(
+        self, client, mock_cycle_registry, mock_squad_profile, requiring_stack
+    ):
+        """Bug caught: a cycle stored with a record that names skills and no copy of them, so
+        its first task has nothing to load. This deployment has no vault."""
+        import dataclasses
+
+        from squadops.api.routes.cycles import cycles as cycles_route
+        from squadops.capabilities.skillsets import SkillsetCapability, skill_files_digest
+        from squadops.cycles.skillset_content import SkillsetContentError
+
+        files = {"SKILL.md": "---\nname: suite\n---\nWrite the suite first.\n"}
+        catalog = cycles_route.packaged_skillsets()
+        catalog["fixture-qa"] = dataclasses.replace(
+            catalog["fixture-qa"],
+            capabilities=(SkillsetCapability("qa.test", (), ("suite",)),),
+            skill_digests={"suite": skill_files_digest(files)},
+            skill_files={"suite": files},
+        )
+        self._equip(mock_squad_profile, "eve", "fixture-qa")
+
+        with pytest.raises(SkillsetContentError, match="no artifact vault is configured to keep"):
+            client.post("/api/v1/projects/hello_squad/cycles", json=requiring_stack)
+
+        mock_cycle_registry.create_cycle.assert_not_called()
+
+    def test_an_ordinary_cycle_on_an_equipped_squad_is_unaffected(
+        self, client, mock_cycle_registry, mock_squad_profile, requiring_stack
+    ):
+        """A squad may carry skillsets for stacks this cycle isn't on. Bug caught: equipment
+        the work doesn't require entering the record or the planner's offer."""
+        self._equip(mock_squad_profile, "eve", "fixture-qa")
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles", json={"squad_profile_id": "full"})
+
+        assert resp.status_code == 201, resp.text
+        (cycle,) = mock_cycle_registry.create_cycle.call_args[0]
+        assert (cycle.skillset_record["assignment"], cycle.skillset_record["offered"]) == ([], [])

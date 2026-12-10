@@ -5,6 +5,1550 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
+  correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
+  plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
+  so in every implementation run of the 2.10 certification's rehearsal (five runs) a play got one in-run repair,
+  with the cause in the candidate's code each time. An operation's assertions are the approved change's criteria,
+  so their repeat is now repaired again until the attempt cap. `scripts/dev/replay_plan_defect_rule.py` reads stored
+  terminations through the rule as it is now.
+- **The pre-push held-out scan read main's own content when a branch merged main** (#3528). A fast-forward was
+  scanned from the branch's last push to its new head, and after a merge of main that range holds everything main
+  added in between. On 2026-12-08 a branch that merged 81 of main's commits was refused for a marker whose stored
+  form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
+  whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
+  and a fast-forward with no merge of main is scanned from its last push as before.
+
+## [2.10.0] — 2026-12-08
+
+### Security
+- **ws and minimatch in the evaluator's lock** (GHSA-37g9-w4hg-h9qr, high; GHSA-cf2h-pxjq-68xw, high;
+  GHSA-c859-jr93-m5j4, moderate): ws 7.5.13 → 7.5.14 and 8.22.0 → 8.23.1, and the `minimatch` override 11.0.1 →
+  11.0.10 in `infra/evaluator/package.json`. The audit failed every pull request on 2026-12-01 when they were
+  published. Fixed versions exist, so the lock moves rather than the advisories being accepted; the update used the
+  image's own pinned Node. The evaluator's tag moves to `…-eslint10.12-11`, with nothing else in the image changed.
+- **cross-spawn 7.0.6 → 7.1.2 in the evaluator's lock** (GHSA-ghv9-86vm-4v8m, critical, published 2026-12-01): a
+  command injection when spawning batch files on Windows. It's a development dependency of eslint in
+  `infra/evaluator/package-lock.json`, and the image is Linux, so nothing here was exposed. The lock is updated rather
+  than the advisory accepted, because a fixed version exists. The update used the image's own pinned Node. The evaluator's tag moves to
+  `…-eslint10.12-10`, with nothing else in the image changed.
+- **An outside account's comment lure is hidden** (#3328): `.github/workflows/comment-moderation.yml` hides, as
+  spam, an issue or pull request comment from an account with no connection to the repository when it links to a file
+  host, a link shortener, or an archive or executable, and labels the issue `moderation: hidden comment`. It reads the
+  comment from the event payload and opens no link. `CLAUDE.md` now says how the lanes treat an outside account's text:
+  as data, with no link followed and nothing it suggests run, reported to the owner. This follows a malware lure posted
+  on #3324.
+
+### Added
+
+- **A dedicated Studio worker's window can repeat daily** (#3466; SIP-0117 R5.48): an optional
+  `SQUADOPS__WORKER__ROBLOX_STUDIO_WINDOW_DAILY`, written `HH:MM-HH:MM`, keeps the window to those hours of each day
+  inside its start and end, read in the start's UTC offset; hours past midnight wrap. One restart now covers a period
+  of nights. A value that can't be read is refused as `window_unreadable`, and without it the window is the span
+  alone, as before.
+- **A skills replay runs an answer's client specs** (#3334; SIP-0118 R5.20): `run_authoring_replay.py` never lays
+  a client spec into its copy of the product, and runs each on the framework's own runner, on the built change and
+  before it. A case can expect `client_specs_pass`, `client_specs_discriminate` or `no_client_spec`. Two cases files
+  (`roblox-client-specs@1` and its control) name nothing of any product.
+- **A client spec is an artifact of its own type, and reaches no tree** (#3334; SIP-0118 R5.19): a `qa.test`
+  emission's `<Name>.client.spec.luau` is stored as `client_spec` and is never written to a workspace, a candidate,
+  a tree a suite or a check runs on, or a Campaign's branch. One set
+  (`cycles.models.NEVER_IN_A_TREE_ARTIFACT_TYPES`, with the proposal outlet) replaces three lists that disagreed:
+  before it, a file of a new type under one of the product's directories would have been delivered. A guard runs
+  each path with one and names every caller that writes a tree. A release's records leave a client spec out by
+  name. Nothing emits or runs one yet.
+- **The framework's runner for a product's client specs** (#3334; SIP-0118 R5.18): `run_client_specs` runs a spec
+  against a product's tree from outside the product, on the stand-in for the client's runtime, and writes nothing
+  into it. Each test has a place of its own, and the output is the Luau runner contract the findings reader already
+  reads. A reading names the runner and the stand-in by digest. The runner and the stand-in live in the Studio
+  provider's directory (`client/`), which hands them to the entry point with Script Sync's placements; the stand-in
+  moves there from `tests/luau/standins`. Nothing in a cycle calls it yet: binding it at a cycle's seams, where a
+  spec is kept and the QA skill's text remain.
+  Corrected the same day on the MacBook lane's read: a run of no specs, two specs of one name and a runner outside
+  its named files are refused; relative paths are read from the caller's directory; and a run that ends without its
+  summary raises instead of coming back as a run.
+- **A seeded gameplay defect for the certification** (#3452; SIP-0109 §24ep): the `luau_rule_number_off_by_one` fault
+  raises by one the first rule's number a played product's change adds, in its first development emission, and the
+  `campaign-increment-source-wrong-rule` request profile declares it with in-run correction on. It passes over what is
+  only shown, and leaves an emission with no rule's number unchanged. A diagnostic: it runs as a Campaign of its own.
+- **The instrument for #3272's played proof** (SIP-0109 §24en): the diagnostic's thrown client error carries its
+  run's own mark, and `scripts/dev/repair_prompt_proof.py` reads whether a repair run's developer prompt holds that
+  mark, the error's file and its line, from the stored plays and prompts.
+- **A changed Luau script is compiled, and its requires read, before any play** (#3339; SIP-0118 R5.13; the 2.10
+  plan's item 11): `luau_compiles` is injected on every `.luau` file a task emits and names the stage that failed:
+  syntax, static analysis (a require names a module the tree doesn't hold) or module loading (a module it requires,
+  or the script itself when another requires it, doesn't compile or returns nothing). Lune compiles and nothing is
+  run. The dev and qa agent images install the pinned Lune from a per-role `pinned-tools.txt`. A require the reader
+  can't follow is left unread and never fails.
+- **The `dev-mac` profile declares Lune** (#3334; SIP-0118 R5.11): the bootstrap installs the pinned release with
+  `scripts/dev/install_lune.py`, and `squadops doctor dev-mac` checks it, so the harness's Luau tests run on a Mac
+  instead of skipping. A test holds every profile that runs the installer to declaring Lune, and the reverse.
+- **A client script runs headless under Lune** (#3334; SIP-0118 R5.16; the 2.10 plan's item 5, its third part): a
+  stand-in for the client's runtime (signals, a stepped task scheduler, frames, input, tweens, remotes) over Lune's
+  own instance tree, with an invented game's HUD script driven through it in CI. A squad's QA can't use it on a
+  product yet: how it reaches a product's own loader is the owner's ruling.
+- **The harness's other five programs run under Lune** (#3334; SIP-0118 R5.14; the 2.10 plan's item 5, its second
+  part): `identity`, `script_marks`, `sync`, `baseline` and `map` are run by the regression suite, entered at the
+  `place` functions the worker calls them through, so each program's answer is read by its own reader. The stand-in
+  datamodel can be written to and keeps a place, and its `_G`, between calls.
+- **The harness's observe program is run under Lune by the regression suite** (SIP-0118 R5.11; #3334, the 2.10
+  plan's item 5, its first part). The text the worker sends to Studio is run unchanged against a stand-in
+  datamodel (`tests/luau/`), in 20 cases over the observer's whole answer vocabulary. One case puts #3298's defect
+  back, a player's character walked as a child, and shows the read goes absent. Lune is one release pinned by
+  sha256 in `scripts/dev/install_lune.py`; CI installs it and fails without it, and the `local-spark` profile
+  declares it.
+- **A lesson's replay check runs over the API** (SIP-0110 §5aw; #3205's fourth slice, the 2.10 plan's item 9):
+  `POST /api/v1/projects/{project_id}/replays` starts one from envelope ids, lesson revision ids, a held rubric and
+  the generations, and `GET …/replays` and `GET …/replays/{replay_id}` read them. A new scope, `memory:replay`,
+  guards all three; the admin and campaign-supervisor roles hold it. It drafts no lesson and approves none:
+  promoting a lesson stays `memory:approve`, the owner's alone.
+- **The runtime can run a lesson's replay itself** (SIP-0110 §5av; #3205's third slice, the 2.10 plan's item 9). A
+  request names its cases by envelope id, its lessons by revision id, a held rubric and its generations; the lesson
+  texts and their evidence are read from the store. The runtime plans it by evidence time, records it, and sends
+  each scheduled authoring as a `memory.replay_authoring` task to the agent of the case's role, which runs it on its
+  own handlers. It settles `completed`, `interrupted` (an agent stopped answering, or the runtime stopped or
+  restarted) or `failed`. The rubrics are now package data. No route starts a replay yet.
+- **A store for replays an API client asks for** (SIP-0110 §5au; #3205's second slice, the 2.10 plan's item 9):
+  `memory_replays` (migration `1795`) and five methods on the memory store's port. A replay keeps its frozen
+  manifest, who asked, its records and how it ended: `completed`, `interrupted` (the runtime restarted or the agent
+  was recreated: never the model's answer) or `failed`. It settles once, so a late answer can't overwrite an
+  interruption. Nothing writes one yet: the dispatched run and the routes follow.
+- **Engine-arm readings count thinking runaways, and a tuning round is read by seam** (2.10 Phase 0, #3310):
+  `engine_arms.py compare` reports each arm's truncations and its runaways (a reply cut at its cap with every token
+  spent on thinking, SIP-0111 §4), which the Flash Next selection guide compares. `engine_arms.py tuning` reports
+  each seam's pairs, net validity loss, truncations and runaways, for the model comparison's plan-writing screen.
+- **Three tuning recipes for TensorFold 1.3.7 on the 27B** (2.10 Phase 0, Arm B's tuning stage): each changes one
+  setting of `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`. `…-mtp3-…` drafts with the checkpoint's own MTP head,
+  `…-cache0-…` turns the prompt cache off, and `…-think4096-…` sets a thinking budget, as a side reading only. None
+  is frozen, and no counted run serves one.
+- **Three tuning recipes for Flash Next on TensorFold 1.3.7** (2.10 Phase 0, Arm C's tuning stage): each changes one
+  setting of `candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`. `…-mtp3-…` sets the MTP head's draft depth to 3,
+  `…-cache0-…` turns the prompt cache off, and `…-think4096-…` sets a thinking budget, as a side reading only. None
+  is frozen, and no counted run serves one.
+- **A tuning reading and a drift reading for engine arms** (2.10 Phase 0, #3310): `engine_arms.py tuning` reads a
+  tuning round across two arms, paired over the envelopes both ran: the median wall-clock and first-token ratios,
+  truncations, failures, and validity when every pair was scored. An envelope only one arm ran is named.
+  `engine_arms.py drift` reads one arm's panel, start against end, from its two folders. The qualification read its
+  drift by hand.
+- **The engine comparison's readings** (2.10 Phase 0, #3310, #3392): `engine_replay.py plan --excluding` plans the
+  held-out envelopes an earlier plan didn't run and names any it reuses. Each TensorFold row keeps the engine's own
+  drafting account, and `engine_arms.py compare` reads each arm's accepted share, tokens and milliseconds per round,
+  and two engines' aggregate rates. The account is read in both engine lines' shapes: 0.6.6 sends one `tensorfold`
+  object, and 1.x sends its counts as `speculative` and its times as `seconds` and `prefill_seconds`. As first
+  merged, the reader knew 0.6.6's names only, so a 1.x arm would have read as no drafting at all.
+- **Flash Next's candidate recipe** (2.10 Phase 0, Arm C; SIP-0111 §9u):
+  `infra/tensorfold/recipes/candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`, the MLX 4-bit checkpoint with its MTP
+  head on TensorFold 1.3.7, served id `flash-next-tf-mlx4`. It's upstream's measured native-CUDA path on a GB10, at
+  75.8 GiB. It's a candidate, screened by a measure-only switch.
+- **A measure-only engine switch** (2.10 Phase 0, SIP-0111 §5.6): `engine_switch.py to-tensorfold RECIPE --measure-only`
+  holds the box, stops the old engine, then starts and verifies the candidate: its served id, window, command line
+  and a healthy generation. The clients aren't moved, so it skips step 7's generation through an agent's adapter.
+  The adapter refuses an unfrozen candidate's served id, so step 7 would fail Flash Next's screening for being
+  unfrozen, not for how it serves. The record says `clients_held`. A failure restores the recipe that served, clients
+  and all, and the switch back moves the clients as usual.
+- **A native TensorFold image can be installed beside the qualified one** (2.10 Phase 0, #3310): a recipe naming
+  `native: {version, source}` is built from upstream's own Dockerfile at its pinned commit. That build installs the
+  signed 1.x release archive and stops on any checksum or signature mismatch. The recipe's `fetch_image` fetches the
+  checkpoint, since the native image has no Python. The first such recipe,
+  `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, mirrors production's except for the engine and one flag,
+  `--no-update-check` (SIP-0111 §9t).
+- **A held-out plan can run a seeded share of its split** (2.10 Phase 0): `engine_replay.py plan --keep 0.5 --seam-floor 20
+  --panel-per-cell 1` keeps a seeded share of each stratum, tops each seam back up to its floor, and sizes the drift
+  panel. All of it is recorded in the plan, whose sha256 is posted before the first call. It's the owner's seeded-half
+  ruling for the parallel-2 qualification.
+- **An experiment's arms and a verification set name the engine they ran on** (#3340, part 2; SIP-0113 §10af):
+  - **The replay arm:** `engine_replay.py run` records the TensorFold container's identity in each arm's manifest, and
+    refuses when the engine isn't serving the recipe its `--recipe` names.
+  - **The reader:** `engine_arms.py` names both arms' identities, refuses a streams reading across two engines, and
+    reads validity paired: the net loss is at most `max(1, ⌊margin · n⌋)`, overall and in each seam.
+  - **The split:** `select` gains `--captured-after` and `--seam-floor`.
+  - **The driver:** the verification-set driver records the running recipe, and a counting roll's preflight refuses
+    an engine its set's `frozen_engine` doesn't name.
+- **The proposal seam reads a map of the place** (#3332, part 1; SIP-0117 R5.39; the 2.10 plan's item 3): a Campaign
+  proposal given a place's map is shown it: each declared state, each instance with whether it's shown and
+  actionable there, and each value with its type. Its scenarios are checked against it before a person reads
+  them. A path no state holds in the observation's context, a click on a control no state lets a player act on,
+  and a comparison of another type than the value's are each returned to the proposer by name. A proposal names
+  what its footprint adds in a new `adds` field. A map read on another tree fails the task. The read that writes
+  the map (part 2) and a Campaign obtaining one per baseline (part 3) follow.
+- **The Studio worker reads a state of the place's map** (#3332, part 2; SIP-0117 R5.39): `read_place_state` plays
+  a declared state's route as its scenario's setup, then reads the session in the server and the client. It records
+  each instance, whether it's shown and actionable, and each value's type. `scripts/dev/studio_read_place_map.py`
+  reads a place's states by hand into a map named by its committed tree. Read live on Tower Ascension's baseline,
+  the map holds about 13,000 instances in each of three states. Against it, #3298's hand play's failed click is
+  refused before any play.
+- **A proposal on a mapped place is given its map** (#3332, part 3; SIP-0117 R5.39, SIP-0118 R5.9): a new game
+  contract, `game.place_map`, which `roblox-studio-qa` version 2 offers and the Roblox development profile needs.
+  At provisioning, the product's declared states (`.squadops/place_states.json`) are read through the runtime's own
+  port. A stored map is reused only on the same tree, states and worker tools. A state not reached fails the run as
+  infrastructure, and a product that declares no states fails it before the proposal is generated. The proposer is
+  shown a selection of a whole place's map, within 30,000 characters, and told what it leaves out. The check still
+  reads the whole map.
+
+- **The proposal seam refuses the shapes 2.9's rulings returned by hand** (#3338; SIP-0109 §24ej; the 2.10 plan's
+  item 10). Each is returned to the proposer by name, before a person reads the proposal:
+  - a feature with an empty `prd_delta`;
+  - on an element the footprint adds, a `not_equals`, a setup action that needs it, or a precondition on it;
+  - a named reading that repeats its own wait after a held key.
+- **Held-out replay at N concurrent streams, and a reading of one engine arm against another** (#3352, 2.10 Phase 0):
+  - **`engine_replay.py run --streams N`** sends the plan's calls N at a time, each stream taking the next in order. Each
+    row records its stream and its span on the arm's clock.
+  - **`scripts/dev/engine_arms.py compare`** reads a candidate TensorFold recipe against a reference: speed and validity,
+    under `engine_gates`' rules (every planned call, cache hits left out of the speed median, intervals by envelope).
+  - **`engine_arms.py streams`** reads an N-stream arm against the same calls at one stream: aggregate throughput over the
+    arm's span, each call's latency ratio, time to first token, and each stream's token share.
+  - Every bar is an argument with no default, because the pre-registration sets it. `engine_gates.py` is unchanged, as
+    2.3's reader.
+
+- **A scenario can compare a reading with an earlier one** (#3331; SIP-0117 R5.41; the 2.10 plan's item 2):
+  - `take_reading` keeps a named reading;
+  - an assertion compares with it as `changed`, `unchanged`, or `changed_by` within a band, per second of the
+    measured elapsed time if asked;
+  - text is numbered only as `as` declares;
+  - the record names both readings, and the elapsed time with its error bound;
+  - two play sessions are never compared.
+
+  A stuck value fails, where a single read at a fixed time passed it.
+- **A scenario can walk the character to a named instance** (#3330; SIP-0117 R5.40; the 2.10 plan's item 1):
+  - `move_to_instance` arrives within a stated tolerance in three dimensions, recording the target, where the
+    character ended and the distance. A walk that stops short is told apart from a deadline;
+  - `move_until` arrives when a declared reading holds, for a target behind a transition such as a teleport, and
+    records where the character stood when it held;
+  - either fails the setup naming its target. The reader stays `roblox-studio/1`, and each play names the
+    vocabulary's content digest.
+
+- **A proposal marks its main outcome, declares what it can't check, and the ruling accepts each gap**
+  (#3335, #3336; SIP-0109 §24ek, SIP-0117 R5.42; the 2.10 plan's items 6 and 7):
+  - a feature marks one requirement as its main outcome, which on a goal set names the request's own backlog item;
+  - effects the checks can't prove are declared as `gaps`, never checked weakly, and a gap on the main outcome is
+    refused;
+  - an approval accepts each gap by id (`--accept-gap`), and the ruler reads the main outcome first;
+  - a criterion that needs more than one player is refused, since no check plays a second client yet.
+
+- **A play keeps a screenshot after each step, tied to its play** (#3333; SIP-0117 R5.43; the 2.10 plan's item 4):
+  - Studio's own view is captured, with the player's GUI, and re-encoded to fit the evidence limit;
+  - an index names each screenshot's source revision, place baseline, scenario, play session and digest, and a
+    screenshot that isn't its play's is refused;
+  - a failed capture never fails the play;
+  - screenshots are private evidence, withheld from Release records.
+
+- **A Campaign's first-pass figure leaves out every proposal a lesson would contaminate, and names it** (#3297;
+  SIP-0110 §5as; the 2.10 plan's item 12):
+  - a lesson counts as contaminating when it was drafted from the proposal's item, replay-checked on it, drafted from
+    or checked on cases no record vouches for, or never evaluated on another item;
+  - `scripts/dev/campaign_first_pass.py <campaign>` prints the figure, its `n`, the all-in count (never the claim)
+    and each exclusion;
+  - an approval's replay check names the runs its cases came from.
+
+- **The increment's ruler reads each footprint path against the product** (#3181; SIP-0109 §24el): a literal path
+  reads held or new, and a glob reads the count of files it matches. A new file isn't refused. A new path names the
+  held files that share its file name (#3382).
+
+### Changed
+- **The Roblox squad's proposal author has an output budget of 24,576 tokens** (#3494; the owner's decision of 2026-12-07). Every role on `game-dev-roblox` had 12,288, and on this model reasoning counts against it. In the 2.10 certification's counted Campaign, 18 of the author's 24 calls on one backlog item spent the whole budget reasoning and wrote nothing; replayed at 24,576, both calls finished. The other roles keep 12,288, and the prompt keeps 40,960 tokens of the window.
+- **A call that spends its whole output budget reasoning is asked again with twice the budget** (#3494). The re-ask repeated the same call with a note to reason less; in the 2.10 certification's counted Campaign that second call wrote something 2 times in 10, and replayed at twice the budget both calls finished. The larger budget is bounded by what the model's window leaves after the prompt, and is given only where the provider reports how a generation ended; elsewhere the re-ask is as it was. The re-ask's fact names the budget it has. Every role gets it, so two squads on one model are still asked under one rule.
+- **An approval that cites a stored replay is checked against it** (SIP-0110 §5ax; #3205's last slice, the 2.10
+  plan's item 9): a replay check whose reference is `replay:<id>` is refused unless that replay is the project's,
+  completed, ran the revision being approved and authored at least once with the lesson handed in. An interrupted
+  or failed replay can't stand as the check. Any other reference is free text, as before.
+- **The authoring replay's agent-side code is the framework's** (SIP-0110 §5at; #3205's first slice, the 2.10 plan's
+  item 9): `squadops.capabilities.handlers.authoring_replay` and `authoring_reconstruct`, in every agent image, where
+  it was two scripts copied into the container. The scripts stay as the host tools' entry points and import the
+  framework's functions, so they need an image built from this commit or later. No behaviour changes.
+- **2.10's Phase 0 ended at the owner's decision: production keeps the 27B on TensorFold 0.6.6** (SIP-0111 §9z,
+  ruled 2026-12-03: "let's stick with 27b on 0.6.6; we can revisit later"). Neither candidate was eligible on its
+  frozen recipe (§9w, §9y). The upgrade to TensorFold 1.x is unplaced on SIP-0111's ledger, and the 2.10 plan, the
+  portfolio and the ROADMAP say so. Nothing is switched: production served throughout. 4 and 8 streams and the Group
+  Run comparison didn't run.
+- **The model comparison's counted run is recorded: Flash Next on TensorFold 1.3.7 isn't eligible on its frozen
+  recipe** (2.10 Phase 0, Arm C; SIP-0111 §9y). On 144 held-out envelopes against the 27B on 0.6.6: 13 answers cut
+  at the cap against 1 (11 of them with every token spent on thinking), 110 first answers passed against 118, a
+  first token 1.36 times slower, and a median wall-clock ratio of 1.003. The selection guide prefers the 27B.
+  Production is unchanged, and the choice among the three paths is the owner's. The record is
+  `docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-record.md`.
+- **Flash Next's recipe is frozen for the model comparison's counted run** (2.10 Phase 0, Arm C; SIP-0111 §9x):
+  `candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`, with no flag changed. Its plan-writing screening passed (16
+  of 17 against the 27B's 15 on 0.6.6). On all 35 tuning envelopes it passed the same 28, at a median wall-clock
+  ratio of 0.919 and a first token 1.37 times slower. The draft-depth variant's recipe is removed: 1.3.7 refuses
+  `--mtp-drafts` for this checkpoint family. It isn't production's recipe, and the adapter doesn't serve its id. The
+  record is `docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-tuning-record.md`.
+- **The engine comparison's counted run is recorded: the 27B on TensorFold 1.3.7 isn't eligible on its frozen
+  recipe** (2.10 Phase 0, Arm B; SIP-0111 §9w). On 144 held-out envelopes against 0.6.6, its first token is 1.84
+  times slower, which fails that bar; it's 1.037 times at one stream and 0.953 of the throughput at two, both
+  tradeoffs; and three more bars failed as registered, each on a handful of answers. Its sharing, memory and
+  drift panels passed. Production is unchanged, and Flash Next is read by its own run. The record is
+  `docs/plans/verification-sets/2-10-phase-0-tf137-comparison-record.md`.
+- **TensorFold 1.3.7's recipe for the 27B is frozen for the engine comparison's counted run** (2.10 Phase 0, Arm B;
+  SIP-0111 §9v): `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, with no flag changed. On 15 tuning envelopes it
+  took the same total time as 0.6.6 (a median ratio of 1.050) and lost no validity; a prompt-cache variant read the
+  same and an MTP-drafter variant was 1.7 times slower. It isn't production's recipe. The tuning record is
+  `docs/plans/verification-sets/2-10-phase-0-tf137-comparison-tuning-record.md`.
+- **Production's parallel-2 recipe is qualified, frozen and pinned** (2.10 Phase 0, #3353): it passed every bar of
+  the approved pre-registration at one stream and at two. At one stream it was 1.007× the single-stream recipe's
+  median time with no task lost. At two streams it gave 1.63× the aggregate throughput, at 1.21× each call's median
+  time, with no task lost, an even split between streams and at least 76.6 GiB free. The record is
+  `docs/plans/verification-sets/2-10-phase-0-parallel2-qualification-record.md`, including one deviation in the
+  drift panel and how it was read. `candidates/qwen27b-nvfp4-parallel2.yaml` is frozen in place, and the Spark's
+  bootstrap now pins it, so a re-bootstrap no longer moves production back to one stream. The single-stream recipe
+  stays frozen as the control (SIP-0111 §9s).
+
+- **The skill replay's judge reads what the gameplay replays needed** (#3337; SIP-0118 R5.10; the 2.10 plan's item 8):
+  - a check that compares two readings is judged on before-and-after pairs, and one compared against single readings
+    reads not judged, with why;
+  - an authoring about something other than its case reads `off_case`;
+  - the cases `roblox-skills@6` and `@7` add two invented gameplay cases;
+  - three replays found the strategy skill's proposed gameplay text gave no measurable gain, so the skill is
+    unchanged.
+
+### Fixed
+- **The failure analysis is shown a failed play's outcome and script errors, and not its provenance**
+  (SIP-0117 R5.52, #3515). It was shown the head of the play's stored reading: the tool's versions and digests
+  were inside its 1500-character window, and the play's status and the errors its scripts raised were past the
+  cut. In the 2.10 certification's second rehearsal the analysis took a provenance field for the cause of a
+  failure and the run ended as a plan defect. The stored record is unchanged.
+- **A play re-run inside a run carries the place its first dispatch pinned** (SIP-0117 R5.51, #3511). After a
+  repair, a failed play is re-run on the repaired tree. That re-run's request pinned no place, so a worker that
+  holds a place refused it before the editor was touched, and no in-run repair of a play could be shown to work.
+  The 2.10 certification's second rehearsal found it. The re-run now carries the place with the rest of what the
+  operation is.
+- **A Studio walk that stops short of its target is asked again from where it stands** (SIP-0117 R5.50, #3508).
+  `move_to_instance` asked the engine's navigation once, and failed the play's setup at the first stall. One target
+  was reached in four walks of six from the same setup. A stopped walk is now asked again up to twice inside its own
+  deadline, and the play log lists each ask. A walk that stalls on every ask fails as before, saying so.
+- **A Campaign paused on skill stops says which skill stopped its proposals, and on what line** (SIP-0109 §24ew,
+  #3496). §24ev pauses a Campaign at the second proposal in a row that a skill stopped, and the pause named only
+  the limit. The line saying what was refused was on each run's loop summary.
+  - A cycle that ends `skill_stopped` records `<skillset>/<skill>: <the line>` as its ending's detail, read from the
+    run's terminal decision at the completion boundary.
+  - The decision row carries it as `ending_detail`, and the pause's question quotes it and says the backlog's next
+    item is the one the stopped proposals were written for.
+  - Still open in #3496: the backlog's view says nothing of the stop, and the pause doesn't abandon the item.
+- **A scope or footprint entry with `**/` covers the folder's own files** (SIP-0109 §24ex, #3493). `**/` now
+  stands for zero or more directories, as in gitignore and a shell's globstar: `tests/**/*.spec.luau` covers
+  `tests/a.spec.luau` as well as `tests/unit/a.spec.luau`. The match was `fnmatch`, which needs at least one
+  directory there, so a scope written to cover every test file under a folder refused the ones directly in it.
+  A product's reserved paths and an acceptance check's glob already read it this way; the three now agree. No
+  entry is narrowed.
+- **The Roblox dev skills teach general practice, and the scenario skill stops where no play can prove a change**
+  (SIP-0116 §17ae; #3480, #3496). The gameplay skill, the shared Luau conventions and the QA loader skill no longer
+  carry one product's folder layout, file suffix or module paths: a project's mapping is read from its project file
+  or its instructions.
+  The scenario skill says which instances hold text. Where everything a change does holds only in a state no
+  scripted action reaches, it stops with `no scenario:` and its reason; it used to lead to a headless criterion
+  alone, which no rail accepts on a main outcome. Replayed as `roblox-skills-v8-general-8fac` on cases version 8:
+  every case met in the last replay is still met.
+- **A deploy says when a registered squad profile isn't the config file's** (#3504). A registry seeds each
+  profile from `config/squad-profiles.yaml` once and never reads it again, so a merged change to a profile's agents
+  didn't reach a box that had seeded it: on 2026-12-08 a deploy left the Roblox squad's proposal author on its old
+  output budget with every loaded check passing. `verify_loaded.py` now compares each declared profile's agents
+  with the registry's and names the differences by agent and field. The change itself is still applied by a
+  person, through the API.
+- **A Campaign pauses when a skill stops its cycles twice in a row** (SIP-0109 §24ev; #3496). A cycle a skill stopped
+  goes to a new proposal shown the skill's line, counted toward no limit. A stopped proposal names no backlog item,
+  so on a goal set the same item was asked for again, and an item the skill's rule refuses would have been proposed
+  until the cycles ran out. The first stop still gets its proposal. The next stop in a row, past the retries a
+  failed proposal gets, holds the launch, paused by `skill_stops_in_row`, for the owner's word.
+- **A Studio worker registers the place it holds** (#3481, SIP-0117 R5.49 part 2). Cycle creation, dispatch and the
+  queue count only a worker holding the Project's place, so a Project whose place no worker holds waits for one,
+  before any proposal is spent. The worker's own check stays the authority, and `squadops workers show` names the
+  place.
+- **A Studio worker refuses a play for a place it doesn't hold** (#3475, SIP-0117 R5.49). A Project's place states
+  (`squadops.place_states/2`) name the place it plays on; every play's request carries it from the configuration
+  revision the cycle pins; the worker refuses a request that pins another place, or none, before Studio is touched;
+  and a Project that pins none is refused at cycle creation. Before this, a second Roblox Project's play could run on
+  the first one's place and report a result.
+- **A `qa.test` prompt and its repair show the file the task names, whatever its size** (#3486). A suite's prompt showed a file its task named only up to 16,000 characters, the cap set for a file a suite imports; past that it gave the file's name and size. A plan named one config file of 26,529 characters for a spec that asserts nineteen of its values, so the values were invented on the first writing and on each of three repairs, and the 2.10 shakeout of 2026-12-06 ended with nothing delivered. The files a task names are now shown whole while together they fit half of what a prompt shows of a product (48,000 characters), smallest first; one that doesn't fit is named with its size. A file reached only by an import keeps the 16,000 cap. A qa repair is shown the same files by the same rule: it carries the plan's sources for the failed task, which it didn't before, and reads the task's words.
+- **A revised proposal is shown its change request as it was authored** (SIP-0109 §24eu, #3493). A revision was shown the stored request, which carries the fields the framework derives and, on a product, each criterion's own test file at the end of the footprint. An author that kept those lines was refused for them, twice in one run of the 2.10 certification's counted Campaign, and the run failed. A revision is now shown the request without them, and a footprint that names a criterion test file the framework places is accepted as the request without it. The scope refusal now says to leave a criterion's own test file out.
+- **A fresh proposal is shown what a returned proposal observed** (#3483). After a proposal's revisions are spent, the next proposal was shown each unapproved proposal's ruling and its criteria's statements, and nothing of where a criterion looked. Each criterion is now shown with its surface, and a scenario criterion with what its named check read. Found on the 2.10 shakeout of 2026-12-06: a returned version's scenario read the right instance, and the fresh proposal after it read the wrong one again.
+- **Two Roblox skills no longer carry a private product's own names** (#3470; SIP-0116 §17ad). The QA skill's
+  worked example was the opening of one of the product's spec files, and the shared Luau conventions skill used its
+  module names and one of its log lines. Both are rewritten on an invented mechanic. Versions 1 and 2 of the skills
+  replay's cases file, which each named one of its source files, are held outside the repository with version 3.
+  Given `--product-checkout`, a skills replay now also reads every file of the repository's skills, counts a
+  product's module names as its facts, and stops before anything runs when a skill carries one.
+- **A scenario's declaration is no longer written into the product's tree** (SIP-0109 §24es, #3468): delivery
+  wrote each scenario criterion's declaration into the candidate, so an accepted increment's commit, and the review
+  request pushed from it, would have stored a SquadOps file with the product. Acceptance now reads the declaration
+  from the approved change request, and a squad's write under the scenario directory is left out and named. The
+  live reading on a Campaign's branch is owed at the certification's first rehearsal.
+- **CI installs Lune for a prose-only pull request too** (SIP-0118 R5.20's follow-up): the prose lane selects whole
+  test files by what they name, and #3460 put tests that run Luau in one it selects. The install ran only for a
+  diff that holds code, so every prose-only pull request after #3460 failed at those tests' setup. A guard now
+  holds the install to both lanes.
+- **A failed task's evidence no longer shows a model an artifact that reaches no tree** (#3334; SIP-0118 R5.19):
+  the list of a failed task's artifacts, which the failure analyzer's prompt reads and a repair's prompt names,
+  leaves out a client spec and the proposal outlet's block. Neither is a file of the suite, and neither was judged.
+- **A `qa.test` that emits only a client spec no longer passes as having a suite** (#3334; SIP-0118 R5.19): the
+  task's presence check, and its check of the files a plan names, read the suite's files only. A client spec's name
+  holds "test", so one alone counted as the suite's test file. Found by the MacBook lane's read of #3458.
+- **The repair-prompt proof's reader finds a run by the id its tasks carry** (#3272; SIP-0109 §24eq): it worked out
+  the run's mark and selected the failed run's plays from the whole run id, where a task's id holds its first
+  twelve characters. On the proof's second launch it counted no play and exited 1 on records that held the error
+  in every play. The proof's pre-registration records the correction as amendment 7c.
+- **A place's states are kept with the Project, and a Project that declares none can be proposed on** (#3443;
+  SIP-0117 R5.46; SIP-0112 H.40): the states a place's map is read in were a file in the product's repository, and a
+  product without it failed every proposal before its generation. They are now `technical.place_states` in the
+  Project's Development Configuration, refused when recorded if the map's read would refuse them, and nothing is read
+  from the product. With none declared the map is read at the start of a play, and says so.
+- **A skills replay starts from a capture taken with its skills** (#3435; SIP-0116 §17ac): every capture since the
+  skillsets shipped holds its skills, and the replay refused each as "no baseline", so a skill could only be
+  replayed on older prompts. The baseline is now the capture less its skills, the skills arm is handed the image's
+  own, and the validity record says how the baseline was made. An arm whose task ends before its model call is
+  refused with the handler's reason.
+
+- **A place map's start read may assert nothing; a play still may not** (#3442; SIP-0117 R5.47): a scenario with no
+  assertions is admitted only when its caller says so, and the Studio provider says so for `read_place_state` alone,
+  whose start read's condition is the play's own start wait. A play's scenario that asserts nothing is refused before
+  Studio is touched, and the result check reads a named assertion only when the scenario declares some.
+
+- **The scenario skill's worked examples name an invented game** (#3410; SIP-0118 R5.12): a public skill named the
+  private product's screens and stats. It now uses invented names, and tells a proposal to take every path from its
+  own product's map.
+
+- **The Lune installer says when its destination isn't on PATH** (SIP-0118 R5.11): it installs into `~/.local/bin`,
+  which a stock macOS shell doesn't search and Ubuntu's adds only at the next login. A fresh bootstrap then left `lune`
+  unfound with nothing said: the doctor failed a required tool and the Luau tests skipped. The message names the
+  shell's start-up file and the line to add, and the bootstrap shows it.
+- **A correction whose script doesn't compile is no longer retested by a play** (#3430; SIP-0118 R5.15): the
+  verifier recorded a repair's failing injected check and rejected nothing on it, and a play's task has no typed
+  criterion, so the retest decided. A check can now declare that it holds a repair to its own files, and
+  `luau_compiles` does: the patch is refused with the stage, file and line, and the play isn't dispatched again.
+
+- **A Studio relaunch no longer unproves the worker over tools it never calls** (#3425; SIP-0117 R5.45): the proof's
+  tool digest covers every tool's name and the definitions of the tools the worker sends. On 0.749 four unused tools
+  changed between two launches, with nothing installed.
+- **A lesson's replay goes to the agent that captured its case** (SIP-0110 §5ay; #3205, the 2.10 plan's item 9).
+  The first live replay through the route was refused, "no agent serves role strat": the runner asked the deploy's
+  squad profile for the role's agent, was handed the squad-profile store in its place, and no one profile would
+  have been right anyway, since each cycle names its own. Each role's cases now go to the agent their envelopes
+  name, and an envelope that names none is refused at planning.
+- **A correction that leaves a played candidate as it was isn't followed by a replay** (#3309; SIP-0117 R5.44; the
+  2.10 plan's item 11, taken with it). A correction round used to answer "continue" for a played task, which
+  dispatches the play again on the same tree. In the 2.9 window's case 1, two repairs wrote no file and each was
+  followed by a replay that read the same error. Now a setup failure's play is given back unverified, with
+  `repair_not_applied` in its kept `setup_attribution.json`, and an executed failure goes to its next round on the
+  reading in hand. The Campaign's repair cycle is told when the run's own correction left the candidate as it was. A task that
+  authors its own work is re-dispatched as before.
+- **The skills replay's public cases file no longer names the private product's structure** (#3378; SIP-0116
+  §17ab). Three cases that name one of the product's source files or one of its screens moved, unchanged, to a
+  cases file held outside the repository, run with `--private-skill-cases <path>` and pinned in the manifest by its
+  text. The repository's file is `roblox-skills@5`. Given `--product-checkout`, the runner now stops before anything
+  runs when the repository's cases file carries one of the product's file paths, a name its code gives by a
+  literal, or a line its code holds, and names the cases by count, never the fact. Git history still holds what
+  was removed.
+- **A repair cycle is shown what stopped the failed cycle's plays at setup** (#3272; SIP-0109 §24em). Its brief said
+  only that those checks were unverified (`evaluator_gap:setup_failed`). It now carries, for each play that stopped
+  at setup, every script error the play's reading named, with file and line, and what the run's attribution read:
+  held, or each condition that didn't. An attribution that didn't hold is shown as not holding, never as the
+  change's fault. The played proof, a repair fixing a fault left in its own candidate, hasn't been run.
+- **The engine switch fails at once when the engine refuses its command line** (#3405): Docker reports a container
+  in a restart loop as running, so on 2026-12-02 a recipe whose flag TensorFold 1.3.7 refused held the switch for its
+  whole 2,400-second ready timeout, with production's engine down. The ready wait now reads the container's restart
+  count, fails on the first poll, and puts the engine's own last lines in the failure.
+- **A resumed replay arm's throughput is read over each run's own clock** (2.10 Phase 0, #3310): a call's times are
+  on its run's clock, which starts again when an arm is stopped and resumed. `engine_arms.py` read the span as the
+  last end less the first start across all rows, so a resumed arm's tokens were divided by one run's span and its
+  throughput overstated. Runs are now told apart by where their clock began, and each run's span is summed. A
+  reading says how many runs each arm had, and how many planned calls each never ran. No recorded arm was
+  resumed: the parallel-2 qualification's readings are unchanged.
+- **An engine switch to a recipe it can't read changes nothing** (SIP-0111 §9q): a recipe that is missing, isn't
+  YAML or lacks a pin is now refused before anything stops. Before, the failure path restored the recipe that was
+  serving, stopping and restarting a healthy engine. That happened on 2026-12-01, from a checkout one merge behind.
+- **An engine switch refused for a busy box changes nothing** (SIP-0111 §9q): the refusal is now recorded as `refused`,
+  with nothing stopped or restored. Before, its failure path fell back to Ollama and stopped the TensorFold that was
+  serving. That happened on 2026-11-30, when an escalated Campaign held the box.
+
+- **A run cancelled while a hand-off's verdict is read ends the task cancelled, not failed** (#3266):
+  - its task run reads `Cancelled`;
+  - its activity is aborted with the cancel sweep's reason;
+  - no `task.failed` is emitted, so `tasks_failed_total` no longer counts a cancel as a failure;
+  - the cancellation still propagates.
+- **A checkpoint pull or an engine image build can't fill the disk** (#3355, SIP-0111 §9r):
+  - **The floor:** `tensorfold_install.py` refuses a download or a build that would leave its filesystem under 50 GiB
+    free.
+  - **The size:** a download's size is read from Hugging Face at the recipe's revision before anything is fetched, and
+    a build is taken as 40 GiB.
+  - **The refusal** names the figures, and nothing is removed to make room.
+- **A private product's play screenshots never reach a Release's records** (#3333, beside #3348): the attach step
+  leaves out, by type, any `play_screenshot.<n>.jpg` and any record holding a `squadops.play_screenshots/1` index. A
+  screenshot shows the product as a player sees it. A web product's own JPEGs aren't matched by their media type, so
+  they stay.
+- **A failed engine switch restores the TensorFold recipe that was serving** (#3353, SIP-0111 §9q): the switch reads
+  the running container's recipe from its own command line before it stops anything, and restores it when a switch
+  to another recipe fails. Ollama is restored only when no recipe was serving, or when that restoration fails too.
+  Production has served on TensorFold since the G4 cutover, so a failed candidate had left it on Ollama.
+- **A deploy record names the inference engine as it runs** (#3340, SIP-0113 §10af, part 1):
+  - **What's recorded:** the TensorFold container's image, its whole command line, the recipe whose command line and
+    image are exactly those, that recipe file's digest, and the ids the engine lists.
+  - **Why the command line:** TensorFold 0.6.6 reports no configuration of its own, so the command line is what it
+    serves. Production's single-stream recipe and its `--parallel 2` candidate share a served id and an image, and a
+    record of images alone couldn't tell them apart.
+  - **The switch's check is exact:** it now requires exactly the recipe's command line. The old subset check took one
+    recipe's flags for the other's.
+  - **The deploy check:** a record whose engine isn't the one running is stale.
+  - Migration `1052` adds `deploy_records.engine`.
+- **An abandoned TensorFold request is confirmed released on a shared engine** (#3351, SIP-0111 §9p): the adapter
+  waited for the engine's in-flight count to return to its value before the abandoned call. That count includes every
+  client's requests, so on an engine shared with the operator's second client the next call could fail as "state
+  unknown" for nothing. A drop below the highest count seen since the abandonment now confirms the release too, and a
+  request still running on an engine with no other client is still refused as unknown.
+- **A private product's structure never reaches a Release's records** (#3348, SIP-0117 R5.39): the attach step
+  (`scripts/maintainer/attach_release_records.py`) leaves out, by type, any record holding a place map, a place's
+  declared states, or a state read's packed evidence (`place_state.<n>-of-<total>.gz.b64`). Each lists a product's
+  whole structure, which neither the credential scan nor the held-out scan can recognise. Each is named in the preview
+  and recorded in the package with its reason, and a withhold list can't put one back.
+- **A cycle's model check reads each agent's own LLM port** (#3261, SIP-0095 §15a): each agent's heartbeat now says
+  which LLM its own port binds (the provider and the endpoint, without credentials) and the models that port lists,
+  and a cycle's creation and a Campaign's launch check each enabled agent's model against that agent's own listing.
+  Before, only the runtime's port was asked, so an agent built or recreated with another endpoint, or left on an old
+  one after an engine switch, passed creation and failed at its first generation. A listing that lacks the model
+  blocks, naming the agent, its endpoint, its build and when it said so. An agent that hasn't reported, isn't being
+  heard from, or couldn't list its models warns and allows, as an unreachable backend always has. The listing is
+  asked at most every two minutes, within five seconds. Migration `1162` adds `agent_status.llm`, stored as a JSONB object: the first deploy stored it as a JSON string, read back correctly by the check but not by SQL, and its follow-up passes the object to the pool's codec. This is 2.10
+  Phase 0's prerequisite: the provider each agent binds is read on the live path before anything counts.
+- **A setup-failure correction is kept only on a re-run of the same assertions** (SIP-0117 R5.38, after an outside
+  review): the re-run's rows must be the round's assertions, each once. A re-run that lost, repeated or added one
+  is refused, as any other re-run short of a whole pass is.
+- **The Studio worker's front log line names its play** (#3324; SIP-0117 R5.37): each line gives the request's
+  dispatch id and the scenario's id. The line before the play also gives how long the reading and any activation took,
+  which is that attempt's `front_s`. Before, it gave only the outcome, so two plays close together couldn't be told
+  apart on the log (the remainder of #3303).
+
+## [2.9.1] — 2026-11-29
+
+### Fixed
+- **A setup-failure correction that fixes its error is kept** (#3312; SIP-0117 R5.38): R5.32 sends a play whose
+  setup failed to correction, for the error it named. When the repaired tree's re-run establishes the setup, executes
+  every assertion and no longer raises that error, the repair is kept, and what the newly executed assertions show is
+  the next round's failure. Before, any assertion that then failed refused the repair, and the run replayed the
+  unrepaired tree for the same error (the 2.9 certification window's case 1). An executed failure's repair is judged
+  as before.
+- **The Studio worker logs each front reading** (#3303; SIP-0117 R5.37): every play that acts through Studio's
+  input writes one line saying whether its input was permitted, whether Studio was brought forward, what was in
+  front and why a play was refused, in the record's own words. Before, an activation could be read only from the
+  play's result.
+- **A Studio play's `environment` names the console reader** (#3313; SIP-0117 R5.32, amended): the digest now holds
+  the console reader's own source digest, so two worker checkouts that read consoles differently no longer name one
+  environment. **On upgrading:** every play names a new `environment` once the worker moves to 2.9.1, so move it
+  between cycles, never during one. A cycle whose baseline was read before the move and whose candidate after it
+  fails R5.32's condition 2, and nothing is attributed.
+- **A Studio scenario's `move_to` can arrive** (#3298; SIP-0117 R5.8): the harness walked `@player.Character` as a
+  child of the player, but a player's character is its property, so the path never resolved and every `move_to`
+  waited out its deadline and read `setup_failed`, on any place. The path now reads the property. Read live: the
+  character's position reads a value, a walk across flat ground arrives, and a walk to a portal arrives and the
+  next screen opens.
+
+## [2.9.0] — 2026-11-28
+
+### Changed
+- **The three dependency moves capped on 2026-11-15 are taken** (#3101, the 2.9 plan's item 14): FastAPI 0.135 to
+  0.165 with Starlette 1.6 to 1.10, aio-pika 10.0 to 10.2 with aiormq 7.0 to 7.2, and ruff 0.16.6 to 0.17.5.
+  httpx moves to 0.29 and uvicorn to 0.54 with them. The locks were resolved by the `deps refresh` workflow.
+  - **Routes:** from FastAPI 0.136 an included router is one entry in `app.routes`. No runtime code walked the
+    table: the access log's quieted routes are a declared set. The three tests that walked it now read through
+    FastAPI's own `iter_route_contexts` (`tests/unit/api/served_routes.py`).
+  - **The publisher:** on a live broker, aio-pika 10.2's returned publish names `NO_ROUTE` and its routing key as
+    before, and the adapter retries it and raises `QueueError`. The failing test had built the error without its
+    frame, which aiormq 7.2 reads to describe it. The adapter now names any failure whose own text can't be
+    built by its type and arguments, so such an error can't replace the publish's failure.
+  - **The evaluator image is cut as `…ruff0.17-eslint10.12-9`.** Lighthouse, axe, ESLint, the driver and the
+    Chromium pin are -8's. A lint reading on -8 or earlier stays its own series.
+  - ruff 0.17.5 reformats no file in the repository.
+- **The Mac's quiet reading counts the worker and Studio by their executables** (#3292): a process whose command
+  line merely named the worker's module, such as the shell taking the reading, was counted as a second worker,
+  with its CPU and memory moved out of "other", which the certification window's host bar reads. The worker is
+  now a Python whose arguments run its module, and Studio, Docker and Ollama are read from the executable.
+
+- **A Studio play reads the place's state twice, not three times** (#3250, the 2.9 plan's item 13; SIP-0117
+  R5.36): the read after the sync is gone. The sync writes only the synced folders, which the state read leaves out,
+  so that read saw nothing the read after play doesn't. The pin check's own reading is the play's "before".
+  - The before set measured the three reads at 67.8 s of a 98.3 s median play; this removes one, about 22.6 s.
+  - A change made while the sync ran, and left in place, is now refused; one undone before play ends passes, which
+    is what is lost. Either is the work's refusal, as before.
+  - A place without a synced root the request writes into is refused by name before anything is written, as the
+    Mac's: the sync would create it, and no play's state could then match its pin.
+
+- **A new loaded check goes in a file of its own** (#3268): `scripts/dev/loaded_checks.d/<issue>.yaml`, read
+  with `loaded_checks.yaml` as one set by `verify_loaded.py`, the verification-set driver and the test that
+  runs each row on the source (`scripts/dev/loaded_check_rows.py`). While every row was appended to the one
+  file's end, any two open pull requests conflicted there, and each merge put every other one in conflict:
+  on 2026-11-26 one pull request was resolved three times, each a push and a full CI run. An id held in two
+  files is refused, and a test refuses a row appended to the old file.
+### Added
+- **A Studio play names the script error its console shows, and its environment** (#3200's Studio half; SIP-0117
+  R5.32): the provider fact the six conditions read. Before it, no Studio play could be attributed.
+  - The first error with a stack raised in a staged script is reported as that file, its line and Studio's
+    message, redacted. A failed module load's follow-ons, a probe's own command, a stack with no frame, an error
+    with no stack, and an infinite-yield warning are never reported.
+  - The console is read before play, just after it starts and at the scenario's end, since Studio clears it when
+    play starts. Only this play's lines are read, by exact prefixes. One whose window can't be read names no
+    error and no environment.
+  - `environment` is a digest of the provider, the pinned place, the qualified Studio and the harness, named only
+    when the window was read.
+
+- **Each stage of a Studio play is timed, and the worker's Mac can be read for how busy it is** (#3250, the 2.9
+  plan's item 13, the instrument only): the certification window's matched sets need to know where a play's
+  ~100 s goes before anything is cut.
+  - A completed play's result carries `stages.json`: the time of each of the transaction's stages, in the order they
+    run, and of each wait the scenario made. A stage that raised is timed to where it stopped and named.
+  - Read live on 2026-11-27: of a 97.2 s play, the three reads of the place's non-script state took 22.5 s each,
+    the sync 14.1 s and the scripts' read-back 7.1 s; the scenario itself took 1.8 s.
+  - `scripts/dev/host_quiet_reading.py` prints the Mac's load, memory, loaded models, Docker and the CPU and memory
+    of Studio and the worker, with every other process as a count and a total, never by name.
+
+- **A dedicated worker brings Studio to the front, inside its declared window** (#3193; SIP-0117 R5.33; the 2.9
+  plan's item 12): a scenario that clicks acts only on a Studio in front, and a worker that found another app in
+  front refused the play. On a worker its owner declares dedicated, inside the window its owner declares, the
+  runner may now bring the running Studio forward itself, once per operation.
+  - Only when every condition holds: the window, the operation's lease by the serving loop's own record, no
+    keyboard or mouse input for the threshold (at least 60 s), the screen unlocked and the session available,
+    the idle counter and the clock read again immediately before, and a proved Studio running.
+  - After it, Studio must read in front and the idle counter must show nobody arrived. Anything else, or anything
+    unread, is R5.18's refusal as before, flagged `tool_unready`.
+  - Each result records `front.activated`, `front.was`, `front.idle_s` and `front.refused`, never which app was in
+    front. The four settings are the owner's; the code ships with none, and without them nothing changes.
+  - R5.18's check now runs after the session opens and the running Studio is held to its proof.
+  - The runbook is `docs/ops/STUDIO_WORKER_RUNBOOK.md`.
+  - `scripts/dev/studio_worker_proof.py` passes the four settings, and names an owner for each round, which the
+    registry has required since R5.30 (#3282): on main the proof raised before its first round.
+- **Two diagnostics for the 2.9 certification window** (#3284; the pre-registration's cases 9 and 10). Neither is a
+  capability: a cycle that declares a fault is never counted.
+  - `campaign-increment-source-client-stops-corrected`: #3222's client-stops fault with in-run correction on, for
+    the setup failure SIP-0117 R5.32 attributes and repairs in the run.
+  - `luau_client_stalls_at_start`, declared by `campaign-increment-source-client-stalls`: the candidate's first
+    client script never finishes where the engine loads it and raises nothing, for the setup failure R5.32 must not
+    attribute. A Campaign's repair cycle is built without it.
+- **A measured set of Studio plays is played and read by one tool** (#3250, the Spark lane's half of the 2.9
+  plan's item 13; the certification pre-registration's amendment 13a). `scripts/dev/measured_play_set.py`:
+  - `play` queues one frozen scenario on the pinned baseline through the runtime's own worker registry, one play
+    at a time, and writes the set's record: each play's claim-to-completion time from the runtime's record of
+    the operation, each stage from the worker's `stages.json`, and the median, the p95 and plays per hour;
+  - `compare` reads a before set and an after set, says whether they are a matched pair and why not, names each
+    play whose outcomes differ, and reads the median's cut against the 20% target;
+  - `host-bar` reads a `host_quiet_reading.py` document against the bar a set's start and end must meet. An
+    unread reading misses it.
+- **The measured sets' quiet bar reads this Mac with Studio idling** (#3250; the certification pre-registration's
+  amendment 13d, the owner's ruling of 2026-11-27): `measured_play_set.py host-bar start` holds the 1-minute load
+  under 2.5, where it held it under 2.0. The 2.0 came from a reading with Studio closed, and a set can only start
+  with it open. Each miss now states the bar it missed from the bar itself.
+- **Isolation between Studio plays is read by a sequence played through the runtime** (#3250; the certification
+  pre-registration's amendment 13b, its case 12). `scripts/dev/play_isolation_sequence.py` builds three trees
+  from the pinned commit (the baseline, one whose scripts leave seven marks, one that reports each mark as
+  present or absent) and plays ten plays of them: after a completed play, after one whose setup failed, after one
+  cancelled while it ran, and two queued together. A marked play must read every mark present, or absent
+  elsewhere proves nothing. The marks exist only in a play's staged tree.
+
+### Fixed
+- **A stop a skill declares outranks the task's own requirements** (#3240; SIP-0116 §17aa; the 2.9 plan's
+  item 9): the skills section ranked every part of a skill below the task's requirements, so a task asked for
+  exactly one file could settle a skill's stop against itself and write the artifact the stop exists to
+  prevent. One replay generation in three did, and cited that sentence.
+  - The section now names a declared stop as the exception, beside the ordering and again where it ends, with
+    the stops the task's skills declare listed by their opening lines.
+  - A task whose skills declare none, and every task with no skills, renders the prompt it rendered before.
+  - Still to come under #3240: the replay that shows the model stops.
+- **A candidate's script that doesn't compile is named by the Studio console reader** (#3304; SIP-0117 R5.32,
+  amended): Studio writes a parse error as one stackless line naming the script and line, and the reader skipped
+  every stackless line, so a candidate's own syntax error read as no error and its in-run correction was never
+  dispatched (found in the certification's rehearsal 2). The line is now named when its script is a staged one;
+  the follow-ons stay skipped.
+- **The worker's checks guard every play that acts through Studio's input, not only an activation** (#3300;
+  SIP-0117 R5.37, the outside review's findings): with Studio already in front, the worker read no lock, idle
+  counter, console session or lease, and played; after its start-up reset that was the usual path.
+  - Every input play now reads them: on a dedicated worker R5.33's conditions 1 to 5, on any worker the lock and
+    the console session. The front is read once, with four outcomes, and a failed read refuses with nothing else
+    read.
+  - The activation brings forward the proved Studio by its process id (AppKit through `osascript`), which can't
+    start an app as `open -a` could. It is bounded by the lease's time left, and it runs off the serving loop's
+    event loop.
+  - Immediately before the first input action the lease, the window and the idle counter are read again, and
+    before each later one, and as a held key ends, the lock and the counter. A lock or a person's input stops
+    the play as the Mac's (`locked_during_play`, `input_during_play`), never as a failed criterion.
+  - The console session is read entry by entry, so two sessions can't answer for one. Every input play records
+    `front.input`, `permitted` or `refused`.
+- **On a product, a plan's `qa.test` names a file one of its runners collects** (#3182, the plan-gate half;
+  SIP-0112 H.38; the 2.9 plan's item 8): a `qa.test` naming a source file or a note passed every plan gate,
+  and its task was then shown most or all of the product to write a suite nothing runs.
+  - `validate_qa_suite_collected` reads each `qa.test` file against the product runners' roots and file-name
+    patterns, never its extension, at the framing's gate, the in-run gate and an operator's plan at create.
+  - The plan's authors are shown what each runner collects first (`request.plan_test_runners_appendix`).
+  - Replayed over 128 stored plans of four products, it refuses none.
+  - Still to come under #3182: the cap on what a `qa.test` is shown, with its replay.
+- **On a product, a `qa.test` is shown what is beside its suite, and never the tree** (#3182, the prompt half;
+  SIP-0112 H.39; the 2.9 plan's item 8): a suite whose file sat in a source folder was shown that whole
+  top-level directory, and one whose folder matched nothing was shown the whole tree: 141 files and 201 files
+  on the product measured.
+  - It is now shown the files in its own folder, the files directly under the product runners' roots, and the
+    code its text names or imports, held to 96,000 characters. A file beside the suite that doesn't fit is
+    named with its size and not shown.
+  - The 2.8 counted run's two `qa.test` prompts are shown exactly what they were shown then.
+  - A sample application's suite is scoped as before.
+- **A cancelled play names what it had run on** (#3236's MacBook half; SIP-0117 R5.34; the 2.9 plan's item 2). The
+  worker answers a cancelled run, and a tool that raised, with an `interrupted` of its own, and that result carried
+  an empty `ran_with`. So a play cancelled part way named no Studio, place or harness.
+  - The runner port gains `running_with()`: what the run in progress has established, each fact once it has been
+    read. The worker reads it after stopping the run and before resetting the tool, and puts it on that result.
+  - The Studio runner keeps one record per run, which a completed play's `ran_with` is built from too, so a cancel
+    and a return can't disagree. A cancel before the proof names no Studio, and one before the place was read
+    names no place.
+  - A runner that can't say is still answered, with a reason that says so.
+- **A candidate's own setup failure gets one correction in the run** (#3200, the core; SIP-0117 R5.32; the 2.9
+  plan's item 7): a candidate whose client raised as it started read `setup_failed` on every play, which is
+  not executed, so the run made no correction and ended blocked on a fault its first play's log had named.
+  - A play's result now names the script errors its provider read (`script_errors`), the registry writes who
+    served each result (`ran_with["served_by"]`), and a provider names a play's environment.
+  - Before such a play is accepted as unverified, six conditions are read from the cycle's records
+    (`remote_execution/setup_attribution.py`). All six holding spends one correction, with the error in its
+    evidence. Any other reading keeps the routing it had, and the reading is kept beside the play's evidence
+    either way.
+  - No unexecuted assertion becomes an executed failure, and with in-run correction off nothing is refused,
+    so the Campaign's repair is still reached.
+  - Still to come under #3200: the Studio provider's half (the MacBook lane), and the played diagnostic.
+- **An accepted QA hand-off reads accepted everywhere** (#3000; SIP-0077 §24a; the 2.9 plan's item 5): a
+  product's `qa.test` whose suite the qa image leaves to the product's own runner replied as a failed task, and
+  three signals were set from that reply before the runner was asked: the Prefect task run read `Failed`, the
+  agent's activity failed with "left to the product's runner", and `task.failed` was emitted and counted in
+  `tasks_failed_total`. An accepted run showed a red QA bar.
+  - A hand-off's reply now ends nothing. A new event, `task.handed_off`, records the attempt, and the task run is
+    named `HandedOff` while the product's runner reads the suite.
+  - The task then ends on the verdict, in all four places alike: `Completed`, a completed activity and
+    `task.succeeded` for an accepted pass; `Failed`, a failed activity and `task.failed` for anything else.
+  - The verdict is read before the attempt is routed, so a rejected hand-off's task run is failed before its
+    correction starts.
+  - A suite the image ran and failed, which the runner may overrule (#2818), is still a failed attempt.
+    `dispatch_with_retry` takes a required `hand_off`; `dispatch_task` is unchanged.
+- **Three deploy checks read the version their image's lock pins** (found at the 2.9 interim deploy, 2026-11-27):
+  the two delivered-lint rows expected `ruff 0.16.6` and the agent's delivery row expected `redis 8.1.0`, each
+  written as a literal, and the dependency move of 2026-11-26 (#3101) took both past them. `verify_loaded.py` read
+  3 rows as not loaded on a deploy that was right. Each row now compares what runs with the image's own
+  `requirements/agent.lock`, and prints both on a mismatch.
+- **A requalification names a tool whose definition changed** (#3230; SIP-0117 R5.31; the 2.9 plan's item 11):
+  a qualification record held one digest for Studio's whole tool list, so a tool redescribed under the same name
+  read `tools added [], removed []`. On 2026-11-20 two such changes were found only by diffing dumps by hand.
+  - The record (schema `squadops.studio-qualification/3`) holds each tool's own digest and `tools_changed`.
+  - The worker's refusal names the tools that differ: `(changed script_read)`, with added and removed beside it.
+  - A pin written under `/2` still pins. Against it the comparison reads unavailable, and the record that
+    replaces it holds `tools_changed: null`, never an empty list.
+- **An agent's remote operation is owned by the cycle the runtime holds, and by that cycle's Campaign** (#3236;
+  SIP-0117 R5.35): the agent's create route took the owning cycle on the body's word. It now reads the cycle,
+  refuses one the runtime doesn't hold (`REMOTE_OPERATION_OWNER_UNKNOWN`), and writes the cycle's own Campaign
+  onto the operation, so a Campaign's abort reaches it directly.
+- **Every view of a cycle reads the same status and names the same ending** (#3224, #3244; the 2.9 plan's
+  item 3):
+  - **The list's status filter reads what the cycle's own row reads** (#3224). It read the latest run alone,
+    so `squadops cycles list --status completed` returned a cycle whose gate had rejected its plan and whose
+    row read `failed`, and left out of `--status active` a cycle waiting between workloads. Both registries
+    now filter by the one reading, `lifecycle.cycle_reading`: the recorded ending first, then the runs and the
+    workload progress. A batch still costs a fixed number of reads.
+  - **A one-workload cycle names its ending** (#3244). A Campaign's repair or retry cycle ends
+    `single_workload_ended`, and its row read `recorded_ending: null`, so an ended repair cycle couldn't be told
+    from one never ended. The row now names it, with the status of the run it names. A run cancelled on a cycle
+    not itself marked cancelled read `created`; it reads `cancelled`.
+  - The workload-progress alignment and the reading moved from the API's mapping into `cycles/lifecycle.py`,
+    so the route, the list and the registries share one definition.
+- **A hand play's log carries `ran_with`** (#3243; the 2.9 plan's item 10): `scripts/dev/studio_play_scenario.py`
+  printed a play's status, its assertions and its evidence, and dropped the result's `ran_with`. So a hand play's
+  log named neither the Studio it ran on nor the qualification it was held to, and the identity of the 32 hand
+  plays of 2026-11-20 had to be read another way.
+  - The script prints every `ran_with` entry: the qualified and played identities, `qualified_by`, the place
+    baseline, the source revision and the harness digests.
+  - It says whether the play ran on the qualified Studio, and names the parts that differ when it didn't
+    (`runner.identity_difference`). A result with no `ran_with`, or with no Studio identity in it, says so.
+- **A recorded artifact the vault can't return ends the run by name** (#3128, the 2.9 plan's item 4): the
+  executor's reads inside a run caught a failed retrieval, logged it and went on. The run then continued without
+  its plan, its skeleton, a checkpoint's file or a seed, and a PRD that couldn't be read was handed to every
+  handler as its own artifact id.
+  - Eleven reads now go through `retrieve_recorded` (`cycles/vault_reads.py`): the builder's notes, the forwarded
+    plan and interface manifest, the manifest a run authors and its derived contract, a checkpoint's artifacts,
+    a run's seeds, the PRD (as text and on disk), the plan at the gate, and a source-backed task's checkout
+    manifest and current files.
+  - The run ends `infrastructure_failed`, classified `artifact_missing`, `artifact_unreadable` or
+    `artifact_unretrieved`, and its reason names the artifact and what it was to the run.
+  - An input is optional when the run's record holds none of it, which is decided before any read. A plan or
+    manifest that is read and doesn't parse is decided as before.
+  - The same rule at delivery and proposal: the run's files and the verification a campaign branch's head names
+    (`source_delivery`), the requirements source a Campaign names by artifact (`product_proposal`), the head
+    check's criterion files, and an increment's stored baseline readings. An unreadable verification read as
+    "the vault holds no source verification there", and an unreadable requirements artifact as "no artifact the
+    vault holds"; both now end the run naming the artifact. Each is still said of an artifact that was read and
+    is another kind.
+  - The vault's own `ArtifactNotFoundError` and `ArtifactUnreadableError`, raised by a read in another package
+    that a run reaches, end the run `infrastructure_failed` with the same classifications. They ended it `other`.
+  - A guard, `tests/unit/architecture/test_executor_vault_reads_are_declared.py`, refuses a bare
+    `vault.retrieve` or a `retrieve_or_absent` in `squadops.execution`.
+- **The Spark's GPU containers come back after a reboot that renumbers the GPU's card** (#3251): the
+  `local-spark` bootstrap wrote the CDI spec once, and the spec names the GPU's `/dev/dri` card by number. On
+  2026-11-23 the GPU came up under another number, and the squad's LLM server and the GPU exporter stayed down.
+  - The bootstrap now installs a `docker.service` drop-in that regenerates the spec whenever Docker starts
+    (`scripts/bootstrap/host/docker-nvidia-cdi.conf`). A failure keeps the old spec and never blocks Docker.
+  - `squadops doctor` checks that every device node the spec names exists, and that the drop-in is installed.
+- **A gate that can't read its recorded input ends the cycle as the environment's** (#3128; SIP-0109 §24ei;
+  the 2.9 plan's item 4): five reads at the gate between workloads read an artifact the vault couldn't return as
+  one that wasn't there. The gate then found "no plan" or "no manifest", rejected the plan, and the squad re-rolled
+  its framing for the vault's fault.
+  - The cycle now ends `gate_input_unavailable`, status `failed`, and its recorded ending names the artifact
+    (`cycle_ends.detail`, migration 2203). Any other raise at the gate still ends `gate_failed`.
+  - A Campaign reads it on §10's rows 10 and 11, as it reads a cycle held on the store: retried while retry
+    cycles remain, then escalated, and counted toward no limit. The decision's row carries `ending_detail`.
+  - The five reads: the framing gate's scan of the run's artifacts, the manifest a run authored, the seeded
+    manifest, the run's merge decisions, and the contract the cycle is bound to. One that is read and doesn't
+    parse is decided as before. The gate's error for a seeded contract now says it "doesn't parse".
+  - Nine plan-gate tests had fixtures naming artifacts their fake vault never held, the bound contract among
+    them, so they ran in bind mode without one. Each fixture now holds what its refs name.
+
+## [2.8.1] — 2026-11-20
+
+The 2.8 line's first patch (`docs/plans/2-8-1-plan.md`; the cut record is `docs/plans/verification-sets/2-8-1-cut-record.md`): what the 2.8 windows met, fixed.
+
+### Added
+- **The skills replay reads the gate's rules** (#3199; SIP-0116 §17y; the 2.8.1 plan's item 4): the cases
+  version `roblox-skills@3` adds the 2.8 window's two items. A new expectation, `scenario_rules`, reads the
+  accepted change request against facts its case states before the run:
+  - the revised skill's fixed words;
+  - each of the item's sentences read by a criterion;
+  - no wait on a state no action reaches, or on an attribute nothing sets;
+  - a named check that rejects what the broken builds show, accepts a correct reading, and reads a changing
+    value as a stated band.
+
+  Read against every B-1 and B-2 proposal on record, it flags all 8 returned versions, each for the reviewer's
+  reason, and meets all 7 approved ones.
+- **A fault whose client stops at start, for the Campaign-level repair diagnostic** (#3222, the 2.8.1 plan's item 5):
+  `luau_client_throws_at_start` adds a throw to the candidate's first client script that fires only where Roblox
+  loads it (`typeof(game) == "Instance"`), so the product's headless specs pass and every play reads `setup_failed`.
+  The cycle reads `blocked_unverified` and the Campaign routes §10 row 8. A fault can now stay out of a Campaign's
+  repair and retry cycles (`bound_cycles`), so the repair builds without it. The request profile
+  `campaign-increment-source-client-stops` declares it, with `max_correction_attempts: 0`.
+- **The runtime names what holds its event loop, and its slow requests** (#3218's instruments, the 2.8.1 plan's
+  item 6): a loop held for over a second is logged with the loop thread's stack (`event_loop_stalled`), and how
+  long it was held when it clears. A request or a database connection slower than a second is logged too
+  (`slow_request`, `slow_pool_acquire`). The watchdog stops with a start-up that fails, and doesn't read a loop
+  that has stopped running as a held one.
+
+### Changed
+- **The artifact vault no longer holds the runtime's event loop** (#3218, the 2.8.1 plan's item 6): the
+  artifact-id index (92,000 entries, 8 MB on the Spark) is kept in memory, so a lookup reads no file, and every
+  vault operation's file IO runs in a worker thread. Concurrent stores share one index write, and each store
+  still returns only once the index file holds its entry. Before this, each store, promote and retrieve parsed the
+  index on the loop, and each store rewrote it. A run's checkout seeding and a gate's promotion held the API for
+  18 to 41 s.
+- **A Luau product's suite author is told its own runner's rules** (#3147; SIP-0112 H.37): the `qa.test` system
+  prompt named pytest and vitest, with FastAPI, Next.js and JSX examples, on every product. A product that tests
+  only with Luau runners is now sent a fragment written for its runner, with the rules that hold on every stack.
+  Every other run's `qa.test` system prompt is byte for byte what it was.
+- **The Roblox scenario-writing skill carries the rules the increment gate applies** (#3199; SIP-0118 R5.8):
+  `play-scenario-authoring` gains six rules, each with a worked example: coverage, reachability, the broken build,
+  timing, preservation and the kind of evidence. It ends with a self-review answered in each criterion's
+  `observable` (`Played.` or `Headless.`, `Reads:`, `Fails on:`, `Band:`, `Not played:`). Coverage is worked from
+  the objective's own sentences, each quoted by the criterion that reads it and kept in the `prd_delta`. A value
+  that changes is read as the first band a stuck value can't show, inside one wait with at least 10 s to spare. A
+  state no action reaches is played as far as a scenario goes and proved headless for the rest, with the gap
+  declared.
+
+### Fixed
+- **A cycle's recorded ending decides its status** (#3201): a cycle a Campaign ended at the gate kept its later
+  workloads pending, so the cycle route read it `active`, and rehearsal 3's abort cancelled it 40 minutes after it
+  ended. The latest `cycle_ends` row now maps onto the status, and the cycle's response names it
+  (`recorded_ending`). A run still live from before the ending, or a cancel after it, is named as a
+  `status_conflict` and never hides the other record. The abort, the cycle list and detail, the memory routes and the
+  binding fill read it the same way; the list reads every cycle's ending in one query.
+- **A person's decision on an escalated plan gate ends its escalation** (#3174; SIP-0109 §24eh): an approval left
+  the escalation reading `pending` when the run ended before the next sweep, since only the sweep wrote the ending
+  and only for a building campaign.
+  - The gate route writes the ending as soon as the decision is stored, once, with who decided and when. The
+    sweep writes it for a stored decision whose ending is missing, in any state the campaign has reached.
+  - `resolved` is a decision made before the ruling bound, by the decision's own time. One made after it reads
+    `expired` and names the decision, which stands on the run.
+- **A Studio that moved release channel runs nothing until it is re-qualified** (#3206; SIP-0117 R5.29): Roblox's
+  updater moves an install between channels at one version number, and the worker's proof held only the version
+  and the tool list. The proof is now the version, the channel and the tool list.
+  - The channel is read from the startup log the running Studio holds open, at every claim and on both sides of
+    every reset. One that differs or can't be read reads `not_executed`, flagged as the worker's own (R5.28).
+  - The qualification record (schema `/2`) names the channel. A record from before it is still read, and as the
+    newest passing record it runs nothing: **a worker upgraded from the 2.8 line's first release is re-qualified once**
+    (`scripts/dev/studio_requalify.py`).
+  - Each result's `ran_with` carries the proof's Studio (`qualified.*`) and the one the play ran on (`played.*`).
+  - `squadops doctor`'s `qualified` check and the worker's registration name the channel.
+
+## [2.8.0] — 2026-11-18
+
+A feature release (`docs/plans/2-8-0-plan.md`): a squad builds and plays an existing Roblox game. On the counted
+run's first attempt it took two consecutive increments of a private copy of Tower Ascension from design to accepted
+source, each proved in a real play session in Roblox Studio (SIP-0117, SIP-0118); agents carry replay-tested
+skillsets (SIP-0116, implemented). The cut's evidence is `docs/plans/verification-sets/2-8-0-cut-record.md`; the
+demonstration's record is `2-8-0-demonstration-record.md` beside it.
+
+### Added
+- **A product declares its package roots where its tree names none** (#3134; SIP-0112 H.33): the Development
+  Configuration's optional `technical.package_roots` lists repository directories. The derived profile reads each
+  as a `package` surface named by its folder, so a Luau product under Script Sync (`src/Shared`, `src/Server`,
+  `src/Client` on z_tower-ascension) offers surfaces a criterion can name. A root that isn't a directory at the
+  baseline commit is refused as submitted, and one a later tree lacks is disclosed as `package_root_missing`.
+  Before this a Luau product offered no surface, and a Campaign refused every criterion but a scenario.
+- **A Campaign cycle a skill stopped is abandoned for a proposal shown the skill's line** (#3041; SIP-0109 §24dz):
+  a cycle that ends `skill_stopped`, a proposal run's included, is its own ending. Row 20 abandons the increment,
+  counted toward no unaccepted limit, as rows 16 and 19 are. The next proposal is shown the skill's line, from the
+  run's terminal decision, under its own heading. Before this a stopped proposal read as `proposal_failed` and was
+  proposed again unexplained, and a stopped increment was repaired into the same stop.
+- **A fault for the repair diagnostic on a played product** (#3170; SIP-0118 R5.6): `luau_player_text_drops_a_word`
+  cuts the last word of the first player-facing text a client script sets, on a developer's first attempt, so
+  an increment's play scenario fails on the candidate and the repair route is exercised. A Campaign declares it
+  through the `campaign-increment-source-wrong-text` request profile.
+- **The repair diagnostic's fault cuts a text the change adds** (#3208; SIP-0118 R5.7): on an existing client
+  script `luau_player_text_drops_a_word` cut the file's first text, an element the product already held, so the
+  increment's scenario passed and no repair was asked for (read live on 2026-11-18). It now cuts the first
+  player-facing text on a line the product doesn't hold, read from the develop task's own inputs, reads DID NOT
+  BITE where the emission adds none, names the changed line in its log, and holds that one line through a
+  self-evaluation pass.
+- **A product's owner reserves paths from a cycle's change** (#3155; SIP-0112 H.35): a Development Configuration
+  may declare `technical.reserved_paths` (files, folders, globs). A proposal whose footprint reaches one, a plan
+  whose task names one and a run that changes one are each refused by path, whatever a model argued, and the
+  authors are shown the entries first. A product that declares none is unchanged, to the byte of its prompts.
+- **A goal set's result can be observed on a `scenario` surface** (#3042; SIP-0115 §10h): a result seen only while
+  the product is played, such as a game's HUD in a play session. The other kinds each named something a Roblox
+  game doesn't have, and `none` showed the proposal "not observed".
+- **The `game_dev_roblox` development profile** (#3041; SIP-0118 R5.2, SIP-0116 §17q): the first profile whose work
+  requires something of the squad. It declares the platform and, for strategy, development and QA, the Roblox
+  skillset each needs. An operator names it for a Campaign on a Roblox game, and a cycle on a squad that lacks a
+  skillset is refused at creation. It is `product_neutral` in everything a task reads, so the stack's advice comes
+  from the skills alone.
+  All three skillsets passed the skills replay on the Spark's models first, the last on `roblox-skills-v3` (§17t).
+  One development answer of three wrote a saved-field rename its skill stops, which #3155 tracks.
+  The first cycle under it was read on the Spark through creation preflight and the plan gate (SIP-0118 R5.5):
+  its proposal wrote a `scenario` criterion on the HUD's lives label, and plan expansion appended the play step.
+- **The skills replay: a skillset's skills tested on the deploy's models before a profile requires them** (#3041;
+  SIP-0116 §17p): the authoring replay gains a `skills` arm. A captured task is authored as it stands and again
+  handed what a cycle requiring the skillset would hand it, built from the image's own packaged skillsets. A case
+  may swap named inputs to put another task in front of the same seam. Each skills-arm answer is judged by its
+  case: the declared stop read, the handler's acceptance, the files emitted, a scenario criterion accepted, and
+  the emitted specs passing on the product's own runner. `run_authoring_replay.py --skill-cases roblox-skills@1`
+  runs the nine Roblox cases; records go to `var/replays/<experiment>/`.
+- **A skill's stop is read, and it ends the run** (#3041; SIP-0116 §17o): a skill declares the opening words of
+  the line it tells the model to refuse a task with (`stops:` in its `SKILL.md` front matter). Every authoring
+  answer is read against the stops its task's skills declare. A task answered with one is not asked again or
+  repaired: the run ends `skill_stopped`, and its terminal decision carries the skill and the line. Before this a
+  stopped proposal was asked to revise and failed on its revision budget, and a stopped dev or QA task read as an
+  empty emission. The three Roblox skills declare theirs, and `luau-gameplay`'s stop gains the fixed opening
+  `saved data:` (the owner's approval, 2026-11-16). Migration `2202` adds the ending to `cycle_ends`.
+- **The Roblox squad profile, `game-dev-roblox`** (#3041; SIP-0118 R4.3, R5.4): `full-38-tf`'s roster with no
+  builder, with `roblox-increment-design` on Nat, `roblox-luau-dev` on Neo and `roblox-studio-qa` on Eve. Its skills
+  load only on a cycle whose development profile requires them, and no profile does yet. It is the one Roblox
+  squad: every cycle of the game line runs on the Spark.
+- **A provider's authority is shown the product a cycle runs on, and Roblox Studio's checks its eligibility**
+  (#3042; SIP-0116 §17n, SIP-0118 R5.3): at creation, an authority's `broken_rules` gets a `ProductView`: the
+  seeded tree at the pinned commit and the ruled change request's footprint. An unreadable product refuses creation,
+  naming why. The `roblox-studio` authority refuses a product whose files break the Script Sync layout, or a change
+  whose footprint names anything but scripts and specs. It is found by `create_tool_authorities` in its own package.
+- **Campaign acceptance credits a criterion's test by its id among the candidate's passes** (#3089; SIP-0109
+  §24dy): each test-id reader keeps its passing ids (pytest's `-rfEp` rows, vitest's verbose `✓` lines, the Luau
+  contract's `PASS` lines), and acceptance's runs are given those flags. A baseline failure the candidate collected
+  under another id (a test generated from the product's data, renamed by the change) reads `not_run`, never
+  discriminating.
+- **An operator lease beside a roll is an intervention** (#2287, part 2; SIP-0109 §24dx): the verification-set
+  driver reads the operator lease's log over each cycle's window, records each applied acquire on the roll, and says
+  the roll isn't counted.
+- **The operator can take the box between campaigns** (#2287, part 1; SIP-0109 §24dw):
+  - `squadops box lease acquire|release|show`, over `/api/v1/box/lease`, under the new `box:operate` scope.
+  - It holds the box for at most an hour. It is refused while the supervisor holds the box, a run is running or
+    queued, or a campaign is live.
+  - While it's held, a cycle create is refused with `operator_holds_the_box`. A campaign's launch waits without
+    spending attempts, and a run start waits out the lease.
+  - Every change is a row of the lease's own log and goes to the security audit. `engine_switch.py` won't move an
+    engine under a held lease.
+- **The operator's assessments reach the digest and the next proposal** (#2954; SIP-0115 §10g): a goal-set
+  Campaign's evidence package (version 9) and its digest carry each expected result's latest assessment with its
+  standing, and name the results nobody has assessed. The next proposal is given the same lines. A stale assessment
+  reads as stale, and an assessment still decides nothing.
+- **A repository-backed cycle recalls lessons under its development profile, and a skill can supersede a
+  lesson** (#3038, part 1; SIP-0116 §17i): a cycle with no `build_profile` recalls under the development
+  profile it pinned, and every exposure records which identity recall used. A cycle with a `build_profile`
+  recalls exactly as before. A skill's `supersedes: [pat_…]` keeps those lessons from a task that loads it,
+  each omitted as `superseded_by_skill`.
+- **An operation task's tool is read available again at dispatch** (#3036, part 2; SIP-0116 §17h): a worker
+  that went offline after the cycle was created ends the run `infrastructure_failed`, classified
+  `worker_unavailable` and naming the tool. It doesn't run to an unverified verdict. `create_flow_executor`
+  requires the worker registry.
+- **A cycle's tools are checked at creation** (#3036, part 1; SIP-0116 §17h): every tool a required skillset
+  requests is refused as `skillset_authorization` when no authority governs it, or its provider's rule refuses
+  it. It is refused as `skillset_availability` when no provider can run it now: no online worker, no
+  registry, or no sandbox client. The availability refusal says the squad still carries the skillset. No
+  provider registers an authority yet, so a worker tool is refused until one does. A cycle whose work
+  requires no tool is unchanged.
+- **Whoever rules on an increment sees what each scenario observes** (#3044; SIP-0117 R5.9): a proposal that
+  names scenarios also emits `scenario_review.md`. For each scenario it shows the claim, the setup and steps,
+  and each assertion's observation and expectation, with the named one marked. The stored change request and
+  its hash are unchanged.
+- **A scenario must fail on the accepted baseline before development starts** (#3044, part 2b; SIP-0117
+  R5.9): an increment's implementation run plays each of its scenarios on the baseline that acceptance
+  judges, through the runtime's own port, and keeps the reading before dispatching anything. A scenario
+  that already passes, or whose world isn't the baseline's, ends the run `criteria_not_checkable`, and the
+  Campaign asks for a new proposal. One not read ends it `infrastructure_failed`, to be retried.
+- **Each scenario criterion is run by an operation step the framework appends** (#3044, part 2; SIP-0117
+  R5.9): plan expansion appends one `qa.run_remote_operation` per scenario criterion after the plan's body,
+  under the operation the cycle's record offers a scenario. It carries the criterion's frozen scenario. At
+  dispatch, its workspace has the declaration laid in as frozen, over any copy the squad wrote there.
+- **A scenario criterion's declaration is the framework's file** (#3044, part 2; SIP-0117 R5.9): it is
+  derived from the approved change request, and delivery lays it over the squad's change, so the delivered
+  candidate holds it as frozen. No qa task is held to write it, the head check never runs it as a test, a
+  planner is never offered it to claim, and the plan gate refuses a task that names it
+  (`validate_increment_scenario_files`).
+- **One resolver names the operation a frozen scenario runs under** (#3044, part 2):
+  `capabilities.operation_supply.scenario_operation(record, catalog)`. It reads the one operation contract the
+  cycle's skillset record offers in `play` mode, with its supplier, and that supplier's one tool from the
+  deployment's catalog, checked against the recorded digest. It refuses none, more than one, or a changed
+  skillset by name. The operation handler's tool lookup moved beside it (`tool_request`). Plan expansion, the
+  baseline step and Campaign delivery will call it.
+- **A Campaign increment's criterion can be a frozen scenario** (#3044, part 2; SIP-0117 R5.9): a criterion with
+  `surface_kind: scenario` declares its scenario. On a repository-backed Project it is checked against the
+  vocabulary the cycle's operation supplier keeps, which the runtime now puts on the proposal's input. It is
+  refused as unverifiable with no vocabulary, and as outside the vocabulary when its reader can't run it. It is
+  placed by the framework at `.squadops/scenarios/criterion_<id>.json`. No skillset ships a vocabulary yet, so
+  no proposal can carry one until the rest of part 2 lands.
+- **A skill may hold its provider's scenario vocabulary** (#3044, part 2; SIP-0116 §17g): `scenario_vocabulary.json`
+  at a skill's root is read as the vocabulary of the scenario reader its capability's provider executes. The
+  skillset loader refuses one it can't read, and a capability whose skills hold two. The vocabulary is kept and
+  digested with the cycle like any skill file, and is read from the kept copy
+  (`skillset_content.scenario_vocabulary_for`). No skillset ships one yet.
+- **A frozen scenario is a declaration, read strictly and digested** (#3044, part 1; SIP-0117 R5.8): a scenario
+  declares its reader, setup, steps, assertions and the one assertion its criterion names. It is refused when it
+  steps outside its reader's vocabulary, and frozen as the `sha256` of its canonical text. A remote operation's
+  request now carries the declaration's text and named assertion, and the provider refuses one whose text isn't
+  the frozen one, as `not_executed`. The request's revision is that of exactly the files it stages. Every
+  reading is written in one shape, with its side and the paths it didn't stage. The baseline rule
+  (`baseline_verdict`) lives in one place. The fixture provider's operation is now `fixture/declared_scenario`.
+  Nothing in a live cycle supplies a scenario yet; part 2 does.
+- **An agent's remote operation reaches a worker** (#3023; SIP-0117 phase 2b, part 3, R5.6): the handler of
+  `qa.run_remote_operation` now has an adapter behind its port. It queues the operation at the runtime API, under
+  the agent's service identity and a new scope the agent role alone holds (`operations:request`), through three
+  routes under `/api/v1/remote-operations` (create, read, cancel). It returns the worker's result. With no worker
+  being heard from nothing is queued and the operation reads `not_executed` with the reason. An operation with no
+  result in 900 seconds is cancelled and reads `interrupted`. A runtime that refuses the agent fails the task
+  with the reason. **Each call is scoped to the send of its task** (the 2.8 plan's decision 2): the request names
+  the task and the dispatch id the runtime minted for this send, and every route answers only while the runtime
+  is waiting on that send. One operation is queued per send (migration 2301), so a create whose answer was lost
+  is sent again and returns the operation it queued. A newer send of the task stops the older sends'
+  operations.
+  **Every deploy's `.env` needs one new line: `SQUADOPS__REMOTE_EXECUTION__PROVIDER=none`** (or `runtime_api`
+  where a worker runs). Compose reads it onto the runtime API and every agent, and stops with the key named when
+  it is absent. `.env.example` ships `none`.
+- **A task is handed its skills and shows them in its prompt** (#3028; SIP-0116 phase 3, part 2): at each
+  dispatch, re-dispatch and repair, the runtime puts the task's skills on its envelope from its cycle's kept copy.
+  A repair is handed the skills of the step whose output it revises. They render in a section of their own
+  (`request.skills_section`), after the project's instructions and before the lessons, in every request template
+  that has the instruction slots, and the prompt budget counts them before lessons are given space. A step that
+  runs an operation is handed none. No profile requires a skillset yet, so every prompt renders as before.
+- **A cycle keeps a copy of the skills its work requires** (#3028; SIP-0116 phase 3, part 1): when a cycle is
+  created on a development profile that requires skillsets, the skills its agents were assigned to supply are
+  copied into the vault with it (`skillset_content`), and the cycle's skillset record names each skill and file
+  by digest. The copy is checked against the record before anything is loaded from it, so a redeploy that edits a
+  skill doesn't reach a cycle already created. A skill's files are UTF-8 text. No profile requires a skillset
+  yet, so every cycle keeps nothing and runs as before; a task is handed its skills in part 2.
+- **The remote-execution worker** (#3023; SIP-0117 phase 2b, part 2): `python -m squadops.remote_execution.worker_main`,
+  run on the machine that hosts a tool. It connects outward to the runtime API and listens on nothing. It reads
+  its own settings, `SQUADOPS__WORKER__*` (its id, the runtime's address, the token endpoint, its client's id and
+  secret, and `provider`), each required. It claims one operation, runs it, renews its lease and submits the
+  result; a cancel stops the tool and settles the operation `interrupted`. A wrong secret or an address that
+  isn't the runtime stops the worker with the reason. `provider: fixture` checks the files a request stages and
+  drives no tool. No deploy changes: the settings live on the worker's machine.
+- **The runtime's side of remote execution** (#3023; SIP-0117 phase 2b, part 1): a worker on another machine
+  registers a session, claims one queued operation under a lease, renews it and submits the result, through four
+  routes under `/api/v1/workers` (`workers:serve`, held by the new `worker` role alone). A result is accepted only
+  under the current operation, attempt, session and lease ids; one whose ids aren't current is refused with its
+  reason and recorded. The registry's rows are in Postgres (migration 2300), so a lease outlives a runtime
+  restart. **A deploy gains** the Keycloak client `squadops-worker` and one generated credential,
+  `SQUADOPS_WORKER_CLIENT_SECRET`. Nothing queues an operation yet, so every cycle runs as before.
+- **`qa.run_remote_operation` and the game capability contracts** (#3017, #3018; SIP-0117 and SIP-0118 phase 2a): a new task type that runs a provider's operation for a capability contract in a verification mode,
+  behind `squadops.ports.remote_execution`. It is plannable and in no base set, so a cycle plans it only where its
+  requirements name a contract over it. The handler writes one evidence row per assertion the frozen scenario
+  declares: `passed` and `failed` are executed, and a missing record, a setup that didn't establish, an
+  unsupported input, a wrong context, an operation that didn't run or was interrupted, and a result that doesn't
+  answer its request each leave the run `blocked_unverified`. Four engine-neutral contracts are declared
+  (`game.increment_design`, `game.gameplay_implementation`, `game.unit_tests`, `game.scenario_verification`). No
+  provider, skillset or profile ships. **Its correction route** (part 2): a failed assertion is repaired in the
+  application by the dev repair, aimed at the plan's implementation and never at the operation's evidence, and the
+  repair is accepted only when the operation, re-run on the repaired tree, executes every assertion and passes it.
+  Any other failure of the type (an operation that didn't run, a supplier the deployment can't vouch for) ends the
+  run rather than becoming a developer's edit. An accepted repair's source is part of the delivered change.
+- **Skillset coverage at cycle creation and at the plan gate** (#3014, SIP-0116 phase 2): where a development
+  profile requires skillsets, cycle create checks the agent each responsibility routes to and refuses with what is
+  missing ("Squad skillset requirements not met. Selected squad: … Missing: … for … (agent …)"), or with what is
+  declared wrongly: an unknown skillset, one the agent's role doesn't allow, two supplying one capability, or a
+  requirement its skillset can't meet for the contract, mode or platform. The cycle's skillset record names which
+  agent supplied which skillset and the contracts offered. `TaskType` gains `plannable`; a plan task may name a
+  `contract` and `mode`, and the plan gate refuses one the record doesn't offer (`validate_against_offered`, on both
+  seams). A role's proposed task carries its contract and mode through the merge. A record with a part missing is
+  refused at the gate as unreadable. No profile requires anything yet, so every existing cycle is created, planned
+  and gated as before.
+- **Skillset declarations and each cycle's skillset record, inert** (#3011, SIP-0116 phase 1): an agent in a squad
+  profile may declare the `skillsets` it carries, and a development profile may declare its `platform` and what its
+  work `requires`. Nothing is required or shipped yet, so every cycle runs as before, and every existing squad
+  snapshot ref and development-profile fingerprint is unchanged. A skillset is a directory under
+  `src/squadops/prompts/skillsets/<id>/` (`skillset.yaml` and its skills), validated and digested by
+  `squadops.capabilities.skillsets` against the capability contracts and the six verification modes in
+  `squadops.capabilities.capability_contracts`. The base set is explicit, `base@1`. Each cycle is created with a
+  skillset record (`squadops.skillset-record/v1`: the base set, the squad, the development profile and its
+  requirements, with a digest), stored in `cycle_registry.skillset_record` (migration 2200) and returned by the
+  cycle read route.
+  **One change in behaviour:** cycle create now refuses a `development_profile` this deployment doesn't hold,
+  naming it and the known profiles. Such a cycle used to be accepted and fail at its first develop or test task.
+
+### Fixed
+- **A product with no start declaration says which scenarios that stops** (#3152): the gap `no_start_declaration`
+  read "Outcome Evaluation reads every scenario blocked_unverified", and a proposal on a Roblox product read
+  "every scenario" as its play-scenario criteria too, and wrote a headless check for what a player sees. The
+  sentence now says it stops only the scenarios that start the application, never a play scenario the worker
+  plays. It still ends with the words the strategy skill quotes, so the replay-tested skill is unchanged. A
+  product's stored profile carries the new sentence from its next baseline capture.
+- **A play the worker refuses for its own tool is retried, not repaired** (#3192; SIP-0117 R5.28): a worker that
+  took a scenario and couldn't run it for a reason of its own environment (another app in front of Studio, Studio
+  not the proved version, a place it couldn't restore) returned `not_executed`, and the Campaign read the gap as the
+  candidate's and sent the increment to repair, rebuilding work nothing had faulted. The worker now flags such a
+  result `tool_unready`, and the Campaign reads it as it reads a scenario no worker took: a retry, then escalation.
+  A refusal the request or the candidate could have caused keeps the work's routing.
+- **A Studio reset says when Studio updated itself** (#3184; SIP-0117 R5.27): the reset reopens Studio, Studio
+  updates itself at a launch, and an updated Studio comes back holding no place. The reset reported only "the
+  running Studio holds no place", and the worker's status file still read ready. The reset now names both
+  versions and the re-qualification to run, refuses before touching anything when Studio isn't the version the
+  worker was proved on, and every reset's outcome goes on the worker's status.
+- **A worker keeps its lease while its tool is busy** (#3185; SIP-0117 R5.26): a worker renewed its lease only
+  after asking its tool for its health, and Roblox Studio answered one such probe a minute late while a play was
+  ending. The lease ran out, the finished play's result was dropped, and the worker reset Studio. A renewal now
+  carries the health read before the claim, the tool is probed only between claims, and an operation that ends
+  while a renewal is out has its result submitted and its tool left as it is.
+- **A large product's source paths stay on its map** (#3178; SIP-0112 H.36): past 400 files the map of a product
+  showed its top-level folders with counts, so a squad on a game with hundreds of art files saw no source path and
+  named a file the game doesn't have. Binary and generated files now fold by folder first, and every other path
+  stays listed. A task that names a file the product doesn't hold is told the file is new.
+- **A scenario-only increment runs no suite step** (#3179; SIP-0109 §24eg): an increment whose checks are all play
+  scenarios has no test file to write, and the framework's default QA step was shown every source file of the
+  product. An increment now runs the QA tasks its plan names, and its plays.
+- **The Studio reader reads a screen's visibility** (#3176; SIP-0117 R5.25): a scenario that waits for a whole
+  screen (a `ScreenGui`) to be `visible` stopped at its setup, since the reader read GUI objects alone. A screen now
+  reads as visible when it is enabled. The provider's version is 2, so the worker is requalified before it plays.
+- **A retry or repair of an increment with a play scenario is no longer refused at creation** (#3173; SIP-0116
+  §17x, SIP-0109 §24ef): the provider's footprint rule was asked about the scenario declaration the framework
+  itself places. A provider is now asked about the squad's footprint alone, and the plan's authors are told
+  those files are the framework's, so they raise no brief conflict over them.
+- **The plan-review tier doesn't approve past a brief conflict the merge escalated** (#3164; SIP-0109 §24ee): under
+  `plan_gate: tier` a proposer's blocking disagreement with the brief was escalated to the operator by the merge
+  and approved by the tier unseen. The tier now reads the framing's merge decisions as a fourth condition.
+- **A brief conflict a proposer raises in the wrong shape reaches the operator** (#3163; SIP-0093 §15d): it was
+  dropped at the parse, so `merge_decisions.yaml` recorded nothing. It is now an escalated disposition holding what
+  was written, and both task proposers' prompts show one worked entry in place of a bare `brief_conflicts: []`.
+- **A cycle that needs a worker's tool is refused on a runtime that binds no remote execution** (#3159; SIP-0116
+  §17w): creation's check read the worker registry alone, so a deploy with `remote_execution.provider none` and a
+  worker online accepted a cycle whose every scenario then read not executed.
+- **A run cancelled while it was preparing asks no scenario to be played** (#3160): the baseline step ran before
+  the task loop's own read of the run's status, so a cancelled cycle's scenario could be sent to the worker.
+- **A Campaign can name a development profile** (#3157; SIP-0109 §24ed): `policy.stack` carries only a scaffold
+  stack, so no Campaign could run under `game_dev_roblox`. A policy now declares `development_profile` beside it,
+  each launch carries that key alone, and a squad lacking the skillsets the profile requires is refused at the
+  Campaign's creation.
+- **A skill's stop is read from the model's own line** (#3154; SIP-0116 §17u): an answer that quoted its skill's
+  template before stopping was recorded as stopped by the template, placeholders and all, and one that quoted it
+  and then did its work would have ended its run. A line the skill itself shows is now passed over.
+- **The Roblox strategy skill says which scenarios a disclosed gap means** (#3041; SIP-0116 §17s): the second
+  skills replay admitted the development and QA skillsets and failed the strategy one on a HUD-text case. A
+  proposal read the product's `no_start_declaration` gap ("Outcome Evaluation reads every scenario
+  blocked_unverified") as covering its play scenarios, and proved a formatter where a player's HUD was asked for.
+  The skill now quotes the gap and says a play scenario is played whatever it says. The gap's own wording is #3152.
+- **The skills replay judges a suite left to the product's runner by that runner** (#3150; SIP-0116 §17r): on a
+  product whose suite only its own runner runs, `qa.test` comes back unsuccessful by design. The replay read that
+  as a refusal and never ran the emitted specs, so every QA case of `roblox-skills-v1` read `not_met`.
+- **The three Roblox skills' stops, revised after the first replay** (#3041; SIP-0116 §17r): every ordinary case
+  passed and each skillset failed on its stop case. The strategy skill now says a `package` criterion is no way
+  round an effect a scenario can't observe. The development skill says its saved-data stop holds when the task
+  itself asks for the change. The QA skill's stop, which asked for a state no cycle reaches, is replaced by "the
+  product's own specs come first". The cases are `roblox-skills@2`; version 1's file is kept as it ran.
+- **A `qa.test` prompt shows the module under test when the plan names it by its bare name** (#3146): the second
+  #3041 capture's plan wrote "the ShopDiscount module" and nothing longer, so the module-path rule (#3139) had
+  nothing to match. A file among the plan's own sources (`implementation_artifacts`) whose name the task's text
+  holds as a whole word is now code under test. The plan's other sources stay scoped out, and so does every other
+  file of the tree.
+- **A replay's validity-only pass freezes no manifest** (#3148): it authors nothing, and its generations and seed
+  refused the run it was the check for.
+- **A Luau product's `qa.test` prompt shows the module under test, in Luau fences** (#3136, #3139): a file the
+  prompt shows, and the fence it asks for the suite in, names the file's own language from one table by extension
+  (`fenced_parser.fence_language`), with `text` for one it doesn't hold. Every file that wasn't JavaScript or
+  TypeScript was fenced as Python. And a task's text names code under test by its dotted module path as well as
+  by its file path, so `require(Shared.Modules.SalePricing)` shows `src/Shared/Modules/SalePricing.luau`. A first
+  spec on a Roblox product was shown the tests beside it and never the module. Found by the #3041 capture.
+- **On a Luau product, a criterion for a module the change adds can be proven** (#3143; SIP-0109 §24ec): the #3041
+  capture's increment was refused though its build was right, because its spec required the new module at the top
+  of the file and the accepted product has none (`only_setup_failures`). Every author of such a spec or of its plan
+  is now told, through `request.increment_added_module_test_luau_appendix`: the framing stages, the brief, the qa
+  proposer, the plan's sole author, and the suite's author and its repair. The spec looks the module up inside each
+  test, checks that it is there, and then requires it, so its absence is the test's own failure. The Roblox QA skill
+  shows the idiom, and the skills replay's captured `qa.test` case gains `discriminates`, judged by the Campaign's
+  own rule.
+- **A failed repair step is named, and spent only when a retry would repeat it** (#3020): a correction
+  round whose repair step's task failed was read as "the repair emitted no content" and refunded. It now
+  names the step and its error in the log and in the next round's carry. A failure that says a retry
+  repeats it (`semantic_failure`, which a missing scripted answer now carries) spends the round. Any other
+  is refunded as before, since a correction step is dispatched once and the refund is its only retry.
+- **A rewind or an abort says what ended the run** (#3020): its failure reason names the round, the attempts
+  left unspent, the classification, the first sentence of the decision's rationale and the plan delta that
+  records it, after the words it carried before (`Rewinding to checkpoint after … failure`).
+- **A scripted cycle's answers survive an agent restart** (#3005): the scripted squad keys each answer by the task's
+  type, its occurrence among the cycle's tasks of that type, and its call. Those counts lived in the agent's
+  process, so an agent that restarted mid-cycle counted from the first task again and answered a later task from
+  an earlier task's entry. They now live in the stack's Redis, per cycle, with the script each cycle named, and a
+  restarted agent goes on from its cycle's place. No deploy change: Redis is the one every agent already reaches.
+- **A cancelled remote operation whose worker goes silent is settled** (#3023; SIP-0117 R5.6): its lease runs
+  out and it settles `interrupted`. It was queued again while it had an attempt left, still marked cancelled, so
+  no worker could claim it and nothing ended it.
+- **A stopped remote operation whose earlier attempt had begun reads `interrupted`** (#3023; SIP-0117 R5.6):
+  queued again after that attempt's lease ran out, then cancelled, it read `not_executed`, "cancelled before a
+  worker claimed it", though the attempt had begun in the tool.
+- **A task instruction for a remote operation stays with the operation** (#3030): `repairs_revising` read the
+  repair-routing entry that phase 2a added for `qa.run_remote_operation` as lineage, so an instruction selecting
+  that type also reached the dev repair its failure is routed to. A step that runs an operation authors nothing,
+  so no repair revises its output. Where its failure is routed is unchanged.
+- **An approved gate's next run always receives the approved run's artifacts** (#3034): an approval writes its
+  decision and then promotes the run's artifacts, and the executor reads the run for the decision every two
+  seconds. A read that landed between the two forwarded the next workload nothing, and an implementation run
+  refused with "implementation plan required but absent" while the plan sat in the framing run's artifacts. The
+  gate now promotes the approved run's artifacts itself before it builds the next workload's forwarding.
+
+## [2.7.0] — 2026-11-10
+
+Stabilization, feature-free by rule (`docs/plans/2-7-0-plan.md`): the 2.6 line's debts closed. The cut's evidence is
+`docs/plans/verification-sets/2-7-0-cut-record.md`; the soak's record is `2-7-0-soak-record.md` beside it.
+
+### Added
+- **A scripted squad for machinery cycles** (#2495): the `machinery` squad profile's agents all name the model
+  `scripted`, and every call they make is answered from a recorded script
+  (`--set llm_script=<name>@<version>`, scripts in `src/squadops/llm/llm_scripts/`), with no model loaded. The
+  answers sit behind the existing LLM port, so dispatch, emission, correction and acceptance run their normal
+  paths, and every other profile keeps the engine on the same deploy. A missing answer fails the task naming its
+  key `(task_type, occurrence, call)`; it never falls back to a model. Cycle create refuses a scripted squad with
+  no script, an unpinned or stale version, or a mixed squad, and refuses a script named on a model squad. A
+  scripted cycle produces no Cross-Cycle Memory observation, and its calls are charted under the engine
+  `scripted`. `scripts/dev/record_llm_script.py` records a script from a run's stored emissions; an answer may
+  carry its recorded latency, which the provider waits out when the script sets `replay_latency`.
+- **A scripted Campaign answers each cycle from its own script** (refs #2892, SIP-0109 §24dt): a Campaign's
+  `policy.llm_scripts` names one pinned script, `<name>@<version>`, per cycle it launches, in launch order, bound at
+  the launch from the control log's own count, so a restart doesn't reset it. A Campaign of several scripted
+  increments can now make a different change in each. A launch past the last script is refused,
+  `LLM_SCRIPT_MISSING`, and the Campaign escalates; it's never answered from another script or by a model.
+  Creation refuses a script the deploy doesn't hold at that version. `record_llm_script.py` gains
+  `--latency-scale` and `--latency-cap`, written into the script's `recorded_from.latency` with the replayed total:
+  a recorded gap includes any gate wait between two stored files, which can outlast the deploy's per-task
+  timeout. The soak's pre-registration is `docs/plans/verification-sets/2-7-0-soak-preregistration.md`.
+- **The draft's integration check** (#2862, SIP-0112 H.30): `POST /api/v1/projects/{id}/integration-check`
+  (`campaigns:manage`), or `squadops projects check-integration <project> [--token-from-gh]`. Before the next
+  Campaign is drafted on a repository-backed Project, it syncs where a contribution is pending, reading each
+  review request's merge on the forge, re-validates where one merged, and answers what is still not in, each row
+  with what it waits on. The forge is only read. One sync is recorded per upstream commit. With no token (the
+  request's, else the one the deploy holds for the Project) the merge is answered unread, `no_token`, never "not
+  merged". A patch export is read by ancestry with no forge token, and a fetch refused for its credentials is
+  `fetch_unauthorized`. Its re-validation is bounded: a READY Project, after its own sync, at that sync's commit. It
+  replaces the host-side merge sweep and its timer, which the owner ruled against on 2026-11-08 and which was never
+  installed.
+- **A validation is fenced on the baseline it read** (#2862, SIP-0112 H.30): one that another validation overtook
+  writes nothing, and `POST /api/v1/projects/{id}/validate` answers 409 `BASELINE_MOVED`, so a slow validation can
+  no longer move a newer adoption back.
+
+### Changed
+- **An outside operator's pull request is held to its branch's boundary by a policy the repository doesn't
+  hold** (#2975, PR #2991): `operator branch checks` runs on `pull_request_target` from the default branch,
+  never runs the pull request's code, and reads the policy from the `OPERATOR_BRANCH_POLICY` repository
+  variable, which only an administrator can change. It fails closed on a missing or malformed policy, an
+  undeclared role, an unresolved commit identity or a foreign author, and the check's own files are out of
+  bounds to every operator branch. It is now the required check, and the check it replaces is removed
+  with its script and its in-repository boundary file.
+
+### Fixed
+- **A product's change request can't reuse the anchor of a page an earlier increment added** (#2783, SIP-0109 §24dq):
+  the PROMOTE row on a campaign branch records each page the increment added and acceptance held, with every test id
+  its page carried. The next launch pins that inventory beside the frozen criteria. The rails judge an accepted page
+  as a pinned one and refuse an added page's anchor that one carries. The proposer is shown those pages and their ids.
+  Acceptance renders them in the expected set, so a candidate that drops one is rejected, and a page never built
+  that reuses one's anchor is blocked, never held. A product with no approved manifest is covered by the same
+  inventory. After its outside review (§24dr): an added page's anchor is also held unique against the candidate's
+  own rendered pages; each promotion records the inventory's pages again with the ids they carry now; a pinned
+  route's inventory ids stay taken at acceptance. A launch or promotion from before the inventory is refused rather
+  than read as empty: the proposal and acceptance refuse a block without one, and a Campaign whose log has such a
+  promotion escalates before its next proposal, naming the row. Both the runtime-api and nat images have to answer
+  their loaded checks (`2783-runtime`, `2783-nat`) before the fix is relied on.
+- **A suite handed to the product's own runner is banked as handed off, not failed** (#2949): on a product
+  only its own runner runs (SIP-0112 H.26), every `qa.test` banked its emission `emission_status=failed`
+  seconds before the runner passed the task. The router now takes the runner's reading before the bank, and an
+  emission whose hand-off the runner passed is banked `handed_off`. It stays out of every workspace, delivered
+  tree and deliverable, as a failed one does, and the scorecard's `failed_emissions` and the verification-set
+  records no longer count it. A runner that fails the suite, a pass refused on the head, and a suite the image
+  ran and failed still bank `failed`. Stored rows read as they did. The Prefect task run, the agent's activity
+  and `task.failed` still read the hand-off as failed (#3000).
+- **A product's repaired suite is read by the product's own runners** (SIP-0112 H.29, #2827 item 2): patch acceptance
+  found a repaired suite by the stack's collected-test vocabulary, and `nextjs_ts`'s is the scaffold's `__tests__/`
+  rule (#1534). A product made from that blueprint runs under it, so a repair placed where the product's vitest
+  collects it was never retested, and one placed by the scaffold's rule was. Now the dispatched task's runners (their
+  roots and file pattern) decide, and a sample application, or a product with no runner, keeps the stack's reading.
+- **A plan-less product cycle's test author is shown the product** (SIP-0112 H.29, #2827 item 2): the monolithic qa
+  prompt (`request.qa_test.test_validate`, version 6) shows the product's repository view, its map, conventions,
+  checks and runners, as a plan's task is shown it. The scaffold's harness paragraph is now a sample application's
+  block only, and a sample application's prompt renders byte for byte as before. Where the view shows a stack's
+  conventions for a product, the profile's test supplement is left out in their favour, as the developer's is.
+- **The vault's metadata is readable again by its readers on the host** (a regression from PR #2968): the atomic
+  write kept `mkstemp`'s 0600, so every metadata file written after it deployed was unreadable to the release
+  capture, the verification-set driver and triage, which read the vault as another user. Files are 0644 again, as
+  `write_text` left them.
+
+## [2.6.1] — 2026-11-07
+
+The 2.6 line's first patch (`docs/plans/2-6-1-plan.md`): what an operator meets first on 2.6.0, fixed small.
+
+### Fixed
+- **A rebuilt console plugin reaches a browser without emptying its cache** (PRs #2958, #2959, backspring-labs/continuum#4):
+  Continuum 1.0.3 versions each plugin bundle's URL by its content, caches the current one for good and revalidates the
+  rest, and answers 304 for an unchanged file. #2958's Caddy `no-cache` stopgap is removed.
+- **The selected model engine comes back after a reboot** (#2932 ask 1, PR #2962): TensorFold runs `--restart
+  unless-stopped`. The switch's removal, compose's stop and the watchdog's kill all keep a deselected engine down.
+- **A deploy runs the Caddyfile it pulled** (#2960, PR #2963): Caddy mounts the file singly, so a pull never reached it
+  and a reload re-read the old one. Every deploy compares the two and restarts Caddy when they differ.
+- **Home's Create Cycle opens the Cycles create form** (#2909, PR #2964): it called a window function the console never
+  defines. It now hands the request to the Cycles panel, as the Campaigns link to the goals panel does.
+- **The qa briefs show a criterion test that asserts on something it made sure is there** (#2933, PR #2965): a non-empty
+  check before a loop and the suite's own fixture, on both stacks; a qa repair keeps the suite's fixture.
+- **The console's Signal view no longer holds the runtime API for seconds** (#2921, PR #2968): its artifact panels read
+  every page of every Project's artifacts, and each page walked all of a Project's metadata on the event loop, so a
+  5 ms call on Home could take 9 s. The panels read each Project's newest page, and the vault's walk runs in a worker
+  thread, with metadata written whole and renamed into place.
+
+### Moved to 2.7
+- A suite handed to the product's runner reading as handed off rather than failed (#2949's remainder).
+- D1: a criterion that passes on the head on qa's first emission refused to qa rather than abandoned at row 19 (#2933).
+
+## [2.6.0] — 2026-11-07
+
+### Added
+- **The squad is shown its own reading** (SIP-0109 §24dk, #2944, PR #2945): a goal-set Campaign's proposal carries the product's
+  reading of the last increment it accepted. It still reports, and decides nothing.
+- **A product's declared reading of an accepted increment** (SIP-0109 §24dj, #2938, PR #2942): `technical.commands.readings`
+  run on the candidate in the sandbox, and what each one prints is kept on the evaluation and the promotion, and shown in the digest
+  and each open gate's evidence. Report-only: a reading never changes a verdict.
+- **A repository-backed product runs on its own stack** (SIP-0112 H.26, #2937, PR #2941): its development profile is selected
+  from the derived facts at `prepare_cycle`, with its origin and a fingerprint recorded, and a named profile that contradicts
+  its runners is refused. `node_vitest` is new, and `product_neutral` with a `stack_unmatched` gap replaces a silent
+  `python_cli`. The product's runner now reads every failing `tests_pass`, for Python products too, and `test_report.md` says
+  what ran, where and on which runner.
+- **A Project's goal set** (SIP-0115 slice 1, #2884, PR #2899): the goal, expected results with where each is
+  observed, constraints, out of scope, the ordered backlog and candidates, written as immutable numbered revisions
+  with author, reason and `source_ref`. `/api/v1/projects/{id}/goal-set` reads the active revision, `/revisions`
+  the history and one by number, and `POST /revisions` writes the next against an expected revision (409 when
+  another was written first). Read with `cycles:read`, written with `admin:write` only. `squadops goals
+  show|edit|history`; `show` prints YAML that `edit -f` takes back. Migration `2100_project_goal_sets.sql`, the first
+  of SIP-0115's range `2100–2199`.
+- **A Campaign works through its Project's goal set, one backlog item per increment** (SIP-0115 slice 2, #2885;
+  SIP-0109 §24cy, SIP-0115 §10b). A repository-backed Campaign names `objective.goals: {goal_set: <its project>,
+  revision: <n> | current}` or `objective.requirements`, never both and never neither; a pinned revision the goal
+  set doesn't hold, a Project with no goal set, another Project's goal set, or `stop_when` without goals is refused at
+  creation. The proposer is shown the goal, expected results, constraints, out of scope and the backlog with each
+  item's status in this Campaign and the next item; its change request names it (`backlog_item`), and the rails
+  return one naming none or any other (`not_the_next_backlog_item`) before a cycle is spent. Each item's status
+  (`pending`, `proposed`, `in_increment`, `accepted`, `abandoned`, `removed`, and `accepted (removed in rN)` /
+  `accepted (results changed in rN)`) is derived from the control log, never stored, and read at
+  `GET /api/v1/campaigns/{id}/backlog` and `squadops campaigns backlog <id>`. A proposal is bound to the revision it
+  was created under; at its ruling a later revision that moved its item or changed what it serves returns it as
+  `goals_revised`, which spends neither a rejection nor a revision. `stop_when: backlog_done` stops a Campaign at
+  §10 row 3 when every item of the revision read at the decision is accepted, and the decision's row records which.
+- **The console's goals panel** (SIP-0115 slice 4, #2887, PR #2916): a panel of the Projects plugin
+  (`squadops-projects-goals`, in the Projects view) that follows the Project selected in the list, or a Campaign
+  selected anywhere (`squadops:select-campaign`). It shows the goal, expected results with where each is observed,
+  constraints and out of scope; the backlog in the goal set's order with each item's derived status and increment
+  (proposal, version, cycle) in a chosen Campaign of the Project, read from `GET /api/v1/campaigns/{id}/backlog`,
+  and the revision that Campaign reads; the candidates waiting, read-only; and the revision history. A Project with
+  no goal set and a Campaign naming none (`CAMPAIGN_HAS_NO_GOAL_SET`) read as such, not as failures. A viewer
+  holding `admin:write` can edit the goal, expected results' statements, constraints, out of scope and the backlog
+  (reorder, retitle, change what an item serves, add, remove), and with a reason the edit is written as the next
+  revision through the command bus: the new confirm-level `squadops.revise_goal_set`, whose console-app handler
+  posts `POST /api/v1/projects/{id}/goal-set/revisions` against the revision the edit began from. A revision
+  written first by someone else (409 `STALE_GOAL_SET_REVISION`) is said plainly and the edit kept, never retried
+  over. The panel's reads and write are `goals.js`, tested under node (`npm test` in the plugin's `ui/`, run in CI).
+- **The console's Campaigns plugin, read-only** (#2834, the 2.6 plan's Track G and D13): a new plugin,
+  `squadops.campaigns`, in its own Campaigns view. The list has every Project's Campaigns with state, outcome, start
+  and current increment (`#3 · repair`, read from each control log six at a time; a closed Campaign's is read once
+  per page). A Campaign's view shows its objective, what it works from, accepted increments against the target, the
+  current increment and cycle; its open escalations and the proposals waiting for a ruling; the ledger (ruling,
+  verdict, deciding row and each carrying cycle, as `squadops campaigns ledger`); the digest (`campaigns digest`);
+  and the control log's latest rows (`campaigns log`). An unknown Campaign (`CAMPAIGN_NOT_FOUND`), and one with no
+  ledger, escalations or package yet (`PACKAGE_NOT_FOUND`), read as such rather than as failures, and one unreadable
+  part never blanks the rest. It polls every 30 s while open and visible. A Campaign that names a goal set links to
+  the goals panel with that Campaign chosen: `squadops:select-campaign` is kept until the panel mounts, and the
+  Projects view is opened through the shell's own nav entry (`shared/selection.js`), since the pinned shell gives a
+  plugin no way to open another view. The plugin registers no command and writes nothing: launch, rule, pause,
+  resume and abort stay with the operator's broker and the CLI. SIP-0069 §14 records this and names what stays off the
+  console. The reads are `campaigns.js`, tested under node in CI.
+- **The operator's surface** (SIP-0115 slice 5, #2888; §10d; SIP-0109 §24df). The operator's `campaign-supervisor` and
+  `campaign-triage` principals read the goal set and its derived backlog, with no scope changed. **A gate's evidence:**
+  `GET /api/v1/campaigns/{id}/ledger`, which the operator's reviewer reads, names each goal-set version's `backlog_item` and
+  `goals_revision`, and the version an open gate can be on carries `goal_evidence` (the goal, the item and the expected
+  results it serves, at the revision it is bound to). A requirements Campaign's rows are unchanged. **Assessments:**
+  `POST /api/v1/projects/{id}/goal-set/assessments` records the operator's or the owner's judgement of one expected result in
+  a Campaign (`reading`: `met`, `not_met` or `unclear`; `cause` with `not_met`: `app_work`, `framework_defect`,
+  `framework_gap` or `needs_owner`; `issue` with a framework cause; `evidence` by id; `log_seq`, the control-log row the
+  evidence was read at; `source_ref`, the operator's signed statement). It needs no Campaign grant, a completed Campaign takes one, and it is append-only and decides nothing.
+  `GET …/goal-set/assessments` is the history and `GET /api/v1/campaigns/{id}/assessments` how each result stands now
+  (`current`, `stale`, `conflicting` or `unassessed`). Migration `2103_goal_set_assessments.sql`. The Campaigns plugin's
+  placeholder is replaced by that view, and the goals panel shows it on each expected result, with the Campaign's own
+  text where a pinned revision defines the result differently.
+- **A source-backed change can remove a file** (#2612, SIP-0112 H.23). A step removes a file with a `delete:<path>` fence
+  with nothing inside, shown to the steps that may use it. `development.develop` and its repair may remove any text
+  file of the product; `qa.test` and its repair only a test one of the product's runners holds. A path outside the
+  product's tree, a binary or generated file, one the same emission writes, or one outside the step's grant is refused
+  by name, and the emission with it. A removal is stored in order among the writes, later tasks are shown the tree
+  without the file, and delivery patches it out of the candidate: `changed_paths` names it, the product's own checks
+  run without it, and the captured commit and its patch lack it. A repair's removal is taken in the end-of-plan round
+  (H.20) and refused inside the plan, where the verifier can't hold one. A fence reading `delete:` wrote an empty file
+  before. Runs with no pinned source refuse the form.
+- **A regression at a source-backed run's end of plan gets one repair round** (#2613, SIP-0112 H.20). When the
+  product's own checks read `regressed`, the run no longer fails there: the regression enters the plan's correction
+  chain (analyze, decide, repair) through the same budget check and run counter as an in-plan failure, about the
+  plan's last source author. The analysis and the repair read each blocking check as the product's runner read it in
+  the sandbox: its id, exit code and output tails, never a re-run in an agent's image (#2913). The repair is stored as
+  that task's own and the candidate is delivered again; its verification records `repair_of`, and every check that
+  regressed must execute and pass. A spent budget, a round that repairs nothing, or a second regression fails the run
+  as before, the verification naming the checks. One round only, whatever budget remains. Runs with no pinned source
+  are unchanged.
+- **A size preflight at a repository-backed Campaign's start** (#2889; SIP-0112 H.21, SIP-0109 §24db). Before its
+  calibration record is written, every task type the Campaign's increments dispatch (`dispatched_task_steps`, the
+  reading the #2810 guard now shares) is composed on the product's tree at the record's commit and counted by the
+  composer's own estimate with its completion reserve, against the window of the model its squad binds the role to.
+  A binding that can't fit, measured at the least its prompt can be on that tree, refuses the start (409
+  `CALIBRATION_REFUSED`, cause `blocking_gap`, gap `prompt_over_window`), naming each task type, role, model, size,
+  reserve and window, and nothing is written. A model with no known window, a squad or proposal profile that can't
+  be read, and a tree that can't be read or is past 2.4's limits refuse it as `size_unmeasured`. A product that fits
+  starts as before, and a sample application's Campaign is never measured.
+- **Unattended resume** (SIP-0109 §24da, #2891; the 2.6 plan's D6 and D7). A Campaign declares
+  `policy.unattended_resume`: the escalation classes the operator's `campaign-supervisor` principal may resume on its own,
+  `plan_gate` (a plan gate the tier escalated, answered at the gate), `in_cycle_failure` (a `repair` or `retry` after
+  the cycle's own failure, within the per-increment limits) and `launch_blocked` (the relaunch). It is fixed at
+  creation and part of the creation hash when set; an unknown class, including the never-classes (an upstream
+  conflict, a limit's pause, a security finding, the owner's pause), is refused at creation. Anything else the operator
+  asks is refused 403 `RESUME_NOT_DELEGATED` with its reason; every delegated resume and every refusal is a
+  control-log row naming the principal, the class, the escalation and the definition hash (refusal
+  `resume_not_delegated`, migration `2002`), and the digest lists them. The owner's pause revokes the grant until the
+  owner resumes. The supervisor seat's refused resume is now recorded rather than refused unwritten.
+- **A criterion already met is found as soon as its test exists** (#2890; SIP-0109 §24cz, the 2.6 plan's D9). On a
+  repository-backed increment, once the qa task's criterion files are stored on the run, each is run alone on the
+  product's own runner in the sandbox against the campaign branch's head, with no development emission on the tree.
+  One that passes there is already met: the run ends with `criteria_not_checkable` before anything is delivered or
+  judged (a new cycle ending, migration `2003`), and §10's new row 19 returns the increment to a new proposal told
+  which criteria the head meets, counted toward neither `max_unaccepted_increments` nor
+  `max_rejected_proposals_in_row`. The reading is the run's `criterion_head_check` record. Where the check can't run
+  (no sandbox or clone, no profile at the pin, a runner with no test-id reader, a sandbox error) the cycle proceeds
+  as before and the skip is logged with its reason; acceptance's own read stays the last line.
+
+- **A Campaign's close records what contribution is due, and the supervisor opens it** (#2861; SIP-0109 §24dc,
+  SIP-0112 H.22). The row that closes a repository-backed Campaign (its terminal decision, or the abort) records
+  `contribution`: `{due: true, accepted: [cycles]}`, or `{due: false, reason: "no accepted increment: …"}`, derived
+  under the Campaign's lock and outside the request's hash. A close pushes nothing and opens nothing, whatever the
+  deploy holds: the owner chose to drop the automatic open on 2026-11-04, keeping §24ci (b) as ruled. The supervisor
+  opens it: `POST /api/v1/campaigns/{id}/contributions` (`campaigns:manage`, `token` required) or `squadops campaigns
+  contribute <id> --token-from-gh`, through E.4.3's contribution path: the branch's head with the criterion files
+  its increments froze renamed out of the `criterion_` stem and moved off the root (`test_criterion_T1.py` →
+  `tests/test_campaign_<hash>_T1.py`, #2860's interim made the rule), each live one first run on the product's runner
+  in the sandbox where it moved, pushed as `squadops/<campaign>`, never forced, the review request opened, and
+  recorded `pending` as one of the Project's contributions under the Campaign's id (`campaign_id`, `run_id:
+  campaign`), so a sync tracks its merge as any contribution's. Merging stays the owner's. A failed attempt, a moved
+  criterion that doesn't hold among them, is a `contribution_failed` row on the closed Campaign (migration `2004`),
+  and the supervisor's next request tries again.
+- **A read-only signal for accepted Campaign work not yet in a Project's integrated commit** (#2863; SIP-0109 §24dc).
+  `GET /api/v1/projects/{id}/unintegrated-increments` (`cycles:read`) lists each accepted increment the Project's
+  `integrated_upstream_commit` doesn't carry: `campaign_id`, `campaign_state`, `cycle_id`, `title` (its backlog
+  item's, or null), `commit`, `standing` (`not_contributed`, `contribution_pending`, `merged_not_synced` or
+  `contribution_closed`) and `review_url`. A run's own contribution counts beside its Campaign's. An empty list means
+  every one is integrated; a sample application is refused (409 `NO_SOURCE_REPOSITORY`). A forge merge is read only
+  once a sync records it (#2862 isn't built), so until then it stands `contribution_pending`. A request closed
+  unmerged keeps blocking: the owner reopens it on the forge, merges it with a merge commit and re-validates, and
+  `campaigns contribute` can't do that for them. `squadops projects unintegrated <project>`.
+- **Candidates promoted or dropped, and a backlog item split, each a goal-set revision naming its action**
+  (SIP-0115 slice 3, #2886; SIP-0115 §10c). `POST /api/v1/projects/{id}/goal-set/candidates` adds a candidate;
+  `…/candidates/{id}/promote` moves it into the backlog keeping its id, at a position or the end, serving the results
+  named; `…/candidates/{id}/drop` drops it with the reason; `…/backlog/{id}/split` puts two or more new items in its
+  place, inheriting what it served unless they say otherwise. Each is written against an expected revision, answers
+  201, and the revision carries `change` (`candidate_added | candidate_promoted | candidate_dropped | item_split`,
+  with the subject, the position taken, the parts a split produced and the Campaign the operator acted within; migration
+  `2101_goal_set_revision_change.sql`). The owner (`admin:write`) may do each; the operator's supervisor seat
+  (`campaigns:supervise`) adds freely and promotes, drops or splits only within a Campaign the owner has granted it
+  (named in the request; live, on this Project, reading this goal set; `403 NOT_DELEGATED` otherwise), appending a
+  promoted candidate and never reordering (Q41). **The grant** is the owner's, on each Campaign the operator should curate,
+  whoever created it (the owner's ruling of 2026-11-04): `POST /api/v1/campaigns/{id}/goal-delegation`, `squadops
+  campaigns delegate <id> --reason …`, `campaigns:control`, so the supervisor can't grant itself. It is a
+  `goal_delegation_granted` control-log row for the Campaign's life, which a completed Campaign refuses (migration
+  `2102_campaign_goal_delegation.sql`; SIP-0109 §24dd). A split waits (`409 BACKLOG_ITEM_IN_PROGRESS`) while a live Campaign
+  reads the item `proposed` or `in_increment`; the derived backlog reads a split parent as `removed` with
+  `split_into`. `squadops goals candidates|promote|drop|split`.
+
+### Fixed
+- **SquadOps names no external supervisor** (the owner's ruling of 2026-11-07, SIP-0115 §10e): what drives a Campaign from outside is an
+  API client, and the product calls it the operator, in its code, console, messages and the safety guarantee's label. No route,
+  scope or field changed, and a guard holds it.
+- **A qa suite is shown the code it calls** (#2952): a focused `qa.test` and a qa repair see what the suite imports, and the
+  files the task names, from outside its package, counted in the prompt budget. On a product whose suite and helper live apart,
+  qa guessed the helper's field names and a real count read 0. `test_report.md` no longer reads a suite left to the product's
+  runner as a failure (#2949).
+- **A repair cycle keeps the ending its run declared** (SIP-0109 §24cz, #2946): a repair whose test already passed on the head
+  recorded `single_workload_ended`, so the Campaign escalated at row 9 instead of proposing anew at row 19.
+- **A proposal keeps what the product already does inside the criterion that changes it** (#2935, SIP-0109 §24di). BT-2's
+  item was half true on the head, so its proposal wrote the half that held as its own criterion, whose pass on the head
+  abandoned the whole increment at row 19. The product proposal's request now shows the case.
+- **A repaired test that passes on the head no longer abandons a backlog item** (#2933, SIP-0109 §24dh). A qa repair
+  rewrote BT-2's test with a fixture the product filtered out, so its assertions ran over nothing and it passed on the
+  head; row 19 then discarded development's correct change as "already met", and the next proposal was told so. The head
+  doesn't change between a suite's failure and its repair, so that pass is news about the test. A criterion file a repair
+  rewrote is now run on the head before the repair is accepted: passing there refuses the repair, spends the round and
+  tells the next one. A later emission that still passes fails the run instead of abandoning it, and neither reading
+  writes the record the next proposal is briefed from. A first emission that passes on the head stays row 19.
+- **A closed, unmerged Campaign contribution can be dismissed** (#2926, SIP-0109 §24dg; the owner's choice of
+  2026-11-05). It kept blocking the operator's integration gate with no way to clear it. The owner's
+  `POST /api/v1/campaigns/{id}/contribution-dismissal` (`squadops campaigns dismiss-contribution <id> --reason …`,
+  `campaigns:control`) records "this work won't land" as a `contribution_dismissed` control-log row, with who, why and
+  the commit and review request, and the row leaves `GET /api/v1/projects/{id}/unintegrated-increments`. Anything but a
+  closed, unmerged contribution is `409 CONTRIBUTION_NOT_DISMISSABLE`, a retry with its key replays, and nothing is
+  deleted. Re-opening is not built. Migration `2104_campaign_contribution_dismissed.sql`.
+- **A suite that fails on the product's runner is read there, not in the qa image** (#2913, SIP-0112 H.24). When the
+  runner ran a product's suite and it failed, the agent's result stood, so an image that died on a dependency it lacks
+  (Shelfnote's `slugify`, exit 4) stayed the evidence: the analysis called it an environment issue, the repair changed
+  nothing, and the real failure (`PATCH /books/{id}` answering 400) reached neither, which ended the Campaign. The
+  runner's reading now replaces the image's, which stays beside it; a run that didn't exit leaves the agent's result.
+- **The console's API proxies forward the query string** (#2915). `/api/v1/*` and the two chat proxies forwarded the
+  path alone, so through the console's own port `?project_id=` reached the runtime API missing (a 422) and `?limit=`/
+  `?offset=` read as the default page. Hidden on the Spark, where Caddy sends `/api/v1/*` to the runtime API directly.
+- **The backlog says which limit ended a Campaign on an item** (#2911). The ledger's projection of a decision left
+  out its `cause`, so an item a Campaign ended on read "the campaign ended at §10 row 4 (None)"; the ledger's
+  outcome now carries `cause` and the backlog names it. Seen on the Shelfnote Campaign `cmp_5947cfb57197`.
+- **The console's write buttons execute** (#2903, #2904). Every plugin posted `{command_id, params}` to the shell's
+  command route, whose body is `{command_id, args, dry_run, confirmed}` (Continuum v1.0.2), so each handler got `{}`
+  and the bus's 200 `status: failed` passed as success; and no plugin sent `confirmed`, so a confirm-level command
+  (`gate_reject`, `cancel_cycle`, `cancel_run`, `set_active_profile`) was answered `pending` and never ran. The body
+  is built once, in `console/continuum-plugins/shared/commands.js`: it posts `args`, reads the answer's `status`
+  (`success` only; a `failed`, `timeout` or `denied` answer and a handler's relayed API refusal are shown as the
+  failure they are), and on `requires_confirmation` asks the user — the reject and set-active dialogs — and re-posts
+  the same body with `confirmed: true`. The create modal also read the handler's `cycle_id` from the answer's top
+  level rather than its `result`. Guards: no plugin names the route or a `params` key
+  (`tests/unit/console/test_command_bus_bodies.py`), the helper's node tests
+  (`console/continuum-plugins/shared`, `npm test`, now a CI step), and the console app's route entered with the
+  plugins' bodies. SIP-0074 §5.1 and SIP-0069 are unchanged: the behaviour is theirs, restored.
+- **A private Node package that declares a module interface is a package surface,** so a criterion on a product
+  like battle-trainer can name its interface (#2875, PR #2879; SIP-0112 H.17).
+- **The qa plan proposer's worked example is in its product's runner's terms,** pytest or vitest/jest (#2876,
+  PR #2880).
+- **A product's suite the qa image couldn't run is read on the product's own runner,** whatever else failed
+  (#2877, PR #2878; SIP-0112 H.18).
+- **A dev repair's retest is judged on the product's runner:** the failed task's own suite, with the repaired source
+  on the tree, where before the repaired source was read as the suite and nothing was judged (#2881, PR #2898).
+- **A product's suite on its own runner gets the product's whole tree at the pin,** lockfile included, with the
+  run's changes laid over it. Before, an npm product's `npm ci` failed setup on every run (#2900, PR #2902; SIP-0112
+  H.19).
+
+### Documentation
+- **The 2.6 plan adopted** on the owner's rulings of 2026-11-03: battle-trainer is the proving Project (PR #2883).
+- **SIP-0115 Project Goals and Backlog accepted** as 2.6's headline, and the plan's new items filed and placed
+  (PR #2897).
+
+## [2.5.1] — 2026-11-03
+
 **A patch on 2.5, an odd line that is feature-free by rule, carrying one addition by the owner's decision.**
 On 2026-11-03 the owner chose to acknowledge the one feature merged to main during the 2.6 plan's spikes. The tag is
 cut from the tree those spikes ran on, not from a branch of fixes only. #2854 is recorded as a fix: a ruling's notes
@@ -18,7 +1562,8 @@ were recorded and then dropped.
 
 ### Fixed
 
-The 2.6 plan's §0 and §0a spikes found these on `prj-shelfnote` (D11: spike fixes are 2.5.1's).
+The 2.6 plan's §0 and §0a spikes found the first ten on `prj-shelfnote`. The rest are the 2.5 cut's own open
+defects, on a Campaign's path or in the cut's tooling (D11).
 
 - **A product's `qa.test` failing only `tests_pass` in the qa image is judged on the product's own runner** (#2818,
   #2835). A product's suite is re-judged when the qa image fails it beside environment-sensitive checks, and a
@@ -37,6 +1582,33 @@ The 2.6 plan's §0 and §0a spikes found these on `prj-shelfnote` (D11: spike fi
 - **A product's criterion file sits beside its runner's own tests,** and the plan gate refuses a planned file that
   shares a basename with a criterion file or a frozen verifier. A root `test_criterion_T1.py` and a qa test of the
   same name under `tests/` had stopped pytest at collection (#2858, #2859; SIP-0109 §24cw).
+- **A criterion file is never placed under a file name the product already holds elsewhere** in its tree, which
+  would stop pytest at collection (#2860, #2865; SIP-0109 §24cx).
+- **tree-sitter is pinned below 0.26.** 0.26.0 corrupts the tree of a JS/TS file past about 257 lines, or kills
+  the parse worker, so a product's long module had no anchored-edit entities. 0.25.2 parses the same inputs
+  clean (#2814, #2866).
+- **A product's qa run is bounded** (#2817, #2867; SIP-0112 H.16):
+  - The qa image's suite runs under the framework's own, empty pytest configuration, never the product's. A
+    product's `python_files`, `addopts`, `required_plugins`, `filterwarnings = error` or `strict_config` no longer
+    stops or fails it.
+  - A product runner's file pattern names a test only under that runner's roots.
+- **A develop task's typed check on a criterion file the merge gives to qa is resolved as its evaluator reads it:**
+  a command against its `cwd`, a glob against the files. A `frontend_compiles` on it is re-pointed to a file the
+  task keeps, not dropped (#2804, #2868; SIP-0093 §15c).
+- **`qa.test`'s monolithic prompt chooses its validation plan by one rule, shared by the handler and the budget,**
+  and a plan that is also a source file is counted as often as it is shown (#2809, #2869; SIP-0110 §5ap).
+- **A correction repair's call, its anchored-edit retry included, is refused by name over its model's window,**
+  never sent and never truncated past its output instructions (#2813, #2870; SIP-0110 §5aq).
+- **The release records attach scans for held-out step values and goals** as well as credentials, refuses to run
+  with no suite named, and leaves a file out only through a withhold list with reasons (#2830, #2871).
+
+### Documentation
+
+- **The 2.6 plan drafted for outside review,** §0's CLI spike adopted, and §0a's second spike, crew-driven from Buzz
+  on outcome goals (#2832, #2853).
+- **Project Goals and Backlog filed for design review** (#2833), proposed as 2.6's headline.
+- **The v2.5.0 release package:** the cut's evidence, screenshots, the records on the Release, housekeeping (#2831).
+- **The TensorFold 1.x upgrade deferred to 3.x** by the owner, replacing the 2.5 plan's placement in 2.6 (#2829).
 
 ### Security
 

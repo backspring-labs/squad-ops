@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from adapters.auth.keycloak.authz_adapter import KeycloakAuthzAdapter
+from adapters.cycles.factory import create_project_registry
 from adapters.cycles.memory_campaign_registry import MemoryCampaignRegistry
 from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
 from squadops.api.error_handlers import register_domain_error_handlers
@@ -22,6 +23,7 @@ from squadops.api.routes.campaigns import campaigns_router
 from squadops.auth.models import Identity, IdentityType, Role, scopes_for_roles
 from squadops.campaigns.models import CampaignState
 from squadops.campaigns.progress import CampaignProgress
+from tests.fixtures.merge_decisions import merge_decisions_yaml
 from tests.unit.campaigns.builders import campaign, move
 
 pytestmark = pytest.mark.auth
@@ -66,6 +68,7 @@ async def world():
     register_domain_error_handlers(app)
     app.state.campaign_registry = campaigns
     app.state.cycle_registry = MemoryCycleRegistry()
+    app.state.project_registry = create_project_registry("config")
     app.state.artifact_vault = vault
     app.state.campaign_progress = CampaignProgress(
         campaigns=campaigns,
@@ -78,6 +81,7 @@ async def world():
         outcome_section=None,
         intervention_section=None,
         campaign_branch=None,
+        goal_sets=None,
     )
     app.state.authz_port = KeycloakAuthzAdapter()
     await campaigns.create_campaign(
@@ -139,6 +143,7 @@ async def _open_escalation(campaigns, *, ended: str | None = None) -> str:
         stack="fullstack_fastapi_react",
         refused_framing_runs=(),
         answered_on_record={},
+        merge_decisions=merge_decisions_yaml(),
     )
     await campaigns.transition(
         CID,

@@ -18,7 +18,8 @@ runtime-side, at its delivery (§24cd point 6). The decisions are the same modul
   the one delivery verified.
 - **The product's test files** are what the derived profile classes as tests (contract 8's
   ``files.test`` and ``files.test_support``, matched on the whole path), and the criterion files
-  the framework placed (§24cj). Every other tracked file is the product's (``ProductTestSurface``).
+  the framework placed (§24cj), with the page loaders placed beside page criteria's (#2799). Every
+  other tracked file is the product's (``ProductTestSurface``).
 - **A criterion's bundle** is its placed test file, the test files it imports, the package markers
   its directories need, and its runner's support files (§24bv point 3: "frozen with the
   test-support files the profile names"). Its invocation is its runner's one-file argv, the file
@@ -37,6 +38,9 @@ runtime-side, at its delivery (§24cd point 6). The decisions are the same modul
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
+import json
 import logging
 import posixpath
 import sys
@@ -44,15 +48,18 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from squadops.campaigns.acceptance import (
     Discrimination,
     DiscriminationReason,
     FrozenResult,
+    Held,
     RouteResult,
     discrimination_on_runner,
+    discrimination_on_scenario,
     held_on_runner,
+    held_on_scenario,
     increment_acceptance,
 )
 from squadops.campaigns.acceptance_run import (
@@ -69,6 +76,13 @@ from squadops.campaigns.evaluator_trees import (
     candidate_verifier_overlay,
     freeze_bundle,
 )
+from squadops.campaigns.scenario_runs import (
+    Reading,
+    ScenarioRuns,
+    is_scenario_criterion,
+    scenario_bundle,
+)
+from squadops.remote_execution.models import ReadingSide, reading_for_want_of_a_worker
 
 if TYPE_CHECKING:
     from squadops.sandbox.findings import FindingsReading
@@ -78,7 +92,7 @@ logger = logging.getLogger(__name__)
 
 #: The two sides a criterion's file is run on (§8.2): the baseline-evaluator overlay, and the
 #: candidate-verifier overlay.
-BASELINE, CANDIDATE = "baseline", "candidate"
+BASELINE, CANDIDATE = ReadingSide.BASELINE, ReadingSide.CANDIDATE
 
 
 class CandidateNotDelivered(RuntimeError):
@@ -129,6 +143,16 @@ class ProductTestSurface:
         )
 
 
+def with_pass_ids(reader: str | None, argv: tuple[str, ...]) -> tuple[str, ...]:
+    """#3089: ``argv`` with what its test-id reader's run needs to name its passing tests
+    (``findings.PASS_ID_ARGS``), appended after the product's own arguments, so acceptance credits
+    a test by its id among the passes. The product's own command is unchanged everywhere else."""
+    # deferred (pair): squadops.sandbox imports this package at load (its API's seed plan)
+    from squadops.sandbox.findings import PASS_ID_ARGS
+
+    return (*argv, *PASS_ID_ARGS.get(reader or "", ()))
+
+
 def single_file_argv(runner: Any, test_path: str) -> tuple[str, ...]:
     """The runner's one-file argv with ``test_path`` named in it (H.6): ``{path}`` is the file's
     repository-relative path, ``{name}`` its name. Raises ``ValueError`` for a runner that can't
@@ -171,7 +195,7 @@ def freeze_product_bundle(
         ValueError: ``runner`` can't be run on one file.
     """
     surface = surface.for_runner(runner)
-    argv = single_file_argv(runner, test_path)
+    argv = with_pass_ids(runner.test_ids, single_file_argv(runner, test_path))
     bundle = freeze_bundle(criterion_id, tree, test_path, surface, argv)
     markers = _package_markers(test_path, tree, surface)
     if not markers:
@@ -194,11 +218,13 @@ class SandboxTree:
 
     files: Mapping[str, bytes]
     executable: frozenset[str] = frozenset()
-    changes: Mapping[str, bytes] = field(default_factory=dict)
+    #: A file the squad removed is ``None`` here (#2612), as the sandbox's patch takes it.
+    changes: Mapping[str, bytes | None] = field(default_factory=dict)
 
     @property
     def content(self) -> dict[str, bytes]:
-        return {**self.files, **self.changes}
+        merged = {**self.files, **self.changes}
+        return {path: c for path, c in merged.items() if c is not None}
 
     @property
     def file_tree(self) -> FileTree:
@@ -248,22 +274,37 @@ class OverlayRun:
         }
 
 
-def _stages(tree: SandboxTree, overlay: Overlay) -> list[tuple[str, dict, str]]:
-    """Each revision an overlay is cut through, as ``(stage, patch, revision id)``: the checkout,
-    the candidate (the squad's changes, none for the accepted tree) and the overlay. Each id is
-    what the content names (``compute_revision_id``, contract 3), with the executable bits a
-    patch keeps: a file keeps its mode, and a deleted one drops out."""
+class _Stage(NamedTuple):
+    """One revision an overlay is cut through: the patch that cuts it, and the origin the
+    sandbox records for it."""
+
+    name: str
+    origin: str
+    patch: dict
+    revision_id: str
+
+
+def _stages(tree: SandboxTree, overlay: Overlay) -> list[_Stage]:
+    """Each revision an overlay is cut through: the checkout, the candidate (the squad's changes,
+    none for the accepted tree) and the overlay. Each id is what the content names
+    (``compute_revision_id``, contract 3), with the executable bits a patch keeps: a file keeps
+    its mode, and a deleted one drops out."""
     # deferred (pair): squadops.sandbox imports this package at load (its API's seed plan)
-    from squadops.sandbox.models import compute_revision_id
+    from squadops.sandbox.models import RevisionOrigin, compute_revision_id
 
     def named(files: Mapping[str, bytes]) -> str:
         return compute_revision_id(files, tree.executable & files.keys())
 
     content, target = tree.content, overlay.tree.as_dict()
     return [
-        ("checkout", dict(tree.files), named(tree.files)),
-        ("candidate", dict(tree.changes), named(content)),
-        ("overlay", _patch_to(content, target), named(target)),
+        _Stage("checkout", RevisionOrigin.GIT_CHECKOUT, dict(tree.files), named(tree.files)),
+        _Stage("candidate", RevisionOrigin.AGENT_PATCH, dict(tree.changes), named(content)),
+        _Stage(
+            "overlay",
+            RevisionOrigin.ACCEPTANCE_ASSEMBLY,
+            _patch_to(content, target),
+            named(target),
+        ),
     ]
 
 
@@ -273,6 +314,25 @@ def _patch_to(current: Mapping[str, bytes], target: Mapping[str, bytes]) -> dict
     patch: dict[str, bytes | None] = {p: c for p, c in target.items() if current.get(p) != c}
     patch.update({p: None for p in current if p not in target})
     return patch
+
+
+#: How long a declared reading may run: it measures, so it never holds an increment for long.
+READING_TIMEOUT_SECONDS = 300
+
+
+def _last_json_line(output: str) -> tuple[dict[str, Any] | None, str | None]:
+    """A reading's result: the last non-empty line of its output, a JSON object. The sandbox keeps
+    only the output's tail, so a reading says what it found last, and keeps it short."""
+    lines = [line for line in output.splitlines() if line.strip()]
+    if not lines:
+        return None, "the reading printed nothing"
+    try:
+        value = json.loads(lines[-1])
+    except ValueError:
+        return None, f"its last line isn't JSON: {lines[-1][:120]}"
+    if not isinstance(value, dict):
+        return None, "its last line isn't a JSON object"
+    return value, None
 
 
 @dataclass(frozen=True)
@@ -316,10 +376,10 @@ class RunnerAcceptance:
 
         stages = _stages(tree, overlay)
         expected = self.verified_candidate_revision
-        if tree.changes and expected is not None and stages[1][2] != expected:
+        if tree.changes and expected is not None and stages[1].revision_id != expected:
             raise CandidateNotDelivered(
-                f"the candidate's content is revision {stages[1][2]}, and delivery verified "
-                f"{expected}: the tree judged isn't the tree delivered"
+                f"the candidate's content is revision {stages[1].revision_id}, and delivery "
+                f"verified {expected}: the tree judged isn't the tree delivered"
             )
         workspace_id = f"{self.workspace_prefix}{overlay.identity[:12]}"
 
@@ -336,20 +396,15 @@ class RunnerAcceptance:
                 origin=RevisionOrigin.GIT_CHECKOUT,
                 executable=tree.executable,
             )
-            if revision.revision_id != stages[0][2]:
+            if revision.revision_id != stages[0].revision_id:
                 return unexecuted(
                     f"the sandbox seeded {revision.revision_id}, not the checkout "
-                    f"{stages[0][2]}: the overlay wasn't assembled",
+                    f"{stages[0].revision_id}: the overlay wasn't assembled",
                     revision.revision_id,
                 )
-            for name, files, want in stages[1:]:
+            for name, origin, files, want in stages[1:]:
                 if not files:
                     continue
-                origin = (
-                    RevisionOrigin.AGENT_PATCH
-                    if name == "candidate"
-                    else RevisionOrigin.ACCEPTANCE_ASSEMBLY
-                )
                 patched = await self._patched(revision, files, origin)
                 if patched is None or patched.revision_id != want:
                     cut = patched.revision_id if patched is not None else "nothing"
@@ -388,6 +443,57 @@ class RunnerAcceptance:
             if exited
             else (getattr(result, "unavailable_reason", None) or result.outcome or "not run"),
         )
+
+    async def read(
+        self, reading_id: str, argv: tuple[str, ...], tree: SandboxTree
+    ) -> dict[str, Any]:
+        """#2938: a declared reading of ``tree``, the candidate. It reports and never decides, so
+        nothing about it can fail an increment: whatever goes wrong becomes the record's ``error``,
+        and the run carries on to its verdict."""
+        # deferred (pair): as ``run``
+        from squadops.sandbox.models import CommandOutcome, RevisionOrigin
+
+        record: dict[str, Any] = {"id": reading_id, "argv": list(argv), "reading": None}
+        digest = hashlib.sha256(reading_id.encode()).hexdigest()[:12]
+        workspace_id = f"{self.workspace_prefix}read-{digest}"
+        try:
+            await self.sandbox.release_workspace(workspace_id)
+            try:
+                revision = await self.sandbox.seed_workspace(
+                    workspace_id,
+                    dict(tree.files),
+                    origin=RevisionOrigin.GIT_CHECKOUT,
+                    executable=tree.executable,
+                )
+                if tree.changes:
+                    patched = await self._patched(
+                        revision, dict(tree.changes), RevisionOrigin.AGENT_PATCH
+                    )
+                    if patched is None:
+                        return {**record, "error": "the candidate couldn't be assembled"}
+                    revision = patched
+                result = await self.sandbox.run_declared_command(
+                    revision=revision,
+                    command=argv,
+                    working_dir=self.setup.working_directory,
+                    setup=self.setup.setup,
+                    timeout_seconds=READING_TIMEOUT_SECONDS,
+                )
+            finally:
+                await self.sandbox.release_workspace(workspace_id)
+        except Exception as e:  # a measurement never fails what it measures
+            logger.warning("product_reading_failed", extra={"reading": reading_id}, exc_info=True)
+            return {**record, "error": f"{type(e).__name__}: {e}"[:300]}
+        if not (result.ran and result.outcome == CommandOutcome.EXITED):
+            why = getattr(result, "unavailable_reason", None) or result.outcome or "not run"
+            return {**record, "error": str(why)[:300]}
+        reading, error = _last_json_line(result.stdout_tail)
+        return {
+            **record,
+            "exit_code": result.exit_code,
+            "reading": reading,
+            **({"error": error} if error else {}),
+        }
 
     async def _patched(
         self, base: WorkspaceRevision, files: dict, origin: str
@@ -524,6 +630,177 @@ async def _discriminated(
     return decided, bundle, tuple(sides)
 
 
+def _readings(*readings: Reading) -> dict[str, Any]:
+    """The readings as the evaluation keeps them: each side's records document, or why there is
+    none."""
+    kept: dict[str, Any] = {
+        str(r.side): r.document if r.document is not None else {"not_read": r.why} for r in readings
+    }
+    reused = [str(r.side) for r in readings if r.reused]
+    if reused:
+        # #3044 2b: credited from the baseline step's stored reading, not played at delivery.
+        kept["reused"] = reused
+    return kept
+
+
+async def _scenario_discriminated(
+    scenarios: ScenarioRuns | None,
+    criterion: NewCriterion,
+    *,
+    accepted: SandboxTree,
+    candidate: SandboxTree,
+    surface: ProductTestSurface,
+    declarations: FileTree,
+    approved_digest: str | None,
+) -> tuple[Discrimination, VerifierBundle | None, dict[str, Any]]:
+    """One new scenario criterion (§8.2, #3053): its declaration frozen as a one-file bundle from
+    ``declarations``, the approved change request's (§24es), played on the baseline-evaluator and
+    candidate-verifier overlays, and read by ``discrimination_on_scenario``. Anything unread is
+    ``not_run`` with why.
+
+    The overlays lay the bundle onto a tree staged for the play. That tree is the evaluation's,
+    never one the product is contributed from."""
+    criterion_id = criterion.criterion_id
+
+    def not_run(why: str) -> Discrimination:
+        return Discrimination(criterion_id, False, DiscriminationReason.NOT_RUN, detail=why)
+
+    bundle = scenario_bundle(criterion_id, declarations)
+    if bundle is None:
+        why = f"the approved change request placed no scenario at {criterion.test_path}"
+        return not_run(why), None, {}
+    if scenarios is None:
+        return not_run("this runtime binds no remote execution"), bundle, {}
+    scenario, why = scenarios.scenario(bundle, approved_digest)
+    if scenario is None:
+        return not_run(why), bundle, {}
+    baseline_overlay = candidate_verifier_overlay(accepted.file_tree, bundle, surface).tree
+    # #3044 2b: the baseline step's reading, when it is credited for this very overlay, stands
+    # for the baseline; otherwise the baseline is played now.
+    on_baseline = scenarios.credited_baseline(
+        criterion_id, baseline_overlay, scenario
+    ) or await scenarios.read(criterion_id, BASELINE, baseline_overlay, scenario)
+    on_candidate = await scenarios.read(
+        criterion_id,
+        CANDIDATE,
+        candidate_verifier_overlay(candidate.file_tree, bundle, surface).tree,
+        scenario,
+    )
+    readings = _readings(on_baseline, on_candidate)
+    unread = on_baseline.why or on_candidate.why
+    if unread:
+        return not_run(unread), bundle, readings
+    decided = discrimination_on_scenario(
+        criterion_id,
+        scenario,
+        on_baseline.revision,
+        on_candidate.revision,
+        on_baseline.document,
+        on_candidate.document,
+    )
+    # #3045, #3192: unread only because a side's operation was taken by no worker, or by one
+    # whose tool wasn't ready to run it.
+    if decided.reason is DiscriminationReason.NOT_RUN and any(
+        reading_for_want_of_a_worker(r.document) for r in (on_baseline, on_candidate)
+    ):
+        decided = dataclasses.replace(decided, unavailable=True)
+    return decided, bundle, readings
+
+
+async def _scenario_held(
+    scenarios: ScenarioRuns | None,
+    criterion: FrozenCriterion,
+    *,
+    subject_id: str,
+    tree: SandboxTree,
+    surface: ProductTestSurface,
+) -> tuple[FrozenResult, dict[str, Any]]:
+    """An earlier increment's scenario (§8.1, #3053), replayed on the candidate-verifier overlay
+    and read by ``held_on_scenario``. A missing bundle, or nothing to ask with, is blocked."""
+    candidate = tree.file_tree
+    bundle = criterion.bundle
+
+    def result(held: Held, detail: str, unavailable: bool = False) -> FrozenResult:
+        address = bundle.address if bundle is not None else None
+        return FrozenResult(
+            subject_id, criterion.criterion_id, candidate.identity, address, held, detail,
+            unavailable,
+        )  # fmt: skip
+
+    if bundle is None:
+        return result(Held.BLOCKED_UNVERIFIED, "the verifier bundle is missing"), {}
+    if scenarios is None:
+        return result(Held.BLOCKED_UNVERIFIED, "this runtime binds no remote execution"), {}
+    scenario, why = scenarios.scenario(bundle)
+    if scenario is None:
+        return result(Held.BLOCKED_UNVERIFIED, why), {}
+    reading = await scenarios.read(
+        criterion.criterion_id,
+        CANDIDATE,
+        candidate_verifier_overlay(candidate, bundle, surface).tree,
+        scenario,
+    )
+    if reading.document is None:
+        return result(Held.BLOCKED_UNVERIFIED, reading.why), _readings(reading)
+    held, detail = held_on_scenario(scenario, reading.revision, reading.document)
+    unavailable = held is Held.BLOCKED_UNVERIFIED and reading_for_want_of_a_worker(reading.document)
+    return result(held, detail, unavailable), _readings(reading)
+
+
+def increment_surface(
+    profile: Any,
+    *,
+    new: Iterable[Any],
+    frozen: Iterable[Any],
+    replaced: Iterable[Any],
+    placed_support: Iterable[str],
+    retired: Iterable[str] = (),
+) -> ProductTestSurface:
+    """The increment's test surface (§24cj): the profile's tests, and every file the framework
+    placed for the increment's criteria (new, frozen less ``retired``, replaced) and beside them
+    (the page loaders). An overlay keeps none of the tree's own copies of these. The one rule
+    delivery's evaluation and the baseline step's scenario overlay are built by, so a reading
+    taken before development binds to the revision delivery judges (#3053, #3044 2b)."""
+    retired = frozenset(retired)
+    placed = {c.test_path for c in new}
+    placed |= {c.test_path for c in frozen if c.criterion_id not in retired}
+    placed |= {c.test_path for c in replaced} | set(placed_support)
+    return ProductTestSurface.of(profile, placed)
+
+
+def _renewed(
+    runs: RunnerAcceptance,
+    replaced: Iterable[NewCriterion],
+    *,
+    candidate: SandboxTree,
+    surface: ProductTestSurface,
+    declarations: FileTree,
+) -> list[FrozenCriterion]:
+    """§8.1: "the old bundle is retired and the new one frozen." Each replaced verifier frozen
+    anew: a scenario's as its one-file declaration from ``declarations``, the approved change
+    request's (§24es), and a test's from the candidate on its runner. A replacement that isn't
+    carried whole has no bundle, and is blocked like a missing one."""
+    renewed = []
+    for criterion in replaced:
+        runner = runs.profile.runner_for(criterion.test_path)
+        bundle = None
+        if is_scenario_criterion(criterion.criterion_id, criterion.test_path):
+            bundle = scenario_bundle(criterion.criterion_id, declarations)
+        elif runner is not None and runner.single_file_argv is not None:
+            try:
+                bundle = freeze_product_bundle(
+                    criterion.criterion_id,
+                    candidate.file_tree,
+                    criterion.test_path,
+                    surface,
+                    runner,
+                )
+            except BundleIncomplete:
+                bundle = None
+        renewed.append(FrozenCriterion(criterion.criterion_id, criterion.test_path, bundle))
+    return renewed
+
+
 async def evaluate_on_runner(
     runs: RunnerAcceptance,
     *,
@@ -535,6 +812,10 @@ async def evaluate_on_runner(
     retired: Iterable[str],
     routes: Sequence[RouteResult],
     replaced: Iterable[NewCriterion] = (),
+    placed_support: Iterable[str] = (),
+    scenarios: ScenarioRuns | None = None,
+    approved_digests: Mapping[str, str] | None = None,
+    scenario_declarations: Mapping[str, str] | None = None,
 ) -> tuple[IncrementEvaluation, tuple[OverlayRun, ...]]:
     """The increment's acceptance on the product's runner (§8, §24cd point 6): discrimination,
     accumulated acceptance and the profile's routes, as ``acceptance_run.evaluate_increment``
@@ -542,49 +823,73 @@ async def evaluate_on_runner(
     rendered on the candidate (``execution.product_routes``, §24co): empty where it names none.
 
     ``replaced`` is each frozen criterion whose verifier the change request replaces, at its own
-    test file (§8.1): frozen anew from the candidate and run as a frozen criterion is."""
+    test file (§8.1): frozen anew from the candidate and run as a frozen criterion is.
+
+    ``placed_support`` is the framework's files the change request placed beside its criteria's
+    tests, the page loaders (#2799): test files, as the placed criterion files are, so a bundle
+    whose test imports one is frozen with it, and the baseline's overlay takes it from the bundle,
+    since the accepted tree has none.
+
+    A scenario criterion (``scenario_runs.is_scenario_criterion``, #3053) is never run as a test:
+    its declaration is frozen as a one-file bundle and played through ``scenarios``, a new one
+    on both sides and an earlier one on the candidate. ``approved_digests`` is each new scenario
+    criterion's digest as its change request froze it, and ``scenario_declarations`` each one's
+    declaration by its path, as the change request placed it (``increment_scenario_files``). The
+    candidate holds none (§24es, #3468): a declaration is the framework's record, and no tree
+    the product is contributed from carries it."""
     new, replaced = tuple(new), tuple(replaced)
+    approved_digests = approved_digests or {}
+    declarations = FileTree.of(scenario_declarations or {})
     retired = frozenset(retired)
     frozen = tuple(c for c in frozen if c.criterion_id not in retired)
-    placed = {c.test_path for c in new} | {c.test_path for c in frozen}
-    placed |= {c.test_path for c in replaced}
-    surface = ProductTestSurface.of(runs.profile, placed)
+    surface = increment_surface(
+        runs.profile, new=new, frozen=frozen, replaced=replaced, placed_support=placed_support
+    )
     discriminations: list[Discrimination] = []
     bundles: dict[str, VerifierBundle] = {}
     done: list[OverlayRun] = []
+    readings: dict[str, dict[str, Any]] = {}
     for criterion in new:
-        decided, bundle, made = await _discriminated(
-            runs, criterion, accepted=accepted, candidate=candidate, surface=surface
-        )
+        if is_scenario_criterion(criterion.criterion_id, criterion.test_path):
+            decided, bundle, read = await _scenario_discriminated(
+                scenarios,
+                criterion,
+                accepted=accepted,
+                candidate=candidate,
+                surface=surface,
+                declarations=declarations,
+                approved_digest=approved_digests.get(criterion.criterion_id),
+            )
+            if read:
+                readings[criterion.criterion_id] = read
+            made: tuple[OverlayRun, ...] = ()
+        else:
+            decided, bundle, made = await _discriminated(
+                runs, criterion, accepted=accepted, candidate=candidate, surface=surface
+            )
         discriminations.append(decided)
         if bundle is not None:
             bundles[criterion.criterion_id] = bundle
         done.extend(made)
 
-    # §8.1: "the old bundle is retired and the new one frozen." A replacement the candidate does
-    # not carry whole has no bundle, and is blocked like a missing one.
-    renewed = []
-    for criterion in replaced:
-        runner = runs.profile.runner_for(criterion.test_path)
-        bundle = None
-        if runner is not None and runner.single_file_argv is not None:
-            try:
-                bundle = freeze_product_bundle(
-                    criterion.criterion_id,
-                    candidate.file_tree,
-                    criterion.test_path,
-                    surface,
-                    runner,
-                )
-            except BundleIncomplete:
-                bundle = None
-        if bundle is not None:
-            bundles[criterion.criterion_id] = bundle
-        renewed.append(FrozenCriterion(criterion.criterion_id, criterion.test_path, bundle))
+    renewed = _renewed(
+        runs, replaced, candidate=candidate, surface=surface, declarations=declarations
+    )
+    bundles.update({c.criterion_id: c.bundle for c in renewed if c.bundle is not None})
+    every = (*frozen, *renewed)
+    on_runner = [c for c in every if not is_scenario_criterion(c.criterion_id, c.test_path)]
     held, made = await frozen_on_runner(
-        runs, subject_id=increment_id, tree=candidate, frozen=(*frozen, *renewed), surface=surface
+        runs, subject_id=increment_id, tree=candidate, frozen=on_runner, surface=surface
     )
     done.extend(made)
+    for earlier in every:
+        if is_scenario_criterion(earlier.criterion_id, earlier.test_path):
+            result, read = await _scenario_held(
+                scenarios, earlier, subject_id=increment_id, tree=candidate, surface=surface
+            )
+            held = (*held, result)
+            if read:
+                readings[earlier.criterion_id] = read
     held = changed_verifiers_blocked(held, list(frozen), candidate.file_tree)
     routes = tuple(routes)
     return (
@@ -594,6 +899,7 @@ async def evaluate_on_runner(
             frozen=held,
             routes=routes,
             new_bundles=bundles,
+            scenario_readings=readings,
         ),
         tuple(done),
     )
@@ -610,6 +916,7 @@ __all__ = [
     "SandboxTree",
     "evaluate_on_runner",
     "freeze_product_bundle",
+    "increment_surface",
     "frozen_on_runner",
     "single_file_argv",
 ]

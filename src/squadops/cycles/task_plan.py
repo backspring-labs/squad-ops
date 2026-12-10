@@ -21,13 +21,16 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from squadops.capabilities import skillsets
 from squadops.capabilities.assembly_notes import RETIRED_HANDOFF_DOCUMENT
 from squadops.capabilities.context_assembly import get_context_contract
 from squadops.capabilities.handlers.build_profiles import (
     ROUTING_BUILDER_PRESENT,
     ROUTING_FALLBACK_NO_BUILDER,
 )
+from squadops.capabilities.operation_supply import OperationSupplyError, scenario_operation
 from squadops.capabilities.reasoning_policy import REASONING_OVERRIDE_KEY
+from squadops.cycles import pulse_verification
 from squadops.cycles.acceptance_check_spec import (
     CHECK_ASSERTION_KINDS,
     CHECK_CLIENT_MOCK_SURFACE,
@@ -47,6 +50,7 @@ from squadops.cycles.fill_slot_integrity import declared_route_signatures
 from squadops.cycles.implementation_plan import (
     ImplementationPlan,
     TypedCheck,
+    planner_build_task_types,
     resolve_contract_refs,
 )
 from squadops.cycles.manifest_authoring import (
@@ -66,6 +70,7 @@ from squadops.cycles.models import (
 )
 from squadops.cycles.profile_utils import validate_reasoning_override
 from squadops.cycles.proposed_role_tasks import role_to_id
+from squadops.remote_execution.scenario import canonical_text, scenario_digest
 from squadops.stacks.response_shape import declared_field_kinds
 from squadops.stacks.scaffold import (
     InterfaceManifest,
@@ -89,7 +94,13 @@ from squadops.stacks.verification_scaffold_emission import (
     slot_subject_surfaces,
 )
 from squadops.tasks.models import TaskEnvelope
-from squadops.tasks.task_types import TaskType, authors_qa_suite, authors_source
+from squadops.tasks.task_types import (
+    TaskType,
+    authors_qa_suite,
+    authors_source,
+    fails_without_correction,
+    runs_an_operation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -344,6 +355,10 @@ _REPAIR_STEPS_BY_FAILED_TASK_TYPE: dict[str, list[tuple[str, str]]] = {
     TaskType.BUILDER_ASSEMBLE: [
         (TaskType.BUILDER_ASSEMBLE_REPAIR, "builder"),
     ],
+    # SIP-0117 R4.4: a remote operation authors nothing, so its failure is the application's,
+    # and the dev repair is its route for every locus. Stated here rather than left to the
+    # ``.get`` default below, which would give the same steps without saying why.
+    TaskType.QA_RUN_REMOTE_OPERATION: REPAIR_TASK_STEPS,
 }
 
 # #568: repair sequences reachable ONLY when the failure locus is the failed
@@ -366,11 +381,33 @@ def repairs_revising(task_type: str) -> tuple[str, ...]:
     """The repair task types that revise ``task_type``'s own output (SIP-0110 Appendix A §3.7;
     #2178), read from the two tables above: its own-artifact repair, else its declared repair.
     None for a type with neither: the default chain repairs the application, not that type's
-    output, so a task instruction for the type never reaches it."""
+    output, so a task instruction for the type never reaches it.
+
+    None for a type that runs an operation, too (#3030). It authors nothing, so no repair
+    revises its output: its entry in the declared table says where its failure is routed
+    (SIP-0117 R4.4), and the repair it names revises the application."""
+    if runs_an_operation(task_type):
+        return ()
     steps = _REPAIR_STEPS_BY_FAILED_TASK_TYPE_OWN_ARTIFACT.get(
         task_type
     ) or _REPAIR_STEPS_BY_FAILED_TASK_TYPE.get(task_type, [])
     return tuple(step for step, _ in steps)
+
+
+def revised_task_type(task_type: str) -> str | None:
+    """The task type whose own output a dispatch of ``task_type`` revises, when it is a repair:
+    ``repairs_revising`` read the other way. ``None`` for a task type that is no such repair.
+
+    SIP-0116 §7.1 loads a repair's skills by it: a repair revises the output of one step, and
+    it is given that step's guidance. A repair type that revised two steps' outputs would
+    have no one answer, so the tables are refused here if they ever say so."""
+    revised = [t.value for t in TaskType if task_type in repairs_revising(t.value)]
+    if len(revised) > 1:
+        raise ValueError(
+            f"{task_type} is declared as the repair of more than one task type's own output "
+            f"({', '.join(revised)}); a repair revises one"
+        )
+    return revised[0] if revised else None
 
 
 def own_artifact_role(failed_task_type: str) -> str | None:
@@ -734,7 +771,12 @@ def _inject_increment_indexes(
     - §8.1: each new criterion's own test file, which a qa task must write.
     """
     if footprint:
-        claimable = [p for p in footprint if p not in scaffold_frozen]
+        # deferred (cycle): campaigns.increment_tree loads this module
+        from squadops.campaigns.change_request import is_scenario_path
+
+        # #3044: a scenario criterion's declaration is the framework's, so it is offered to no
+        # task: the plan gate refuses one that names it (``validate_increment_scenario_files``).
+        claimable = [p for p in footprint if p not in scaffold_frozen and not is_scenario_path(p)]
         regenerated = [p for p in footprint if p in scaffold_frozen]
         if claimable:
             inputs["increment_footprint_index"] = "\n".join(f"- `{p}`" for p in claimable)
@@ -758,6 +800,12 @@ def _inject_increment_indexes(
         from squadops.campaigns.increment_tree import test_scope_lines
 
         inputs["increment_test_scope_index"] = test_scope_lines(test_scope)
+        # #3081: the criteria a scenario checks, so the plan gives none of them a test.
+        if test_scope.get("scenario_criteria"):
+            # deferred (cycle): campaigns.increment_tree loads this module
+            from squadops.campaigns.increment_tree import scenario_criteria_lines
+
+            inputs["increment_scenario_criteria_index"] = scenario_criteria_lines(test_scope)
         # SIP-0109 §24cp: the pages the change adds and the anchor each view renders, so the plan
         # gives the view's task the anchor acceptance reads the page for.
         if test_scope.get("views"):
@@ -775,9 +823,12 @@ def _increment_criterion_files(
     if not change_request:
         return ()
     # deferred (cycle): campaigns.increment_tree loads this module
-    from squadops.campaigns.increment_tree import increment_criterion_files
+    from squadops.campaigns.increment_tree import increment_criterion_files, suite_criterion_files
 
-    return increment_criterion_files(change_request, scaffold_stack_for(resolved_config))
+    # #3044: a scenario's file is the framework's, run by its provider, so no qa task writes it.
+    return suite_criterion_files(
+        increment_criterion_files(change_request, scaffold_stack_for(resolved_config))
+    )
 
 
 #: The workloads of an increment cycle that are handed its approved change request.
@@ -824,21 +875,142 @@ def _increment_evaluation(
     change_request: str | None,
     interface_manifest: InterfaceManifest | None,
 ) -> _IncrementEvaluation:
-    if run.workload_type != WorkloadType.IMPLEMENTATION or not change_request:
+    steps = _increment_evaluation_steps(run.workload_type, resolved_config, change_request)
+    if not steps:
         return _IncrementEvaluation()
     # deferred (cycle): campaigns.increment_tree loads this module
-    from squadops.campaigns.increment_tree import increment_basis, increment_evaluation_inputs
+    from squadops.campaigns.increment_tree import increment_evaluation_inputs
+
+    return _IncrementEvaluation(
+        steps=steps,
+        # No step is read without a change request.
+        inputs=increment_evaluation_inputs(
+            resolved_config, change_request or "", interface_manifest
+        ),
+    )
+
+
+def _increment_evaluation_steps(
+    workload_type: str | None, resolved_config: Mapping[str, Any], change_request: str | None
+) -> tuple[tuple[str, str], ...]:
+    """The evaluation step an increment's run ends in (SIP-0109 §8), or none: the plan's reading
+    and :func:`dispatched_task_steps`'."""
+    if workload_type != WorkloadType.IMPLEMENTATION or not change_request:
+        return ()
+    # deferred (cycle): campaigns.increment_tree loads this module
+    from squadops.campaigns.increment_tree import increment_basis
 
     basis = increment_basis(resolved_config)
     if basis is not None and basis.evaluated_at_delivery:
         # SIP-0109 §24cd point 6: a repository-backed increment is judged at its delivery, on the
         # product's runner in the sandbox (``execution.product_acceptance``), never in a role's
         # container, which holds no product toolchain.
-        return _IncrementEvaluation()
-    return _IncrementEvaluation(
-        steps=((TaskType.QA_EVALUATE_INCREMENT, "qa"),),
-        inputs=increment_evaluation_inputs(resolved_config, change_request, interface_manifest),
-    )
+        return ()
+    return ((TaskType.QA_EVALUATE_INCREMENT, "qa"),)
+
+
+#: How a cycle dispatches a task type (:class:`DispatchedStep`).
+DISPATCHED_BY_WORKLOAD = "workload"
+DISPATCHED_BY_CORRECTION = "correction"
+DISPATCHED_BY_REPAIR = "repair"
+DISPATCHED_BY_PULSE = "pulse"
+
+
+@dataclass(frozen=True)
+class DispatchedStep:
+    """A task type a cycle can dispatch (#2810, #2889): the role it is dispatched to, and how:
+    ``workload``, a step of workload ``workload``'s plan; ``correction``, a step of every
+    correction round; ``repair``, a repair the tables route a failure of ``repairs`` to; ``pulse``,
+    the pulse-check repair chain."""
+
+    role: str
+    origin: str
+    workload: str | None = None
+    #: For a repair, the failed task types the tables route to it, in the order they were read.
+    repairs: tuple[str, ...] = ()
+    #: Whether its envelope names files: a build step's names its plan task's expected artifacts,
+    #: and a repair's the failed task's.
+    names_files: bool = False
+
+
+def dispatched_task_steps(
+    resolved_config: Mapping[str, Any], roster: SquadProfile, *, source_backed: bool
+) -> dict[str, DispatchedStep]:
+    """Every task type a cycle of ``resolved_config`` on ``roster`` can dispatch, read from the
+    profile and the tables the executor dispatches by, never written down (#2810): each workload's
+    steps, its plan's build task types, an increment's evaluation, the correction steps the
+    profile declares, every repair the repair tables route a failure to, and the pulse-check
+    repair chain where the profile declares pulse checks. The first way a type is reached names
+    it. The size preflight renders each (#2889); the #2810 guard composes each."""
+    found: dict[str, DispatchedStep] = {}
+
+    def add(task_type: str, step: DispatchedStep) -> None:
+        found.setdefault(str(task_type), step)
+
+    for entry in resolved_config.get("workload_sequence") or []:
+        workload = entry["type"]
+        for task_type, role in _workload_task_steps(
+            workload, resolved_config, roster, source_backed=source_backed
+        ):
+            names_files = task_type in _BUILD_TASK_TYPES
+            add(
+                task_type,
+                DispatchedStep(role, DISPATCHED_BY_WORKLOAD, workload, names_files=names_files),
+            )
+    failing = [t for t in found if not fails_without_correction(t)]
+    for task_type, role in correction_task_steps(resolved_config):
+        add(task_type, DispatchedStep(role, DISPATCHED_BY_CORRECTION))
+    routed: dict[str, tuple[str, list[str]]] = {}
+    for failed_type in failing:
+        for locus in (None, *_failure_loci()):
+            for task_type, role in repair_steps_for(failed_type, locus):
+                _role, sources = routed.setdefault(str(task_type), (role, []))
+                if failed_type not in sources:
+                    sources.append(failed_type)
+    for task_type, (role, sources) in routed.items():
+        add(
+            task_type,
+            DispatchedStep(role, DISPATCHED_BY_REPAIR, repairs=tuple(sources), names_files=True),
+        )
+    if resolved_config.get("pulse_checks"):
+        for task_type, role in pulse_verification.REPAIR_TASK_STEPS:
+            add(task_type, DispatchedStep(role, DISPATCHED_BY_PULSE))
+    return found
+
+
+def _workload_task_steps(
+    workload: str, resolved_config: Mapping[str, Any], roster: SquadProfile, *, source_backed: bool
+) -> list[tuple[str, str]]:
+    """Workload ``workload``'s steps, each with its role: its own, any build task type its plan's
+    author may be offered on this squad (SIP-0086), and an increment's evaluation (SIP-0109 §8)."""
+    # deferred (cycle): campaigns.increment_tree loads this module
+    from squadops.campaigns.increment_tree import is_increment
+
+    steps, _builder = _resolve_workload_steps(
+        workload, roster, set(served_roles(roster)), dict(resolved_config),
+        source_backed=source_backed,
+    )  # fmt: skip
+    typed = [(str(t), role) for t, role in steps]
+    if resolved_config.get("implementation_plan") and any(
+        t in _BUILD_TASK_TYPES for t, _role in typed
+    ):
+        roles = dict(BUILD_TASK_STEPS) | dict(BUILDER_ASSEMBLY_TASK_STEPS)
+        offered = planner_build_task_types(
+            offer_builder=builder_assembles(roster, resolved_config, source_backed=source_backed)
+        )
+        typed += [(str(t), roles[t]) for t in sorted(offered)]
+    in_increment = is_increment(resolved_config) and workload in _CHANGE_REQUEST_WORKLOADS
+    # The evaluation reads only whether the run has a change request, which an increment's has.
+    change = "an increment's change request" if in_increment else None
+    typed += [
+        (str(t), role) for t, role in _increment_evaluation_steps(workload, resolved_config, change)
+    ]
+    return typed
+
+
+def _failure_loci() -> list[str]:
+    """Every failure locus ``FailureLocus`` names, so a locus added there is routed here too."""
+    return [v for k, v in vars(FailureLocus).items() if k.isupper() and isinstance(v, str)]
 
 
 def _increment_inputs(
@@ -1420,6 +1592,96 @@ def _resolve_cycle_reasoning(cycle: Cycle) -> str | None:
 
 
 @dataclass(frozen=True)
+class ScenarioOperationStep:
+    """#3044: a step the framework appends to run one scenario criterion. Its operation is the
+    one the cycle's record offers a scenario (``operation_supply.scenario_operation``), and its
+    scenario is the criterion's, frozen in the approved change request."""
+
+    task_type: str
+    role: str
+    criterion_id: str
+    operation: Mapping[str, str]
+    operation_scenario: Mapping[str, Any]
+
+
+def _scenario_operation_steps(
+    cycle: Cycle, change_request: str | None
+) -> tuple[ScenarioOperationStep, ...]:
+    """One operation step per scenario criterion of the approved change request (#3044), in the
+    request's order, appended after the plan's body has built the candidate; ``()`` for a
+    request with none, or no request.
+
+    The declaration was checked against the supplier's kept vocabulary when the proposal was
+    validated, and the stored request is hash-checked on load, so its text is the frozen one.
+    The provider checks it again before it runs anything. A cycle whose record offers no single
+    supplier of a scenario's operation raises: the proposal's rails would have refused it."""
+    if not change_request:
+        return ()
+    # deferred (cycle): campaigns.increment_tree loads this module
+    from squadops.campaigns.change_request import (
+        SurfaceKind,
+        load_stored_change_request,
+        scenario_criterion_path,
+    )
+
+    request = load_stored_change_request(change_request)
+    criteria = [c for c in request.criteria if c.surface_kind is SurfaceKind.SCENARIO]
+    if not criteria:
+        return ()
+    try:
+        supplied = scenario_operation(cycle.skillset_record, skillsets.packaged_skillsets())
+    except OperationSupplyError as e:
+        raise CycleError(
+            f"cycle {cycle.cycle_id}'s change request names scenario criteria "
+            f"({', '.join(c.id for c in criteria)}), and none can be run: {e}"
+        ) from e
+    operation = {
+        "contract": supplied.contract,
+        "mode": supplied.mode,
+        "role": supplied.role,
+        "skillset": supplied.skillset,
+        "skillset_digest": supplied.skillset_digest,
+    }
+    steps = []
+    for c in criteria:
+        assert c.scenario is not None  # the rails refuse a scenario criterion without one
+        text = canonical_text(c.scenario)
+        steps.append(
+            ScenarioOperationStep(
+                task_type=TaskType.QA_RUN_REMOTE_OPERATION,
+                role=supplied.role,
+                criterion_id=c.id,
+                operation=operation,
+                operation_scenario={
+                    "scenario_id": c.scenario["scenario_id"],
+                    "digest": scenario_digest(text),
+                    "assertions": [a["id"] for a in c.scenario["assertions"]],
+                    "named_assertion": c.scenario["named_assertion"],
+                    "path": scenario_criterion_path(c.id),
+                    # The framework lays it into the step's workspace at dispatch.
+                    "document": text,
+                },
+            )
+        )
+    return tuple(steps)
+
+
+def _scenario_step_inputs(
+    step: Any, agent_id: str, implementation_artifacts: list[str]
+) -> dict[str, Any]:
+    """A scenario step's own inputs (SIP-0117 R4.4): what its handler runs, and the surface a
+    failed assertion's repair is aimed at, as a plan task naming a contract carries them.
+    ``{}`` for every other step."""
+    if not isinstance(step, ScenarioOperationStep):
+        return {}
+    return {
+        "operation": {**step.operation, "agent_id": agent_id},
+        "operation_scenario": dict(step.operation_scenario),
+        "implementation_artifacts": implementation_artifacts,
+    }
+
+
+@dataclass(frozen=True)
 class _PlanFacts:
     """What every envelope of one run is built from, read once per run (#1994, the extraction
     map's §4e step 5a): the resolved config with a re-roll's rejection lifted out of it, and an
@@ -1521,6 +1783,50 @@ def _plan_task_acceptance(
     return acceptance
 
 
+def _operation_for(cycle: Cycle, plan_task: Any) -> dict[str, str]:
+    """The contract a plan task names, with the skillset the cycle's record says supplies it
+    and that skillset's digest as recorded (SIP-0116 §10).
+
+    Raises when the record offers no such contract to the task's role, or holds no assignment
+    for its supplier. The plan checks refuse that plan before dispatch, so reaching here
+    without one is a defect to surface, never a supplier to guess.
+    """
+    record = cycle.skillset_record if isinstance(cycle.skillset_record, Mapping) else {}
+    offer = next(
+        (
+            row
+            for row in record.get("offered") or ()
+            if (row.get("task_type"), row.get("contract"), row.get("mode") or "", row.get("role"))
+            == (plan_task.task_type, plan_task.contract, plan_task.mode, plan_task.role)
+        ),
+        None,
+    )
+    assignment = next(
+        (
+            row
+            for row in record.get("assignment") or ()
+            if offer is not None
+            and (row.get("role"), row.get("skillset")) == (offer.get("role"), offer.get("skillset"))
+        ),
+        None,
+    )
+    if offer is None or assignment is None or not assignment.get("digest"):
+        raise CycleError(
+            f"Task {plan_task.task_index} names contract `{plan_task.contract}`"
+            + (f" in `{plan_task.mode}` mode" if plan_task.mode else "")
+            + f" for `{plan_task.role}`, and cycle {cycle.cycle_id}'s skillset record "
+            "holds no supplier for it"
+        )
+    return {
+        "contract": plan_task.contract,
+        "mode": plan_task.mode,
+        "role": plan_task.role,
+        "skillset": str(offer["skillset"]),
+        "skillset_digest": str(assignment["digest"]),
+        "agent_id": str(offer.get("agent_id") or ""),
+    }
+
+
 def _step_inputs(
     facts: _PlanFacts,
     *,
@@ -1571,8 +1877,14 @@ def _step_inputs(
         # own artifacts are the test files, so a no-drift correction must reach
         # past them to the dev source. Dev tasks already own their source
         # artifact, so omitting the key keeps their corrections byte-identical.
-        if authors_qa_suite(task_type):
+        # SIP-0117 R4.4: an operation authors nothing, so a failed assertion is repaired in
+        # the implementation it verified. The surface rides its envelope for the same reason.
+        if authors_qa_suite(task_type) or runs_an_operation(task_type):
             inputs["implementation_artifacts"] = implementation_artifacts
+        if plan_task.contract:
+            # SIP-0116 §6.1: the contract and mode the task names, and who supplies them by
+            # the cycle's record. The handler reads these; it never looks a supplier up.
+            inputs["operation"] = _operation_for(cycle, plan_task)
         acceptance = _plan_task_acceptance(task_type, plan_task, contract, interface_manifest)
         inputs["acceptance_criteria"] = acceptance
 
@@ -1661,7 +1973,23 @@ def generate_task_plan(
     _require_plan_for_instrumented_cycle(plan, has_build_steps, resolved_config)
     if plan is not None and has_build_steps:
         plan = _bind_plan_criteria(plan, contract)
-        steps = _replace_build_steps_with_plan(steps, plan, profile, profile_roles, contract)
+        # SIP-0116 §9, SIP-0117 R4.4: the dispatch-time net for the two plan checks that read
+        # the cycle's skillset record. The gates record a refusal first; this is the raising
+        # backstop, so a plan that reached dispatch another way still can't name a contract
+        # its squad doesn't supply.
+        offered_errors = plan.validate_against_offered(cycle.skillset_record)
+        offered_errors += plan.validate_operation_tasks()
+        if offered_errors:
+            raise CycleError(
+                "Plan validation failed (skillset coverage): " + "; ".join(offered_errors)
+            )
+        # deferred (cycle): campaigns.increment_tree loads this module
+        from squadops.campaigns.increment_tree import is_increment
+
+        steps = _replace_build_steps_with_plan(
+            steps, plan, profile, profile_roles, contract, increment=is_increment(resolved_config)
+        )
+        steps = list(steps) + list(_scenario_operation_steps(cycle, change_request))
     # SIP-0109 §8: after everything that builds the candidate, never before the plan's body.
     steps = list(steps) + list(evaluation.steps)
 
@@ -1714,14 +2042,12 @@ def generate_task_plan(
     ]
 
     for step_index, step in enumerate(steps):
-        # Steps are either (task_type, role) tuples or PlanTask objects
+        # Steps are (task_type, role) tuples, PlanTask objects, or scenario steps (#3044)
         if isinstance(step, tuple):
-            task_type, role = step
-            plan_task = None
+            (task_type, role), plan_task = step, None
         else:
-            task_type = step.task_type
-            role = step.role
-            plan_task = step
+            task_type, role = step.task_type, step.role
+            plan_task = None if isinstance(step, ScenarioOperationStep) else step
 
         # Determine task ID
         if plan_task is not None:
@@ -1767,6 +2093,7 @@ def generate_task_plan(
             implementation_artifacts=implementation_artifacts,
             ruling_notes=ruling_notes,
         )
+        inputs.update(_scenario_step_inputs(step, agent_id, implementation_artifacts))
 
         envelope = TaskEnvelope(
             task_id=task_id,
@@ -1906,11 +2233,19 @@ def _replace_build_steps_with_plan(
     profile: SquadProfile,
     profile_roles: set[str],
     contract: VerificationContract | None = None,
+    *,
+    increment: bool = False,
 ) -> list:
     """Replace static build steps with plan-derived PlanTask objects.
 
     Preserves planning steps; only the build-phase segment is replaced.
     Validates that all plan roles exist in the profile.
+
+    ``increment`` (#3179): an increment's suites are its plan's. Each criterion with a test file
+    has a plan task that authors it, which the plan gate requires
+    (``validate_increment_criterion_files``), and each scenario criterion has the framework's
+    play. So a plan that authors no suite has none to author, and the workload's own suite step
+    isn't re-appended for it.
     """
     # Validate plan roles against profile
     errors = plan.validate_against_profile(profile)
@@ -1977,6 +2312,11 @@ def _replace_build_steps_with_plan(
     for task_type in _WORKLOAD_INVARIANT_TAIL_ORDER:
         if task_type in plan_task_types:
             invariant_tail.extend(t for t in plan.tasks if t.task_type == task_type)
+        elif increment and authors_qa_suite(task_type):
+            # #3179: on a scenario-only increment the workload's step had no file to author and
+            # no task to scope its prompt, which then showed every source file of the product
+            # (570,726 tokens against a 65,536 window, ``run_178243ba831b``).
+            continue
         else:
             invariant_tail.extend(s for s in steps if s[0] == task_type)
 

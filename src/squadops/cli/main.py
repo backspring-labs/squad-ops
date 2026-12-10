@@ -26,9 +26,11 @@ from squadops.cli.commands.artifacts import artifacts_app, baseline_app
 from squadops.cli.commands.assignment import app as assignment_app
 from squadops.cli.commands.auth import auth_app, login, logout
 from squadops.cli.commands.bootstrap import bootstrap
+from squadops.cli.commands.box import app as box_app
 from squadops.cli.commands.campaigns import app as campaigns_app
 from squadops.cli.commands.cycles import app as cycles_app
 from squadops.cli.commands.doctor import doctor
+from squadops.cli.commands.goals import app as goals_app
 from squadops.cli.commands.instructions import app as instructions_app
 from squadops.cli.commands.lessons import app as lessons_app
 from squadops.cli.commands.meta import app as meta_app
@@ -39,6 +41,7 @@ from squadops.cli.commands.request_profiles import app as request_profiles_app
 from squadops.cli.commands.runs import app as runs_app
 from squadops.cli.commands.scenarios import app as scenarios_app
 from squadops.cli.commands.snapshots import app as snapshots_app
+from squadops.cli.commands.workers import app as workers_app
 
 app = typer.Typer(
     name="squadops",
@@ -97,6 +100,7 @@ app.command("bootstrap")(bootstrap)
 
 # Register command groups
 app.add_typer(projects_app, name="projects")
+app.add_typer(goals_app, name="goals")  # SIP-0115 §8.2: a Project's goal set
 app.add_typer(cycles_app, name="cycles")
 app.add_typer(runs_app, name="runs")
 app.add_typer(campaigns_app, name="campaigns")  # SIP-0109 §13
@@ -112,3 +116,11 @@ app.add_typer(lessons_app, name="lessons")  # SIP-0110 §0.6: Cross-Cycle Memory
 app.add_typer(snapshots_app, name="snapshots")  # Appendix A §3.7: a unit's snapshot, re-bound
 app.add_typer(instructions_app, name="instructions")  # Appendix A §3.5: task instructions
 app.add_typer(scenarios_app, name="scenarios")  # SIP-0113 §4.1: held-out scenario suites
+app.add_typer(workers_app, name="workers")  # #3047: the worker registry, read
+app.add_typer(box_app, name="box")  # SIP-0109 §24dw (#2287): the operator's lease on the box
+
+
+if __name__ == "__main__":
+    # #3122: `python -m squadops.cli.main` is the same command as `squadops`. bootstrap.sh runs
+    # its closing doctor this way, and without this it imported the app and exited 0, unread.
+    app()

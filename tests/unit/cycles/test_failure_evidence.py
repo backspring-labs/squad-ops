@@ -7,6 +7,8 @@ domain module); only the call syntax changed — assertions are unmodified.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from squadops.cycles.failure_evidence import (
@@ -1276,3 +1278,147 @@ class TestSuiteFilesNamedUnanimously:
         assert self._named(["./tests/test_runs.py", "tests/test_runs.py"], ["test_assertions"]) == [
             "tests/test_runs.py"
         ]
+
+
+def test_a_refusal_on_the_head_reaches_the_suites_author_for_the_passing_file_only():
+    """SIP-0109 §24do (#2933), the path the correction loop takes: the refused result's
+    ``build_failure_evidence`` → ``_locus_and_repair_target`` → ``repair_steps_for``. Bugs caught:
+    the refusal routed to the dev chain (the suite passed with dev's work, so no app failure names
+    the suite and the classifier's default is dev); or the qa repair re-authoring every file of
+    the suite when one of them passed on the head."""
+    from squadops.cycles.failure_evidence import CRITERIA_PASS_ON_HEAD_KEY
+    from squadops.cycles.task_plan import repair_steps_for
+    from squadops.execution.correction_repair import _locus_and_repair_target
+
+    passing, sound = "test/criterion_T2.test.js", "test/criterion_T1.test.js"
+    envelope = TaskEnvelope(
+        task_id="task-run_x-m005-qa.test", agent_id="eve", cycle_id="cyc_x", pulse_id="pulse",
+        project_id="proj", task_type="qa.test", correlation_id="corr", causation_id=None,
+        trace_id="trace", span_id="span", inputs={}, metadata={},
+    )  # fmt: skip
+    result = TaskResult(
+        task_id=envelope.task_id,
+        status="FAILED",
+        outputs={
+            "validation_result": {"passed": True, "checks": []},
+            "artifacts": [],
+            CRITERIA_PASS_ON_HEAD_KEY: {
+                "head_commit": "3cd2f452421c" + "0" * 28,
+                "criteria": [{"criterion_id": "T2", "path": passing, "tests_passed": 3}],
+            },
+        },
+        error="T2: the test passes on the campaign branch's head",
+    )
+    evidence = build_failure_evidence(envelope, result, prior_plan_deltas_count=0)
+
+    locus, target, _, _ = _locus_and_repair_target(
+        "qa.test", evidence, {"expected_artifacts": [sound, passing]}
+    )
+
+    assert locus == FailureLocus.OWN_ARTIFACT
+    assert target == [passing]
+    assert repair_steps_for("qa.test", locus) == [("qa.test_repair", "qa")]
+    # Without the reading, the same passing suite is no own-artifact failure.
+    del evidence[CRITERIA_PASS_ON_HEAD_KEY]
+    assert classify_failure_locus(evidence) == FailureLocus.UNKNOWN
+
+
+class TestAPlaysReadingAsADiagnosisIsShownIt:
+    """#3515: a play's provenance is no part of what the failure analysis reads."""
+
+    def test_what_a_diagnosis_reads_comes_first_and_the_rest_keeps_its_order(self):
+        """Bug caught: the errors the scripts raised sorted past the 1500-character window, behind
+        the contract, the provider and a block of digests."""
+        from squadops.remote_execution.models import reading_for_diagnosis
+
+        stored = json.dumps(
+            {
+                "assertions": [{"assertion_id": "opens", "outcome": "failed"}],
+                "contract": "editor.play",
+                "ran_with": {"window.raised": "false"},
+                "reason": "",
+                "script_errors": [{"path": "src/a.luau", "line": 4, "message": "nil"}],
+                "status": "completed",
+            },
+            indent=2,
+            sort_keys=True,
+        )
+
+        shown = json.loads(reading_for_diagnosis(stored))
+
+        assert list(shown) == ["status", "reason", "script_errors", "assertions", "contract"]
+        assert shown["script_errors"] == [{"path": "src/a.luau", "line": 4, "message": "nil"}]
+
+    def test_a_script_error_is_inside_the_window_however_many_assertions_the_play_made(self):
+        """Bug caught: a play with five assertions filling the analysis's 1500 characters before
+        the one script error that explains all five is reached."""
+        from squadops.remote_execution.models import ASSERTION_RECORDS_ARTIFACT_TYPE
+
+        stored = json.dumps(
+            {
+                "assertions": [
+                    {
+                        "assertion_id": f"reads-{n}",
+                        "context": "client",
+                        "expected": "true",
+                        "observed": "setup 3 (wait_until) wasn't met within its deadline " * 5,
+                        "outcome": "setup_failed",
+                    }
+                    for n in range(5)
+                ],
+                "ran_with": {f"digest.{n}": "ab" * 32 for n in range(12)},
+                "script_errors": [
+                    {"path": "src/Server/Start.server.luau", "line": 49, "message": "call of nil"}
+                ],
+                "status": "completed",
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        envelope = TestBuildFailureEvidence()._envelope("qa.run_remote_operation")
+        result = TestBuildFailureEvidence()._result(
+            "1 failed",
+            {
+                "artifacts": [
+                    {
+                        "name": "operation_assertions.json",
+                        "type": ASSERTION_RECORDS_ARTIFACT_TYPE,
+                        "content": stored,
+                    }
+                ]
+            },
+        )
+
+        (shown,) = build_failure_evidence(envelope, result, prior_plan_deltas_count=0)[
+            "rejected_artifacts"
+        ]
+
+        assert len(stored) > 1500 and len(shown["content_snippet"]) == 1500
+        assert '"message":"call of nil"' in shown["content_snippet"]
+        assert '"assertion_id":"reads-0"' in shown["content_snippet"]
+
+    @pytest.mark.parametrize(
+        "content",
+        ["", "the tool wrote no document", "[1, 2]", '{"status": "comple'],
+        ids=["empty", "prose", "a list", "cut short"],
+    )
+    def test_a_document_that_cant_be_read_is_shown_as_it_is(self, content):
+        """Bug caught: an unreadable reading raising in the evidence builder, so a failed play
+        gets no analysis at all."""
+        from squadops.remote_execution.models import reading_for_diagnosis
+
+        assert reading_for_diagnosis(content) == content
+
+    def test_another_artifact_types_text_is_shown_as_stored(self):
+        """Bug caught: the rendering applied by content, so a product file that happens to be
+        JSON with a ``ran_with`` key is shown to the analysis reordered and cut."""
+        content = json.dumps({"ran_with": {"x": "1"}, "status": "ok"})
+        envelope = TestBuildFailureEvidence()._envelope("builder.assemble")
+        result = TestBuildFailureEvidence()._result(
+            "validation failed",
+            {"artifacts": [{"name": "data/seed.json", "type": "source", "content": content}]},
+        )
+
+        evidence = build_failure_evidence(envelope, result, prior_plan_deltas_count=0)
+
+        assert evidence["rejected_artifacts"][0]["content_snippet"] == content

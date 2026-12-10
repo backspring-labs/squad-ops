@@ -1,0 +1,59 @@
+# SIP-0110 §5at–§5av (#3205, the 2.10 plan's item 9): a replay the runtime dispatches.
+checks:
+  - id: "3205-agent-holds-the-replay-bound-to-its-handlers"
+    what: the strategy agent's registry holds the replay task, bound to the registry it sits in, so a dispatched replay runs on the agent's own handlers (SIP-0110 §5av)
+    container: squadops-nat
+    code: |
+      from squadops.bootstrap.handlers import create_handler_registry
+      registry = create_handler_registry(roles=["strat"])
+      handler = registry.get("memory.replay_authoring")
+      print(type(handler).__name__, handler._handlers is registry, "strategy.propose_increment" in registry.list_task_types())
+    expect: "AuthoringReplayHandler True True"
+  - id: "3205-runtime-runs-replays"
+    what: the runtime builds its replay runner at startup, settles what a restart left running, stops it before the pool closes, and reads the packaged rubrics (SIP-0110 §5av)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.runtime import main
+      from squadops.memory.rubrics import held_rubric_text
+      start = inspect.getsource(main._init_cycle_subsystem)
+      stop = inspect.getsource(main._stop_work)
+      print(
+          "state.replay_runner = _replay_runner(" in start,
+          "await interrupt_replays_left_running(state.memory_store)" in start,
+          "await state.replay_runner.stop()" in stop,
+          held_rubric_text("lesson.criterion_already_satisfied@3") is not None,
+      )
+    expect: "True True True True"
+  - id: "3205-replay-routes-guarded-by-memory-replay"
+    what: the runtime serves a lesson's replay under /api/v1/projects/{project_id}/replays, each route guarded by memory:replay, which the supervisor's role holds without memory:draft or memory:approve (SIP-0110 §5aw)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.routes.memory import memory_replays_router
+      from squadops.api.runtime import main
+      from squadops.auth.models import Role, scopes_for_roles
+      routes = sorted((sorted(r.methods)[0], r.path) for r in memory_replays_router.routes)
+      mounted = "app.include_router(memory_replays_router)" in inspect.getsource(main)
+      held = scopes_for_roles((Role.CAMPAIGN_SUPERVISOR,))
+      print(mounted, routes == [
+          ("GET", "/api/v1/projects/{project_id}/replays"),
+          ("GET", "/api/v1/projects/{project_id}/replays/{replay_id}"),
+          ("POST", "/api/v1/projects/{project_id}/replays"),
+      ], "memory:replay" in held, "memory:draft" in held, "memory:approve" in held)
+    expect: "True True True False False"
+  - id: "3205-replay-goes-to-the-capturing-agent"
+    what: the runtime's replay runner takes no agent resolver and reads no squad profile; a plan carries each role's agent from its envelopes, and refuses an envelope that names none (SIP-0110 §5ay)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.runtime import main
+      from squadops.execution.replay_runner import ReplayRunner
+      from squadops.memory import replay_plan
+      print(
+          "agent_for_role" in inspect.signature(ReplayRunner.__init__).parameters,
+          "squad_profile" in inspect.getsource(main._replay_runner),
+          "agent_of" in replay_plan.ReplayPlan.__dataclass_fields__,
+          "envelopes that name no agent" in inspect.getsource(replay_plan._cases),
+      )
+    expect: "False False True True"

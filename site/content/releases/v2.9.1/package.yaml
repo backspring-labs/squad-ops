@@ -1,0 +1,222 @@
+version: 2.9.1
+tag: v2.9.1
+previous_tag: v2.9.0
+date: '2026-11-29'
+commit: 36dc835f2e905fc86406bd63a540e4ada7eadff0
+narrative: "### Fixed\n- **A setup-failure correction that fixes its error is kept**\
+  \ (#3312; SIP-0117 R5.38): R5.32 sends a play whose\n  setup failed to correction,\
+  \ for the error it named. When the repaired tree's re-run establishes the setup,\
+  \ executes\n  every assertion and no longer raises that error, the repair is kept,\
+  \ and what the newly executed assertions show is\n  the next round's failure. Before,\
+  \ any assertion that then failed refused the repair, and the run replayed the\n\
+  \  unrepaired tree for the same error (the 2.9 certification window's case 1). An\
+  \ executed failure's repair is judged\n  as before.\n- **The Studio worker logs\
+  \ each front reading** (#3303; SIP-0117 R5.37): every play that acts through Studio's\n\
+  \  input writes one line saying whether its input was permitted, whether Studio\
+  \ was brought forward, what was in\n  front and why a play was refused, in the record's\
+  \ own words. Before, an activation could be read only from the\n  play's result.\n\
+  - **A Studio play's `environment` names the console reader** (#3313; SIP-0117 R5.32,\
+  \ amended): the digest now holds\n  the console reader's own source digest, so two\
+  \ worker checkouts that read consoles differently no longer name one\n  environment.\
+  \ **On upgrading:** every play names a new `environment` once the worker moves to\
+  \ 2.9.1, so move it\n  between cycles, never during one. A cycle whose baseline\
+  \ was read before the move and whose candidate after it\n  fails R5.32's condition\
+  \ 2, and nothing is attributed.\n- **A Studio scenario's `move_to` can arrive**\
+  \ (#3298; SIP-0117 R5.8): the harness walked `@player.Character` as a\n  child of\
+  \ the player, but a player's character is its property, so the path never resolved\
+  \ and every `move_to`\n  waited out its deadline and read `setup_failed`, on any\
+  \ place. The path now reads the property. Read live: the\n  character's position\
+  \ reads a value, a walk across flat ground arrives, and a walk to a portal arrives\
+  \ and the\n  next screen opens."
+pull_requests:
+- number: 3323
+  title: 'chore(release): 2.9.1 — what the 2.9 certification window met, fixed small'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-29'
+- number: 3322
+  title: 'docs(verification-sets): the 2.9.1 cut record, each item''s done-when read'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-29'
+- number: 3321
+  title: 'fix(remote-execution): a Studio play''s environment names the console reader
+    (SIP-0117 R5.32)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3313
+  merged_at: '2026-11-29'
+- number: 3320
+  title: 'fix(remote-execution): the Studio worker logs each front reading (SIP-0117
+    R5.37)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3303
+  merged_at: '2026-11-29'
+- number: 3319
+  title: 'fix(remote-execution): a Studio scenario''s move_to can arrive (SIP-0117
+    R5.8)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3298
+  merged_at: '2026-11-29'
+- number: 3318
+  title: 'fix(execution): a setup-failure correction that fixes its error is kept
+    (SIP-0117 R5.38)'
+  author: jasonLadd
+  labels: []
+  closes:
+  - 3312
+  merged_at: '2026-11-29'
+- number: 3317
+  title: 'docs(plans): the 2.9.1 plan — what the 2.9 certification window met, fixed
+    small'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-29'
+- number: 3316
+  title: 'docs(release): the v2.9.0 package — the cut''s evidence, a screenshot, the
+    records on the Release, and the cut''s housekeeping'
+  author: jasonLadd
+  labels: []
+  closes: []
+  merged_at: '2026-11-29'
+sip_moves: []
+sip_amendments:
+- sip: SIP-0088-Agent-Runtime-Modes
+  status: accepted
+- sip: SIP-0090-Agent-Embodiment-Substrate
+  status: accepted
+- sip: SIP-0091-Duty-Durability-via-Temporal
+  status: accepted
+- sip: SIP-0092-Implementation-Plan-Improvement
+  status: accepted
+- sip: SIP-0093-Multi-Role-Plan-Authoring
+  status: accepted
+- sip: SIP-0101-Cycle-Replay-Harness
+  status: accepted
+- sip: SIP-0102-Ephemeral-Application-Sandbox
+  status: accepted
+- sip: SIP-0105-Stack-Blueprint-Contract
+  status: accepted
+- sip: SIP-0109-Campaign-Orchestration
+  status: accepted
+- sip: SIP-0110-Cross-Cycle-Memory
+  status: accepted
+- sip: SIP-0111-TensorFold-Provider-Adapter
+  status: accepted
+- sip: SIP-0112-Project-Lifecycle-Management
+  status: accepted
+- sip: SIP-0113-Outcome-Evaluation
+  status: accepted
+- sip: SIP-0115-Project-Goals-Backlog
+  status: accepted
+- sip: SIP-0117-Game-Development-Platform
+  status: accepted
+- sip: SIP-0118-Game-Development-Capability
+  status: accepted
+- sip: SIP-Agent-Comms-Delivery-Guarantees
+  status: proposed
+cycles:
+- cycle_id: cyc_6714a9b3e405
+  role: shakeout
+  captured: true
+  status: completed
+  verdict: accepted
+  verified:
+  - acceptance:additive_containment
+  - acceptance:assertion_kinds_match
+  - acceptance:client_mock_surface
+  - acceptance:command_exit_zero
+  - acceptance:contract_assertions_match
+  - acceptance:declared_imports
+  - acceptance:dom_anchor_queries
+  - acceptance:endpoint_defined
+  - acceptance:fill_slot_signature
+  - acceptance:frontend_compiles
+  - acceptance:function_defined
+  - acceptance:harness_boundary
+  - acceptance:import_present
+  - acceptance:module_imports
+  - acceptance:regex_match
+  - acceptance:undefined_names
+  - acceptance:unterminated_source
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - frontend_build
+  - no_self_mocking_tests
+  - no_stub_fallback_tests
+  - non_stub_files
+  - required_files
+  - tests_pass
+  - vc-probe-runs
+  - vc-probe-runs-join
+  - vc-probe-runs-join-duplicate
+  - vc-probe-runs-leave
+  - vc-probe-runs-rejects-blank
+  failed: []
+  required_unmet: []
+  unverified: []
+  run_count: 2
+- cycle_id: cyc_a52a58ed17aa
+  role: shakeout
+  captured: true
+  status: completed
+  verdict: accepted
+  verified:
+  - acceptance:additive_containment
+  - acceptance:assertion_kinds_match
+  - acceptance:client_mock_surface
+  - acceptance:declared_imports
+  - acceptance:dom_anchor_queries
+  - acceptance:frontend_compiles
+  - acceptance:undefined_names
+  - acceptance:unterminated_source
+  - acceptance_criteria_prose
+  - expected_artifacts
+  - frontend_build
+  - no_self_mocking_tests
+  - no_stub_fallback_tests
+  - non_stub_files
+  - required_files
+  - tests_pass
+  - vc-probe-api-runs
+  - vc-probe-api-runs-participants
+  - vc-probe-api-runs-participants-duplicate
+  - vc-probe-api-runs-rejects-blank
+  failed: []
+  required_unmet: []
+  unverified: []
+  run_count: 2
+screenshots:
+- prefect-flow-run-fastapi-react-shakeout-on-the-tag-accepted-21-of-21-first-pass.png
+showcase:
+  cycle_id: cyc_6714a9b3e405
+  reason: the FastAPI + React regression shakeout on the deploy built from the v2.9.1
+    tag, accepted 21 of 21 on its first pass; 2.9.1's fixes are to the Roblox line's
+    correction rule and its Studio worker, which no web cycle reaches, so the picture
+    is this cycle's Prefect timeline, read for the regression pair
+  role: shakeout
+records:
+  asset: squadops-2.9.1-records.tar.gz
+  sha256: e6fa68fa98d5f84da9e7461a6d17dd90554555c65dead94a9c29fd8a2a6566ca
+  files: 8
+  campaigns: []
+  engine_records: []
+  bytes: 99813
+  attached_at: '2026-11-29T15:52:53Z'
+  scanned:
+    secret_values: 71
+    patterns:
+    - langfuse key
+    - api key (sk-)
+    - jwt
+    - private key
+    heldout_markers: 155
+  withheld: []

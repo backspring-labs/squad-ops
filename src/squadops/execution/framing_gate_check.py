@@ -23,6 +23,11 @@ from hashlib import sha256
 from typing import Any
 from uuid import uuid4
 
+from squadops.campaigns.change_request import (
+    SurfaceKind,
+    load_stored_change_request,
+    scenario_criterion_path,
+)
 from squadops.campaigns.increment_tree import (
     approved_change_request,
     approved_footprint,
@@ -30,6 +35,7 @@ from squadops.campaigns.increment_tree import (
     increment_criterion_files,
     increment_footprint,
     increment_frozen_files,
+    suite_criterion_files,
 )
 from squadops.cycles.authoring_failure import assess_authoring_outcome
 from squadops.cycles.contract_derivation import CONTRACT_ARTIFACT_TYPE, SEEDED_MANIFEST_FILENAME
@@ -42,7 +48,7 @@ from squadops.cycles.rejection_baseline import (
     REJECTION_FILENAME,
     RejectionClassifier,
 )
-from squadops.cycles.vault_reads import retrieve_or_absent
+from squadops.cycles.vault_reads import retrieve_recorded
 from squadops.stacks.scaffold import InterfaceManifest, scaffold_stack_for
 
 logger = logging.getLogger(__name__)
@@ -125,10 +131,12 @@ class FramingGateCheck:
         classifier = RejectionClassifier()
         contract = None  # set in bind mode below; feeds the soft-violation log
         for ref_id in tuple(run.artifact_refs or ()):
-            got = await retrieve_or_absent(self._artifact_vault, ref_id)
-            if got is None:
-                continue
-            ref, content_bytes = got
+            # #3128 (SIP-0109 §24ei): a ref of the run the vault can't return ends the cycle as
+            # the environment's, naming it. Skipped, it left the gate to reject the plan as
+            # "no plan" or "no manifest" and the squad to re-roll for the vault's fault.
+            ref, content_bytes = await retrieve_recorded(
+                self._artifact_vault, ref_id, what="an artifact of the run its gate reads"
+            )
             artifact_type = getattr(ref, "artifact_type", None)
             if ref.filename == "implementation_plan.yaml" or (
                 artifact_type == "control_implementation_plan"
@@ -212,6 +220,19 @@ class FramingGateCheck:
                         classifier.collect(
                             "validate_build_config",
                             parsed_plan.validate_build_config(cycle.resolved_config()),
+                        )
+                    )
+                    # SIP-0116 §9: the plan gate's skillset check, on this seam too.
+                    errors.extend(
+                        classifier.collect(
+                            "validate_against_offered",
+                            parsed_plan.validate_against_offered(cycle.skillset_record),
+                        )
+                    )
+                    # SIP-0117 R4.4: an operation task authors nothing. On this seam too.
+                    errors.extend(
+                        classifier.collect(
+                            "validate_operation_tasks", parsed_plan.validate_operation_tasks()
                         )
                     )
                     # Roll 15: a plan whose builder task under-covers the build
@@ -315,12 +336,35 @@ class FramingGateCheck:
                     ),
                 )
             )
+            # #3044: no task writes a scenario criterion's declaration: the framework does.
+            errors.extend(
+                classifier.collect(
+                    "validate_increment_scenario_files",
+                    parsed_plan.validate_increment_scenario_files(
+                        await self._increment_scenario_files(cycle)
+                    ),
+                )
+            )
             # SIP-0112 H.4 (H.8): no task writes where a blocking gap stops the work. A re-roll
             # is told where, so a plan can go around it.
             profile = await self._derived_profile(cycle) if self._derived_profile else None
             errors.extend(
                 classifier.collect(
                     "validate_blocking_gaps", parsed_plan.validate_blocking_gaps(profile)
+                )
+            )
+            # SIP-0112 H.35 (#3155): no task writes a path the product's owner reserves. A
+            # re-roll is told which, so a plan can leave it out.
+            errors.extend(
+                classifier.collect(
+                    "validate_reserved_paths", parsed_plan.validate_reserved_paths(profile)
+                )
+            )
+            # SIP-0112 H.4 point 3 (#3182): a qa.test's file is one a runner of the product
+            # collects. A re-roll is told what each collects.
+            errors.extend(
+                classifier.collect(
+                    "validate_qa_suite_collected", parsed_plan.validate_qa_suite_collected(profile)
                 )
             )
 
@@ -355,8 +399,8 @@ class FramingGateCheck:
             contract = await self._load_contract_for_run(cycle, run, ref=run_contract_ref)
             if contract is None:
                 errors.append(
-                    "verification_contract: contract_ref is seeded but the contract is "
-                    "missing or unparseable — bind mode cannot validate the plan"
+                    "verification_contract: contract_ref is seeded but the contract doesn't "
+                    "parse — bind mode cannot validate the plan"
                 )
             else:
                 binding_content = (
@@ -556,6 +600,28 @@ class FramingGateCheck:
         logger.info("interface_manifest rejected at gate: classes=%s", outcome.class_counts())
         return [f"interface_manifest [{f.proof}]: {f.detail}" for f in outcome.findings]
 
+    async def _increment_scenario_files(self, cycle: Cycle) -> dict[str, str]:
+        """#3044: each scenario criterion's placed path, with its criterion. ``{}`` for any other
+        cycle; never raises (#473)."""
+
+        try:
+            document = await approved_change_request(self._artifact_vault, cycle)
+            if document is None:
+                return {}
+            request = load_stored_change_request(document)
+            return {
+                scenario_criterion_path(c.id): c.id
+                for c in request.criteria
+                if c.surface_kind is SurfaceKind.SCENARIO
+            }
+        except Exception:
+            logger.warning(
+                "increment scenario files unreadable for cycle %s; the rule is skipped",
+                cycle.cycle_id,
+                exc_info=True,
+            )
+            return {}
+
     async def _increment_frozen_files(self, cycle: Cycle) -> tuple[tuple[str, str], ...]:
         """The frozen criteria files the plan may not write (§8.1): the launch's pins, less what
         the approved change retires. ``()`` for any other cycle; never raises (#473)."""
@@ -581,7 +647,10 @@ class FramingGateCheck:
             document = await approved_change_request(self._artifact_vault, cycle)
             if document is None:
                 return ()
-            return increment_criterion_files(document, scaffold_stack_for(cycle.resolved_config()))
+            # #3044: a scenario's file is the framework's, so no qa task is held to plan it.
+            return suite_criterion_files(
+                increment_criterion_files(document, scaffold_stack_for(cycle.resolved_config()))
+            )
         except Exception:
             logger.warning(
                 "increment criterion files unreadable for cycle %s; the rule is skipped",

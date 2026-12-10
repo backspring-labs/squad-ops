@@ -6,6 +6,8 @@ What bugs would these catch?
 - a branch rebased onto main, then force-pushed, scanned over main's own history since its old
   base, so a word main added and the branch never touched refuses the push (#2551, 2026-10-22);
 - a fast-forward scanned from main rather than from its last push;
+- a branch that merged main, scanned over everything main added since, so a word main already
+  carries refuses the push and the branch can't be brought up to date (#3528, 2026-12-08);
 - a new branch scanned from anywhere but where it leaves main.
 """
 
@@ -40,7 +42,8 @@ def _commit(repo: Path, name: str, text: str) -> str:
 @pytest.fixture
 def repo(tmp_path):
     """main at m1; the branch b1 on it, pushed; main moves to m2; the branch rebased onto m2 (b2)
-    and fast-forwarded on m2 (b3)."""
+    and fast-forwarded on m2 (b3). A second branch from b1 merges m2 instead (bm) and then adds a
+    commit of its own (bm2)."""
     r = tmp_path / "repo"
     r.mkdir()
     _git(r, "init", "-q", "-b", "main")
@@ -49,12 +52,16 @@ def repo(tmp_path):
     b1 = _commit(r, "branch.txt", "the branch's own line\n")
     _git(r, "checkout", "-q", "main")
     m2 = _commit(r, "main.txt", "a line main added after the branch left it\n")
+    _git(r, "checkout", "-q", "-b", "merged", b1)
+    _git(r, "merge", "-q", "--no-ff", "--no-edit", "main")
+    bm = _git(r, "rev-parse", "HEAD")
+    bm2 = _commit(r, "after.txt", "the merged branch's next line\n")
     _git(r, "checkout", "-q", "branch")
     _git(r, "rebase", "-q", "main")
     b2 = _git(r, "rev-parse", "HEAD")
     b3 = _commit(r, "more.txt", "the branch's next line\n")
     _git(r, "update-ref", "refs/remotes/origin/main", m2)
-    return r, {"m1": m1, "b1": b1, "m2": m2, "b2": b2, "b3": b3}
+    return r, {"m1": m1, "b1": b1, "m2": m2, "b2": b2, "b3": b3, "bm": bm, "bm2": bm2}
 
 
 def _run(repo: Path, tmp_path: Path, line: str) -> list[str]:
@@ -80,11 +87,17 @@ def _run(repo: Path, tmp_path: Path, line: str) -> list[str]:
         ("b2", "b1", "origin/main...{b2}"),
         ("b3", "b2", "{b2}..{b3}"),
         ("b2", None, "origin/main...{b2}"),
+        ("bm", "b1", "origin/main...{bm}"),
+        ("bm2", "b1", "origin/main...{bm2}"),
+        ("bm2", "bm", "{bm}..{bm2}"),
     ],
     ids=[
         "a-rebased-branch-is-scanned-from-main",
         "a-fast-forward-from-its-last-push",
         "a-new-branch-from-main",
+        "a-merge-of-main-is-scanned-from-main",
+        "a-merge-of-main-with-a-commit-after-it-is-scanned-from-main",
+        "a-fast-forward-after-the-merge-was-pushed-from-its-last-push",
     ],
 )
 def test_the_hook_scans_what_the_push_adds(repo, tmp_path, local, remote, scanned):
@@ -145,3 +158,14 @@ def test_from_a_worktree_with_no_venv_the_hook_finds_the_main_checkouts_and_scan
 
     assert done.returncode == 0, (done.returncode, done.stderr)
     assert seen.read_text().split() == [f"origin/main...{sha['b2']}"]
+
+
+def test_with_no_origin_main_a_fast_forward_is_still_scanned_from_its_last_push(repo, tmp_path):
+    """A checkout with no ``origin/main`` to compare with (a fork's, a fresh clone of one branch):
+    the hook can't tell whether main was merged, and falls back to the push's own range rather
+    than to a range that can't be read."""
+    r, sha = repo
+    _git(r, "update-ref", "-d", "refs/remotes/origin/main")
+    line = f"refs/heads/branch {sha['b3']} refs/heads/branch {sha['b2']}"
+
+    assert _run(r, tmp_path, line) == [f"{sha['b2']}..{sha['b3']}"]

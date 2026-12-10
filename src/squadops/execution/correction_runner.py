@@ -34,13 +34,12 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
-from squadops.campaigns.proposed_behaviours import QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE
 from squadops.capabilities.context_assembly import (
     retest_forwarded_inputs,
 )
@@ -69,7 +68,8 @@ from squadops.cycles.failure_evidence import (
     prior_emission_history,
 )
 from squadops.cycles.interface_conformance import detect_interface_drift
-from squadops.cycles.models import ArtifactRef
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES, ArtifactRef
+from squadops.cycles.patch_verification import EVIDENCE_ARTIFACT_TYPES
 from squadops.cycles.plan_delta import PlanDelta
 from squadops.cycles.run_loop_summary import (
     REFUND_CONFIRMED_DISPUTE,
@@ -96,12 +96,14 @@ from squadops.cycles.task_plan import (
     declared_correction_steps,
 )
 from squadops.events.types import EventType
-from squadops.execution.correction_ids import correction_task_id
+from squadops.execution.correction_ids import RETEST_PREFIX, correction_task_id
 from squadops.execution.correction_repair import OWNERSHIP_DROPPED_KEY, CorrectionRepair
 from squadops.execution.execution_errors import _ExecutionError
+from squadops.execution.product_suite import RETEST_SUITE_KEY
+from squadops.sandbox.models import RevisionOrigin, WorkspaceRevision
 from squadops.stacks.scaffold import error_seam_instructions, model_surface_instructions
 from squadops.tasks.models import TaskEnvelope, TaskResult, TaskResultStatus
-from squadops.tasks.task_types import TaskType
+from squadops.tasks.task_types import TaskType, runs_an_operation
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -362,6 +364,22 @@ class CorrectionProtocolResult:
     #: dropped a failing assertion's subject, each naming the slot and the subject. Such a round
     #: is spent: the repair failed a gate, it did not emit nothing.
     repair_subject_dropped: tuple[dict[str, Any], ...] = ()
+    #: #2612: the product files the repair removed, beside its files. Inside the plan the round is
+    #: refused for them (``REPAIR_REMOVAL_REFUSED_MARKER``); at a source-backed run's end of plan
+    #: they are stored with the repair and judged by the next delivery (SIP-0112 H.20, H.23).
+    repair_deletions: tuple[str, ...] = ()
+    #: #3020: the round's repair steps that FAILED in a way a retry repeats (``semantic_failure``),
+    #: each naming its task, its error and its outcome. Such a round is spent: the repair failed,
+    #: it did not emit nothing.
+    repair_failed_spent: tuple[dict[str, str | None], ...] = ()
+    #: #3020: the round's other failed repair steps (an unclassified failure among them). Their
+    #: round is refunded as an empty one is, since a correction step is dispatched once, and the
+    #: refund and the next round's carry name each step and its error.
+    repair_failed_refundable: tuple[dict[str, str | None], ...] = ()
+    #: #3020: the decision this round acted on, as its plan delta recorded it: ``classification``,
+    #: ``rationale`` and ``artifact_id``. A rewind or abort ends the run, and its failure reason
+    #: names these instead of the bare path. Empty only where no delta was banked.
+    decision_record: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -395,6 +413,20 @@ def _carry_clause(termination: CorrectionTermination) -> str:
         f"({len(termination.cleared_signature)} cleared, "
         f"{len(termination.added_signature)} added)"
     )
+
+
+#: The failed dispatch's inputs a re-run of its operation carries as they were (SIP-0117 R4.4).
+#: ``operation_place`` is the place the cycle's configuration pins, laid in at the first dispatch
+#: (#3475): a re-run without it pins none, and a worker holding a place refuses it (#3511).
+OPERATION_RERUN_KEYS = (
+    "resolved_config",
+    "operation",
+    "operation_scenario",
+    "operation_place",
+    "implementation_artifacts",
+    "subtask_focus",
+    "subtask_description",
+)
 
 
 class CorrectionRunner:
@@ -812,12 +844,23 @@ class CorrectionRunner:
                 )
             )
 
+        if runs_an_operation(envelope.task_type) and carried_failures(prev_sig, current_sig):
+            logger.info(
+                "plan_defect terminal not applied: task=%s runs an operation, and its carried "
+                "failures %s are the approved change's criteria; it is repaired again until the "
+                "attempt cap (#3520)",
+                envelope.task_id,
+                render_signature(carried_failures(prev_sig, current_sig)),
+            )
         if should_terminate_plan_defect(
             prev_sig,
             current_sig,
             prev_candidate,
             candidate,
             decision_declared=decision_is_declared(cycle.resolved_config()),
+            # #3520: an operation's assertions are the approved change's criteria, fixed before
+            # development, so a repeat is repaired again until the attempt cap.
+            criteria_frozen=runs_an_operation(envelope.task_type),
         ):
             termination = CorrectionTermination(
                 reason=CorrectionTerminationReason.PLAN_DEFECT,
@@ -1154,7 +1197,7 @@ class CorrectionRunner:
             round_index=correction_attempts,
         )
 
-        await self._bank_delta_and_check_termination(
+        decision_record = await self._bank_delta_and_check_termination(
             diagnosis,
             correction_path,
             envelope,
@@ -1198,6 +1241,7 @@ class CorrectionRunner:
             dispute_carry[envelope.task_id] = list(repair.disputes)
 
         emission_empty = self._correction_repair.judge_emission(repair, correction_attempts)
+        repair_failed_spent, repair_failed_refundable = self._correction_repair.failed_steps(repair)
         repair_dropped = self._correction_repair.dropped_entirely(repair)
         repair_subject_dropped = self._correction_repair.subject_refused(repair)
 
@@ -1221,6 +1265,9 @@ class CorrectionRunner:
                 "repair_dropped": [d["path"] for d in repair_dropped],
                 # #2664: and a round whose qa repair dropped a failing assertion's subject.
                 "repair_subject_dropped": [str(d.get("slot_id")) for d in repair_subject_dropped],
+                # #3020: and a round whose repair step failed, by what a retry would do.
+                "repair_failed_spent": [s.get("task_id") for s in repair_failed_spent],
+                "repair_failed_refundable": [s.get("task_id") for s in repair_failed_refundable],
             },
         )
 
@@ -1235,6 +1282,10 @@ class CorrectionRunner:
             ),
             repair_dropped=repair_dropped,
             repair_subject_dropped=repair_subject_dropped,
+            repair_deletions=tuple(repair.deletions),
+            repair_failed_spent=repair_failed_spent,
+            repair_failed_refundable=repair_failed_refundable,
+            decision_record=decision_record,
         )
 
     async def _diagnose(
@@ -1618,8 +1669,12 @@ class CorrectionRunner:
         signature_state: dict[str, Any] | None,
         repair_rejections: list[str] | None,
         ledger: RunLedger | None = None,
-    ) -> None:
+    ) -> dict[str, str]:
         """Step 3 — store the plan delta, then the progress-aware termination check.
+
+        Returns the decision as the delta records it (#3020): its ``classification``, its
+        ``rationale`` and the delta's ``artifact_id``, for the failure reason of a path that
+        ends the run.
 
         Order is the contract (#435, 1.5 A4): after the delta is stored, so the decision
         evidence survives the termination, and before any repair dispatch, so the maximum
@@ -1642,7 +1697,10 @@ class CorrectionRunner:
         # path. The record then says an analyzer and a lead were not in this loop.
         analyzed = "analyze" in declared_correction_steps(cycle.resolved_config())
         affected = tuple(decision_outputs.get("affected_task_types", []))
-        if not decided and not affected:
+        # The same holds where a declared decision's path was overridden (SIP-0109 §24do: a lead's
+        # `abort` of a refusal on the head names nothing to change, and the rule patches it).
+        rule_chose = not decided or decision_outputs.get("correction_path") != correction_path
+        if rule_chose and not affected:
             affected = (envelope.task_type,)
         # 6. Store plan delta as artifact
         delta = PlanDelta(
@@ -1706,13 +1764,19 @@ class CorrectionRunner:
                 all_artifact_refs=all_artifact_refs,
                 repair_rejections=repair_rejections,
             )
+        return {
+            "classification": str(delta.failure_classification),
+            "rationale": str(delta.decision_rationale),
+            "artifact_id": delta_ref.artifact_id,
+        }
 
     # Artifact types a qa.test task emits *about* its run, not *into* its
     # workspace — excluded from re-execution so the repaired suite matches
     # the original workspace composition (#456).
-    # #1884: the qa author's proposal outlet is stored and never run.
-    _NON_WORKSPACE_ARTIFACT_TYPES = frozenset(
-        {"test_report", "typed_check_evaluation", QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE}
+    # #1884, SIP-0118 R5.19: an artifact stored and never a file of a tree (the qa author's
+    # proposal outlet, a client spec) is never run with the suite either.
+    _NON_WORKSPACE_ARTIFACT_TYPES = (
+        frozenset({"test_report", "typed_check_evaluation"}) | NEVER_IN_A_TREE_ARTIFACT_TYPES
     )
 
     async def reexecute_repaired_suite(
@@ -1736,6 +1800,7 @@ class CorrectionRunner:
         profile: Any,
         flow_run_id: str | None = None,
         budget_guard: Callable[[], None] | None = None,
+        failed_suite: Sequence[Mapping[str, Any]] = (),
     ) -> TaskResult | None:
         """Re-execute a repaired qa.test suite in the QA agent's environment (#456).
 
@@ -1747,6 +1812,10 @@ class CorrectionRunner:
         task_type back to the QA agent in execute-only mode (``retest_files``
         set, no generation): same workspace, same runner, honestly fresh
         evidence for §6.5 final-state resolution to supersede with.
+
+        ``failed_suite`` is the failed task's own artifacts. Its test files ride the retest as
+        ``RETEST_SUITE_KEY``, the suite the product's runner judges (#2881): after a dev repair,
+        ``retest_files`` hold only the repaired source. The qa image's run doesn't read them.
 
         Returns the retest ``TaskResult`` (its Prefect task_run, events,
         artifacts and checkpoint are handled by ``_dispatch_protocol_step``),
@@ -1791,10 +1860,19 @@ class CorrectionRunner:
             "agent_config_overrides": resolved.config_overrides,
             **retest_forwarded_inputs(failed_inputs),
         }
+        retest_suite = [
+            {"filename": art["name"], "content": art.get("content", "")}
+            for art in failed_suite
+            if isinstance(art, Mapping)
+            and art.get("type") == "test"
+            and isinstance(art.get("name"), str)
+        ]
+        if retest_suite:
+            retest_inputs[RETEST_SUITE_KEY] = retest_suite
 
         retest_envelope = TaskEnvelope(
             task_id=correction_task_id(
-                "retest", run_id, correction_attempts, round_seq, envelope.task_type
+                RETEST_PREFIX, run_id, correction_attempts, round_seq, envelope.task_type
             ),
             agent_id=resolved.agent_id,
             cycle_id=cycle.cycle_id,
@@ -1826,3 +1904,113 @@ class CorrectionRunner:
             if judged is not None:
                 return judged
         return result
+
+    async def reexecute_operation(
+        self,
+        run_id: str,
+        cycle: Cycle,
+        envelope: TaskEnvelope,
+        patched_artifacts: list[dict[str, Any]],
+        correction_attempts: int,
+        *,
+        round_seq: int = 0,
+        prior_outputs: dict[str, Any],
+        all_artifact_refs: list[str],
+        stored_artifacts: list[tuple[str, ArtifactRef]],
+        completed_task_ids: list[str],
+        plan_delta_refs: list[str],
+        profile: Any,
+        flow_run_id: str | None = None,
+        budget_guard: Callable[[], None] | None = None,
+    ) -> TaskResult | None:
+        """Re-run a failed remote operation on the tree a repair produced (SIP-0117 R4.4).
+
+        A repair of an operation's failure changes the application, and the only evidence
+        that it worked is the operation itself, run again: same contract, same supplier,
+        same frozen scenario, on the candidate tree with the repaired files laid over it.
+        It dispatches the failed task's own type back to the role that ran it. No model is
+        called and no skill is loaded: it is an operation.
+
+        The tree is the failed dispatch's ``acceptance_workspace_files`` with the repair's
+        files over it, and its revision id is cut from exactly that mapping, so the evidence
+        names the tree it ran on. The failed run's own evidence artifacts are left out: they
+        describe the last run, and aren't the product's files.
+
+        Returns the re-run's ``TaskResult``, or ``None`` when there is nothing to run it on:
+        the failed envelope carries no tree, or the repair changed no file.
+        """
+        from uuid import uuid4
+
+        failed_inputs = envelope.inputs or {}
+        base = failed_inputs.get("acceptance_workspace_files")
+        repaired = {
+            str(art["name"]): str(art.get("content") or "")
+            for art in patched_artifacts
+            if isinstance(art, dict)
+            and isinstance(art.get("name"), str)
+            and art.get("type") not in EVIDENCE_ARTIFACT_TYPES
+            and art.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES
+        }
+        # The role that ran the operation, as its envelope recorded it. Never assumed: a
+        # re-run sent to a role nobody named would be evidence from another agent.
+        operation = failed_inputs.get("operation")
+        role = operation.get("role") if isinstance(operation, Mapping) else None
+        skipped = (
+            "the failed envelope carries no candidate tree"
+            if not isinstance(base, Mapping)
+            else "the repair changed no file"
+            if not repaired
+            else "the failed envelope names no role for the operation"
+            if not isinstance(role, str) or not role
+            else ""
+        )
+        if skipped:
+            logger.warning("operation re-run for %s skipped: %s", envelope.task_id, skipped)
+            return None
+        assert isinstance(base, Mapping) and isinstance(role, str)
+        tree = {**base, **repaired}
+
+        resolved = resolve_agent_config(role, profile)
+        rerun_inputs: dict[str, Any] = {
+            "prd": cycle.prd_ref,
+            "agent_model": resolved.model,
+            "agent_config_overrides": resolved.config_overrides,
+            "acceptance_workspace_files": tree,
+            "workspace_revision_id": WorkspaceRevision.cut(
+                cycle_id=cycle.cycle_id,
+                origin=RevisionOrigin.ACCEPTANCE_ASSEMBLY,
+                files=tree,
+            ).revision_id,
+            # What the operation is, unchanged: the contract and its recorded supplier, the
+            # frozen scenario, the place its cycle pins, and the surface a further repair
+            # would be aimed at.
+            **{key: failed_inputs[key] for key in OPERATION_RERUN_KEYS if key in failed_inputs},
+        }
+        rerun_envelope = TaskEnvelope(
+            task_id=correction_task_id(
+                RETEST_PREFIX, run_id, correction_attempts, round_seq, envelope.task_type
+            ),
+            agent_id=resolved.agent_id,
+            cycle_id=cycle.cycle_id,
+            pulse_id=uuid4().hex,
+            project_id=cycle.project_id,
+            task_type=envelope.task_type,
+            correlation_id=uuid4().hex,
+            causation_id=envelope.task_id,
+            trace_id=uuid4().hex,
+            span_id=uuid4().hex,
+            inputs=rerun_inputs,
+            metadata={"role": role, "retest": True},
+        )
+        return await self._dispatch_protocol_step(
+            rerun_envelope,
+            run_id,
+            cycle,
+            flow_run_id,
+            prior_outputs=prior_outputs,
+            all_artifact_refs=all_artifact_refs,
+            stored_artifacts=stored_artifacts,
+            completed_task_ids=completed_task_ids,
+            plan_delta_refs=plan_delta_refs,
+            budget_guard=budget_guard,
+        )

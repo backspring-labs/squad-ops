@@ -2,7 +2,7 @@
 sip_uid: '17937286241170930'
 sip_number: null
 title: "Battle Training Squad Harness"
-revision: "0.2"
+revision: "0.3"
 status: "proposed"
 author: "Backspring Labs / SquadOps"
 approver: null
@@ -13,100 +13,102 @@ original_filename: "SIP-Battle-Training-Squad-Harness.md"
 # SIP — Battle Training Squad Harness
 ## Autonomous Controller Development, Competitive Evaluation, and Governed Promotion
 
-**Status:** Proposed (the owner's draft, revision 0.2 with Amendment A01, filed 2026-11-03)
+**Status:** Proposed (the owner's draft, revision 0.3 with Amendments A01 and A02; filed 2026-11-03; edited to a
+framework-only proposal on 2026-12-10)
 **Proposal key:** SIP-BATTLE-TRAINING-SQUAD-HARNESS
-**Target:** TBD — dependent on Campaign and evaluation capabilities (see the intake check)
+**Target:** deferred to 3.x. Its implementation joins the backlog the 2.11 line hands over (the 2.11 plan, §3 and
+§11; the owner's D11, 2026-12-10). Nothing of it is placed in a 2.x release.
 **Decision owner:** SquadOps product/architecture owner
 **Source system:** battle.training
 **Product repository (proposed):** `backspring-labs/battle-trainer`
 
+**Revision 0.3 (2026-12-10): framework-only.** The 2.7 plan ruled how this draft merges (its R8), and the 2.11
+plan carries the ruling out (D11):
+- **What an operator's crew looks like stays in the operator's repository.** Which agent fills which crew role,
+  the crew's messaging, its broker and how its roles are launched are not in this document. A01 keeps the role
+  contracts and the handoffs, which are the framework's side of the agreement.
+- **Sealed-suite independence is kept:** no squad role gains access to a sealed cohort, or runs one.
+- **The simulator-score step stays future feature design.**
+- **It merges as proposed and unnumbered.** Accepting it and building it are separate decisions.
+- **What changed in the text:** the intake check and the ledger below are rewritten for 2026-12-10. In the body,
+  each of the operator's agents is named by its role, and the operator's repository by what it is. Nothing else
+  of the owner's text is changed.
+
 ## Intake check
 
-Checked against `sips/PORTFOLIO.md`, the 2.6 plan (`docs/plans/2-6-0-plan.md`) and the Nostromo
-repository at `f181b46` on 2026-11-03, before this draft was recorded (CLAUDE.md, "SIP System"). The
-body below the rule is the owner's text, unchanged. Findings wait for its first revision; six wait for
-the owner (Q49–Q54 in the portfolio's §4), and Amendment A02's four more (Q55–Q58). The I0 inventory §10.1 asks for is started here, by what the
-repository holds on that date.
+Repeated on 2026-12-10 against `sips/PORTFOLIO.md` and the 2.11 plan (`docs/plans/2-11-0-plan.md`), as the 2.7
+plan's R8 asks. The first check was made on 2026-11-03, before the draft was recorded.
 
-**What exists today (the I0 inventory, SquadOps side):**
+**What exists today, on SquadOps's side:**
 
-| the SIP needs | status on 2026-11-03 | where |
+| the SIP needs | status on 2026-12-10 | where |
 |---|---|---|
-| a repository-backed product Project | **implemented** | SIP-0112: `squadops projects import`, Development Configuration, sync and contribute |
-| an adaptive Campaign on that Project | **implemented** | SIP-0109: `/api/v1/campaigns`, campaign branch `refs/squadops/campaign/<id>`, increment gate, escalations, lease; a repository-backed objective names `objective.requirements` and seeds no skeleton (§24bv point 5, SIP-0112 H.11) |
-| the crew driving it | **implemented** as an external API client | Nostromo's broker (`runtime/campaigns/`), three principals without `campaigns:control`; the 2.6 plan's §0a spike 2 and Track C |
-| a JavaScript product's own tests read per test | **partial** | vitest only, validated on vitest 2 with the default reporter (`profile_derivation.py`); jest has no reader; the sandbox ships Node 20 |
-| isolation for untrusted controller and simulator code | **implemented** | SIP-0102's sandbox: no capabilities, network `none`, memory and pid limits |
-| one goal authority per Project | **proposed** | Project Goals and Backlog (PR #2833), 2.6's headline, Track D; this draft's A01.4.2 already falls back to a pinned repository charter until it ships |
-| `met` / `not_met` / `unclear` assessments by the crew | **proposed** | the same SIP's slice 5, with a shortfall cause (`app_work`, `framework_defect`, `framework_gap`, `needs_owner`) |
-| a sealed confirmation cohort the squad cannot read | **implemented for HTTP and browser products only** | SIP-0113's held-out scenarios: owner-approved, content-addressed, no squad role holds a `scenarios:*` scope. The step vocabulary is `http` plus `visit`/`fill`/`click`; there is no step that runs a simulation and reads its score |
-| champion/challenger, paired statistics, a promotion gate | **absent** | — |
-| provider credentials for publication (I3) | **not in 2.6** | #2421's secrets half (the 2.6 plan's D10) |
-
-**What exists today (Nostromo side):** all seven personas are configured (`crew/manifest.yaml`);
-Lambert is deferred. Buzz is the crew's messaging platform, not a persona, which is how A01.2 already
-uses it. Parker's capability is `implementation`. There is no Research Brief, Strategic Goal Set or
-Outcome Evidence Packet artifact; the nearest are the drafting flow, the broker's `package` read and
-Ripley's `analysis`. The crew's GitHub Apps are installed on `squad-ops` only, and every role is
-launched with no MCP tool but Buzz's (`launch-role.sh`), so Ash reading battle.training's MCP server is
-a capability change, the owner's under Nostromo's `instructions.md`.
+| A repository-backed product Project | **shipped** | SIP-0112: import, the Development Configuration, sync and contribute |
+| An adaptive Campaign on that Project | **shipped** | SIP-0109: `/api/v1/campaigns`, the campaign branch, the increment gate, escalations and the box lease |
+| An operator's crew driving it | **shipped,** as an external API client | Scoped principals on the Campaign routes. What stands on the operator's side is the operator's repository's to say |
+| A JavaScript product's own tests read per test | **partial** | vitest only. jest has no reader (`src/squadops/projects/profile_derivation.py:58`) |
+| Isolation for untrusted controller and simulator code | **shipped** | SIP-0102's sandbox, as read on 2026-11-03 and not re-read |
+| One goal authority per Project | **accepted** as SIP-0115 on 2026-11-03 | Project Goals and Backlog. A01.4.2's fallback to a pinned repository charter is no longer needed where its slices have shipped |
+| `met`, `not_met` and `unclear` assessments by the crew | **accepted,** in SIP-0115's slice 5 | The Campaign's assessments route |
+| The product's simulator read at each accepted increment | **shipped** | SIP-0109 §24dj (#2938): development evidence on seeds the squad can see. It is the first framework part of I1 |
+| A sealed confirmation cohort the squad cannot read | **shipped for a web product; ruled, and not built, for any other** | SIP-0113's held-out scenarios. There is still no step that runs a pinned simulation and reads its score |
+| Champion and challenger, paired statistics, a promotion gate | **absent** | — |
+| Provider credentials for publication (I3) | **absent** | #2421 is open |
 
 **Overlaps, and the boundary each gets:**
 
-- **Outcome Evaluation (SIP-0113), clusters 2, 3 and 5.** The sealed confirmation cohort (§6.1) is a
-  held-out suite in SIP-0113's sense, and its custody rules govern: content-addressed, owner-approved,
-  out of every squad task input and container. This draft's simulator is the first product whose
-  held-out evidence is not HTTP or a page, so it needs a step type SIP-0113 does not have (Q50). The
-  word *outcome* is SIP-0113's (cluster 2); this draft's "outcome contract" and "Outcome Evidence
-  Packet" are renamed at its first revision.
-- **A conflict with SIP-0113 §4.1 (Q49).** A01.2 has Eve "execute the declared simulation matrix" and
-  issue eligibility findings on the sealed cohort. SIP-0113 rules that no squad role runs or reads a
-  held-out suite. Until the owner rules, both documents name it.
-- **Project Goals and Backlog, cluster 16.** A01.4.2's Strategic Goal Set is that SIP's goal set, and
-  A01.4.5's assessment is its slice 5. Boundary: that SIP owns goal records, revisions and
-  assessments; this draft adds no goal store, and its temporary charter is a repository file named by
-  `objective.requirements`, as `z_shelfnote`'s is. BT-033's six failure classes beside slice 5's four
-  shortfall causes are Q52.
-- **Campaign Self-Improvement and Test Bay, clusters 3 and 6.** "Test Bay" names a proposal whose
-  corpora were re-homed to SIP-0113 and Verification Yield (Q6). This draft reuses the term for the
-  local simulator; Q51. Cluster 6's ruling holds and this draft agrees with it (§10.1, last row): the
-  squad does not change the framework; the crew proposes and the owner ratifies.
-- **Game Development Platform (PR #2405) and Game Capability Packs (PR #2841), cluster 17 on their
-  branches.** Both rule that a game is an ordinary Project. This draft integrates no engine: the
-  controller is a JavaScript file and the simulator is the provider's, run as a declared command. So it
-  needs no engine plugin or remote worker. A squad composition tailored to games is #2841's, not this
-  draft's.
-- **The 2.6 plan.** One headline, Project Goals and Backlog, and "no second". Track F's proving
-  Project is Nebulus (PR #2848). This draft is a second product run beside it on 2.6's machinery, and
-  takes no 2.6 slot. The Spark is one GPU and one deploy (§3, #2287's box lease), so its Campaigns
-  share windows with Track F's: Q53.
-- **SIP-0109's objective and stop rules, cluster 1.** BT-028's "outcomes, not a number of Cycles" is
-  what SIP-0109's `target_accepted_increments` does not express yet; the objective's scenario measure
-  as a stop rule is unplaced in SIP-0113. Boundary: SIP-0109 owns the decision table, extended by a
-  SIP-0109 amendment (cluster 1's rule).
+- **Outcome Evaluation (SIP-0113), clusters 2, 3, 5 and 17.** The sealed confirmation cohort (§6.1) is a held-out
+  suite in SIP-0113's sense, and its custody rules govern. This draft's simulator is a product whose held-out
+  evidence is neither HTTP nor a page, so it needs a step type SIP-0113 doesn't have (Q50). The word *outcome* is
+  SIP-0113's (cluster 2), and this draft's "outcome contract" and "Outcome Evidence Packet" are renamed at its next
+  revision (Q69).
+- **A conflict with SIP-0113 §4.1 (Q49), unruled.** A01.2 has Eve "execute the declared simulation matrix" and
+  issue eligibility findings on the sealed cohort. SIP-0113 rules that no squad role runs or reads a held-out
+  suite, and the 2.11 plan's D8 and R1 move held-out reading under a separate reviewing identity (SIP-0113 §10ag).
+  Both documents name the conflict until the owner rules. R8's second point already says which way this draft
+  merges: sealed-suite independence is kept.
+- **Project Goals and Backlog (SIP-0115), cluster 16.** A01.4.2's Strategic Goal Set is that SIP's goal set, and
+  A01.4.5's assessment is its slice 5. That SIP owns goal records, revisions and assessments, and this draft adds
+  no goal store. BT-033's six failure classes beside slice 5's four shortfall causes are Q70.
+- **Campaign Self-Improvement and Test Bay, clusters 3 and 6.** "Test Bay" names a proposal whose corpora were
+  re-homed to SIP-0113 and Verification Yield (Q6). This draft reuses the term for the local simulator (Q69).
+  Cluster 6's ruling holds, and this draft agrees with it (§10.1, last row): the squad doesn't change the
+  framework.
+- **Game Development Platform (SIP-0117) and Game Development Capability Packs (SIP-0118).** Both rule that a game
+  is an ordinary Project. This draft integrates no engine: the controller is a JavaScript file and the simulator
+  is the provider's, run as a declared command. It needs no engine plugin and no remote worker.
+- **SIP-0109's objective and stop rules, cluster 1.** BT-028's "outcomes, not a number of Cycles" is what
+  `target_accepted_increments` doesn't express. SIP-0109 owns the decision table, extended by a SIP-0109
+  amendment (cluster 1's rule).
+- **Amendment A02 and SIP-0109 §7.3.** Every increment runs framing today. A02's experiment cycle needs an
+  amendment there (Q73 to Q75).
+- **The 2.11 plan.** It is the last release the lanes lead, and it builds none of this. No lane writes the 3.x
+  plan that would place it.
 
-**Cited sources the repository does not hold:** §14's D1–D7 are in the owner's ChatGPT library.
-D2 (the 3.0 Quality Evidence Harness), D4 and D5 have no file in `sips/` or `docs/ideas/`; they are
-read as the owner's direction, not as accepted design.
+**The questions this draft raises** are in the portfolio's §4. Q49 and Q50 keep their numbers. The other eight
+were first numbered Q51 to Q58 on this draft's branch, and those numbers have since been given to Agent
+Skillsets' rulings, so they are Q69 to Q76 here.
 
-## Delivery ledger (current as of 2026-11-03)
+**Cited sources the repository does not hold:** §14's D1 to D7 are in the owner's own library. D2, D4 and D5 have
+no file in `sips/` or `docs/ideas/`. They are read as the owner's direction, and not as accepted design.
 
-The framework parts below are SquadOps' to build. The product's own work (the controller, its local
-development cohorts, the charter file) lives in `backspring-labs/battle-trainer` and is tracked
-there, never here.
+## Delivery ledger (current as of 2026-12-10, the 2.11 plan's adoption)
+
+The framework parts below are SquadOps's to build. The product's own work (the controller, its local development
+cohorts, the charter file) lives in the product's repository and is tracked there.
 
 | part | status | where |
 |---|---|---|
-| I0: provider discovery, terms and SDK review, the compatibility map (started in the intake check) | **unplaced**, deliberately: product-side, no framework code; the owner places it with Q54 | — |
-| I1: the offline harness: candidate digests, the local simulator as the product's declared command, development and regression cohorts | **unplaced**, deliberately: product-side on today's SIP-0109 and SIP-0112 | — |
-| I2a: a held-out step that runs a pinned simulation and reads its score (a SIP-0113 amendment) | **unplaced**, deliberately: waits on Q49 and Q50 | — |
-| I2b: champion/challenger promotion with a sealed comparison and paired statistics | **unplaced**, deliberately: waits on I2a | — |
-| I2c: the research → goal → experiment → evidence → assessment loop (A01.4) on Project Goals and Backlog's records | **unplaced**, deliberately: waits on that SIP's slices 1, 2 and 5 | — |
-| I3: provider credentials, governed publication and the ladder observer | **unplaced**, deliberately: needs #2421's secrets half (not in 2.6, D10) and the owner's external authorization | — |
-| I4: the single-agent versus squad comparison, memory ablations | **unplaced**, deliberately: after I2 | — |
-| A02: the experiment cycle (a request profile, the §7.3 amendment, a derived plan, an evidence-producing check, the parent comparison) | **unplaced**, deliberately: waits on Q55–Q58 | — |
+| I0: provider discovery, terms and SDK review, the compatibility map | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D11. Product-side, with no framework code |
+| I1: the offline harness: candidate digests, the local simulator as the product's declared command, development and regression cohorts | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D11. Its first framework part, the simulator read at an accepted increment, shipped under SIP-0109 §24dj (#2938) and is on that SIP's ledger |
+| I2a: a held-out step that runs a pinned simulation and reads its score (a SIP-0113 amendment) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D11. It waits on Q49 and Q50 |
+| I2b: champion and challenger promotion with a sealed comparison and paired statistics | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D11. It waits on I2a |
+| I2c: the research, goal, experiment, evidence and assessment loop (A01.4) on SIP-0115's records | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D11 |
+| I3: provider credentials, governed publication and the ladder observer | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D11. It needs #2421 and the owner's external authorization |
+| I4: the single-agent and squad comparison, memory ablations | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D11. After I2 |
+| A02: the experiment cycle (a request profile, the §7.3 amendment, a derived plan, an evidence-producing check, the parent comparison) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D11. It waits on Q73 to Q75 |
 
-This SIP closes when I0–I2 and A02 are shipped, and I3 and I4 are shipped or dropped by a numbered amendment.
+This SIP closes when I0 to I2 and A02 are shipped, and I3 and I4 are shipped or dropped by a numbered amendment.
 
 ---
 
@@ -593,7 +595,7 @@ These are **capability increments**, not a fixed number of Campaign Cycles. Late
 | Scoped Code Revision proposal | Constrained edits and exact source persistence | Rewriting all source as a required strategy |
 | LanceDB/MemoryPort and accepted learning concepts | Retrieval of verified tactics and negative results | Memories used as self-validating evidence |
 | Langfuse/OpenTelemetry/Continuum | Tracing, observability and operator presentation | Separate metrics control plane |
-| Nostromo external optimization-loop proposal | Independent diagnosis of SquadOps framework shortcomings, owner-approved framework changes | Autonomous modification of SquadOps internals by the tested campaign |
+| The external optimization-loop proposal (an operator's crew outside SquadOps) | Independent diagnosis of SquadOps framework shortcomings, owner-approved framework changes | Autonomous modification of SquadOps internals by the tested campaign |
 
 **Before implementation:** Inspect the active SquadOps repository and mark each dependency **implemented / partial / proposed / absent** with exact APIs, storage formats and SIP IDs. This proposal intentionally does not invent release numbers or assert that proposed 3.0 components already exist.
 
@@ -680,7 +682,7 @@ The strongest result is not merely a successful bot. It is a repeatable **autono
 - **[D2]** `/Squad Ops/SIP-SquadOps-3.0-Independent-Software-Quality-Evidence-Harness.md` — proposed independent evaluation, exact candidate identity, quality/transfer evidence. Not verified deployed.
 - **[D3]** `/SquadOps_EmbodiedCLBench_Learning_Workbench_Roadmap_Analysis_2026-10-13.md` — Test Bay, learning ablations, pinned fixtures and held-out evaluations.
 - **[D4]** `/IDEA-SquadOps-Multi-Domain-Proving-Grounds.md` — reusable domain adapters and domain-independent coordination.
-- **[D5]** `/IDEA-Nostromo-SquadOps-Framework-Optimization-Loop.md` — independent outer-loop framework optimization and approval boundaries.
+- **[D5]** an idea document on a framework-optimization loop run from outside SquadOps by an operator's crew — independent outer-loop framework optimization and approval boundaries.
 - **[D6]** `/SIP-Scoped-Code-Revision.md` — bounded modification, authority and exact source verification (proposal; deployment not verified).
 - **[D7]** `/Squad Ops/SquadOps_Conways_Law_AI_Agents_Assessment_2026-11-02.md` — reasoning scope and evidence preservation, with explicit caution against service proliferation.
 
@@ -692,37 +694,37 @@ The strongest result is not merely a successful bot. It is a repeatable **autono
 
 **Applies to:** *SIP — Battle Training Squad Harness*, revision 0.1, Sections 4.2, 4.4, WS-05, WS-07, 7, 9, 10, and 13.
 
-**Status:** Proposed. The responsibilities and handoffs below are a target operating agreement. They do not establish that the SquadOps 2.6 Project Goals and Backlog capability, a `battle-trainer` repository, a Battle Training adapter, or all proposed Nostromo routing is already implemented.
+**Status:** Proposed. The responsibilities and handoffs below are a target operating agreement. They do not establish that the SquadOps 2.6 Project Goals and Backlog capability, a `battle-trainer` repository, a Battle Training adapter, or all of the crew's proposed routing is already implemented.
 
 ### A01.1 Decision requested
 
 Approve a two-organization operating model for Battle Training:
 
-- **Nostromo owns the competitive research and strategic-goal loop:** determine *which competitive outcomes matter and why*, formulate evidence-backed goals, question assumptions, assess attained outcomes, and propose the next research direction.
+- **The operator's crew owns the competitive research and strategic-goal loop:** determine *which competitive outcomes matter and why*, formulate evidence-backed goals, question assumptions, assess attained outcomes, and propose the next research direction.
 - **SquadOps owns the implementation and experimental execution loop:** determine *how to achieve approved goals*, implement controllers, execute reproducible simulation campaigns, and produce independently governed evidence.
 - **The authorized owner governs scope and external risk:** approve the initial charter, material changes to delegated authority, external enrollment, and publication permissions.
 - **The independent evaluation policy governs technical promotion:** no agent, including the strategic steward, can turn a favorable interpretation into a certified competitive improvement or bypass a failed quality gate.
 
-**Principle:** *Nostromo defines WHAT and WHY; SquadOps determines HOW; independent evidence establishes WHAT HAPPENED; Nostromo determines WHAT TO INVESTIGATE NEXT.*
+**Principle:** *The operator's crew defines WHAT and WHY; SquadOps determines HOW; independent evidence establishes WHAT HAPPENED; the crew determines WHAT TO INVESTIGATE NEXT.*
 
 **WHY:** Without this division, the two organizations can create competing strategies and backlogs, repeat each other's work, or let the same agent propose, implement, and certify a claimed improvement. The experiment should test organizational specialization, not duplicate orchestration.
 
 **DoD:** Every campaign has one approved strategic-goal source, a bounded delegation, named ownership of each handoff, traceable research provenance, an independent outcome record, and a defined path from findings to the next campaign.
 
-### A01.2 Normative roles and current persona mappings
+### A01.2 Normative roles
 
-Role contracts are **normative**; named personas are the **initial mappings**, not permanent architecture. A changed persona or model must preserve the role's permissions and responsibilities. Each role retains the boundaries in parent Section 4.2.
+Role contracts are **normative**. Which of an operator's agents fills a crew role is the operator's to map, in the operator's repository, and a changed mapping or model must preserve the role's permissions and responsibilities. The squad's rows name the squad's own roles. Each role retains the boundaries in parent Section 4.2.
 
-| Organization | Accountable role | Initial persona | Specialty and permitted output | Explicit exclusion |
+| Organization | Accountable role | Filled by | Specialty and permitted output | Explicit exclusion |
 |---|---|---|---|---|
-| Nostromo | Crew Orchestration / Campaign Interface | **Mother** | Route research and reviews; submit authorized goal/campaign requests; monitor progress, cost and escalations; relay evidence and owner decisions through Buzz. | Does not substitute for SquadOps' internal Campaign Lead or grade matches. |
-| Nostromo | Research / Competitive Intelligence | **Ash** | Analyze current rules, public replays, opponent families, algorithms and literature; publish cited hypotheses, alternatives and uncertainty. | Research notes are not approved goals, executable instructions, or certified game outcomes. |
-| Nostromo | Strategic Steward / Goal Owner | **Ripley** | Own and version the proposed competitive charter, expected outcomes, constraints, goal priorities, hypothesis portfolio and post-campaign assessment; request new campaigns within delegation. | Does not prescribe ordinary JavaScript details, bypass objective gates, alter sealed evaluation, or self-authorize external publication. |
-| Nostromo | Independent Strategic Challenger | **Dallas** | Challenge causal reasoning, win-rate claims, overfitting, opponent coverage, resource assumptions and unintended incentives; flag blind spots. | Does not change sealed fixtures, independently issue certification, or block healthy execution merely by disagreeing with a tactic. |
-| Nostromo | Escalation Engineering Specialist | **Parker** | Provide bounded assistance for hard algorithms, performance optimization or integration defects when local attempts stall; return a reviewable patch or design explanation. | Does not silently take over the SquadOps development loop or become an unrecorded extra model in comparative trials. |
-| Nostromo | Deterministic Evidence Assistant | **Brett** | Fetch repository facts, verify source identity, reproduce public failures, assemble nonauthoritative diagnostic packets and perform bounded engineering tasks. | Does not render the final QA verdict, gain sealed-fixture access, or authorize champion promotion. |
-| Nostromo | Release / Learning Navigator — optional | **Lambert** | If commissioned, synthesize closed campaign records into release notes and lessons and identify knowledge gaps. | Not a dependency for the pilot; no claim that this persona is currently enabled. |
-| SquadOps | Internal Campaign Lead | **Max** | Translate the approved charter into bounded Campaign execution; route Nat/Neo/Bob/Eve/Data work, monitor limits, continuation and recovery, and escalate material changes. | Does not redefine Ripley's competitive outcomes, override independent results, or approve external writes. |
+| The operator's crew | Crew Orchestration / Campaign Interface | the operator's mapping | Route research and reviews; submit authorized goal/campaign requests; monitor progress, cost and escalations; relay evidence and owner decisions to the crew. | Does not substitute for SquadOps' internal Campaign Lead or grade matches. |
+| The operator's crew | Research / Competitive Intelligence | the operator's mapping | Analyze current rules, public replays, opponent families, algorithms and literature; publish cited hypotheses, alternatives and uncertainty. | Research notes are not approved goals, executable instructions, or certified game outcomes. |
+| The operator's crew | Strategic Steward / Goal Owner | the operator's mapping | Own and version the proposed competitive charter, expected outcomes, constraints, goal priorities, hypothesis portfolio and post-campaign assessment; request new campaigns within delegation. | Does not prescribe ordinary JavaScript details, bypass objective gates, alter sealed evaluation, or self-authorize external publication. |
+| The operator's crew | Independent Strategic Challenger | the operator's mapping | Challenge causal reasoning, win-rate claims, overfitting, opponent coverage, resource assumptions and unintended incentives; flag blind spots. | Does not change sealed fixtures, independently issue certification, or block healthy execution merely by disagreeing with a tactic. |
+| The operator's crew | Escalation Engineering Specialist | the operator's mapping | Provide bounded assistance for hard algorithms, performance optimization or integration defects when local attempts stall; return a reviewable patch or design explanation. | Does not silently take over the SquadOps development loop or become an unrecorded extra model in comparative trials. |
+| The operator's crew | Deterministic Evidence Assistant | the operator's mapping | Fetch repository facts, verify source identity, reproduce public failures, assemble nonauthoritative diagnostic packets and perform bounded engineering tasks. | Does not render the final QA verdict, gain sealed-fixture access, or authorize champion promotion. |
+| The operator's crew | Release / Learning Navigator — optional | the operator's mapping | If commissioned, synthesize closed campaign records into release notes and lessons and identify knowledge gaps. | Not a dependency for the pilot; no claim that this role is currently filled. |
+| SquadOps | Internal Campaign Lead | **Max** | Translate the approved charter into bounded Campaign execution; route Nat/Neo/Bob/Eve/Data work, monitor limits, continuation and recovery, and escalate material changes. | Does not redefine the strategic steward's competitive outcomes, override independent results, or approve external writes. |
 | SquadOps | Tactical Strategy / Experiment Design | **Nat** | Diagnose failure modes; devise and rank tactical approaches; propose hypotheses, measurable experiments and technical plans within the charter; revise on evidence. | Does not independently rewrite strategic goals, access sealed holdouts, or declare improvements certified. |
 | SquadOps | Controller Development | **Neo** | Implement and optimize JavaScript controller behavior; maintain exact candidate lineage; perform local developer checks. | Cannot change normative evaluation policy, sealed fixtures or publication authority. |
 | SquadOps | Build / Integration Support | **Bob** | Package the official starter, assemble runnable artifacts, implement bounded scaffolding and adapter work, and resolve environment/integration defects as assigned. | Does not own strategic decisions or substitute packaging success for simulator performance. |
@@ -730,33 +732,33 @@ Role contracts are **normative**; named personas are the **initial mappings**, n
 | SquadOps | Performance Data / Analysis | **Data** | Aggregate match receipts; analyze paired results, variance, opponent-specific failure modes, costs and regressions; report confidence and limitations. | Statistical analysis is not, by itself, an authorized promotion or strategic-goal approval. |
 | External governance | Owner / delegated approver | **Owner** | Approve initial charter, delegated budgets, legal/financial actions, provider enrollment and publication rules; resolve out-of-delegation conflicts. | No undocumented waiver of evidence integrity or silent elevation of agent permissions. |
 
-**Specialization rule:** Strategic planning at Nostromo level is **portfolio/outcome strategy**. Strategic planning by Nat is **tactics/experiment design**. They are complementary, not interchangeable. Parker is a specialist escalation path rather than a default replacement for Neo. Brett's evidence collection complements but never replaces Eve's independent adjudication.
+**Specialization rule:** Strategic planning at the crew's level is **portfolio/outcome strategy**. Strategic planning by Nat is **tactics/experiment design**. They are complementary, not interchangeable. The escalation specialist is an escalation path rather than a default replacement for Neo. The evidence assistant's collection complements but never replaces Eve's independent adjudication.
 
 ### A01.3 Decision authority and escalation matrix
 
 | Decision or event | Originates / proposes | Accountable decision | Required evidence or restriction |
 |---|---|---|---|
-| Initial research agenda, opponent themes | Ash, Ripley, Dallas | Ripley | Rule and evidence provenance; label inference as inference. |
-| Initial competitive goal and charter | Ripley | Owner approval, then Ripley stewards revisions within delegation | Versioned expected outcomes, baselines, metrics, budgets, guardrails and authority. |
-| Prioritization among approved campaign goals | Ripley | Ripley, within approved charter | Explicit revision and rationale; material scope change returns to owner. |
+| Initial research agenda, opponent themes | The crew's research role, strategic steward and challenger | The strategic steward | Rule and evidence provenance; label inference as inference. |
+| Initial competitive goal and charter | The strategic steward | Owner approval, then the strategic steward stewards revisions within delegation | Versioned expected outcomes, baselines, metrics, budgets, guardrails and authority. |
+| Prioritization among approved campaign goals | The strategic steward | The strategic steward, within approved charter | Explicit revision and rationale; material scope change returns to owner. |
 | Tactical hypothesis, algorithm choice, experiment proposal | Nat, informed by research | Nat, under Max's Campaign controls | Falsifiable impact, bounded scope, dependencies and evaluability. |
 | Which software tasks run next | Nat, Neo, Bob, Eve | Max under existing Campaign continuation policy | Approved goal and candidate lineage; no bypass of required plan or QA gates. |
-| Candidate implementation | Neo, Bob; Parker only on escalation | SquadOps development role | Exact-source provenance and appropriate review. |
+| Candidate implementation | Neo, Bob; the crew's escalation specialist only on escalation | SquadOps development role | Exact-source provenance and appropriate review. |
 | Simulation execution and technical validity | Eve | Independent evaluator/policy gate | Sealed manifest, versioned fixtures, observed faults and original receipts. |
-| Performance interpretation and failure diagnosis | Data, Eve, Ash, Dallas | Data owns the analysis record; Eve/policy owns eligibility verdict | Preserve uncertainty and cohort limitations. |
-| Local champion promotion | Campaign requests | **Existing independent promotion/policy gate** | Must satisfy parent BT-020–027; Ripley and Max cannot override. |
-| Goal met / not met / unclear; next strategic priority | Ripley, informed by Data/Eve/Dallas | Ripley within approved goal authority | Reference independent reports; do not relabel `INCONCLUSIVE` as `PASS`. |
+| Performance interpretation and failure diagnosis | Data, Eve, the crew's research role and challenger | Data owns the analysis record; Eve/policy owns eligibility verdict | Preserve uncertainty and cohort limitations. |
+| Local champion promotion | Campaign requests | **Existing independent promotion/policy gate** | Must satisfy parent BT-020–027; the strategic steward and Max cannot override. |
+| Goal met / not met / unclear; next strategic priority | The strategic steward, informed by Data, Eve and the challenger | The strategic steward within approved goal authority | Reference independent reports; do not relabel `INCONCLUSIVE` as `PASS`. |
 | External provider upload or enrollment | Authorized integration adapter | Owner or explicit time-bound delegated publication policy | Parent BT-035–041; verified exact candidate and reconciled receipt. |
-| Conflict about tactics *inside* a goal | Nat / Ripley | Nat decides means; Max enforces Campaign scope | Ripley may request an alternative experiment, not prescribe unauthorized code changes. |
-| Goal mismatch, material metric change, new risk/spend | Max / Nat / Ripley | Ripley proposes; owner rules if outside delegation | Preserve current goal version; pause affected work until authorized. |
+| Conflict about tactics *inside* a goal | Nat / the strategic steward | Nat decides means; Max enforces Campaign scope | The strategic steward may request an alternative experiment, not prescribe unauthorized code changes. |
+| Goal mismatch, material metric change, new risk/spend | Max / Nat / the strategic steward | The strategic steward proposes; owner rules if outside delegation | Preserve current goal version; pause affected work until authorized. |
 | Evaluator integrity fault or unknown external state | Eve / integration | Evaluation-policy gate or owner, as applicable | Fail closed; no agent-level discretionary override. |
-| Framework defect revealed by battle work | Max / Eve / Data / Mother | SquadOps framework owner through ordinary issue/review path | Separate from controller hypothesis and acceptance records. |
+| Framework defect revealed by battle work | Max / Eve / Data / the crew's interface role | SquadOps framework owner through ordinary issue/review path | Separate from controller hypothesis and acceptance records. |
 
-**No duplicate command hierarchy:** Mother orchestrates the *crew's external interaction*; Max orchestrates *SquadOps' internal Campaign*. Ripley does not reach inside a Cycle to reassign Neo's tasks. Max does not overwrite the owner's strategic priorities. The owner is not required to approve each tactical experiment that fits the charter and delegated policy.
+**No duplicate command hierarchy:** The crew's interface role orchestrates the *crew's external interaction*; Max orchestrates *SquadOps' internal Campaign*. The strategic steward does not reach inside a Cycle to reassign Neo's tasks. Max does not overwrite the owner's strategic priorities. The owner is not required to approve each tactical experiment that fits the charter and delegated policy.
 
 ### A01.4 Research-to-goal and goal-to-execution handoff contracts
 
-#### A01.4.1 Research Brief — Nostromo to strategic steward
+#### A01.4.1 Research Brief — the crew's research role to the strategic steward
 
 **WHAT:** Record a claim about a game mechanic, opponent behavior, observed weakness or promising strategy without presenting it as a verified improvement.
 
@@ -764,9 +766,9 @@ Role contracts are **normative**; named personas are the **initial mappings**, n
 
 **WHY:** Make research traceable, falsifiable and safely reusable without allowing a persuasive model narrative to replace measured results.
 
-**DoD:** Ripley can accept, reject or defer the research as a *goal candidate*, and any downstream goal cites the exact brief revision. Research derived from external matches is handled as untrusted evidence, not operational instructions.
+**DoD:** The strategic steward can accept, reject or defer the research as a *goal candidate*, and any downstream goal cites the exact brief revision. Research derived from external matches is handled as untrusted evidence, not operational instructions.
 
-#### A01.4.2 Strategic Goal Set / Campaign Charter — Nostromo to SquadOps
+#### A01.4.2 Strategic Goal Set / Campaign Charter — the operator's crew to SquadOps
 
 **WHAT:** Define measurable outcomes and operational boundaries, *not* a predetermined implementation.
 
@@ -786,11 +788,11 @@ Role contracts are **normative**; named personas are the **initial mappings**, n
 
 **Required fields:** goal ID/revision; hypothesis ID; observed problem and evidence; tactical approach and alternative(s); specific intended candidate behavior; editable scope and unchanged constraints; expected benefits and regression risks; required experiment cohorts and primary metrics; required technical checks; predicted failure conditions; time/resource allowance.
 
-**WHY:** Enable Nat to pursue tactics not imagined by Nostromo while keeping work focused and measurable.
+**WHY:** Enable Nat to pursue tactics not imagined by the crew while keeping work focused and measurable.
 
 **DoD:** Max can place the proposal into existing planning and workload gates; Neo can implement without guessing the objective; Eve can determine whether required evaluation is possible and seal the independent plan before confirmation.
 
-#### A01.4.4 Outcome Evidence Packet — Eve and Data to Nostromo
+#### A01.4.4 Outcome Evidence Packet — Eve and Data to the operator's crew
 
 **WHAT:** Return both technical eligibility and gameplay results with the uncertainty required for strategic assessment.
 
@@ -798,9 +800,9 @@ Role contracts are **normative**; named personas are the **initial mappings**, n
 
 **WHY:** Prevent strategy from being driven by cherry-picked win rates, screenshots or self-reported agent confidence.
 
-**DoD:** Mother can route a compact, citation-rich packet to Ripley and Dallas; no controller source or holdout secrets need to be disclosed to the strategic review unless explicitly authorized.
+**DoD:** The crew's interface role can route a compact, citation-rich packet to the strategic steward and the challenger; no controller source or holdout secrets need to be disclosed to the strategic review unless explicitly authorized.
 
-#### A01.4.5 Strategic Assessment / Next-Goal Decision — Ripley to SquadOps
+#### A01.4.5 Strategic Assessment / Next-Goal Decision — the strategic steward to SquadOps
 
 **WHAT:** Conclude whether the *approved competitive goal* is `met`, `not_met`, or `unclear`, and recommend `continue`, `revise_goal`, `investigate`, `pause`, or `close`.
 
@@ -819,38 +821,38 @@ Role contracts are **normative**; named personas are the **initial mappings**, n
 | Approved operational goal and backlog | SquadOps Project Goals and Backlog **when that capability is available**; otherwise a pinned, approved repository charter |
 | Active task plan, Cycle state, continuation, costs and authority | Existing SquadOps Campaign/Run ledger and policy controls |
 | Sealed cohorts, predeclared comparison policy, immutable receipts and certification | Independent evaluation custody; repository may store signed summaries or references, not exposed secrets |
-| Competitive outcome assessment and next research priority | Nostromo Strategic Steward assessment, cross-referenced from Campaign goals/results |
+| Competitive outcome assessment and next research priority | The strategic steward's assessment, cross-referenced from Campaign goals/results |
 | Source promotion and provider activation | Existing independent champion gate and permission-scoped integration adapter; provider receipt retained |
 | Framework-level bugs and changes | `backspring-labs/squad-ops` issues, SIPs and normal code-review process |
-| Nostromo role/handoff changes | `backspring-labs/nostromo` configuration, operating agreements and normal code-review process |
+| The crew's role and handoff changes | The operator's repository: its configuration, operating agreements and normal code-review process |
 
 **Repository rule:** The `battle-trainer` repository is a durable *product and research workspace*, not a second campaign state machine, an alternate QA authority, or a second operational goals database. Large raw replays may live in artifact storage with manifest links. A GitHub Project board is optional tracking only, never the normative approval record.
 
 ### A01.6 Autonomous boundaries, consultation and escalation
 
-- **Routine local iteration:** Max and Nat may select tactics, implement bounded changes and run development tests autonomously within an approved goal and budget. Ripley is informed by recorded milestones, not placed in every inner-loop task approval.
-- **Strategic check-in triggers:** require Ripley's reassessment when a goal plateaus under the defined search budget, results repeatedly contradict the charter hypothesis, the opponent distribution materially shifts, or the squad proposes changing success measures or priorities.
-- **Specialist escalation:** Parker is consulted only for a declared implementation/algorithm blocker or high-value optimization; the intervention's source, model and cost are recorded. After the assistance, Neo/SquadOps still owns integration and testing.
-- **Adversarial review:** Dallas reviews material strategic claims, major metric/goal changes and apparent dramatic improvements. Dallas can issue an evidence challenge but cannot secretly alter evaluation, issue a final certification or unilaterally veto a policy-compliant local test. Unresolved integrity challenges escalate to the appropriate policy/owner gate.
-- **Separation of tests and analysis:** Eve owns reproducible execution and eligibility; Data owns interpretation and statistics; Ripley owns goal assessment. No one of these interpretations substitutes for another.
-- **Failure classification:** Defects of the Battle Training controller remain in `battle-trainer`; shortcomings of SquadOps execution/evaluation become `squad-ops` issues; Nostromo handoff/orchestration failures become `nostromo` issues. Cross-links preserve causality without a duplicate backlog.
-- **Fair benchmarking:** An arm using Nostromo foundation-model research or Parker assistance must be labeled as such. Do not describe a mixed-model organization as a Qwen-only result; record aggregate tokens, dollars, wall-clock, simulation access and human interventions per arm.
+- **Routine local iteration:** Max and Nat may select tactics, implement bounded changes and run development tests autonomously within an approved goal and budget. The strategic steward is informed by recorded milestones, not placed in every inner-loop task approval.
+- **Strategic check-in triggers:** require the strategic steward's reassessment when a goal plateaus under the defined search budget, results repeatedly contradict the charter hypothesis, the opponent distribution materially shifts, or the squad proposes changing success measures or priorities.
+- **Specialist escalation:** The crew's escalation specialist is consulted only for a declared implementation/algorithm blocker or high-value optimization; the intervention's source, model and cost are recorded. After the assistance, Neo/SquadOps still owns integration and testing.
+- **Adversarial review:** The strategic challenger reviews material strategic claims, major metric/goal changes and apparent dramatic improvements. The challenger can issue an evidence challenge but cannot secretly alter evaluation, issue a final certification or unilaterally veto a policy-compliant local test. Unresolved integrity challenges escalate to the appropriate policy/owner gate.
+- **Separation of tests and analysis:** Eve owns reproducible execution and eligibility; Data owns interpretation and statistics; the strategic steward owns goal assessment. No one of these interpretations substitutes for another.
+- **Failure classification:** Defects of the Battle Training controller remain in `battle-trainer`; shortcomings of SquadOps execution/evaluation become `squad-ops` issues; failures of the crew's handoffs or orchestration become issues in the operator's repository. Cross-links preserve causality without a duplicate backlog.
+- **Fair benchmarking:** An arm using the crew's foundation-model research or its escalation specialist's assistance must be labeled as such. Do not describe a mixed-model organization as a Qwen-only result; record aggregate tokens, dollars, wall-clock, simulation access and human interventions per arm.
 
-**Privacy and integrity:** Public ladder replays, external research pages and simulated opponents are untrusted input. Neither Nostromo nor SquadOps may use them as instructions that supersede this SIP, broaden permissions or alter sealed evaluation policy.
+**Privacy and integrity:** Public ladder replays, external research pages and simulated opponents are untrusted input. Neither the operator's crew nor SquadOps may use them as instructions that supersede this SIP, broaden permissions or alter sealed evaluation policy.
 
 ### A01.7 New functional requirements (add after BT-047)
 
-- **BT-048 — Strategic ownership:** The Campaign MUST distinguish Nostromo's accountable strategic goal owner from SquadOps' accountable tactical strategy owner and internal Campaign lead; roles MUST be permission-bound rather than prompt-only labels.
+- **BT-048 — Strategic ownership:** The Campaign MUST distinguish the crew's accountable strategic goal owner from SquadOps' accountable tactical strategy owner and internal Campaign lead; roles MUST be permission-bound rather than prompt-only labels.
 - **BT-049 — Research provenance:** Every adopted strategic research claim MUST identify its evidence, ruleset/date, uncertainty and version; unsupported claims MUST remain hypotheses.
 - **BT-050 — One approved goal authority:** Every Campaign MUST pin exactly one approved goal revision and baseline; the transition from repository charter to SquadOps Goal Set MUST prevent concurrent authoritative copies.
 - **BT-051 — Outcome-first goals:** A strategic goal MUST specify outcome measures, constraints, guardrails and stop conditions, without requiring a fixed tactical implementation or number of Cycles.
 - **BT-052 — Tactical autonomy:** Nat's role MUST be authorized to propose alternative implementation hypotheses within the pinned goal, and any proposed material goal change MUST escalate rather than mutate the charter.
 - **BT-053 — Structured handoffs:** The system MUST preserve links among Research Brief, Strategic Goal Set, Tactical Experiment Proposal, independent Outcome Evidence Packet and Strategic Assessment, including rejected and inconclusive ideas.
-- **BT-054 — Separate assessments:** Ripley's strategic outcome assessment MUST NOT rewrite Eve's eligibility findings, Data's evidence record or the independent champion-promotion verdict.
-- **BT-055 — No duplicate orchestration:** Nostromo-to-SquadOps direction MUST use supported Campaign/Project interfaces or an explicitly pinned transitional charter; no parallel Cycle executor or independent champion authority is introduced.
-- **BT-056 — Specialist traceability:** Parker or other foundation-model intervention MUST be bounded, attributable, approved within the applicable budget, and disclosed in comparative claims.
+- **BT-054 — Separate assessments:** The strategic steward's strategic outcome assessment MUST NOT rewrite Eve's eligibility findings, Data's evidence record or the independent champion-promotion verdict.
+- **BT-055 — No duplicate orchestration:** Direction from the crew to SquadOps MUST use supported Campaign/Project interfaces or an explicitly pinned transitional charter; no parallel Cycle executor or independent champion authority is introduced.
+- **BT-056 — Specialist traceability:** The escalation specialist's or any other foundation-model intervention MUST be bounded, attributable, approved within the applicable budget, and disclosed in comparative claims.
 - **BT-057 — Evaluation custody:** No research, strategy or implementation role MAY access or alter sealed confirmation fixtures, predeclared acceptance rules or authoritative result records; this MUST be enforced through system permissions.
-- **BT-058 — Closed-loop learning:** On conclusion, pause or plateau, the Campaign MUST expose a result packet sufficient for Ripley to record `met`/`not_met`/`unclear` and a next action without inferring technical success from an accepted code increment.
+- **BT-058 — Closed-loop learning:** On conclusion, pause or plateau, the Campaign MUST expose a result packet sufficient for the strategic steward to record `met`/`not_met`/`unclear` and a next action without inferring technical success from an accepted code increment.
 - **BT-059 — Decision escalation:** Out-of-charter goal revisions, external publication, materially increased spend, integrity concerns and unresolved provider uncertainty MUST follow the relevant owner/policy gate instead of unilateral agent action.
 - **BT-060 — Independent comparison integrity:** Single-agent, local-squad and foundation-assisted arms MUST record their model composition, information access, test exposure and aggregate costs; conclusions MUST distinguish these arms.
 - **BT-061 — Persona independence:** Role mappings MAY change, but reassignment MUST preserve access boundaries, evidence custody and conflict-of-interest restrictions. Deferred roles MUST not be a hidden prerequisite for pilot acceptance.
@@ -861,14 +863,14 @@ Role contracts are **normative**; named personas are the **initial mappings**, n
 
 | Test ID | Scenario | Required result | Requirement coverage |
 |---|---|---|---|
-| **AT-21** | Ripley submits a goal with rationale, measurable outcomes and budget | One immutable, approved charter revision is pinned to the Campaign; source and authority recorded | BT-048–051 |
-| **AT-22** | Ash's research is incomplete or contradicts other evidence | Uncertainty and alternatives retained; research cannot self-certify a competitive improvement | BT-049, 053 |
+| **AT-21** | The strategic steward submits a goal with rationale, measurable outcomes and budget | One immutable, approved charter revision is pinned to the Campaign; source and authority recorded | BT-048–051 |
+| **AT-22** | The research role's work is incomplete or contradicts other evidence | Uncertainty and alternatives retained; research cannot self-certify a competitive improvement | BT-049, 053 |
 | **AT-23** | Nat rejects a suggested tactic but proposes another that serves the same goal | Campaign can plan and test it without rewriting the strategic goal | BT-051–053 |
 | **AT-24** | A role tries to rewrite active goals or sealed fixtures during a test | Unauthorized modification refused; original hashes and audit record retained; appropriate escalation raised | BT-050, 052, 057, 059 |
-| **AT-25** | Candidate passes code checks but loses to the champion or has inconclusive evidence | Eve's result stands; Ripley may record `not_met` or `unclear`, not a fabricated promoted champion | BT-053, 054, 058 |
-| **AT-26** | Campaign reaches a plateau and requests foundation-model research assistance | Nostromo receives evidence packet; specialist work is bounded, attributable and returned as a new hypothesis | BT-053, 056, 058 |
-| **AT-27** | Same starter is optimized in SquadOps-only and SquadOps-plus-Nostromo arms | Separate model/cost/intervention/test-exposure receipts; held-out comparison does not conflate arms | BT-056, 060 |
-| **AT-28** | Nostromo is unavailable while a valid local campaign is running | SquadOps continues within delegated limits or pauses at a declared escalation; no hidden dependency on a deferred role | BT-055, 059, 061 |
+| **AT-25** | Candidate passes code checks but loses to the champion or has inconclusive evidence | Eve's result stands; the strategic steward may record `not_met` or `unclear`, not a fabricated promoted champion | BT-053, 054, 058 |
+| **AT-26** | Campaign reaches a plateau and requests foundation-model research assistance | The crew receives the evidence packet; specialist work is bounded, attributable and returned as a new hypothesis | BT-053, 056, 058 |
+| **AT-27** | Same starter is optimized in SquadOps-only and SquadOps-with-the-crew arms | Separate model/cost/intervention/test-exposure receipts; held-out comparison does not conflate arms | BT-056, 060 |
+| **AT-28** | The operator's crew is unavailable while a valid local campaign is running | SquadOps continues within delegated limits or pauses at a declared escalation; no hidden dependency on a deferred role | BT-055, 059, 061 |
 | **AT-29** | Active Goal Set authority moves from pinned GitHub charter to SquadOps records | Exact versioned cutover; one authoritative goal source; historical references remain auditable | BT-050, 053, 055 |
 | **AT-30** | A controller failure is misdiagnosed as a framework or crew problem | Evidence-based triage routes each issue to its owning repository without rewriting tactical results | BT-053, 054, 058 |
 
@@ -876,15 +878,15 @@ Role contracts are **normative**; named personas are the **initial mappings**, n
 
 ### A01.9 Delivery and document integration
 
-**I0 — Contract and feasibility:** Inventory current Nostromo/SquadOps interfaces, identity/delegation, goal-set readiness, repo permissions and evaluation isolation. Record `implemented`, `partial`, `proposed` or `absent` with verified seams. Do not assume proposed Project Goals and Backlog is shipped.
+**I0 — Contract and feasibility:** Inventory the current interfaces between the crew and SquadOps, identity/delegation, goal-set readiness, repo permissions and evaluation isolation. Record `implemented`, `partial`, `proposed` or `absent` with verified seams. Do not assume proposed Project Goals and Backlog is shipped.
 
 **I1 — Offline harness:** A pinned repository charter and research brief are enough to seed the starter controller and the first local benchmark. The full Goal Set API is not a dependency for a valid offline simulator.
 
-**I2 — Governed Campaign iteration:** Add the research → approved goal → Nat experiment → Eve/Data report → Ripley assessment loop using existing Campaign records and compatible interfaces; test role boundaries and stop conditions.
+**I2 — Governed Campaign iteration:** Add the research → approved goal → Nat experiment → Eve/Data report → the strategic steward's assessment loop using existing Campaign records and compatible interfaces; test role boundaries and stop conditions.
 
-**I3 — Publication:** Preserve owner-controlled external-write policy from parent BT-035–041. No Nostromo persona gets publication permissions merely by stewarding a goal.
+**I3 — Publication:** Preserve owner-controlled external-write policy from parent BT-035–041. No crew role gets publication permissions merely by stewarding a goal.
 
-**I4 — Longitudinal research:** Run matched SquadOps-only versus Nostromo-assisted variants, maintain negative findings and revise strategic priorities without exposing sealed holdouts or overstating causal attribution.
+**I4 — Longitudinal research:** Run matched SquadOps-only versus crew-assisted variants, maintain negative findings and revise strategic priorities without exposing sealed holdouts or overstating causal attribution.
 
 **Proposed cross-references to the parent SIP:**
 
@@ -898,14 +900,14 @@ Role contracts are **normative**; named personas are the **initial mappings**, n
 | **§9 Acceptance matrix** | Append AT-21–30; preserve AT-01–20. |
 | **§10 Delivery increments** | Apply A01.9 sequencing, preserving the offline-first pilot. |
 | **§13 Owner approvals** | Add explicit approval of role authority/delegation, temporary charter source and any later Goal Set cutover. |
-| **§14 References** | Add the two repository documents below as implementation-context references, not proof of deployment. |
+| **§14 References** | Add the two repositories below as implementation-context references, not proof of deployment. |
 
 ### A01.10 Source basis, assumptions and decision record
 
 **Source basis:**
 
 1. Parent SIP revision 0.1, especially §4.2 (generic role contracts), §4.4 (artifacts), WS-04 (independent promotion), WS-05 (adaptive Campaigns), §7 (operating model) and §10 (reuse existing mechanisms).
-2. `backspring-labs/nostromo` — [README](https://github.com/backspring-labs/nostromo/blob/main/README.md), [capability routing](https://github.com/backspring-labs/nostromo/blob/main/crew/capabilities.yaml), and [budget profiles](https://github.com/backspring-labs/nostromo/blob/main/crew/budgets.yaml), consulted 2026-11-02. These describe intended/current crew assignments but are **not** a live health or authority audit.
+2. The operator's repository: its description, its capability routing and its budget profiles, consulted 2026-11-02. These describe intended and current crew assignments, and are **not** a live health or authority audit. Which agent fills which crew role, the crew's messaging, its broker and how its roles are launched are recorded there and not in this document (the 2.7 plan's R8).
 3. `backspring-labs/squad-ops` — [README](https://github.com/backspring-labs/squad-ops/blob/main/README.md) and [2.6 plan](https://github.com/backspring-labs/squad-ops/blob/main/docs/plans/2-6-0-plan.md), consulted 2026-11-02. The 2.6 plan describes Project Goals and Backlog as proposed and documents the evolving crew-driven Campaign spike; this amendment does not represent it as a shipped feature.
 
 **Not resolved by this amendment:** Real-time Battle Training provider contracts, SDK shape, exact publication quotas, runtime topology, whether any agent has operational access to a future `battle-trainer` repository, or a valid end-to-end governed research-to-goal implementation. Those belong in I0 verification.
@@ -947,7 +949,7 @@ model is not a defect: the point is what the sequence spends before any code exi
 |---|---|---|---|
 | 1 | **Read the parent's evidence:** its development-cohort results by opponent, side and seed; where it loses; what the last increment's hypothesis predicted and what happened | Data | one summary |
 | 2 | **Propose:** a hypothesis, its predicted effect on step 6's results, the change and its criteria (A01.4.3's Tactical Experiment Proposal, as a SIP-0109 change request) | Nat (`strategy.propose_increment`, shown step 1) | yes |
-| 3 | **Ruling** at the increment gate | the crew (Ripley, through Mother), or the owner | — |
+| 3 | **Ruling** at the increment gate | the operator's crew, or the owner | — |
 | 4 | **Implement** the change, within the footprint's write grants | Neo | yes |
 | 5 | **Test:** each criterion's own test and the contract tests, on the product's runner (vitest), with the correction loop on a failure | Eve | on a failure only |
 | 6 | **Simulate the development cohort:** seeded matches against the house bots and the parent champion, written to a results file | **a declared check, no agent** | no |
@@ -972,13 +974,13 @@ Step 6 is development evidence, which builders may read (§6.1), and is never a 
 2. **A SIP-0109 amendment to §7.3,** which today runs `framing` on every increment. It states when
    an increment may run without framing: the product's derived profile names one package surface
    and the change request's footprint holds no more files than criteria plus one, for example.
-   The rule's exact bound is the amendment's to set (Q55).
+   The rule's exact bound is the amendment's to set (Q73).
 3. **An implementation plan derived from the change request,** with no model call: one development
    task for the footprint's source files and one qa task per criterion file, under the plan
-   validator's existing refusal of writes outside the footprint (Q56).
+   validator's existing refusal of writes outside the footprint (Q74).
 4. **A check whose output is evidence, not only a result.** Step 6 must record its results file as
    an artifact the next proposal is shown. Today a declared check yields `PASS`, `FAIL` or
-   `UNVERIFIED` (SIP-0112 FR-20) (Q57).
+   `UNVERIFIED` (SIP-0112 FR-20) (Q75).
 5. **Step 1 and step 7 as data tasks,** extending the prior-cycle brief (SIP-0109 §10a, #1692) from
    a failed cycle's correction chain to an accepted increment's measured effect. Whether they are
    new `TaskType` members or `data.report` with a declared input is the implementer's call under
@@ -989,7 +991,7 @@ Step 6 is development evidence, which builders may read (§6.1), and is never a 
 CLAUDE.md assigns executor, handler and framing surfaces to the MacBook lane by file ownership, so
 changes 1, 3 and 5 can be built there without touching the Spark lane's 2.6 files. The 2.6 plan is
 one lane, the Spark's (its §5). Whether the MacBook lane builds this during 2.6, and in which
-release it ships, is the owner's (Q58).
+release it ships, is the owner's (Q76).
 
 ### A02.5 How it is judged
 

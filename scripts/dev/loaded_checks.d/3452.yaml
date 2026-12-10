@@ -1,0 +1,16 @@
+# SIP-0109 §24ep (#3452): the 2.10 certification's seeded gameplay defect.
+checks:
+  - id: "3452-wrong-rule-fault"
+    what: the dev agent's wrong-rule fault raises the first rule's number a played product's change adds, passes over what is only shown, and its Campaign profile declares it with a correction to spend (SIP-0109 §24ep)
+    container: squadops-neo
+    code: |
+      from squadops.capabilities.handlers.fault_injection import FAULTS
+      from squadops.contracts.cycle_request_profiles import load_profile
+      emission = ("```luau:src/Client/Hud.client.luau\nlabel.TextSize = 22\n```\n\n"
+                  "```luau:src/Server/Pay.server.luau\nlocal PAY = 5\n```\n")
+      fault = FAULTS["luau_rule_number_off_by_one"]
+      out = fault.transform(emission)
+      defaults = load_profile("campaign-increment-source-wrong-rule").defaults
+      print("local PAY = 6" in out, "TextSize = 22" in out, fault.bound_cycles,
+            defaults["fault_injection"], defaults["max_correction_attempts"] >= 1)
+    expect: "True True False ['luau_rule_number_off_by_one'] True"

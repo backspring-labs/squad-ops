@@ -22,11 +22,12 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from squadops.auth.models import Role
 from squadops.campaigns import binding_hold
 from squadops.campaigns.acceptance import DiscriminationReason, Held
+from squadops.campaigns.backlog import campaign_backlog
 from squadops.campaigns.calibration_record import (
     RECORDED_ENDING,
     CalibrationRecord,
@@ -34,7 +35,9 @@ from squadops.campaigns.calibration_record import (
 )
 from squadops.campaigns.campaign_branch import CampaignBranch, PromotionRefused
 from squadops.campaigns.change_request import ChangeRequest, load_stored_change_request
+from squadops.campaigns.close_contribution import INCREMENT_FAMILY
 from squadops.campaigns.continuation import (
+    UNCOUNTED_ABANDONMENT_ROWS,
     CampaignCounters,
     ContinuationDecision,
     CycleEnding,
@@ -44,6 +47,10 @@ from squadops.campaigns.continuation import (
     calibration_record_decision,
     campaign_continuation_decision,
     cycle_verdict,
+)
+from squadops.campaigns.criterion_head import (
+    CRITERION_HEAD_CHECK_ARTIFACT_TYPE,
+    already_met_on_head,
 )
 from squadops.campaigns.escalation import (
     PARK_REASON,
@@ -55,6 +62,7 @@ from squadops.campaigns.escalation import (
     parked_run,
     recorded_answers,
 )
+from squadops.campaigns.escalation_ending import end_decided, person_decision
 from squadops.campaigns.evaluator_trees import FileTree
 from squadops.campaigns.evidence import CycleRecords, digest, package, serialized
 from squadops.campaigns.gate import (
@@ -88,9 +96,16 @@ from squadops.campaigns.models import (
     LaunchIntentState,
     LaunchRequest,
     PlanGate,
+    StopWhen,
     TransitionResult,
 )
-from squadops.campaigns.prior_cycle import evaluation_findings, prior_cycle_brief
+from squadops.campaigns.prior_cycle import blocked_plays, evaluation_findings, prior_cycle_brief
+from squadops.campaigns.product_routes import (
+    ACCEPTED_PAGES,
+    AcceptedPagesUnreadable,
+    page_inventory,
+    pages_held,
+)
 from squadops.campaigns.proposed_behaviours import (
     QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE,
     merged_entries,
@@ -115,6 +130,7 @@ from squadops.cycles.models import (
     Cycle,
     GateDecision,
     GateDecisionValue,
+    GoalSetNotFoundError,
     IllegalStateTransitionError,
     Run,
     RunStatus,
@@ -122,6 +138,14 @@ from squadops.cycles.models import (
 )
 from squadops.cycles.vault_reads import retrieve_or_absent
 from squadops.cycles.verification_integrity import RunVerdict
+from squadops.remote_execution.models import (
+    ASSERTION_RECORDS_ARTIFACT_TYPE,
+    OPERATION_EVIDENCE_ARTIFACT_TYPE,
+)
+from squadops.remote_execution.setup_attribution import ATTRIBUTION_FILENAME
+
+if TYPE_CHECKING:
+    from squadops.ports.projects.goal_sets import GoalSetRegistryPort
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +162,12 @@ _GATE_SWEEP_STATES = (
     CampaignState.BUILDING,
     CampaignState.REPAIRING,
     CampaignState.RETRYING,
+)
+#: Every other state a campaign can hold a decided escalation in (§24eh, #3174): the sweep ends
+#: one a person decided there, from the stored decision, and nothing else. A completed campaign's
+#: terminal row is its escalations' record (§24bk).
+_DECIDED_SWEEP_STATES = tuple(
+    state for state in CampaignState if state not in (*_GATE_SWEEP_STATES, CampaignState.COMPLETED)
 )
 
 #: How many repairs back a framing answer is looked for: a repair of a repair is bounded by the
@@ -166,6 +196,19 @@ _RUNNING_STATES = frozenset(
 )
 
 
+#: The cycle endings a run declares in its terminal decision, by the stop reason the completion
+#: boundary records for it (``cycle_end.STOP_REASON_FOR_TERMINAL_KIND``). Each is asked before the
+#: proposal's endings, so a proposal run a skill stopped reads as the stop, never as a failed
+#: proposal that row 6 proposes again unexplained.
+_ENDING_DECLARED_BY_STOP: dict[CycleStopReason, CycleEnding] = {
+    CycleStopReason.CRITERIA_NOT_CHECKABLE: CycleEnding.CRITERIA_NOT_CHECKABLE,
+    CycleStopReason.SKILL_STOPPED: CycleEnding.SKILL_STOPPED,
+    # §24ei (#3128): asked before the proposal's and the framing run's endings, so a gate that
+    # couldn't read its recorded input is never ``proposal_failed`` or ``stopped_at_plan_gate``.
+    CycleStopReason.GATE_INPUT_UNAVAILABLE: CycleEnding.GATE_INPUT_UNAVAILABLE,
+}
+
+
 def cycle_ending(
     stopped_because: CycleStopReason,
     last_run: Run,
@@ -181,7 +224,11 @@ def cycle_ending(
     the control log by ``escalation.parked_run``); a run whose binding hold expired, cancelled for
     it, is ``held_store`` or ``held_input`` by the hold's cause class (§24bw;
     ``binding_hold.held_expiry``); a framing run stopped at its plan gate is
-    ``stopped_at_plan_gate`` (§24cb, #2704); everything else reached its assessment."""
+    ``stopped_at_plan_gate`` (§24cb, #2704); an implementation run that ended at its qa task
+    because a criterion's test already passes on the head is ``criteria_not_checkable`` (§24cz,
+    #2890; the completion boundary reads it from the run's terminal decision); any run, a
+    proposal's included, that a task's skill stopped is ``skill_stopped`` (§24dz, SIP-0116 §17o;
+    read the same way); everything else reached its assessment."""
     if parked and last_run.status == RunStatus.CANCELLED.value:
         return CycleEnding.PARKED
     if held is not None and last_run.status == RunStatus.CANCELLED.value:
@@ -190,6 +237,9 @@ def cycle_ending(
             if held is binding_hold.HoldClass.STORE
             else CycleEnding.HELD_INPUT
         )
+    declared = _ENDING_DECLARED_BY_STOP.get(stopped_because)
+    if declared is not None:
+        return declared
     if last_run.workload_type == WorkloadType.PROPOSAL:
         if stopped_because in (CycleStopReason.GATE_REJECTED, CycleStopReason.REVISION_UNAVAILABLE):
             return CycleEnding.REJECTED_AT_GATE
@@ -203,19 +253,6 @@ def cycle_ending(
     return CycleEnding.ASSESSED
 
 
-def _person_decision(run: Run, gate_name: str) -> str | None:
-    """Who decided ``gate_name`` on ``run``, when a person (or a declared agent) did; ``None`` when
-    nobody has, or only a machine path has."""
-    return next(
-        (
-            d.decided_by
-            for d in run.gate_decisions
-            if d.gate_name == gate_name and not is_machine_decision(d.decided_by)
-        ),
-        None,
-    )
-
-
 def decision_transition(
     campaign: Campaign,
     decision: ContinuationDecision,
@@ -225,10 +262,15 @@ def decision_transition(
     launch: LaunchRequest | None,
     unbuilt: str | None = None,
     promotion_refused: str | None = None,
+    goals_revision: int | None = None,
+    ending_detail: str | None = None,
 ) -> CampaignTransition:
     """The decision's one control-log row (§10). Its binding records the decision whole — the
     row, the ending and verdict it read, and the outcome or the action with its guard — so the
     counters of later decisions are read back from it.
+
+    ``goals_revision`` is the goal-set revision a ``stop_when: backlog_done`` decision read
+    (SIP-0115 §5.5a): only a row that read one carries the key.
 
     - a terminal outcome completes the campaign;
     - ``escalate`` moves it to ``escalated``, waiting for the owner;
@@ -240,6 +282,14 @@ def decision_transition(
 
     ``promotion_refused`` names why an accepted cycle's tree wasn't promoted (§24ce), whatever
     the decision. Only a row that has one carries the key, so every other row hashes as before.
+
+    ``ending_detail`` is what the cycle's recorded ending names beyond its reason (§24ei: the
+    artifact a gate couldn't read), so an escalation on row 11 says which artifact it was. Only
+    a row that has one carries the key.
+
+    A terminal decision asks the registry to record the Campaign's contribution (§24dc): it is
+    derived under the Campaign's lock, from the log as the row commits on it, so a promotion
+    committing meanwhile is on the record. Only a repository-backed Campaign's row carries it.
     """
     binding: dict = {
         "cycle_id": decision.cycle_id,
@@ -249,6 +299,10 @@ def decision_transition(
     }
     if promotion_refused is not None:
         binding["promotion_refused"] = promotion_refused
+    if goals_revision is not None:
+        binding["goals_revision"] = goals_revision
+    if ending_detail is not None:
+        binding["ending_detail"] = ending_detail
     decided, next_state, outcome = _decided(decision, unbuilt)
     return CampaignTransition(
         operation=ControlOperation.DECIDE,
@@ -261,6 +315,11 @@ def decision_transition(
         target=decision.cycle_id,
         binding=binding | decided,
         launch=launch if next_state in _LAUNCH_STATES.values() else None,
+        repository_backed=(
+            campaign.accepted is not None and campaign.accepted.commit is not None
+            if decision.terminal
+            else None
+        ),
     )
 
 
@@ -273,7 +332,8 @@ def record_decision_transition(
 ) -> CampaignTransition:
     """A calibration record's decision row (§24bv point 1, §24cc): as a cycle's, keyed by the
     record's id and naming it, never a cycle. Its ending is ``calibration_recorded``, and its
-    verdict ``accepted``: row 5 read the record as an accepted calibration."""
+    verdict ``accepted``: row 5 read the record as an accepted calibration. A terminal one asks for
+    ``contribution`` as a cycle's does (§24dc)."""
     decided, next_state, outcome = _decided(decision, unbuilt)
     return CampaignTransition(
         operation=ControlOperation.DECIDE,
@@ -293,6 +353,7 @@ def record_decision_transition(
         }
         | decided,
         launch=launch if next_state in _LAUNCH_STATES.values() else None,
+        repository_backed=True if decision.terminal else None,
     )
 
 
@@ -320,6 +381,12 @@ def _decided(
     if unbuilt is not None:
         return binding | {"unbuilt": unbuilt}, CampaignState.ESCALATED, None
     return binding, _LAUNCH_STATES[decision.action], None
+
+
+#: The endings whose recorded detail a decision row carries (§24ei, §24ew).
+_ENDINGS_THAT_NAME_SOMETHING = frozenset(
+    {CycleEnding.GATE_INPUT_UNAVAILABLE, CycleEnding.SKILL_STOPPED}
+)
 
 
 class CannotLaunch(ValueError):
@@ -434,8 +501,15 @@ def increment_verdict(
         return RunVerdict.BLOCKED_UNVERIFIED
 
 
-#: §10 row 16 (#2315): an increment rejected only for criteria the accepted application already meets.
-_ALREADY_MET_ROW = 16
+def blocked_only_by_availability(evaluation: dict | None) -> bool:
+    """Whether an increment's evaluation was blocked only by scenarios no worker took (#3045),
+    as delivery recorded it. An evaluation written before the field carries no key and reads as
+    ``False``: it keeps the routing it had then, a repair (row 8)."""
+    return bool(
+        evaluation
+        and evaluation.get("verdict") == str(RunVerdict.BLOCKED_UNVERIFIED)
+        and evaluation.get("blocked_only_by_availability") is True
+    )
 
 
 def already_met(evaluation: dict | None) -> tuple[str, ...]:
@@ -481,6 +555,46 @@ def frozen_criteria(log: list) -> tuple[dict, ...]:
         for criterion in entry.binding.get("frozen_criteria") or ():
             frozen[criterion["criterion_id"]] = dict(criterion)
     return tuple(frozen.values())
+
+
+def accepted_pages(log: list) -> tuple[dict, ...]:
+    """§24dq: the accepted-page inventory, every page the campaign's accepted increments added
+    with the test ids acceptance last held it by (``product_routes.pages_held``), from the control
+    log's applied promotions, in route order. Each PROMOTE row names the accepted tree it made, so
+    the inventory read after a row is that tree's. A later row's record of a route replaces an
+    earlier one's: a page an increment changed is recorded again with its ids then (§24dr item 2).
+
+    Read before a proposal launches (§24dr item 5), so a record it can't read escalates the
+    Campaign before the proposal runs, naming the row, rather than failing the proposal's task.
+
+    Raises:
+        AcceptedPagesUnreadable: An applied promotion of a repository-backed increment carries no
+            inventory (written before §24dq: §24dr item 4), or one of its records names no route
+            or no anchor. A calibration's promotion adds no page, and is never read for one."""
+    pages: dict[str, dict] = {}
+    for entry in log:
+        if entry.operation is not ControlOperation.PROMOTE or entry.outcome is not (
+            ControlOutcome.APPLIED
+        ):
+            continue
+        on_branch = "commit" in entry.binding and "calibration_record_id" not in entry.binding
+        row = (
+            f"campaign {entry.campaign_id}'s promotion of {entry.target} (control-log row "
+            f"{entry.seq}, {entry.entry_id})"
+        )
+        if on_branch and ACCEPTED_PAGES not in entry.binding:
+            raise AcceptedPagesUnreadable(
+                f"{row} was written before SIP-0109 §24dq, and records none of the pages it "
+                "accepted. Its next proposal is refused (§24dr item 4): abort the Campaign and "
+                "contribute its accepted increments (§24dc), or let it finish without proposing"
+            )
+        try:
+            records = page_inventory(entry.binding.get(ACCEPTED_PAGES))
+        except AcceptedPagesUnreadable as e:
+            raise AcceptedPagesUnreadable(f"{row}: {e}") from e
+        for route, ids in records.items():
+            pages[route] = {"route": route, "anchor": ids[0], "testids": list(ids)}
+    return tuple(pages[r] for r in sorted(pages))
 
 
 def _approved_version(log: list, block: Mapping) -> Any:
@@ -547,6 +661,7 @@ def derive_counters(
         retry_cycles=since_increment.count(CycleKind.RETRY),
         rejected_proposals_in_row=_in_row(CycleEnding.REJECTED_AT_GATE, ending, decisions),
         failed_proposals_in_row=_in_row(CycleEnding.PROPOSAL_FAILED, ending, decisions),
+        skill_stops_in_row=_in_row(CycleEnding.SKILL_STOPPED, ending, decisions),
         # An abandonment is counted wherever it was executed: by a decision under ``proceed``,
         # or by the owner's word (a held action resumed, an escalation ruled).
         unaccepted_increments=sum(
@@ -554,8 +669,9 @@ def derive_counters(
             for e in applied
             if e.binding.get("action") == PendingAction.ABANDON_AND_PROPOSE
             and (e.operation != ControlOperation.DECIDE or e.binding.get("guard") == Guard.PROCEED)
-            # #2849 (§24ct): row 16's abandonment counts toward no unaccepted limit.
-            and e.binding.get("row") != _ALREADY_MET_ROW
+            # #2849 (§24ct), #2890 (§24cz): rows 16 and 19's abandonments (criteria the head
+            # already meets) count toward no unaccepted limit.
+            and e.binding.get("row") not in UNCOUNTED_ABANDONMENT_ROWS
         ),
         objective_met=objective_met,
     )
@@ -599,7 +715,7 @@ def accepted_increments(log: list, intents: list) -> int:
 
 
 #: The kinds whose acceptance is an increment's: the increment itself, or its repair or retry.
-_INCREMENT_FAMILY = frozenset({CycleKind.INCREMENT, CycleKind.REPAIR, CycleKind.RETRY})
+_INCREMENT_FAMILY = INCREMENT_FAMILY
 
 
 #: Reads a cycle's assessment from the stores: ``squadops.execution.cycle_evidence.assess_cycle``.
@@ -627,6 +743,10 @@ class CampaignProgress:
         #: where no project registry and managed clone are wired: a repository-backed increment's
         #: promotion is then refused, and the campaign escalates naming it.
         campaign_branch: CampaignBranch | None,
+        #: SIP-0115 §5.5a, §5.6: the goal sets a goal-set Campaign's decisions read
+        #: (``stop_when: backlog_done``) and its proposals are launched against. ``None`` where
+        #: none is wired: such a Campaign's decision raises, and the re-hearing retries it.
+        goal_sets: GoalSetRegistryPort | None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._campaigns = campaigns
@@ -646,6 +766,7 @@ class CampaignProgress:
         # SIP-0113 §4.3, §4.6 (#2418): the package's intervention ledger, which AOR reads.
         self._intervention_section = intervention_section
         self._campaign_branch = campaign_branch
+        self._goal_sets = goal_sets
         self._clock = clock
         # #1972: the cycles being heard now. The completion hook and the sweep's re-hearing share
         # this instance, so a cycle the hook is still deciding is not decided a second time
@@ -709,6 +830,7 @@ class CampaignProgress:
             ending,
             increment_verdict(kind, ending, evaluation),
             rejected_only_as_already_met(evaluation),
+            blocked_only_by_availability(evaluation),
         )
         verdict = cycle_verdict(latest, ended)
 
@@ -730,6 +852,7 @@ class CampaignProgress:
         campaign, not_promoted = promoted
 
         launched = await self._launched_cycles(campaign)
+        objective_met, goals_revision = await self._objective_met(campaign)
         decision = campaign_continuation_decision(
             campaign,
             derive_counters(
@@ -738,7 +861,7 @@ class CampaignProgress:
                 launched,
                 ending=ending,
                 now=self._clock(),
-                objective_met=await self._objective_met(campaign),
+                objective_met=objective_met,
             ),
             ended,
             latest,
@@ -764,6 +887,8 @@ class CampaignProgress:
                     launch=launch,
                     unbuilt=unbuilt,
                     promotion_refused=not_promoted,
+                    goals_revision=goals_revision,
+                    ending_detail=await self._ending_detail(cycle.cycle_id, ending),
                 ),
             )
         except ControlOperationRefused as refused:
@@ -862,7 +987,10 @@ class CampaignProgress:
         if not_promoted is not None:
             return None, f"cycle {cycle.cycle_id} was accepted and not promoted: {not_promoted}"
         assert action is not None
-        built = await self._launch_for(campaign, action, cycle, latest)
+        # §24cy item 7: a goal-set Campaign's eligibility is read with this decision applied.
+        built = await self._launch_for(
+            campaign, action, cycle, latest, pending=(cycle.cycle_id, action.value)
+        )
         return (built, None) if isinstance(built, LaunchRequest) else (None, built)
 
     async def _outcome_evaluated(self, cycle: Cycle) -> None:
@@ -957,6 +1085,7 @@ class CampaignProgress:
         accepted = promotion.accepted
         assert accepted.commit is not None
         frozen = await self._freeze_bundles(cycle, last_run, evaluation)
+        pages = pages_held(evaluation)
         result = await self._campaigns.transition(
             campaign.campaign_id,
             CampaignTransition(
@@ -979,12 +1108,34 @@ class CampaignProgress:
                     "verification_ref": promotion.verification_ref,
                     "frozen_criteria": frozen,
                     "retired_criteria": list((evaluation or {}).get("retired") or ()),
+                    # #2938: what the product's own measurements said of it, on the record, so
+                    # the digest, the gate and the viewer read it without opening the run.
+                    **(
+                        {"readings": (evaluation or {})["readings"]}
+                        if (evaluation or {}).get("readings")
+                        else {}
+                    ),
+                    # §24dq: the pages it added, and the inventory's that held again (§24dr
+                    # item 2), with the ids acceptance held them by. No manifest learns them
+                    # (§24bv point 5), so this row is their only record. Written on every one,
+                    # empty for none (§24dr item 4): a row without it predates §24dq.
+                    ACCEPTED_PAGES: pages,
                 },
                 accepted=accepted,
             ),
         )
         await self._campaign_branch.follow(result.campaign, previous=promotion.parent)
         return result.campaign
+
+    async def _ending_detail(self, cycle_id: str, ending: CycleEnding) -> str | None:
+        """What the cycle's recorded ending names beyond its reason, for the endings that name
+        something: the artifact a gate couldn't read (§24ei), and the skill and line a run was
+        stopped on (§24ew). Read from the record the completion boundary wrote before this
+        campaign was told (§12a)."""
+        if ending not in _ENDINGS_THAT_NAME_SOMETHING:
+            return None
+        end = await self._cycles.get_cycle_end(cycle_id)
+        return end.detail if end is not None else None
 
     async def rehear_ended(self, cycle_ids: Iterable[str]) -> list[str]:
         """§12a (#1803): re-hear each campaign cycle that ended with no decision recorded — its
@@ -1078,7 +1229,12 @@ class CampaignProgress:
             try:
                 result = await self._campaigns.transition(
                     campaign_id,
-                    record_decision_transition(record, decision, launch=launch, unbuilt=unbuilt),
+                    record_decision_transition(
+                        record,
+                        decision,
+                        launch=launch,
+                        unbuilt=unbuilt,
+                    ),
                 )
             except ControlOperationRefused as refused:
                 logger.error(
@@ -1238,12 +1394,27 @@ class CampaignProgress:
         resolved when a person decided its gate, superseded when its run stopped waiting without
         one, expired when the ruling bound passed with it still waiting. An expiry cancels the
         run, so the cycle ends parked; a person's decision that lands first wins, and the run is
-        left to it. One campaign that cannot be swept does not stop the rest."""
+        left to it. One campaign that cannot be swept does not stop the rest.
+
+        §24eh (#3174): a person's decision ends its escalation at the gate route. A decision
+        whose ending wasn't written there (the runtime stopped between the two) is ended here,
+        in whatever state its campaign has reached since."""
         written = []
         for state in _GATE_SWEEP_STATES:
             for campaign in await self._campaigns.campaigns_in_state(state):
                 try:
                     written.extend(await self._end_escalations(campaign))
+                except Exception:
+                    logger.exception(
+                        "campaign_escalation_sweep_failed",
+                        extra={"campaign_id": campaign.campaign_id},
+                    )
+        for state in _DECIDED_SWEEP_STATES:
+            for campaign in await self._campaigns.campaigns_in_state(state):
+                try:
+                    written.extend(
+                        await end_decided(self._campaigns, self._cycles, campaign, self._clock())
+                    )
                 except Exception:
                     logger.exception(
                         "campaign_escalation_sweep_failed",
@@ -1264,11 +1435,12 @@ class CampaignProgress:
         waiting = await self._waiting_gate(campaign)
         runs = {}
         for esc in pending:
-            run = await self._cycles.get_run(esc.run_id)
+            decision = person_decision(await self._cycles.get_run(esc.run_id), esc.gate_name)
             runs[esc.run_id] = RunAtGate(
                 waiting=waiting is not None
                 and (waiting.run_id, waiting.gate_name) == (esc.run_id, esc.gate_name),
-                decided_by=_person_decision(run, esc.gate_name),
+                decided_by=decision.decided_by if decision is not None else None,
+                decided_at=decision.decided_at if decision is not None else None,
             )
         for transition in closing_transitions(campaign, log, runs, self._clock()):
             try:
@@ -1417,7 +1589,12 @@ class CampaignProgress:
         :class:`CannotLaunch` for an action this campaign cannot execute."""
         if action not in OWNER_ACTIONS:
             raise CannotLaunch(f"{action} is not an action the owner's word executes")
-        built = await self._launch_for(campaign, action, await self._last_decided_cycle(campaign))
+        cycle = await self._last_decided_cycle(campaign)
+        # SIP-0115 §5.3 (§24cy item 7): the word's row isn't written yet, so a goal-set Campaign's
+        # eligibility is read with it applied: a ``propose`` returns the decided increment's item
+        # to pending, an ``abandon_and_propose`` reads it abandoned.
+        pending = (cycle.cycle_id, action.value) if cycle is not None else None
+        built = await self._launch_for(campaign, action, cycle, pending=pending)
         if isinstance(built, str):
             raise CannotLaunch(built)
         return CampaignTransition(
@@ -1488,6 +1665,7 @@ class CampaignProgress:
             records,
             outcomes=await self._outcomes(campaign_id, [r.cycle_id for r in records], log),
             interventions=await self._interventions(campaign_id, log),
+            assessments=await self._assessments(campaign),
         )
         for ref in await self._vault.list_artifacts(
             project_id=campaign.project_id, artifact_type=EVIDENCE_ARTIFACT_TYPE
@@ -1557,6 +1735,25 @@ class CampaignProgress:
                 named[cycle_id] = goals
         return named
 
+    async def _assessments(self, campaign: Campaign) -> dict | None:
+        """SIP-0115 §5.7 (#2954): how the operator's assessments leave each expected result, for
+        the digest. A failure to read them is in the package with the reason, never a package
+        that isn't written; a campaign reading requirements has none."""
+        if campaign.objective.goals is None:
+            return None
+        if self._goal_sets is None:
+            return {"unreadable": "this runtime reads no goal-set store"}
+        # deferred (pair): squadops.projects.goal_set_assessments imports squadops.campaigns at load
+        from squadops.projects.goal_set_assessments import campaign_assessments, standings_document
+
+        try:
+            read = await campaign_assessments(
+                campaign, goal_sets=self._goal_sets, campaigns=self._campaigns
+            )
+        except Exception as e:  # noqa: BLE001 — the package says what it could not read
+            return {"unreadable": f"{type(e).__name__}: {e}"}
+        return standings_document(read)
+
     async def _interventions(self, campaign_id: str, log: list) -> dict | None:
         """SIP-0113 §4.3 (#2418): the package's intervention section, as ``_outcomes`` is read."""
         if self._intervention_section is None:
@@ -1601,10 +1798,17 @@ class CampaignProgress:
 
     async def _increment_evaluation(self, run: Run) -> dict | None:
         """The increment's evaluation (§8), as its implementation run wrote it, or ``None``."""
+        return await self._run_document(run, INCREMENT_EVALUATION_ARTIFACT_TYPE)
+
+    async def _criterion_head_check(self, run: Run) -> dict | None:
+        """The criterion head check's record (§24cz, #2890), as the run wrote it, or ``None``."""
+        return await self._run_document(run, CRITERION_HEAD_CHECK_ARTIFACT_TYPE)
+
+    async def _run_document(self, run: Run, artifact_type: str) -> dict | None:
+        """The latest JSON document of ``artifact_type`` the run stored, or ``None``."""
         refs = await self._vault.list_artifacts(run_id=run.run_id)
         written = sorted(
-            (r for r in refs if r.artifact_type == INCREMENT_EVALUATION_ARTIFACT_TYPE),
-            key=lambda r: str(r.created_at),
+            (r for r in refs if r.artifact_type == artifact_type), key=lambda r: str(r.created_at)
         )
         if not written:
             return None
@@ -1612,7 +1816,7 @@ class CampaignProgress:
         try:
             document = json.loads(content.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
-            logger.error("increment_evaluation_unreadable", extra={"run_id": run.run_id})
+            logger.error(f"{artifact_type}_unreadable", extra={"run_id": run.run_id})
             return None
         return document if isinstance(document, dict) else None
 
@@ -1672,12 +1876,17 @@ class CampaignProgress:
         """#2315: the criteria the abandoned increment's evaluation found the accepted application
         already meets, each with what it asserts, so the next proposal is told the application does
         this already. Read from its last run's stored evaluation and approved change request: a
-        function of stored data (#1943), so a read that fails raises and the re-hearing retries."""
+        function of stored data (#1943), so a read that fails raises and the re-hearing retries.
+
+        #2890 (§24cz): or the criteria the head check found the head already meets, read from its
+        record on the same run, for a cycle that ended before its evaluation (row 19)."""
         runs = await self._cycles.list_runs(cycle.cycle_id)
         if not runs:
             return []
         last = max(runs, key=lambda r: r.run_number)
-        ids = already_met(await self._increment_evaluation(last))
+        ids = already_met(await self._increment_evaluation(last)) or already_met_on_head(
+            await self._criterion_head_check(last)
+        )
         if not ids:
             return []
         stated = await self._criteria_stated(cycle, last)
@@ -1731,10 +1940,14 @@ class CampaignProgress:
         action: PendingAction,
         cycle: Cycle | None,
         latest: CycleAssessment | None = None,
+        *,
+        pending: tuple[str, str] | None = None,
     ) -> LaunchRequest | str:
-        """The cycle a launch action writes (§10, §10a), or why it cannot be launched."""
+        """The cycle a launch action writes (§10, §10a), or why it cannot be launched.
+        ``pending`` is the row being prepared, ``(cycle_id, action)``, which a goal-set Campaign's
+        proposal reads its eligibility against (§24cy item 7)."""
         if action is PendingAction.PROPOSE:
-            return await self._propose_launch(campaign)
+            return await self._propose_launch(campaign, pending=pending)
         if action is PendingAction.ABANDON_AND_PROPOSE:
             # Rows 13 and 16 (#1692): the fresh proposal is shown why the increment it replaces
             # failed, and (#2315) which of its criteria the accepted application already meets.
@@ -1744,7 +1957,10 @@ class CampaignProgress:
                 if met:
                     abandoned = {**(abandoned or {"cycle_id": cycle.cycle_id}), "already_met": met}
             return await self._propose_launch(
-                campaign, abandoned, abandoned_cycle_id=cycle.cycle_id if cycle else None
+                campaign,
+                abandoned,
+                abandoned_cycle_id=cycle.cycle_id if cycle else None,
+                pending=pending,
             )
         kind = {PendingAction.RETRY: CycleKind.RETRY, PendingAction.REPAIR: CycleKind.REPAIR}.get(
             action
@@ -1756,12 +1972,18 @@ class CampaignProgress:
         return await self._bound_launch(campaign, cycle, kind, latest)
 
     async def proposal_after_rebase(
-        self, campaign: Campaign, continued_cycle_id: str | None
+        self,
+        campaign: Campaign,
+        continued_cycle_id: str | None,
+        superseding: str | None = None,
     ) -> LaunchRequest | str:
         """§24cd point 2: row 6's fresh proposal, on the head a rebase left ``campaign`` at, when
         the rebase superseded a repair or retry of ``continued_cycle_id``'s increment. The
         proposal is shown that increment's brief as row 13's is, marked ``upstream_moved``: the
-        squad's work didn't fail, the tree under it moved. Or why it can't be launched."""
+        squad's work didn't fail, the tree under it moved. Or why it can't be launched.
+
+        ``superseding`` is the launch the rebase supersedes, whose row isn't written yet: a
+        goal-set Campaign reads its item as ``upstream_moved`` leaves it, pending (§24cy item 7)."""
         abandoned: dict[str, Any] | None = None
         if continued_cycle_id is not None:
             cycle = await self._cycles.get_cycle(continued_cycle_id)
@@ -1770,7 +1992,7 @@ class CampaignProgress:
                 "abandoned_as": "upstream_moved",
             }
         return await self._propose_launch(
-            campaign, abandoned, abandoned_cycle_id=continued_cycle_id
+            campaign, abandoned, abandoned_cycle_id=continued_cycle_id, superseding=superseding
         )
 
     async def _bound_launch(
@@ -1885,12 +2107,54 @@ class CampaignProgress:
                 )
                 if findings:
                     brief["evaluation"] = findings
+            plays = await self._blocked_plays(cycle)
+            if plays:
+                brief["blocked_plays"] = plays
             return brief
         except Exception:  # noqa: BLE001 — an unreadable record is absent, never a blocked launch
             logger.warning(
                 "cycle %s: no prior-cycle brief: its records are unreadable", cycle.cycle_id
             )
             return None
+
+    async def _blocked_plays(self, cycle: Cycle) -> list[dict[str, Any]]:
+        """#3272: the cycle's plays that stopped at setup, from its stored readings and the
+        attributions kept beside them (``blocked_plays``). A cycle that played nothing holds
+        neither, and reads as none. A document that can't be read is left out with a warning:
+        the brief is an aid, and its other parts still go."""
+
+        async def documents(artifact_type: str, filename: str | None, what: str) -> list[dict]:
+            refs = await self._vault.list_artifacts(
+                cycle_id=cycle.cycle_id, artifact_type=artifact_type
+            )
+            read = []
+            for ref in sorted(refs, key=lambda r: (r.created_at, r.artifact_id)):
+                if ref.artifact_type != artifact_type:
+                    continue
+                if filename is not None and ref.filename != filename:
+                    continue
+                try:
+                    _ref, content = await self._vault.retrieve(ref.artifact_id)
+                    document = json.loads(content)
+                except Exception:  # noqa: BLE001 — named and left out, never a blocked launch
+                    logger.warning(
+                        "cycle %s: %s %s is unreadable, and its brief leaves it out",
+                        cycle.cycle_id,
+                        what,
+                        ref.artifact_id,
+                    )
+                    continue
+                if isinstance(document, dict):
+                    read.append(document)
+            return read
+
+        readings = await documents(ASSERTION_RECORDS_ARTIFACT_TYPE, None, "the play reading")
+        if not readings:
+            return []
+        attributions = await documents(
+            OPERATION_EVIDENCE_ARTIFACT_TYPE, ATTRIBUTION_FILENAME, "the setup attribution"
+        )
+        return blocked_plays(readings, attributions)
 
     async def _evaluation_stated(self, cycle: Cycle, run: Run) -> dict[str, dict]:
         """What each criterion an increment's evaluation judged asserts (#2318): the frozen ones as
@@ -1969,12 +2233,25 @@ class CampaignProgress:
         campaign: Campaign,
         abandoned: dict[str, Any] | None = None,
         abandoned_cycle_id: str | None = None,
+        *,
+        pending: tuple[str, str] | None = None,
+        superseding: str | None = None,
     ) -> LaunchRequest | str:
         """The increment cycle a ``propose`` writes, from the accepted tree's manifest — or why
         it cannot be launched. ``abandoned``: the brief of the increment it replaces (row 13),
-        whose cycle ``abandoned_cycle_id`` is."""
+        whose cycle ``abandoned_cycle_id`` is. ``pending`` and ``superseding`` are the row being
+        prepared, which a goal-set Campaign's eligibility is read against (§24cy item 7)."""
         if campaign.accepted is None:
             return "the campaign has no accepted tree to propose against"
+        if campaign.objective.goals is not None:
+            # SIP-0115 §5.3: a goal-set Campaign proposes only while an item is pending. With
+            # none (each accepted or abandoned, and no ``backlog_done`` to stop it), the campaign
+            # escalates rather than launch a proposal the one-item rail can only refuse.
+            nothing = await self._nothing_pending(
+                campaign, pending=pending, superseding=superseding
+            )
+            if nothing is not None:
+                return nothing
         accepted_cycle = campaign.accepted.cycle_id
         if campaign.accepted.commit is not None:
             return await self._propose_on_branch(campaign, abandoned, abandoned_cycle_id)
@@ -2053,11 +2330,18 @@ class CampaignProgress:
         profile and gaps, the previous verification, the requirements source) is composed at its
         run, at the head its cycle pins (``execution.product_proposal``). Rows 6, 7, 13 and 16's
         inputs are the sample application's: the frozen criteria, the abandoned increment's
-        brief, what qa proposed, and each proposal never approved (§24w, §24br, §24bu)."""
+        brief, what qa proposed, and each proposal never approved (§24w, §24br, §24bu). Beside
+        them, the pages its accepted increments added (§24dq), which no manifest names."""
         accepted = campaign.accepted
         assert accepted is not None  # ``_propose_launch`` reads it first
         log = await self._campaigns.control_log(campaign.campaign_id)
         frozen = frozen_criteria(log)
+        try:
+            # §24dr item 5: read before the proposal runs, so an unreadable record escalates the
+            # Campaign naming its row; the proposal's handler reading it again is the backstop.
+            pages = accepted_pages(log)
+        except AcceptedPagesUnreadable as e:
+            return str(e)
         built = [c for c in (accepted.cycle_id, abandoned_cycle_id) if c is not None]
         proposed = await self._qa_proposed_behaviours(built)
         unapproved = [
@@ -2069,7 +2353,9 @@ class CampaignProgress:
             for entry in unapproved_rulings(log)
         ]
         try:
-            return increment_launch(campaign, None, frozen, abandoned, proposed, unapproved)
+            return increment_launch(
+                campaign, None, frozen, abandoned, proposed, unapproved, accepted_pages=pages
+            )
         except FileNotFoundError as e:
             return f"the policy's proposal profile cannot be loaded: {e}"
 
@@ -2146,18 +2432,67 @@ class CampaignProgress:
         )
         return result.campaign
 
-    async def _objective_met(self, campaign: Campaign) -> bool:
+    async def _objective_met(self, campaign: Campaign) -> tuple[bool, int | None]:
         """§10 row 3's reading (§24ah): the increments accepted so far, this one counted, have
         reached the objective's target. Read from the PROMOTE rows of the campaign's increment,
         repair and retry cycles, after this cycle's own promotion has committed; the
         calibration's promotion is the baseline, not an increment. A campaign stored with no
-        target has no reader, and is never met."""
-        target = campaign.objective.target_accepted_increments
-        if target is None:
-            return False
+        target has no reader, and is never met by it.
+
+        **Or its backlog is done** (SIP-0115 §5.5a, §5.6; SIP-0109 §24cy), for a Campaign that
+        declares ``stop_when: backlog_done``: every item of the goal set's revision, read now (the
+        latest for ``current``), is accepted in this Campaign. It is read here, at the decision,
+        never mid-increment, so an item the owner added during the increment keeps the Campaign
+        going. Returns the reading and the revision it read (``None`` when none was read), which
+        the decision's row records."""
         intents = await self._campaigns.launch_intents(campaign.campaign_id)
         log = await self._campaigns.control_log(campaign.campaign_id)
-        return accepted_increments(log, intents) >= target
+        target = campaign.objective.target_accepted_increments
+        met = target is not None and accepted_increments(log, intents) >= target
+        if campaign.objective.stop_when != StopWhen.BACKLOG_DONE:
+            return met, None
+        if self._goal_sets is None:
+            raise RuntimeError(
+                f"campaign {campaign.campaign_id} stops when its backlog is done, and this runtime "
+                "reads no goal-set store"
+            )
+        view, _revisions = await campaign_backlog(
+            campaign, goal_sets=self._goal_sets, campaigns=self._campaigns
+        )
+        return met or view.done, view.revision
+
+    async def _nothing_pending(
+        self,
+        campaign: Campaign,
+        *,
+        pending: tuple[str, str] | None = None,
+        superseding: str | None = None,
+    ) -> str | None:
+        """Why a goal-set Campaign has nothing to propose (SIP-0115 §5.3), or ``None``. The backlog
+        is read with the row being prepared applied (``pending``, ``superseding``), since that row
+        commits only once the proposal is built (§24cy item 7)."""
+        if self._goal_sets is None:
+            return (
+                f"campaign {campaign.campaign_id} works from a goal set, and this runtime reads no "
+                "goal-set store"
+            )
+        try:
+            view, _revisions = await campaign_backlog(
+                campaign,
+                goal_sets=self._goal_sets,
+                campaigns=self._campaigns,
+                pending_word=pending,
+                superseding=superseding,
+            )
+        except (GoalSetNotFoundError, ValueError) as e:
+            return f"the campaign's goal set can't be read: {e}"
+        if view.next_item is not None:
+            return None
+        return (
+            f"goal-set revision {view.revision} has no pending backlog item: each is accepted or "
+            "abandoned. The owner revises the goal set (an abandoned item is re-queued by an "
+            "edit to it) or stops the campaign"
+        )
 
     async def _launched_cycles(self, campaign: Campaign) -> list[CycleRecord]:
         records = []

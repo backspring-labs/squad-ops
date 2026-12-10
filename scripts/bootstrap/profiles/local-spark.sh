@@ -46,6 +46,10 @@ run_bootstrap() {
     create_venv "3.12"
     install_python_deps "" "tests/requirements.txt"
 
+    # SIP-0118 R5.11 (#3334): Lune, for the harness's Luau tests. The installer pins the release
+    # by sha256 and leaves a lune already at the pinned version alone.
+    python3 scripts/dev/install_lune.py || warn "Lune wasn't installed: the harness's Luau tests will skip, and 'squadops doctor local-spark' will name it"
+
     # ── Docker services ────────────────────────────────────────────
     info "=== Docker Services ==="
 

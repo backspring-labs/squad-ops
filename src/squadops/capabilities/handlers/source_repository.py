@@ -16,10 +16,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from squadops.projects.derived_profile import JAVASCRIPT_RUNNERS, LUAU_RUNNERS
 from squadops.stacks.development_profiles import (
     effective_development_profile,
     get_development_profile,
 )
+from squadops.tasks.task_types import DeletionGrant, deletion_grant
 
 
 def source_backed(inputs: Mapping[str, Any]) -> bool:
@@ -30,8 +32,12 @@ def source_backed(inputs: Mapping[str, Any]) -> bool:
     return isinstance(inputs.get("source_repository"), Mapping)
 
 
-async def source_repository_section(renderer: Any, inputs: dict[str, Any]) -> str:
-    """The product's repository as an appendix, or ``""`` for a run that has none."""
+async def source_repository_section(
+    renderer: Any, inputs: dict[str, Any], *, task_type: object = None
+) -> str:
+    """The product's repository as an appendix, or ``""`` for a run that has none. ``task_type``
+    is the step reading it: one that may remove a file is shown the deletion form (#2612), and a
+    stage that authors no product file (a plan's, the framing's) passes none and is shown none."""
     repository = inputs.get("source_repository")
     if renderer is None or not isinstance(repository, Mapping):
         return ""
@@ -65,7 +71,95 @@ async def source_repository_section(renderer: Any, inputs: dict[str, Any]) -> st
             "request.source_repository_existing_files_block", {"files": _files(existing)}
         )
         variables["existing_files"] = block.content
+    # #3178: a file the task names that the product doesn't hold is said to be new. A plan carried
+    # a proposal's guess at a path, and its developer was shown no content and no reason.
+    new_files = repository.get("new_files") or []
+    if new_files:
+        block = await renderer.render(
+            "request.source_repository_new_files_block",
+            {"files": "\n".join(f"- `{path}`" for path in new_files)},
+        )
+        variables["new_files"] = block.content
+    deletion = await _deletion_block(renderer, repository, task_type)
+    if deletion:
+        variables["deletion"] = deletion
     rendered = await renderer.render("request.source_repository_appendix", variables)
+    return rendered.content
+
+
+async def _deletion_block(renderer: Any, repository: Mapping[str, Any], task_type: object) -> str:
+    """How the step removes a file, in its own grant's terms, or ``""`` for a step that may not.
+    A test step of a product with no runner holds no test it could remove, so it is shown none."""
+    grant = deletion_grant(task_type)
+    if grant is DeletionGrant.PRODUCT:
+        block = await renderer.render("request.source_repository_deletion_product", {})
+        return block.content
+    example = _replaced_test_path(repository) if grant is DeletionGrant.TESTS else None
+    if example is None:
+        return ""
+    block = await renderer.render(
+        "request.source_repository_deletion_tests", {"example_path": example}
+    )
+    return block.content
+
+
+def _replaced_test_path(repository: Mapping[str, Any]) -> str | None:
+    """A path the product's first runner would hold, in that runner's own terms, so the example a
+    test step is shown is a test of this product's kind (#2876). No file of the product's."""
+    for runner in repository.get("runners") or ():
+        roots = runner.get("roots") or ()
+        pattern = str(runner.get("file_pattern") or "")
+        if roots and pattern:
+            name = pattern.replace("*", "replaced")
+            return name if roots[0] == "." else f"{roots[0]}/{name}"
+    return None
+
+
+def suite_language(inputs: Mapping[str, Any]) -> str:
+    """The language a run's worked suite examples are written in (#2876): ``"javascript"`` for a
+    source-backed run whose product tests only with JavaScript runners, ``"luau"`` for one that
+    tests only with Luau runners (#2906), else ``"python"``. A sample application's run, a product
+    with no runner, or one with runners of more than one language keeps the prompt it had."""
+    if source_backed(inputs):
+        runners = {str(r.get("runner")) for r in inputs["source_repository"].get("runners") or ()}
+        if runners and runners <= JAVASCRIPT_RUNNERS:
+            return "javascript"
+        if runners and runners <= LUAU_RUNNERS:
+            return LUAU_SUITE
+    return "python"
+
+
+#: The suite language of a product that tests only with Luau runners (``suite_language``).
+LUAU_SUITE = "luau"
+
+
+def qa_test_prompt_variant(inputs: Mapping[str, Any]) -> str | None:
+    """The ``qa.test`` system fragment a run's suite author is given (#3147): ``"luau"`` for a
+    product that tests only with Luau runners, and ``None`` for every other run, which keeps the
+    task type's own fragment.
+
+    That fragment states its rules in pytest's and vitest's terms, with FastAPI, Next.js and JSX
+    examples. They are false on a product whose runner is neither, and its author is shown that
+    runner beside them. A sample application, a product with no runner, and one with runners of
+    more than one language read ``None``, so their prompt is the one they had."""
+    return LUAU_SUITE if suite_language(inputs) == LUAU_SUITE else None
+
+
+ADDED_MODULE_TEST_LUAU = "request.increment_added_module_test_luau_appendix"
+
+
+async def added_module_test_section(renderer: Any, inputs: Mapping[str, Any]) -> str:
+    """How a criterion's test reaches a module the change adds, on a product that tests only with
+    Luau runners (#3143), or ``""``. The caller knows the run is an increment.
+
+    A spec that requires an absent module at the top of its file can't load on the accepted
+    product, the runner reports the file and none of its tests, and §24ci (a) reads
+    ``only_setup_failures``: the increment is refused however correct the build. One rendering
+    for every author of the spec and of its plan: the framing stages, the brief, the qa proposer,
+    the plan's sole author, and the suite's author and its repair."""
+    if renderer is None or suite_language(inputs) != LUAU_SUITE:
+        return ""
+    rendered = await renderer.render(ADDED_MODULE_TEST_LUAU, {})
     return rendered.content
 
 

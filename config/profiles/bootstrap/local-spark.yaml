@@ -43,6 +43,13 @@ system_deps:
     package: "curl"
     required: true
 
+  # Lune runs the harness's Luau tests (SIP-0118 R5.11, #3334). Installed by
+  # scripts/dev/install_lune.py, which pins the release by sha256, into ~/.local/bin.
+  - name: lune
+    check: "lune --version"
+    install: script
+    required: true
+
   # GPU deps — validate only, do not install (R9/R10 in plan).
   # NVIDIA pre-installs drivers on DGX hardware.
   - name: nvidia-smi
@@ -127,12 +134,14 @@ memory_containment:
   # the runway, it does not bound anything. The box shipped at the 60 default.
   swappiness: 10
 
-# SIP-0111 G4 (adopted by the owner 2026-10-13, #2229): the Spark serves the squad with TensorFold
-# on the frozen NVFP4 recipe. Bootstrap installs what the recipe pins and switches to it last;
-# Ollama stays installed beside it, stopped, as the rollback (docs/ops/inference_engine.md).
+# SIP-0111 G4 (adopted by the owner 2026-10-13, #2229): the Spark serves the squad with TensorFold.
+# The recipe is production's parallel-2 recipe, frozen 2026-12-01 when 2.10 Phase 0 qualified it at
+# 1 and 2 streams (SIP-0111 §9s, #3353); qwen27b-nvfp4.yaml stays frozen as the single-stream control.
+# Bootstrap installs what the recipe pins and switches to it last; Ollama stays installed beside it,
+# stopped, as the last fallback (docs/ops/inference_engine.md).
 inference_engine:
   engine: tensorfold
-  recipe: infra/tensorfold/recipes/qwen27b-nvfp4.yaml
+  recipe: infra/tensorfold/recipes/candidates/qwen27b-nvfp4-parallel2.yaml
 
 deployment_profile: local
 # The squad on the recipe's served id. Doctor checks its models against the engine's.

@@ -116,6 +116,42 @@ async def test_the_registry_keeps_one_row_per_capture_in_capture_order():
     ]
 
 
+async def test_envelopes_are_read_by_id_across_runs_in_capture_order_and_a_missing_id_is_absent():
+    """SIP-0110 §5av (#3205). Bugs caught: a replay's cases read from one run only, so a
+    proposal's and a build's envelope can't be named together; an unknown id answered with an
+    error or a blank where the caller has to name what's missing; and an empty request reading
+    every envelope the registry holds."""
+    from squadops.memory.authoring_envelope import envelope_id
+
+    registry = await _registry_with_run()
+    await registry.create_run(
+        Run(
+            run_id="run_b",
+            cycle_id="cyc_1",
+            run_number=2,
+            status="running",
+            initiated_by="api",
+            resolved_config_hash="h",
+            started_at=datetime(2026, 10, 8, 3, tzinfo=UTC),
+            workload_type="implementation",
+        )
+    )
+    proposal = _captured("t-1", "2026-10-08T02:00:00+00:00")
+    build = _captured("t-9", "2026-10-08T03:10:00+00:00")
+    other = _captured("t-2", "2026-10-08T02:30:00+00:00")
+    await registry.record_authoring_envelope("run_b", build)
+    await registry.record_authoring_envelope("run_a", proposal)
+    await registry.record_authoring_envelope("run_a", other)
+
+    found = await registry.get_authoring_envelopes(
+        [envelope_id(build), "sha256:no-such-envelope", envelope_id(proposal)]
+    )
+
+    assert [e["task_id"] for e in found] == ["t-1", "t-9"]
+    assert found[0] == proposal and found[0] is not proposal
+    assert await registry.get_authoring_envelopes([]) == []
+
+
 async def test_an_envelope_for_an_unknown_run_is_refused():
     """Bug caught: an envelope stored against no run, which no replay can find."""
     registry = await _registry_with_run()

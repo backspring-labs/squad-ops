@@ -28,6 +28,15 @@ pytestmark = [pytest.mark.domain_cycles]
 _REPO = Path(__file__).resolve().parents[3]
 _SETS = _REPO / "docs" / "plans" / "verification-sets"
 
+
+def _set_files() -> list[Path]:
+    """The verification-set configs on disk. A ``*-campaign.yaml`` beside them is a Campaign
+    definition a pre-registration commits next to itself (the 2.7 soak's, #2892): ``campaigns
+    create --file`` reads it, never the driver, and its own guard is
+    ``tests/unit/campaigns/test_committed_campaign_definitions.py``."""
+    return sorted(p for p in _SETS.glob("*.yaml") if not p.name.endswith("-campaign.yaml"))
+
+
 #: Every committed counting set, by release line and arm, with the arm's roll count.
 #: One table drives all four guards below, so covering a new line is one edit instead of
 #: three — and `test_the_guard_covers_every_committed_set` goes red when a set config is
@@ -82,11 +91,15 @@ def _committed_counting_sets() -> set[str]:
     `*-ab-*` is an A/B arm, which carries no pin fields at all, and `*-regression-*` is an
     uncounted roll on a new deploy read against an earlier line's baseline (the 2.0 validation
     plan, rev 2), which carries that baseline's configuration pins and no deploy pins.
+    `*-shakeout-*` is a line's shakeout pair (2.7 plan §4.3): plumbing on the final deploy, never
+    counted, so it carries no counting pins either.
     """
     return {
         path.name
-        for path in _SETS.glob("*.yaml")
-        if not any(kind in path.name for kind in ("-diagnostic-", "-ab-", "-regression-"))
+        for path in _set_files()
+        if not any(
+            kind in path.name for kind in ("-diagnostic-", "-ab-", "-regression-", "-shakeout-")
+        )
     }
 
 
@@ -99,6 +112,14 @@ def driver():
     sys.modules["verification_set_driver"] = module  # dataclasses resolve annotations via it
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture(autouse=True)
+def _no_switched_engine(request, monkeypatch):
+    """#3340: no test reads the box's own TensorFold container. None runs unless a test says so."""
+    if "driver" not in request.fixturenames:
+        return
+    monkeypatch.setattr(request.getfixturevalue("driver"), "running_engine", lambda: "none")
 
 
 @pytest.fixture(autouse=True)
@@ -1596,6 +1617,34 @@ class TestADiagnosticIsReadByTheSeamItReached:
 
         assert set(driver.SEAM_READOUTS) == set(FAULTS)
 
+    @pytest.mark.parametrize(
+        ("rounds", "patches", "reached"),
+        [(1, 1, True), (2, 0, False), (0, 0, None)],
+        ids=["repaired in the cycle", "a round and no patch applied", "no round in this cycle"],
+    )
+    def test_the_wrong_text_faults_readout_is_the_repair_route_or_unaskable(
+        self, driver, rounds, patches, reached
+    ):
+        """#3170. Bug caught: a faulted increment the campaign repaired in a repair cycle read
+        as "the repair was not routed", from a cycle record that holds no correction round."""
+        rec = {
+            "correction_rounds": rounds,
+            "loop_texture": {
+                "applied_patches": patches,
+                "faults_applied": {
+                    "luau_player_text_drops_a_word": {
+                        "applied": [{"task": "t-development.develop"}]
+                    }
+                },
+            },
+        }
+
+        out = driver.seam_readouts(["luau_player_text_drops_a_word"], rec)
+
+        reading = out["luau_player_text_drops_a_word"]
+        assert reading["reached"] is reached
+        assert "the repair route on a played product" in reading["seam"]
+
     def test_the_texture_carries_the_retests_as_facts(self, driver):
         line = (
             "PFX patch_retest task=task-run_x-m006-qa.test status=SUCCEEDED passed=True reason=ok"
@@ -1846,6 +1895,22 @@ class TestUncollectedSuitesAreReadFromTheStoredReports:
         assert driver._render_uncollected(out) == (
             "`__tests__/runs-ui.test.tsx` (2 reports: 1 failed, 1 stored); "
             "`tests/api.test.ts` (1 report: 1 stored)"
+        )
+
+    def test_a_report_banked_with_a_hand_off_reads_as_one(self, driver, monkeypatch, tmp_path):
+        """#2949. Bug caught: a hand-off's report read as failed, or left out of the counts the
+        line renders, so the reports it names don't add up."""
+        tree = self._tree(
+            tmp_path,
+            [
+                ("task-m005-qa.test", "handed_off", ["test/criterion_T1.test.js"]),
+                ("task-m005-qa.test", None, ["test/criterion_T1.test.js"]),
+            ],
+        )
+        out = self._read(driver, monkeypatch, tree)
+        assert [e["banked"] for e in out] == ["handed_off", "stored"]
+        assert driver._render_uncollected(out) == (
+            "`test/criterion_T1.test.js` (2 reports: 1 handed_off, 1 stored)"
         )
 
     @pytest.mark.parametrize(
@@ -2966,6 +3031,24 @@ class TestALoadedCheckIsAskedWhereItSaysAndAnsweredBeforeLaunch:
         assert ids["#1971:loaded"] == "answered"
         assert "#1954:loaded" not in ids
 
+    def test_a_set_names_a_row_kept_in_a_file_of_its_own(self, driver, tmp_path, monkeypatch):
+        """#3268: a new row lives under ``loaded_checks.d/``. Bug caught: the driver reading the
+        one file alone, so a set that names a row added since is refused at load as unknown."""
+        import yaml
+
+        self._tracked(driver, tmp_path, monkeypatch, [self._ROW])
+        beside = tmp_path / "loaded_checks.d"
+        beside.mkdir()
+        (beside / "3268.yaml").write_text(
+            yaml.safe_dump({"checks": [{**self._ROW, "id": "3268", "code": "print('beside')"}]})
+        )
+        cfg = self._cfg(driver, tmp_path, {}, tracked_loaded_checks=["3268"])
+
+        seen, ids = self._execs(driver, monkeypatch, cfg)
+
+        assert seen[-1][-1] == "print('beside')"
+        assert ids["#3268:loaded"] == "answered"
+
     def test_a_tracked_row_the_file_does_not_hold_is_refused_at_load(
         self, driver, tmp_path, monkeypatch
     ):
@@ -3014,7 +3097,7 @@ class TestALoadedCheckIsAskedWhereItSaysAndAnsweredBeforeLaunch:
         )
         assert driver.cmd_shakeout(cfg, dry_run=False) == 2
 
-    @pytest.mark.parametrize("filename", sorted(p.name for p in _SETS.glob("*.yaml")))
+    @pytest.mark.parametrize("filename", [p.name for p in _set_files()])
     def test_every_committed_probe_names_a_deployed_service(self, driver, filename):
         """Broader than the change that prompted it: every set on disk, counting arms,
         A/B arms and diagnostics alike — the defect reached two files because nothing
@@ -3111,14 +3194,17 @@ class TestFailedEmissionBankingIsReportedAsArtifactsNotEmissions:
 
     def _cycle(self, driver, tmp_path, monkeypatch, artifacts):
         dirs = []
-        for i, (task_id, filename) in enumerate(artifacts):
+        for i, (task_id, filename, *status) in enumerate(artifacts):
             art = tmp_path / f"art_{i:012x}"
             art.mkdir()
             (art / "metadata.json").write_text(
                 json.dumps(
                     {
                         "filename": filename,
-                        "metadata": {"task_id": task_id, "emission_status": "failed"},
+                        "metadata": {
+                            "task_id": task_id,
+                            "emission_status": (status or ["failed"])[0],
+                        },
                     }
                 )
             )
@@ -3189,6 +3275,24 @@ class TestFailedEmissionBankingIsReportedAsArtifactsNotEmissions:
         assert driver.value_at(rec, "failed_emission_artifacts_banked") == 2
         # Pre-stamp: the two attempts are NOT inferred from timestamps or filenames.
         assert driver.Evidence.read(rec["failed_emissions_banked"]).state == driver.UNASKABLE
+
+    def test_a_hand_off_the_products_runner_passed_is_no_failed_emission(
+        self, driver, tmp_path, monkeypatch
+    ):
+        """#2949: a qa task whose suite the image left to the product's runner, which passed it,
+        banks its emission ``handed_off``. Bug caught: the record counting the hand-off as a failed
+        emission of a roll whose qa task never failed."""
+        rec = self._cycle(
+            driver,
+            tmp_path,
+            monkeypatch,
+            [
+                ("task-m005-qa.test", "test/criterion_T1.test.js", "handed_off"),
+                ("task-m005-qa.test", "test_report.md", "handed_off"),
+                ("task-m006-qa.test", "test_report.md"),
+            ],
+        )
+        assert driver.value_at(rec, "failed_emission_artifacts_banked") == 1
 
     def test_a_clean_roll_reports_zero(self, driver, tmp_path, monkeypatch):
         rec = self._cycle(driver, tmp_path, monkeypatch, [])
@@ -3933,6 +4037,7 @@ class TestASoloRollProvesTheAbsences:
         monkeypatch.setattr(driver, "boot_audit", lambda *a, **k: {"ran": False})
         monkeypatch.setattr(driver, "pinned_instruction_set", lambda *a, **k: [])
         monkeypatch.setattr(driver, "snapshot_rebindings", lambda *a, **k: [])
+        monkeypatch.setattr(driver, "operator_leases", lambda *a, **k: [])
         monkeypatch.setattr(driver, "instruction_interventions", lambda *a, **k: [])
         monkeypatch.setattr(driver, "cycle_log_until", lambda *a, **k: "t1")
         monkeypatch.setattr(driver, "render", lambda *a, **k: "")
@@ -5670,6 +5775,7 @@ class TestRecordsHaveOneHome:
         monkeypatch.setattr(driver, "boot_audit", lambda *a, **k: {"ran": False})
         monkeypatch.setattr(driver, "pinned_instruction_set", lambda *a, **k: [])
         monkeypatch.setattr(driver, "snapshot_rebindings", lambda *a, **k: [])
+        monkeypatch.setattr(driver, "operator_leases", lambda *a, **k: [])
         monkeypatch.setattr(driver, "instruction_interventions", lambda *a, **k: [])
         monkeypatch.setattr(driver, "cycle_log_until", lambda *a, **k: "t1")
         monkeypatch.setattr(driver, "render", lambda *a, **k: "md")
@@ -5858,6 +5964,7 @@ class TestTheChainRunsUnattended:
         monkeypatch.setattr(driver, "boot_audit", lambda *a, **k: {"ran": False})
         monkeypatch.setattr(driver, "pinned_instruction_set", lambda *a, **k: [])
         monkeypatch.setattr(driver, "snapshot_rebindings", lambda *a, **k: [])
+        monkeypatch.setattr(driver, "operator_leases", lambda *a, **k: [])
         monkeypatch.setattr(driver, "instruction_interventions", lambda *a, **k: [])
         monkeypatch.setattr(driver, "cycle_log_until", lambda *a, **k: "t1")
         monkeypatch.setattr(driver, "cycle_run_states", lambda cycle_id: [])
@@ -7009,7 +7116,7 @@ class TestTheHangBoundIsReadFromTheLineTheDispatcherWrites:
             async def ensure_subscribed(self, agent_id):
                 return None
 
-            def register(self, task_id):
+            def register(self, task_id, dispatch_id):
                 return asyncio.get_running_loop().create_future()
 
             def cancel(self, task_id):
@@ -7576,3 +7683,191 @@ class TestACountedRollRecordsTheInstructionsItPinned:
             )
 
         assert driver.instruction_set_change(cfg, pinned) is None
+
+
+class TestAnOperatorLeaseWhileARollRanIsAnIntervention:
+    """SIP-0109 §24dw (#2287, part 2); the 2.8 plan: "Taking the lease during the counted run is
+    an intervention, recorded under the pre-registration"."""
+
+    @pytest.mark.parametrize(
+        ("has_log", "rows", "read"),
+        [
+            (
+                "t",
+                "7|ada|2026-11-15T09:10:00Z|1800\n9|ada|2026-11-15T09:50:00Z|600",
+                [
+                    {"seq": 7, "by": "ada", "at": "2026-11-15T09:10:00Z", "expires_in_s": 1800},
+                    {"seq": 9, "by": "ada", "at": "2026-11-15T09:50:00Z", "expires_in_s": 600},
+                ],
+            ),
+            ("t", "", []),
+            ("f", "unread", []),
+        ],
+        ids=["two leases in the window", "none", "a deploy from before migration 2005"],
+    )
+    def test_the_leases_taken_in_the_cycles_window_are_read(
+        self, driver, monkeypatch, has_log, rows, read
+    ):
+        """Bugs caught: a lease outside the window, a refused acquire or a release read as one;
+        a deploy with no lease log failing the record, or reading as leased."""
+        asked: list[str] = []
+
+        def psql(query: str) -> str:
+            asked.append(query)
+            return has_log if "to_regclass" in query else rows
+
+        monkeypatch.setattr(driver, "psql", psql)
+
+        assert driver.operator_leases("2026-11-15T09:00:00Z", "2026-11-15T10:00:00Z") == read
+        if has_log == "t":
+            window = asked[-1]
+            assert "operation = 'acquire' and outcome = 'applied'" in window
+            assert ">= '2026-11-15T09:00:00Z'" in window and "<= '2026-11-15T10:00:00Z'" in window
+        else:
+            assert len(asked) == 1
+
+    def test_the_record_says_the_roll_isnt_counted_and_names_each_lease(self, driver, tmp_path):
+        """Bug caught: a roll an operator took the box beside rendering as any other, so a
+        counted result carries an intervention no reader sees."""
+        base = TestTheRecordNamesTheDeployItObserved()
+        cfg = base._cfg(driver, tmp_path)
+        leased = base._rec(
+            operator_leases=[
+                {"seq": 7, "by": "ada", "at": "2026-11-15T09:10:00Z", "expires_in_s": 1800}
+            ]
+        )
+
+        out = driver.render(cfg, "roll 1", leased)
+        clean = driver.render(cfg, "roll 1", base._rec())
+
+        assert (
+            "- **The operator took the box while it ran**: lease row 7 by ada at "
+            "2026-11-15T09:10:00Z for 1800s. An operator's lease beside a counted roll is an "
+            "intervention, recorded under the pre-registration (SIP-0109 §24dw): this roll is "
+            "not counted."
+        ) in out
+        assert "The operator took the box" not in clean
+
+
+def test_a_roll_the_operator_took_the_box_beside_is_recorded_as_not_counted(
+    driver, tmp_path, monkeypatch
+):
+    """§24dw (#2287, part 2). Wiring, entered at ``_run_cycle``, the call that drives a roll and
+    writes its record. Bug caught: an operator's lease taken while a roll sat at a gate (a paused
+    run doesn't refuse the acquire) recorded as an ordinary roll; or read over a window other
+    than the cycle's own, from its launch to its record."""
+    cfg = TestACountedRollRecordsTheInstructionsItPinned()._cfg(driver, tmp_path, monkeypatch)
+    snapshot = _psql_answering({"instructions": []})
+    asked: list[str] = []
+
+    def psql(q: str) -> str:
+        if "to_regclass('public.box_lease_log')" in q:
+            return "t"
+        if "from box_lease_log" in q:
+            asked.append(q)
+            return "4|ada|2026-11-15T09:10:00Z|1800"
+        return snapshot(q)
+
+    times = iter(["2026-11-15T09:00:00Z", "2026-11-15T11:00:00Z"])
+    captured: dict = {}
+    monkeypatch.setattr(driver, "log_since", lambda *_a, **_k: next(times))
+    monkeypatch.setattr(driver, "launch", lambda *a, **k: ("cyc_1", "run_1", "hash"))
+    monkeypatch.setattr(driver, "drive", lambda *a, **k: None)
+    monkeypatch.setattr(
+        driver,
+        "collect",
+        lambda *a, **k: {"impl_run_id": "run_1", "squad_profile_snapshot_ref": "s"},
+    )
+    monkeypatch.setattr(driver, "psql", psql)
+    monkeypatch.setattr(driver, "completed_framing_run", lambda *a, **k: None)
+    for name in ("static_checks", "ledger_checks", "loop_texture", "typed_checks_by_check"):
+        monkeypatch.setattr(driver, name, lambda *a, **k: {})
+    monkeypatch.setattr(driver, "loaded_check_evidence", lambda *a, **k: {})
+    monkeypatch.setattr(driver, "boot_audit", lambda *a, **k: {"ran": False})
+    monkeypatch.setattr(driver, "cycle_log_until", lambda *a, **k: "t1")
+    monkeypatch.setattr(driver, "render", lambda *a, **k: "")
+    monkeypatch.setattr(driver, "_write_record", lambda _c, _s, rec, _md: captured.update(rec))
+
+    driver._run_cycle(
+        cfg, "nextjs_ts", "notes", title="t", stem="roll-03", assert_hash=False, identity={}
+    )
+
+    assert captured["operator_leases"] == [
+        {"seq": 4, "by": "ada", "at": "2026-11-15T09:10:00Z", "expires_in_s": 1800}
+    ]
+    [window] = asked
+    assert ">= '2026-11-15T09:00:00Z' and committed_at <= '2026-11-15T11:00:00Z'" in window
+
+
+@pytest.mark.parametrize(
+    ("rec", "reached"),
+    [
+        ({"verdict": "blocked_unverified", "correction_rounds": 0}, True),
+        ({"verdict": "rejected", "correction_rounds": 0}, False),
+        ({"verdict": "blocked_unverified", "correction_rounds": 1}, False),
+        ({}, None),
+    ],
+    ids=["row 8's input", "a spec met the throw (row 12)", "a correction stood in", "no verdict"],
+)
+def test_the_client_stops_readout_is_row_8s_input_and_nothing_else(driver, rec, reached):
+    """#3222. Bug caught: a cycle a spec failed (routed row 12) or one an in-run correction
+    repaired reading as the row-8 diagnostic's seam reached."""
+    _, _, read = driver.SEAM_READOUTS["luau_client_throws_at_start"]
+
+    assert read(rec)[0] is reached
+
+
+@pytest.mark.parametrize(
+    ("rec", "reached"),
+    [
+        ({"verdict": "blocked_unverified", "correction_rounds": 0}, True),
+        ({"verdict": "blocked_unverified", "correction_rounds": 1}, False),
+        ({"verdict": "accepted", "correction_rounds": 1}, False),
+        ({}, None),
+    ],
+    ids=[
+        "unread, nothing spent",
+        "a correction was spent on it",
+        "repaired and accepted",
+        "no verdict",
+    ],
+)
+def test_the_client_stalls_readout_is_an_unread_candidate_with_no_correction(driver, rec, reached):
+    """#3284. Bug caught: a stalled candidate the run repaired anyway (a correction spent on a
+    failure nothing attributed) reading as case 10's seam reached."""
+    _, _, read = driver.SEAM_READOUTS["luau_client_stalls_at_start"]
+
+    assert read(rec)[0] is reached
+
+
+@pytest.mark.parametrize(
+    ("frozen", "running", "says"),
+    [
+        ("", "none", None),
+        (
+            "candidates/qwen27b-nvfp4-parallel2.yaml",
+            "candidates/qwen27b-nvfp4-parallel2.yaml",
+            None,
+        ),
+        ("", "candidates/qwen27b-nvfp4-parallel2.yaml", "no frozen_engine in the set config"),
+        ("qwen27b-nvfp4.yaml", "candidates/qwen27b-nvfp4-parallel2.yaml", "ENGINE CHANGED"),
+    ],
+    ids=[
+        "no-engine-none-named",
+        "the-frozen-recipe-serves",
+        "an-engine-the-set-doesnt-name",
+        "another-recipe-serves",
+    ],
+)
+def test_a_counting_set_is_frozen_on_the_recipe_the_engine_serves(driver, frozen, running, says):
+    """#3340. Bug caught: a counting roll launched while TensorFold served another recipe than
+    the set's, which the image ids can't show (production's two recipes share one image)."""
+    from types import SimpleNamespace
+
+    cfg = SimpleNamespace(frozen_engine=frozen)
+
+    problems = driver.engine_problems(cfg, running)
+
+    assert (problems == []) == (says is None)
+    if says is not None:
+        assert says in problems[0]

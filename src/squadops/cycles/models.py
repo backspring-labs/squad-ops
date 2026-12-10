@@ -98,6 +98,24 @@ class ArtifactType:
     #: deterministic contracts do not already supply.
     ASSEMBLY_NOTES = "assembly_notes"
     CONTROL_IMPLEMENTATION_PLAN = "control_implementation_plan"
+    #: #2612: one removal of a product file by a source-backed run's step (``cycles.deletions``).
+    DELETION = "deletion"
+    #: #1884: the qa author's proposal outlet (``campaigns.proposed_behaviours``).
+    QA_PROPOSED_BEHAVIOURS = "qa_proposed_behaviours"
+    #: SIP-0118 R5.19: a test of a product's client code, written for the framework's own
+    #: runner (``cycles.luau_client_spec``). The product has no runner for it.
+    CLIENT_SPEC = "client_spec"
+
+
+#: Stored for the run and never a file of any tree: not a workspace, a candidate, a tree a suite
+#: or a check runs on, or a Campaign's branch. One set, read by every path that lays artifacts
+#: into a tree (``tests/unit/architecture/test_stored_only_artifacts_reach_no_tree.py`` holds
+#: the paths to it). A task's evidence about its own run is kept out of trees by
+#: ``patch_verification.EVIDENCE_ARTIFACT_TYPES``, which is superseded by a re-run; these are
+#: kept as written.
+NEVER_IN_A_TREE_ARTIFACT_TYPES: frozenset[str] = frozenset(
+    {ArtifactType.QA_PROPOSED_BEHAVIOURS, ArtifactType.CLIENT_SPEC}
+)
 
 
 class RunInitiator:
@@ -196,6 +214,17 @@ class ProjectStateConflictError(CycleError):
     again here (re-validation against drift is E.4.4's)."""
 
 
+class ProjectBaselineMovedError(ProjectStateConflictError):
+    """Raised when a validation would adopt a commit over a development baseline that moved after
+    its caller read it (SIP-0112 H.30, #2862): another validation adopted ``held`` in between.
+    Nothing is written. The caller reads the Project again, and validates again if it still must.
+    """
+
+    def __init__(self, message: str, *, held: str | None) -> None:
+        super().__init__(message)
+        self.held = held
+
+
 class DevelopmentConfigurationNotFoundError(CycleError):
     """Raised when a Project has no Development Configuration, or not the revision asked for."""
 
@@ -214,6 +243,15 @@ class StaleConfigurationRevisionError(CycleError):
     the current one: another revision was recorded first (§D.2's version precondition)."""
 
 
+class GoalSetNotFoundError(CycleError):
+    """Raised when a Project has no goal set yet, or not the revision asked for (SIP-0115 §4)."""
+
+
+class StaleGoalSetRevisionError(CycleError):
+    """Raised when a goal-set revision is written against one that is no longer the latest:
+    another revision was written first (SIP-0115 §4, as a Development Configuration's is)."""
+
+
 class ProjectIdTakenError(CycleError):
     """Raised when a registration names a Project ID the registry already holds."""
 
@@ -225,6 +263,13 @@ class RegistrationKeyConflictError(CycleError):
 
 class ArtifactNotFoundError(CycleError):
     """Raised when an artifact_id cannot be found."""
+
+
+class ArtifactUnreadableError(CycleError):
+    """An artifact's record exists but can't be read whole (#2931): its metadata doesn't parse, or
+    its content is missing or doesn't match the size and hash its metadata records. Never a
+    subclass of ``ArtifactNotFoundError``: a reader that treats a missing artifact as absent must
+    not read a damaged one as absent too."""
 
 
 class BaselineNotAllowedError(CycleError):
@@ -253,7 +298,16 @@ class PreflightRejectedError(CycleError):
     Carries the joined blocking-finding messages: the requested workloads' roles the
     squad can't satisfy and/or models definitively not pulled. Maps to HTTP 422 —
     fail fast before the cycle is persisted or dispatched.
+
+    ``codes`` are the blocking findings' codes, where the raise has them (the create
+    preflight's decision): what a caller reads to tell one kind of refusal from another, never
+    the message (#3045: a Campaign's launch refused only because no worker is available now
+    waits for one).
     """
+
+    def __init__(self, message: str = "", *, codes: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.codes = codes
 
 
 # Allowed keys in AgentProfileEntry.config_overrides (SIP-0075 §5.5.1).
@@ -489,6 +543,11 @@ class Cycle:
     #: SIP-0112 contract 1 (E.4.3): an external Project's source, pinned before dispatch and
     #: never changed for this Cycle. None for a sample application.
     source_context: ProjectSourceContext | None = None
+    #: What the cycle's work required and what the squad's agents supplied (SIP-0116 §10):
+    #: the base set, the squad, the development profile, its requirements, the assignment and
+    #: the content, with a digest. Written once, at creation, beside the roster hash above.
+    #: ``None`` for a cycle created before the record existed: unknown, never reconstructed.
+    skillset_record: dict | None = None
 
     notes: str | None = None
 
@@ -656,6 +715,11 @@ class AgentProfileEntry:
     #: profile refuses an enabled agent without one; the default exists so a value can be
     #: constructed and rejected, never so one can be interpreted.
     serves_roles: tuple[str, ...] = ()
+    #: The ids of the skillsets this agent carries (SIP-0116 §5.2). Ids, never versions: an
+    #: agent carries the version the deployment holds, and a requirement's constraint decides
+    #: whether that version is compatible. Empty means the agent carries none, which is every
+    #: agent before a stack declares requirements.
+    skillsets: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

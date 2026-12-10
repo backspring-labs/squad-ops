@@ -13,6 +13,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,36 @@ sys.modules["attach_release_records"] = attach
 _spec.loader.exec_module(attach)
 
 _DB_PASSWORD = "s3cret-db-pass"
+#: An invented held-out suite's step value and goal: never a real suite's (#2830).
+_STEP_VALUE = "Lanternfish Ledger 7731"
+_GOAL = "A saved lantern reads back with its ledger name"
+
+
+def _suite(path: Path) -> Path:
+    doc = {
+        "name": "invented",
+        "scenarios": [
+            {
+                "scenario_id": "s-invented",
+                "goal": _GOAL,
+                "surfaces": [{"kind": "http_endpoint", "path": "/lanterns", "method": "POST"}],
+                "steps": [
+                    {
+                        "action": "http",
+                        "method": "POST",
+                        "path": "/lanterns",
+                        "json": {"@Lantern:name": _STEP_VALUE},
+                        "save": {"lantern_id": "id"},
+                    }
+                ],
+                "checks": [{"check": "json", "step": 1, "path": "name", "equals": _STEP_VALUE}],
+                "fields": {"Lantern:name": ["name"]},
+            }
+        ],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    return path
 
 
 def _write(path: Path, text: str) -> None:
@@ -54,14 +85,17 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setattr(attach, "main_checkout", lambda _p: main)
     # The box's own TensorFold key is never read by a test: absent unless a test writes it.
     monkeypatch.setattr(attach, "TENSORFOLD_KEY", tmp_path / "tensorfold" / "api_key")
+    _suite(tmp_path / "heldout" / "suite.yaml")
     return main
 
 
-def _run(box, tmp_path, *args, deploy=(), public=None):
+def _run(box, tmp_path, *args, deploy=(), public=None, suites=None):
+    suites = str(tmp_path / "heldout" / "suite.yaml") if suites is None else suites
     return attach.main(
         ["1.8.1", "--out-dir", str(tmp_path), *args],
         deploy_pairs=list(deploy),
         public_in=lambda value: list((public or {}).get(value, ())),
+        environ={attach.HELDOUT_SUITES_ENV: suites},
     )
 
 
@@ -212,7 +246,7 @@ def test_the_preview_uploads_nothing_and_names_a_secret_too_short_to_scan(
 
     out = capsys.readouterr().out
     assert "unscanned (shorter than 6 chars): secrets/pin.txt" in out
-    assert "clean: no credential found" in out
+    assert "clean: no credential and no held-out content found" in out
 
 
 def test_env_values_are_scanned_only_for_secret_names_and_never_for_references():
@@ -234,7 +268,8 @@ def test_a_line_with_no_records_attaches_nothing(tmp_path, monkeypatch):
     main = tmp_path / "empty"
     (main / "var" / "verification_sets").mkdir(parents=True)
     monkeypatch.setattr(attach, "main_checkout", lambda _p: main)
-    assert attach.main(["1.8.1", "--out-dir", str(tmp_path)], deploy_pairs=[]) == 1
+    environ = {attach.HELDOUT_SUITES_ENV: str(_suite(tmp_path / "suite.yaml"))}
+    assert attach.main(["1.8.1", "--out-dir", str(tmp_path)], deploy_pairs=[], environ=environ) == 1
 
 
 def test_a_version_that_is_not_semver_is_refused():
@@ -478,3 +513,208 @@ def test_tensorfolds_key_in_an_engine_record_refuses_the_upload(
         in out
     )
     assert planted not in out
+
+
+# --- #2830: held-out content ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f'{{"json": {{"name": "{_STEP_VALUE}"}}}}',
+        f"the proposal was shown: {_GOAL}",
+    ],
+    ids=["a step value", "a goal"],
+)
+def test_held_out_content_in_any_record_refuses_by_file_and_never_prints_it(
+    box, tmp_path, capsys, line
+):
+    """#2830: the 2.5.0 preview scanned clean for credentials while 59 replay files held a suite's
+    step values, found by hand. Bugs caught: a step value or a goal reaching the public Release;
+    the refusal printing the value it found, which publishes it in the cut's log."""
+    _write(box / "var" / "verification_sets" / "1-8-1-diagnostics" / "replay.jsonl", line + "\n")
+
+    assert _run(box, tmp_path) == 1
+
+    out = capsys.readouterr().out
+    assert "1 held-out hit(s)" in out
+    assert "var/verification_sets/1-8-1-diagnostics/replay.jsonl  held-out marker" in out
+    assert "s-invented" in out
+    assert _STEP_VALUE not in out and _GOAL not in out
+
+
+def test_the_scan_refuses_to_run_with_no_suite_named(box, tmp_path, capsys):
+    """Bug caught: an unset variable read as "nothing held out", so the scan skips and the
+    tarball goes up unscanned, as each cut before this one did."""
+    assert _run(box, tmp_path, suites="") == 2
+
+    assert "SQUADOPS_HELDOUT_SUITES names no held-out suite" in capsys.readouterr().out
+    assert not (tmp_path / "squadops-1.8.1-records.tar.gz").exists()
+
+
+def test_a_withheld_file_is_left_out_and_recorded_with_its_reason(box, tmp_path, monkeypatch):
+    """The named way to leave a file out (the 2.5.0 cut moved 59 by hand). Bug caught: a withheld
+    file still in the tarball, or left out with no record of why on the package."""
+    replay = box / "var" / "verification_sets" / "1-8-1-diagnostics" / "replay.jsonl"
+    _write(replay, f'{{"name": "{_STEP_VALUE}"}}\n')
+    listed = tmp_path / "withhold.yaml"
+    listed.write_text(
+        yaml.safe_dump(
+            [{"member": "var/verification_sets/1-8-1-diagnostics/*.jsonl", "reason": "replay"}]
+        )
+    )
+    digest = _approved_with(box, tmp_path, monkeypatch, "--withhold", str(listed))
+    monkeypatch.setattr(
+        attach.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "")
+    )
+
+    assert (
+        _run(box, tmp_path, "--withhold", str(listed), "--upload", "--expect-sha256", digest) == 0
+    )
+
+    package = box / "site" / "content" / "releases" / "v1.8.1" / "package.yaml"
+    records = yaml.safe_load(package.read_text())["records"]
+    assert records["withheld"] == [
+        {"member": "var/verification_sets/1-8-1-diagnostics/replay.jsonl", "reason": "replay"}
+    ]
+    assert records["scanned"]["heldout_markers"] == 2
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        assert not [n for n in tar.getnames() if n.endswith("replay.jsonl")]
+
+
+def test_a_withhold_entry_without_a_reason_is_refused(box, tmp_path, capsys):
+    """Error: a file left out of a public Release says why. Bug caught: an entry with no reason
+    accepted, so the package records a withholding nobody can explain."""
+    listed = tmp_path / "withhold.yaml"
+    listed.write_text(yaml.safe_dump([{"member": "var/verification_sets/*"}]))
+
+    assert _run(box, tmp_path, "--withhold", str(listed)) == 2
+
+    assert "entry 1 needs a member and a reason" in capsys.readouterr().out
+
+
+def _approved_with(box, tmp_path, monkeypatch, *args) -> str:
+    with monkeypatch.context() as m:
+        m.setattr(attach.subprocess, "run", lambda *a, **k: pytest.fail("preview acted"))
+        assert _run(box, tmp_path, *args) == 0
+    return hashlib.sha256((tmp_path / "squadops-1.8.1-records.tar.gz").read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("member", "text", "says"),
+    [
+        (
+            "var/verification_sets/1-8-1-diagnostics/map.json",
+            '{"schema": "squadops.place_map/1", "states": []}\n',
+            "a place map",
+        ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/states.json",
+            '{"schema": "squadops.place_states/1", "states": []}\n',
+            "a place's declared states",
+        ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/operation.json",
+            '{"evidence": [{"name": "x", "media_type": "application/gzip+base64"}]}\n',
+            "a state read's packed evidence",
+        ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/place_state.1-of-2.gz.b64",
+            "H4sIAAAAAAAA\n",
+            "a state read's packed evidence",
+        ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/play_screenshot.3.jpg",
+            "/9j/4AAQSkZJRgABAQ\n",
+            "a play's screenshots",
+        ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/operation.json",
+            '{"evidence": {"play_screenshots.json": {"schema": "squadops.play_screenshots/1"}}}\n',
+            "a play's screenshots",
+        ),
+        (
+            "var/verification_sets/1-8-1-diagnostics/Kettle.client.spec.luau",
+            'test("boils", function() end)\n',
+            "a client spec",
+        ),
+    ],
+    ids=[
+        "a-map",
+        "declared-states",
+        "an-operation-holding-packed-evidence",
+        "a-packed-part",
+        "a-screenshot",
+        "a-record-holding-the-screenshot-index",
+        "a-client-spec",
+    ],
+)
+def test_a_private_products_structure_is_left_out_by_type_and_recorded(
+    box, tmp_path, monkeypatch, member, text, says
+):
+    """#3348. Bug caught: a place map or a state read, which lists a private product's whole
+    structure and holds no credential or held-out value, carried onto the public Release because
+    neither scan recognises it, or left out with no record of why."""
+    _write(box / member, text)
+    digest = _approved(box, tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        attach.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "")
+    )
+
+    assert _run(box, tmp_path, "--upload", "--expect-sha256", digest) == 0
+
+    package = box / "site" / "content" / "releases" / "v1.8.1" / "package.yaml"
+    [left] = yaml.safe_load(package.read_text())["records"]["withheld"]
+    assert left["member"] == member and left["reason"].startswith(says)
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        names = tar.getnames()
+    assert not [n for n in names if n.endswith(member.rsplit("/", 1)[1])]
+    assert [n for n in names if n.endswith("roll-01.json")]
+
+
+def test_a_withhold_list_cant_put_a_place_map_back_and_prose_about_one_is_kept(
+    box, tmp_path, capsys
+):
+    """The edges: the type rule runs first, so a list naming the map leaves its entry unmatched
+    rather than deciding for it; and a record that only mentions a place map is carried."""
+    sets = box / "var" / "verification_sets" / "1-8-1-diagnostics"
+    _write(sets / "map.json", '{"schema": "squadops.place_map/1"}\n')
+    _write(sets / "notes.md", "the proposer was shown the place map's reduced view\n")
+    listed = tmp_path / "withhold.yaml"
+    listed.write_text(yaml.safe_dump([{"member": "*/map.json", "reason": "listed by hand"}]))
+
+    assert _run(box, tmp_path, "--withhold", str(listed)) == 0
+
+    out = capsys.readouterr().out
+    assert "withheld: var/verification_sets/1-8-1-diagnostics/map.json — a place map" in out
+    assert "a withhold entry matched no record: */map.json" in out
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        assert [n for n in tar.getnames() if n.endswith("notes.md")]
+
+
+def test_a_products_own_spec_isnt_left_out_as_a_client_spec(box, tmp_path, capsys):
+    """SIP-0118 R5.19's edge. Bug caught: the rule for a client spec matching every Luau spec, or
+    a file named only by the suffix."""
+    sets = box / "var" / "verification_sets" / "1-8-1-diagnostics"
+    _write(sets / "Kettle.spec.luau", 'test("boils", function() end)\n')
+    _write(sets / ".client.spec.luau", "-- no name before the suffix\n")
+
+    assert _run(box, tmp_path) == 0
+
+    assert "a client spec" not in capsys.readouterr().out
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        names = tar.getnames()
+    assert [n for n in names if n.endswith("/Kettle.spec.luau")]
+    assert [n for n in names if n.endswith("/.client.spec.luau")]
+
+
+def test_a_web_products_own_jpeg_isnt_left_out_by_its_media_type(box, tmp_path, capsys):
+    """#3333's edge. Bug caught: every record naming image/jpeg withheld, which would drop a web
+    product's verification screenshots that belong on its Release."""
+    sets = box / "var" / "verification_sets" / "1-8-1-diagnostics"
+    _write(sets / "capture.json", '{"media_type": "image/jpeg", "route": "/runs"}\n')
+
+    assert _run(box, tmp_path) == 0
+
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        assert [n for n in tar.getnames() if n.endswith("capture.json")]

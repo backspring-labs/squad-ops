@@ -80,6 +80,11 @@ COVERED_ELSEWHERE: dict[str, str] = {
     "validate_increment_frozen_files": "request.plan_increment_frozen_appendix",
     # SIP-0112 H.8: rendered per source-backed cycle with the paths its blocking gaps stop.
     "validate_blocking_gaps": "request.plan_blocking_gaps_appendix",
+    # SIP-0112 H.35: rendered per source-backed cycle with the paths the product's owner reserves.
+    "validate_reserved_paths": "request.plan_reserved_paths_appendix",
+    # SIP-0112 H.4 point 3 (#3182): rendered per source-backed cycle with what each of the
+    # product's test runners collects.
+    "validate_qa_suite_collected": "request.plan_test_runners_appendix",
 }
 
 # Validators with no author-facing rule: nothing the author writes can trip them, or the
@@ -93,6 +98,20 @@ NOT_AUTHOR_FACING: dict[str, str] = {
     # was never offered builder tasks would be noise about an unavailable option.
     "validate_build_config": "enforced-by-offer (#426): unconfigured squads are never "
     "offered builder task types; the inline task-types vocabulary is the teaching",
+    # SIP-0116 §9: the same shape. A planner is offered the base set's task types and the
+    # contracts its cycle's requirements name, so a compliant author can't trip this. The
+    # gate check is the net for an author that named a type or contract it wasn't offered.
+    "validate_against_offered": "enforced-by-offer (SIP-0116 §6.3): a cycle's planner is "
+    "offered only its base set and the contracts its requirements name",
+    # SIP-0117 R5.14: in the first milestone an operation is the framework's step, and no
+    # planner is shown one (SIP-0116 §17k re-places the offered-contracts fragment). The gate
+    # check is the net for a planner that wrote one anyway.
+    "validate_operation_tasks": "enforced-by-offer (SIP-0117 R5.14): no planner is shown an "
+    "operation; plan expansion appends each one with its frozen scenario",
+    # #3044: a scenario criterion's declaration is left out of the footprint index a planner is
+    # shown, so a compliant author never names it. The gate check is the net for one that did.
+    "validate_increment_scenario_files": "enforced-by-offer (#3044): a scenario's declaration "
+    "is left out of the footprint a planner is shown",
 }
 
 

@@ -57,7 +57,11 @@ class _Deploys:
 
 class _World:
     def __init__(
-        self, campaigns: MemoryCampaignRegistry | None = None, project_registry=None
+        self,
+        campaigns: MemoryCampaignRegistry | None = None,
+        project_registry=None,
+        squad_profiles=None,
+        artifact_vault=None,
     ) -> None:
         self.campaigns = campaigns or MemoryCampaignRegistry()
         self.cycles = MemoryCycleRegistry()
@@ -68,9 +72,11 @@ class _World:
             campaigns=self.campaigns,
             creation=CreationPorts(
                 project_registry=self.projects,
-                squad_profile=create_squad_profile_port("config"),
+                # One squad port too, so a start's preflight reads the squad its launch is built on.
+                squad_profile=squad_profiles or create_squad_profile_port("config"),
                 cycle_registry=self.cycles,
                 deploy_registry=_Deploys(),
+                artifact_vault=artifact_vault,
             ),
             flow_executor=self.executor,
             event_bus=MagicMock(),
@@ -227,7 +233,7 @@ async def test_a_start_hands_its_pin_the_reference_resolvers(world):
 
 
 async def test_the_supervisor_starts_a_campaign_and_its_row_names_the_supervisor(world):
-    """#1940: the crew dispatches. Bug caught: the supervisor's start refused, or recorded under
+    """#1940: the operator dispatches. Bug caught: the supervisor's start refused, or recorded under
     another actor than the token's. Entered at the start route, through the real launch service."""
     world.seat = (Role.CAMPAIGN_SUPERVISOR, "ripley")
 

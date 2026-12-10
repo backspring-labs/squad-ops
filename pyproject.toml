@@ -11,7 +11,7 @@ include = ["squadops*", "adapters*"]  # Include both packages
 
 [project]
 name = "squadops"
-version = "2.5.0"
+version = "2.10.0"
 description = "SquadOps: a production-grade multi-agent orchestration framework."
 requires-python = ">=3.12"
 authors = [
@@ -47,10 +47,10 @@ squadops = "squadops.cli.main:app"
 # same guard test holds them equal). The images install the compiled locks; these are
 # the metadata view so `pip install squadops[api]` resolves the runtime API's imports.
 api = [
-  "fastapi>=0.104.1",
+  "fastapi>=0.163",  # #3101: an included router is one entry in app.routes, and our readers walk it
   "uvicorn>=0.24.0",
   "python-multipart>=0.0.6",
-  "aio-pika>=9.3.1",
+  "aio-pika>=10.2",  # #3101: a returned publish is read as 10.2 reports it
   "asyncpg>=0.29.0",
   "redis>=5.0.0",
   "PyJWT[crypto]>=2.10",
@@ -60,7 +60,7 @@ api = [
   "opentelemetry-exporter-otlp-proto-grpc>=1.22.0",
 ]
 agent = [
-  "aio-pika>=9.3.1",
+  "aio-pika>=10.2",  # #3101: a returned publish is read as 10.2 reports it
   "redis>=5.0.0",
   "a2a-sdk[http-server]>=0.3.0",
   "uvicorn>=0.30.0",
@@ -68,7 +68,7 @@ agent = [
   "tree-sitter>=0.25,<0.26",  # #2814: 0.26.0 corrupts long files' trees
   "tree-sitter-javascript>=0.25",
   "tree-sitter-typescript>=0.23",
-  "ruff>=0.16",
+  "ruff==0.17.5",  # exactly the evaluator image's ruff, which test_evaluator_image holds equal (#3101)
   "opentelemetry-sdk>=1.22.0",
   "opentelemetry-exporter-otlp-proto-grpc>=1.22.0",
 ]
@@ -87,7 +87,9 @@ auth = ["PyJWT[crypto]>=2.10"] # adapters/auth/keycloak (JWT validation, #2073)
 # next to the code that reads them through importlib.resources. Without this a wheel
 # (any non-editable install) carries the .py files alone and `load_profile()` finds no
 # profiles — the images sidestep it with `pip install -e .`, a bare install does not.
-squadops = ["**/*.yaml", "**/*.md", "**/*.json", "**/*.cjs"]
+squadops = ["**/*.yaml", "**/*.md", "**/*.json", "**/*.cjs", "**/*.luau"]
+# An adapter's fixed programs, read next to it (#3039: the Studio harness).
+adapters = ["**/*.luau", "**/*.json"]
 
 #######################################
 # Ruff - Linting & basic code hygiene #

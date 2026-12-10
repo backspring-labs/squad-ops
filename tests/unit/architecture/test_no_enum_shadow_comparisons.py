@@ -55,6 +55,13 @@ _ALLOWLIST: set[tuple[str, str]] = {
     # above), and the second tests for an acceptance row's "passed" KEY, not a status value.
     ("src/squadops/execution/patch_acceptance.py", "passed"),
     ("src/squadops/cycles/verification_normalize.py", "passed"),
+    # SIP-0116 §17p's replay arm (``memory.replay.Arm.SKILLS``) made "skills" an enum value. This
+    # tests for a stored exposure record's "skills" KEY (the skill digests a task was handed),
+    # not for an arm.
+    ("src/squadops/memory/exposures.py", "skills"),
+    # SIP-0116's VerificationMode (#3011) made "build" an enum value. This is the name of an npm
+    # script, looked up in a product's package.json to choose its build command.
+    ("src/squadops/capabilities/handlers/test_runner.py", "build"),
     # Same CheckOutcome.status vocabulary again, evaluated at plan-authoring time to
     # prove a frozen-file check can pass before the run is dispatched (pf-42).
     ("src/squadops/cycles/frozen_check_validation.py", "failed"),
@@ -70,7 +77,7 @@ _ALLOWLIST: set[tuple[str, str]] = {
     # the code, and the executor's `"error"` entry went with them rather than staying
     # behind as a rule about a comparison that is no longer there. (Its `"failed"` entry for
     # #971's `emission_status` marker went too, once the marker became
-    # `emission_integrity.EMISSION_STATUS_FAILED`.)
+    # `emission_integrity.EmissionStatus.FAILED`.)
     ("src/squadops/execution/patch_acceptance.py", "failed"),
     ("src/squadops/execution/patch_acceptance.py", "error"),
     # The repair half of the protocol left the runner with #1152 step 5; the entry moved
@@ -117,6 +124,25 @@ _ALLOWLIST: set[tuple[str, str]] = {
     ("src/squadops/cycles/verification_normalize.py", "command"),
     # - a campaign evidence artifact's ``part`` metadata (the package, §14).
     ("src/squadops/campaigns/progress.py", "package"),
+    # #3044's scenario vocabulary made "text" and "number" ArgumentKind values, and "equals" and
+    # "contains" ExpectOp values. These are other vocabularies' words: a JSON-schema type name
+    # (scaffold_contract, capabilities/models), SIP-0113's page-scenario check keys and target
+    # field (scenarios/steps), and an A2A message part's kind (a2a_client).
+    ("src/squadops/stacks/scaffold_contract.py", "number"),
+    ("src/squadops/capabilities/models.py", "number"),
+    ("src/squadops/scenarios/steps.py", "equals"),
+    ("src/squadops/scenarios/steps.py", "contains"),
+    ("src/squadops/scenarios/steps.py", "text"),
+    ("adapters/comms/a2a_client.py", "text"),
+    # #3044 made "scenario" a SurfaceKind value. These test for a criterion's ``scenario`` KEY in
+    # its authored mapping, the declaration's field name, not a surface kind.
+    ("src/squadops/campaigns/change_request.py", "scenario"),
+    # #3039: an MCP tool result's content part type (the Model Context Protocol's own ``"text"``),
+    # read from Studio's MCP server; not a scenario argument kind.
+    ("adapters/remote_execution/game_dev_roblox_studio/session.py", "text"),
+    # #3040: a KEY of the harness's observe program's JSON answer, which the executor maps to
+    # AssertionOutcome.WRONG_CONTEXT itself; not an outcome compared as a string.
+    ("adapters/remote_execution/game_dev_roblox_studio/play.py", "wrong_context"),
 }
 
 # Enum values this short/common that they produce coincidental matches are not

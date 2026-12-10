@@ -66,6 +66,9 @@ from typing import Any
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # the rows' reader sits beside this script
+from loaded_check_rows import rows_at  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 #: Where a set's records go, relative to the main checkout (``main_checkout``). A config's
 #: ``records_dir`` must sit under it.
@@ -672,6 +675,10 @@ class SetConfig:
     expected_squad_snapshot_prefix: str = ""
     frozen_deploy_commit: str = ""
     frozen_image_ids: dict[str, str] = field(default_factory=dict)
+    #: #3340: the TensorFold recipe the set is frozen on, by its path under the recipes' directory
+    #: (``candidates/qwen27b-nvfp4-parallel2.yaml``). Production's recipes share one image, so
+    #: the image ids can't say which configuration served. Empty on a set with no switched engine.
+    frozen_engine: str = ""
     #: ``{service: python_source}`` — "loaded, not built": run inside the container and
     #: recorded with the deploy identity (the pre-registration's own list, as data).
     loaded_checks: tuple[LoadedCheck, ...] = ()
@@ -790,7 +797,7 @@ def tracked_loaded_checks(path: Path, ids: Sequence[str]) -> list[LoadedCheck]:
     """The tracked rows a set names, keyed ``#<id>`` and asked in the row's own container."""
     if not ids:
         return []
-    rows = {str(r["id"]): r for r in yaml.safe_load(TRACKED_LOADED_CHECKS.read_text())["checks"]}
+    rows = {str(r["id"]): r for r in rows_at(TRACKED_LOADED_CHECKS)}
     unknown = sorted({str(i) for i in ids} - set(rows))
     if unknown:
         raise SystemExit(
@@ -860,6 +867,7 @@ def load_set_config(path: Path) -> SetConfig:
         expected_squad_snapshot_prefix=str(raw.get("expected_squad_snapshot_prefix") or ""),
         frozen_deploy_commit=str(raw.get("frozen_deploy_commit") or ""),
         frozen_image_ids=image_ids,
+        frozen_engine=str(raw.get("frozen_engine") or ""),
         loaded_checks=tuple(checks),
         records_dir=records_dir,
         pre_registration=str(raw.get("pre_registration") or ""),
@@ -1061,8 +1069,47 @@ def set_agent_services(cfg: SetConfig) -> tuple[str, ...]:
     return tuple(s for s in named_services(cfg) if s != "runtime-api")
 
 
+def running_engine() -> str:
+    """The recipe the running TensorFold container serves, read from its own command line
+    (#3340); ``"none"`` when no switched engine runs; ``"unrecognised"`` when it runs a command
+    line no recipe is exactly."""
+    from squadops.llm.tensorfold_recipe import RECIPES_DIR, known_recipes, running_recipe
+
+    proc = subprocess.run(
+        ["docker", "inspect", "squadops-tensorfold"], capture_output=True, text=True, check=False
+    )
+    if proc.returncode != 0:
+        return "none"
+    [info] = json.loads(proc.stdout)
+    found = running_recipe(
+        info.get("Args") or [],
+        (info.get("Config") or {}).get("Image", ""),
+        known_recipes(REPO / RECIPES_DIR),
+    )
+    return found.path if found else "unrecognised"
+
+
+def engine_problems(cfg: SetConfig, running: str) -> list[str]:
+    """A counting roll's engine (#3340): the set names the recipe it's frozen on whenever a
+    switched engine serves, and the engine serves exactly that one."""
+    if running == "none" and not cfg.frozen_engine:
+        return []
+    if not cfg.frozen_engine:
+        return [
+            f"counting roll with no frozen_engine in the set config, while TensorFold serves "
+            f"{running}: pre-register the recipe the set is frozen on"
+        ]
+    if running != cfg.frozen_engine:
+        return [
+            f"§7 ENGINE CHANGED: TensorFold serves {running}, the set is frozen on "
+            f"{cfg.frozen_engine}. Another configuration voids comparability."
+        ]
+    return []
+
+
 def deploy_identity(cfg: SetConfig) -> dict[str, str]:
     ids = {s: image_id(s) for s in named_services(cfg)}
+    ids["engine"] = running_engine()
     ids["head"] = sh(f"git -C {REPO} rev-parse --short HEAD")
     for check in cfg.loaded_checks:
         # A failed check must say WHY: an ImportError here is the "rebuild exited 0 with
@@ -1265,6 +1312,7 @@ def preflight(cfg: SetConfig, *, counting: bool, identity: dict[str, str]) -> li
     # SIP-0108 §4.4: the arms are compared BEFORE either is observed. A substrate that
     # drifted after the first roll cannot be undone, so this refuses the launch.
     problems.extend(comparison_problems(cfg))
+    problems.extend(engine_problems(cfg, running_engine()))
     for service, expected in cfg.frozen_image_ids.items():
         actual = image_id(service)
         if actual != expected:
@@ -1672,6 +1720,9 @@ def live_squad_snapshot(profile_id: str) -> str:
                 # against the runtime's real one, and every counting roll would refuse to
                 # launch reading "SQUAD PROFILE CHANGED" on a profile nobody touched.
                 serves_roles=tuple(a.get("serves_roles") or ()),
+                # Declared skillsets are part of it too, where an agent has any (SIP-0116
+                # Q57), for the same reason.
+                skillsets=tuple(a.get("skillsets") or ()),
             )
             for a in data["agents"]
         ),
@@ -2040,6 +2091,8 @@ def _refunded_suffix(rec: Mapping[str, Any]) -> str:
 
 
 def collect(cfg: SetConfig, cycle_id: str) -> dict:
+    from squadops.cycles.emission_integrity import banked_as
+
     runs = parse_run_rows(
         psql(
             "select run_number||'|'||workload_type||'|'||status||'|'||coalesce(failure_reason,'')||'|'"
@@ -2091,7 +2144,9 @@ def collect(cfg: SetConfig, cycle_id: str) -> dict:
             )
             if round_id:
                 round_indices.add(int(round_id.group(1)))
-            if (m.get("metadata") or {}).get("emission_status") == "failed":
+            # #2949: a hand-off's bank is not a failed emission (``EmissionStatus.is_failure``).
+            banked = banked_as((m.get("metadata") or {}).get("emission_status"))
+            if banked is not None and banked.is_failure:
                 failed_emission_artifacts += 1
                 banked_metadata.append(m.get("metadata") or {})
     snapshot = psql(
@@ -3601,6 +3656,35 @@ def _qa_own_frame_routed_reading(rec: Mapping[str, Any]) -> tuple[bool, list[str
     return bool(loci), loci
 
 
+def _wrong_text_repair_reading(rec: dict) -> tuple[bool | None, Any]:
+    """#3170: whether the faulted increment's own cycle shows the repair routed. ``None`` when
+    it shows no correction round: the campaign may have repaired it in a repair cycle, which
+    is another cycle's record."""
+    rounds = value_at(rec, "correction_rounds", 0) or 0
+    patches = value_at(rec, "loop_texture.applied_patches", 0) or 0
+    evidence = {"correction_rounds": rounds, "applied_patches": patches}
+    if not rounds:
+        return None, {
+            **evidence,
+            "note": "no correction round in this cycle: read the campaign's control log for a "
+            "repair cycle",
+        }
+    return patches >= 1, evidence
+
+
+def _client_stops_reading(rec: dict) -> tuple[bool | None, Any]:
+    """#3222: whether the faulted increment's own cycle shows the row-8 shape: the candidate
+    unread (``blocked_unverified``) with no in-run correction standing in. The repair is the
+    campaign's, in another cycle's record, so a cycle read as anything else is a NO here and a
+    cycle with no verdict yet is unaskable."""
+    verdict = rec.get("verdict")
+    rounds = value_at(rec, "correction_rounds", 0) or 0
+    evidence = {"verdict": verdict, "correction_rounds": rounds}
+    if verdict is None:
+        return None, {**evidence, "note": "no verdict yet: read the campaign's control log"}
+    return verdict == "blocked_unverified" and rounds == 0, evidence
+
+
 SEAM_READOUTS: dict[str, tuple[str, tuple[str, ...], Callable[[dict], tuple[bool, Any]]]] = {
     # 1.8.2 plan §4.1 `compile-loop`: the faulted develop task compiled clean through its own
     # passes — at least one pass, and no correction round.
@@ -3767,6 +3851,47 @@ SEAM_READOUTS: dict[str, tuple[str, tuple[str, ...], Callable[[dict], tuple[bool
             ),
             [(r.get("workload"), r.get("status")) for r in value_at(rec, "runs", []) or []],
         ),
+    ),
+    # #3170, #3043's repair diagnostic on a played product. The diagnostic is a campaign: its
+    # control log and the increment's scenario readings hold the frozen scenario failing, then
+    # passing, by digest. What the faulted increment's own cycle record shows is the route: a
+    # correction round entered and a repair's patch applied. A cycle that shows neither may
+    # have been repaired by a repair cycle of the campaign, which this record can't say, so
+    # that reading is unaskable here, never a NO.
+    "luau_player_text_drops_a_word": (
+        "the repair route on a played product: the faulted increment entered correction and a "
+        "repair's patch was applied; the campaign's record carries the frozen scenario failing, "
+        "then passing, by digest",
+        ("correction_rounds", "loop_texture.applied_patches", "loop_texture.faults_applied"),
+        lambda rec: _wrong_text_repair_reading(rec),
+    ),
+    # #3452, the 2.10 certification's seeded gameplay defect. The same reading as the wrong
+    # text's: the faulted increment's own cycle shows a correction round and a repair's patch.
+    "luau_rule_number_off_by_one": (
+        "the run's own correction on a played product: the increment seeded with a rule's wrong "
+        "number entered correction and a repair's patch was applied; the campaign's record "
+        "carries the frozen scenario failing on the seeded value, then passing, by digest",
+        ("correction_rounds", "loop_texture.applied_patches", "loop_texture.faults_applied"),
+        lambda rec: _wrong_text_repair_reading(rec),
+    ),
+    # #3222, the 2.8.1 plan's item 5 (pre-registration 12h). The diagnostic is a campaign: its
+    # control log holds row 8 and the repair cycle. What the faulted increment's own cycle record
+    # shows is the candidate left unread, with no in-run correction.
+    "luau_client_throws_at_start": (
+        "§10 row 8's input: the faulted increment's candidate read blocked_unverified (its plays "
+        "setup_failed) with no correction round; the campaign's record carries row 8 and the "
+        "repair cycle passing the same frozen scenarios",
+        ("verdict", "correction_rounds", "loop_texture.faults_applied"),
+        lambda rec: _client_stops_reading(rec),
+    ),
+    # #3284, the 2.9 certification window's case 10. The faulted increment's own cycle shows the
+    # same shape as the throw's with correction off: the candidate unread, and no correction.
+    # Here it is unread with correction ON, which is the reading: nothing was attributed.
+    "luau_client_stalls_at_start": (
+        "R5.32's negative: the faulted increment's candidate read blocked_unverified (its plays "
+        "setup_failed, no script error named) and no correction round was spent on it",
+        ("verdict", "correction_rounds", "loop_texture.faults_applied"),
+        lambda rec: _client_stops_reading(rec),
     ),
     "analyzer_false_source_claim": (
         "A1: the framework refuted the claim against the workspace, a decision was reached, "
@@ -5336,9 +5461,11 @@ def uncollected_suites(cfg: SetConfig, cycle_id: str, impl_run: str) -> list[dic
     (``cyc_d988c11c71f5``) stored ``__tests__/runs-ui.test.tsx`` as run-nothing and its record
     read clean, and the shape recurred on 1.8.0 deploy A (#1534). Read from the report, the
     only persisted carrier, with the qa handler's own label. Each entry names the task and
-    whether the report was banked with a failed emission (#971) or stored as the task's.
+    whether the report was banked with a failed emission (#971), banked with a hand-off to the
+    product's runner (#2949), or stored as the task's.
     """
     from squadops.capabilities.handlers.cycle.qa_test import UNCOLLECTED_REPORT_LABEL
+    from squadops.cycles.emission_integrity import banked_as
 
     reports = 0
     out: list[dict] = []
@@ -5358,7 +5485,7 @@ def uncollected_suites(cfg: SetConfig, cycle_id: str, impl_run: str) -> list[dic
             out.append(
                 {
                     "task_id": meta.get("task_id"),
-                    "banked": "failed" if meta.get("emission_status") == "failed" else "stored",
+                    "banked": str(banked_as(meta.get("emission_status")) or "stored"),
                     "files": files,
                 }
             )
@@ -5411,6 +5538,9 @@ def _render_revision_forms(entries: list[dict]) -> str:
 def _render_uncollected(entries: list[dict]) -> str:
     """``__tests__/runs-ui.test.tsx`` (3 reports: 1 failed, 2 stored) — per file, so a suite
     that ran nothing on every attempt reads differently from one a repair renamed."""
+    from squadops.cycles.emission_integrity import EmissionStatus
+
+    kinds = (*(str(status) for status in EmissionStatus), "stored")
     by_file: dict[str, list[str]] = {}
     for entry in entries or []:
         for name in entry.get("files") or []:
@@ -5419,7 +5549,7 @@ def _render_uncollected(entries: list[dict]) -> str:
         return "0"
     parts = []
     for name, banked in sorted(by_file.items()):
-        counts = ", ".join(f"{banked.count(k)} {k}" for k in ("failed", "stored") if k in banked)
+        counts = ", ".join(f"{banked.count(k)} {k}" for k in kinds if k in banked)
         parts.append(f"`{name}` ({len(banked)} report{'s' if len(banked) != 1 else ''}: {counts})")
     return "; ".join(parts)
 
@@ -5768,6 +5898,19 @@ def render(cfg: SetConfig, title: str, rec: dict) -> str:
         ),
         *(
             [
+                "- **The operator took the box while it ran**: "
+                + ", ".join(
+                    f"lease row {o['seq']} by {o['by']} at {o['at']} for {o['expires_in_s']}s"
+                    for o in rec["operator_leases"]
+                )
+                + ". An operator's lease beside a counted roll is an intervention, recorded under "
+                "the pre-registration (SIP-0109 §24dw): this roll is not counted."
+            ]
+            if rec.get("operator_leases")
+            else []
+        ),
+        *(
+            [
                 "- **Instructed after admission**: "
                 + ", ".join(
                     f"`{i['record_id']}` withdrawn"
@@ -6027,6 +6170,28 @@ def snapshot_rebindings(cycle_id: str) -> list[dict]:
     ]
 
 
+def operator_leases(since: str, until: str) -> list[dict]:
+    """SIP-0109 §24dw (#2287): each operator lease on the box taken from ``since`` to ``until``,
+    the cycle's window. The operator takes the box for its own inference, which a counted roll
+    can't have beside it: an acquire while the roll ran is an intervention, recorded, and the roll
+    isn't counted (the 2.8 plan: "Taking the lease during the counted run is an intervention,
+    recorded under the pre-registration"). A deploy from before migration 2005 has no lease log,
+    so no operator could take the box, and nothing is read."""
+    if psql("select to_regclass('public.box_lease_log') is not null;") != "t":
+        return []
+    rows = psql(
+        "select seq || '|' || actor || '|' || to_char(committed_at at time zone 'UTC', "
+        "'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') || '|' || expires_in_s from box_lease_log "
+        "where operation = 'acquire' and outcome = 'applied' "
+        f"and committed_at >= '{since}' and committed_at <= '{until}' order by seq;"
+    )
+    leases = []
+    for line in (rows or "").splitlines():
+        seq, actor, at, expires_in_s = line.split("|")
+        leases.append({"seq": int(seq), "by": actor, "at": at, "expires_in_s": int(expires_in_s)})
+    return leases
+
+
 def instruction_interventions(cycle_id: str) -> list[dict]:
     """§3.5, §3.8: each task instruction revision written for the cycle after its admission, by
     record and revision, and each of its task instructions withdrawn. One given in the cycle's
@@ -6085,6 +6250,32 @@ def _write_record(cfg: SetConfig, stem: str, rec: dict, md: str) -> None:
     (cfg.records_path / f"{stem}-{stamp}.md").write_text(md)
 
 
+def _record_interventions(rec: dict, cyc: str, launched_at: str) -> None:
+    """What was done to the cycle, or beside it, while it ran: each one an intervention, so the
+    roll is not counted. Recorded on ``rec`` and logged."""
+    interventions = instruction_interventions(cyc)
+    if interventions:
+        rec["instruction_interventions"] = interventions
+        log(
+            f"!! the cycle was given {len(interventions)} task instruction revision(s) after its "
+            "admission: an intervention, so the roll is not counted (SIP-0110 Appendix A §3.5)"
+        )
+    leases = operator_leases(launched_at, log_since(datetime.now(UTC)))
+    if leases:
+        rec["operator_leases"] = leases
+        log(
+            f"!! the operator took the box while the cycle ran ({len(leases)}): an intervention, "
+            "so the roll is not counted (SIP-0109 §24dw)"
+        )
+    rebindings = snapshot_rebindings(cyc)
+    if rebindings:
+        rec["rebindings"] = rebindings
+        log(
+            f"!! the cycle was re-bound while it ran ({len(rebindings)}): an intervention, so the "
+            "roll is not counted (SIP-0110 Appendix A §3.7)"
+        )
+
+
 def _run_cycle(
     cfg: SetConfig,
     stack: str,
@@ -6129,20 +6320,7 @@ def _run_cycle(
                 "a listed input moved (SIP-0110 §0.12)"
             )
             rec["instruction_set_change"] = change
-    interventions = instruction_interventions(cyc)
-    if interventions:
-        rec["instruction_interventions"] = interventions
-        log(
-            f"!! the cycle was given {len(interventions)} task instruction revision(s) after its "
-            "admission: an intervention, so the roll is not counted (SIP-0110 Appendix A §3.5)"
-        )
-    rebindings = snapshot_rebindings(cyc)
-    if rebindings:
-        rec["rebindings"] = rebindings
-        log(
-            f"!! the cycle was re-bound while it ran ({len(rebindings)}): an intervention, so the "
-            "roll is not counted (SIP-0110 Appendix A §3.7)"
-        )
+    _record_interventions(rec, cyc, launched_at)
     if identity_mismatch(cfg.expected_squad_snapshot_prefix, rec["squad_profile_snapshot_ref"]):
         log(
             f"!! squad-profile snapshot {rec['squad_profile_snapshot_ref'][:16]} != the set's "

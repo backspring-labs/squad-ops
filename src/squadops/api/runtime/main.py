@@ -35,10 +35,12 @@ from squadops.api.campaign_launch import (
 )
 from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.middleware.auth import AuthMiddleware, RequestIDMiddleware
+from squadops.api.middleware.timing import SlowRequestMiddleware
 from squadops.api.routes.agent_status import HEARTBEAT_PATH
 from squadops.api.routes.agent_status import router as agent_status_router
 from squadops.api.routes.assignments import router as assignments_router
 from squadops.api.routes.auth import router as auth_router
+from squadops.api.routes.box import router as box_router
 from squadops.api.routes.campaigns import campaigns_router
 from squadops.api.routes.chat import agents_router as chat_agents_router
 from squadops.api.routes.chat import chat_router
@@ -46,6 +48,7 @@ from squadops.api.routes.cycles import (
     artifacts_router,
     cycle_request_profiles_router,
     cycles_router,
+    goal_sets_router,
     models_router,
     profiles_router,
     projects_router,
@@ -54,13 +57,18 @@ from squadops.api.routes.cycles import (
 from squadops.api.routes.cycles.cycles import CreationPorts
 from squadops.api.routes.memory import (
     memory_records_router,
+    memory_replays_router,
     memory_router,
     memory_snapshots_router,
 )
 from squadops.api.routes.outcomes import router as outcomes_router
 from squadops.api.routes.platform_health import router as platform_health_router
+from squadops.api.routes.remote_operations import router as remote_operations_router
 from squadops.api.routes.scenarios import evaluations_router as scenario_evaluations_router
 from squadops.api.routes.scenarios import router as scenarios_router
+from squadops.api.routes.worker_readings import router as worker_readings_router
+from squadops.api.routes.workers import router as workers_router
+from squadops.api.runtime.loop_watchdog import LoopWatchdog
 from squadops.api.runtime.startup_reaps import (
     detect_stranded_cycles,
     reap_stranded_activities,
@@ -71,13 +79,16 @@ from squadops.bootstrap.secrets import secret_provider_for
 from squadops.campaigns.box_reading import BoxReader
 from squadops.campaigns.branch_rebase import BranchRebase, ProductRunnerFrozen
 from squadops.campaigns.campaign_branch import CampaignBranch
+from squadops.campaigns.close_contribution import CampaignContribution
 from squadops.campaigns.progress import CampaignProgress
 from squadops.campaigns.projection import ProjectingCampaignRegistry
 from squadops.config import config_fingerprint, load_config, redact_config
 from squadops.config.schema import AppConfig
 from squadops.cycles.cycle_assessment import AssessorIdentity
 from squadops.execution.cycle_evidence import assess_cycle
+from squadops.execution.replay_runner import ReplayRunner, interrupt_replays_left_running
 from squadops.execution.reply_router import ReplyRouter
+from squadops.execution.task_dispatcher import TaskDispatcher
 from squadops.memory.reconcile import reconcile_recent
 from squadops.outcomes.campaign_package import campaign_interventions, campaign_outcomes
 from squadops.outcomes.proposal_reader import StoredProposalEvidence
@@ -89,6 +100,7 @@ from squadops.projects.cutover import (
     unknown_project_ids,
 )
 from squadops.projects.registration import LocatorPolicy
+from squadops.remote_execution.registry import WorkerRegistry
 from squadops.scenarios.campaign_cycles import CampaignCycleEvaluator
 from squadops.scenarios.declared_routes import DeclaredStartRoutes
 
@@ -140,6 +152,8 @@ def _add_middleware(app: FastAPI, auth_config) -> None:
             expose_docs=auth_config.expose_docs,
         )
     app.add_middleware(RequestIDMiddleware)
+    # #3218: outside auth, so a slow token check counts in the request's time.
+    app.add_middleware(SlowRequestMiddleware)
     # CORS outermost (added last) — ensures CORS headers on 401/403 responses too
     if cors_origins:
         app.add_middleware(
@@ -155,6 +169,7 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(auth_router)  # SIP-0062 Phase 3a
     # SIP-0064: cycle execution routes
     app.include_router(projects_router)
+    app.include_router(goal_sets_router)  # SIP-0115 §8.1 (#2884): a Project's goal set
     app.include_router(cycles_router)
     app.include_router(runs_router)
     app.include_router(campaigns_router)  # SIP-0109 §13
@@ -170,10 +185,15 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(memory_router)  # SIP-0110 §0.6 (slice 3d): lessons, approvals, revocations
     app.include_router(memory_records_router)  # SIP-0110 Appendix A (#2177): the typed records
     app.include_router(memory_snapshots_router)  # Appendix A §3.7 (#2179): re-binding a unit
+    app.include_router(memory_replays_router)  # SIP-0110 §5aw (#3205): a lesson's replay check
     app.include_router(outcomes_router)  # SIP-0113 §4.3 (#2417): the intervention ledger
     app.include_router(scenarios_router)  # SIP-0113 §4.1 (#2413): held-out scenario suites
     # SIP-0113 §10p ruling 8 (#2564): a page scenario's evidence, the owner's alone
     app.include_router(scenario_evaluations_router)
+    app.include_router(workers_router)  # SIP-0117 R3.3: a remote-execution worker's calls
+    app.include_router(worker_readings_router)  # #3047: the registry, as an operator reads it
+    app.include_router(remote_operations_router)  # SIP-0117 R5.6: a requester's calls
+    app.include_router(box_router)  # SIP-0109 §24dw (#2287): the operator's lease on the box
 
 
 #: Connection and process objects live on ``app.state`` (FastAPI's per-app holder), so an
@@ -195,6 +215,7 @@ _STATE_SLOTS = (
     "memory_records",  # SIP-0110 Appendix A (#2177): notes, preferences and instructions
     "reference_resolvers",  # SIP-0110 Appendix A §3.7 (#2179 T16): @current, bound at admission
     "memory_reconcile_task",  # SIP-0110 §0.3: the observation passes; cancelled on shutdown
+    "replay_runner",  # SIP-0110 §5av (#3205): replays an API client asked for; stopped on shutdown
 )
 
 
@@ -412,6 +433,33 @@ def _branch_rebase(state, *, campaigns, projects, vault, creation) -> BranchReba
     )
 
 
+def _runtime_remote_execution(config, registry: WorkerRegistry):
+    """SIP-0117 (#3053, #3044): how the runtime itself reaches a worker: straight into the
+    registry the worker routes serve, never back through its own API. ``none`` binds nothing,
+    as it does for an agent, and each reading is not executed."""
+    from datetime import timedelta
+
+    from adapters.remote_execution.factory import create_runtime_remote_execution
+
+    return create_runtime_remote_execution(
+        config.provider,
+        registry=registry,
+        origin={"requester": "runtime-api"},
+        wait=timedelta(seconds=config.wait_seconds),
+        max_attempts=config.max_attempts,
+    )
+
+
+def _worker_registry(provider: str, pool) -> WorkerRegistry:
+    """SIP-0117 R5.4: the worker registry, beside the cycles whose operations it queues and on
+    their selector. In Postgres its leases outlive this process."""
+    from adapters.remote_execution.factory import create_worker_registry_store
+
+    return WorkerRegistry(
+        create_worker_registry_store(provider, **({"pool": pool} if provider == "postgres" else {}))
+    )
+
+
 async def _init_cycle_subsystem(state, config, pool) -> None:
     """Initialize SIP-0064 cycle ports + SIP-0066 orchestrator.
 
@@ -439,6 +487,7 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         create_cycle_registry,
         create_deploy_registry,
         create_flow_executor,
+        create_goal_set_registry,
         create_project_registry,
         create_squad_profile_port,
     )
@@ -449,6 +498,8 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         project_provider, **({"pool": pool} if project_provider != "config" else {})
     )
     await _cut_over_project_registry(project_provider, project_registry, pool)
+    # SIP-0115 §4 (#2884): the goal sets, beside the Project records their rows reference.
+    state.goal_set_registry = create_goal_set_registry(project_provider, pool=pool)
     state.project_locator_policy = LocatorPolicy.of(
         config.projects.locator_allowed_hosts, config.projects.locator_local_roots
     )
@@ -512,6 +563,11 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         config.cycles.registry_provider,
         **({"pool": pool} if config.cycles.registry_provider == "postgres" else {}),
     )
+    worker_registry = _worker_registry(config.cycles.registry_provider, pool)
+    # SIP-0117 (#3053, #3044): the runtime's own way to a worker, on that registry. One port,
+    # held by the executor that plays through it and by creation's tool check that reads whether
+    # it is bound (#3159).
+    remote_execution = _runtime_remote_execution(config.remote_execution, worker_registry)
     squad_profile_provider = config.cycles.squad_profile_provider
     if squad_profile_provider == "postgres":
         squad_profile = create_squad_profile_port("postgres", pool=pool)
@@ -635,6 +691,9 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
     # Read-only, last: a post-crash boot immediately names every cycle
     # stranded between workloads and its recovery command (#481).
     await detect_stranded_cycles(cycle_registry, project_registry)
+    # SIP-0110 §5av: a replay a dead process left running is settled as interrupted, since
+    # nothing is running it now. Before the runner below can start another.
+    await interrupt_replays_left_running(state.memory_store)
 
     # SIP-0109 §10: a campaign hears its cycles end, at the completion boundary. The launch it
     # writes is made by the launch service, built below; the drain is read when it is called.
@@ -662,6 +721,15 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         projects=project_registry,
         repository=state.source_repository,
     )
+    # SIP-0109 §24dc (#2861): the supervisor's request opens a closed Campaign's contribution,
+    # with the supervisor's own token. Nothing the deploy runs calls this (§24ci (b)).
+    state.campaign_contribution = CampaignContribution(
+        campaigns=projected_campaigns,
+        projects=project_registry,
+        repository=state.source_repository,
+        forge=state.review_requests,
+        sandbox=sandbox_client,
+    )
     campaign_progress = CampaignProgress(
         campaigns=projected_campaigns,
         cycles=cycle_registry,
@@ -688,7 +756,25 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         campaign_branch=CampaignBranch(
             projects=project_registry, repository=state.source_repository
         ),
+        # SIP-0115 §5.5a: a goal-set Campaign's ``backlog_done`` and its next item read it.
+        goal_sets=state.goal_set_registry,
     )
+
+    async def _agent_report(agent_id: str):
+        """What ``agent_id`` last said of its own remote-execution port (#3235). ``None`` when
+        it has sent no heartbeat, or this runtime keeps none (it has no pool)."""
+        checker = getattr(state, "health_checker", None)
+        if checker is None:
+            return None
+        return await checker.agent_remote_execution(agent_id)
+
+    async def _agent_llm(agent_id: str):
+        """What ``agent_id`` last said of its own LLM port (#3261). ``None`` when it has sent
+        no heartbeat, or this runtime keeps none (it has no pool)."""
+        checker = getattr(state, "health_checker", None)
+        if checker is None:
+            return None
+        return await checker.agent_llm(agent_id)
 
     flow_executor = create_flow_executor(
         "dispatched",
@@ -736,9 +822,16 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         # and the sandbox its candidate is verified in.
         source_repository=state.source_repository,
         sandbox=sandbox_client,
+        remote_execution=remote_execution,
+        worker_registry=worker_registry,
+        # #3235: read when an operation task is dispatched. The health checker that keeps the
+        # agents' heartbeats is built after this executor, so it is read at each call.
+        agent_report=_agent_report,
         # SIP-0109 §24co: a repository-backed increment's client routes are read on the product
         # started from its declaration, by the same runner the cycle-end hook evaluates with.
         route_renderer=DeclaredStartRoutes(scenario_runner),
+        # SIP-0115 §5.2: a goal-set Campaign's proposal is shown its goal set and backlog.
+        goal_set_registry=state.goal_set_registry,
     )
 
     state.project_registry = project_registry
@@ -748,24 +841,42 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
     state.intervention_ledger = intervention_ledger
     state.sandbox_client = sandbox_client
     state.scenario_store = scenario_store
+    state.worker_registry = worker_registry
+    state.remote_execution = remote_execution
+    # SIP-0116 §8, §17n: each provider's authority over its operations, by provider name, found in
+    # its own package (#3042). A worker tool of a provider with none is refused at creation.
+    from adapters.remote_execution.factory import create_tool_authorities
+
+    state.tool_authorities = create_tool_authorities()
     state.campaign_progress = campaign_progress
     state.squad_profile = squad_profile
     state.artifact_vault = artifact_vault
     state.flow_executor = flow_executor
+    state.replay_runner = _replay_runner(state, config, queue_adapter, cycle_registry)
     logger.info("SIP-0064 cycle ports + SIP-0066 orchestrator initialized")
 
     # #1157 (the LLM half of #301): the configured provider through the factory, never
     # a directly constructed adapter. Construction is outside the try on purpose — an
     # unknown provider name is a misconfiguration and must stop startup, while the
     # registration below stays non-fatal.
-    from adapters.llm.factory import create_llm_provider
+    from adapters.llm.factory import (
+        create_llm_provider,
+        create_script_positions,
+        with_scripted_model,
+    )
 
-    llm_adapter = create_llm_provider(
-        provider=config.llm.provider,
-        base_url=config.llm.url,
-        default_model=config.llm.model or "qwen2.5:7b",
-        timeout_seconds=float(config.llm.timeout),
-        api_key=config.llm.api_key,
+    # #2495: the deploy serves the model `scripted` beside the engine, as its agents do, so the
+    # create-time model check admits a `machinery` squad. #3005: the positions are the agents'
+    # store, so every process that could answer a scripted call reads one place.
+    llm_adapter = with_scripted_model(
+        create_llm_provider(
+            provider=config.llm.provider,
+            base_url=config.llm.url,
+            default_model=config.llm.model or "qwen2.5:7b",
+            timeout_seconds=float(config.llm.timeout),
+            api_key=config.llm.api_key,
+        ),
+        create_script_positions(config.comms),
     )
     try:
         state.llm_port = llm_adapter
@@ -796,6 +907,15 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         memory_records=state.memory_records,
         reference_resolvers=state.reference_resolvers,
         memory_store=state.memory_store,
+        tool_authorities=state.tool_authorities,
+        worker_registry=worker_registry,
+        sandbox_client=sandbox_client,
+        remote_execution=remote_execution,
+        # #3235: a Campaign's launch reads each agent's own report, as the create route does.
+        agent_report=_agent_report,
+        # #3261: and what each agent reports of its own LLM port.
+        agent_llm=_agent_llm,
+        source_repository=state.source_repository,
     )
     branch_rebase = _branch_rebase(
         state, campaigns=projected_campaigns, projects=project_registry, vault=artifact_vault,
@@ -917,6 +1037,20 @@ async def _startup(app: FastAPI) -> None:
     """Initialize the database pool, then every subsystem, onto ``app.state``. The runtime holds
     no AMQP connection of its own: every publish goes through the queue port, which opens its own
     (#2322)."""
+    # #3218: first, so a start-up that holds the loop is named too. A start-up that fails stops
+    # it again, since no shutdown follows to stop it (a watchdog left reading a loop that no longer
+    # runs logs stalls nobody has).
+    app.state.loop_watchdog = LoopWatchdog()
+    app.state.loop_watchdog.start()
+    try:
+        await _start_subsystems(app)
+    except BaseException:
+        app.state.loop_watchdog.stop()
+        raise
+
+
+async def _start_subsystems(app: FastAPI) -> None:
+    """Everything ``_startup`` starts after the watchdog, in dependency order."""
     state, config = app.state, app.state.config
     state.pool = await create_pool(config.database().url, min_size=1, max_size=10)  # #577
     await _init_auth_subsystem(state, config)
@@ -932,6 +1066,25 @@ async def _startup(app: FastAPI) -> None:
     state.campaign_launch_task = asyncio.create_task(_resume_campaigns(state))
     state.campaign_sweep_task = asyncio.create_task(_sweep_campaigns(state))
     state.memory_reconcile_task = asyncio.create_task(_reconcile_memory(state))
+
+
+def _replay_runner(state, config, queue_adapter, cycle_registry) -> ReplayRunner:
+    """SIP-0110 §5av (#3205): the runner of replays an API client asks for. It sends each part
+    of a replay to the agent of its role through a dispatcher of its own, on the runtime's
+    queue and reply router and held to the deploy's per-task wait. Its dispatcher has no
+    cancellation probe, workflow tracker or envelope recorder: a replay belongs to no run,
+    shows in no flow, and records no envelope."""
+    dispatcher = TaskDispatcher(
+        queue=queue_adapter,
+        reply_router=state.reply_router,
+        task_timeout=config.task_timeout_seconds(),
+    )
+    return ReplayRunner(
+        store=state.memory_store,
+        cycle_registry=cycle_registry,
+        dispatch=dispatcher.dispatch_task,
+        framework_git_sha=resolve_git_sha() or "unknown",
+    )
 
 
 def _init_memory(state, config, pool) -> None:
@@ -1073,6 +1226,10 @@ async def _stop_work(state) -> None:
     # tick can't race a closing connection.
     if state.duty_scheduler is not None:
         await state.duty_scheduler.stop()
+    # SIP-0110 §5av: each replay this process runs is settled as interrupted while the store
+    # can still be written.
+    if state.replay_runner is not None:
+        await state.replay_runner.stop()
     if state.health_checker:
         state.health_checker._reconciliation_running = False
     if state.reconciliation_task:
@@ -1081,6 +1238,8 @@ async def _stop_work(state) -> None:
         state.campaign_sweep_task.cancel()
     if state.memory_reconcile_task:
         state.memory_reconcile_task.cancel()
+    if getattr(state, "loop_watchdog", None) is not None:
+        state.loop_watchdog.stop()
 
 
 async def _shutdown(app: FastAPI) -> None:

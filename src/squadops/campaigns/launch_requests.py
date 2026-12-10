@@ -23,17 +23,30 @@ from squadops.campaigns.models import (
     CycleKind,
     LaunchRequest,
 )
+from squadops.campaigns.product_routes import ACCEPTED_PAGES
+from squadops.capabilities.handlers.fault_injection import DECLARATION_KEY, bound_cycle_faults
 from squadops.contracts.cycle_request_profiles import cycle_request_body, load_profile
+from squadops.llm.script import LLM_SCRIPT_KEY
 
 if TYPE_CHECKING:
     from squadops.campaigns.campaign_branch import CampaignHead
 
 
-def _stack_values(campaign: Campaign) -> dict:
-    """The campaign's stack, as every launch carries it (§24bs, #2443): both of a cycle's stack
-    keys, which #832 holds in agreement, or nothing when the profiles' own stack stands."""
-    stack = campaign.policy.stack
-    return {"build_profile": stack, "development_profile": stack} if stack else {}
+def _profile_values(campaign: Campaign) -> dict:
+    """What the campaign's policy declares of the stack, as every launch carries it:
+
+    - **its stack** (§24bs, #2443): both of a cycle's stack keys, which #832 holds in agreement;
+    - **its development profile** (§24ed, #3157): that key alone, so a repository-backed
+      Project's cycle pins the operator's profile and seeds nothing;
+    - **neither:** nothing, and the profiles' own stack, or the product's derived profile, stands.
+
+    A policy declares at most one of the two (``CampaignPolicy``)."""
+    policy = campaign.policy
+    if policy.stack:
+        return {"build_profile": policy.stack, "development_profile": policy.stack}
+    if policy.development_profile:
+        return {"development_profile": policy.development_profile}
+    return {}
 
 
 def calibration_launch(campaign: Campaign) -> LaunchRequest:
@@ -46,7 +59,7 @@ def calibration_launch(campaign: Campaign) -> LaunchRequest:
             "body": cycle_request_body(
                 policy.calibration_profile,
                 squad_profile_id=policy.squad_profile,
-                user_values=_stack_values(campaign),
+                user_values=_profile_values(campaign),
                 notes=f"campaign {campaign.campaign_id}: calibration (SIP-0109 §11)",
             )
         },
@@ -89,6 +102,8 @@ def increment_launch(
     abandoned: dict | None = None,
     qa_proposed: list[dict] | None = None,
     unapproved: list[dict] | None = None,
+    *,
+    accepted_pages: tuple[dict, ...] = (),
 ) -> LaunchRequest:
     """An increment cycle (§7.3): the policy's proposal profile, run by its squad, proposing
     against the accepted tree. The ``campaign_proposal`` block carries what the proposal run
@@ -106,6 +121,12 @@ def increment_launch(
     ``unapproved`` is each proposal the campaign ruled on and never approved, by its last ruling
     (#2593), when there is any.
 
+    ``accepted_pages`` is the accepted-page inventory (§24dq): every page a repository-backed
+    campaign's accepted increments added, with the test ids acceptance held it by. Pinned at
+    launch as ``frozen`` is, so the proposal's rails and the increment's acceptance read the same
+    pages. Written on every repository-backed increment's block, an empty list for none (§24dr
+    item 4). A sample application's pages are its manifest's, so its block carries none.
+
     **A repository-backed increment's intent binds no tree** (§24cd point 1). Its accepted tree is
     the campaign branch's head, which a rebase can move between this decision and the drain
     (§24bv point 4), so the launcher binds the head it reads at drain (``bound_at_head``). A
@@ -116,7 +137,7 @@ def increment_launch(
     (``basis: campaign_branch``), the one marker every increment seam reads, and carries no
     manifest and no accepted cycle: what its proposal reads of the product is composed at its run,
     at the head its cycle pins (``execution.product_proposal``). Its objective carries its
-    requirements source.
+    requirements source, or its goal set (SIP-0115 §5.1).
 
     Raises ``ValueError`` for a sample application's campaign whose accepted tree is no cycle's,
     or one given no manifest: every seam downstream reads ``accepted_cycle_id`` as the cycle the
@@ -155,6 +176,8 @@ def increment_launch(
         }
     )
     requirements = campaign.objective.requirements
+    # SIP-0115 §5.1: or its goal set, which the proposal's run reads at the revision it binds.
+    goals = campaign.objective.goals
     return LaunchRequest(
         CycleKind.INCREMENT,
         {
@@ -162,7 +185,7 @@ def increment_launch(
                 policy.proposal_profile,
                 squad_profile_id=policy.squad_profile,
                 user_values={
-                    **_stack_values(campaign),
+                    **_profile_values(campaign),
                     "campaign_proposal": {
                         "proposal_id": f"prop_{uuid.uuid4().hex[:12]}",
                         "version": 1,
@@ -172,9 +195,20 @@ def increment_launch(
                             "allowed_scope": list(campaign.objective.allowed_scope),
                             "measurement": campaign.objective.measurement,
                             **({"requirements": requirements} if requirements else {}),
+                            **(
+                                {"goals": {"goal_set": goals.goal_set, "revision": goals.revision}}
+                                if goals
+                                else {}
+                            ),
                         },
                         "prior_criteria": [f["criterion_id"] for f in frozen],
                         "frozen_criteria": [dict(f) for f in frozen],
+                        # §24dq: on every repository-backed increment's, empty for none (§24dr
+                        # item 4), so a block without it is one written before §24dq, which the
+                        # proposal and acceptance refuse. A sample application's carries none.
+                        **(
+                            {ACCEPTED_PAGES: [dict(p) for p in accepted_pages]} if on_branch else {}
+                        ),
                         "max_revisions": policy.max_proposal_revisions,
                         # Row 13 (#1692): why the increment this one replaces was abandoned. Its
                         # own key, read by the proposal alone — never ``prior_cycle``, which tells
@@ -213,6 +247,8 @@ CONTINUED_KEYS = (
     "objective",
     "prior_criteria",
     "frozen_criteria",
+    # §24dq: a repair's or retry's acceptance judges the pages its increment's launch pinned.
+    ACCEPTED_PAGES,
     "max_revisions",
 )
 
@@ -271,6 +307,39 @@ def bound_at_head(kind: CycleKind, cycle_request: dict, head: CampaignHead | Non
     }
 
 
+def scripted_launch(campaign: Campaign, cycle_request: dict, launched_before: int) -> dict:
+    """§24dt (#2892): the cycle request a scripted campaign's launch is built from, naming the
+    script for its place in the campaign's launch order. ``launched_before`` is how many of the
+    campaign's launches already have their cycle: the first launch takes the policy's first
+    script, the second its second, and so on, whatever kind each is (a calibration, an increment,
+    a repair or a retry). A campaign that names no script returns the request as it was written.
+
+    Bound at drain, as the head is (``bound_at_head``), from the control log's own count, so a
+    restart re-drains the same launch onto the same script, and no process remembers it.
+
+    Raises ``ValueError`` for a launch past the policy's last script, naming which launch it is
+    and how many scripts the campaign names: it is refused, never answered from another script or
+    by a model."""
+    scripts = campaign.policy.llm_scripts
+    if not scripts:
+        return cycle_request
+    if launched_before >= len(scripts):
+        raise ValueError(
+            f"campaign {campaign.campaign_id}'s launch {launched_before + 1} has no script: its "
+            f"llm_scripts names {len(scripts)}, one per cycle it launches. Add the script for "
+            "this launch; a scripted cycle is never answered by a model instead"
+        )
+    body = cycle_request.get("body") or {}
+    overrides = body.get("execution_overrides") or {}
+    return {
+        **cycle_request,
+        "body": {
+            **body,
+            "execution_overrides": {**overrides, LLM_SCRIPT_KEY: scripts[launched_before]},
+        },
+    }
+
+
 #: The workloads each bound cycle runs (§10a): a retry frames afresh and builds; a repair builds
 #: only, under the failed cycle's approved plan.
 BOUND_WORKLOADS = {
@@ -295,24 +364,25 @@ def bound_launch(
 
     policy = campaign.policy
     keep = BOUND_WORKLOADS[kind]
-    sequence = [
-        dict(w)
-        for w in load_profile(policy.proposal_profile).defaults["workload_sequence"]
-        if w.get("type") in keep
-    ]
+    defaults = load_profile(policy.proposal_profile).defaults
+    sequence = [dict(w) for w in defaults["workload_sequence"] if w.get("type") in keep]
     if [w["type"] for w in sequence] != list(keep):
         raise ValueError(
             f"profile {policy.proposal_profile!r} cannot run a {kind}: it does not hold the "
             f"workloads {list(keep)}"
         )
     user_values: dict = {
-        **_stack_values(campaign),
+        **_profile_values(campaign),
         "campaign_proposal": dict(block),
         "plan_artifact_refs": list(plan_artifact_refs),
         "workload_sequence": sequence,
     }
     if contract_ref:
         user_values["contract_ref"] = contract_ref
+    # #3222: a fault meant for the increment's first candidate stays out of its repair and retry,
+    # stated on the cycle so its record shows what it ran without.
+    if defaults.get(DECLARATION_KEY):
+        user_values[DECLARATION_KEY] = bound_cycle_faults(defaults[DECLARATION_KEY])
     return LaunchRequest(
         kind,
         {

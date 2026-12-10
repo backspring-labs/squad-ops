@@ -19,6 +19,8 @@ from squadops.capabilities.anchored_edits import verbatim_block
 from squadops.cycles.cycle_assessment import CycleAssessment, IndicatorState
 from squadops.cycles.run_loop_summary import RunLoopSummary
 from squadops.cycles.verification_integrity import FailedCheck, RunVerdict
+from squadops.remote_execution.models import ReadingSide
+from squadops.remote_execution.setup_attribution import setup_failed
 
 _UNASKABLE = "unaskable: "
 
@@ -124,6 +126,11 @@ def prior_cycle_brief(
     ended = [s.terminal.termination_reason for s in summaries if s.terminal is not None]
     if any(ended):
         brief["correction_ended"] = next(r for r in reversed(ended) if r)
+    # §24dz (SIP-0116 §17o): the stop a ``skill_stopped`` run ended on, read from its terminal
+    # decision, never from the failure reason's text. The last one, when more than one run stopped.
+    stops = [s.terminal.skill_stop for s in summaries if s.terminal and s.terminal.skill_stop]
+    if stops:
+        brief["skill_stop"] = {**stops[-1], "line": _bounded(stops[-1]["line"])}
     return brief
 
 
@@ -185,6 +192,67 @@ def evaluation_findings(
     return findings
 
 
+def blocked_plays(
+    readings: Iterable[Mapping[str, Any]], attributions: Iterable[Mapping[str, Any]] = ()
+) -> list[dict[str, Any]]:
+    """#3272: what stopped the failed cycle's plays at setup, for its successor. Per scenario:
+    the script errors its own reading named (the tool's log, SIP-0117 R5.32) and, when the run
+    attributed the failure, whether the attribution held and each condition that didn't.
+
+    ``readings`` and ``attributions`` are the cycle's stored documents, oldest first. A
+    scenario's newest candidate reading is the one read, and it is shown only when its setup
+    failed: a play a correction later got past isn't a failure to repair. An attribution is its
+    scenario's only when it was read on that reading's revision. A cycle whose checks read
+    ``evaluator_gap:setup_failed`` told its successor that much and no more: the repair was
+    never shown what broke."""
+    newest: dict[str, Mapping[str, Any]] = {}
+    for reading in readings:
+        scenario = reading.get("scenario") if isinstance(reading, Mapping) else None
+        if not isinstance(scenario, Mapping) or not scenario.get("scenario_id"):
+            continue
+        if reading.get("side") == ReadingSide.CANDIDATE.value:
+            newest[str(scenario["scenario_id"])] = reading
+    attributed: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for document in attributions:
+        if isinstance(document, Mapping) and document.get("scenario_id"):
+            key = (str(document["scenario_id"]), str(document.get("candidate_revision") or ""))
+            attributed[key] = document
+    plays = []
+    for scenario_id, reading in sorted(newest.items()):
+        if not setup_failed(reading):
+            continue
+        play: dict[str, Any] = {
+            "scenario_id": scenario_id,
+            "errors": [
+                {
+                    "path": str(error.get("path") or ""),
+                    "line": error.get("line"),
+                    "message": _bounded(error.get("message") or ""),
+                }
+                for error in reading.get("script_errors") or ()
+                if isinstance(error, Mapping)
+            ],
+        }
+        kept = attributed.get((scenario_id, str(reading.get("source_revision") or "")))
+        if kept is not None:
+            play["attribution"] = {
+                "attributed": kept.get("attributed") is True,
+                "not_held": [
+                    {
+                        "condition": str(c.get("condition")),
+                        "evidence": _bounded(c.get("evidence") or ""),
+                    }
+                    for c in kept.get("conditions") or ()
+                    if isinstance(c, Mapping) and c.get("holds") is not True
+                ],
+            }
+            if kept.get("repair_not_applied"):
+                # #3309: what became of the run's own correction of it, when it left the tree as it was.
+                play["attribution"]["repair_not_applied"] = _bounded(kept["repair_not_applied"])
+        plays.append(play)
+    return plays
+
+
 def _bounded(reason: str) -> str:
     reason = str(reason or "").strip()
     if len(reason) <= REASON_LIMIT:
@@ -200,6 +268,7 @@ def brief_lines(brief: Any) -> str:
     for name in (*BRIEF_INDICATORS, "primary_cause"):
         if name in brief:
             lines.append(f"- {name.replace('_', ' ')}: {_value(brief[name])}")
+    lines.extend(_stop_lines(brief.get("skill_stop")))
     met = brief.get("already_met") or ()
     if met:
         # #2315: its evaluation found these already met. Each one's test passed on the accepted
@@ -210,6 +279,7 @@ def brief_lines(brief: Any) -> str:
         statement = criterion.get("statement") or "(no statement recorded)"
         lines.append(f"- `{criterion['criterion_id']}`{surface}: {statement}")
     lines.extend(_evaluation_lines(brief.get("evaluation"), {c["criterion_id"] for c in met}))
+    lines.extend(_blocked_play_lines(brief.get("blocked_plays")))
     why = brief.get("why_failed") or ()
     if why:
         lines.append("\nWhy each failed, as its run recorded it:")
@@ -226,6 +296,79 @@ def brief_lines(brief: Any) -> str:
     if brief.get("correction_ended"):
         lines.append(f"- the chain ended: `{brief['correction_ended']}`")
     return "\n".join(lines)
+
+
+def _error_line(error: Mapping[str, Any]) -> str:
+    where = f"{error.get('path') or '(no file named)'}"
+    if error.get("line"):
+        where += f" line {error['line']}"
+    return f"{where}: {error.get('message') or '(no message)'}"
+
+
+def _attribution_line(attribution: Any) -> str:
+    """What the run's attribution says of a play, in the record's own terms. One that didn't
+    hold is shown as not holding, with each condition: the successor is told what was read,
+    and never that this change is at fault when the record doesn't say so."""
+    if not isinstance(attribution, Mapping):
+        return "The run recorded no attribution for it, so the record doesn't say what caused it."
+    if attribution.get("attributed"):
+        held = "The run attributed it to this change: every condition of the attribution held."
+        unapplied = str(attribution.get("repair_not_applied") or "")
+        if not unapplied:
+            return held
+        return (
+            f"{held} The run's own correction of it left the candidate's files as they were. "
+            f"What the run recorded of that repair: {unapplied}"
+        )
+    missed = "; ".join(
+        f"`{c.get('condition')}` ({c.get('evidence') or 'no evidence recorded'})"
+        for c in attribution.get("not_held") or ()
+    )
+    return (
+        f"The run did not attribute it to this change. Didn't hold: {missed or 'not recorded'}. "
+        "The record doesn't say this change caused it."
+    )
+
+
+def _blocked_play_lines(plays: Any) -> list[str]:
+    """#3272: each play that stopped at setup, with every script error its log named, shown
+    verbatim, and what the attribution read. Plays that named the same errors and read the same
+    attribution are shown once, under all their scenarios."""
+    if not isinstance(plays, list) or not plays:
+        return []
+    lines = [
+        "\nPlays that stopped at setup, before any assertion was read, and what the tool's "
+        "log named for each. A check these plays would have read shows above as unverified, "
+        "not failed:"
+    ]
+    grouped: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for play in plays:
+        if not isinstance(play, Mapping):
+            continue
+        errors = "\n".join(_error_line(e) for e in play.get("errors") or ())
+        grouped[(errors, _attribution_line(play.get("attribution")))].append(
+            str(play.get("scenario_id"))
+        )
+    for (errors, attribution), scenarios in grouped.items():
+        named = ", ".join(f"`{s}`" for s in scenarios)
+        lines.append("")
+        if errors:
+            lines.append(verbatim_block(", ".join(scenarios), errors))
+        else:
+            lines.append(f"{named}: its log named no script error.")
+        lines.append(attribution)
+    return lines
+
+
+def _stop_lines(stop: Any) -> list[str]:
+    """§24dz (SIP-0116 §17o): the skill's own line, as the model wrote it, under the skill that
+    declares it. None when the cycle wasn't stopped by a skill."""
+    if not isinstance(stop, dict) or not stop.get("line"):
+        return []
+    return [
+        "\nStopped by a skill, with this line:",
+        verbatim_block(f"{stop['skillset']}/{stop['skill']}", stop["line"]),
+    ]
 
 
 def _evaluation_lines(findings: Any, already_shown: set[str]) -> list[str]:

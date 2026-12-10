@@ -1,0 +1,27 @@
+# SIP-0118 R5.13 (#3339): a changed Luau script is compiled, and its requires read, before any play.
+checks:
+  - id: "3339-luau-compile-check-dev"
+    what: the dev agent's image holds the pinned Lune, and its compile check names the stage a script fails at and passes a clean one (SIP-0118 R5.13)
+    container: squadops-neo
+    code: &luau_compile_check |
+      import asyncio, pathlib, shutil, subprocess, tempfile
+      from squadops.cycles.acceptance_check_spec import CHECK_SPECS
+      from squadops.cycles.acceptance_checks import LuauCompilesCheck
+      version = subprocess.run([shutil.which("lune") or "lune", "--version"], capture_output=True, text=True).stdout.strip()
+      root = pathlib.Path(tempfile.mkdtemp())
+      (root / "src").mkdir()
+      (root / "src" / "Bad.luau").write_text("local M = {}\nfunction M.f(a\n\treturn a\nend\nreturn M\n")
+      (root / "src" / "Empty.luau").write_text("local M = {}\n")
+      (root / "src" / "Uses.luau").write_text("local E = require(script.Parent.Empty)\nlocal G = require(script.Parent.Gone)\nreturn {}\n")
+      (root / "src" / "Good.luau").write_text("local M = {}\nreturn M\n")
+      def stage(name):
+          outcome = asyncio.run(LuauCompilesCheck().evaluate({"file": f"src/{name}.luau"}, root))
+          return outcome.reason if outcome.status == "failed" else outcome.status
+      spec = CHECK_SPECS["luau_compiles"]
+      print(version, spec.framework_injected, sorted(spec.applicable_extensions), stage("Bad"), stage("Empty"), stage("Uses"), stage("Good"))
+    expect: "lune 0.11.2 True ['.luau'] syntax module_loading static_analysis passed"
+  - id: "3339-luau-compile-check-qa"
+    what: the qa agent's image holds the pinned Lune, and its compile check names the stage a script fails at and passes a clean one (SIP-0118 R5.13)
+    container: squadops-eve
+    code: *luau_compile_check
+    expect: "lune 0.11.2 True ['.luau'] syntax module_loading static_analysis passed"

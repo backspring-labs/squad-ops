@@ -18,6 +18,7 @@ from enum import StrEnum
 from typing import Any
 
 from squadops.cycles.models import GateDecisionValue
+from squadops.stacks.development_profiles import DEVELOPMENT_PROFILES
 from squadops.stacks.scaffold import hosts_campaign_increments
 
 #: A commit id, as the managed clone names one (SIP-0112 E.4.2).
@@ -137,6 +138,29 @@ class ControlOperation(StrEnum):
     #: the commit, and the lease it was pushed under. A record, accepted on a completed campaign,
     #: since the push is made at the Campaign's close.
     REVIEW_PUSHED = "review_pushed"
+    #: A supervisor's attempt to open a closed Campaign's contribution failed (§24dc, #2861): why,
+    #: as the contribution path refused it or the product or forge answered. A record, accepted
+    #: on a completed campaign. The contribution stays due for the supervisor's next request.
+    CONTRIBUTION_FAILED = "contribution_failed"
+    #: The owner delegated this Campaign's goal-set curation to the operator (SIP-0115 Q41, §10c;
+    #: SIP-0109 §24dd): what lets the operator promote, drop or split within it. A record of a grant
+    #: for the Campaign's life, so a live Campaign alone takes one (``needs_a_live_campaign``).
+    GOAL_DELEGATION_GRANTED = "goal_delegation_granted"
+    #: The owner declared a closed, unmerged contribution won't land (§24dg, #2926): who, why, and
+    #: the commit and review request it names. A record, accepted on a completed campaign, since a
+    #: contribution exists only after the close. It clears the unintegrated set's row.
+    CONTRIBUTION_DISMISSED = "contribution_dismissed"
+    #: The equipment of the Campaign's first launched cycle, pinned (SIP-0116 §10, phase 5;
+    #: #3037): the base set, requirements, assignment, offered contracts and skill digests its
+    #: later launches are held to. A record.
+    EQUIPMENT_PINNED = "equipment_pinned"
+    #: A launch whose cycle's equipment differs from the pin, refused with each changed part
+    #: named (phase 5). A record; the refusal's own ``launch_refused`` row escalates.
+    EQUIPMENT_CHANGED = "equipment_changed"
+    #: The owner's recorded transition to the equipment a refused launch found, by its digest,
+    #: with why (phase 5; SIP-0110's rebind is the precedent). A record: earlier evidence, frozen
+    #: verifier content and the lesson snapshot are untouched.
+    EQUIPMENT_TRANSITION = "equipment_transition"
 
     @property
     def records_only(self) -> bool:
@@ -145,6 +169,8 @@ class ControlOperation(StrEnum):
         It is the one kind accepted on a completed campaign: a launch the launcher had already
         made before an abort committed is still a cycle that exists, and its record must say so;
         a proposal's classification is read the morning after, when the campaign may have ended.
+        A record that grants something for the Campaign's life is the exception
+        (``needs_a_live_campaign``): on a completed one there is no life left to grant it for.
         """
         return self in (
             ControlOperation.MARK_LAUNCHED,
@@ -157,6 +183,21 @@ class ControlOperation(StrEnum):
             ControlOperation.REBIND,
             ControlOperation.INSTRUCT,
             ControlOperation.REVIEW_PUSHED,
+            ControlOperation.CONTRIBUTION_FAILED,
+            ControlOperation.GOAL_DELEGATION_GRANTED,
+            ControlOperation.CONTRIBUTION_DISMISSED,
+            ControlOperation.EQUIPMENT_PINNED,
+            ControlOperation.EQUIPMENT_CHANGED,
+            ControlOperation.EQUIPMENT_TRANSITION,
+        )
+
+    @property
+    def needs_a_live_campaign(self) -> bool:
+        """A record-only operation a completed campaign refuses, as it refuses a move."""
+        return self in (
+            ControlOperation.GOAL_DELEGATION_GRANTED,
+            # A transition re-pins equipment for launches a completed campaign has none of.
+            ControlOperation.EQUIPMENT_TRANSITION,
         )
 
     @property
@@ -174,6 +215,36 @@ class ProposalClassification(StrEnum):
     AMBIGUOUS_MANIFEST_DELTA = "ambiguous_manifest_delta"
     #: A sound proposal implemented badly: not a feature-writing defect (§9.4).
     SOUND_PROPOSAL_BUILT_BADLY = "sound_proposal_built_badly"
+
+
+class ResumableClass(StrEnum):
+    """An escalation class a Campaign may delegate to the operator's supervisor principal (§24da; the
+    2.6 plan's D6, ruled 2026-11-03). Declared in ``policy.unattended_resume``; a class absent
+    from this table is never declarable: an upstream conflict, a limit's pause, a security
+    finding and the owner's pause stay the owner's."""
+
+    #: A plan gate the plan-review tier escalated (§24bj, §24bk): resumed by answering the gate.
+    PLAN_GATE = "plan_gate"
+    #: A cycle's own failure the decision escalated (§10 rows 9, 11 and 14): resumed by a repair
+    #: or a retry, within the policy's per-increment limits.
+    IN_CYCLE_FAILURE = "in_cycle_failure"
+    #: A launch the box kept refusing past ``launch_blocked_attempts`` (§9.3): resumed by the
+    #: relaunch, once the box is quiet.
+    LAUNCH_BLOCKED = "launch_blocked"
+
+    @property
+    def covers(self) -> str:
+        """The escalation this class covers, in words."""
+        return _COVERS[self]
+
+
+_COVERS: dict[ResumableClass, str] = {
+    ResumableClass.PLAN_GATE: "a plan gate the plan-review tier escalated, answered at the gate",
+    ResumableClass.IN_CYCLE_FAILURE: (
+        "a repair or retry after a cycle's own failure, within the per-increment limits"
+    ),
+    ResumableClass.LAUNCH_BLOCKED: "the relaunch after the box refused past the policy's count",
+}
 
 
 class ControlOutcome(StrEnum):
@@ -207,6 +278,11 @@ class RefusalReason(StrEnum):
     RUN_IN_FLIGHT = "run_in_flight"
     BOX_HELD = "box_held"
     NOT_LEASE_HOLDER = "not_lease_holder"
+    #: The operator's supervisor principal asked to resume an escalation the campaign did not delegate
+    #: to it (§24da): a class outside ``policy.unattended_resume``, a never-class, a move the class
+    #: doesn't permit or past its limit, or a campaign the owner holds. The route decides it and
+    #: records it; the row's binding says which.
+    RESUME_NOT_DELEGATED = "resume_not_delegated"
 
 
 class LaunchIntentState(StrEnum):
@@ -259,6 +335,16 @@ class ControlOperationRefused(CampaignError):
         super().__init__(
             f"{entry.operation} on campaign {entry.campaign_id} refused: {entry.refusal}"
         )
+
+
+class ResumeNotDelegated(ControlOperationRefused):
+    """A resume the operator's supervisor principal asked for that the campaign did not delegate to
+    it (§24da), refused and recorded: ``entry`` is the ``resume_not_delegated`` row, and its
+    binding's ``why`` is the message."""
+
+    def __init__(self, entry: ControlLogEntry) -> None:
+        self.entry = entry
+        CampaignError.__init__(self, str(entry.binding.get("why") or entry.refusal))
 
 
 # =============================================================================
@@ -377,6 +463,59 @@ def parse_requirements_source(text: str) -> RequirementsSource:
     )
 
 
+#: SIP-0115 §5.5: a Campaign that reads its goal set's latest revision at each proposal and each
+#: continuation decision, rather than one revision for its life.
+GOALS_CURRENT = "current"
+
+
+@dataclass(frozen=True)
+class CampaignGoals:
+    """``objective.goals`` (SIP-0115 §5.1; SIP-0109 §24cy): the goal set a repository-backed
+    Campaign works through, one backlog item per increment, in place of a requirements source.
+
+    ``goal_set`` names the Project whose goal set it is. A Project has one (Q44), so it is the
+    Project's id, required and checked against the Campaign's at creation: a definition copied
+    to another Project is refused rather than read against that Project's goals. ``revision`` is
+    a revision number, pinned for the Campaign's life, or ``current``: the latest at each read
+    (§5.5)."""
+
+    goal_set: str
+    revision: int | str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.goal_set, str) or not self.goal_set.strip():
+            raise ValueError(
+                "objective.goals.goal_set is required: the Project whose goal set it is"
+            )
+        revision = self.revision
+        if revision == GOALS_CURRENT:
+            return
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
+            raise ValueError(
+                f"objective.goals.revision is a revision number (1 or more), or "
+                f"{GOALS_CURRENT!r} for the latest at each read, not {revision!r}"
+            )
+
+    @property
+    def pinned(self) -> int | None:
+        """The revision pinned for the Campaign's life, or ``None`` when it reads the latest."""
+        return None if self.revision == GOALS_CURRENT else int(self.revision)
+
+    @classmethod
+    def from_stored(cls, stored: Mapping[str, Any] | None) -> CampaignGoals | None:
+        return cls(**stored) if stored else None
+
+
+class StopWhen:
+    """What else stops a Campaign in success at §10 row 3, beside ``target_accepted_increments``
+    (SIP-0115 §5.6). Constants, not an enum, as ``PrdTier``'s are."""
+
+    #: Every item of the goal set's revision, read at the decision, is accepted in this Campaign
+    #: or removed (SIP-0115 §5.5a).
+    BACKLOG_DONE = "backlog_done"
+    ALL = frozenset({BACKLOG_DONE})
+
+
 @dataclass(frozen=True)
 class CampaignObjective:
     """What the campaign is for (§15): the statement, the scope it may touch, how success reads.
@@ -399,11 +538,33 @@ class CampaignObjective:
     #: head, or a stored artifact's id. Required at creation for one, refused for a sample
     #: application (``requirements_source_refusal``); ``None`` on every other campaign.
     requirements: str | None = None
+    #: SIP-0115 §5.1 (§24cy): a repository-backed Project's goal set, named in place of its
+    #: requirements source, never beside it. ``None`` on every other campaign.
+    goals: CampaignGoals | None = None
+    #: SIP-0115 §5.6 (§24cy): ``backlog_done``, read at §10 row 3 beside the target. Only with
+    #: ``goals``.
+    stop_when: str | None = None
 
     def __post_init__(self) -> None:
         _require_text("CampaignObjective", statement=self.statement, measurement=self.measurement)
         if self.requirements is not None:
             parse_requirements_source(self.requirements)
+        if self.requirements is not None and self.goals is not None:
+            raise ValueError(
+                "objective names goals or requirements, never both: the goal set is the "
+                "Campaign's requirements (SIP-0115 §5.1)"
+            )
+        if self.stop_when is not None:
+            if self.stop_when not in StopWhen.ALL:
+                raise ValueError(
+                    f"objective.stop_when must be one of {sorted(StopWhen.ALL)}, "
+                    f"got {self.stop_when!r}"
+                )
+            if self.goals is None:
+                raise ValueError(
+                    f"objective.stop_when {self.stop_when!r} reads a goal set's backlog, and the "
+                    "objective names no goals"
+                )
         target = self.target_accepted_increments
         if target is not None and (isinstance(target, bool) or not isinstance(target, int)):
             raise ValueError(
@@ -432,6 +593,11 @@ _POSITIVE_POLICY_FIELDS = frozenset(
         "launch_blocked_attempts",
     }
 )
+
+
+#: A stored policy's two seat bounds, from before §24al: the supervisor seat's and the owner's.
+_SEAT_BOUND = "_ruling_bound_s"
+_OWNER_BOUND = "owner_ruling_bound_s"
 
 
 @dataclass(frozen=True)
@@ -471,19 +637,37 @@ class CampaignPolicy:
     # stack, as a cycle that overrides none runs its profile's; a policy stored before it was
     # declarable reads as that.
     stack: str | None = None
+    # §24da (the 2.6 plan's D6): the escalation classes the operator's supervisor principal may
+    # resume on its own, fixed at creation and part of the creation hash when set. Empty, nothing
+    # is delegated: every escalation waits for the owner, as before; a policy stored before it
+    # was declarable reads as that.
+    unattended_resume: tuple[ResumableClass, ...] = ()
+    # §24dt (#2892): a scripted Campaign's scripts, one ``<name>@<version>`` per cycle it
+    # launches, in launch order: its first launch is answered from the first, its second from the
+    # second. Empty, no cycle is given a script by the campaign, as before; a policy stored before
+    # it was declarable reads as that. A launch past the last is refused by name, never answered
+    # from another script or by a model (``launch_requests.scripted_launch``).
+    llm_scripts: tuple[str, ...] = ()
+    # §24ed (#3157): the development profile an operator names for a repository-backed Project's
+    # product, passed to each launch as its ``development_profile`` alone, so the cycle pins it
+    # as the operator's and nothing is seeded. ``None``, each cycle derives its profile from the
+    # product, as before; a policy stored before it was declarable reads as that. A stack sets a
+    # cycle's development profile itself (§24bs), so the two are never declared together.
+    development_profile: str | None = None
 
     @classmethod
     def from_stored(cls, data: Mapping[str, Any]) -> CampaignPolicy:
-        """A stored policy, as written. One stored before §24al carries two seat bounds, a crew's
-        and an owner's; its supervisor's bound is the first of them, the crew's. One stored before
+        """A stored policy, as written. One stored before §24al carries two seat bounds, a supervisor's
+        and an owner's; its supervisor's bound is the first of them. One stored before
         §24bj declares no plan gate, and ran supervised. A terminal row needs no migration, and its
         record keeps the values it ran under."""
         values = dict(data)
-        if "ruling_bound_s" not in values and "crew_ruling_bound_s" in values:
-            values["ruling_bound_s"] = values.pop("crew_ruling_bound_s")
-            values.pop("owner_ruling_bound_s", None)
-        if "plan_gate" not in values:
-            values["plan_gate"] = PlanGate.SUPERVISED
+        if "ruling_bound_s" not in values:
+            seat = next((k for k in values if k.endswith(_SEAT_BOUND) and k != _OWNER_BOUND), None)
+            if seat is not None:
+                values["ruling_bound_s"] = values.pop(seat)
+                values.pop(_OWNER_BOUND, None)
+        values.setdefault("plan_gate", PlanGate.SUPERVISED)
         return cls(**values)
 
     def __post_init__(self) -> None:
@@ -516,6 +700,66 @@ class CampaignPolicy:
                 f"CampaignPolicy.stack {self.stack!r} is not a stack a campaign can run on: it "
                 "needs a scaffold that declares where a criterion's test file lives (§8.1)"
             )
+        if self.development_profile is not None:
+            if self.stack is not None:
+                raise ValueError(
+                    f"CampaignPolicy declares both stack {self.stack!r} and development_profile "
+                    f"{self.development_profile!r}: a stack sets a cycle's development profile "
+                    "itself (§24bs), so a campaign declares one of them (§24ed)"
+                )
+            if self.development_profile not in DEVELOPMENT_PROFILES:
+                raise ValueError(
+                    f"CampaignPolicy.development_profile {self.development_profile!r} is not a "
+                    "development profile this deployment holds; the profiles are "
+                    f"{sorted(DEVELOPMENT_PROFILES)}"
+                )
+        object.__setattr__(self, "unattended_resume", _resumable_classes(self.unattended_resume))
+        object.__setattr__(self, "llm_scripts", _script_references(self.llm_scripts))
+
+
+def _resumable_classes(declared: Any) -> tuple[ResumableClass, ...]:
+    """``policy.unattended_resume`` read (§24da): each entry a resumable class, named once. A
+    class outside the table is refused by name, with the table; a never-class is just such a
+    name, since it is not in the table."""
+    if isinstance(declared, str) or not isinstance(declared, (list, tuple)):
+        raise ValueError(
+            "CampaignPolicy.unattended_resume is a list of escalation classes, one of "
+            f"{[c.value for c in ResumableClass]}, got {declared!r}"
+        )
+    classes: list[ResumableClass] = []
+    for entry in declared:
+        try:
+            cls = ResumableClass(entry)
+        except ValueError:
+            raise ValueError(
+                f"CampaignPolicy.unattended_resume: {entry!r} is not an escalation class the "
+                f"operator's supervisor may resume; the classes are {[c.value for c in ResumableClass]}"
+            ) from None
+        if cls in classes:
+            raise ValueError(f"CampaignPolicy.unattended_resume names {cls.value!r} twice")
+        classes.append(cls)
+    return tuple(classes)
+
+
+def _script_references(declared: Any) -> tuple[str, ...]:
+    """``policy.llm_scripts`` read (§24dt): each entry a pinned ``<name>@<version>``, so the record
+    of every cycle says which answers it ran on. Only the shape is read here: the model is a pure
+    decision's input and imports no library (``test_pure_decisions_do_no_io``). Whether the deploy
+    holds each script, at that version, is the creation's check and the cycle-create
+    preflight's, which read the deploy's library (``squadops.llm.script.ScriptReference``)."""
+    if isinstance(declared, str) or not isinstance(declared, (list, tuple)):
+        raise ValueError(
+            "CampaignPolicy.llm_scripts is a list of pinned scripts, one '<name>@<version>' per "
+            f"cycle the campaign launches, got {declared!r}"
+        )
+    for position, entry in enumerate(declared, start=1):
+        name, at, version = entry.partition("@") if isinstance(entry, str) else ("", "", "")
+        if not (name and at and version) or "@" in version:
+            raise ValueError(
+                f"CampaignPolicy.llm_scripts entry {position}: llm_script must be "
+                f"'<name>@<version>', not {entry!r}"
+            )
+    return tuple(declared)
 
 
 @dataclass(frozen=True)
@@ -581,6 +825,9 @@ class SubmittedProposal:
     binding: ProposalBinding
     cycle_id: str
     run_id: str
+    #: SIP-0109 §24ek (#3335): the ids of the coverage gaps the proposal declares, each of which
+    #: an approval must accept by name.
+    gaps: tuple[str, ...] = ()
 
 
 #: The rulings the increment gate takes, and the state each moves the campaign to (§9.2, §17).
@@ -722,8 +969,15 @@ class CampaignTransition:
     submitted: SubmittedProposal | None = None
     ruling: IncrementRuling | None = None
     supersedes: str | None = None
+    #: A closing row's ask (§24dc): the registry derives what the row records of the Campaign's
+    #: contribution, under its lock. ``True`` or ``False`` says whether the caller read the Project
+    #: as repository-backed, and a Campaign with a branch is one whatever it read. ``None`` derives
+    #: nothing. Never the caller's content: it is left out of the request's hash.
+    repository_backed: bool | None = None
 
     def __post_init__(self) -> None:
+        if self.repository_backed is not None and self.next_state is not CampaignState.COMPLETED:
+            raise ValueError("only a row that completes the campaign records its contribution")
         _require_text(
             "CampaignTransition",
             actor=self.actor,

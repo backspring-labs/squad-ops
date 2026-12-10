@@ -476,6 +476,7 @@ def should_terminate_plan_defect(
     current_candidate: str | None,
     *,
     decision_declared: bool = True,
+    criteria_frozen: bool = False,
 ) -> bool:
     """The A4.3 default rule — the ONLY termination this lever authorizes.
 
@@ -491,7 +492,17 @@ def should_terminate_plan_defect(
     Keeping the conjunct there would read every absent candidate as "not a plan defect" and
     let a repeating failure spend the whole budget; dropping it is what §10i specifies, and
     the window's pre-registration states both forms.
+
+    ``criteria_frozen`` is True when the failed task's checks are criteria fixed before
+    development: a played assertion of the approved change's criterion, which the operation
+    runs and authors nothing of (SIP-0117 R4.4, R5.54). A repeat of such a failure is never
+    read as a plan defect, and the attempt cap bounds the repairs. The decision's structural
+    candidate is a diagnostic its prompt presses for. On a played failure it named one in every
+    run of the 2.10 certification's rehearsal (five runs), each time with a cause in the
+    candidate's own code, and so ended every run after one repair (#3520).
     """
+    if criteria_frozen:
+        return False
     if not carried_failures(previous, current):
         return False
     if not decision_declared:
@@ -530,6 +541,30 @@ REPAIR_DROPPED_MARKER = "write authorization dropped every file the repair emitt
 REPAIR_SUBJECT_DROPPED_MARKER = "the repair dropped a failing slot assertion's subject"
 
 
+#: The executor's wording for a repair round in which a repair step's task FAILED (#3020): it
+#: is neither an empty emission nor a refused patch, and nothing of it reached the tree. A failure
+#: a retry would repeat (``semantic_failure``) spends the round; any other is refunded, since a
+#: correction step is dispatched once and the refund is its only retry. Read like the others.
+REPAIR_STEP_FAILED_MARKER = "a repair step failed"
+
+
+#: The executor's wording for an in-plan repair refused because it removes a file (#2612,
+#: SIP-0112 H.23): the patch verifier and the retest materialize the candidate as the workspace
+#: overlaid with the repair's files, so a removal is never in the tree they judge, and accepting it
+#: would store a tree no verdict was about (SIP-0107 §20). Spent, not refunded, nothing applied.
+REPAIR_REMOVAL_REFUSED_MARKER = "the repair removes a file, which no in-plan verdict can judge"
+
+
+#: The executor's wording for a qa repair refused because the criterion file it rewrote passes on
+#: the head (SIP-0109 §24dh, #2933). The head didn't change between the suite's failure and the
+#: repair, only the test did, so that pass says nothing about the product. Spent, not refunded,
+#: and nothing applied, as #2664's refusal. One constant, two readers: the refusal and the
+#: executor's reading of the carry at the task's next success.
+REPAIR_SUITE_PASSES_ON_HEAD_MARKER = (
+    "the repaired suite passes on the head, without this run's work"
+)
+
+
 def repair_not_applied_in_round(repair_rejections: list[str] | None, round_no: int) -> bool:
     """Whether round ``round_no``'s repair was never applied to the tree (#1129, #1658).
 
@@ -546,7 +581,10 @@ def repair_not_applied_in_round(repair_rejections: list[str] | None, round_no: i
     - **every file dropped by write authorization** (#2521) — the round is spent, and the tree
       the next round fails on is the one this round left unrepaired;
     - **refused for dropping a failing slot assertion's subject** (#2664) — the same: spent,
-      and nothing of the repair reached the tree.
+      and nothing of the repair reached the tree;
+    - **refused for removing a file inside the plan** (#2612) — the same;
+    - **refused for a rewritten suite that passes on the head** (#2933) — the same;
+    - **a repair step that failed** (#3020) — refunded or spent, nothing of it was applied.
 
     The carry entries are the executor's own ``"correction attempt N: <marker> …"`` lines; a
     retest that ran and FAILED is a different entry and stays informative.
@@ -558,6 +596,9 @@ def repair_not_applied_in_round(repair_rejections: list[str] | None, round_no: i
             REPAIR_EMPTY_MARKER,
             REPAIR_DROPPED_MARKER,
             REPAIR_SUBJECT_DROPPED_MARKER,
+            REPAIR_REMOVAL_REFUSED_MARKER,
+            REPAIR_SUITE_PASSES_ON_HEAD_MARKER,
+            REPAIR_STEP_FAILED_MARKER,
         )
     )
     return any(str(entry).startswith(prefixes) for entry in repair_rejections or [])

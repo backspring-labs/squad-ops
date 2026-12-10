@@ -26,9 +26,13 @@ class Role:
     OPERATOR = "operator"
     VIEWER = "viewer"
     # Service role held by the squadops-agent service account (#326): lets agent
-    # containers report their own status via the authed lane, nothing else.
+    # containers report their own status via the authed lane, and ask for a remote
+    # operation, read it and cancel it (SIP-0117 R5.6). Nothing else.
     AGENT = "agent"
-    # SIP-0109 §13 (#1799): the crew's two seats. The supervisor supervises a campaign —
+    # Service role held by the squadops-worker service account (SIP-0117 R5.3): lets a
+    # remote-execution worker register, claim an operation and report on it, nothing else.
+    WORKER = "worker"
+    # SIP-0109 §13 (#1799): the operator's two seats. The supervisor supervises a campaign —
     # reads it, rules at its increment gate, takes and releases the box lease, and pauses
     # it — and manages it (#1940, §24az): creates, starts and aborts it, materializes its
     # package, and resumes its own pause. Resuming an escalation, a limit's pause or the
@@ -48,9 +52,12 @@ class Scope:
     TASKS_WRITE = "tasks:write"
     ADMIN_WRITE = "admin:write"
     # SIP-0109 §13: read a campaign and its control log; supervise it (rule, lease, pause);
-    # manage it (create, start, abort, package, resume the supervisor's pause; #1940, §24az);
-    # control it (resume an escalation, a limit's pause or the owner's pause) — the last is the
-    # owner's alone.
+    # manage it (create, start, abort, package, resume the supervisor's pause; #1940, §24az; and
+    # the draft's integration check, SIP-0112 H.30, which may sync a Project and re-validate it only
+    # within its bounded delegation: READY, after its own sync, at that sync's commit, fenced. It
+    # implies no other validation: POST …/syncs and …/validate stay admin:write);
+    # control it (resume an escalation, a limit's pause or the owner's pause; grant the operator a
+    # Campaign's goal-set curation, SIP-0115 Q41) — the last is the owner's alone.
     CAMPAIGNS_READ = "campaigns:read"
     CAMPAIGNS_SUPERVISE = "campaigns:supervise"
     CAMPAIGNS_MANAGE = "campaigns:manage"
@@ -60,6 +67,10 @@ class Scope:
     MEMORY_READ = "memory:read"
     MEMORY_DRAFT = "memory:draft"
     MEMORY_APPROVE = "memory:approve"
+    # SIP-0110 §5aw (#3205): start a lesson's replay on the deploy's agents, and read its record.
+    # It spends the deploy's model time and writes no lesson: drafting is memory:draft, and
+    # promoting one stays memory:approve, the owner's alone.
+    MEMORY_REPLAY = "memory:replay"
     # SIP-0110 Appendix A §A.3.3 (#2177): write a project note; write and confirm a project
     # instruction. Held by the admins who hold memory:approve until a project membership model
     # exists (Q27). A user-private note or preference needs neither: its owner writes it.
@@ -71,6 +82,22 @@ class Scope:
     SCENARIOS_READ = "scenarios:read"
     SCENARIOS_DRAFT = "scenarios:draft"
     SCENARIOS_APPROVE = "scenarios:approve"
+    # SIP-0117 R3.3, R5.3: the workers API, as a worker uses it: register a session, heartbeat,
+    # claim an operation and submit its result. Held by the worker role alone; no person's role
+    # and no squad agent's holds it.
+    WORKERS_SERVE = "workers:serve"
+    # #3047: read the worker registry: each live session's health, what it serves and holds,
+    # and its worker's recent refused results. A person's read; a worker's role doesn't hold it.
+    WORKERS_READ = "workers:read"
+    # SIP-0117 R5.6 (ruled 2026-11-11): ask for a remote operation, read it and cancel it. Held
+    # by the agent role alone: the handler of ``qa.run_remote_operation`` runs in an agent, and
+    # this is how its request reaches the queue. A worker's role doesn't hold it, so a worker
+    # can't queue work for itself, and no person's role does.
+    OPERATIONS_REQUEST = "operations:request"
+    # SIP-0109 §24dw (#2287): take and give back the box's lease outside every campaign, for the
+    # operator's own inference. Not campaigns:supervise, which is a campaign's: this lease is held
+    # by none. Held by admin; grantable to a dedicated operator role.
+    BOX_OPERATE = "box:operate"
 
 
 # Role → implied scopes (#270). Keycloak is role-centric — it issues realm roles
@@ -97,11 +124,14 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.MEMORY_READ,
             Scope.MEMORY_DRAFT,
             Scope.MEMORY_APPROVE,
+            Scope.MEMORY_REPLAY,
             Scope.MEMORY_NOTE,
             Scope.MEMORY_INSTRUCT,
             Scope.SCENARIOS_READ,
             Scope.SCENARIOS_DRAFT,
             Scope.SCENARIOS_APPROVE,
+            Scope.WORKERS_READ,
+            Scope.BOX_OPERATE,
         }
     ),
     Role.OPERATOR: frozenset(
@@ -113,6 +143,7 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.TASKS_WRITE,
             Scope.CAMPAIGNS_READ,
             Scope.MEMORY_READ,
+            Scope.WORKERS_READ,
         }
     ),
     Role.VIEWER: frozenset(
@@ -122,11 +153,18 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.TASKS_READ,
             Scope.CAMPAIGNS_READ,
             Scope.MEMORY_READ,
+            Scope.WORKERS_READ,
         }
     ),
     Role.AGENT: frozenset(
         {
             Scope.AGENTS_WRITE,
+            Scope.OPERATIONS_REQUEST,
+        }
+    ),
+    Role.WORKER: frozenset(
+        {
+            Scope.WORKERS_SERVE,
         }
     ),
     Role.CAMPAIGN_SUPERVISOR: frozenset(
@@ -136,8 +174,11 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.CAMPAIGNS_SUPERVISE,
             Scope.CAMPAIGNS_MANAGE,
             Scope.MEMORY_READ,
+            # SIP-0110 §5aw: the supervisor tests a lesson it can't promote.
+            Scope.MEMORY_REPLAY,
             Scope.SCENARIOS_READ,
             Scope.SCENARIOS_DRAFT,
+            Scope.WORKERS_READ,
         }
     ),
     Role.CAMPAIGN_TRIAGE: frozenset(
@@ -146,6 +187,7 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.CAMPAIGNS_READ,
             Scope.MEMORY_READ,
             Scope.SCENARIOS_READ,
+            Scope.WORKERS_READ,
         }
     ),
 }

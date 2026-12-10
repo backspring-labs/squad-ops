@@ -16,7 +16,7 @@ updated_at: '2026-04-25T17:57:04.777541Z'
 
 ---
 
-## Delivery ledger (current as of 2026-10-30)
+## Delivery ledger (current as of 2026-12-08, the 2.10.0 cut)
 
 Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the PR that ships or re-places it, read at each release cut. Built from the read-only SIP-portfolio audit of 2026-10-04; `sips/PORTFOLIO.md` indexes it.
 

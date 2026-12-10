@@ -136,6 +136,11 @@ def _adapter(**kwargs) -> TensorFoldAdapter:
     )
 
 
+#: The deadline of a call that follows an abandoned one. The short deadline in these tests is
+#: the abandoned call's: the call after it has to finish, and on a loaded box (the regression's
+#: workers) 0.2 s of wall clock for its release polls and its stream was not always enough.
+_UNHURRIED = 30.0
+
 _CONTENT = {"choices": [{"index": 0, "delta": {"content": "def create(): "}}]}
 _FINISH = {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
 _USAGE = {"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}}
@@ -189,7 +194,7 @@ async def test_output_past_the_deadline_is_a_timeout_and_the_next_request_waits_
     with wire(server):
         with pytest.raises(LLMTimeoutError, match="deadline"):
             await adapter.chat_stream_with_usage(_MESSAGES)
-        await adapter.chat_stream_with_usage(_MESSAGES)
+        await adapter.chat_stream_with_usage(_MESSAGES, timeout_seconds=_UNHURRIED)
 
     second = server.log.index(_GENERATION, server.log.index(_GENERATION) + 1)
     assert server.log[second - 3 : second] == ["GET /metrics"] * 3
@@ -209,6 +214,28 @@ async def test_a_release_never_confirmed_is_unknown_and_nothing_more_is_sent():
                 await adapter.chat_stream_with_usage(_MESSAGES)
 
     assert server.generations() == 1
+
+
+@pytest.mark.parametrize(
+    "in_flight",
+    [(1, 3, 3, 2), (2, 4, 4, 3)],
+    ids=["another-client-started-after-it", "the-engine-busier-than-before-throughout"],
+)
+async def test_on_a_shared_engine_a_drop_after_the_abandonment_confirms_its_release(in_flight):
+    """#3351, SIP-0111 §9p. The gauges count every client's requests. Bug caught: the next call
+    waiting for the count to return to what it was before the abandoned one, which another
+    client's requests may never let it do, and so refusing the call as "state unknown" for
+    nothing after the release window."""
+    endless = _Frames([_data(_CONTENT)], forever=True, pause=0.01)
+    server = _Server(endless, in_flight=in_flight)
+    adapter = _adapter(timeout_seconds=0.2, release_seconds=1.0)
+    with wire(server):
+        with pytest.raises(LLMTimeoutError):
+            await adapter.chat_stream_with_usage(_MESSAGES)
+        message = await adapter.chat_stream_with_usage(_MESSAGES, timeout_seconds=_UNHURRIED)
+
+    assert message.content == "the assembled answer"
+    assert server.generations() == 2
 
 
 async def test_a_call_cancelled_while_reasoning_is_confirmed_released_before_the_next():

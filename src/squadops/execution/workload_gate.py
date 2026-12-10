@@ -26,7 +26,11 @@ from hashlib import sha256
 from typing import Any
 from uuid import uuid4
 
-from squadops.campaigns.change_request import apply_manifest_delta, load_stored_change_request
+from squadops.campaigns.change_request import (
+    apply_manifest_delta,
+    authored_view,
+    load_stored_change_request,
+)
 from squadops.campaigns.escalation import (
     EscalationIdentity,
     escalations,
@@ -38,7 +42,10 @@ from squadops.campaigns.escalation import (
 from squadops.campaigns.gate import (
     INCREMENT_RULING_GATE,
     INCREMENT_SEED_PRODUCER,
+    backlog_binding_from_change_request,
     binding_from_change_request,
+    gap_ids_from_change_request,
+    goals_revised_runs,
     submission,
 )
 from squadops.campaigns.increment_tree import (
@@ -136,6 +143,7 @@ class WorkloadGate:
         "_cycle_event_bus",
         "_cycle_registry",
         "_design_questions_for_gate",
+        "_load_run_merge_decisions",
         "_load_run_plan_yaml",
         "_poll_inter_workload_gate",
         "_reject_invalid_plan_before_workload_gate",
@@ -504,11 +512,8 @@ class WorkloadGate:
             )
             return step(GateOutcome.STOP, CycleStopReason.GATE_DECISION_UNRECOGNIZED)
 
-        # Write refinement notes as artifact (D10). #2029: the decision promoted the run's
-        # artifacts when it was recorded, before these notes existed, so they are promoted here
-        # too: the next workload's forwarding reads promoted artifacts only, and the record
-        # keeps them with the plan they refine. Nothing renders them to a model; they are the
-        # operator's record.
+        # Write refinement notes as artifact (D10). Nothing renders them to a model; they are
+        # the operator's record, kept with the plan they refine.
         if decision.decision == GateDecisionValue.APPROVED_WITH_REFINEMENTS and decision.notes:
             artifact_content = f"# Refinement Notes\n\n{decision.notes}\n"
             content_bytes = artifact_content.encode()
@@ -529,7 +534,14 @@ class WorkloadGate:
             await self._cycle_registry.append_artifact_refs(
                 current_run_id, (refinement_ref.artifact_id,)
             )
-            await promote_run_artifacts(self._artifact_vault, current_run_id)
+
+        # #3034: the gate promotes the approved run's artifacts itself, on every approval. The
+        # next workload's forwarding reads promoted artifacts only. The decision's recorder
+        # promotes them after it writes the decision, and this gate reads the decision as soon
+        # as it is written: a gate that read it first forwarded a run without its plan
+        # (cyc_bdd75601c397), and the refinement notes above are stored after the recorder's
+        # promotion (#2029). Promotion skips what is already promoted.
+        await promote_run_artifacts(self._artifact_vault, current_run_id)
 
         if gate_name == INCREMENT_RULING_GATE:
             # SIP-0109 §7.3 (#1705 step a): the approved increment's framing binds to the
@@ -610,6 +622,7 @@ class WorkloadGate:
             stack=manifest_stack(manifest),
             refused_framing_runs=refused,
             answered_on_record=carried,
+            merge_decisions=await self._load_run_merge_decisions(run),
             placed=await self._placed_criterion_files(run_cycle),
             design_is_the_change_request=(
                 manifest is None and await self._ruled_change_request(run_cycle)
@@ -738,11 +751,14 @@ class WorkloadGate:
             binding=binding_from_change_request(document),
             cycle_id=cycle.cycle_id,
             run_id=run.run_id,
+            # §24ek (#3335): the gaps it declares, each of which the approval accepts by id.
+            gaps=gap_ids_from_change_request(document),
         )
         campaign = await self._campaign_registry.get_campaign(cycle.campaign_id)
         try:
             await self._campaign_registry.transition(
-                cycle.campaign_id, submission(campaign.state, proposal)
+                cycle.campaign_id,
+                submission(campaign.state, proposal, backlog_binding_from_change_request(document)),
             )
         except ControlOperationRefused as refused:
             logger.error(
@@ -776,8 +792,8 @@ class WorkloadGate:
         The budget is the campaign's ``max_proposal_revisions``, carried on the block; the
         revisions already made are the cycle's superseded proposal runs, read from the registry
         so a restart counts the same. The new version follows the one the supervisor returned,
-        read from its stored change request, and the block carries that change request and the
-        note: revise, don't re-roll (#811).
+        read from its stored change request, and the block carries that change request as it was
+        authored (``authored_view``) and the note: revise, don't re-roll (#811).
         """
         block = cycle.resolved_config().get("campaign_proposal")
         if not isinstance(block, dict) or "max_revisions" not in block:
@@ -786,12 +802,20 @@ class WorkloadGate:
                 "the campaign's revision budget is declared by its launch, never defaulted"
             )
         runs = await self._cycle_registry.list_runs(cycle.cycle_id)
+        # SIP-0115 §5.5a: a return the framework made as ``goals_revised`` spends no revision.
+        not_counted = (
+            goals_revised_runs(await self._campaign_registry.control_log(cycle.campaign_id))
+            if self._campaign_registry is not None and cycle.campaign_id
+            else frozenset()
+        )
         superseded = sum(
             1
             for r in runs
-            if r.workload_type == WorkloadType.PROPOSAL and r.status == RunStatus.CANCELLED.value
+            if r.workload_type == WorkloadType.PROPOSAL
+            and r.status == RunStatus.CANCELLED.value
+            and r.run_id not in not_counted
         )
-        if superseded >= int(block["max_revisions"]):
+        if run.run_id not in not_counted and superseded >= int(block["max_revisions"]):
             return None
         document = await self._change_request_document(run)
         returned = binding_from_change_request(document)
@@ -799,7 +823,8 @@ class WorkloadGate:
             **block,
             "version": returned.version + 1,
             "supervisor_note": (decision.notes or "").strip(),
-            "prior_change_request": document,
+            # #3493: as its author emitted it, without what the rails added.
+            "prior_change_request": authored_view(document),
         }
 
     async def _seed_increment(self, cycle: Cycle, run: Any) -> None:

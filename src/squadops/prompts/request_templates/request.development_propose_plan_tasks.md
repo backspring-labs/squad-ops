@@ -1,7 +1,8 @@
 ---
 template_id: request.development_propose_plan_tasks
-version: "10"
+version: "12"
 required_variables:
+  - brief_conflicts_shape
   - brief_content
   - planning_content
   - proposal_id
@@ -18,6 +19,7 @@ optional_variables:
   - prior_cycle_section
   - task_instructions_section
   - project_instructions_section
+  - skills_section
   - source_repository_section
   - cross_cycle_lessons_section
   - authoring_rules_section
@@ -70,7 +72,7 @@ tasks:
         fields: [id, email]
         severity: error
     depends_on_focus: []
-brief_conflicts: []  # Raise structured disagreements here if needed (see SIP-0093 §5.5).
+{{brief_conflicts_shape}}
 # Optional Rev 1 fields — include only if you have substantive content.
 source_artifact_refs: []
 assumptions: []
@@ -84,4 +86,4 @@ confidence: ""  # low | medium | high
 {{frozen_surface_section}}
 {{increment_sections}}
 {{rejection_context_section}}
-{{source_repository_section}}{{prior_cycle_section}}{{task_instructions_section}}{{project_instructions_section}}{{cross_cycle_lessons_section}}
+{{source_repository_section}}{{prior_cycle_section}}{{task_instructions_section}}{{project_instructions_section}}{{skills_section}}{{cross_cycle_lessons_section}}

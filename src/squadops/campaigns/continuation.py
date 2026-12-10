@@ -9,7 +9,7 @@ that by its import closure.
 
 Three ordered steps, the first match winning in each:
 1. **terminal outcomes** (rows 1–4) end the campaign;
-2. **the pending action** (rows 5–14);
+2. **the pending action** (rows 5–14, and the rows the amendments added: 15–20);
 3. **the guard**, for a guardable action only: a pausing limit holds it (``paused``), otherwise
    ``proceed``. ``escalate`` has no guard, so escalation wins over a simultaneous pausing limit.
 
@@ -48,6 +48,11 @@ class CycleEnding(StrEnum):
     #: §24bw: the run was held on its instruction bindings and the bound passed with the store
     #: still not answering. An infrastructure ending (rows 10 and 11), counted nowhere.
     HELD_STORE = "held_store"
+    #: §24ei (#3128): the gate between workloads couldn't read an artifact the run's record
+    #: names, so it decided nothing. An infrastructure ending (rows 10 and 11), counted nowhere:
+    #: never ``stopped_at_plan_gate`` or ``proposal_failed``, which would charge the vault's
+    #: fault to the squad's plan or its proposal. The decision's row names the artifact.
+    GATE_INPUT_UNAVAILABLE = "gate_input_unavailable"
     #: §24bw: held on an operator's input that can't be bound (a required reference at the
     #: cycle's commit, an instruction withdrawn or narrowed to nothing). Row 17 escalates.
     HELD_INPUT = "held_input"
@@ -56,6 +61,18 @@ class CycleEnding(StrEnum):
     #: run), or the gate failed. Nothing was built, so there is no verdict: a calibration ends on
     #: row 2, and an increment, repair or retry is abandoned on row 18.
     STOPPED_AT_PLAN_GATE = "stopped_at_plan_gate"
+    #: §24cz (#2890): a criterion's test, run on the campaign branch's head as soon as the qa task
+    #: wrote it, already passes there. The run ended before it delivered, so there is no verdict:
+    #: nothing built can make that criterion discriminate. Row 19 abandons the increment for a
+    #: new proposal told which criteria the head meets, counted toward no unaccepted limit, as
+    #: row 16's abandonment is (§24ct).
+    CRITERIA_NOT_CHECKABLE = "criteria_not_checkable"
+    #: §24dz (SIP-0116 §17o): a task's model answered with a stop one of its skills declares, and
+    #: the run ended there, before any change reached the campaign branch. A proposal run that
+    #: stopped reads this, never ``proposal_failed``. Row 20 abandons the increment for a new
+    #: proposal shown the skill's line, counted toward no unaccepted limit: the stop says the work
+    #: asked for crosses the skill's rule, which no repair of the same work can change.
+    SKILL_STOPPED = "skill_stopped"
 
 
 @dataclass(frozen=True)
@@ -70,6 +87,10 @@ class EndedCycle:
     #: already meets — nothing blocked, nothing else unmet. A repair rebuilds the candidate, and
     #: those criteria's tests pass on the accepted tree whatever the candidate does.
     rejected_only_as_already_met: bool = False
+    #: #3045: its evaluation was blocked only by scenarios no worker took. A repair rebuilds a
+    #: candidate nothing faulted, and spends the increment's repairs on an outage, so it is
+    #: retried instead, as a run that failed outside the work is (rows 10 and 11).
+    blocked_only_by_availability: bool = False
 
 
 def cycle_verdict(latest: CycleAssessment, cycle: EndedCycle) -> RunVerdict | None:
@@ -108,6 +129,8 @@ class CampaignCounters:
     rejected_proposals_in_row: int
     #: Proposal cycles in a row that ended ``proposal_failed`` (§24bn, #2231).
     failed_proposals_in_row: int
+    #: Cycles in a row that ended ``skill_stopped`` (§24ev, #3496).
+    skill_stops_in_row: int
     unaccepted_increments: int
     #: The objective's measurement, read with this increment counted (row 3).
     objective_met: bool
@@ -122,6 +145,7 @@ class CampaignLimit(StrEnum):
     BUDGET = "budget"
     REJECTED_PROPOSALS_IN_ROW = "rejected_proposals_in_row"
     FAILED_PROPOSALS_IN_ROW = "failed_proposals_in_row"
+    SKILL_STOPS_IN_ROW = "skill_stops_in_row"
 
 
 class TerminalCause(StrEnum):
@@ -204,15 +228,33 @@ def latest_primary(latest: CycleAssessment) -> AttributionClass | None:
     return reading.attribution.primary
 
 
-#: The endings at which an increment, repair or retry built nothing and is abandoned, counting as
-#: unaccepted, by their row. Each spends no repair, since there is no candidate to repair. A
-#: calibration with either was not accepted, so row 2 ends the campaign before these are asked.
+#: The endings at which an increment, repair or retry reached no verdict and is abandoned, by
+#: their row. Each spends no repair, since there is no candidate to repair. A calibration with any
+#: was not accepted, so row 2 ends the campaign before these are asked.
 #: - §24bj, row 15: parked, its plan gate's escalation expired with nobody deciding it.
 #: - §24cb, row 18 (#2704): stopped at its plan gate, its plan refused or the gate failed.
-_ABANDONED_UNBUILT: dict[CycleEnding, int] = {
+#: - §24cz, row 19 (#2890): ended at its qa task, a criterion's test already passing on the head.
+#: - §24dz, row 20 (SIP-0116 §17o): ended when a task's skill stopped it, naming why.
+#: The endings that are the environment's, read by rows 10 and 11: the cycle is retried while
+#: retries remain and then escalated, counted toward no unaccepted limit. Neither says anything
+#: about the squad's work.
+#: - §24bw: held on its instruction bindings until the bound passed, the store not answering.
+#: - §24ei (#3128): its gate couldn't read an artifact the run's record names.
+ENVIRONMENT_ENDINGS = frozenset({CycleEnding.HELD_STORE, CycleEnding.GATE_INPUT_UNAVAILABLE})
+
+_ABANDONED_BEFORE_VERDICT: dict[CycleEnding, int] = {
     CycleEnding.PARKED: 15,
     CycleEnding.STOPPED_AT_PLAN_GATE: 18,
+    CycleEnding.CRITERIA_NOT_CHECKABLE: 19,
+    CycleEnding.SKILL_STOPPED: 20,
 }
+
+#: The rows whose ``abandon_and_propose`` counts toward no unaccepted limit, at its own decision
+#: or from the log: the criteria were the fault, not the work (#2849, §24ct). Row 16: rejected at
+#: acceptance only for criteria the accepted application already meets. Row 19 (#2890, §24cz):
+#: ended before delivery because a criterion's test already passes on the head. Row 20 (§24dz):
+#: ended when a task's skill stopped it, so what was asked crosses the skill's rule.
+UNCOUNTED_ABANDONMENT_ROWS: frozenset[int] = frozenset({16, 19, 20})
 
 
 def campaign_continuation_decision(
@@ -243,11 +285,13 @@ def campaign_continuation_decision(
     # Rows 13, 15 and 18: this decision abandons the increment, and the abandonment counts as
     # unaccepted at this decision, so the one that reaches the limit stops rather than proposing
     # once more (#2294). A parked calibration, or one stopped at its plan gate, never reaches row
-    # 4: row 2 ends the campaign. Row 16's abandonment (criteria the accepted application already
-    # meets, told to the next proposal) counts toward no limit but the cycles and the budget
-    # (#2849, §24ct): the work built and verified; the criteria were the fault.
+    # 4: row 2 ends the campaign. Rows 16, 19 and 20's abandonments (criteria the head already
+    # meets, or a skill's stop, told to the next proposal) count toward no limit but the cycles
+    # and the budget (``UNCOUNTED_ABANDONMENT_ROWS``; #2849, §24ct; #2890, §24cz; §24dz): what
+    # was asked was the fault, not the work.
+    row_before_verdict = _ABANDONED_BEFORE_VERDICT.get(cycle.ending)
     abandons = (rejected and not environment and not already_met and not repairs_remain) or (
-        cycle.ending in _ABANDONED_UNBUILT
+        row_before_verdict is not None and row_before_verdict not in UNCOUNTED_ABANDONMENT_ROWS
     )
 
     def stop(row: int, outcome: CampaignOutcome, cause: TerminalCause) -> ContinuationDecision:
@@ -307,6 +351,7 @@ def calibration_record_decision(
         retry_cycles=0,
         rejected_proposals_in_row=0,
         failed_proposals_in_row=0,
+        skill_stops_in_row=0,
         unaccepted_increments=0,
         objective_met=False,
     )
@@ -330,13 +375,20 @@ def _pending(
 ) -> tuple[int, PendingAction]:
     if cycle.kind is CycleKind.CALIBRATION:
         return 5, PendingAction.PROPOSE
-    # Rows 15 and 18, asked before row 6, which would propose without counting the increment.
-    if cycle.ending in _ABANDONED_UNBUILT:
-        return _ABANDONED_UNBUILT[cycle.ending], PendingAction.ABANDON_AND_PROPOSE
+    # Rows 15, 18, 19 and 20, asked before row 6, which would propose without abandoning the
+    # increment. Row 19 (#2890, §24cz): a criterion's test passed on the campaign branch's head
+    # before the increment's work was delivered. Nothing built can make it discriminate, so the
+    # increment is abandoned for a new proposal told which criteria the head already meets, as
+    # row 16's is, and counted toward no unaccepted limit (§24ct). Row 20 (§24dz): a skill
+    # stopped the work, so a repair or retry of the same work would stop again. A stopped
+    # proposal run is abandoned the same way, rather than proposed again unexplained by row 6.
+    if cycle.ending in _ABANDONED_BEFORE_VERDICT:
+        return _ABANDONED_BEFORE_VERDICT[cycle.ending], PendingAction.ABANDON_AND_PROPOSE
     # §24bw, asked before row 6: a hold that expired said nothing about the squad's work. The
     # store's reads as the environment's (rows 10 and 11); an operator's input escalates (row 17),
-    # so the owner re-binds or withdraws it and resumes. Neither is an abandonment.
-    if cycle.ending is CycleEnding.HELD_STORE:
+    # so the owner re-binds or withdraws it and resumes. Neither is an abandonment. §24ei: a gate
+    # that couldn't read its recorded input is the environment's the same way.
+    if cycle.ending in ENVIRONMENT_ENDINGS:
         return (10, PendingAction.RETRY) if retries_remain else (11, PendingAction.ESCALATE)
     if cycle.ending is CycleEnding.HELD_INPUT:
         return 17, PendingAction.ESCALATE
@@ -347,7 +399,12 @@ def _pending(
     # #1824 (§24bg, §24bh): rows 10 and 11 read the attribution, not the verdict, and are asked
     # before rows 8 and 9. A run that failed outside the work verified nothing, so finalization
     # records it ``blocked_unverified``, and a repair would have no work to repair.
-    if environment:
+    # #3045: blocked only for want of a worker is the environment's too, so it is retried, never
+    # repaired. The retries are counted on the increment across its launches
+    # (``derive_counters``), so a worker that is there at every launch and gone at every reading
+    # spends them, then escalates.
+    unavailable = verdict is RunVerdict.BLOCKED_UNVERIFIED and cycle.blocked_only_by_availability
+    if environment or unavailable:
         return (10, PendingAction.RETRY) if retries_remain else (11, PendingAction.ESCALATE)
     if verdict is RunVerdict.BLOCKED_UNVERIFIED:
         return (8, PendingAction.REPAIR) if repairs_remain else (9, PendingAction.ESCALATE)
@@ -373,4 +430,12 @@ def _pausing_limit(policy: CampaignPolicy, counters: CampaignCounters) -> Campai
     # policy's retries; the failure past them holds that launch for the owner.
     if counters.failed_proposals_in_row > policy.max_proposal_run_retries:
         return CampaignLimit.FAILED_PROPOSALS_IN_ROW
+    # §24ev (#3496): row 20 proposes again after a skill's stop, told the skill's line, and counts
+    # it toward no unaccepted limit. A stopped proposal names no backlog item, so on a goal set the
+    # next proposal is asked for the same item, and a stop the item itself causes would repeat
+    # until the cycles ran out. The first stop always gets its one proposal shown the line
+    # (§24dz), whatever the retries: that proposal is the stop's answer, not a retry. Stops in a
+    # row past that, and past the retries a failed proposal gets, hold the launch for the owner.
+    if counters.skill_stops_in_row > max(1, policy.max_proposal_run_retries):
+        return CampaignLimit.SKILL_STOPS_IN_ROW
     return None

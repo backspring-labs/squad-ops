@@ -86,6 +86,9 @@ class _Units:
             applied_defaults={"workload_sequence": [{"type": t} for t in self.WORKLOADS]},
         )
 
+    async def get_cycle_end(self, cycle_id: str) -> None:
+        return None  # #3201: no recorded ending; the runs and workloads decide
+
     async def list_runs(self, cycle_id: str, **_) -> list[Run]:
         return [
             Run(
@@ -185,7 +188,7 @@ async def world() -> _World:
     ],
 )
 async def test_approving_a_lesson_is_the_owners_alone(world, role, route, status):
-    """Bug caught: the crew's supervisor, or an operator who writes cycles, approving a lesson into
+    """Bug caught: the operator's supervisor, or an operator who writes cycles, approving a lesson into
     every later unit's prompts (the stop list: approving any lesson is the owner's)."""
     revision_id = world.draft().json()["revision_id"]
     world.identity = _identity(role)
@@ -220,6 +223,77 @@ async def test_a_draft_is_approved_only_with_a_combined_check_of_what_it_would_b
     assert approved.json()["approved_by"] == "user-admin"
     listed = {x["revision_id"]: x for x in world.client.get(f"{BASE}/lessons").json()}
     assert len(listed[draft["revision_id"]]["approvals"]) == 1
+
+
+async def test_an_approval_that_cites_a_stored_replay_is_checked_against_it(world):
+    """SIP-0110 §5ax (#3205). Wiring, entered at the approval route over the store. Bugs caught:
+    a replay's id written into an approval and never read, so an interrupted replay, or one of
+    another lesson, stands as the check a promoted lesson rests on; and a box replay's free-text
+    reference refused for not being a stored replay."""
+    from squadops.memory.replay_runs import ReplayState, begin, settle
+
+    revision_id = world.draft().json()["revision_id"]
+    manifest = {
+        "experiment_id": "lesson-check-1",
+        "cases": [{"envelope_id": "env_a"}],
+        "lessons": [{"revision_id": revision_id, "text_sha256": "x"}],
+    }
+    lesson_arm = {"record": "authoring", "envelope_id": "env_a", "arm": "scoped_memory"}
+
+    async def stored(replay_id, state, records=(), reason="", **change):
+        run = begin(
+            project_id="group_run",
+            requested_by="user-campaign-supervisor",
+            requested_at=T0,
+            manifest={**manifest, **change},
+            replay_id=replay_id,
+        )
+        await world.store.record_replay(run)
+        if state is not ReplayState.RUNNING:
+            await world.store.record_replay_settled(
+                settle(run, state, at=T0, records=records, reason=reason)
+            )
+
+    await stored("rpl_done", ReplayState.COMPLETED, [lesson_arm])
+    await stored("rpl_cut", ReplayState.INTERRUPTED, reason="the runtime restarted while it ran")
+    await stored(
+        "rpl_other",
+        ReplayState.COMPLETED,
+        [lesson_arm],
+        lessons=[{"revision_id": "pat_other@1", "text_sha256": "y"}],
+    )
+
+    def citing(reference):
+        return world.approve(
+            revision_id, replay_check={"reference": reference, "result": "absent 5/6 vs 1/6"}
+        )
+
+    cut, other, missing = citing("replay:rpl_cut"), citing("replay:rpl_other"), citing("replay:x")
+    assert (cut.status_code, other.status_code, missing.status_code) == (422, 422, 422)
+    assert (
+        "replay rpl_cut is interrupted, not completed: the runtime restarted while it ran"
+        in cut.json()["detail"]["error"]["message"]
+    )
+    assert (
+        f"replay rpl_other ran pat_other@1, not {revision_id}"
+        in other.json()["detail"]["error"]["message"]
+    )
+    assert "no replay x in group_run" in missing.json()["detail"]["error"]["message"]
+    assert await world.store.list_approvals("group_run") == []
+
+    approved = citing("replay:rpl_done")
+    assert approved.status_code == 201, approved.text
+    assert approved.json()["replay_check"]["reference"] == "replay:rpl_done"
+
+    # A replay run on the box is cited by where its records are, as before.
+    world.identity = _identity(Role.ADMIN)
+    again = world.draft("another_behavior").json()["revision_id"]
+    boxed = world.approve(
+        again,
+        checked=[revision_id],
+        replay_check={"reference": "var/replays/lesson-check-2", "result": "absent 6/6 vs 2/6"},
+    )
+    assert boxed.status_code == 201, boxed.text
 
 
 async def test_a_revocation_names_the_running_units_that_hold_it_and_stands_once(world):
@@ -540,3 +614,59 @@ async def test_each_memory_body_declares_every_field_its_record_carries(world):
         schemas.AssessmentResponse,
     }
     assert undeclared == {}
+
+
+async def test_a_draft_records_the_skills_its_cited_dispatch_loaded_from_the_stored_exposures(
+    world,
+):
+    """SIP-0116 §10a, entered at the draft route, which reads the cited runs' exposures from the
+    store. Bugs caught: the route drafting with no exposures, so every lesson reads as learned
+    under nothing and is never flagged; or an observation with no task left out unnamed."""
+    import dataclasses
+
+    from squadops.memory.exposures import Exposure
+    from squadops.memory.lessons import RecallDisposition, Recalled
+    from squadops.memory.recall import RecallQuery
+
+    [observed] = [
+        o for o in await world.store.list_observations("group_run") if o.source_id == world.cited
+    ]
+    dispatched = dataclasses.replace(
+        observed, source_id=f"{world.cited}:t", run_id="run_1", task_id="t1"
+    )
+    await world.store.record_observations([dispatched])
+    await world.store.record_exposure(
+        Exposure(
+            "run_1", "t1", "cyc_1", "nat", "strategy",
+            RecallQuery("group_run", "strategy.propose_increment",
+                        loaded_skills={"fixture-strat/propose": "d1"}),
+            Recalled("snp_1", RecallDisposition.NONE_ELIGIBLE).exposure(), T0,
+        )
+    )  # fmt: skip
+
+    drafted = world.draft(cited_observations=[dispatched.source_id, world.cited]).json()
+
+    assert drafted["learned_under"] == {"fixture-strat/propose": ["d1"]}
+    assert drafted["learned_under_unread"] == [{"source_id": world.cited, "reason": "no_task"}]
+
+
+async def test_an_approvals_replay_runs_are_kept_where_the_first_pass_reads_them(world):
+    """#3297: the runs a replay check's cases came from are what the first-pass figure reads
+    the checked items from. Bugs caught: the field dropped by the route, so every approval reads
+    as ``replay_cases_unknown``; and an approval without it refused, when it's only unknown."""
+    revision_id = world.draft().json()["revision_id"]
+    named = world.approve(
+        revision_id,
+        replay_check={"reference": "replay/x", "result": "held", "runs": ["run_a", "run_b"]},
+    )
+    # Approved beside the first, so its combined check names it (§0.6).
+    unnamed = world.approve(
+        world.draft("another_behavior").json()["revision_id"], checked=[revision_id]
+    )
+
+    assert named.status_code == 201 and unnamed.status_code == 201
+    listed = {x["revision_id"]: x for x in world.client.get(f"{BASE}/lessons").json()}
+    [approval] = listed[revision_id]["approvals"]
+    assert approval["replay_check"]["runs"] == ["run_a", "run_b"]
+    assert named.json()["replay_check"]["runs"] == ["run_a", "run_b"]
+    assert unnamed.json()["replay_check"]["runs"] == []

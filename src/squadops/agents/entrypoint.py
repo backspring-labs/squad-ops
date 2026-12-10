@@ -24,19 +24,23 @@ import os
 import signal
 import sys
 from collections.abc import Awaitable, Iterable
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from squadops import __version__ as SQUADOPS_VERSION
 from squadops._version import resolve_git_sha
 from squadops.agents import readiness
 from squadops.agents.base import PortsBundle
 from squadops.comms.run_cancellation import RUN_ID_METADATA_KEY, cancelled_run_ids, control_queue
-from squadops.comms.task_delivery import delivery_key
+from squadops.comms.task_delivery import DISPATCH_ID_METADATA_KEY, delivery_key
 from squadops.comms.task_replay import DISPATCH_BOOT_METADATA_KEY, FinishedTasks
 from squadops.config import load_config
 from squadops.config.path_resolver import PathResolver
+from squadops.llm.call_scope import LLMCallScope, use_llm_call_scope
 from squadops.llm.models import LLMRequest
 from squadops.ports.comms.queue import AckPolicy
+from squadops.ports.llm.provider import LLMCapability
 from squadops.prompts.assembler import PromptAssembler
 from squadops.prompts.registry_check import verify_registry_serves_shipped_assets
 from squadops.prompts.renderer import RequestTemplateRenderer
@@ -227,12 +231,13 @@ class AgentRunner:
         # diagnosis to the instance-config load below — which fails with a
         # confusing "no instance configuration for 'lead-001'" instead of naming
         # the real cause (#333, the _get_default_instances() masking class).
-        self.agent_id = agent_id or os.getenv("SQUADOPS__AGENT__ID")
-        if not self.agent_id:
+        configured = agent_id or os.getenv("SQUADOPS__AGENT__ID")
+        if not configured:
             raise ValueError(
                 "Agent ID is not configured — set SQUADOPS__AGENT__ID. "
                 "Agent identity is never defaulted."
             )
+        self.agent_id: str = configured
         self.system: SquadOpsSystem | None = None
         self._shutdown_event = asyncio.Event()
         self._heartbeat_task: asyncio.Task | None = None
@@ -361,33 +366,44 @@ class AgentRunner:
         """
         from adapters.observability.healthcheck_http import HealthCheckHttpReporter
 
+        return HealthCheckHttpReporter(token_provider=self._service_token_provider(config))
+
+    def _service_token_provider(self, config):
+        """The agent's bearer token for the runtime API's authed lane, or ``None`` when no
+        agent service identity is configured (#326). One client serves every caller in this
+        process: the heartbeats, and the remote-execution port (SIP-0117 R5.6).
+
+        Raises:
+            ValueError: agent_client is configured without the oidc section
+                needed to reach the token endpoint.
+        """
+        if self._service_token_client is not None:
+            return self._service_token_client.get_token
         auth_cfg = config.auth
-        token_provider = None
-        if auth_cfg.agent_client is not None:
-            if auth_cfg.oidc is None:
-                raise ValueError(
-                    "auth.agent_client is configured but auth.oidc is missing — "
-                    "the OIDC issuer_url is required to acquire service tokens. "
-                    "Set SQUADOPS__AUTH__OIDC__ISSUER_URL (and AUDIENCE) or unset "
-                    "SQUADOPS__AUTH__AGENT_CLIENT__*."
-                )
-            from adapters.auth.factory import create_service_token_client
-
-            self._service_token_client = create_service_token_client(
-                "agent",
-                auth_cfg.agent_client,
-                auth_cfg.oidc,
+        if auth_cfg.agent_client is None:
+            return None
+        if auth_cfg.oidc is None:
+            raise ValueError(
+                "auth.agent_client is configured but auth.oidc is missing — "
+                "the OIDC issuer_url is required to acquire service tokens. "
+                "Set SQUADOPS__AUTH__OIDC__ISSUER_URL (and AUDIENCE) or unset "
+                "SQUADOPS__AUTH__AGENT_CLIENT__*."
             )
-            token_provider = self._service_token_client.get_token
-            logger.info(
-                "Agent service identity configured for heartbeats",
-                extra={
-                    "agent_id": self.agent_id,
-                    "client_id": auth_cfg.agent_client.client_id,
-                },
-            )
+        from adapters.auth.factory import create_service_token_client
 
-        return HealthCheckHttpReporter(token_provider=token_provider)
+        self._service_token_client = create_service_token_client(
+            "agent",
+            auth_cfg.agent_client,
+            auth_cfg.oidc,
+        )
+        logger.info(
+            "Agent service identity configured",
+            extra={
+                "agent_id": self.agent_id,
+                "client_id": auth_cfg.agent_client.client_id,
+            },
+        )
+        return self._service_token_client.get_token
 
     async def stop(self) -> None:
         """Stop the agent gracefully."""
@@ -470,8 +486,13 @@ class AgentRunner:
             create_queue_adapter,
             create_task_attempts,
         )
-        from adapters.llm.factory import create_llm_provider
+        from adapters.llm.factory import (
+            create_llm_provider,
+            create_script_positions,
+            with_scripted_model,
+        )
         from adapters.prompts import create_prompt_repository
+        from adapters.remote_execution.factory import create_remote_execution
         from adapters.telemetry.factory import (
             create_llm_observability_provider,
             create_telemetry_provider,
@@ -499,13 +520,23 @@ class AgentRunner:
             f"(used only when a task names no model; squad-profile models take precedence)",
             extra={"agent_id": self.agent_id},
         )
-        llm = create_llm_provider(
-            provider=config.llm.provider,
-            base_url=config.llm.url,
-            default_model=llm_model,
-            timeout_seconds=config.llm.timeout,
-            api_key=config.llm.api_key,
+        # #2495: the engine, also serving the model `scripted` from recorded scripts, so a
+        # `machinery` squad's calls are answered from its cycle's script on this same deploy.
+        llm = with_scripted_model(
+            create_llm_provider(
+                provider=config.llm.provider,
+                base_url=config.llm.url,
+                default_model=llm_model,
+                timeout_seconds=config.llm.timeout,
+                api_key=config.llm.api_key,
+            ),
+            # #3005: a scripted cycle's answer positions in the stack's Redis, so a restarted
+            # agent goes on from its cycle's place instead of counting from the first task.
+            create_script_positions(config.comms),
         )
+        # #3261: the heartbeat says which models this port lists, so a cycle's creation checks
+        # this agent's model against the LLM the agent itself binds, not the runtime's.
+        self._llm_port = llm
 
         # Create prompt service
         prompt_repo = create_prompt_repository("filesystem")  # no config field selects it
@@ -572,6 +603,21 @@ class AgentRunner:
         # changed: tightening the roots is its own decision.
         filesystem = create_filesystem_provider(
             provider=config.tools.filesystem.provider, allowed_roots=None, production_mode=False
+        )
+
+        # SIP-0117 R5.6: where qa.run_remote_operation sends its operation. The selector is
+        # required and has no default: `none` binds no port, said by the deploy, and the
+        # handler then reports the operation as not executed. `runtime_api` queues it at the
+        # runtime API under this agent's service identity. With no identity configured the
+        # calls carry no token, as the heartbeats' do, and a runtime that authenticates
+        # refuses them: that is raised where it happens, never read as "nothing to run".
+        remote_execution = create_remote_execution(
+            config.remote_execution.provider,
+            base_url=config.runtime_api_url,
+            token=self._service_token_provider(config),
+            origin={"agent_id": self.agent_id},
+            wait=timedelta(seconds=config.remote_execution.wait_seconds),
+            max_attempts=config.remote_execution.max_attempts,
         )
 
         # Create RabbitMQ queue adapter. prefetch_count=1 (#323): the broker
@@ -651,6 +697,7 @@ class AgentRunner:
             "llm_observability": llm_observability,
             "request_renderer": request_renderer,
             "messaging": messaging,
+            "remote_execution": remote_execution,
         }
 
     async def _consume_tasks(self) -> None:
@@ -1077,7 +1124,7 @@ class AgentRunner:
                 json.dumps(
                     {
                         "action": "comms.task.result",
-                        "metadata": {"correlation_id": correlation_id},
+                        "metadata": _reply_metadata(correlation_id, envelope_data.get("metadata")),
                         "payload": result.to_dict(),
                     }
                 ),
@@ -1140,7 +1187,8 @@ class AgentRunner:
                 extra={"agent_id": self.agent_id, "task_id": envelope.task_id},
             )
             if reply_queue:
-                await self._queue.publish(reply_queue, replay)
+                # #2932: the earlier boot's reply answers this send, so it carries this send's id.
+                await self._queue.publish(reply_queue, _answering(replay, envelope.metadata))
             await self._mark_completed(envelope)
             return
 
@@ -1172,7 +1220,11 @@ class AgentRunner:
                 raise RuntimeError("AgentRunner.system not initialized")
             orchestrator = self.system.orchestrator
             bound = declared_task_bound(envelope)
-            with use_correlation_context(ctx):
+            # #2495: and the task each LLM call serves, which a scripted answer is keyed by.
+            with (
+                use_correlation_context(ctx),
+                use_llm_call_scope(LLMCallScope.from_envelope(envelope)),
+            ):
                 # #1648: run as the current task, so a cancel notice for its run stops it here.
                 if flow_run_id is not None or task_run_id is not None:
                     with use_run_ids(flow_run_id=flow_run_id, task_run_id=task_run_id):
@@ -1215,7 +1267,7 @@ class AgentRunner:
         if reply_queue:
             response = {
                 "action": "comms.task.result",
-                "metadata": {"correlation_id": envelope.correlation_id},
+                "metadata": _reply_metadata(envelope.correlation_id, envelope.metadata),
                 "payload": result.to_dict(),
             }
             reply = json.dumps(response)
@@ -1261,6 +1313,40 @@ class AgentRunner:
             except TimeoutError:
                 pass  # Continue loop
 
+    def _bound_remote_execution(self) -> str | None:
+        """The remote-execution provider this process's own port binds, as its configuration
+        names it (#3235). ``None`` before the configuration is loaded."""
+        config = getattr(self, "_config", None)
+        return config.remote_execution.provider if config is not None else None
+
+    async def _llm_report(self) -> dict[str, Any] | None:
+        """What this process's own LLM port binds and lists, as the heartbeat reports it
+        (#3261). ``None`` before the configuration is loaded.
+
+        A listing is asked of the port at most every :data:`LLM_LISTING_EVERY_S`, and a failed
+        one is asked again at the next heartbeat. It is bounded by
+        :data:`LLM_LISTING_TIMEOUT_S`, so an engine that doesn't answer never holds the
+        heartbeat past it."""
+        config = getattr(self, "_config", None)
+        if config is None:
+            return None
+        port = getattr(self, "_llm_port", None)
+        now = asyncio.get_running_loop().time()
+        listed = getattr(self, "_llm_listing", None)
+        if port is not None and (listed is None or now - listed[0] >= LLM_LISTING_EVERY_S):
+            models, error = await _listed_models(port)
+            listed = (now, models, error)
+            self._llm_listing = listed if models is not None else None
+        models, error = (
+            (listed[1], listed[2]) if listed else (None, "the agent's LLM port isn't bound yet")
+        )
+        return {
+            "provider": config.llm.provider,
+            "endpoint": _endpoint(config.llm.url),
+            "models": models,
+            "listing_error": error,
+        }
+
     async def _send_heartbeat(self) -> None:
         """Send a single heartbeat."""
         if not self._heartbeat_reporter:
@@ -1272,10 +1358,47 @@ class AgentRunner:
             version=SQUADOPS_VERSION,
             # #1720: the version names the release; the revision names the code the agent runs.
             revision=resolve_git_sha(),
+            # #3235: the provider this process's own remote-execution port binds, from the same
+            # configuration that binds it. A cycle whose work needs a worker is refused at
+            # creation when the agent that would ask for it says ``none``.
+            remote_execution=self._bound_remote_execution(),
+            # #3261: the LLM this process's own port binds and the models it lists. A cycle's
+            # creation checks each agent's model against this, not against the runtime's port.
+            llm=await self._llm_report(),
         )
         logger.debug(
             "Heartbeat sent", extra={"agent_id": self.agent_id, "state": self._lifecycle_state}
         )
+
+
+#: How often the heartbeat asks the agent's LLM port for its models (#3261): soon enough that
+#: an engine switch the agent wasn't recreated for is read within minutes.
+LLM_LISTING_EVERY_S = 120.0
+#: The longest a listing may hold a heartbeat.
+LLM_LISTING_TIMEOUT_S = 5.0
+
+
+async def _listed_models(port: Any) -> tuple[list[str] | None, str | None]:
+    """The model names ``port`` lists, or ``None`` and why it couldn't (#3261)."""
+    try:
+        if not port.supports(LLMCapability.MODEL_LISTING):
+            return None, "its provider lists no models"
+        raw = await asyncio.wait_for(port.list_available_models(), LLM_LISTING_TIMEOUT_S)
+    except TimeoutError:
+        return None, f"the listing didn't answer within {LLM_LISTING_TIMEOUT_S:g}s"
+    except Exception as exc:  # noqa: BLE001 — an unreachable engine is what the report says
+        return None, f"{type(exc).__name__}: {exc}"[:300]
+    return sorted({m.name for m in raw if m.name}), None
+
+
+def _endpoint(url: str | None) -> str | None:
+    """``url`` without its credentials, query or fragment: where the port sends its calls."""
+    if not url:
+        return None
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    port = f":{parts.port}" if parts.port else ""
+    return f"{parts.scheme}://{host}{port}{parts.path}" if parts.scheme else url.split("?")[0]
 
 
 def setup_signal_handlers(runner: AgentRunner) -> None:
@@ -1288,6 +1411,32 @@ def setup_signal_handlers(runner: AgentRunner) -> None:
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, lambda s=sig: handle_signal(s))
+
+
+def _reply_metadata(correlation_id: Any, envelope_metadata: Any) -> dict[str, Any]:
+    """A reply's metadata: its correlation, and the send it answers, echoed from the envelope
+    (#2932). The runtime's reply router resolves a waiter only for the send it registered."""
+    metadata: dict[str, Any] = {"correlation_id": correlation_id}
+    dispatch = (
+        (envelope_metadata or {}).get(DISPATCH_ID_METADATA_KEY)
+        if isinstance(envelope_metadata, dict)
+        else None
+    )
+    if dispatch:
+        metadata[DISPATCH_ID_METADATA_KEY] = dispatch
+    return metadata
+
+
+def _answering(reply: str, envelope_metadata: Any) -> str:
+    """``reply``, a recorded reply message, restamped as the answer to this send (#2932, #1929)."""
+    import json
+
+    message = json.loads(reply)
+    message["metadata"] = {
+        **(message.get("metadata") or {}),
+        **_reply_metadata((message.get("metadata") or {}).get("correlation_id"), envelope_metadata),
+    }
+    return json.dumps(message)
 
 
 def _resolve_role() -> str | None:

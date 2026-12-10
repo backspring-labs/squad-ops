@@ -5,7 +5,8 @@ Cycle API routes (SIP-0064 §9.3).
 import json
 import logging
 import uuid
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -37,12 +38,18 @@ from squadops.api.runtime.deps import (
     get_cycle_registry,
     get_deploy_registry,
     get_flow_executor,
+    get_health_checker,
     get_llm_port,
     get_memory_records,
     get_memory_store,
     get_project_registry,
     get_reference_resolvers,
+    get_remote_execution,
+    get_sandbox_client,
+    get_source_repository,
     get_squad_profile_port,
+    get_tool_authorities,
+    get_worker_registry,
 )
 from squadops.auth.models import AuditEvent, Identity, Scope
 from squadops.campaigns.change_request import load_stored_change_request
@@ -55,6 +62,14 @@ from squadops.campaigns.proposal_rating import (
 )
 from squadops.capabilities.context_assembly import authoring_seam_of
 from squadops.capabilities.handlers.planning.proposal import CHANGE_REQUEST_ARTIFACT_TYPE
+from squadops.capabilities.skillsets import packaged_skillsets
+from squadops.capabilities.tool_checks import (
+    AgentReport,
+    authorization_findings,
+    availability_findings,
+    required_tools,
+)
+from squadops.cycles.agent_llm import AgentLLMReader
 from squadops.cycles.check_tooling import resolve_provisioned_tooling
 from squadops.cycles.contract_derivation import (
     ContractDerivationError,
@@ -62,13 +77,17 @@ from squadops.cycles.contract_derivation import (
     load_seeded_manifest_content,
 )
 from squadops.cycles.cycle_outcome import resolve_cycle_outcome
+from squadops.cycles.development_pin import (
+    derived_profile_at_pin,
+    development_profile_pin,
+    pinned_overrides,
+)
 from squadops.cycles.implementation_plan import ImplementationPlan
 from squadops.cycles.lifecycle import compute_config_hash
 from squadops.cycles.models import (
     ArtifactRef,
     Cycle,
     CycleStatus,
-    DerivedProfileNotFoundError,
     Gate,
     InheritedBaselineNotFoundError,
     PreflightRejectedError,
@@ -86,26 +105,40 @@ from squadops.cycles.models import (
 from squadops.cycles.preflight import (
     Finding,
     PreflightDecision,
+    agent_model_decision,
     bind_mode_authoring_decision,
     builder_build_profile_decision,
     combine,
+    development_profile_known_decision,
     fault_injection_decision,
     memory_declaration_decision,
     model_availability_decision,
     model_registration_decision,
     required_check_tooling_decision,
     required_roles_decision,
+    scripted_squad_decision,
+    skillset_coverage_decision,
     source_backed_stack_decision,
     stack_development_profile_decision,
 )
 from squadops.cycles.replay import check_replay_compatibility, parse_replay_declaration
+from squadops.cycles.skillset_content import keep_skillset_content
+from squadops.cycles.skillset_coverage import (
+    AUTHORIZATION,
+    CoverageFinding,
+    cycle_coverage,
+    finding_code,
+)
+from squadops.cycles.skillset_record import skillset_record_and_content
 from squadops.cycles.vault_reads import retrieve_or_absent
 from squadops.events.types import EventType
+from squadops.llm.script import ScriptLibrary
 from squadops.memory.pinning import cycle_binding, pin_standalone_cycle
 from squadops.memory.records import RecordRefused, Source, SourceKind
 from squadops.memory.reference_binding import bound_for_cycle
 from squadops.memory.task_instructions import admitted, requested_references
 from squadops.ports.llm.provider import LLMCapability
+from squadops.ports.tool_authority import ToolAuthorityPort
 from squadops.projects.source_context import (
     CAMPAIGN_BRANCH,
     PROJECT_BASELINE,
@@ -117,7 +150,11 @@ from squadops.projects.verification import SOURCE_VERIFICATION_TYPE
 from squadops.sandbox.environment import get_environment_contract
 from squadops.sandbox.main import sandbox_config_from_env
 from squadops.sandbox.preflight import sandbox_environment_decision
-from squadops.stacks.development_profiles import blueprint_development_profile
+from squadops.stacks.development_profiles import (
+    DEVELOPMENT_PROFILES,
+    ProfileSelection,
+    effective_development_profile,
+)
 
 if TYPE_CHECKING:
     from squadops.campaigns.campaign_branch import CampaignHead
@@ -151,6 +188,19 @@ async def _pulled_model_names(port: Any | None) -> list[str] | None:
         logger.info("preflight_model_list_unverifiable", extra={"error": str(exc)})
         return None
     return [m.name for m in raw if m.name]
+
+
+async def _agent_model_decision(
+    profile: SquadProfile, agent_llm: AgentLLMReader | None
+) -> PreflightDecision:
+    """Each enabled agent's model against the LLM that agent reports it binds (#3261). A runtime
+    that keeps no agent reports (``agent_llm`` is ``None``) checks only its own port, as before."""
+    if agent_llm is None:
+        return PreflightDecision()
+    reports = {
+        a.agent_id: await agent_llm(a.agent_id) for a in profile.agents if a.enabled and a.model
+    }
+    return agent_model_decision(profile, reports)
 
 
 async def _sandbox_preflight_decision() -> PreflightDecision:
@@ -191,6 +241,100 @@ async def _sandbox_preflight_decision() -> PreflightDecision:
     )
 
 
+@dataclass(frozen=True)
+class ToolPreflight:
+    """What the tool checks read (SIP-0116 §8): each provider's registered authority, the worker
+    registry, and the sandbox client. Absent, a tool is unauthorized or unavailable, by name."""
+
+    authorities: Mapping[str, ToolAuthorityPort] = field(default_factory=dict)
+    worker_registry: Any | None = None
+    sandbox_client: Any | None = None
+    #: #3159: the runtime's own way to a worker, ``None`` when it binds none. A worker's tool is
+    #: unavailable without it, whatever the registry lists.
+    remote_execution: Any | None = None
+    #: #3235: each agent's own report of the remote execution it binds, read by its id. The
+    #: agent that runs a worker's tool asks through its own port, which the runtime's says
+    #: nothing of. ``None`` on a runtime that keeps no agent reports.
+    agent_report: AgentReport | None = None
+    project_id: str | None = None
+    #: SIP-0116 §17n (#3042): what an authority's ``ProductView`` is read from. The cycle's pinned
+    #: source (``None`` on a sample application, so its authorities are given no view), the
+    #: managed clone and registry the checkout reads, the vault a carried change request is in,
+    #: and the cycle's execution overrides, which carry it.
+    source_context: Any | None = None
+    source_repository: Any | None = None
+    project_registry: Any | None = None
+    artifact_vault: Any | None = None
+    execution_overrides: Mapping[str, Any] = field(default_factory=dict)
+
+
+async def _tool_preflight_decision(
+    profile: SquadProfile, config: dict, tools: ToolPreflight
+) -> PreflightDecision:
+    """SIP-0116 §9's authorization and availability outcomes, one finding each. A profile this
+    deployment doesn't hold is refused by its own decision, and has no tools to check."""
+    if effective_development_profile(config) not in DEVELOPMENT_PROFILES:
+        return PreflightDecision()
+    catalog = packaged_skillsets()
+    required = required_tools(cycle_coverage(profile, config, catalog), catalog)
+    if not required:
+        return PreflightDecision()
+    asked = any(
+        r.tool.location not in ("agent", "sandbox") and r.tool.provider in tools.authorities
+        for r in required
+    )
+    product, unreadable = await _product_for(tools) if asked else (None, None)
+    findings = (
+        [CoverageFinding(AUTHORIZATION, unreadable)]
+        if unreadable is not None
+        else await authorization_findings(
+            required,
+            tools.authorities,
+            project_id=tools.project_id,
+            config=config,
+            product=product,
+        )
+    ) + await availability_findings(
+        required,
+        worker_registry=tools.worker_registry,
+        sandbox_client=tools.sandbox_client,
+        remote_execution=tools.remote_execution,
+        agent_report=tools.agent_report,
+        # #3475: a worker's tool counts only on a worker holding the place the Project pins.
+        place=product.place if product is not None else "",
+    )
+    return PreflightDecision(
+        blocking=tuple(
+            Finding(code=finding_code(f.kind), severity="block", message=f.message)
+            for f in findings
+        )
+    )
+
+
+async def _product_for(tools: ToolPreflight) -> tuple[Any, str | None]:
+    """The cycle's product as its tools' authorities are shown it (§17n), and why it can't be
+    read when it can't: a refusal, never a view of nothing. ``None`` with no reason on a cycle
+    that runs on no repository-backed product."""
+    if tools.source_context is None:
+        return None, None
+    # deferred (pair): squadops.execution loads this route's package through the executor
+    from squadops.execution.product_view import ProductUnreadable, product_view
+
+    try:
+        return (
+            await product_view(
+                tools.source_context,
+                execution_overrides=tools.execution_overrides,
+                repository=tools.source_repository,
+                registry=tools.project_registry,
+                vault=tools.artifact_vault,
+            ),
+            None,
+        )
+    except ProductUnreadable as e:
+        return None, f"the product's authorities can't be asked: {e}"
+
+
 async def _run_create_preflight(
     llm_port: Any | None,
     profile: SquadProfile,
@@ -198,6 +342,8 @@ async def _run_create_preflight(
     *,
     campaign_cycle: bool,
     source_backed: bool = False,
+    tools: ToolPreflight | None = None,
+    agent_llm: AgentLLMReader | None = None,
 ) -> tuple[Finding, ...]:
     """SIP-0095 create-time preflight: fail fast BEFORE persist/dispatch.
 
@@ -222,17 +368,32 @@ async def _run_create_preflight(
         # emission outside the fill slots, surfacing as "the plan claims nothing" a full
         # framing workload later.
         stack_development_profile_decision(config),
+        # SIP-0116 §10: the profile a cycle runs under is recorded at creation, so a name this
+        # deployment doesn't hold is refused here rather than at the first task that reads it.
+        development_profile_known_decision(config),
         # #2437: a builder squad with a build step and no build_profile fails the moment
         # implementation starts (#392), after the whole framing workload. Fail in seconds.
         builder_build_profile_decision(profile, config, source_backed=source_backed),
+        # SIP-0116 §9: the agent each responsibility routes to carries the skillsets the
+        # development profile requires, or the cycle is refused here with what is missing.
+        skillset_coverage_decision(profile, config, packaged_skillsets()),
+        # SIP-0116 §8, §9 (phase 4): each tool the work requires is within the authority that
+        # governs it and has a provider that can run it now.
+        await _tool_preflight_decision(profile, config, tools or ToolPreflight()),
         # SIP-0112 E.4.3: an external product's cycle starts from its tree, never a stack's.
         source_backed_stack_decision(config, source_backed=source_backed),
         model_availability_decision(profile, await _pulled_model_names(llm_port)),
+        # #3261 (SIP-0095 §15a): each agent binds its own LLM port, so its model is checked
+        # against what that agent lists too. The runtime's port says nothing of an agent's.
+        await _agent_model_decision(profile, agent_llm),
         # #1145: pulled is not the same as registered. A model the backend serves but
         # MODEL_SPECS does not know runs with the overflow guard disabled and a
         # different completion budget than a registered model on the same capability —
         # silently, until it shows up as an odd result in a measurement window.
         model_registration_decision(profile),
+        # #2495: a scripted squad names a script the deploy holds, at the version it holds; a
+        # script no agent reads is refused, so a model run is never labelled scripted.
+        scripted_squad_decision(profile, config, ScriptLibrary.packaged()),
         # SIP-0096 §6.5: a required check whose tooling is knowably absent is a
         # create-time reject, never a mid-run blocked_unverified surprise.
         required_check_tooling_decision(
@@ -250,7 +411,9 @@ async def _run_create_preflight(
         memory_declaration_decision(config, campaign_cycle=campaign_cycle),
     )
     if decision.rejected:
-        raise PreflightRejectedError(decision.summary())
+        raise PreflightRejectedError(
+            decision.summary(), codes=tuple(f.code for f in decision.blocking)
+        )
     for w in decision.warnings:
         logger.warning(
             "cycle_create_preflight_warning", extra={"code": w.code, "detail": w.message}
@@ -319,43 +482,19 @@ async def _seed_derived_contract(
         ) from exc
 
 
-def _pin_blueprint_conventions(
+def _pin_development_profile(
     body: CycleCreateRequest, profile: "DerivedProfile | None"
-) -> str | None:
-    """Pin the development profile of the blueprint a product was made from (SIP-0112 H.13).
+) -> ProfileSelection | None:
+    """Pin the development profile a product's cycle runs under (SIP-0112 H.13, H.26) on
+    ``body``'s ``execution_overrides``, as ``development_profile_pin`` names it. A Campaign's size
+    preflight names it through the same function (SIP-0116 §17m).
 
-    A product's cycle runs under the default profile unless something names another, and that is
-    ``python_cli``, so a frontend change on a FastAPI and React product was given a Python
-    package's prompts and a Python-only source filter. The derived profile at the pin names the
-    blueprint the product follows (contract 8's ``blueprint``), and that blueprint's development
-    profile is pinned in ``execution_overrides``, as ``_seed_derived_contract`` pins its
-    ``contract_ref``: one value on the cycle record, read by every task, retry and repair through
-    ``effective_development_profile``. It seeds nothing (``seeds_skeleton``).
-
-    Each task is then shown the blueprint's conventions for a product, never its test placement,
-    which the product's runners give (``source_repository_section``). Nothing is pinned:
-    - for no profile at the pin, or no blueprint, or one whose profile says nothing for a product
-      (``blueprint_development_profile``): the default stands, as in 2.4;
-    - where the request already names a ``development_profile``: the operator's choice stands, as
-      a supplied ``contract_ref`` does;
-    - for a cycle with no implementation plan. Only the plan's tasks are shown the product, with
-      its runners, so a plan-less task under the blueprint's profile would be given the profile's
-      prose for the skeleton, and its test placement with it.
-
-    Returns the profile pinned, or ``None``."""
-    if profile is None:
-        return None
-    name = blueprint_development_profile(profile.blueprint_stack)
-    if not name:
-        return None
+    Returns what was selected, or ``None``."""
     overrides = body.execution_overrides or {}
-    config = resolve_config(body.applied_defaults, overrides)
-    if config.get("development_profile"):
-        return None
-    if not (config.get("implementation_plan") or config.get("typed_acceptance")):
-        return None
-    body.execution_overrides = {**overrides, "development_profile": name}
-    return name
+    selection = development_profile_pin(resolve_config(body.applied_defaults, overrides), profile)
+    if selection is not None:
+        body.execution_overrides = pinned_overrides(overrides, selection)
+    return selection
 
 
 async def _validate_replay_declaration(
@@ -443,6 +582,23 @@ class CreationPorts:
     #: Where a campaign cycle's own bindings of its campaign's pinned instructions are recorded
     #: when the campaign launches it (SIP-0110 §5ad). Read by a launch only.
     memory_store: Any | None = None
+    #: SIP-0116 §8: each provider's authority over its operations, the worker registry and the
+    #: sandbox client, which a cycle's tools are checked against at creation. A runtime that
+    #: holds none of them refuses a cycle whose work requires a tool, by name.
+    tool_authorities: Mapping[str, Any] = field(default_factory=dict)
+    worker_registry: Any | None = None
+    sandbox_client: Any | None = None
+    #: #3159: the runtime's remote-execution port, ``None`` under ``remote_execution.provider
+    #: none``, where no operation is sent to a worker the registry lists.
+    remote_execution: Any | None = None
+    #: #3235: what each agent reports of its own remote-execution port, from its heartbeat.
+    agent_report: AgentReport | None = None
+    #: #3261: what each agent reports of its own LLM port, from its heartbeat.
+    agent_llm: AgentLLMReader | None = None
+    #: SIP-0116 §17n (#3042): the managed clone a repository-backed cycle's product is read from,
+    #: for the authorities its tools are checked against. Optional, as the vault is: a runtime
+    #: with none refuses a tool whose authority asks for the product, naming why.
+    source_repository: Any | None = None
 
     @classmethod
     def of_request(cls, request: Request) -> "CreationPorts":
@@ -463,6 +619,13 @@ class CreationPorts:
             memory_records=get_memory_records(request),
             reference_resolvers=get_reference_resolvers(request),
             memory_store=optional(get_memory_store),
+            tool_authorities=get_tool_authorities(request),
+            worker_registry=get_worker_registry(request),
+            sandbox_client=get_sandbox_client(request),
+            remote_execution=get_remote_execution(request),
+            agent_report=optional(lambda r: get_health_checker(r).agent_remote_execution),
+            agent_llm=optional(lambda r: get_health_checker(r).agent_llm),
+            source_repository=optional(get_source_repository),
         )
 
 
@@ -627,21 +790,6 @@ async def require_inherited_baseline(registry: Any, context: ProjectSourceContex
         )
 
 
-async def derived_profile_at_pin(
-    registry: Any, context: ProjectSourceContext
-) -> "DerivedProfile | None":
-    """The derived profile at the Project's pin (contract 8), or ``None`` for a baseline captured
-    before profiles were. An increment pinned at its campaign branch's head reads it at the
-    Project's pin all the same, as SIP-0109 §24cd point 3 rules."""
-    try:
-        return await registry.get_derived_profile(
-            context.project_id,
-            at=(context.development_baseline_commit, context.development_configuration_revision),
-        )
-    except DerivedProfileNotFoundError:
-        return None
-
-
 async def require_no_blocking_gap(
     profile: "DerivedProfile | None",
     vault: Any | None,
@@ -668,7 +816,13 @@ async def require_no_blocking_gap(
         )
     plan = await _operator_plan(vault, body)
     if plan is not None:
-        errors = plan.validate_blocking_gaps(profile)
+        # H.35 (#3155): an operator's plan is held to the owner's reserved paths here too.
+        # #3182: and to the product runners' collection, for a qa.test it carries.
+        errors = (
+            plan.validate_blocking_gaps(profile)
+            + plan.validate_reserved_paths(profile)
+            + plan.validate_qa_suite_collected(profile)
+        )
     else:
         errors = [
             f"blocking_gap: {g.id}{f' ({g.subject})' if g.subject else ''} stops all work: "
@@ -677,8 +831,8 @@ async def require_no_blocking_gap(
         ]
     if errors:
         raise ProjectStateConflictError(
-            f"Project {context.project_id}'s derived profile names a blocking gap this Cycle's "
-            "work meets: " + "; ".join(errors)
+            f"Project {context.project_id}'s derived profile refuses this Cycle's work "
+            "(a blocking gap it meets, or a path its owner reserves): " + "; ".join(errors)
         )
     return ()
 
@@ -737,12 +891,18 @@ async def prepare_cycle(
         gap_warnings = await require_no_blocking_gap(
             derived, ports.artifact_vault, source_context, body
         )
-        # SIP-0112 H.13: before the effective config is read, so preflight sees what dispatch runs.
-        pinned = _pin_blueprint_conventions(body, derived)
-        if pinned is not None:
+        # SIP-0112 H.13, H.26: before the effective config is read, so preflight sees what
+        # dispatch runs.
+        selected = _pin_development_profile(body, derived)
+        if selected is not None:
             logger.info(
-                "cycle_create_blueprint_conventions",
-                extra={"project_id": project_id, "development_profile": pinned},
+                "cycle_create_development_profile",
+                extra={
+                    "project_id": project_id,
+                    "development_profile": selected.name,
+                    "origin": selected.origin,
+                    "matched": selected.matched,
+                },
             )
 
     # Resolve squad profile snapshot
@@ -776,6 +936,20 @@ async def prepare_cycle(
         effective_config,
         campaign_cycle=campaign_id is not None,
         source_backed=source_context is not None,
+        tools=ToolPreflight(
+            authorities=ports.tool_authorities,
+            worker_registry=ports.worker_registry,
+            sandbox_client=ports.sandbox_client,
+            remote_execution=ports.remote_execution,
+            agent_report=ports.agent_report,
+            project_id=project_id,
+            source_context=source_context,
+            source_repository=ports.source_repository,
+            project_registry=ports.project_registry,
+            artifact_vault=ports.artifact_vault,
+            execution_overrides=body.execution_overrides or {},
+        ),
+        agent_llm=ports.agent_llm,
     )
 
     # SIP-0101 Slice 3: replay declaration validated + interim compatibility
@@ -799,6 +973,22 @@ async def prepare_cycle(
             extra={"project_id": project_id, "contract_ref": derived_ref},
         )
 
+    # SIP-0116 §10: recorded here, after the development profile is pinned and preflight has
+    # passed, from the configuration dispatch will read. The skills the assigned skillsets
+    # load are kept with the cycle before it is stored, so a stored cycle always has its copy.
+    skillset_record, skillset_content = skillset_record_and_content(
+        profile,
+        snapshot_hash,
+        resolve_config(applied_defaults, body.execution_overrides or {}),
+        packaged_skillsets(),
+    )
+    if skillset_content is not None:
+        await keep_skillset_content(
+            ports.artifact_vault,
+            project_id=project_id,
+            cycle_id=cycle_id,
+            document=skillset_content,
+        )
     cycle = Cycle(
         cycle_id=cycle_id,
         project_id=project_id,
@@ -826,6 +1016,7 @@ async def prepare_cycle(
         kind=kind,
         increment_id=increment_id,
         source_context=source_context,
+        skillset_record=skillset_record,
     )
     return PreparedCycle(
         cycle,
@@ -1021,7 +1212,8 @@ async def list_cycles(
     )
     # The page's runs in one read (#1976): one query per cycle made a page of 500 cost 501.
     runs = await registry.list_runs_for_cycles([c.cycle_id for c in cycles])
-    return [cycle_to_response(c, runs[c.cycle_id]) for c in cycles]
+    ends = await registry.get_cycle_ends([c.cycle_id for c in cycles])
+    return [cycle_to_response(c, runs[c.cycle_id], ends.get(c.cycle_id)) for c in cycles]
 
 
 @router.get("/{cycle_id}", dependencies=[Depends(require_scopes(Scope.CYCLES_READ))])
@@ -1034,7 +1226,8 @@ async def get_cycle(request: Request, project_id: str, cycle_id: str) -> CycleRe
     # kept out of the list path to avoid a per-cycle query), the same
     # derive-on-read pattern as the cycle status above.
     outcome = await resolve_cycle_outcome(registry, cycle_id)
-    return cycle_to_response(cycle, runs, cycle_outcome=outcome)
+    end = await registry.get_cycle_end(cycle_id)
+    return cycle_to_response(cycle, runs, end, cycle_outcome=outcome)
 
 
 @router.get("/{cycle_id}/assessment", dependencies=[Depends(require_scopes(Scope.CYCLES_READ))])

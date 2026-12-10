@@ -32,7 +32,13 @@ from squadops.capabilities.handlers.cross_cycle_lessons import cross_cycle_lesso
 from squadops.capabilities.handlers.increment_test_scope import increment_test_scope_section
 from squadops.capabilities.handlers.prior_cycle import prior_cycle_section
 from squadops.capabilities.handlers.prompt_guard import _guard_prompt_size
-from squadops.capabilities.handlers.source_repository import source_repository_section
+from squadops.capabilities.handlers.skills import skills_section
+from squadops.capabilities.handlers.source_repository import (
+    product_conventions_template,
+    qa_test_prompt_variant,
+    source_backed,
+    source_repository_section,
+)
 from squadops.capabilities.handlers.task_instructions import (
     project_instructions_section,
     task_instructions_section,
@@ -89,7 +95,12 @@ from squadops.capabilities.handlers.cycle.validation import (
     _classify_file,
     _detect_stubs,
 )
-from squadops.capabilities.handlers.fenced_parser import extract_fenced_files
+from squadops.capabilities.handlers.emitted_deletions import (
+    DeletionReading,
+    read_deletions,
+    without_removed,
+)
+from squadops.capabilities.handlers.fenced_parser import extract_fenced_files, fence_language
 from squadops.capabilities.handlers.probe_runner import probe_check_rows, run_probes
 from squadops.capabilities.handlers.stub_detection import (
     detect_self_mocking_tests,
@@ -102,7 +113,12 @@ from squadops.capabilities.handlers.test_runner import (
     failed_tests_pass_row,
     run_build_validation,
 )
-from squadops.capabilities.qa_prompt_contents import qa_test_prompt_contents, source_files
+from squadops.capabilities.qa_prompt_contents import (
+    VALIDATION_PLAN,
+    qa_test_prompt_contents,
+    source_files,
+    validation_plan,
+)
 from squadops.capabilities.qa_run_tree import suite_run_tree
 from squadops.capabilities.reasoning_policy import reasoning_kwargs, resolve_reasoning_level
 from squadops.capabilities.verification_scaffold_fill import (
@@ -117,6 +133,8 @@ from squadops.capabilities.verification_scaffold_fill import (
 )
 from squadops.cycles.contract_expectations import expectation_lines, prose_criteria
 from squadops.cycles.failure_evidence import failing_case_lines
+from squadops.cycles.luau_client_spec import is_client_spec_file
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES, ArtifactType
 from squadops.cycles.patch_verification import (
     RETAKE_EVALUATED_REVISION_KEY,
     candidate_revision_id,
@@ -492,8 +510,11 @@ class _ScaffoldFill(_WholeFileTests):
 
 
 def _extracted_type(filename: str) -> str:
-    """An extracted file's artifact type: a test, or the proposal outlet's block (#1884)."""
-    return QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE if is_outlet_file(filename) else "test"
+    """An extracted file's artifact type: a test, the proposal outlet's block (#1884), or a
+    client spec (SIP-0118 R5.19). The last two are stored and never files of a tree."""
+    if is_outlet_file(filename):
+        return QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE
+    return ArtifactType.CLIENT_SPEC if is_client_spec_file(filename) else "test"
 
 
 def _outlet_error(outlet: list[dict]) -> str | None:
@@ -584,6 +605,39 @@ class _QAEmission:
     artifacts: list[dict[str, Any]]
     evidence_extra: dict[str, Any]
     retake_form: dict[str, Any] | None
+    #: #2612: the removals the emission makes, each judged against the view and the qa grant.
+    removals: DeletionReading = DeletionReading()
+
+
+def _test_report_lines(test_result: RunTestsResult) -> list[str]:
+    """``test_report.md``. A suite left to the product's runner has no result of its own to report: an
+    exit code of -1 and an error read as a failure it hasn't had (#2949)."""
+    report_lines = [
+        "# Test Execution Report\n",
+        f"**Result:** {test_result.summary}\n",
+        *(
+            ()
+            if test_result.left_to_the_product_runner
+            else (f"**Exit code:** {test_result.exit_code}\n",)
+        ),
+        f"**Test files:** {test_result.test_file_count}\n",
+        f"**Source files:** {test_result.source_file_count}\n",
+    ]
+    if test_result.uncollected_test_files:
+        # SIP-0104 roll 1: a suite the runner never collected verifies nothing while
+        # the collected ones read green. Named in the report a human actually reads.
+        report_lines.append(
+            f"\n**{UNCOLLECTED_REPORT_LABEL}** "
+            + ", ".join(f"`{p}`" for p in test_result.uncollected_test_files)
+            + "\n"
+        )
+    if test_result.stdout:
+        report_lines.append(f"\n## stdout\n\n```\n{test_result.stdout}\n```\n")
+    if test_result.stderr:
+        report_lines.append(f"\n## stderr\n\n```\n{test_result.stderr}\n```\n")
+    if test_result.error and not test_result.left_to_the_product_runner:
+        report_lines.append(f"\n## Error\n\n{test_result.error}\n")
+    return report_lines
 
 
 class QATestHandler(_CycleTaskHandler):
@@ -643,10 +697,14 @@ class QATestHandler(_CycleTaskHandler):
         checks: list[dict] = []
         missing: list[str] = []
 
+        # The files of the suite: never the outlet's block or a client spec, which no tree
+        # holds (SIP-0118 R5.19). A client spec's name holds "test", and an emission of one and
+        # nothing else has no suite.
+        suite = [a for a in artifacts if a.get("type") not in NEVER_IN_A_TREE_ARTIFACT_TYPES]
         if inputs.get("subtask_focus") is not None:
             # Focused mode: check expected artifacts
             expected = inputs.get("expected_artifacts", [])
-            artifact_names = [a.get("name", "") for a in artifacts]
+            artifact_names = [a.get("name", "") for a in suite]
             missing_files = [f for f in expected if f not in artifact_names]
             checks.append(
                 {
@@ -663,7 +721,7 @@ class QATestHandler(_CycleTaskHandler):
             # Legacy mode: at least one test file with content
             test_files = [
                 a
-                for a in artifacts
+                for a in suite
                 if "test" in a.get("name", "").lower()
                 and len(a.get("content", "")) > _STUB_THRESHOLD_BYTES
             ]
@@ -685,8 +743,8 @@ class QATestHandler(_CycleTaskHandler):
         if outlet_error is not None:
             checks.append({"check": OUTLET_CHECK, "passed": False, "reason": outlet_error})
 
-        # Non-stub check (both modes)
-        stubs = _detect_stubs([a for a in artifacts if a not in outlet])
+        # Non-stub check (both modes), on the files of the suite.
+        stubs = _detect_stubs(suite)
         checks.append(
             {
                 "check": "non_stub_files",
@@ -747,15 +805,6 @@ class QATestHandler(_CycleTaskHandler):
         )
         return source_files(inputs.get("artifact_contents", {}), capability)
 
-    @staticmethod
-    def _fence_lang(path: str) -> str:
-        """Return the appropriate code fence language for a file path."""
-        if path.endswith((".js", ".jsx", ".mjs")):
-            return "javascript"
-        if path.endswith((".ts", ".tsx")):
-            return "typescript"
-        return "python"
-
     def _build_user_prompt(
         self,
         prd: str,
@@ -774,7 +823,7 @@ class QATestHandler(_CycleTaskHandler):
         if sources:
             parts.append("\n\n## Source Files to Test\n")
             for path, code in sources.items():
-                lang = self._fence_lang(path)
+                lang = fence_language(path)
                 parts.append(f"\n### {path}\n```{lang}\n{code}\n```\n")
 
         parts.append(capability.test_prompt_supplement)
@@ -962,27 +1011,7 @@ class QATestHandler(_CycleTaskHandler):
             test_result.error,
         )
 
-        report_lines = [
-            "# Test Execution Report\n",
-            f"**Result:** {test_result.summary}\n",
-            f"**Exit code:** {test_result.exit_code}\n",
-            f"**Test files:** {test_result.test_file_count}\n",
-            f"**Source files:** {test_result.source_file_count}\n",
-        ]
-        if test_result.uncollected_test_files:
-            # SIP-0104 roll 1: a suite the runner never collected verifies nothing while
-            # the collected ones read green. Named in the report a human actually reads.
-            report_lines.append(
-                f"\n**{UNCOLLECTED_REPORT_LABEL}** "
-                + ", ".join(f"`{p}`" for p in test_result.uncollected_test_files)
-                + "\n"
-            )
-        if test_result.stdout:
-            report_lines.append(f"\n## stdout\n\n```\n{test_result.stdout}\n```\n")
-        if test_result.stderr:
-            report_lines.append(f"\n## stderr\n\n```\n{test_result.stderr}\n```\n")
-        if test_result.error:
-            report_lines.append(f"\n## Error\n\n{test_result.error}\n")
+        report_lines = _test_report_lines(test_result)
 
         report_artifact = {
             "name": "test_report.md",
@@ -1165,7 +1194,7 @@ class QATestHandler(_CycleTaskHandler):
         body = strip_edit_blocks(content) if parse.found else content
         whole = [
             art
-            for f in extract_fenced_files(shape.split(body))
+            for f in extract_fenced_files(shape.split(body), deletions_taken=True)
             if (art := shape.artifact_for(f)) is not None
         ]
         edited: list[dict] = []
@@ -1213,7 +1242,9 @@ class QATestHandler(_CycleTaskHandler):
         produced = {str(a["name"]) for a in edited} | {
             f["filename"]
             for f in extract_fenced_files(
-                shape.split(body), expected_artifacts=inputs.get("expected_artifacts")
+                shape.split(body),
+                expected_artifacts=inputs.get("expected_artifacts"),
+                deletions_taken=True,
             )
         }
         carried = (
@@ -1587,7 +1618,7 @@ class QATestHandler(_CycleTaskHandler):
         if artifact_contents:
             parts.append("\n### Source Artifacts to Test\n")
             for name, content in artifact_contents.items():
-                lang = self._fence_lang(name)
+                lang = fence_language(name)
                 parts.append(f"**{name}:**\n```{lang}\n{content}\n```\n")
 
         # The "ONLY" clause is the direct negation of fill mode: it forbids emitting
@@ -1612,7 +1643,7 @@ class QATestHandler(_CycleTaskHandler):
         # competes with — so the concrete example is the non-fill path's alone.
         expected = [str(e) for e in (inputs.get("expected_artifacts") or []) if str(e).strip()]
         example = (
-            f"```{self._fence_lang(expected[0])}:{expected[0]}```"
+            f"```{fence_language(expected[0])}:{expected[0]}```"
             if expected and not fill_mode
             else "```<language>:<that file's own path>```"
         )
@@ -1850,6 +1881,7 @@ class QATestHandler(_CycleTaskHandler):
         if isinstance(emission, HandlerResult):
             return emission
         evidence_extra = emission.evidence_extra
+        inputs = without_removed(inputs, emission.removals.accepted)
 
         # SIP-0086: Output validation + self-evaluation
         output_validation_enabled = resolved_config.get("output_validation", False)
@@ -1937,7 +1969,7 @@ class QATestHandler(_CycleTaskHandler):
                 user_prompt = f"{user_prompt}\n{prior_section}"
             # SIP-0112 E.4.3: a source-backed run's test author is shown the product it changes.
             repository_section = await source_repository_section(
-                getattr(context.ports, "request_renderer", None), inputs
+                getattr(context.ports, "request_renderer", None), inputs, task_type=self._task_type
             )
             if repository_section:
                 user_prompt = f"{user_prompt}\n{repository_section}"
@@ -1952,6 +1984,12 @@ class QATestHandler(_CycleTaskHandler):
             )
             if project_section:
                 user_prompt = f"{user_prompt}{project_section}"
+            # SIP-0116 §7: this task's skills, after its project's instructions and before the lessons.
+            equipment_section = await skills_section(
+                getattr(context.ports, "request_renderer", None), inputs
+            )
+            if equipment_section:
+                user_prompt = f"{user_prompt}{equipment_section}"
             # SIP-0110 §0.9: the lessons approved for this task, in a slot of their own. The
             # section opens with its own paragraph break.
             lessons_section = await cross_cycle_lessons_section(
@@ -1966,8 +2004,11 @@ class QATestHandler(_CycleTaskHandler):
         else:
             # Legacy monolithic prompt path (unchanged)
 
-            # Resolve plan artifacts with vault fallback (D3)
-            val_plan = await self._resolve_with_vault_fallback(inputs, "validation_plan")
+            # The plan the budget counted (#2809), else the vault's when the resolution didn't
+            # select it (D3).
+            val_plan = validation_plan(inputs.get("artifact_contents") or {})
+            if val_plan is None:
+                val_plan = await self._resolve_with_vault_fallback(inputs, VALIDATION_PLAN)
             # What the prompt shows, apart from the tree the suite runs on (#2815).
             sources = self._get_source_artifacts(inputs)
 
@@ -2039,8 +2080,13 @@ class QATestHandler(_CycleTaskHandler):
         # externalized owner of task-content guidance — not inline literals.
         # SIP-0108 §10m: the identity layer is what the process IS (``context.role_id``); the
         # task-type fragment is the step's and is unchanged.
+        # #3147: a product that tests only with Luau runners is given the fragment written for
+        # its runner. Every other run keeps the task type's own, byte for byte.
         assembled = context.ports.prompt_service.assemble(
-            context.role_id, "agent_start", task_type=TaskType.QA_TEST
+            context.role_id,
+            "agent_start",
+            task_type=TaskType.QA_TEST,
+            variant=qa_test_prompt_variant(inputs),
         )
         system_prompt = assembled.content
 
@@ -2125,8 +2171,19 @@ class QATestHandler(_CycleTaskHandler):
                 start_time, inputs, "the re-take's edits were refused", outputs=retake_refused
             )
         extracted = extract_fenced_files(
-            shape.split(content), expected_artifacts=inputs.get("expected_artifacts")
+            shape.split(content),
+            expected_artifacts=inputs.get("expected_artifacts"),
+            deletions_taken=True,
         )
+        # #2612: a qa step removes only a test the product's runners hold; one refused fails the
+        # emission, named.
+        removals = read_deletions(
+            shape.split(content), inputs, self._task_type, (f["filename"] for f in extracted)
+        )
+        if removals.refused:
+            return self._fail_result(
+                start_time, inputs, removals.error(), outputs=removals.outputs()
+            )
         # #924: the three outcomes below are indistinguishable afterwards, and P3 renders
         # a REJECTED fill as the same failing state as a MISSING one — so "the author
         # emitted nothing", "the author emitted fills that were refused", and "the author
@@ -2143,7 +2200,7 @@ class QATestHandler(_CycleTaskHandler):
             inputs.get("expected_artifacts"),
             shape.scaffold_bound,
         )
-        if not extracted and not shape.has_fills() and not retake_edited:
+        if not extracted and not shape.has_fills() and not retake_edited and not removals.found:
             return self._no_fenced_blocks_result(start_time, inputs, content, response, chat_kwargs)
 
         artifacts = [
@@ -2168,6 +2225,7 @@ class QATestHandler(_CycleTaskHandler):
             artifacts=artifacts,
             evidence_extra=evidence_extra,
             retake_form=retake_form,
+            removals=removals,
         )
 
     async def _validate_suite(
@@ -2373,6 +2431,8 @@ class QATestHandler(_CycleTaskHandler):
 
         if test_result.tests_passed:
             test_suffix = ", all tests passed"
+        elif test_result.left_to_the_product_runner:
+            test_suffix = f", {test_result.summary}"
         elif test_result.executed:
             test_suffix = f", tests failed (exit code {test_result.exit_code})"
         else:
@@ -2393,6 +2453,7 @@ class QATestHandler(_CycleTaskHandler):
                 "summary": test_result.summary,
             },
             "prompt_provenance": self._prompt_provenance(assembled, rendered),
+            **emission.removals.outputs(),
         }
 
         # Phase 6: outcome classification, and the validation evidence on BOTH branches
@@ -2464,22 +2525,41 @@ class QATestHandler(_CycleTaskHandler):
         capability_name: str,
         inputs: dict[str, Any] | None = None,
     ) -> tuple[Any, str]:
-        """Build the QA prompt via renderer or fallback. Returns (rendered, user_prompt)."""
+        """Build the QA prompt via renderer or fallback. Returns (rendered, user_prompt).
+
+        SIP-0112 H.29: a plan-less task of a repository-backed product is shown the product as a
+        plan's task is (``source_repository_section``: its map, its conventions, how it is checked
+        and where its runners find a test), and none of the prose a sample application's skeleton
+        is described by: the scaffold's harness, and the profile's test supplement where the view
+        shows the stack's conventions for a product in its place."""
         rendered = None
         renderer = getattr(context.ports, "request_renderer", None)
         if renderer is not None:
+            task_inputs = inputs or {}
             variables: dict[str, str] = {
                 "prd": prd,
-                "test_supplement": capability.test_prompt_supplement,
+                "test_supplement": (
+                    ""
+                    if product_conventions_template(task_inputs)
+                    else capability.test_prompt_supplement
+                ),
             }
             if val_plan:
                 variables["validation_plan"] = f"\n\n## Validation Plan\n\n{val_plan}"
             if sources:
                 source_parts = ["\n\n## Source Files to Test\n"]
                 for path, code in sources.items():
-                    lang = self._fence_lang(path)
+                    lang = fence_language(path)
                     source_parts.append(f"\n### {path}\n```{lang}\n{code}\n```\n")
                 variables["source_files"] = "\n".join(source_parts)
+            if not source_backed(task_inputs):
+                harness = await renderer.render("request.qa_test_scaffold_harness_block", {})
+                variables["scaffold_harness_section"] = harness.content
+            repository = await source_repository_section(
+                renderer, task_inputs, task_type=self._task_type
+            )
+            if repository:
+                variables["source_repository_section"] = repository
             variables["prior_outputs"] = self._format_prior_outputs(prior_outputs)
             # SIP-0110 Appendix A §3.6 (#2674): this task's instructions and its project's, before
             # the lessons, as the focused path shows them. None handed renders the prompt unchanged.
@@ -2489,6 +2569,10 @@ class QATestHandler(_CycleTaskHandler):
             project = await project_instructions_section(renderer, inputs or {})
             if project:
                 variables["project_instructions_section"] = project
+            # SIP-0116 §7: this task's skills, after its project's instructions and before the lessons.
+            skills = await skills_section(renderer, inputs or {})
+            if skills:
+                variables["skills_section"] = skills
             # SIP-0110 §0.9 (#2509): the lessons approved for this task, in a slot of their own, as
             # the other build-authoring seams show them. None supplied renders the prompt unchanged.
             lessons = await cross_cycle_lessons_section(renderer, inputs or {})

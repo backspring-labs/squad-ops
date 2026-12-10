@@ -34,6 +34,12 @@ _UNWIRED = {
     "binding_fill": None,
     # SIP-0109 §24co: what renders a product's routes; ``None``, each one blocks.
     "route_renderer": None,
+    # SIP-0115 §5.2: where a goal-set Campaign's proposal reads its goal set; ``None``, nowhere.
+    "goal_set_registry": None,
+    # SIP-0117 (#3053, #3044): how the runtime reaches a worker; ``None``, readings not executed.
+    "remote_execution": None,
+    "worker_registry": None,
+    "agent_report": None,
 }
 _REQUIRED = (*_UNWIRED, "task_timeout")
 

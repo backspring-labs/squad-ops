@@ -160,6 +160,7 @@ _C = AttributionClass
 #: names ``RejectionClassifier`` records. Listed, not introspected, so a new validator fails the
 #: drift test until someone declares what its refusal shows.
 PLAN_VALIDATORS: tuple[str, ...] = (
+    "validate_against_offered",
     "validate_against_profile",
     "validate_blocking_gaps",
     "validate_build_config",
@@ -174,11 +175,15 @@ PLAN_VALIDATORS: tuple[str, ...] = (
     "validate_increment_criterion_files",
     "validate_increment_footprint",
     "validate_increment_frozen_files",
+    "validate_increment_scenario_files",
     "validate_manifest_plan_consistency",
     "validate_module_existence",
+    "validate_operation_tasks",
     "validate_qa_artifact_ownership",
+    "validate_qa_suite_collected",
     "validate_qa_suite_namespace",
     "validate_qa_tasks_author_a_suite",
+    "validate_reserved_paths",
     "validate_unique_expected_artifacts",
 )
 
@@ -527,8 +532,30 @@ class TerminalKind(StrEnum):
     #: #2553: a handler refused its task's inputs (``INPUT_REFUSAL_EVIDENCE`` on its reply), and
     #: the run ended at once, since the same envelope is refused every time.
     INPUT_REFUSED = "input_refused"
+    #: #2890 (SIP-0109 §24cz): a repository-backed increment's criterion already passes on its
+    #: campaign branch's head, read as soon as the qa task's test for it existed, before the run
+    #: delivered. The run ended there: nothing it built can make that criterion discriminate.
+    CRITERIA_NOT_CHECKABLE = "criteria_not_checkable"
+    #: SIP-0116 §17o: a task's model answered with a stop one of its skills declares
+    #: (``SKILL_STOP_EVIDENCE`` on its reply), and the run ended at once: the work as asked is
+    #: one its equipment refuses, so a re-ask or a repair would ask for the refused thing again.
+    SKILL_STOPPED = "skill_stopped"
     COMPLETED = "completed"
     OTHER = "other"
+
+
+#: SIP-0116 §8 (#3036): the ``failure_classification`` of an ``infrastructure_failed`` run ended at
+#: dispatch because no provider could run an operation task's tool. The Campaign's relaunch
+#: budget (#3045) keys on this, never on the reason's words.
+WORKER_UNAVAILABLE = "worker_unavailable"
+#: #3118 (SIP-0112 H.32): the ``failure_classification`` of an ``input_refused`` run ended at
+#: dispatch because a task's tree would carry more than a resolution's limit. It would every time.
+CONTENTS_OVER_LIMIT = "contents_over_limit"
+#: #3120: the ``failure_classification``s of an ``infrastructure_failed`` run ended at dispatch
+#: because a file of a task's tree couldn't be read from the vault, by how it failed.
+ARTIFACT_MISSING = "artifact_missing"
+ARTIFACT_UNREADABLE = "artifact_unreadable"
+ARTIFACT_UNRETRIEVED = "artifact_unretrieved"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -668,6 +695,19 @@ def _single_class(contributions: Iterable[Contribution]) -> AttributionClass:
     return classes.pop() if len(classes) == 1 else AttributionClass.UNATTRIBUTED
 
 
+#: The terminal kinds whose primary is the kind alone, with every failure event contributing: the
+#: raise site declared the cause when it ended the run. #2890's criteria-not-checkable ending reads
+#: the criteria as the fault, not the work (SIP-0109 §24ct, §24cz).
+_PRIMARY_DECLARED_BY_KIND: dict[TerminalKind, AttributionClass] = {
+    TerminalKind.RUN_TIME_BUDGET_EXCEEDED: AttributionClass.BUDGET_EXHAUSTION,
+    TerminalKind.INFRASTRUCTURE_FAILED: AttributionClass.ENVIRONMENT_OR_INFRASTRUCTURE_FAILURE,
+    TerminalKind.INPUT_REFUSED: AttributionClass.INPUT_CONTRACT_FAILURE,
+    TerminalKind.CRITERIA_NOT_CHECKABLE: AttributionClass.CRITERIA_OR_CONTRACT_FAILURE,
+    # SIP-0116 §17o: what was asked is at fault, as an uncheckable criterion is, not the work.
+    TerminalKind.SKILL_STOPPED: AttributionClass.CRITERIA_OR_CONTRACT_FAILURE,
+}
+
+
 def attribute(terminal: TerminalEvidence) -> Attribution:
     """The primary disposition — the terminal evidence of the final state transition — and
     everything earlier as contributing, ordered by run, round, task and check (SIP-0108 §4.2).
@@ -717,14 +757,8 @@ def attribute(terminal: TerminalEvidence) -> Attribution:
             )
             for e in terminal.failure_events
         ]
-    elif kind == TerminalKind.RUN_TIME_BUDGET_EXCEEDED:
-        primary = AttributionClass.BUDGET_EXHAUSTION
-        contributing = events
-    elif kind == TerminalKind.INFRASTRUCTURE_FAILED:
-        primary = AttributionClass.ENVIRONMENT_OR_INFRASTRUCTURE_FAILURE
-        contributing = events
-    elif kind == TerminalKind.INPUT_REFUSED:
-        primary = AttributionClass.INPUT_CONTRACT_FAILURE
+    elif kind in _PRIMARY_DECLARED_BY_KIND:
+        primary = _PRIMARY_DECLARED_BY_KIND[kind]
         contributing = events
     elif kind == TerminalKind.COMPLETED and terminal.verdict == _VERDICT_ACCEPTED:
         return Attribution(primary=None, contributing=())

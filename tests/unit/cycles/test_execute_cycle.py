@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from adapters.noop.ports import NoOpFailurePatternRecall, NoOpProposalEvidence
+from squadops.cycles.failure_attribution import TerminalKind
 from squadops.cycles.models import (
     ArtifactRef,
     Cycle,
@@ -25,6 +26,7 @@ from squadops.cycles.models import (
     RunStatus,
     TaskFlowPolicy,
 )
+from squadops.cycles.run_loop_summary import RunTerminalDecision
 from squadops.events.types import EventType
 
 pytestmark = [pytest.mark.domain_orchestration]
@@ -781,7 +783,7 @@ class TestInterWorkloadGates:
         await executor.execute_cycle("cyc_001", "run_001")
 
         executor._cycle_completion.end.assert_awaited_once_with(
-            "cyc_001", proposal, CycleStopReason.GATE_FAILED
+            "cyc_001", proposal, CycleStopReason.GATE_FAILED, detail=None
         )
         mock_registry.create_run.assert_not_called()
 
@@ -829,6 +831,58 @@ class TestInterWorkloadGates:
         heard = executor._campaign_progress.cycle_ended.await_args.args
         assert (heard[1].status, heard[2]) == ("cancelled", CycleStopReason.RUN_CANCELLED)
         assert not [r for r in caplog.records if r.levelname == "ERROR"]
+        mock_registry.create_run.assert_not_called()
+
+    async def test_a_gate_that_cant_read_a_recorded_artifact_ends_the_cycle_as_the_environments(
+        self, executor, mock_registry, caplog
+    ):
+        """#3128 (SIP-0109 §24ei): enters at ``execute_cycle`` with the real gate and the real
+        completion boundary. The framing run completed, and the gate's read of one of its
+        artifacts fails. Bugs caught: the ref skipped, so the gate found "no plan" and rejected
+        it for the squad to re-roll; the raise recorded as ``gate_failed``, which a Campaign
+        reads as its plan stopped at the gate; and the artifact named only in a log line, so
+        the ending the Campaign re-hears from can't say which one it was."""
+        import dataclasses
+        import logging
+
+        from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
+
+        cycle = dataclasses.replace(
+            _make_cycle(
+                workload_sequence=[
+                    {"type": "framing", "gate": "progress_plan_review"},
+                    {"type": "implementation"},
+                ]
+            ),
+            campaign_id="cmp_001",
+        )
+        mock_registry.get_cycle.return_value = cycle
+        framing = dataclasses.replace(
+            _make_run("run_001", 1, "completed", "framing"), artifact_refs=("art_lost",)
+        )
+        mock_registry.get_run.return_value = framing
+        executor._artifact_vault.retrieve = AsyncMock(
+            side_effect=ConnectionError("the vault didn't answer")
+        )
+        executor._campaign_progress = AsyncMock()
+
+        with caplog.at_level(logging.ERROR):
+            await executor.execute_cycle("cyc_001", "run_001")
+
+        [recorded] = [c.args[0] for c in mock_registry.record_cycle_end.await_args_list]
+        assert recorded == RecordedEnd(
+            "cyc_001",
+            "run_001",
+            CycleStopReason.GATE_INPUT_UNAVAILABLE,
+            "an artifact of the run its gate reads (artifact art_lost) couldn't be read from "
+            "the vault (artifact_unretrieved): ConnectionError: the vault didn't answer. The "
+            "run's record names it, so it is never treated as absent",
+        )
+        heard = executor._campaign_progress.cycle_ended.await_args.args
+        assert (heard[1].run_id, heard[2]) == ("run_001", CycleStopReason.GATE_INPUT_UNAVAILABLE)
+        messages = [r.getMessage() for r in caplog.records]
+        assert "inter_workload_gate_input_unavailable" in messages
+        assert "inter_workload_gate_failed" not in messages
         mock_registry.create_run.assert_not_called()
 
     async def test_no_gate_skips_polling(self, executor, mock_registry, mock_event_bus):
@@ -1418,6 +1472,82 @@ class TestRefinementArtifactWriting:
         # Both workloads executed
         assert executor.execute_run.await_count == 2
         mock_registry.create_run.assert_called_once()
+
+
+class TestAnApprovalReadBeforeItsPromotion:
+    """#3034: the decision's recorder writes the decision, then promotes the run's artifacts, and
+    the gate reads the decision as soon as it is written. ``cyc_bdd75601c397`` read it in between:
+    its implementation run was forwarded no plan and refused, with the plan in the framing run's
+    artifacts. Each test enters at ``execute_cycle`` with a real vault holding the framing run's
+    plan as the recorder has not yet promoted it, and reads the next workload's forwarding as
+    ``execute_run`` gets it."""
+
+    @staticmethod
+    async def _a_framing_run_with_an_unpromoted_plan(executor, mock_registry, tmp_path, decision):
+        from adapters.cycles.filesystem_artifact_vault import FilesystemArtifactVault
+
+        vault = FilesystemArtifactVault(tmp_path)
+        executor._artifact_vault = vault
+        plan = _make_artifact_ref(
+            "art_plan", artifact_type="control_implementation_plan", promotion_status="working"
+        )
+        await vault.store(plan, b"version: 1\n")
+        mock_registry.get_cycle.return_value = _make_cycle(
+            workload_sequence=[
+                {"type": "framing", "gate": "progress_plan_review"},
+                {"type": "implementation"},
+            ]
+        )
+        run1 = _make_run("run_001", 1, "completed", "framing")
+        run1_decided = _make_run(
+            "run_001",
+            1,
+            "completed",
+            "framing",
+            gate_decisions=(_gate_decision("progress_plan_review", decision),),
+        )
+        run2 = _make_run("run_002", 2, "completed", "implementation")
+        mock_registry.get_run.side_effect = [run1, run1, run1_decided, run2]
+        mock_registry.list_runs.side_effect = [[run1_decided], [run1_decided]]
+        mock_registry.create_run.side_effect = lambda r: r
+        return vault
+
+    @pytest.mark.parametrize(
+        "decision",
+        [GateDecisionValue.APPROVED, GateDecisionValue.APPROVED_WITH_REFINEMENTS],
+    )
+    async def test_the_next_workload_is_forwarded_the_plan(
+        self, executor, mock_registry, tmp_path, decision
+    ):
+        """Bug caught: the forwarding listed the run's promoted artifacts before any was
+        promoted, so ``plan_artifact_refs`` was empty and the implementation run refused."""
+        vault = await self._a_framing_run_with_an_unpromoted_plan(
+            executor, mock_registry, tmp_path, decision
+        )
+
+        with patch.object(asyncio, "sleep", new_callable=AsyncMock):
+            await executor.execute_cycle("cyc_001", "run_001")
+
+        forwarded = executor.execute_run.await_args_list[-1].kwargs["forwarding_overrides"]
+        assert forwarded["plan_artifact_refs"] == ["art_plan"]
+        assert forwarded["prior_workload_artifact_refs"] == ["art_plan"]
+        assert (await vault.get_metadata("art_plan")).promotion_status == "promoted"
+
+    async def test_a_rejection_promotes_nothing_and_starts_no_run(
+        self, executor, mock_registry, tmp_path
+    ):
+        """Bug caught: a gate that promoted on any decision would promote a rejected run's
+        plan, which a later retry's forwarding would then carry."""
+        vault = await self._a_framing_run_with_an_unpromoted_plan(
+            executor, mock_registry, tmp_path, GateDecisionValue.REJECTED
+        )
+
+        with patch.object(asyncio, "sleep", new_callable=AsyncMock):
+            await executor.execute_cycle("cyc_001", "run_001")
+
+        assert (await vault.get_metadata("art_plan")).promotion_status == "working"
+        assert executor.execute_run.await_count == 1
+        mock_registry.create_run.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -2429,6 +2559,86 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
         assert end.last_run_status == runs[last_run].status
         assert end.last_run_terminal == "the terminal"
 
+    @pytest.mark.parametrize(
+        ("kind", "reason"),
+        [
+            (TerminalKind.CRITERIA_NOT_CHECKABLE, "criteria_not_checkable"),
+            (TerminalKind.SKILL_STOPPED, "skill_stopped"),
+            (TerminalKind.OTHER, "single_workload_ended"),
+        ],
+    )
+    async def test_a_single_workload_run_s_declared_ending_is_the_cycle_s(
+        self, executor, mock_registry, kind, reason
+    ):
+        """#2946: a campaign's repair is a single-workload cycle. Its run declared the head already
+        meets a criterion, the cycle recorded ``single_workload_ended``, and the campaign read a
+        ``blocked_unverified`` assessment and escalated at row 9 instead of proposing at row 19."""
+        runs = {"run_001": _make_run("run_001", 1, "failed", "implementation")}
+        ends = self._drive(
+            executor, mock_registry, sequence=[{"type": "implementation"}], runs=runs
+        )
+        mock_registry.get_run_loop_summary.return_value = MagicMock(
+            terminal=RunTerminalDecision(kind=kind)
+        )
+
+        await executor.execute_cycle("cyc_001", "run_001")
+
+        (end,) = ends
+        assert end.stopped_because == reason
+        recorded = mock_registry.record_cycle_end.await_args.args[0]
+        assert recorded.stopped_because == reason
+
+    @pytest.mark.parametrize(
+        ("kind", "stop", "detail"),
+        [
+            (
+                TerminalKind.SKILL_STOPPED,
+                {
+                    "skillset": "garden",
+                    "skill": "pruning",
+                    "opening": "no cut:",
+                    "line": "no cut: the branch is bare",
+                },
+                "garden/pruning: no cut: the branch is bare",
+            ),
+            (
+                TerminalKind.SKILL_STOPPED,
+                {
+                    "skillset": "garden",
+                    "skill": "pruning",
+                    "opening": "no cut:",
+                    "line": "no cut: " + "x" * 500,
+                },
+                ("garden/pruning: no cut: " + "x" * 500)[:400],
+            ),
+            (TerminalKind.SKILL_STOPPED, None, None),
+            (TerminalKind.CRITERIA_NOT_CHECKABLE, None, None),
+        ],
+        ids=[
+            "the-skill-and-its-line",
+            "a-long-line-is-bounded",
+            "no-stop-carried",
+            "another-ending",
+        ],
+    )
+    async def test_a_stopped_run_s_ending_names_the_skill_and_its_line(
+        self, executor, mock_registry, kind, stop, detail
+    ):
+        """SIP-0109 §24ew (#3496), entered at ``execute_cycle``. Bug caught: a Campaign paused on
+        skill stops in a row whose decision row says only ``skill_stopped``, so the owner asked
+        to resume can't tell which skill refused or what it said without reading a run's
+        summary. And the detail invented for an ending that names nothing."""
+        runs = {"run_001": _make_run("run_001", 1, "failed", "proposal")}
+        self._drive(executor, mock_registry, sequence=[{"type": "proposal"}], runs=runs)
+        mock_registry.get_run_loop_summary.return_value = MagicMock(
+            terminal=RunTerminalDecision(kind=kind, skill_stop=stop)
+        )
+
+        await executor.execute_cycle("cyc_001", "run_001")
+
+        recorded = mock_registry.record_cycle_end.await_args.args[0]
+        assert recorded.detail == detail
+
 
 class TestARunThatDidNotCompleteEndsTheSequence:
     """#1754: the loop stopped only on a failed or cancelled run. A run that ``execute_run``
@@ -2564,3 +2774,103 @@ async def test_a_run_the_shutdown_interrupts_ends_no_cycle(executor, mock_regist
         await executor.execute_cycle("cyc_001", "run_001")
 
     executor._cycle_completion.end.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# #2931: an execution that raises outside a run ends its cycle
+# ---------------------------------------------------------------------------
+
+
+class TestAnEscapeOutsideARunEndsTheCycle:
+    """#2931. Entered at ``execute_cycle``, the call the campaign launcher's startup re-attach makes
+    (``CampaignLaunch._execute``). Before, an exception in the loop around the runs escaped to the
+    launcher, which only logged it: the re-attached run stayed ``running`` and its campaign waited."""
+
+    def _escaping(self, executor, mock_registry, run_status: str = "running"):
+        cycle = _make_cycle(workload_sequence=[{"type": "framing"}, {"type": "implementation"}])
+        mock_registry.get_cycle.return_value = cycle
+        mock_registry.get_cycle_end.return_value = None
+        live = _make_run("run_002", 2, run_status, "implementation")
+        mock_registry.list_runs.return_value = [
+            _make_run("run_001", 1, "completed", "framing"),
+            live,
+        ]
+        mock_registry.get_run.return_value = live
+        executor._starting_workload_index = AsyncMock(
+            side_effect=ValueError("metadata doesn't parse")
+        )
+        executor._cycle_completion = MagicMock(end=AsyncMock())
+        return live
+
+    async def test_the_live_run_fails_naming_the_escape_and_the_cycle_ends_run_failed(
+        self, executor, mock_registry
+    ):
+        """Bug caught: the run left ``running`` with no owner; the cycle never ended, so the
+        campaign never heard it; or the escape swallowed, so the launcher logged nothing."""
+        from squadops.cycles.cycle_end import CycleStopReason
+
+        live = self._escaping(executor, mock_registry)
+
+        with pytest.raises(ValueError, match="metadata doesn't parse"):
+            await executor.execute_cycle("cyc_001", "run_002", reentry=True)
+
+        mock_registry.update_run_status.assert_awaited_once_with(
+            "run_002",
+            RunStatus.FAILED,
+            failure_reason="the cycle's execution raised outside a run: ValueError: metadata "
+            "doesn't parse",
+        )
+        executor._cycle_completion.end.assert_awaited_once_with(
+            "cyc_001", live, CycleStopReason.RUN_FAILED
+        )
+
+    async def test_a_completed_run_is_left_completed_and_the_cycle_still_ends(
+        self, executor, mock_registry
+    ):
+        """A re-entry at a gate after a completed run. Bug caught: a completed run rewritten as
+        failed, or a cycle left without an ending because its run was already terminal."""
+        from squadops.cycles.cycle_end import CycleStopReason
+
+        done = self._escaping(executor, mock_registry, run_status="completed")
+
+        with pytest.raises(ValueError):
+            await executor.execute_cycle("cyc_001", "run_002", reentry=True)
+
+        mock_registry.update_run_status.assert_not_awaited()
+        executor._cycle_completion.end.assert_awaited_once_with(
+            "cyc_001", done, CycleStopReason.RUN_FAILED
+        )
+
+    @pytest.mark.parametrize("case", ["stopping", "already-ended", "cancelled"])
+    async def test_nothing_is_ended_when_the_escape_isnt_the_cycles_failure(
+        self, executor, mock_registry, case
+    ):
+        """Bug caught: a restart's own failure recorded as the run's (#1929: the re-attach then
+        skips it); a second ending written over a recorded one; or a cancellation read as a
+        failure."""
+        self._escaping(executor, mock_registry)
+        if case == "stopping":
+            executor._stopping = True
+        elif case == "already-ended":
+            mock_registry.get_cycle_end.return_value = object()
+        else:
+            executor._starting_workload_index = AsyncMock(side_effect=asyncio.CancelledError())
+
+        with pytest.raises((ValueError, asyncio.CancelledError)):
+            await executor.execute_cycle("cyc_001", "run_002", reentry=True)
+
+        mock_registry.update_run_status.assert_not_awaited()
+        executor._cycle_completion.end.assert_not_awaited()
+
+    async def test_a_failure_while_ending_is_logged_and_the_escape_still_raises(
+        self, executor, mock_registry, caplog
+    ):
+        """Bug caught: the ending's own failure replacing the escape, so the launcher logs the
+        wrong error, or nothing."""
+        self._escaping(executor, mock_registry)
+        executor._cycle_completion.end.side_effect = RuntimeError("pool closed")
+
+        with pytest.raises(ValueError, match="metadata doesn't parse"):
+            await executor.execute_cycle("cyc_001", "run_002", reentry=True)
+
+        assert any(r.getMessage() == "cycle_execution_escape_not_ended" for r in caplog.records)

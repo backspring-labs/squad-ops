@@ -21,6 +21,7 @@ from adapters.auth.keycloak.authz_adapter import KeycloakAuthzAdapter
 from adapters.cycles.factory import create_project_registry
 from adapters.cycles.memory_campaign_registry import MemoryCampaignRegistry
 from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
+from adapters.remote_execution.memory_worker_registry_store import MemoryWorkerRegistryStore
 from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.campaigns import campaigns_router
 from squadops.auth.models import Identity, IdentityType, Role, scopes_for_roles
@@ -32,7 +33,12 @@ from squadops.campaigns.models import (
     CycleKind,
     LaunchRequest,
 )
+from squadops.llm.script import script_version
+from squadops.remote_execution.registry import WorkerRegistry
+from squadops.remote_execution.workers import OperationState, OwnerCancelled
+from tests.fixtures.merge_decisions import merge_decisions_yaml
 from tests.unit.campaigns.builders import cycle_for, move, quiet_box
+from tests.unit.remote_execution.registry_contract import Clock, owned, request
 
 pytestmark = pytest.mark.auth
 
@@ -185,7 +191,8 @@ async def test_only_the_managing_seats_start_a_campaign(world, role):
 
 async def test_the_supervisor_cannot_lift_the_owners_own_pause(world):
     """#1940: the supervisor lifts its own pause, not the owner's. Bug caught: the manage scope
-    letting the supervisor resume a campaign the owner held. Refused before anything is written."""
+    letting the supervisor resume a campaign the owner held. Since §24da the refusal is recorded
+    (every refused operator resume is a control-log row), and the state does not move."""
     _create(world)
     await world.campaigns.transition("cmp_api000000001", move(CampaignState.CALIBRATING, "k-run"))
     assert _control(world, "pause", "k-owner-pause").status_code == 200
@@ -195,9 +202,16 @@ async def test_the_supervisor_cannot_lift_the_owners_own_pause(world):
     refused = _control(world, "resume", "k-sup-resume")
 
     error = refused.json()["detail"]["error"]
-    assert (refused.status_code, error["code"]) == (403, "OWNER_AUTHORITY_REQUIRED")
+    assert (refused.status_code, error["code"]) == (403, "RESUME_NOT_DELEGATED")
     assert "paused by the owner" in error["message"]
-    assert len(await world.campaigns.control_log("cmp_api000000001")) == rows
+    log = await world.campaigns.control_log("cmp_api000000001")
+    assert len(log) == rows + 1
+    assert (log[-1].outcome, log[-1].refusal, log[-1].actor) == (
+        "refused",
+        "resume_not_delegated",
+        "ripley",
+    )
+    assert (await world.campaigns.get_campaign("cmp_api000000001")).state is CampaignState.PAUSED
     world.as_(_identity(Role.ADMIN))
     assert _control(world, "resume", "k-owner-resume").status_code == 200
 
@@ -217,6 +231,60 @@ async def test_the_creation_row_records_the_definition_file_and_a_replay_needs_t
     assert created.binding == {"definition": sent}
     assert (again.status_code, again.json()["replayed"]) == (201, True)
     assert other_file.status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("declared", "status"),
+    [(["in_cycle_failure", "launch_blocked"], 201), (["security_finding"], 422), (["anything"], 422)],
+)  # fmt: skip
+def test_unattended_resume_is_declared_at_creation_and_an_unknown_class_refused(
+    world, declared, status
+):
+    """SIP-0109 §24da: the declaration enters at creation and reads back from the campaign; a
+    class outside the table (a never-class among them) is a 422 and creates nothing. Bug caught:
+    the DTO dropping the field, so a granted campaign is stored with nothing delegated, or one
+    stored with a class no rule knows."""
+    resp = _create(world, policy={**_POLICY, "unattended_resume": declared})
+
+    assert resp.status_code == status, resp.json()
+    read = world.client.get("/api/v1/campaigns/cmp_api000000001")
+    if status == 201:
+        assert read.json()["policy"]["unattended_resume"] == declared
+    else:
+        assert "not an escalation class" in resp.json()["detail"]["error"]["message"]
+        assert read.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("named", "status", "says"),
+    [
+        ("held", 201, None),
+        ("shelf-gone@0123456789ab", 422, "entry 1: no script 'shelf-gone'"),
+        ("shelf-c1@0123456789ab", 422, "entry 1: the cycle pinned shelf-c1@0123456789ab"),
+    ],
+)
+def test_llm_scripts_are_declared_at_creation_and_one_the_deploy_lacks_refused(
+    world, tmp_path, monkeypatch, named, status, says
+):
+    """SIP-0109 §24dt: a scripted campaign's scripts enter at creation and read back in order; one
+    this deploy doesn't hold, or holds at another version, is a 422 and creates nothing. Bug
+    caught: the DTO dropping the field, so a scripted campaign is stored with no scripts and its
+    first launch refused; or a script the deploy lacks found only at that launch."""
+    raw = b"script: shelf-c1\nanswers:\n  - {task_type: development.develop, occurrence: 1, call: 1, content: x}\n"
+    (tmp_path / "shelf-c1.yaml").write_bytes(raw)
+    monkeypatch.setattr("squadops.llm.script.PACKAGED_SCRIPTS_DIR", tmp_path)
+    held = f"shelf-c1@{script_version(raw)}"
+    declared = [held if named == "held" else named]
+
+    resp = _create(world, policy={**_POLICY, "llm_scripts": declared})
+
+    assert resp.status_code == status, resp.json()
+    read = world.client.get("/api/v1/campaigns/cmp_api000000001")
+    if status == 201:
+        assert read.json()["policy"]["llm_scripts"] == declared
+    else:
+        assert says in resp.json()["detail"]["error"]["message"]
+        assert read.status_code == 404
 
 
 def test_a_definition_with_a_malformed_hash_is_a_422_and_creates_nothing(world):
@@ -404,6 +472,151 @@ async def test_abort_cancels_the_launched_cycle_by_the_existing_path(world):
     assert (resp["campaign"]["state"], resp["campaign"]["outcome"]) == ("completed", "aborted")
 
 
+async def test_abort_stops_the_campaigns_remote_operations_whatever_cycle_asked(world):
+    """SIP-0117 R5.30 (#3236), entered at the abort route. Bug caught (2026-11-19): the aborted
+    Campaign's play stayed with the worker and ran to its end. Two ways it happens: the running
+    cycle's cancel didn't reach its operations, and a cycle that had already ended is cancelled
+    by nothing, so a play it left out runs on."""
+    _create(world)
+    await world.campaigns.transition(
+        "cmp_api000000001",
+        move(CampaignState.CALIBRATING, "k-start", launch=LaunchRequest(CycleKind.CALIBRATION)),
+    )
+
+    async def build(intent):
+        return cycle_for(intent)
+
+    [launched] = await CampaignLauncher(
+        world.campaigns, world.cycles, build, actor="l1", box_verdict=quiet_box
+    ).drain()
+    registry = WorkerRegistry(MemoryWorkerRegistryStore(), clock=Clock())
+    world.client.app.state.worker_registry = registry
+    running_cycles = await owned(registry, launched.cycle_id, "cmp_api000000001")
+    ended_cycles = await owned(registry, "cyc_ended_before", "cmp_api000000001")
+    another_campaigns = await owned(registry, "cyc_elsewhere", "cmp_other")
+
+    resp = _control(world, "abort", "k-abort").json()
+
+    async def read(operation):
+        stored = await registry.operation(operation.operation_id)
+        return stored.state, stored.result.reason if stored.result else None
+
+    unclaimed = "cancelled before a worker claimed it"
+    # The running cycle's own cancel stopped its play, so the Campaign's pass found one left.
+    assert (resp["cancelled_cycles"], resp["remote_operations_cancelled"]) == (
+        [launched.cycle_id],
+        1,
+    )
+    assert await read(running_cycles) == (
+        OperationState.SETTLED,
+        f"{unclaimed}: cycle {launched.cycle_id} was cancelled",
+    )
+    assert await read(ended_cycles) == (
+        OperationState.SETTLED,
+        f"{unclaimed}: Campaign cmp_api000000001 was aborted",
+    )
+    assert await read(another_campaigns) == (OperationState.QUEUED, None)
+    asked_after = await registry.enqueue(
+        request(),
+        {"cycle_id": "cyc_new", "campaign_id": "cmp_api000000001"},
+        max_attempts=1,
+        only_with_worker=False,
+    )
+    assert isinstance(asked_after, OwnerCancelled)
+
+
+async def test_abort_goes_through_and_says_so_when_its_operations_couldnt_be_asked(world):
+    """The MacBook lane's review finding on #3256. Bug caught: an abort whose registry couldn't
+    be asked answering 0, as if no play were out."""
+
+    class Unreachable:
+        async def cancel_owned(self, *args, **kwargs):
+            raise ConnectionError("the pool is closed")
+
+    _create(world)
+    world.client.app.state.worker_registry = Unreachable()
+
+    resp = _control(world, "abort", "k-abort").json()
+
+    assert (resp["campaign"]["state"], resp["campaign"]["outcome"]) == ("completed", "aborted")
+    assert resp["remote_operations_cancelled"] is None
+    assert resp["remote_operations_cancel_failure"] == (
+        "the worker registry couldn't be asked (ConnectionError): see the log"
+    )
+
+
+async def test_abort_leaves_a_cycle_the_campaign_ended_at_the_gate(world):
+    """#3201: entered at the abort route. The campaign's increment cycle ended at the gate
+    (``revision_unavailable``: its proposal returned with no revision left), so its framing and
+    implementation workloads stay pending. Bug caught: the abort read it active by its pending
+    workloads and cancelled it, 40 minutes after it ended (rehearsal 3, ``cyc_929c449744f1``),
+    giving the cycle two endings. A second abort cancels nothing more."""
+    from squadops.api.routes.cycles.mapping import cycle_reading_of
+    from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
+    from squadops.cycles.models import Run
+
+    _create(world)
+    await world.campaigns.transition(
+        "cmp_api000000001",
+        move(
+            CampaignState.CALIBRATING,
+            "k-start",
+            launch=LaunchRequest(CycleKind.CALIBRATION),
+        ),
+    )
+    sequence = [
+        {"type": "proposal", "gate": "progress_increment_ruling"},
+        {"type": "framing", "gate": "progress_plan_review"},
+        {"type": "implementation"},
+    ]
+
+    async def build(intent):
+        return dataclasses.replace(
+            cycle_for(intent), applied_defaults={"workload_sequence": sequence}
+        )
+
+    [launched] = await CampaignLauncher(
+        world.campaigns, world.cycles, build, actor="l1", box_verdict=quiet_box
+    ).drain()
+    for n, status in ((1, "cancelled"), (2, "cancelled"), (3, "completed")):
+        await world.cycles.create_run(
+            Run(
+                run_id=f"run_proposal_{n}",
+                cycle_id=launched.cycle_id,
+                run_number=n,
+                status=status,
+                initiated_by="campaign",
+                resolved_config_hash="h",
+                workload_type="proposal",
+            )
+        )
+    await world.cycles.record_cycle_end(
+        RecordedEnd(launched.cycle_id, "run_proposal_3", CycleStopReason.REVISION_UNAVAILABLE)
+    )
+
+    resp = _control(world, "abort", "k-abort").json()
+
+    assert resp["cancelled_cycles"] == []
+    cycle = await world.cycles.get_cycle(launched.cycle_id)
+    assert not cycle.cancelled
+    reading = cycle_reading_of(
+        cycle,
+        await world.cycles.list_runs(launched.cycle_id),
+        await world.cycles.get_cycle_end(launched.cycle_id),
+    )
+    assert (reading.status.value, reading.recorded_ending, reading.conflict) == (
+        "failed",
+        CycleStopReason.REVISION_UNAVAILABLE,
+        None,
+    )
+    again = _control(world, "abort", "k-abort-2")
+    assert (again.status_code, again.json()["detail"]["error"]["details"]["refusal"]) == (
+        409,
+        "campaign_completed",
+    )
+    assert not (await world.cycles.get_cycle(launched.cycle_id)).cancelled
+
+
 async def test_abort_cancels_a_cycle_waiting_between_workloads(world):
     """#2214: entered at the abort route. The campaign's increment cycle has finished its proposal
     run, and its framing workload is pending: where a supervisor aborts from. Bug caught: the
@@ -565,7 +778,7 @@ async def test_the_supervisor_takes_and_returns_the_box_through_its_routes(world
 
     world.client.app.state.box_reader = QuietBox()
     await _at_the_gate(world)
-    world.as_(_identity(Role.CAMPAIGN_SUPERVISOR, user="crew"))
+    world.as_(_identity(Role.CAMPAIGN_SUPERVISOR, user="operator"))
     url = "/api/v1/campaigns/cmp_api000000001/lease"
 
     too_long = world.client.post(
@@ -580,7 +793,7 @@ async def test_the_supervisor_takes_and_returns_the_box_through_its_routes(world
     assert too_long.status_code == 422
     assert taken.status_code == 200
     assert (taken.json()["lease"]["held_by"], taken.json()["lease"]["supervisor_holds"]) == (
-        "crew",
+        "operator",
         True,
     )
     assert read.json()["supervisor_holds"] is True
@@ -667,6 +880,7 @@ async def _escalation(world: _World, *, ended: str | None) -> str:
         stack="fullstack_fastapi_react",
         refused_framing_runs=(),
         answered_on_record={},
+        merge_decisions=merge_decisions_yaml(),
     )
     opening = opening_transition(
         identity,

@@ -42,11 +42,13 @@ from squadops.capabilities.handlers.cycle.fill_mode_brief import (
     render_repair_fill_section,
 )
 from squadops.capabilities.handlers.cycle_tasks import _classify_file, _CycleTaskHandler
+from squadops.capabilities.handlers.emitted_deletions import read_deletions
 from squadops.capabilities.handlers.fenced_parser import extract_fenced_files
 from squadops.capabilities.handlers.increment_test_scope import (
     increment_test_scope_section,
     increment_views_section,
 )
+from squadops.capabilities.handlers.skills import skills_section
 from squadops.capabilities.handlers.task_instructions import (
     project_instructions_section,
     task_instructions_section,
@@ -62,6 +64,7 @@ from squadops.capabilities.verification_scaffold_fill import (
 )
 from squadops.cycles.contract_expectations import expectation_lines, prose_criteria
 from squadops.cycles.failure_evidence import failing_case_lines, failing_cases_from_evidence
+from squadops.cycles.luau_client_spec import is_client_spec_file
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.cycles.write_authorization import normalize_ws_path
 from squadops.stacks.development_profiles import (
@@ -91,7 +94,8 @@ def _artifacts_from_fenced_blocks(content: str, fallback_name: str) -> list[dict
     Falls back to a single markdown wrap when no fenced blocks are found
     so the LLM output is not silently dropped.
     """
-    extracted = extract_fenced_files(content)
+    # #2612: the repair handlers read the response's removals themselves (``read_deletions``).
+    extracted = extract_fenced_files(content, deletions_taken=True)
     if not extracted:
         return [
             {
@@ -271,7 +275,13 @@ class _RepairPromptMixin:
     context to the LLM. Used by both repair handlers below.
     """
 
+    #: Each handler declares its own, on `_CycleTaskHandler`'s field.
+    _task_type: str
+    _role: str
     _request_template_id = "request.cycle_repair_task"
+    #: #2813: a repair's call, its anchored-edit retry included, is refused by name over the
+    #: model's window rather than sent.
+    _guards_prompt_window = True
 
     def _build_render_variables(
         self,
@@ -349,6 +359,8 @@ class _RepairPromptMixin:
             # SIP-0110 §0.9: rendered in handle(); "" when no lesson was supplied.
             "task_instructions_section": str(inputs.get("task_instructions_section") or ""),
             "project_instructions_section": str(inputs.get("project_instructions_section") or ""),
+            # SIP-0116 §7.1: rendered in handle(); "" when the repair was handed no skill.
+            "skills_section": str(inputs.get("skills_section") or ""),
             "cross_cycle_lessons_section": str(inputs.get("cross_cycle_lessons_section") or ""),
             # SIP-0107 step 4: the anchored edit form, for the named files that already exist
             # in the workspace, and — on the one retry — why the previous edits were refused.
@@ -420,8 +432,12 @@ class _RepairPromptMixin:
         decision_section = decision_section_kind(inputs.get("correction_decision"))
         inputs = {**inputs, **(await self._render_output_form(context, inputs))}
         current = await self._render_current_files_section(context, inputs)
+        imported = await self._render_imported_files_section(context, inputs)
         if current:
-            inputs = {**inputs, "current_files_section": current}
+            inputs = {
+                **inputs,
+                "current_files_section": f"{current}\n\n{imported}" if imported else current,
+            }
         anchored, offered = await self._render_anchored_edit_section(context, inputs)
         if anchored:
             inputs = {**inputs, "anchored_edit_section": anchored}
@@ -433,6 +449,10 @@ class _RepairPromptMixin:
                 getattr(context.ports, "request_renderer", None), inputs
             ),
             "project_instructions_section": await project_instructions_section(
+                getattr(context.ports, "request_renderer", None), inputs
+            ),
+            # SIP-0116 §7.1: the skills of the step this repair revises, before the lessons.
+            "skills_section": await skills_section(
                 getattr(context.ports, "request_renderer", None), inputs
             ),
             # SIP-0110 §0.9: the lessons approved for this repair, in a slot of their own, apart
@@ -565,6 +585,23 @@ class _RepairPromptMixin:
         """The scaffold's shells, by path — the files a fill-mode repair fills by slot (§9.3)."""
         return scaffold_shell_paths(inputs)
 
+    async def _render_imported_files_section(
+        self, context: ExecutionContext, inputs: dict[str, Any]
+    ) -> str:
+        """The code a qa repair's suite calls, to read, or "". Non-qa roles, no import, no
+        renderer → "". Shown through ``repair_prompt_contents.imported_files``, which the composer
+        counts."""
+        if self._role != "qa":
+            return ""
+        shown = repair_prompt_contents.imported_files(inputs)
+        renderer = getattr(context.ports, "request_renderer", None)
+        if not shown or renderer is None:
+            return ""
+        rendered = await renderer.render(
+            "request.qa_test_repair_imported_files", {"imported_files": shown}
+        )
+        return rendered.content
+
     async def _render_current_files_section(
         self, context: ExecutionContext, inputs: dict[str, Any]
     ) -> str:
@@ -623,6 +660,31 @@ class _RepairPromptMixin:
         return rendered.content, offered
 
     def _artifacts_from_response(
+        self, content: str, inputs: dict[str, Any]
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """The response's files (``_files_from_response``), and its removals (#2612), judged
+        against the failed task's view under the repairing step's grant. A refused removal refuses
+        the repair, named, as a refused edit does; a response refused already is returned as is.
+        """
+        artifacts, outputs = self._files_from_response(content, inputs)
+        if "emission_failure" in outputs:
+            return artifacts, outputs
+        files = [a for a in artifacts if not a.get("emission_fallback")]
+        removals = read_deletions(
+            content, inputs, self._task_type, (str(a.get("name") or "") for a in files)
+        )
+        if not removals.found:
+            return artifacts, outputs
+        if removals.refused:
+            refused = removals.outputs()
+            refused["emission_failure"]["expected_artifacts"] = list(
+                inputs.get("expected_artifacts") or []
+            )
+            return [], {**outputs, **refused}
+        # The extraction fallback stands for "no file was emitted": a removal is what was.
+        return files, {**outputs, **removals.outputs()}
+
+    def _files_from_response(
         self, content: str, inputs: dict[str, Any]
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """Apply the response's anchored edits to the repair's base, or read it as before.
@@ -1385,7 +1447,7 @@ class QATestRepairHandler(_RepairPromptMixin, _CycleTaskHandler):
             for f in fills.fills
         ]
         rest = strip_fill_blocks(content) if fills.fills else content
-        if fill_artifacts and not extract_fenced_files(rest):
+        if fill_artifacts and not extract_fenced_files(rest, deletions_taken=True):
             return fill_artifacts
         return fill_artifacts + _artifacts_from_fenced_blocks(rest, self._artifact_name)
 
@@ -1394,13 +1456,22 @@ class QATestRepairHandler(_RepairPromptMixin, _CycleTaskHandler):
 
         #1884: a repair is not given the proposal outlet (the suite's author is). A
         ``proposed_behaviours.yaml`` in its emission is kept out of its artifacts, so it reaches
-        no tree, and its evidence names it."""
+        no tree, and its evidence names it.
+
+        SIP-0118 R5.19: nor is it given a client spec to write. One in its emission would be
+        typed as a test here and run with the suite, where the product's runner has no globals
+        for it, so it is kept out the same way and named."""
         if isinstance(result.outputs, dict):
             emitted = list(result.outputs.get("artifacts") or [])
             ignored = [a for a in emitted if is_outlet_file(str(a.get("name") or ""))]
             if ignored:
                 result.outputs["artifacts"] = [a for a in emitted if a not in ignored]
                 result.outputs["proposed_behaviours_ignored"] = [a["name"] for a in ignored]
+            emitted = list(result.outputs.get("artifacts") or [])
+            specs = [a for a in emitted if is_client_spec_file(str(a.get("name") or ""))]
+            if specs:
+                result.outputs["artifacts"] = [a for a in emitted if a not in specs]
+                result.outputs["client_specs_ignored"] = [a["name"] for a in specs]
         scaffold_input = inputs.get("verification_scaffold")
         if scaffold_input and isinstance(result.outputs, dict):
             artifacts, evidence = _merge_repair_fills(

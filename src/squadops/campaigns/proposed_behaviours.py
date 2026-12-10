@@ -18,10 +18,12 @@ from typing import Any
 
 import yaml
 
+from squadops.cycles.models import ArtifactType
+
 PROPOSED_BEHAVIOURS_FILENAME = "proposed_behaviours.yaml"
-#: Never a workspace type: ``delivered_tree.WORKSPACE_ARTIFACT_TYPES`` excludes it, and the
-#: correction runner's retest deny-list and ``failed_task_artifacts`` name it.
-QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE = "qa_proposed_behaviours"
+#: Never a file of a tree: one of ``cycles.models.NEVER_IN_A_TREE_ARTIFACT_TYPES``, which every
+#: path that lays artifacts into a tree reads.
+QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE = ArtifactType.QA_PROPOSED_BEHAVIOURS
 #: The validation row a malformed block raises, so a self-evaluation pass returns it.
 OUTLET_CHECK = "proposed_behaviours"
 MAX_ENTRIES = 10

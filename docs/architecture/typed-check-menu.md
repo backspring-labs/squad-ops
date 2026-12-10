@@ -25,6 +25,7 @@ Regenerate: `UPDATE_CHECK_MENU=1 pytest tests/unit/cycles/test_check_governance.
 | `function_defined` | authored | product | yes | yes | yes | yes | error |
 | `harness_boundary` | injected | suite | yes | yes | yes | yes | error |
 | `import_present` | authored | product | yes | yes | yes | yes | error |
+| `luau_compiles` | injected | product | yes | yes | yes | yes | error |
 | `module_imports` | authored | product | yes | yes | yes | yes | error |
 | `regex_match` | authored | product | yes | yes | yes | yes | error |
 | `undefined_names` | injected | product | yes | yes | yes | yes | error |
@@ -42,6 +43,11 @@ where a reader finds out. An undeclared gap fails
 |---|---|---|
 | `additive_containment` | `.py` | A pytest suite runs the application in-process through TestClient, so a live-server fetch is not its failure mode, and its containment is the harness boundary, the contract-assertion gate and the assertion-kind gate. The JS/TS rules would misread every Python suite as invoking nothing. |
 | `declared_imports` | `.py` | Python declares dependencies in requirements files, not a manifest beside the source, and resolution is environment-wide rather than per-directory. The equivalent check is a different check, not this one with another extension — no Python emission is silently less checked as a result, since undefined_names and the syntax gate both cover .py. |
+| `luau_compiles` | `.js` | It compiles Luau, with Luau's own compiler, and reads Luau's requires. Each of these languages has its own gates for the same faults: undefined_names and unterminated_source on all five, module_imports on Python and frontend_compiles on the frontend's four. No emission in them is checked less for this check's not reading it. |
+| `luau_compiles` | `.jsx` | It compiles Luau, with Luau's own compiler, and reads Luau's requires. Each of these languages has its own gates for the same faults: undefined_names and unterminated_source on all five, module_imports on Python and frontend_compiles on the frontend's four. No emission in them is checked less for this check's not reading it. |
+| `luau_compiles` | `.py` | It compiles Luau, with Luau's own compiler, and reads Luau's requires. Each of these languages has its own gates for the same faults: undefined_names and unterminated_source on all five, module_imports on Python and frontend_compiles on the frontend's four. No emission in them is checked less for this check's not reading it. |
+| `luau_compiles` | `.ts` | It compiles Luau, with Luau's own compiler, and reads Luau's requires. Each of these languages has its own gates for the same faults: undefined_names and unterminated_source on all five, module_imports on Python and frontend_compiles on the frontend's four. No emission in them is checked less for this check's not reading it. |
+| `luau_compiles` | `.tsx` | It compiles Luau, with Luau's own compiler, and reads Luau's requires. Each of these languages has its own gates for the same faults: undefined_names and unterminated_source on all five, module_imports on Python and frontend_compiles on the frontend's four. No emission in them is checked less for this check's not reading it. |
 
 ## Tooling each check needs, and where it is declared absent
 
@@ -56,10 +62,12 @@ emission, and it never reads as a pass.
 | check | tools |
 |---|---|
 | `frontend_compiles` | `npm` |
+| `luau_compiles` | `lune` |
 | `undefined_names` | `tsc` |
 
 | role | tool | why absent |
 |---|---|---|
+| `builder` | `lune` | The builder assembles packaging and emits no Luau, and a game squad has no builder (SIP-0118 R4.3), so luau_compiles never applies to its artifacts. The day an assemble emits a .luau file this entry must go and the role must provision it. |
 | `builder` | `npm` | The builder assembles packaging (Dockerfile, nginx, requirements) and emits no frontend source, so frontend_compiles never applies to its artifacts; its image declares no Node.js. Verified absent 2026-09-01 after the rebuild. The day an assemble emits a .js/.ts file this entry must go and the role must provision it. |
 | `builder` | `tsc` | Same as npm: no frontend emission from the builder, so undefined_names' tsc half never runs there. Declared rather than provisioned so the image stays what the role needs. |
 

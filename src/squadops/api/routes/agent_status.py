@@ -30,6 +30,18 @@ _STATUS = "/status"
 HEARTBEAT_PATH = router.prefix + _STATUS
 
 
+class AgentLLMStatus(BaseModel):
+    """What an agent's own LLM port binds and lists, in its heartbeat (#3261)."""
+
+    provider: str
+    #: Where the port sends its calls, without credentials.
+    endpoint: str | None = None
+    #: The models the port lists; None when it couldn't list them.
+    models: list[str] | None = None
+    #: Why it couldn't.
+    listing_error: str | None = None
+
+
 class AgentStatusCreate(BaseModel):
     agent_id: str
     lifecycle_state: str
@@ -37,6 +49,12 @@ class AgentStatusCreate(BaseModel):
     version: str | None = None
     # #1720: the commit the agent's image was built from (None when the build recorded none).
     revision: str | None = None
+    # #3235: the remote-execution provider the agent's own port binds (``none`` for no port).
+    # None from an agent built before agents reported it.
+    remote_execution: str | None = None
+    # #3261: what the agent's own LLM port binds and lists. None from an agent built before
+    # agents reported it.
+    llm: AgentLLMStatus | None = None
     tps: int = 0
     memory_count: int | None = None
     # Deprecated fields (ignored if present)
@@ -87,6 +105,8 @@ async def create_or_update_agent_status(
                     "current_task_id": agent_status.current_task_id,
                     "version": agent_status.version,
                     "revision": agent_status.revision,
+                    "remote_execution": agent_status.remote_execution,
+                    "llm": agent_status.llm.model_dump() if agent_status.llm else None,
                     "tps": agent_status.tps,
                     "memory_count": agent_status.memory_count,
                 }

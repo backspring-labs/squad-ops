@@ -1373,6 +1373,10 @@ class TestRunCompletionActivityWiring:
             proposal_evidence=NoOpProposalEvidence(),
             binding_fill=None,
             route_renderer=None,
+            goal_set_registry=None,
+            remote_execution=None,
+            worker_registry=None,
+            agent_report=None,
             focus_lease_port=focus_lease_port,
         )
 
@@ -1481,6 +1485,73 @@ class TestGateRejectsBuilderPlanWithoutBuildProfile:
             ["progress_plan_review"],
             gated_cycle,
         )
+
+
+class TestMidRunGateRefusesAContractTheCycleWasNotOffered:
+    """SIP-0116 §9 on the mid-run gate seam: the plan gate reads the cycle's skillset record.
+
+    Enters at ``_reject_unsatisfiable_plan_at_gate``, the seam the live run's gate calls, with
+    the plan read from the vault. Bug caught: ``validate_against_offered`` existing on the
+    plan while the gate never passes it the cycle's record, so a plan naming a contract no
+    agent supplies is admitted and its task fails at dispatch."""
+
+    _PLAN = TestGateRejectsBuilderPlanWithoutBuildProfile._BUILDER_PLAN_YAML.replace(
+        "    depends_on: []\n", "    depends_on: []\n    contract: fixture.packaging\n"
+    )
+    _OFFER = {
+        "contract": "fixture.packaging",
+        "mode": "",
+        "task_type": "builder.assemble",
+        "role": "builder",
+        "agent_id": "bob",
+        "skillset": "fixture-builder",
+    }
+
+    def _gated(self, cycle, offered):
+        import dataclasses
+
+        return dataclasses.replace(
+            cycle,
+            applied_defaults={
+                "implementation_plan": True,
+                "correction_steps": ["analyze", "decide", "repair"],
+            },
+            execution_overrides={"build_profile": "python_cli_builder"},
+            skillset_record={"base_set": {"version": "base@1"}, "offered": offered},
+        )
+
+    async def _gate(self, executor, cycle):
+        helper = TestGateRejectsBuilderPlanWithoutBuildProfile
+        await executor._reject_unsatisfiable_plan_at_gate(
+            helper._stored_plan_artifacts(),
+            helper._profile_with_builder(),
+            ["progress_plan_review"],
+            cycle,
+        )
+
+    async def test_an_unoffered_contract_is_refused_naming_the_validator(
+        self, executor, mock_vault, cycle
+    ):
+        from squadops.execution.execution_errors import _ExecutionError
+
+        mock_vault.retrieve.return_value = ("ref", self._PLAN.encode())
+
+        with pytest.raises(_ExecutionError) as refused:
+            await self._gate(executor, self._gated(cycle, offered=[]))
+
+        assert "`fixture.packaging` as `builder.assemble` for `builder` isn't offered" in str(
+            refused.value
+        )
+        assert refused.value.terminal == RunTerminalDecision(
+            kind=TerminalKind.PLAN_GATE_REFUSED, refused_validators=("validate_against_offered",)
+        )
+
+    async def test_the_same_plan_passes_where_the_record_offers_the_contract(
+        self, executor, mock_vault, cycle
+    ):
+        mock_vault.retrieve.return_value = ("ref", self._PLAN.encode())
+
+        await self._gate(executor, self._gated(cycle, offered=[self._OFFER]))
 
 
 class TestMidRunGateRejectsUnwinnableQaTask:
@@ -1992,12 +2063,12 @@ class TestARunStartsOnlyWhenALaunchCould:
         def lease(op, key, **extra):
             return CampaignTransition(
                 operation=op,
-                actor="crew",
+                actor="operator",
                 actor_role="campaign-supervisor",
                 reason="gate",
                 idempotency_key=key,
                 next_state=None,
-                binding={"held_by": "crew", **extra},
+                binding={"held_by": "operator", **extra},
             )
 
         await reg.change_box_lease(
@@ -2064,11 +2135,11 @@ class TestARunStartsOnlyWhenALaunchCould:
         assert waits == [[]]  # it waited once, and nothing had started the run
         assert (statuses[0], statuses[-1]) == (RunStatus.RUNNING, RunStatus.COMPLETED)
 
-    async def test_a_crew_model_left_resident_when_the_lease_returns_keeps_the_run_queued(
+    async def test_a_operator_model_left_resident_when_the_lease_returns_keeps_the_run_queued(
         self, executor, mock_registry, mock_queue, cycle
     ):
         """#1928: the framing run after a ruling waited only on the lease, so a release with the
-        crew's model still loaded started it beside that model. It waits for the unload now."""
+        operator's model still loaded started it beside that model. It waits for the unload now."""
         from squadops.campaigns.box import LaunchRefusal
 
         reg, release = await self._held()
@@ -2117,10 +2188,10 @@ class TestARunStartsOnlyWhenALaunchCould:
     @pytest.mark.parametrize(
         ("released", "resident", "reason"),
         [
-            (False, [], "the supervisor (crew) holds the box until"),
+            (False, [], "the supervisor (operator) holds the box until"),
             (True, ["llama3.1:8b"], "engine ollama has llama3.1:8b loaded, which the deploy"),
         ],
-        ids=["the lease held", "the lease returned with a crew model resident"],
+        ids=["the lease held", "the lease returned with an operator model resident"],
     )
     async def test_a_box_refused_past_one_full_lease_fails_the_run_unstarted(
         self, executor, mock_registry, cycle, released, resident, reason
@@ -2146,6 +2217,73 @@ class TestARunStartsOnlyWhenALaunchCould:
         failure = calls[-1].kwargs["failure_reason"]
         assert "waited 60s for the box, one full lease of its campaign" in failure
         assert reason in failure
+
+    @staticmethod
+    async def _operator_holds(reg, seconds: int):
+        from squadops.campaigns.box import OperatorLeaseChange, OperatorLeaseOperation
+
+        await reg.change_operator_lease(
+            OperatorLeaseChange(
+                operation=OperatorLeaseOperation.ACQUIRE, actor="ada", actor_role="admin",
+                reason="local model", idempotency_key=f"op{seconds}", expires_in_s=seconds,
+            ),
+            runs_in_flight=(),
+        )  # fmt: skip
+
+    @pytest.mark.parametrize(
+        ("renewed", "started"),
+        [(False, False), (True, True)],
+        ids=["the lease runs out first", "a renewal extends the wait"],
+    )
+    async def test_a_run_waits_out_the_operators_lease_and_a_renewal_extends_the_wait(
+        self, executor, mock_registry, mock_queue, cycle, renewed, started
+    ):
+        """§24dw (#2287), outside every campaign, where a run has no lease of its own to wait.
+        Bugs caught: a queued run refused at once though the operator said when it gives the box
+        back; a wait bound read once, so the operator's renewal fails a run that would start."""
+        from adapters.cycles.memory_campaign_registry import MemoryCampaignRegistry
+        from squadops.campaigns.box import OperatorLeaseChange, OperatorLeaseOperation
+
+        reg = MemoryCampaignRegistry()
+        await self._operator_holds(reg, 120)
+        executor._campaign_registry = reg
+        executor._box_verdict = self._verdict(reg, [])
+        self._in_campaign(mock_registry, cycle, None)
+        run = self._enforcing_transitions(mock_registry)
+        TestSequentialHappyPath._wire_canned_replies(mock_queue)
+        polls = []
+
+        async def sleep(_seconds):
+            lease = await reg.box_lease()
+            if not lease.operator_holds(datetime.now(UTC)):
+                return  # another sleeper
+            polls.append(1)
+            if renewed and len(polls) == 1:
+                await self._operator_holds(reg, 600)  # renewed at the first poll
+            elif renewed and len(polls) == 3:
+                await reg.change_operator_lease(
+                    OperatorLeaseChange(
+                        operation=OperatorLeaseOperation.RELEASE, actor="ada", actor_role="admin",
+                        reason="done", idempotency_key="rel",
+                    ),
+                    runs_in_flight=(),
+                )  # fmt: skip
+
+        with (
+            patch("squadops.execution.run_admission.datetime", self._clock()),
+            patch("squadops.execution.run_admission.asyncio.sleep", side_effect=sleep),
+        ):
+            await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        statuses = [c.args[1] for c in mock_registry.update_run_status.call_args_list]
+        if started:
+            assert (statuses[0], statuses[-1]) == (RunStatus.RUNNING, RunStatus.COMPLETED)
+            return
+        assert RunStatus.RUNNING not in statuses
+        assert run["status"] is RunStatus.FAILED
+        failure = mock_registry.update_run_status.call_args_list[-1].kwargs["failure_reason"]
+        assert "what the operator's lease held it for" in failure
+        assert "the operator (ada) holds the box until" in failure
 
     async def test_a_run_outside_every_campaign_is_refused_at_once_on_a_box_not_quiet(
         self, executor, mock_registry, cycle

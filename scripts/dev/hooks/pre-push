@@ -11,7 +11,9 @@
 # branch (the remote sha all zeros), or one rebased since its last push (the remote sha isn't an
 # ancestor of the local one), is scanned for what it adds where it leaves origin/main. A rebased
 # branch's old..new range is main's own history since the old base, which a push of the branch
-# doesn't add and can't answer for. A fast-forward is scanned for what it adds since the last push.
+# doesn't add and can't answer for. A fast-forward is scanned for what it adds since the last push,
+# unless it merges main: then old..new holds main's history too, and it is scanned as a new branch
+# is (#3528).
 set -euo pipefail
 
 [ -n "${SQUADOPS_HELDOUT_SUITES:-}" ] || exit 0
@@ -30,8 +32,12 @@ zero="0000000000000000000000000000000000000000"
 status=0
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ "$local_sha" = "$zero" ] && continue  # a deletion adds nothing
+  # Where the pushed commit leaves main. Empty when there is no origin/main to compare with.
+  leaves_main="$(git merge-base origin/main "$local_sha" 2>/dev/null || true)"
   if [ "$remote_sha" = "$zero" ] || ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
     range="origin/main...$local_sha"
+  elif [ -n "$leaves_main" ] && ! git merge-base --is-ancestor "$leaves_main" "$remote_sha" 2>/dev/null; then
+    range="origin/main...$local_sha"  # main was merged in since the last push
   else
     range="$remote_sha..$local_sha"
   fi

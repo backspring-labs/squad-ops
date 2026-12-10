@@ -29,6 +29,8 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
+from squadops.projects.reserved_paths import EVERYTHING
+from squadops.remote_execution.place_map import PlaceMapError, PlaceStates
 from squadops.sandbox.findings import READERS
 
 API_VERSION = "squadops.project-development-configuration/v1"
@@ -46,8 +48,8 @@ _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
 #: The repository's own instruction sources (§B.5.1): the files a contributor is told to read,
-#: found by name at the validated commit. Discovery lists them; SIP-0110 confirms each as a
-#: project instruction, so the list itself reaches no task.
+#: found by name at the validated commit. Each reaches a task's prompt whole, through the checkout
+#: manifest's ``instruction_paths`` and the source repository section.
 INSTRUCTION_FILES = (
     "CONTRIBUTING.md",
     "AGENTS.md",
@@ -79,6 +81,16 @@ class Check:
     #: baseline can still show a regression (``squadops.sandbox.findings.READERS``). ``None``: the
     #: check is read whole, by its result alone.
     findings: str | None = None
+
+
+@dataclass(frozen=True)
+class Reading:
+    """A product's declared measurement (#2938, SIP-0109 §24dj): run on an increment's candidate,
+    its last stdout line a JSON object, and kept as evidence. It reports. Unlike a check, it never
+    refuses anything: its result is nobody's verdict."""
+
+    id: str
+    argv: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -115,6 +127,7 @@ class Commands:
     #: Run before each check, in that check's disposable copy, with the install network (X-3a).
     install: tuple[tuple[str, ...], ...] = ()
     build: tuple[tuple[str, ...], ...] = ()
+    readings: tuple[Reading, ...] = ()
 
     @property
     def check_setup(self) -> tuple[tuple[str, ...], ...]:
@@ -141,6 +154,28 @@ class DevelopmentConfiguration:
     workspace_mode: str = "managed_clone"
     quality_contract_ref: str | None = None
     benchmark_profile_ref: str | None = None
+    #: SIP-0112 H.33 (#3134): the product's package roots, declared where nothing in the tree
+    #: names them (a Luau product under Script Sync, mapped in Studio by hand). Each is a
+    #: repository directory, and its package is named by its last part, as a Python package is.
+    package_roots: tuple[str, ...] = ()
+    #: SIP-0112 H.35 (#3155): the paths the product's owner reserves from a cycle's change
+    #: (``squadops.projects.reserved_paths``). None declared, nothing is reserved, as before.
+    reserved_paths: tuple[str, ...] = ()
+    #: SIP-0112 H.40 (SIP-0117 R5.46): the states the place's map is read in, as the product's
+    #: owner declares them (``squadops.place_states/1``), kept here and never in the product's
+    #: repository. ``None`` when none is declared: the map is then read at the start of a play.
+    place_states: Mapping[str, Any] | None = None
+
+    @property
+    def pinned_place(self) -> str:
+        """The place this Project plays on, as its place states name it (/2, #3475, SIP-0117
+        R5.49): what each play's request pins, and a worker holding another refuses. Empty when
+        the states are /1 or none are declared: the Project pins no place, and a cycle that
+        plays on Studio is refused at its creation."""
+        if self.place_states is None:
+            return ""
+        # Parsed when it was recorded (``parse_place_states``), so it reads here.
+        return PlaceStates.from_document(self.place_states).place
 
     def to_document(self) -> dict[str, Any]:
         """The record as it is stored and read (the shape the shared fixture records)."""
@@ -155,6 +190,15 @@ class DevelopmentConfiguration:
                     "target": self.target,
                     "stack": self.stack,
                     "commands": _commands_document(self.commands),
+                    **({"package_roots": list(self.package_roots)} if self.package_roots else {}),
+                    **(
+                        {"reserved_paths": list(self.reserved_paths)} if self.reserved_paths else {}
+                    ),
+                    **(
+                        {"place_states": _plain(self.place_states)}
+                        if self.place_states is not None
+                        else {}
+                    ),
                 },
                 "workspace": {
                     "mode": self.workspace_mode,
@@ -184,6 +228,108 @@ def parse_technical(technical: Mapping[str, Any]) -> tuple[str, str, str | None,
     return project_type, target, stack, _commands(commands, "technical.commands")
 
 
+def parse_reserved_paths(technical: Mapping[str, Any]) -> tuple[str, ...]:
+    """A submitted or stored ``technical.reserved_paths`` (H.35, #3155): the paths the product's
+    owner reserves from a cycle's change, each a glob or a path as
+    ``squadops.projects.reserved_paths`` reads them. Absent is none. Refused, naming the entry:
+    anything but a list of them, and an entry that is empty, absolute, leaves the repository,
+    reserves every file, or is declared twice."""
+    at = "technical.reserved_paths"
+    value = technical.get("reserved_paths", [])
+    if not isinstance(value, list):
+        raise ConfigurationInvalid(at, "a list of repository paths or globs")
+    entries: list[str] = []
+    for i, entry in enumerate(value):
+        where = f"{at}[{i}]"
+        if not isinstance(entry, str) or not entry or entry != entry.strip():
+            raise ConfigurationInvalid(
+                where, "a repository path or glob, such as src/Server/Data/*"
+            )
+        if entry.startswith("/") or ".." in PurePosixPath(entry).parts or "\\" in entry:
+            raise ConfigurationInvalid(where, f"{entry!r} is not a path inside the repository")
+        if entry.rstrip("/") in EVERYTHING or entry in EVERYTHING:
+            raise ConfigurationInvalid(
+                where, f"{entry!r} reserves every file, and a cycle on the product changes some"
+            )
+        if entry in entries:
+            raise ConfigurationInvalid(where, f"{entry!r} is declared twice")
+        entries.append(entry)
+    return tuple(entries)
+
+
+def parse_place_states(technical: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A submitted or stored ``technical.place_states`` (H.40): the place's declared states, read
+    as the map's own reader reads them, so a declaration the map's read would refuse is refused
+    when it is recorded and never at a proposal. Absent is none."""
+    value = technical.get("place_states")
+    if value is None:
+        return None
+    try:
+        PlaceStates.from_document(value)
+    except PlaceMapError as e:
+        raise ConfigurationInvalid("technical.place_states", str(e)) from e
+    return _plain(value)
+
+
+def _plain(value: Any) -> Any:
+    """``value`` as plain lists and dicts, so a stored declaration is compared and written as
+    data, whatever mapping type it was read into."""
+    if isinstance(value, Mapping):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+def parse_package_roots(technical: Mapping[str, Any]) -> tuple[str, ...]:
+    """A submitted or stored ``technical.package_roots`` (H.33): repository directories, each
+    named by its last part. Absent is none. Refused, naming the entry: anything but a list of
+    paths; a path that is absolute, leaves the repository or ends in ``/``; and two roots whose
+    last parts are one name, since a criterion names the package, not the path."""
+    at = "technical.package_roots"
+    value = technical.get("package_roots", [])
+    if not isinstance(value, list):
+        raise ConfigurationInvalid(at, "a list of repository directories")
+    roots: list[str] = []
+    for i, root in enumerate(value):
+        where = f"{at}[{i}]"
+        if not isinstance(root, str) or not root or root.endswith("/"):
+            raise ConfigurationInvalid(where, "a repository directory, such as src/Shared")
+        parts = PurePosixPath(root).parts
+        if root.startswith("/") or ".." in parts or root in (".", "./"):
+            raise ConfigurationInvalid(where, f"{root!r} is not a directory inside the repository")
+        roots.append(root)
+    names = [PurePosixPath(r).name for r in roots]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        raise ConfigurationInvalid(
+            at, f"two roots name one package ({', '.join(twice)}): a package is named by its folder"
+        )
+    return tuple(roots)
+
+
+def _readings(doc: Any, at: str, check_ids: list[str]) -> tuple[Reading, ...]:
+    if not isinstance(doc, list):
+        raise ConfigurationInvalid(at, "a list of readings")
+    readings = []
+    for i, entry in enumerate(doc):
+        where = f"{at}[{i}]"
+        if (
+            not isinstance(entry, Mapping)
+            or not isinstance(entry.get("id"), str)
+            or not entry["id"]
+        ):
+            raise ConfigurationInvalid(where, "a reading with an id")
+        argv = entry.get("argv")
+        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
+            raise ConfigurationInvalid(f"{where}.argv", "a command as a list of strings")
+        readings.append(Reading(entry["id"], tuple(argv)))
+    ids = [r.id for r in readings]
+    if len(set(ids)) != len(ids) or set(ids) & set(check_ids):
+        raise ConfigurationInvalid(at, f"each reading's id is unique among checks: {ids}")
+    return tuple(readings)
+
+
 def _commands(doc: Mapping[str, Any], at: str) -> Commands:
     checks_doc = doc.get("checks", [])
     if not isinstance(checks_doc, list):
@@ -194,6 +340,7 @@ def _commands(doc: Mapping[str, Any], at: str) -> Commands:
         raise ConfigurationInvalid(f"{at}.checks", f"each check's id is unique: {ids}")
     start = doc.get("start")
     return Commands(
+        readings=_readings(doc.get("readings", []), f"{at}.readings", ids),
         working_directory=_working_directory(
             doc.get("working_directory", "."), f"{at}.working_directory"
         ),
@@ -353,9 +500,8 @@ def parse_configuration(doc: Mapping[str, Any]) -> DevelopmentConfiguration:
     commit = _text(configuration, "validated_at_commit", "configuration")
     if not _COMMIT.match(commit):
         raise ConfigurationInvalid("configuration.validated_at_commit", "a Git commit")
-    project_type, target, stack, commands = parse_technical(
-        _mapping(configuration, "technical", "configuration")
-    )
+    technical = _mapping(configuration, "technical", "configuration")
+    project_type, target, stack, commands = parse_technical(technical)
     sources = configuration.get("instruction_sources", [])
     if not isinstance(sources, list):
         raise ConfigurationInvalid("configuration.instruction_sources", "a list")
@@ -375,6 +521,9 @@ def parse_configuration(doc: Mapping[str, Any]) -> DevelopmentConfiguration:
         workspace_mode=workspace.get("mode", "managed_clone"),
         quality_contract_ref=quality.get("contract_ref"),
         benchmark_profile_ref=configuration.get("benchmark_profile_ref"),
+        package_roots=parse_package_roots(technical),
+        reserved_paths=parse_reserved_paths(technical),
+        place_states=parse_place_states(technical),
     )
 
 
@@ -415,6 +564,11 @@ def _commands_document(commands: Commands) -> dict[str, Any]:
             }
             for c in commands.checks
         ],
+        **(
+            {"readings": [{"id": r.id, "argv": list(r.argv)} for r in commands.readings]}
+            if commands.readings
+            else {}
+        ),
     }
     if commands.start is not None:
         doc["start"] = start_document(commands.start)

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+from squadops.campaigns.continuation import CampaignLimit
 from squadops.campaigns.escalation import ANSWERABLE, EscalationState, escalations
 from squadops.campaigns.models import CampaignState, ControlOperation, ControlOutcome
 from squadops.campaigns.safety_guarantees import GuaranteeStatus, all_intact, safety_guarantees
@@ -36,7 +37,12 @@ from squadops.campaigns.scorecard import scorecard_lines
 #:    reading (SIP-0113 §10l), and each increment's ``vs_baseline`` says when there is none.
 #: 8: an evaluation whose start failed carries why, its detail and the app's last lines
 #:    (``start_failure``, SIP-0113 §10ae, #2793).
-PACKAGE_VERSION = 8
+#: 9: a goal-set Campaign's assessments, each expected result's latest with its standing (#2954).
+PACKAGE_VERSION = 9
+
+#: An assessment's reason in the digest: one line of a morning read, as a reading is (#2954). The
+#: package keeps it whole.
+ASSESSMENT_REASON_CHARS = 400
 
 #: The size bound (#1710: "bounded, so a frontier triage of one night fits a metered model
 #: budget"). A package holds records only, never logs or prompts, so it grows only with the cycles
@@ -87,10 +93,13 @@ def package(
     *,
     outcomes: dict | None,
     interventions: dict | None,
+    assessments: dict | None,
 ) -> dict:
     """The package document, with its identity. ``outcomes`` is SIP-0113's section (version 4,
     #2418): each cycle's scenario results by id, contribution and quality, or ``None`` for a
-    campaign with no suite pinned."""
+    campaign with no suite pinned. ``assessments`` is SIP-0115 §5.7's standings
+    (``standings_document``, #2954), why they couldn't be read (``unreadable``), or ``None`` for a
+    campaign that reads requirements."""
     decisions = {
         e.target: e.binding
         for e in log
@@ -115,6 +124,7 @@ def package(
         ],
         "outcomes": outcomes,
         "interventions": interventions,
+        "assessments": assessments,
     }
     return {**body, "identity": package_identity(body)}
 
@@ -175,14 +185,43 @@ def digest(doc: dict) -> str:
             f"{d.get('verdict') or '—'} | {decided} | {_primary(cyc['assessment'])} |"
         )
     lines += ["", "## Outcomes", ""] + _outcome_lines(doc.get("outcomes"))
+    lines += ["", "## Assessments", ""] + _assessment_section(doc.get("assessments"))
     lines += ["", "## Safety guarantees", ""] + _guarantee_lines(doc)
     lines += ["", "## Autonomy", ""] + _autonomy_lines(doc)
     lines += ["", "## Escalations", ""] + (
         _escalation_lines(c, rows) or ["- the plan-review tier escalated nothing"]
     )
+    lines += ["", "## Unattended resumes", ""] + _unattended_lines(c, rows)
     asks = _questions(c, rows) + _escalation_asks(c, rows) + _over_bound(doc)
     lines += ["", "## For the owner", ""] + ([f"- {q}" for q in asks] or ["- nothing is waiting"])
     return "\n".join(lines) + "\n"
+
+
+def _assessment_section(assessments: dict | None) -> list[str]:
+    """SIP-0115 §5.7 (#2954): the operator's latest assessment of each expected result, with its
+    standing, and the results nobody has assessed. It decides nothing."""
+    if assessments is None:
+        return [
+            "- this campaign reads a requirements source, so it has no expected result to assess"
+        ]
+    if "unreadable" in assessments:
+        return [f"- the assessments could not be read: {assessments['unreadable']}"]
+    # deferred (pair): squadops.projects.goal_set_assessments imports squadops.campaigns at load
+    from squadops.projects.goal_set_assessments import Standing, assessment_lines
+
+    unassessed = [
+        r["expected_result"]
+        for r in assessments["results"]
+        if r["standing"] == Standing.UNASSESSED.value
+    ]
+    lines = [
+        f"At goal-set revision {assessments['revision']}, read at row {assessments['log_seq']}.",
+        "",
+    ]
+    lines += [f"- {line}" for line in assessment_lines(assessments, ASSESSMENT_REASON_CHARS)]
+    if unassessed:
+        lines.append(f"- unassessed: {', '.join(f'`{r}`' for r in unassessed)}")
+    return lines
 
 
 def _escalations_of(campaign: dict, rows: list[dict]):
@@ -210,6 +249,38 @@ def _escalations_of(campaign: dict, rows: list[dict]):
     return escalations(entries, CampaignState(campaign["state"]))
 
 
+def _unattended_lines(campaign: dict, rows: list[dict]) -> list[str]:
+    """§24da: every resume the operator's supervisor principal made under the campaign's
+    ``unattended_resume``, and every one refused, from the control log: who, the class, the
+    escalation and the definition hash it was judged against."""
+    declared = campaign["policy"].get("unattended_resume") or []
+    head = f"Declared: {', '.join(f'`{c}`' for c in declared) if declared else 'nothing'}."
+    audited = [
+        r
+        for r in rows
+        if r["operation"] == ControlOperation.RESUME and "delegated" in (r["binding"] or {})
+    ]
+    resumed = [r for r in audited if r["outcome"] == ControlOutcome.APPLIED]
+    refused = [r for r in audited if r["outcome"] == ControlOutcome.REFUSED]
+    lines = [head, f"{len(resumed)} delegated resume(s), {len(refused)} refused.", ""]
+    for r in audited:
+        b = r["binding"]
+        esc = b.get("escalation") or {}
+        which = esc.get("escalation_id") or (
+            f"{esc.get('operation')} row {esc.get('seq')}" if esc else "no escalation"
+        )
+        what = "resumed" if r["outcome"] == ControlOutcome.APPLIED else "refused"
+        line = (
+            f"- seq {r['seq']}: {what} by {r['actor']} ({r['actor_role']}), class "
+            f"`{b.get('class') or 'none'}`, move `{b.get('move') or 'none'}`, on {which}; "
+            f"definition `{str(b.get('definition_hash') or '')[:12]}`"
+        )
+        if b.get("why"):
+            line += f". Why: {b['why']}"
+        lines.append(line)
+    return lines
+
+
 def _escalation_lines(campaign: dict, rows: list[dict]) -> list[str]:
     """Every escalation and how it ended, kept apart from what was accepted (§24bj): the
     campaign's unresolved work, beside its completed work."""
@@ -223,6 +294,13 @@ def _escalation_lines(campaign: dict, rows: list[dict]) -> list[str]:
             # The question carries its own end, often a period: one sentence end, not two (#2305).
             ended = line if line.endswith((".", "?", "!")) else f"{line}."
             line = f"{ended} Answered late by {e.answered_by}: {given}"
+        if e.state is EscalationState.EXPIRED and e.decided_by and e.decided_at:
+            # §24eh: the gate was decided, after the bound. The decision stands on the run.
+            ended = line if line.endswith((".", "?", "!")) else f"{line}."
+            line = (
+                f"{ended} {e.decided_by} decided the gate after its ruling bound, at "
+                f"{e.decided_at.isoformat()}"
+            )
         lines.append(line)
     return lines
 
@@ -239,7 +317,7 @@ def _escalation_asks(campaign: dict, rows: list[dict]) -> list[str]:
                 f"The plan gate on `{e.run_id}` escalated: answer it at the gate before its ruling "
                 f"bound parks the cycle. Asked: {asked}"
             )
-        elif e.state in ANSWERABLE and not e.answers:
+        elif e.state in ANSWERABLE and not e.answers and not e.decided_by:
             asks.append(
                 f"Escalation `{e.escalation_id}` {e.state} with nobody answering. Answer it late "
                 f"with `squadops campaigns answer {campaign['campaign_id']} {e.escalation_id} "
@@ -495,7 +573,15 @@ def _accepted(doc: dict) -> list[str]:
         ]
         if b.get("retired_criteria"):
             lines.append(f"  - retired {', '.join(b['retired_criteria'])}")
+        lines += [f"  - read {r['id']}: {reading_line(r)}" for r in b.get("readings") or ()]
     return lines
+
+
+def reading_line(record: dict, limit: int = 400) -> str:
+    """A declared reading, reported as read (#2938), or why it couldn't be."""
+    if record.get("reading") is None:
+        return f"no reading ({record.get('error') or 'none recorded'})"
+    return json.dumps(record["reading"], sort_keys=True)[:limit]
 
 
 def _rebased(b: dict) -> str:
@@ -575,6 +661,25 @@ def _escalation_question(last: dict) -> str:
     return f"The campaign is escalated ({why}). Resume it naming an action, or abort it."
 
 
+def _limit_question(binding: dict) -> str:
+    """What the owner is asked about a pause, by the limit that holds the action. Cycles a skill
+    stopped in a row (§24ev) say which skill and on what line (§24ew): resuming proposes for the
+    same backlog item, so the owner reads the line against that item first."""
+    held = (
+        f"A limit ({binding.get('paused_by')}) holds `{binding.get('action')}`. "
+        "Your resume executes it as recorded."
+    )
+    if binding.get("paused_by") != CampaignLimit.SKILL_STOPS_IN_ROW:
+        return held
+    stopped = binding.get("ending_detail") or "the stop's line wasn't recorded"
+    return (
+        f"{held} A skill stopped the last proposals in a row ({stopped}). A stopped proposal "
+        "names no item, so the backlog's next item is the one it was written for, and a resume "
+        "proposes for it again. If the line is right about that item, change or drop the item "
+        "in the goal set first."
+    )
+
+
 def _questions(campaign: dict, rows: list[dict]) -> list[str]:
     applied = [r for r in rows if r["outcome"] == ControlOutcome.APPLIED]
     last = applied[-1] if applied else None
@@ -586,10 +691,7 @@ def _questions(campaign: dict, rows: list[dict]) -> list[str]:
         and last is not None
         and last["binding"].get("guard")
     ):
-        asks.append(
-            f"A limit ({last['binding'].get('paused_by')}) holds "
-            f"`{last['binding'].get('action')}`. Your resume executes it as recorded."
-        )
+        asks.append(_limit_question(last["binding"]))
     if campaign["state"] == CampaignState.AWAITING_RULING:
         asks.append(_awaiting_ruling(campaign, applied))
     waiting = _plan_gate_waiting(applied)

@@ -30,6 +30,16 @@ CAMPAIGN_PROFILES = (
     "campaign-increment-asks",
     # SIP-0112 H.4 point 3 (2.5): a repository-backed Project's increments, with no stack.
     "campaign-increment-source",
+    # #3170: its diagnostic copy, declaring the played product's wrong-text fault (#3043).
+    "campaign-increment-source-wrong-text",
+    # #3452: its diagnostic copy for the 2.10 certification's seeded gameplay defect.
+    "campaign-increment-source-wrong-rule",
+    # #3222: its row-8 diagnostic copy, whose client stops at start and which corrects nothing in-run.
+    "campaign-increment-source-client-stops",
+    # #3284: the 2.9 certification window's two diagnostics. The same throw with in-run correction
+    # on (case 9), and a client that stalls and raises nothing (case 10).
+    "campaign-increment-source-client-stops-corrected",
+    "campaign-increment-source-client-stalls",
 )
 
 _PROFILES_PACKAGE = "squadops.contracts.cycle_request_profiles.profiles"

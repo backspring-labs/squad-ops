@@ -64,7 +64,9 @@ _Pair = tuple[PlanTask, CanonicalTaskProvenance, ProposedTask]
 # canonical tasks. Dev tasks proposed by qa are dropped (qa stays in its
 # lane); qa tasks proposed by dev are likewise dropped.
 _DEV_TASK_TYPES = frozenset({TaskType.DEVELOPMENT_DEVELOP, TaskType.BUILDER_ASSEMBLE})
-_QA_TASK_TYPES = frozenset({TaskType.QA_TEST})
+# SIP-0117 R4.4: a remote operation is qa's to propose too. Left out, a qa proposal naming
+# one would be dropped here with an info line, and the contract it named with it.
+_QA_TASK_TYPES = frozenset({TaskType.QA_TEST, TaskType.QA_RUN_REMOTE_OPERATION})
 
 
 def _resolve_dependency_edges(
@@ -404,6 +406,8 @@ def _build_canonical_pair(
         acceptance_criteria=list(ptask.acceptance_criteria),
         depends_on=[],  # resolved in rule-5 pass
         criteria_refs=list(ptask.criteria_refs),  # SIP-0098 98.3: carry bind refs through
+        contract=ptask.contract,  # SIP-0116 §6.1: and the contract and mode it names
+        mode=ptask.mode,
     )
     provenance = CanonicalTaskProvenance(
         task_index=0,
@@ -607,11 +611,15 @@ def _unresolved_through_notes(unresolved: list[tuple[int, str, str]]) -> list[st
     ]
 
 
+#: The proposal section a brief conflict stands in, as ``degraded_sections`` names its entries.
+_CONFLICTS = "brief_conflicts"
+
+
 def _resolve_brief_conflicts(
     dev_proposal: ProposedRoleTasks | None,
     qa_proposal: ProposedRoleTasks | None,
 ) -> list[BriefConflictDisposition]:
-    """Apply §5.8 rule 1: warning → accepted, blocking → escalated.
+    """Apply §5.8 rule 1: warning → accepted, blocking → escalated, unread → escalated.
 
     The Rev 1 policy is conservative: the merger does not arbitrate
     warning-severity conflicts on substantive grounds (that would require
@@ -623,6 +631,22 @@ def _resolve_brief_conflicts(
     for proposal in (dev_proposal, qa_proposal):
         if proposal is None:
             continue
+        # #3163: a conflict raised in a shape that couldn't be read is still a conflict raised.
+        # Its severity is unread, so it is held to the stricter of the two and escalated, with
+        # what the proposer wrote, rather than dropped where no one answers it.
+        for unread in proposal.unread_brief_conflicts:
+            out.append(
+                BriefConflictDisposition(
+                    brief_field=f"unread: {unread.section}",
+                    severity="blocking",
+                    disposition="escalated_to_operator",
+                    reason=(
+                        f"{proposal.proposing_role} raised a brief conflict that couldn't be "
+                        f"read ({unread.why}), so its severity is unread and it is escalated. "
+                        f"As written:\n{unread.as_written}"
+                    ),
+                )
+            )
         for bc in proposal.brief_conflicts:
             if bc.severity == "blocking":
                 out.append(
@@ -697,6 +721,18 @@ def _build_operator_notes(
         if d.disposition == "escalated_to_operator":
             parts.append(f"Brief conflict escalated ({d.brief_field}): {d.reason}")
 
+    # #3163: an advisory section a proposal wrote in a shape that couldn't be read was dropped
+    # at its parse. It is said here, so what the plan was merged without is on the record.
+    for proposal in (dev_proposal, qa_proposal):
+        if proposal is None:
+            continue
+        dropped = [s for s in proposal.degraded_sections if not s.startswith(_CONFLICTS)]
+        if dropped:
+            parts.append(
+                f"The {proposal.proposing_role} proposal's {', '.join(dropped)} couldn't be "
+                "read and the plan was merged without it."
+            )
+
     # Unresolved cross-proposal dependencies (rule 7 gap-fill candidates).
     # Rev 1 surfaces these as operator notes rather than auto-filling — the
     # operator decides whether to add the missing component or reject the
@@ -770,6 +806,11 @@ def _plan_task_to_dict(task: PlanTask) -> dict[str, Any]:
         # SIP-0098 98.3: emit criteria_refs only when present so contract-less merged
         # plans stay byte-identical to today (from_yaml defaults the field to []).
         **({"criteria_refs": list(task.criteria_refs)} if task.criteria_refs else {}),
+        # SIP-0116 §6.1: and the contract and mode a task names, on the same terms. A field
+        # this serializer forgets is dropped from the merged plan without a word, and a task
+        # that named a contract reaches the gate as a plain task of its type.
+        **({"contract": task.contract} if task.contract else {}),
+        **({"mode": task.mode} if task.mode else {}),
     }
 
 

@@ -1093,27 +1093,29 @@ class TestQAUnknownCapability:
         assert "Unknown" in result.error
 
 
-class TestQAFenceLang:
-    def test_py_gets_python_fence(self):
-        assert QATestHandler._fence_lang("backend/main.py") == "python"
+@pytest.mark.parametrize(
+    ("path", "language"),
+    [
+        ("backend/main.py", "python"),
+        ("frontend/App.jsx", "javascript"),
+        ("module.mjs", "javascript"),
+        ("Component.tsx", "typescript"),
+        ("tests/criterion_T1.spec.luau", "luau"),
+        ("console/package.json", "json"),
+        ("data.YAML", "yaml"),
+        # No table entry and no extension: the neutral word, never another language's name.
+        ("art/tower.blend", "text"),
+        ("Makefile", "text"),
+        ("releases/v1.2/notes", "text"),
+    ],
+)
+def test_a_files_fence_names_its_own_language(path, language):
+    """Bug caught (#3136): every file that wasn't JavaScript or TypeScript fenced as Python, so a
+    Luau product's spec was asked for as ``python:tests/….spec.luau``; and a dot in a folder's
+    name read as the file's extension."""
+    from squadops.capabilities.handlers.fenced_parser import fence_language
 
-    def test_jsx_gets_javascript_fence(self):
-        assert QATestHandler._fence_lang("frontend/App.jsx") == "javascript"
-
-    def test_js_gets_javascript_fence(self):
-        assert QATestHandler._fence_lang("utils.js") == "javascript"
-
-    def test_ts_gets_typescript_fence(self):
-        assert QATestHandler._fence_lang("app.ts") == "typescript"
-
-    def test_tsx_gets_typescript_fence(self):
-        assert QATestHandler._fence_lang("Component.tsx") == "typescript"
-
-    def test_mjs_gets_javascript_fence(self):
-        assert QATestHandler._fence_lang("module.mjs") == "javascript"
-
-    def test_unknown_defaults_to_python(self):
-        assert QATestHandler._fence_lang("data.yaml") == "python"
+    assert fence_language(path) == language
 
 
 class TestQAUserPromptFenceLang:
@@ -2429,3 +2431,25 @@ class TestTheAssemblyNotesReachTheTestAuthor:
             {"assembly_notes": {"content": "   ", "artifact_id": "art_1"}},
         )
         assert "ASSEMBLY NOTES FROM THE BUILDER" not in prompt
+
+
+async def test_a_luau_develop_response_with_no_fences_produces_its_files(
+    mock_context, build_inputs
+):
+    """SIP-0118 S6, entered at ``DevelopmentDevelopHandler.handle``, the develop step's call. Bug
+    caught: the handler parsing with something other than the tolerant parser, so S6's unfenced
+    three-file change still fails the task on format."""
+    from tests.unit.capabilities.test_fenced_parser import _S6_UNFENCED
+
+    mock_context.ports.llm.chat_stream_with_usage = AsyncMock(
+        return_value=ChatMessage(role="assistant", content=_S6_UNFENCED),
+    )
+
+    result = await DevelopmentDevelopHandler().handle(mock_context, build_inputs)
+
+    assert result.success is True
+    assert [a["name"] for a in result.outputs["artifacts"]] == [
+        "src/Shared/Modules/Events.luau",
+        "src/Server/Services/HarvestService.luau",
+        "src/Server/Services/MarketService.luau",
+    ]

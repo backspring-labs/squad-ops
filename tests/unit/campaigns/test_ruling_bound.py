@@ -110,6 +110,7 @@ async def test_the_sweep_records_each_bound_once_and_a_ruling_still_resolves_the
         outcome_section=None,
         intervention_section=None,
         campaign_branch=None,
+        goal_sets=None,
         clock=lambda: now[0],
     )
 
@@ -131,7 +132,7 @@ async def test_the_sweep_records_each_bound_once_and_a_ruling_still_resolves_the
             GateDecisionValue.APPROVED,
             V1,
             run_id="run_p1",
-            actor="crew-supervisor",
+            actor="operator-supervisor",
             actor_role="campaign-supervisor",
             reason="read late, after the bound",
             idempotency_key="k-rule",
@@ -160,7 +161,7 @@ async def test_a_gate_that_reopens_is_timed_from_its_reopening(at_the_gate):
             GateDecisionValue.RETURNED_FOR_REVISION,
             V1,
             run_id="run_p1",
-            actor="crew-supervisor",
+            actor="operator-supervisor",
             actor_role="campaign-supervisor",
             reason="narrow the footprint",
             idempotency_key="k-revise",
@@ -232,7 +233,15 @@ async def test_the_digest_asks_for_the_ruling_and_says_which_bounds_it_has_passe
         await at_the_gate.get_campaign(CID), log, gate_opened_at(log) + timedelta(seconds=BOUND)
     )
     before = digest(
-        package(await at_the_gate.get_campaign(CID), log, [], [], outcomes=None, interventions=None)
+        package(
+            await at_the_gate.get_campaign(CID),
+            log,
+            [],
+            [],
+            outcomes=None,
+            interventions=None,
+            assessments=None,
+        )
     )
     await at_the_gate.transition(CID, row)
 
@@ -244,6 +253,7 @@ async def test_the_digest_asks_for_the_ruling_and_says_which_bounds_it_has_passe
             [],
             outcomes=None,
             interventions=None,
+            assessments=None,
         )
     )
 

@@ -23,7 +23,192 @@ Each even-minor consumer sits strictly behind the release that earns its trust: 
 
 ## Release Timeline
 
-### v2.5.0 (2026-10-30) — Current — a Campaign on a product SquadOps doesn't own, and the yardstick re-cut once
+### v2.10.0 (2026-12-08) — Current — a squad's tools for gameplay changes, with the certification claim not met
+
+**v2.10.0, a feature release** (`docs/plans/2-10-0-plan.md`, adopted 2026-11-29; the cut record is
+`docs/plans/verification-sets/2-10-0-cut-record.md`):
+- **the claim is not met.** No supervised Campaign made three consecutive improvements to the game. The counted
+  Campaign accepted none of one attempted: no item of its goal set could be proved by a scripted play, which the lanes
+  hadn't checked. A second attempt stopped at rehearsal: a change adding a new interaction was built with a different
+  fault in each of three rounds, and the repair path found none of them (`2-10-0-certification-record.md`). The owner
+  cut the line with that on the record, and the certification is a separate run after the cut;
+- **all twelve headline items shipped:** a move to a named place or state with its arrival read (SIP-0117 R5.40),
+  readings compared across steps (R5.41), a map of the place for the proposer (R5.39), screenshots tied to their play
+  (R5.43), a headless harness for the framework's client modules (SIP-0118), declared coverage gaps and mechanical
+  checks at the proposal seam (SIP-0109 §24ek), a compile check before any play (SIP-0118 R5.13), a lesson replay an
+  API client can run (#3205) and the supplied lesson's correction (SIP-0110 §5as);
+- **Phase 0 measured and kept the stack:** TensorFold 1.3.7 and Flash Next were each compared with the 27B on
+  TensorFold 0.6.6, neither was eligible on its frozen recipe, and the owner kept the current stack (SIP-0111 §9z).
+  The production recipe at two streams was qualified first;
+- **a Project pins the place it plays on,** and a worker counts only for the place it holds (R5.49);
+- **what the certification attempts fixed:** a walk that stops short is asked again (R5.50), a play re-run carries its
+  place (R5.51), and the failure analysis is shown a failed play's outcome and script errors (R5.52);
+- **what it isn't:** evidence that a squad can deliver a gameplay increment under supervision. That is still to be
+  shown.
+
+### v2.9.1 (2026-11-29) — what the 2.9 certification window met, fixed small
+
+**v2.9.1, the 2.9 line's first patch** (`docs/plans/2-9-1-plan.md`, adopted 2026-11-28; the cut record is
+`docs/plans/verification-sets/2-9-1-cut-record.md`):
+- **a setup-failure correction that fixes its error is kept** (#3312, SIP-0117 R5.38): the 2.9 window's case 1, where a
+  repaired compile error was thrown away because a newly executed assertion then failed;
+- **a scenario's `move_to` can arrive** (#3298): the harness now reads a player's character as its property;
+- **the Studio worker logs each front reading** (#3303), and **a play's `environment` names the console reader** (#3313),
+  so the worker moves between cycles, never during one;
+- **#3309 moved to 2.10.** The qualification run of the three worker changes together on main waits for the Mac's unlock.
+
+### v2.9.0 (2026-11-28) — evidence a supervised Roblox Campaign can trust, a safe unattended worker, faster plays
+
+**v2.9.0, stabilization, feature-free by rule** (`docs/plans/2-9-0-plan.md`, adopted 2026-11-26; the cut record is
+`docs/plans/verification-sets/2-9-0-cut-record.md`):
+- **the certification window passed** on the final deploy with nobody at the Mac (2026-11-28): cases 1, 2 and 5–13 pass
+  (7 a diagnostic), and 14's shakeout pair stands. Cases 3 and 3b weren't run, by the owner's ruling; 4 is shown by tests,
+  and 4b passed on its stand-in. It took three rehearsals, each one's finding fixed;
+- **a candidate's own setup failure is named and repaired in the run** (#3200, SIP-0117 R5.32, with #3306 naming a
+  script that doesn't compile). One seam finding is placed after the tag (#3312);
+- **an abort governs its remote operations** (#3236, R5.30, R5.34, R5.35), and **every view of a cycle reads one
+  ending** (#3224, #3244): 63 of 63 Roblox cycles agree;
+- **a dedicated worker brings Studio forward only when nobody's input is at risk** (#3193, R5.33, R5.37);
+- **plays are 22.52% faster** on the matched set (#3250, R5.36; interval 21.97–22.83%);
+- **a bounded `qa.test`** (#3182), **a skill's declared stop outranks the task** (#3240), and the FastAPI 0.165, aio-pika
+  10.2 and ruff 0.17 moves (#3101);
+- **what it isn't:** the game didn't improve. Every certified increment is a HUD text-and-visibility change; gameplay is
+  2.10's.
+
+### v2.8.1 (2026-11-20) — what the 2.8 windows met, fixed
+
+**v2.8.1, the 2.8 line's first patch** (`docs/plans/2-8-1-plan.md`, adopted 2026-11-18; the cut record is
+`docs/plans/verification-sets/2-8-1-cut-record.md`):
+- **the scenario-writing skill carries the gate's rules** (#3199, SIP-0118 R5.8): six rules with worked examples and
+  a self-review. Its third text held the replay's predictions, and the MacBook lane's 32 plays and 16 headless runs
+  on the counted run's trees and their broken builds matched every frozen prediction;
+- **the runtime no longer stalls a worker after a gate** (#3218): the vault's index is kept in memory, with its file
+  IO off the event loop. In the closing window, no worker request took over 2 s across 32 gate entries;
+- **the Campaign-level repair of a blocked candidate, proved on a played product** (§10 row 8): D1–D4 hold;
+- **Studio's release channel is part of the worker's proof** (#3206, SIP-0117 R5.29), **a cycle's recorded ending
+  decides its status** (#3201), **an answered escalation reads answered** (#3174), and **a Luau product's suite
+  author is sent its own runner's rules** (#3147, SIP-0112 H.37);
+- **the existing stacks are unchanged:** one shakeout pair, both accepted.
+
+### v2.8.0 (2026-11-18) — a squad builds and plays an existing Roblox game
+
+**v2.8.0, a feature release** (`docs/plans/2-8-0-plan.md`, adopted 2026-11-11; the cut record is
+`docs/plans/verification-sets/2-8-0-cut-record.md`, the demonstration's record `2-8-0-demonstration-record.md`):
+- **the headline holds:** a squad on the Spark took two consecutive increments of Tower Ascension, a private copy of
+  an existing Roblox game, from design to accepted source, each proved in a real play session in Roblox Studio. It
+  held on the counted run's first attempt (`cmp_7ec826c9ec22`): the lobby hint and the session clock (SIP-0118,
+  #3043);
+- **game development on the platform** (SIP-0117): remote execution on a worker that serves Studio, the Luau runner,
+  Studio sync, read-back, reset and play, frozen play scenarios read through a closed vocabulary, Campaign delivery
+  on revision-bound Studio evidence, and re-qualification when Studio changes;
+- **agent skillsets** (SIP-0116, implemented): a squad's agents carry versioned skillsets, replay-tested on the
+  models that run them, and a cycle keeps and loads the skills its work requires;
+- **the correction route on a played product:** the repair diagnostic passed D1–D4 on its second attempt, after its
+  first found the seeded fault cutting the wrong text (#3208, #3210);
+- **the existing stacks are unchanged:** the shakeout pair took one round, both stacks accepted.
+
+The evidence doesn't cover feel, visuals, multiplayer, parts built in Studio, effects outside the scenario
+vocabulary, or the Campaign-level repair on a played product (the cut record's §5).
+
+### v2.7.0 (2026-11-10) — the 2.6 line's debts closed
+
+**v2.7.0, stabilization, feature-free by rule** (`docs/plans/2-7-0-plan.md`, adopted 2026-11-08; the cut record is
+`docs/plans/verification-sets/2-7-0-cut-record.md`):
+- **a verdict says what happened:** a first-emission pass on the head is refused to qa, not abandoned (D1); a page
+  criterion loads its view through the framework's page loader (#2799); a change request can't reuse an earlier
+  increment's page anchor (#2783); a suite handed to the product's runner is banked handed off (#2949);
+- **a run survives what happens to the box:** the vault's writes are crash-consistent (#2931), and a redelivered task
+  is answered once, its stale reply dropped (#2932);
+- **the overnight soak, a release gate:** a scripted squad answers every call from a recorded script (#2495); a
+  scripted Campaign on `z_shelfnote` ran 10 h 52 min and 8 increments through a pause, a token expiry, an upstream push
+  and a rebase. The restart and the session's maximum lifetime were read on a separate diagnostic, disclosed (#2892);
+- **a product increment end to end:** accepted and promoted on `z_continuum`, with IR-5, IR-6 and IR-9 read (#2827);
+- **the Project reads what merged** at the draft's integration check, with no timer (#2862).
+
+The shakeout took one pair. #3020, a replay's stored failure reason, is placed in 2.7.1.
+
+### v2.6.1 (2026-11-07) — what an operator meets first on 2.6.0, fixed small
+
+**v2.6.1, the 2.6 line's first patch** (`docs/plans/2-6-1-plan.md`, placed by the owner after the 2.6.0 cut):
+- **a rebuilt console plugin reaches the browser on a normal reload:** Continuum 1.0.3 versions each bundle's URL by
+  its content, caches the current one for good and revalidates the rest (#2958, #2959, backspring-labs/continuum#4);
+- **the selected model engine comes back after a reboot,** and a stopped or killed one stays down (#2932, ask 1);
+- **a deploy runs the Caddyfile it pulled,** restarting Caddy when the file it reads differs (#2960);
+- **Home's Create Cycle opens the Cycles create form** (#2909);
+- **the qa briefs show a criterion test that asserts on what it made sure is there,** and a repair that keeps the
+  suite's fixture (#2933's prompt work);
+- **the console's Signal view no longer holds the runtime API for seconds** (#2921, added by the owner).
+
+The owner moved two parts to 2.7: a hand-off to the product's runner reading as handed off (#2949), and D1, a
+first-emission pass on the head refused to qa rather than abandoned at row 19 (#2933). The cut's run is one
+uncounted `group_run` shakeout on the final deploy.
+
+### v2.6.0 (2026-11-07) — a Project's goal set drives its Campaigns
+
+**v2.6.0, a feature release led by SIP-0115.** A Project keeps a goal set: its goal, expected results and an ordered
+backlog. On it:
+- **a Campaign works the backlog one item at a time,** proposing the next eligible item of the revision it reads, and
+  every increment reaches a named ending at a §10 row (SIP-0115 slices 1 and 2, SIP-0109 §24cy);
+- **learning returns to the goal set:** candidates and assessments are recorded, a promotion makes a new revision, a
+  running Campaign reads it uninterrupted, and a product's own reading reaches the next proposal (slice 3, §24dj, §24dk);
+- **an operator reaches it through scoped principals,** with the goal set in each gate's evidence (slice 5, §24df);
+- **a product runs on its own stack,** and a qa suite sees the code it calls (SIP-0112 H.26, #2952);
+- **the console gains a goals panel and a read-only Campaigns view** (slice 4, #2834).
+
+**What the cut rests on, and what it doesn't.** The owner narrowed the claim on 2026-11-07 to the machinery, read on
+battle-trainer: `docs/plans/verification-sets/2-6-0-cut-record.md`. It doesn't claim tanks play better, a backlog
+finished, or an unattended overnight run: the soak and the sealed play claim moved to 2.7, and improving the product
+is an operator's work on this line. SIP-0115 stays accepted: its close needs three accepted items in one Campaign, read by an operator.
+
+### v2.5.1 (2026-11-03) — the fixes a Campaign on a product needed to accept increments
+
+**v2.5.1, the 2.5 line's first patch** (the 2.6 plan's §0, §0a and §1a, D11). It carries what the 2.6 plan's two
+spikes found on `prj-shelfnote`, and the 2.5 cut's open defects on a Campaign's path:
+- **a product's suite judged on its own runner** when the qa image fails it (#2818, #2838, #2845);
+- **a revised proposal's repair or retry** binds its approved version (#2824);
+- **the campaign supervisor answers a Campaign cycle's plan gate,** and a product's plan gate reads its approved change
+  request (#2837, #2796);
+- **an already-met criterion is kept as a preservation check,** and row 16's abandonment counts toward no limit (#2849);
+- **a busy engine serving only declared models is a quiet box** (#2851);
+- **an increment approval's notes reach its framing** (#2854);
+- **a criterion file is placed beside its runner's tests,** never under a file name the product already holds (#2858,
+  #2860);
+- **a product's qa run is bounded:** the framework's own pytest configuration, and a runner's pattern under its roots
+  (#2817);
+- **tree-sitter pinned below 0.26,** whose trees for long JS/TS files were corrupt (#2814);
+- **typed-check subjects resolved as their evaluators read them** (#2804), **the qa monolithic prompt counted as shown**
+  (#2809), **a repair's call guarded against its window** (#2813);
+- **the release records attach scans for held-out content** (#2830).
+
+**One addition, on the owner's decision** (2026-11-03, "option 1"): the read-only product-file route the crew drafts
+from (#2855). 2.5 is feature-free by rule; the tag is cut from the tree the spikes ran on, and this names it.
+
+**Validated:** each fix's tests, failing on the code before it; the regression suite on every merge; and, on the
+deploy `dep_9b2e46f055c7` (`ab996e9b`), all 247 loaded checks answering and #2814, #2817 and #2813 read in the live
+containers. The spikes' fixes were read live by their Campaigns (`var/verification_sets/2-6-0-spike/readings.md`),
+the overnight run accepting 10 of 10 in 5 h 21 min.
+
+**Validated before the tag, on that deploy** (pre-registered; `var/verification_sets/2-5-1-validation/`):
+- **An uncounted regression pair, accepted on both stacks:** FastAPI + React 21/21 with one correction round, Next.js
+  21/21 with two. Its three anchored JSX/TSX repairs were accepted (#2814, #2813).
+- **A 3-increment Campaign on `prj-shelfnote`:** it accepted 1 of 3 and ended `failure` by its unaccepted-increment
+  limit.
+  - Each rejection was a criterion test failing on the product's own runner, so #2817's bounded run and #2818's
+    judgement were read live.
+  - It found #2881, which predates 2.5.1.
+
+**Not covered:** these were read only by their tests and the PR-time live probes:
+- #2804 and #2809, which triggered in no run;
+- the repair guard's refusal and truncation, and the criterion basename-clash refusal, which no run reached;
+- a hostile product pytest configuration, which Shelfnote doesn't have.
+
+**What it moves on:** #2798, #2765 and #2402 to a later patch; #2839 to 2.6's Track A; #2861–#2863 and #2881 for
+2.6's placement.
+
+**Upgrade from 2.5.0:** no migration and no configuration change. Rebuild the runtime API and the agents. The records
+attach now requires `SQUADOPS_HELDOUT_SUITES`.
+
+### v2.5.0 (2026-10-30) — a Campaign on a product SquadOps doesn't own, and the yardstick re-cut once
 
 **v2.5.0, a stabilization release, feature-free by rule** (plan `docs/plans/2-5-0-plan.md`). It finishes what 2.4
 shipped apart, and fixes what the 2.4 line found weak:
@@ -1034,8 +1219,14 @@ The following areas are identified for future work but do not block 1.0 readines
 | 2.3 | stabilization; **the plan is `docs/plans/2-3-0-plan.md` (adopted 2026-10-11): TensorFold first, carried to the owner's G4 decision (#2229), with Qwen3.8-Flash-Next as a second candidate (#2230), then stabilization on the engine that ships** | the comms (#1977) and API contract (#1976) hardening; the structure audit's batch: orchestration out of `adapters/cycles` (#1992), a `stacks` package (#1993), the largest units split (#1994); **placed, dark (the owner's waiver):** SIP-0111's TensorFold v0.6.6 trial (S, G0 and G1, #2199) and, only if those gates pass, its adapter (#2200); **placed (SIP-0110 §5g, Q25):** the legacy agent store made dormant with its failures visible (#2174), chat's history reaching the agent, with session ownership checked (#2175), and the context-assembly port, inert (#2176) |
 | 2.3.1 | patch: what the 2.3 cut found, fixed small, **shipped 2026-10-17** (`docs/plans/2-3-1-plan.md`) | **placed by the owner after the 2.3.0 cut:** the runtime's unused AMQP connection removed (#2322); a late answer updates the stored digest and can be an agent's (#2305, SIP-0109); the signature check accepts a declared query parameter, the smaller fix (#2378); two reads first, each fixed in 2.3.1 only where the read points: QA's view of the leave endpoint (#2297, moved to 2.4) and a patch-verification skip replacing a pass (#2381, fixed). **Ruled in:** a failed cycle no longer rolls up `accepted` (#2384, D2); the Next.js vitest config compiles a page's JSX (#2394, D4); a detail page spelled apart from its API is seeded by its parameter (#2398, D5) |
 | 2.4 | two features, one per lane, **shipped 2026-10-23** (`docs/plans/2-4-0-cut-preregistration.md` §13): **Outcome Evaluation** (SIP-0113, accepted 2026-10-17) on the Spark lane and **Project Lifecycle Management** (SIP-0112, accepted 2026-10-17) on the MacBook lane (the owner's direction of 2026-10-17, PR #2401, §8). The plan, adopted 2026-10-17 (D1–D14 ruled), is `docs/plans/2-4-0-plan.md`: Outcome Evaluation's instruments first, its phase 2 conditional on their data, and if it moves, Project Lifecycle Management is the headline (D14); Project Lifecycle's brownfield and greenfield demonstrations, greenfield shipped at the cut (its G6) | **moved from 2.3 (2026-10-15, the owner):** Outcome Evaluation's reporting-only instruments and the request-profile taxonomy (#316), each after its SIP's design review; Verification Yield's risk-first instructions (#1966); the judgement steps it measures (#557, #949, #950) are not in 2.4, re-read at its cut (D10); **placed (SIP-0110 §5g, Q25):** memory entry points for chat and task assignment beside it (SIP-0110 Appendix A, epic #2173, #2177–#2183); **Project Lifecycle Management (proposed, PR #2401):** existing-product registration, discovery and the inherited baseline, two features across an outside contribution, and greenfield creation (its E.4.1–E.4.4 and E.4.6), meeting Outcome Evaluation at seven shared contracts; **placed by the owner on the 2.3 line:** #2395 (a Next.js plan's page-state tests the stack's vitest can't run, before the window) and #2297 (QA's empty-name case against a name in the path) |
-| 2.5 | stabilization, **shipped 2026-10-30** (`docs/plans/2-5-0-cut-preregistration.md`); **the plan, adopted 2026-10-24** (D1–D11 ruled, D12 on 2026-10-28; one lane from 2026-10-28), is `docs/plans/2-5-0-plan.md`: a Campaign on a repository-backed Project (#2619), the yardstick re-cut once, and the hardening the 2.4 line found. **The claim narrowed by the owner on 2026-10-29:** not an accepted increment on a product whose in-cycle tests need its own dependencies (#2818) | **placed (SIP-0110 §5g):** the legacy per-agent LanceDB store retired, after a re-inventory, once its replacement ships and passes acceptance (#2184; its volumes are a compose change, made on the owner's OK), **shipped** (#2735) |
-| 2.6 | the squad-authored backlog (no SIP yet) | features from the strategy role, debt refactors from the lead; Test-First's greenfield gate (#1978); placed by 2.6's plan. **The TensorFold 1.x upgrade (#2230) is deferred to 3.x consideration** (the owner, 2026-10-30), replacing the 2.5 plan's D5, which had made it 2.6's recommended first track |
+| 2.5 | stabilization, **shipped 2026-10-30** (`docs/plans/2-5-0-cut-preregistration.md`), **2.5.1 shipped 2026-11-03** (the 2.6 plan's §0–§1a fixes); **the plan, adopted 2026-10-24** (D1–D11 ruled, D12 on 2026-10-28; one lane from 2026-10-28), is `docs/plans/2-5-0-plan.md`: a Campaign on a repository-backed Project (#2619), the yardstick re-cut once, and the hardening the 2.4 line found. **The claim narrowed by the owner on 2026-10-29:** not an accepted increment on a product whose in-cycle tests need its own dependencies (#2818) | **placed (SIP-0110 §5g):** the legacy per-agent LanceDB store retired, after a re-inventory, once its replacement ships and passes acceptance (#2184; its volumes are a compose change, made on the owner's OK), **shipped** (#2735) |
+| 2.6 | **Project Goals and Backlog** (SIP-0115, the headline), **shipped 2026-11-07** | **the plan, adopted 2026-11-03,** is `docs/plans/2-6-0-plan.md`. It asks whether a multi-hour Campaign can run on a product the owner wants built. The proving Project is **battle-trainer** (D2, the owner, 2026-11-03), a Node product tested with vitest. A Project's goals and ordered backlog become records the crew and the owner work through, off the terminal (slices 1–5). The floor is SIP-0109's and SIP-0112's completion: an increment accepted on a product (Track A), recovery past a failure (B), unattended hours (C). The claim is a ladder of three rungs (§4). The strategy role ordering its own features waits for a later line (D5). Test-First's greenfield gate (#1978) is not in 2.6. **The TensorFold 1.x upgrade (#2230) is deferred to 3.x consideration** (the owner, 2026-10-30) |
+| 2.6.1 | patch: what an operator meets first on 2.6.0, fixed small, **shipped 2026-11-07** (`docs/plans/2-6-1-plan.md`) | **placed by the owner after the 2.6.0 cut (2026-11-07):** console plugins cached by version (Continuum 1.0.3; #2958, #2959); the selected model engine comes back after a reboot (#2932, ask 1); a merged Caddyfile change takes effect on deploy (#2960); a criterion test that asserts nothing is shown against (#2933's prompt work); Home's "New Cycle" button works (#2909); the Signal view no longer stalls the runtime API (#2921, added by the owner). The owner moved #2949's remainder and D1 (a first-emission head pass refused to qa rather than abandoned at row 19) to 2.7 |
+| 2.7 | stabilization, feature-free by rule, **shipped 2026-11-10** (the cut record: `docs/plans/verification-sets/2-7-0-cut-record.md`); **the plan, adopted 2026-11-08** (R1–R9 ruled by the owner), is `docs/plans/2-7-0-plan.md`: the 2.6 line's debts closed. A verdict says what happened (D1, #2933, and the page and criterion readers); a run survives a power loss, a reboot or a redelivered task (#2931, #2932); the overnight soak, scripted on `z_shelfnote`, is a release gate (#2495, #2892); an accepted product increment read end to end on `z_continuum` (#2827) | **one named exception (R2):** a merged contribution syncs its Project (#2862). **Moved to 2.8 (R1, R2):** #2287, #2421, #950, #2781, #2709's lifecycle operations and #2954, so SIP-0112 stays open. **Deferred (R5):** #2782, to the next evaluator cut. Expected: 25 of the 44 issues open at the plan, 20 by work and 5 administrative |
+| 2.8 | **Game development: a squad develops and tests a Roblox game** (SIP-0116 Agent Skillsets, SIP-0117 Game Development Platform, SIP-0118 Game Development Capability Packs; the headline), **shipped 2026-11-18** | **the plan, adopted 2026-11-11** (#3051, after an outside review; the nine decisions ruled and the lanes reconciled), is `docs/plans/2-8-0-plan.md`. **The claim:** two consecutive increments of a private copy of Tower Ascension accepted on Studio play evidence, each criterion's named assertion executed and failing on the baseline and passing on the candidate, with a repair diagnostic labelled apart. A go, narrow or stop gate on the Studio adapter, each with its own cut evidence. **Rides along:** #2954, #2287, #2421. **Moved to 2.10 (decision 9):** #2709, #950, #2781 |
+| 2.9 | **Stabilization, feature-free by rule: execution evidence a supervised Roblox Campaign can trust, an unattended worker that is safe, and faster plays**, **shipped 2026-11-28** (the cut record: `docs/plans/verification-sets/2-9-0-cut-record.md`) | **the plan, adopted 2026-11-26** (#3249, revision 3, after the owner's outside review of revision 1; rulings D1–D16), is `docs/plans/2-9-0-plan.md`. **The claim:** a recorded result says what ran, what failed and why; an abort, a cancel and a recovery behave deterministically; a dedicated worker plays with nobody at the Mac and never overrides a person; the median play is at least 20% faster on a matched set, or the record says why not. What a squad can be asked to build is unchanged. **Operational truth:** #3235, #3236, #3224, #3244, #3128, #3000, #3110. **Candidate evaluation:** #3200, #3182, #3240, #3243, #3230. **Unattended running and speed:** #3193, #3250. **Dependencies:** #3101, landed before the first live window. **Two lanes,** the Spark and the MacBook, split by host (the plan's §11). **To 2.10:** the game-development capabilities and the certification Campaign |
+| 2.10 | **A supervised Campaign improves a playable Roblox game** (SIP-0117, SIP-0118, SIP-0109 and SIP-0110 amendments; the headline), **shipped 2026-12-08 with its claim not met** (the cut record: `docs/plans/verification-sets/2-10-0-cut-record.md`) | **the plan, adopted 2026-11-29** (#3308, revision 3, after the owner's outside review of revision 2; D1–D8 ruled as recommended), is `docs/plans/2-10-0-plan.md`. **Phase 0 opens the line:** the inference stack is qualified and compared (TensorFold 1.3.7 against 0.6.6 on the 27B, and Flash Next against the 27B on it; SIP-0111 §9o, #3310), and it ends at the decision on the engine and the model, which may keep the current stack. **Phase 0 ended on 2026-12-03:** neither candidate was eligible on its frozen recipe, and the owner kept the 27B on TensorFold 0.6.6 ("let's stick with 27b on 0.6.6; we can revisit later"; SIP-0111 §9z). The rest of the line runs on that stack. The MacBook lane builds the headline beside it. **The claim:** a supervised Campaign makes three consecutive useful improvements to a private copy of a Roblox game, at least two changing gameplay and one extending an earlier increment, each verified by play and replayed against the earlier increments' frozen criteria, with a seeded gameplay defect recovered and every attempt, return, repair, escalation and intervention on the record |
+| 2.11 | **Stabilization, feature-free by rule, and the last release the lanes lead: the operator's crew is commissioned to run SquadOps and to build it**, **in progress** | **the plan, adopted 2026-12-10** (#3523, revision 8, after the owner's review of revision 5; D1–D11 and R1 ruled), is `docs/plans/2-11-0-plan.md`. **The claim:** the operator's crew operates SquadOps, improves it, verifies its improvements, recovers from failures and prepares the next release, and none of it needs a session led by a lane. **Three separate milestones:** the 2.11.0 release floor; commissioning complete; and the owner's authorization for the crew to lead 3.0. **It opens with a gap assessment** (#3531): one commissioning matrix across both repositories, ending at the owner's gate. **Carried from 2.10:** the certification's third attempt, supervised by the crew, after the repair fixes (#3521, #3520, #3517, #3496, #3491). **Ruled hardening, an exception to the feature-free rule:** a deploy and rollback route that isn't a shell (#3532), the worker's lifecycle (#3533), held-out material under a reviewing identity (#3534) and a reviewer's held-out play of a played product (#3535). **The groundwork for building SquadOps:** evidence readable without a shell (#3536), the engineering rules in the repository (#3537), an independent review bound to the exact commit (#3538) and a four-rung engineering ladder (#3539). **Shown by** exercises A to D and a final integrated demonstration (#3540), read against a graduation scorecard, and closed by a handover record (#3544). **Deferred to 3.x:** #3477's surface kind, #3462, and the Execution Mechanics Port beyond its size ratchet (#3542). **No further minor is led by the lanes:** a failed commissioning is remediated inside 2.11 |
 
 **3.x: agents running continuously in the world (duty mode).** Deferred here by ruling, and placed by 3.0's plan:
 - SIP-0088 Agent Runtime Modes (umbrella);
@@ -1083,10 +1274,10 @@ The following areas are identified for future work but do not block 1.0 readines
 
 ## Stats
 
-*As of 2026-10-30 (v2.5.0):*
+*As of 2026-12-08 (v2.10.0):*
 
-- **Framework version**: 2.5.0
-- **SIPs** (2026-10-30, after the 2.5 sweep, which promoted none): 70 implemented, 13 accepted (SIP-0088, 0090–0093, 0101, 0102, 0105, 0109–0113), 34 deprecated, plus the unnumbered proposals indexed in `sips/PORTFOLIO.md`
+- **Framework version**: 2.10.0
+- **SIPs** (2026-12-08, after the 2.10.0 sweep, which promoted none; unchanged since the 2.8.0 sweep, which promoted SIP-0116): 71 implemented, 16 accepted (SIP-0088, 0090–0093, 0101, 0102, 0105, 0109–0113, 0115, 0117, 0118), 34 deprecated, plus the unnumbered proposals indexed in `sips/PORTFOLIO.md`
 - **Tests**: 10,000+ passing in the regression suite (all of `tests/unit`, #1316)
 - **Python source**: ~109,000 lines measured 2026-09-17 (`src/` ~84,000 + `adapters/` ~25,000; ~168,000 test lines; ~144,000 lines of Markdown under `docs/` and `sips/`)
 - **~6 months** from initial repo (2025-09-20) to 1.0.0 release (2026-03-10)

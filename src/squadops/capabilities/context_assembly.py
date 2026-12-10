@@ -28,7 +28,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from squadops.campaigns.proposed_behaviours import QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE
+from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
 from squadops.cycles.scaffold_evidence import CLASS_FILL, CLASS_INFRASTRUCTURE
 from squadops.cycles.write_authorization import normalize_ws_path
 from squadops.memory.authoring_envelope import AuthoringSeam
@@ -114,6 +114,78 @@ class ArtifactFilter:
         if self.by_type_fallback:
             spec["by_type_fallback"] = list(self.by_type_fallback)
         return spec
+
+    @classmethod
+    def from_spec(cls, spec: Mapping[str, Any]) -> ArtifactFilter:
+        return cls(
+            by_producing_task=tuple(spec.get("by_producing_task") or ()),
+            by_type=tuple(spec.get("by_type") or ()),
+            by_type_fallback=tuple(spec.get("by_type_fallback") or ()),
+        )
+
+    def selects(self, producing_task: str, artifact_type: str) -> bool:
+        """Whether a stored artifact is selected: produced by one of ``by_producing_task``, or of
+        one of ``by_type`` whoever produced it, or, with no producing task recorded, of one of
+        ``by_type_fallback``. The one rule, for the executor's resolution and the size preflight's
+        (#2889).
+
+        An artifact stored for the run and never a file of a tree (the qa author's outlet, a
+        client spec) is never selected, whoever produced it: what this hands on becomes a later
+        task's workspace and its prompt (#1884, SIP-0118 R5.19)."""
+        if artifact_type in NEVER_IN_A_TREE_ARTIFACT_TYPES:
+            return False
+        if producing_task and producing_task in self.by_producing_task:
+            return True
+        if not producing_task and artifact_type in self.by_type_fallback:
+            return True
+        return artifact_type in self.by_type
+
+
+#: D3, raised by #3118 (SIP-0112 H.32): the most stored content one ``artifact_contents`` resolution
+#: carries, the evaluation tree's and the curated context's alike. A resolution past it is refused
+#: by name, never cut short (:class:`ContentsOverLimit`): a task given part of a tree reads it as
+#: the whole. The executor and the size preflight (#2889) both refuse here. What a prompt shows is
+#: bounded by the composer's budget, never by this. It was 512 KB, and the first played product's 2.3 MB of
+#: source and config is the measured product (2026-11-16); the checkout cap leaves room under it for
+#: the squad's own files (``projects.checkout.MAX_WORKSPACE_BYTES``).
+ARTIFACT_CONTENTS_LIMIT_BYTES = 4 * 1024 * 1024
+
+
+class ContentsUnavailable(RuntimeError):
+    """A file the resolution selected couldn't be read from the vault (#3120). The task is never
+    handed the tree without it: it would read the rest as the whole. ``kind`` says which way it
+    failed, so a missing artifact is never taken for a vault that didn't answer:
+    - ``artifact_missing``: the vault doesn't hold the artifact the run's record names;
+    - ``artifact_unreadable``: it holds it, and its content doesn't match its record;
+    - ``artifact_unretrieved``: the retrieval failed otherwise, such as the vault not answering.
+    """
+
+    def __init__(
+        self, task_type: str, artifact_id: str, filename: str, kind: str, error: Exception
+    ):
+        self.task_type, self.artifact_id, self.filename, self.kind = (
+            task_type,
+            artifact_id,
+            filename,
+            kind,
+        )
+        super().__init__(
+            f"{task_type}'s context includes {filename} (artifact {artifact_id}), and the vault "
+            f"didn't return it ({kind}): {type(error).__name__}: {error}. A task is never handed "
+            "a tree without one of its files"
+        )
+
+
+class ContentsOverLimit(ValueError):
+    """A resolution would carry more than :data:`ARTIFACT_CONTENTS_LIMIT_BYTES` (#3118)."""
+
+    def __init__(self, task_type: str, total: int, files: int) -> None:
+        self.task_type, self.total, self.files = task_type, total, files
+        super().__init__(
+            f"{task_type}'s context would carry {total:,} bytes over {files} files, past the "
+            f"{ARTIFACT_CONTENTS_LIMIT_BYTES:,}-byte limit, and a task is never handed part of "
+            "a tree"
+        )
 
 
 @dataclass(frozen=True)
@@ -251,8 +323,14 @@ _SHARED_CONTEXT_TEMPLATES = (
     "request.source_repository_appendix",
     "request.source_repository_checks_block",
     "request.source_repository_existing_files_block",
+    "request.source_repository_new_files_block",
     "request.source_repository_instructions_block",
     "request.source_repository_runners_block",
+    # #2612: how a step that may remove a file does, in its grant's terms, one at a time.
+    (
+        "request.source_repository_deletion_product",
+        "request.source_repository_deletion_tests",
+    ),
     # SIP-0112 H.13: the blueprint's conventions for a product, one stack's at a time.
     (
         "request.source_repository_conventions_fullstack_fastapi_react",
@@ -279,7 +357,11 @@ _DEVELOP_APPENDIX_TEMPLATES = (
 _PLANNING_TEMPLATES = (
     "request.planning_task_base",
     "request.increment_framing_section",
+    # #3173: the footprint's files the framework writes itself, beside the change request.
+    "request.increment_framework_files_section",
     "request.increment_ruling_notes_section",
+    # #3143: on a Luau product, how a criterion's test reaches a module the change adds.
+    "request.increment_added_module_test_luau_appendix",
     "request.plan_reroll_rejected_plan_appendix",
     "request.plan_reroll_rejection_appendix",
     "request.target_stack_section",
@@ -288,18 +370,27 @@ _PLANNING_TEMPLATES = (
 )
 _PLAN_PROPOSAL_TEMPLATES = (
     "request.plan_authoring_rules_appendix",
+    # #3163: the shape a brief conflict is read in, in both task proposers' output examples.
+    "request.plan_proposal_brief_conflicts_shape",
     "request.plan_bind_criteria_appendix",
     "request.plan_blocking_gaps_appendix",
+    # #3155: the paths the product's owner reserves, shown beside where its checks can't run.
+    "request.plan_reserved_paths_appendix",
+    # #3182: what each of the product's test runners collects.
+    "request.plan_test_runners_appendix",
     "request.plan_frozen_surface_appendix",
     # #2795: the qa proposer's, and the development proposer's, which tells it the files are qa's.
     (
         "request.plan_increment_criteria_appendix",
         "request.plan_increment_criteria_development_appendix",
     ),
+    # #3143: shown with the criterion files' appendix, on a Luau product.
+    "request.increment_added_module_test_luau_appendix",
     "request.plan_increment_footprint_appendix",
     "request.plan_increment_frozen_appendix",
     "request.plan_increment_regenerated_appendix",
     "request.increment_test_scope_appendix",
+    "request.increment_scenario_criteria_appendix",
     "request.increment_views_appendix",
     *_SHARED_CONTEXT_TEMPLATES,
 )
@@ -399,10 +490,17 @@ CONTEXT_CONTRACTS: dict[str, ContextAssemblyContract] = {
             "request.qa_test_retained_cases_appendix",
             "request.qa_test_retake_appendix",
             "request.qa_test_fill_mode_appendix",
+            # SIP-0112 H.29: a sample application's monolithic prompt only.
+            "request.qa_test_scaffold_harness_block",
             "request.cycle_repair_anchored_edit_appendix",
             "request.cycle_repair_current_files",
             "request.increment_test_scope_appendix",
+            "request.increment_scenario_criteria_appendix",
             "request.increment_views_appendix",
+            # #2799: a page criterion's test on a vitest product, from its test scope.
+            "request.increment_page_loader_appendix",
+            # #3143: a criterion's test for a module the change adds, on a Luau product.
+            "request.increment_added_module_test_luau_appendix",
             *_SHARED_CONTEXT_TEMPLATES,
             *_CYCLE_TASK_RETRY_TEMPLATES,
         ),
@@ -533,8 +631,17 @@ CONTEXT_CONTRACTS: dict[str, ContextAssemblyContract] = {
     # injection fires when any planned task carries the flag.
     # --- SIP-0109 §8: an increment's acceptance judges the candidate against the accepted
     # tree, so it is handed both.
+    # #3118: neither renders a prompt, so the trees they're handed are counted as none.
     TaskType.QA_EVALUATE_INCREMENT: ContextAssemblyContract(
-        acceptance_workspace=True, increment_evaluation=True
+        acceptance_workspace=True,
+        increment_evaluation=True,
+        unrendered_inputs=_EVALUATION_ONLY_INPUTS
+        | {"accepted_tree_files", "frozen_bundles", "resolved_config"},
+    ),
+    # --- SIP-0117 R4.4: the operation runs against the candidate tree at its revision, which
+    # the handler stages for the provider. It reads nothing else through this registry.
+    TaskType.QA_RUN_REMOTE_OPERATION: ContextAssemblyContract(
+        acceptance_workspace=True, unrendered_inputs=_EVALUATION_ONLY_INPUTS
     ),
     # --- SIP-0110 §0.9: the proposal and the pulse-check repair are authoring seams. Neither
     # threads other context through this registry: the proposal's arrives on its launch
@@ -548,7 +655,9 @@ CONTEXT_CONTRACTS: dict[str, ContextAssemblyContract] = {
             "request.proposal_accepted_prd",
             "request.proposal_outcome_goals",
             "request.proposal_quality_moves",
-            "request.proposal_abandoned_increment",
+            # SIP-0109 §24dz: one section, under the heading for an increment a skill stopped
+            # when its brief carries the stop. Alternatives: the larger is counted.
+            ("request.proposal_abandoned_increment", "request.proposal_stopped_by_skill"),
             "request.proposal_frozen_conventions",
             "request.proposal_prd_section",
             "request.proposal_qa_proposed_behaviours",
@@ -560,12 +669,23 @@ CONTEXT_CONTRACTS: dict[str, ContextAssemblyContract] = {
             "request.strategy_propose_product_increment",
             "request.proposal_product_profile",
             "request.proposal_product_gaps",
+            # SIP-0112 H.35 (#3155): the paths the product's owner reserves from a cycle's change.
+            "request.proposal_reserved_paths",
             # SIP-0109 §24cp: the pages acceptance already reads, which a criterion names no
             # anchor on.
             "request.proposal_judged_routes",
             "request.proposal_previous_verification",
             "request.proposal_requirements_source",
+            # SIP-0115 §5.2: a goal-set Campaign's goal set and its next item, in place of it.
+            "request.proposal_goal_set",
+            "request.proposal_next_backlog_item",
+            # SIP-0109 §24dk: the product's reading of the last accepted increment.
+            "request.proposal_latest_readings",
+            # #2954: the operator's latest assessment of each expected result.
+            "request.proposal_latest_assessments",
             "request.proposal_product_tree",
+            # SIP-0117 R5.39 (#3332): the place's map, when the cycle was given one.
+            "request.proposal_place_map",
             "request.proposal_approved_manifest",
             "request.source_repository_instructions_block",
         ),
@@ -670,12 +790,17 @@ REPAIR_CONTEXT_CONTRACT = ContextAssemblyContract(
         "request.qa_test_frozen_surface_appendix",
         "request.qa_test_repair_failing_cases_appendix",
         "request.qa_test_repair_fill_appendix",
+        "request.qa_test_repair_imported_files",
         # D12 (#2253): a qa repair's first call is sent it; the other repair types are not, so for
         # them this is a few tokens over.
         "request.keep_reasoning_short",
         "request.disputed_checks_appendix",
         # SIP-0109 §24cp: a dev repair of a view a repository-backed change adds.
         "request.increment_views_appendix",
+        # #2799: a qa repair of a page criterion's test on a vitest product, from its test scope.
+        "request.increment_page_loader_appendix",
+        # #3143: a qa repair of a criterion's test for a module the change adds, on a Luau product.
+        "request.increment_added_module_test_luau_appendix",
         *_DEVELOP_APPENDIX_TEMPLATES,
     ),
     # #2810: it carries the whole accepted tree for its own evaluation (#1229) and the failed
@@ -730,6 +855,10 @@ RETEST_PRESENCE_KEYS: tuple[str, ...] = (
     # failed task's run did (``qa_run_tree``), and this is what marks the run a product's. The
     # retest renders no prompt and memory never composes it, so no prompt or budget reads it.
     "source_repository",
+    # #2799: a vitest product's page criterion's test loads its view through the page loader the
+    # scope names, which the retest's run tree lays beside the suite as the failed task's did
+    # (``qa_run_tree``). No prompt reads it here either.
+    "increment_test_scope",
 )
 
 
@@ -769,6 +898,12 @@ REPAIR_PRESENCE_KEYS: tuple[str, ...] = (
     # SIP-0109 §24cp: a dev repair of a view a repository-backed change adds is shown the anchor
     # acceptance reads the page for, as the view's first author was (``increment_views``).
     "increment_views",
+    # #2612 (SIP-0112 H.23): a source-backed run's view of the product, which a repair's removal
+    # is judged against. No repair prompt renders it.
+    "source_repository",
+    # #3486: the plan's own sources for the failed task. A qa repair is shown the one its task
+    # names, as the suite's first author was (``repair_prompt_contents.imported_files``).
+    "implementation_artifacts",
 )
 
 #: #1264: the failed task's own emitted files, forwarded to its repair from the failed
@@ -868,8 +1003,9 @@ def failed_task_artifacts(result_outputs: Mapping[str, Any] | None) -> list[dict
     overlays, in the shape the handler materialises. Entries without both are not files."""
     out: list[dict[str, str]] = []
     for art in (result_outputs or {}).get("artifacts") or ():
-        # #1884: the qa author's proposal outlet is stored, never overlaid on a tree.
-        if not isinstance(art, dict) or art.get("type") == QA_PROPOSED_BEHAVIOURS_ARTIFACT_TYPE:
+        # #1884, SIP-0118 R5.19: the qa author's proposal outlet and a client spec are
+        # stored, never overlaid on a tree.
+        if not isinstance(art, dict) or art.get("type") in NEVER_IN_A_TREE_ARTIFACT_TYPES:
             continue
         name, content = art.get("name"), art.get("content")
         if isinstance(name, str) and name and isinstance(content, str):

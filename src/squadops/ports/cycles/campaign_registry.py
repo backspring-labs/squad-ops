@@ -9,8 +9,14 @@ every adapter.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from contextlib import AbstractAsyncContextManager
 
-from squadops.campaigns.box import BoxLease
+from squadops.campaigns.box import (
+    BoxLease,
+    OperatorLeaseChange,
+    OperatorLeaseEntry,
+    OperatorLeaseResult,
+)
 from squadops.campaigns.models import (
     Campaign,
     CampaignDefinition,
@@ -18,6 +24,7 @@ from squadops.campaigns.models import (
     CampaignTransition,
     ControlLogEntry,
     LaunchIntent,
+    RefusalReason,
     TransitionResult,
 )
 
@@ -83,6 +90,30 @@ class CampaignRegistryPort(ABC):
         """
 
     @abstractmethod
+    async def refuse(
+        self, campaign_id: str, transition: CampaignTransition, refusal: RefusalReason
+    ) -> ControlLogEntry:
+        """Record a refusal the caller decided (§24da): the row of ``transition`` with
+        ``outcome = refused`` and ``refusal``, committed under the campaign's lock, the state
+        unchanged and no key consumed. It is the resume route's way of recording a resume the
+        campaign did not delegate; the registry's own refusals are decided in ``transition``.
+
+        Returns the row, raising nothing: the caller raises what its surface names.
+
+        Raises:
+            CampaignNotFoundError: If the campaign_id is not found.
+        """
+
+    @abstractmethod
+    def transitions_held(self, project_id: str) -> AbstractAsyncContextManager[None]:
+        """Hold every transition of the Project's live Campaigns for the ``async with`` body, so
+        what the body reads of their logs is still true when it writes (SIP-0115 §5.5a: a split's
+        guard and its revision). Reads aren't held. A Campaign created inside the body isn't
+        either: it can't reach a proposal before the body ends, its calibration comes first. The
+        body is short and writes nothing to the Campaign registry.
+        """
+
+    @abstractmethod
     async def box_lease(self) -> BoxLease | None:
         """The box's one lease (§9.3; #1802), or ``None`` before any was recorded."""
 
@@ -101,6 +132,27 @@ class CampaignRegistryPort(ABC):
             ControlOperationRefused: If the change is refused, recorded as a row first.
             ValueError: If the operation is not a lease change.
         """
+
+    @abstractmethod
+    async def change_operator_lease(
+        self, change: OperatorLeaseChange, *, runs_in_flight: tuple[str, ...]
+    ) -> OperatorLeaseResult:
+        """Acquire or release the operator's lease on the box, outside every campaign, with its
+        row in the operator lease's log, in one transaction that holds the lease's lock (§24dw;
+        #2287). The campaigns are read inside it: an acquire is refused while any is live.
+
+        ``runs_in_flight`` is what the caller read of the box's running and queued runs. The
+        rules are ``box.operator_lease_refusal``'s. A key already used replays its row when the
+        change is the same.
+
+        Raises:
+            OperatorLeaseRefused: If the change is refused, recorded as a row first; or its key
+                was used for a different change, with no row.
+        """
+
+    @abstractmethod
+    async def operator_lease_log(self, *, limit: int = 50) -> list[OperatorLeaseEntry]:
+        """The operator lease's log, newest first (§24dw)."""
 
     @abstractmethod
     async def control_log(self, campaign_id: str) -> list[ControlLogEntry]:

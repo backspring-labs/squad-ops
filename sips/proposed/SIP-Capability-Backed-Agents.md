@@ -8,12 +8,34 @@ created_at: '2026-07-01'
 
 # SIP-XXXX: Capability-Backed Agents
 
+> **Note (2026-10-31): a first slice proposed, and a premise to correct.** *Game Development Capability Packs
+> and Squad Composition* (`SIP-Game-Capability-Packs.md`) proposes landing this SIP's smallest cycle-bound
+> foundation before 3.x: discovery, versioned contracts, explicit bindings, scoped skill loading, mediated
+> tools, runner and result providers, preflight and the Campaign snapshot. It builds on §21's taxonomy and
+> §25c and §27, **not on §5**, which extends the SIP-0040 skill layer that was deleted (#400, #401). **Ruled
+> 2026-10-31 (Q45, by the owner's outside reviewer under the owner's delegation): F1 only may land before 3.x,
+> through an explicit recorded amendment here; duties, memory authority, console management and the rest stay
+> deferred, and the exception places nothing in a release.** The amendment is written with F1's placement.
+>
+> **Revision 3 of that SIP (2026-11-08) replaces F1 with an in-tree seam,** after the game-dev-roblox plan's spikes
+> and the owner's acceptance of its D1–D10 (PR #2972). It builds nothing of this SIP: no Switchboard discovery, no
+> pack manifest, no SPI. So the amendment above isn't written. Whether this SIP takes one anyway, or keeps only this
+> note naming that seam as the starting point of its §17 split, was **Q51.** The owner first ruled this note
+> (2026-11-09), then the same day pulled §21 and §27 forward into Agent Skillsets, a 2.x SIP that replaces the
+> game work's seam. So this SIP takes an amendment after all: §28, added on the Agent Skillsets PR (#3006).
+
 > **Placement and delivery (2026-10-04: the owner's rulings on the SIP-portfolio audit, `sips/PORTFOLIO.md`).** **Deferred to 3.x**, with the duty cluster: "move them to 3.x including capability-backed agents". Its main consumer is the reselling pack, which is duty work, and nothing in 2.x needs it.
 > - **Before 3.0's plan, correct its premise:** §5 extends a skills layer that was deleted (#400, #401).
 > - **Memory:** Cross-Cycle Memory owns memory's scopes, lifecycle and payload, and this SIP's §11 defers to it.
 > - **It absorbs** the Skill Layer proposal (its §21) and Intelligent Delegation's residue (§15).
 > - **Its package is not `squadops.capabilities`** (the structure audit, ruled 2026-10-04, #1993). #922 gave this SIP the word *capability* and renamed the identifiers that collided. The package `src/squadops/capabilities/` keeps its name: 1,209 import sites would move for no behaviour change, and after #1993's `stacks` extraction (2.3) it holds task contracts and handlers only. This SIP's bindable-competence model takes a distinct package (e.g. `squadops/capability_packs/`), named when 3.0's plan places it. A pack must never be wired into `HandlerRegistry`, the task-type registry, which is #922's original hazard.
 
+
+> **Split, 2026-11-09: §21's four layers and §27's assembly rules move to Agent Skillsets for 2.x**
+> (SIP-0116, `sips/accepted/SIP-0116-Agent-Skillsets.md`, accepted 2026-11-09; the owner: "agree, pull it forward and draft the assembly SIP"). Agent
+> Skillsets is the first of the bounded SIPs §17 plans: the four layers and the rules, restated against SIP-0112's
+> Project and SIP-0072's development profile and put on the agent, with the skillset spec a capability pack will
+> carry. Everything else here stays deferred to 3.x. §28 records the split.
 
 **Status:** Proposed (2.0 umbrella / architecture target)
 **Authors:** Jason Ladd (Backspring Labs / SquadOps)
@@ -726,6 +748,50 @@ attribution epoch.
 
 Same discipline as holding rebuild scope to one named change inside a measurement window,
 for the same reason.
+
+## 28. Split: the four layers and the assembly rules move to Agent Skillsets (2026-11-09)
+
+**What changed.**
+- **§21's four layers** (identity, capability, skill, tool), with the test that places a thing in one, and **§27's
+  rules** (27a–27f) are governed for 2.x by SIP-0116 Agent Skillsets (`sips/accepted/SIP-0116-Agent-Skillsets.md`, accepted 2026-11-09). It restates
+  them against SIP-0112's Project and Development Configuration and SIP-0072's development profile. Where the two
+  differ, Agent Skillsets governs.
+- **The changes of substance, recorded there** (its revision 2, after the owner's outside review):
+  - the work declares the skillsets it requires on its development profile; each agent declares the skillsets it
+    carries on its squad profile; cycle preflight checks the agent each responsibility routes to (its §5, §9).
+    Selecting a stack equips no one. §27b named the stack by `build_profile` and `dev_capability`; the second has
+    since been renamed `development_profile` (#922);
+  - a *skillset* specializes engine-neutral *capability contracts* for a platform: the skills, prerequisites, tools
+    and verification procedures that platform needs, in one directory a capability pack will carry unchanged (its §4,
+    §6.1, revision 3). §7's *capability modules* are these contracts, and a skillset is the part of §7's pack
+    manifest 2.x needs: the capability-skill contract and the tool requirements, with roles standing in for the
+    binding contract. A new platform adds skillsets and a provider, never a core task type;
+  - in 2.x the definitions are in-tree and coverage checks the selected squad; in 3.x packs supply more contracts,
+    skillsets, content and providers through the same contracts, and the same check applies;
+  - the base set of capabilities is explicit and versioned, so registering a handler enables nothing (its §6);
+  - §9 named the adopted `SKILL.md` bundles "skill packs / playbooks". They are *skills* inside a skillset, and
+    *playbook* is kept for what a squad follows (the owner, 2026-11-09).
+- **§17 item 1** (core vocabulary and contracts) is delivered in part: the four layers and the skillset spec,
+  without the pack, binding, working-set and evidence vocabulary.
+- **Everything else stays deferred to 3.x:** pack loading and packaging (§7), Switchboard and the pack interface
+  (§21), dynamic recruitment and routing by capability (§8), working sets (§10), memory (§11), the workspace and
+  evidence ledger (§12), the design pack (§13), activation and the general permission model (§14–15), and §17 items
+  2–10. Model-side tool use (§9) stays here too: Agent Skillsets has a capability's handler invoke tools, never the
+  model, and a skillset requests tools within existing authority without granting any (its Q59).
+
+**Evidence.**
+- The game-dev-roblox plan's spikes (2026-11-08, PR #2972) need, in 2.8, a step a stack enables, skills for its
+  agents, tools on a remote worker and a pinned record.
+- Revision 3 of the game SIPs (PRs #2405 and #2841) built them as a *specialty* beside the existing seams, and in
+  doing so re-derived §27c, §27d and §27f under a new name. The owner's question about the word exposed it
+  (2026-11-09).
+- §27's rules need none of the packaging, so they can land ahead of it.
+
+**Who ruled it.** The owner, 2026-11-09: "agree, pull it forward and draft the assembly SIP"; then, on the draft,
+that agents carry the equipment, as a *skillset*, and "for an agent and a skillset, I'd need a spec that could be
+distributed in the capability pack"; then its outside review's answers, as rulings ("make the revision and yes they
+can be rulings"). The same ruling answers Q51 (raised on PR #2841, whether this SIP takes an
+amendment now that the game work builds none of its mechanism): it takes this one.
 
 ## 24. References
 

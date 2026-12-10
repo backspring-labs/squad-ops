@@ -20,7 +20,10 @@ from squadops.campaigns.change_request import (
     SurfaceKind,
     derive_footprint_from,
     load_stored_change_request,
+    placed_page_loaders,
+    placed_scenarios,
 )
+from squadops.campaigns.page_loader import PAGE_LOADER_IMPORT, page_loader_files
 from squadops.capabilities.handlers.planning.proposal import CHANGE_REQUEST_ARTIFACT_TYPE
 from squadops.cycles.contract_derivation import CONTRACT_ARTIFACT_TYPE
 from squadops.cycles.delivered_tree import StoredArtifact, delivered_files
@@ -382,6 +385,19 @@ def increment_criterion_files(change_request: str, stack: str) -> tuple[Criterio
     )
 
 
+def suite_criterion_files(files: Iterable[CriterionFile]) -> tuple[CriterionFile, ...]:
+    """The criteria a qa suite proves, each in the test file it writes: every new criterion but a
+    scenario (#3044), whose file is its declaration, written by the framework and run by its
+    provider. What the plan is told to write, the gate checks is planned, and the head runs."""
+    return tuple(f for f in files if f.surface_kind != SurfaceKind.SCENARIO)
+
+
+def increment_scenario_files(change_request: str) -> dict[str, str]:
+    """#3044: the scenario declarations the stored change request placed, each with its text, by
+    path (``placed_scenarios``)."""
+    return placed_scenarios(load_stored_change_request(change_request))
+
+
 def criterion_file_rows(files: Iterable[CriterionFile]) -> list[dict[str, str]]:
     """Each criterion's own file as an envelope carries it (``increment_criterion_files``): the
     shape the evaluation is handed (§8), and the plan merge, which gives the file to the qa task
@@ -430,6 +446,14 @@ def increment_evaluation_inputs(
             {"criterion_id": criterion_id, "path": path}
             for criterion_id, path in replaced_criterion_files(resolved_config, change_request)
         ],
+        # #2799: the page loaders the request placed beside its page criteria's files, the
+        # framework's test files, which a bundle whose test imports one is frozen with. Only
+        # when one is placed, as the test scope's ``page_loaders``, so every other input is as it was.
+        **(
+            {"increment_page_loaders": list(loaders)}
+            if (loaders := placed_page_loaders(load_stored_change_request(change_request)))
+            else {}
+        ),
     }
 
 
@@ -640,10 +664,28 @@ def increment_test_scope(resolved_config: Any, change_request: str | None) -> di
         # SIP-0109 §24cp: the pages the change adds, each with the anchor its view renders, which
         # acceptance reads the page for. Only when one is named, so every other scope is unchanged.
         **({"views": views} if views else {}),
+        # #2799: each page criterion's test whose view it loads through the framework's page
+        # loader, and the loader. Only when one is placed, as ``views``.
+        **({"page_loaders": loaders} if (loaders := page_loader_rows(request)) else {}),
         "criteria": [
             {"id": c.id, "statement": c.statement, "observable": c.observable}
             for c in request.criteria
+            if c.surface_kind is not SurfaceKind.SCENARIO
         ],
+        # #3081: a scenario criterion is checked by the framework, which plays its scenario on a
+        # worker (SIP-0117 R5.9); no test asserts it. Named apart rather than left out, so the
+        # scope says it holds one. Only when it does, so every other scope is unchanged.
+        **(
+            {"scenario_criteria": scenarios}
+            if (
+                scenarios := [
+                    {"id": c.id, "statement": c.statement}
+                    for c in request.criteria
+                    if c.surface_kind is SurfaceKind.SCENARIO
+                ]
+            )
+            else {}
+        ),
         "frozen": [
             {"criterion_id": str(pin["criterion_id"]), "statement": str(pin.get("statement") or "")}
             for pin in block.get("frozen_criteria") or ()
@@ -679,6 +721,12 @@ def test_scope_lines(scope: Mapping[str, Any]) -> str:
     return "\n".join(lines) or "- none"
 
 
+def scenario_criteria_lines(scope: Mapping[str, Any]) -> str:
+    """The scope's scenario criteria as ``request.increment_scenario_criteria_appendix``'s index,
+    one line each, or ``""`` when it holds none (#3081): data only, the prose the asset's."""
+    return "\n".join(f"- {c['id']}: {c['statement']}" for c in scope.get("scenario_criteria") or ())
+
+
 def page_views(request: Any) -> list[dict[str, Any]]:
     """The pages an approved change request adds, each with the anchor its view renders on its
     root element and the criteria asserted there (SIP-0109 §24cp): the ``client_route`` criteria
@@ -700,6 +748,39 @@ def view_lines(views: Iterable[Mapping[str, Any]]) -> str:
         f"- page `{v['route']}`: anchor `{v['anchor']}` (criteria {', '.join(v['criteria'])})"
         for v in views
     )
+
+
+def page_loader_rows(request: Any) -> list[dict[str, str]]:
+    """#2799: each page criterion of ``request`` whose test loads its view through the framework's
+    page loader: its id, its test file and the loader beside it, in the request's order."""
+    return [
+        {"criterion_id": f.criterion_id, "path": f.path, "loader": f.page_loader}
+        for f in request.criterion_files
+        if f.page_loader
+    ]
+
+
+def page_loader_lines(rows: Iterable[Mapping[str, Any]]) -> str:
+    """``page_loader_rows`` as ``request.increment_page_loader_appendix``'s index: data only, one
+    line per criterion, the prose the asset's (#448)."""
+    return "\n".join(
+        f"- {r['criterion_id']}: `{r['path']}` imports `loadView` from `{PAGE_LOADER_IMPORT}` "
+        f"(`{r['loader']}`)"
+        for r in rows
+    )
+
+
+def scope_page_loader_files(scope: Any) -> dict[str, str]:
+    """#2799: the page loaders an increment's test scope names, each with its content, by path: the
+    framework's files every tree a criterion's test runs on needs before delivery writes them.
+    Empty for a scope that names none, or no scope."""
+    rows = scope.get("page_loaders") if isinstance(scope, Mapping) else None
+    return page_loader_files(str(r["loader"]) for r in rows or () if isinstance(r, Mapping))
+
+
+def increment_page_loader_files(change_request: str) -> dict[str, str]:
+    """#2799: the page loaders the stored change request placed, each with its content, by path."""
+    return page_loader_files(placed_page_loaders(load_stored_change_request(change_request)))
 
 
 async def starting_tree_refs(

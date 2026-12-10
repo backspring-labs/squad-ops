@@ -98,11 +98,6 @@ dataclasses, the lifecycle state machine, task planning (`task_plan`), the imple
 verification evidence rules (SIP-0096) and the delivered-tree rules. Its executor is
 `squadops.execution` (#1992).
 
-### `squadops.embeddings`
-The embeddings domain: the request and result models an `EmbeddingsPort` adapter serves. Nothing
-consumes it since the LanceDB store's retirement (#2184); a semantic index, if one is ever added, is
-derived from Postgres (SIP-0110 §A.3.10).
-
 ### `squadops.execution`
 The cycle's orchestration (#1992): `DispatchedFlowExecutor`, which implements `FlowExecutionPort`, and
 its collaborators: run admission, provisioning and completion, task dispatch and the reply router, the
@@ -116,7 +111,9 @@ implementations are adapters (`adapters.events`).
 
 ### `squadops.llm`
 The LLM domain: request, response and chat-message models, its exceptions, and the model context
-registry (SIP-0073), which maps each model name to its context window and defaults.
+registry (SIP-0073), which maps each model name to its context window and defaults. Also the
+scripted squad's recorded scripts (#2495): their format, versions and packaged library, and the
+call scope that names the task an LLM call serves.
 
 ### `squadops.memory`
 The memory domain, Cross-Cycle Memory's (SIP-0110): the observations projected from three sources and the repeat
@@ -167,6 +164,16 @@ stores (contract 5), which imports only the standard library. A suite's markers
 (`squadops.scenarios.markers`), the step values the P2 sweep searches for and a proposal's goals are
 held back by.
 
+### `squadops.remote_execution`
+The engine-neutral models of a remote operation (SIP-0117): the request a handler makes for a
+capability contract in a verification mode, the provider's result, and the assertion records it
+is read from. And the worker registry (R3.3, R5.4): a worker's sessions, the operations queued
+for workers, the lease rules as pure decisions (`leasing`), and the registry that applies them
+(`registry`). And the worker (R5.5): its loop (`serving`) and its entrypoint (`worker_main`, a
+composition root), run on the machine that hosts a tool. Its ports are in
+`squadops.ports.remote_execution`; the store, the worker's way to the runtime, the providers'
+runners and an agent's way to the queue (R5.6) are adapters'.
+
 ### `squadops.sandbox`
 The execution sandbox domain (SIP-0102): the service that builds and runs a delivered app in
 isolation, and its entrypoint (`squadops.sandbox.main`, a composition root).
@@ -211,14 +218,13 @@ profile registries, the filesystem artifact vault, the Prefect workflow tracker 
 config-backed project registry, and the factory that composes the executor from `squadops.execution`
 with the ports a root has bound.
 
-### `adapters.embeddings`
-Implementations of `EmbeddingsPort`, which nothing builds since the LanceDB store's retirement (#2184).
-
 ### `adapters.events`
 Cycle event buses: in-process and NoOp, the runtime event publisher, and their factory.
 
 ### `adapters.llm`
-Model servers: Ollama, vLLM's OpenAI-compatible API, and Atlas (SIP-0106).
+Model servers: Ollama, vLLM's OpenAI-compatible API, and Atlas (SIP-0106). Also the scripted
+provider (#2495), which answers the model `scripted` from a recorded script, and the port every
+root builds that serves it beside the engine.
 
 ### `adapters.memory`
 Cross-Cycle Memory's store (Postgres beside the cycle registry, and in memory for tests) with the
@@ -246,6 +252,13 @@ and cache.
 ### `adapters.prompts`
 Prompt repositories and asset sources: the filesystem fragments and request templates the prompt
 service reads.
+
+### `adapters.remote_execution`
+The worker registry's store (SIP-0117 R5.4): Postgres beside the cycles whose operations it queues,
+so a lease outlives a runtime restart, and in memory for tests. And the worker's adapters (R5.5): the
+runtime API over HTTP, and the fixture provider's runner. And the agent's (R5.6): the remote-execution
+port through the runtime API's `/api/v1/remote-operations`, which queues one operation per send of a
+task, under the send the runtime is waiting on, and waits for its result.
 
 ### `adapters.sandbox`
 The sandbox's container adapters (SIP-0102).

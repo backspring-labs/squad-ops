@@ -105,7 +105,7 @@ class MemoryCycleRegistry(CycleRegistryPort):
         offset: int = 0,
         created_before: datetime | None = None,
     ) -> list[Cycle]:
-        from squadops.cycles.lifecycle import derive_cycle_status
+        from squadops.cycles.lifecycle import cycle_reading
 
         results = []
         for data in self._cycles.values():
@@ -118,8 +118,10 @@ class MemoryCycleRegistry(CycleRegistryPort):
                 runs = [
                     self._to_run(r) for r in self._runs.values() if r["cycle_id"] == cycle.cycle_id
                 ]
-                derived = derive_cycle_status(runs, cycle.cycle_id in self._cancelled_cycles)
-                if derived != status:
+                # #3224: the reading the cycle's own row has, so a filter never returns a cycle
+                # whose row reads another status.
+                ends = self._cycle_ends.get(cycle.cycle_id)
+                if cycle_reading(cycle, runs, ends[-1] if ends else None).status != status:
                     continue
             results.append(cycle)
         # Port ordering contract: newest first, so `limit` pages the most recent
@@ -353,6 +355,16 @@ class MemoryCycleRegistry(CycleRegistryPort):
         recorded = self._authoring_envelopes.get(run_id, {})
         return sorted((copy.deepcopy(e) for e in recorded.values()), key=lambda e: e["captured_at"])
 
+    async def get_authoring_envelopes(self, envelope_ids: Sequence[str]) -> list[dict[str, Any]]:
+        wanted = set(envelope_ids)
+        found = [
+            (key, copy.deepcopy(envelope))
+            for recorded in self._authoring_envelopes.values()
+            for key, envelope in recorded.items()
+            if key in wanted
+        ]
+        return [e for _key, e in sorted(found, key=lambda pair: (pair[1]["captured_at"], pair[0]))]
+
     async def record_failure_records(
         self, cycle_id: str, last_run_id: str, records: tuple[FailureRecord, ...]
     ) -> int:
@@ -376,6 +388,9 @@ class MemoryCycleRegistry(CycleRegistryPort):
     async def get_cycle_end(self, cycle_id: str) -> RecordedEnd | None:
         ends = self._cycle_ends.get(cycle_id)
         return ends[-1] if ends else None
+
+    async def get_cycle_ends(self, cycle_ids: Sequence[str]) -> dict[str, RecordedEnd]:
+        return {c: self._cycle_ends[c][-1] for c in cycle_ids if self._cycle_ends.get(c)}
 
     async def list_run_verification_summaries(self, cycle_id: str) -> list[RunVerificationSummary]:
         """Return a cycle's persisted per-run verification summaries, by run_number."""

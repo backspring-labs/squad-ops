@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 import pytest
 
 from squadops.campaigns.continuation import (
+    ENVIRONMENT_ENDINGS,
     CampaignCounters,
     CampaignLimit,
     ContinuationDecision,
@@ -94,6 +95,7 @@ def counters(**overrides) -> CampaignCounters:
         retry_cycles=0,
         rejected_proposals_in_row=0,
         failed_proposals_in_row=0,
+        skill_stops_in_row=0,
         unaccepted_increments=0,
         objective_met=False,
     )
@@ -244,6 +246,23 @@ def test_each_row_is_reached_by_a_crafted_input(verdict, kwargs, expected):
             dict(ending=CycleEnding.PROPOSAL_FAILED, failed_proposals_in_row=2),
             (6, PendingAction.PROPOSE, Guard.PAUSED, CampaignLimit.FAILED_PROPOSALS_IN_ROW),
         ),
+        # §24ev (#3496): a skill's stop gets its one proposal shown the line; the next stop in a
+        # row, past the policy's retries (1 here), holds the launch.
+        (
+            None,
+            dict(ending=CycleEnding.SKILL_STOPPED, skill_stops_in_row=1),
+            (20, PendingAction.ABANDON_AND_PROPOSE, _GO, None),
+        ),
+        (
+            None,
+            dict(ending=CycleEnding.SKILL_STOPPED, skill_stops_in_row=2),
+            (
+                20,
+                PendingAction.ABANDON_AND_PROPOSE,
+                Guard.PAUSED,
+                CampaignLimit.SKILL_STOPS_IN_ROW,
+            ),
+        ),
         # The cycle that reaches the no-progress limit by its own abandonment stops the campaign,
         # rather than launching one more proposal first.
         (
@@ -261,6 +280,8 @@ def test_each_row_is_reached_by_a_crafted_input(verdict, kwargs, expected):
         "rejections-pause",
         "a-failed-proposal-is-retried",
         "failures-past-the-retries-pause",
+        "a-skill-stop-is-proposed-again",
+        "skill-stops-past-the-retries-pause",
         "abandonment-counts",
     ],
 )
@@ -413,6 +434,115 @@ def test_a_rejection_only_for_already_met_criteria_is_abandoned_for_a_new_propos
             rejected_only_as_already_met=True,
         ),
         assessment(cycle_verdict),
+    )
+
+    assert shape(decision) == expected
+
+
+@pytest.mark.parametrize(
+    ("count_overrides", "expected"),
+    [
+        ({}, (19, PendingAction.ABANDON_AND_PROPOSE, _GO, None)),
+        # No repair: nothing built can make a test that passes on the head fail there.
+        (dict(repair_cycles=1), (19, PendingAction.ABANDON_AND_PROPOSE, _GO, None)),
+        # Counted toward no unaccepted limit (§24ct): one more of these at the limit's edge
+        # proposes again rather than ending the campaign at row 4.
+        (dict(unaccepted_increments=1), (19, PendingAction.ABANDON_AND_PROPOSE, _GO, None)),
+        # Nor toward the rejected-in-a-row pause: its proposal was approved and built.
+        (dict(rejected_proposals_in_row=1), (19, PendingAction.ABANDON_AND_PROPOSE, _GO, None)),
+    ],
+    ids=["fresh", "repairs-spent", "at-the-unaccepted-limit", "after-a-rejection"],
+)
+def test_a_cycle_ended_for_criteria_already_met_on_the_head_is_abandoned_uncounted(
+    count_overrides, expected
+):
+    """#2890 (§24cz, row 19). Bugs caught: the ending read as a failed build (row 8's repair, or
+    row 14's escalation, on a run that delivered nothing); or its abandonment counted toward
+    ``max_unaccepted_increments``, so the 2.6 spike's two already-met increments still end the
+    campaign at row 4, only sooner."""
+    decision = campaign_continuation_decision(
+        CAMPAIGN,
+        counters(**count_overrides),
+        EndedCycle(CYCLE, CycleKind.INCREMENT, CycleEnding.CRITERIA_NOT_CHECKABLE),
+        assessment(None),
+    )
+
+    assert shape(decision) == expected
+
+
+_ROW_20 = (20, PendingAction.ABANDON_AND_PROPOSE, _GO, None)
+
+
+@pytest.mark.parametrize(
+    ("kind", "count_overrides", "expected"),
+    [
+        (CycleKind.INCREMENT, {}, _ROW_20),
+        # Never row 8's repair, with repairs left: the same work meets the same skill again.
+        (CycleKind.REPAIR, {}, _ROW_20),
+        (CycleKind.RETRY, {}, _ROW_20),
+        # Counted toward no unaccepted limit: one more at the limit's edge proposes again rather
+        # than ending the campaign at row 4. What was asked crosses the skill's rule; the work
+        # wasn't at fault.
+        (CycleKind.INCREMENT, dict(unaccepted_increments=1), _ROW_20),
+        # A calibration a skill stopped was not accepted: row 2 ends the campaign first.
+        (CycleKind.CALIBRATION, {}, (2, CampaignOutcome.FAILURE, None, None)),
+    ],
+    ids=["increment", "repair", "retry", "at-the-unaccepted-limit", "calibration"],
+)
+def test_a_cycle_a_skill_stopped_is_abandoned_uncounted(kind, count_overrides, expected):
+    """§24dz (row 20, SIP-0116 §17o). Bugs caught: the stop read as a failed build, so row 8
+    repairs the same work, the same skill stops it again and the repairs are spent before row 9
+    escalates; or its abandonment counted toward ``max_unaccepted_increments``, so two stopped
+    increments end the campaign at row 4 though nothing the squad built failed."""
+    decision = campaign_continuation_decision(
+        CAMPAIGN,
+        counters(**count_overrides),
+        EndedCycle(CYCLE, kind, CycleEnding.SKILL_STOPPED),
+        assessment(None),
+    )
+
+    assert shape(decision) == expected
+
+
+@pytest.mark.parametrize("ending", sorted(ENVIRONMENT_ENDINGS))
+@pytest.mark.parametrize(
+    ("kind", "count_overrides", "expected"),
+    [
+        (CycleKind.INCREMENT, {}, (10, PendingAction.RETRY, _GO, None)),
+        (CycleKind.REPAIR, {}, (10, PendingAction.RETRY, _GO, None)),
+        # The retries spent: the owner is asked, and the escalation's row names the ending.
+        (CycleKind.INCREMENT, dict(retry_cycles=1), (11, PendingAction.ESCALATE, None, None)),
+        # Counted toward no unaccepted limit: at the limit's edge it is still retried, where a
+        # counted ending would end the campaign at row 4.
+        (CycleKind.INCREMENT, dict(unaccepted_increments=1), (10, PendingAction.RETRY, _GO, None)),
+        # Never row 6's new proposal, with a failed proposal already on the count.
+        (
+            CycleKind.INCREMENT,
+            dict(failed_proposals_in_row=1),
+            (10, PendingAction.RETRY, _GO, None),
+        ),
+    ],
+    ids=[
+        "increment",
+        "repair",
+        "retries-spent",
+        "at-the-unaccepted-limit",
+        "after-a-failed-proposal",
+    ],
+)
+def test_an_ending_that_is_the_environments_is_retried_then_escalated_uncounted(
+    ending, kind, count_overrides, expected
+):
+    """§24bw and §24ei (#3128), rows 10 and 11, for each ending of ``ENVIRONMENT_ENDINGS``. Bugs
+    caught: a gate that couldn't read its recorded input decided by row 6 (proposed again) or
+    row 18 (the increment abandoned), so the vault's fault is charged to the squad's work; and a
+    second environment ending added beside ``held_store`` with its own ``is`` check, which the
+    next one would miss."""
+    decision = campaign_continuation_decision(
+        CAMPAIGN,
+        counters(**count_overrides),
+        EndedCycle(CYCLE, kind, ending),
+        assessment(None),
     )
 
     assert shape(decision) == expected

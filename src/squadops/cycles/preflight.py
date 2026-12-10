@@ -40,6 +40,7 @@ from squadops.capabilities.handlers.fault_injection import (
     validate_declaration,
 )
 from squadops.cycles.agent_config import served_roles
+from squadops.cycles.agent_llm import AgentLLMReport
 from squadops.cycles.check_registry import get_framework_check
 from squadops.cycles.models import (
     REQUIRED_PLAN_ROLES,
@@ -47,11 +48,26 @@ from squadops.cycles.models import (
     WORKLOAD_REQUIRED_ROLES,
     WorkloadType,
 )
+from squadops.cycles.skillset_coverage import cycle_coverage, finding_code
 from squadops.cycles.task_plan import builder_assembles
 from squadops.llm.model_registry import get_model_spec
+from squadops.llm.script import (
+    LLM_SCRIPT_KEY,
+    SCRIPTED_MODEL,
+    LLMScriptError,
+    ScriptLibrary,
+    ScriptReference,
+)
+from squadops.stacks.development_profiles import (
+    DEFAULT_DEVELOPMENT_PROFILE,
+    DEVELOPMENT_PROFILES,
+    effective_development_profile,
+)
 from squadops.stacks.scaffold import development_profile_for, resolve_development_profile
 
 if TYPE_CHECKING:
+    from squadops.capabilities.capability_contracts import CapabilityContractDeclaration
+    from squadops.capabilities.skillsets import Skillset
     from squadops.cycles.models import SquadProfile
 
 
@@ -125,6 +141,35 @@ def required_roles_decision(profile: SquadProfile, config: Mapping[str, Any]) ->
                 )
             )
     return PreflightDecision(blocking=tuple(findings))
+
+
+def skillset_coverage_decision(
+    profile: SquadProfile,
+    config: Mapping[str, Any],
+    catalog: Mapping[str, Skillset],
+    contracts: Mapping[str, CapabilityContractDeclaration] | None = None,
+) -> PreflightDecision:
+    """Block when the squad doesn't supply the skillsets the cycle's work requires (SIP-0116
+    §9), before framing or any model work.
+
+    Each requirement is checked on the agent its responsibility routes to. A refusal is a
+    ``skillset_coverage`` finding (the squad lacks it: select another) or a
+    ``skillset_declaration`` finding (what is written can't be met by any squad: its author
+    fixes it), and every one is reported. A profile that requires nothing, which is every
+    registered profile today, yields no finding. Never warns: coverage is always decidable
+    from the declarations.
+    """
+    if effective_development_profile(config) not in DEVELOPMENT_PROFILES:
+        # ``development_profile_known_decision`` blocks this cycle and names the profile. It
+        # has no requirements to compare, and the cycle is refused either way.
+        return PreflightDecision()
+    coverage = cycle_coverage(profile, config, catalog, contracts)
+    return PreflightDecision(
+        blocking=tuple(
+            Finding(code=finding_code(f.kind), severity="block", message=f.message)
+            for f in coverage.findings
+        )
+    )
 
 
 def _required_roles_by_workload(config: Mapping[str, Any]) -> dict[str, frozenset[str]]:
@@ -353,6 +398,37 @@ def stack_development_profile_decision(config: Mapping[str, Any]) -> PreflightDe
     )
 
 
+def development_profile_known_decision(config: Mapping[str, Any]) -> PreflightDecision:
+    """Block a cycle whose development profile isn't one this deployment holds (SIP-0116 §10).
+
+    The profile a cycle runs under is recorded at creation, with its fingerprint and what its
+    work requires of the squad, so a name nothing resolves has no record to write. Before this
+    check the name was accepted and the cycle failed at its first develop or test task, after
+    framing; ``_pin_development_profile`` already left an unknown name "to the create
+    preflight", which had no such check. A contradiction between ``build_profile`` and
+    ``development_profile`` is ``stack_development_profile_decision``'s, and is skipped here.
+    """
+    declared = resolve_development_profile(config)
+    if declared is None:
+        return PreflightDecision()
+    name = declared or DEFAULT_DEVELOPMENT_PROFILE
+    if name in DEVELOPMENT_PROFILES:
+        return PreflightDecision()
+    known = ", ".join(f"`{n}`" for n in sorted(DEVELOPMENT_PROFILES))
+    return PreflightDecision(
+        blocking=(
+            Finding(
+                code="development_profile_unknown",
+                severity="block",
+                message=(
+                    f"`development_profile` is `{name}`, which this deployment doesn't hold. "
+                    f"Known profiles: {known}. Name one of them, or omit it."
+                ),
+            ),
+        )
+    )
+
+
 def _canonical_model(name: str) -> str:
     """Ollama canonical model tag: a tagless reference defaults to ``:latest``.
 
@@ -475,6 +551,82 @@ def model_availability_decision(
     return PreflightDecision(blocking=tuple(findings))
 
 
+def agent_model_decision(
+    profile: SquadProfile, reports: Mapping[str, AgentLLMReport | None]
+) -> PreflightDecision:
+    """Block when an enabled agent's own LLM port lists models and not the one its squad profile
+    gives it; warn when the agent's report can't say (#3261).
+
+    ``reports`` holds each enabled agent's report by its id, as the caller read them. The rule
+    on evidence is :func:`model_availability_decision`'s (SIP-0095 §6.2): only a definitive
+    listing blocks. So a fresh report whose listing lacks the model blocks, and an agent that
+    hasn't reported, isn't being heard from, names no LLM or couldn't list its models warns and
+    allows, naming which. Matching is exact on the canonical tag, as there."""
+    blocking: list[Finding] = []
+    warnings: list[Finding] = []
+    for agent in profile.agents:
+        if not agent.enabled or not agent.model:
+            continue
+        report = reports.get(agent.agent_id)
+        unchecked = _agent_model_unchecked(agent.agent_id, report)
+        if unchecked is not None:
+            warnings.append(
+                Finding(
+                    code="agent_model_unverifiable",
+                    severity="warning",
+                    message=(
+                        f"agent {agent.agent_id}'s model `{agent.model}` (squad profile "
+                        f"`{profile.profile_id}`) wasn't checked against the LLM the agent binds: "
+                        f"{unchecked}"
+                    ),
+                )
+            )
+            continue
+        assert report is not None and report.models is not None
+        if _canonical_model(agent.model) in {_canonical_model(m) for m in report.models}:
+            continue
+        listed = ", ".join(f"`{m}`" for m in report.models[:10]) or "(none)"
+        if len(report.models) > 10:
+            listed += f" (+{len(report.models) - 10} more)"
+        blocking.append(
+            Finding(
+                code="agent_model_unavailable",
+                severity="block",
+                message=(
+                    f"squad profile `{profile.profile_id}` gives agent {agent.agent_id} model "
+                    f"`{agent.model}`, and the LLM that agent binds ({_bound(report)}) lists "
+                    f"{listed}. Recreate the agent on the engine that serves `{agent.model}`, or "
+                    "choose a profile whose models it serves."
+                ),
+            )
+        )
+    return PreflightDecision(blocking=tuple(blocking), warnings=tuple(warnings))
+
+
+def _agent_model_unchecked(agent_id: str, report: AgentLLMReport | None) -> str | None:
+    if report is None:
+        return f"agent {agent_id} has sent this runtime no heartbeat"
+    said = f"build {report.revision or 'unrecorded'}, at {report.reported_at:%Y-%m-%d %H:%M:%S}Z"
+    if not report.fresh:
+        return f"agent {agent_id} isn't being heard from (it last said so with {said})"
+    if report.provider is None:
+        return f"agent {agent_id} doesn't say what LLM it binds ({said}): a build from before agents reported it"
+    if report.models is None:
+        return (
+            f"agent {agent_id}'s own LLM port ({_bound(report)}) couldn't list its models: "
+            f"{report.listing_error or 'no reason given'}"
+        )
+    return None
+
+
+def _bound(report: AgentLLMReport) -> str:
+    at = f" at {report.endpoint}" if report.endpoint else ""
+    return (
+        f"{report.provider}{at}, build {report.revision or 'unrecorded'}, said at "
+        f"{report.reported_at:%Y-%m-%d %H:%M:%S}Z"
+    )
+
+
 def fault_injection_decision(config: Mapping[str, Any]) -> PreflightDecision:
     """Block an unusable fault declaration; announce a usable one (#1251).
 
@@ -521,6 +673,88 @@ def fault_injection_decision(config: Mapping[str, Any]) -> PreflightDecision:
                 ),
             )
             for name in names
+        )
+    )
+
+
+def scripted_squad_decision(
+    profile: SquadProfile, config: Mapping[str, Any], library: ScriptLibrary
+) -> PreflightDecision:
+    """Block a scripted squad that would fail at its first call, or a script nobody reads (#2495).
+
+    A squad whose agents name the model ``scripted`` is answered from the script the cycle names
+    in ``llm_script`` (``<name>@<version>``). Each way that can go wrong is knowable here, at
+    create, rather than one task into the run:
+
+    - a scripted squad with no script, or a script name with no version (the message gives the
+      exact value the deploy holds, so the record always says which answers the cycle ran on);
+    - a script the deploy does not hold, a file that does not parse, or a pinned version that
+      differs from the deploy's copy;
+    - a squad that mixes scripted and model agents: its evidence would be neither, and a reader
+      could take its model half as a model run;
+    - a script named on a squad with no scripted agent: nothing reads it, and the record would
+      label a model run as scripted.
+
+    A valid declaration warns, so the create response says the cycle is scripted. ``library`` is
+    read for the named script only, and never written.
+    """
+    named = config.get(LLM_SCRIPT_KEY)
+    enabled = [a for a in profile.agents if a.enabled and a.model]
+    scripted = [a for a in enabled if a.model == SCRIPTED_MODEL]
+    if not scripted and named is None:
+        return PreflightDecision()
+
+    def _block(code: str, message: str) -> PreflightDecision:
+        return PreflightDecision(blocking=(Finding(code=code, severity="block", message=message),))
+
+    if not scripted:
+        return _block(
+            "llm_script_unread",
+            f"{LLM_SCRIPT_KEY} is set, but squad profile `{profile.profile_id}` has no agent on "
+            f"the `{SCRIPTED_MODEL}` model, so nothing would read the script and the record "
+            "would label a model run as scripted. Use the `machinery` squad profile, or drop "
+            f"{LLM_SCRIPT_KEY}.",
+        )
+    if len(scripted) != len(enabled):
+        models = sorted({a.model for a in enabled if a.model != SCRIPTED_MODEL})
+        return _block(
+            "scripted_squad_mixed",
+            f"squad profile `{profile.profile_id}` puts some agents on `{SCRIPTED_MODEL}` and "
+            f"others on {models}: a scripted squad is scripted throughout, so its evidence is "
+            "never read as a model's.",
+        )
+    if named is None:
+        return _block(
+            "llm_script_missing",
+            f"squad profile `{profile.profile_id}` is scripted, so the cycle must name its "
+            f"script: --set {LLM_SCRIPT_KEY}=<name>@<version>. This deploy holds "
+            f"{library.names() or 'no scripts'}.",
+        )
+    if isinstance(named, str) and "@" not in named:
+        try:
+            held = library.get(named).reference
+        except LLMScriptError as exc:
+            return _block("llm_script_unusable", str(exc))
+        return _block(
+            "llm_script_unversioned",
+            f"{LLM_SCRIPT_KEY} `{named}` names no version, so the record could not say which "
+            f"answers the cycle ran on. This deploy holds {held}: set {LLM_SCRIPT_KEY}={held}.",
+        )
+    try:
+        script = library.resolve(ScriptReference.parse(named))
+    except LLMScriptError as exc:
+        return _block("llm_script_unusable", str(exc))
+    return PreflightDecision(
+        warnings=(
+            Finding(
+                code="llm_script_declared",
+                severity="warning",
+                message=(
+                    f"this cycle is SCRIPTED: every call is answered from {script.reference} "
+                    f"({len(script.answers)} answers), no model. It checks the machinery and is "
+                    "never evidence about a model or a prompt."
+                ),
+            ),
         )
     )
 

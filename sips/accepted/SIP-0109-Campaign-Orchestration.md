@@ -84,7 +84,7 @@ The revision history at the end has the earlier placements.
 
 ---
 
-## Delivery ledger (current as of 2026-10-30)
+## Delivery ledger (current as of 2026-12-10, the 2.11 plan's adoption)
 
 Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the PR that ships or re-places it, read at each release cut. Built from the read-only SIP-portfolio audit of 2026-10-04; `sips/PORTFOLIO.md` indexes it.
 
@@ -141,13 +141,48 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a Campaign on a repository-backed Project, the supervisor's review-request push: the campaign branch pushed as `squadops/<campaign>` with the supervisor's own token, leased on the last push and refused over a branch someone else moved (§24ci (b), §24cn) | **shipped** | 2.5.0, PR #2772 |
 | a Campaign on a repository-backed Project, point 3's route rendering on a product: the profile's client routes rendered on the candidate, started in the sandbox from contract 7's start, read by the evaluator image's Chromium and judged by their views' root anchors (§24bv point 3, §24cl item 6, §24co; SIP-0102 §11k) | **shipped** | 2.5.0, PR #2777 |
 | a page criterion on a repository-backed change request names its view's anchor (required on a page the change adds, refused on one the profile judges), and a route the request adds is judged by it, so it can hold; an added page whose path needs a seed is refused, and a dev repair keeps the anchors (§24co item 11's remainder, §24cp items 1–5) | **shipped** | 2.5.0, PR #2780, closes #2779 |
-| a seed for a page a repository-backed change request adds whose path has a parameter, so it can be read instead of refused (§24cp item 5) | **unplaced**, deliberately: for the supervisor to place | #2781 |
-| the anchors of pages earlier increments added, carried into a repository-backed proposal's input, so the rails and the renderer check an added page's anchor against them (§24cp, not built) | **unplaced**, deliberately: for the supervisor to place | #2783 |
+| a seed for a page a repository-backed change request adds whose path has a parameter, so it can be read instead of refused (§24cp item 5) | **placed** (re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): a design change to §7.2's change request, which needs its own design and an outside review; until then the refusal stands. Then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11), for the same reason. Then re-placed from 2.10 by the owner's ruling of 2026-12-06, in the Spark session ("Agree on all", to the Spark lane's recommendation to move it to 2.11): 2.10 is a game-development line, what is left of it goes to the certification, and the item still needs its own design and an outside review) | 2.11.0, #2781 |
+| a Campaign's contribution carries no SquadOps scenario file into the product: the files the framework places under its scenario directory (#3044) are left out of the review request, and the Campaign's replay of earlier criteria reads them from its own record (the owner's ruling of 2026-12-06, which applies SIP-0117 R5.46's rule to these files) | **shipped** | 2.10 (PR #3476; closed #3468, by the readings §24es records) |
+| the anchors of pages earlier increments added, carried into a repository-backed proposal's input, so the rails and the renderer check an added page's anchor against them (§24cp; §24dq: the accepted-page inventory, recorded at promotion, read by the rails, the proposer and acceptance; §24dr: held against the candidate's own pages, refreshed at each promotion, and refused rather than read empty across a deploy) | **shipped** | 2.7.0, PR #2998, closes #2783 |
+| the accepted-page inventory across Campaigns on one product: a second Campaign shown the pages an earlier one's increments added (§24dq, not built) | **placed** (the 2.11 plan's §3, P1; assessed at the gap assessment's gate as a prerequisite of the unattended brownfield exercise: D9, the owner, 2026-12-10) | 2.11, #2997 |
+| retiring a page from the accepted-page inventory, and re-rendering the accepted pages at a rebase onto a moved upstream (§24dq, not built) | **unplaced, deliberately**: a removed accepted page is rejected, as a removed pinned route is, until a change request can say it retires one | §24dq |
 | a Campaign on a repository-backed Project, read live, on a product made from a blueprint (`z_shelfnote`, IR-7) and one with its own layout (`z_continuum`), as the 2.5 plan's Track A demonstrations (§24bv, §24cl, §24co): the calibration record and its baseline reading, the proposal from the product's tree, the instruction binding at each cycle's own commit, the launch, the refusal at a moved upstream and the rebase onto the reconciled commit, increments judged at delivery on the product's runners, and the anchored page | **shipped**, read on the 2.5 cut's final deploy (the cut's pre-registration §14b): IR-2, IR-3 (a)–(e), IR-4, IR-6's calibration half, IR-7 and IR-8 hold. Narrowed by the owner (2026-10-29: "Narrow the claim, go to cut"): no product increment was accepted, so the row below carries the rest | 2.5.0, PRs #2820 and #2825 with the release PR, closes #2619 |
-| a Campaign on a repository-backed Project, an accepted product increment end to end: promoted onto its campaign branch and its review request pushed, read live (IR-5, IR-6's increment half, IR-9's increment reading); waits on #2818 and #2799 | **placed** (the cut's sweep, under the owner's narrowing) | 2.6.0, #2827 |
+| a Campaign on a repository-backed Project, an accepted product increment end to end: promoted onto its campaign branch and its review request pushed, read live (IR-5, IR-6's increment half, IR-9's increment reading). The 2.7 plan (§4.5) reads it on one counted increment on `prj-z-continuum`, the product that meets all three readings' preconditions, with BT-11's records (battle-trainer PR #11) as the historical promotion and push; `z_continuum`'s page surface is not applicable, so it doesn't wait on #2799. §24dp (#2799) ships the page loader in 2.7, so a page criterion for a page the change adds on a vitest product (`prj-shelfnote`'s T3 to T5) can discriminate too, though no counted reading has read it. #2818 shipped in 2.5.1, and the 2.6 plan's spikes accepted product increments onto `prj-shelfnote`'s campaign branches and pushed two review requests (z_shelfnote PRs #2 and #3), uncounted: the counted reading remains | **shipped**: read on the 2.7 counted increment `cmp_ec6f1c5b709a` on `prj-z-continuum` (`cyc_3654c547f70c`, promoted onto its campaign branch; IR-5, IR-6's increment half and IR-9's increment reading hold, `docs/plans/verification-sets/2-7-0-cut-record.md` §3). Its review-request push stands on BT-11's live evidence (2.6, battle-trainer PR #11): the counted increment pushed none | 2.7.0, #3021, closes #2827 |
+| a criterion already met, found as soon as its test exists: run on the campaign branch's head before development's work is accepted, ending the increment as `criteria_not_checkable` (the 2.6 plan's D9; §24cz) | **shipped** (§24cz: at the qa task's collection, row 19, uncounted) | 2.6.0, PR #2925, closes #2890 |
+| D1: a criterion test that passes on the head at qa's first emission is refused to `qa.test_repair`, as §24dh refuses a repaired one; when the allowance is spent, §24dh's backstop reads an ordinary counted failure, and no record tells the next proposal the behaviour is met | **shipped** (§24do; option (a), ruled by the owner on 2026-11-07; the 2.7 plan, adopted 2026-11-08) | 2.7.0, PR #2992, closes #2933 |
+| unattended resume: the escalation classes a Campaign declares the crew's supervisor principal may resume, enforced at the resume route against the definition hash and audited, revoked by the owner's pause (the 2.6 plan's D6 and D7; §24da) | **shipped** | 2.6.0, PR #2914, closes #2891 |
+| a scripted Campaign: each cycle it launches answered from its own recorded script, named in launch order by `policy.llm_scripts`, a launch past the last refused by name (§24dt; #2495's scripted squad, for #2892's soak) | **shipped** | 2.7.0, PR #3004, refs #2892 |
+| a product's declared reading of an accepted increment, kept on the run and its promotion and shown in the digest and the gate's evidence (§24dj) | **shipped** | 2.6.0, PR #2942 |
+| the squad's next proposal shown the product's reading of the last accepted increment (§24dk) | **shipped** | 2.6.0, PR #2945 |
+| the replay viewer showing a new version with no step by hand (§24dj) | **dropped** (§24dm): the viewer is the product's own tool | battle-trainer PR #3 |
+| the operator's box lease outside Campaigns (§9.3; as built: §24dw) | **shipped** | 2.8.0, PR #3099 |
+| an operator lease taken while a pre-registered set is open, recorded as an intervention, which a pre-registration may forbid (#2287's last point; as built: §24dx) | **shipped** | 2.8.0, PR #3100, closes #2287 |
+| a Campaign's close records what contribution is due, and the supervisor opens it with its own token, through E.4.3's path, its moved criteria run on the product's runner first (§24dc items 1–6) | **shipped** (§24dc), narrowed by the owner's ruling of 2026-11-04: no close opens anything (§24ci (b) stands) | 2.6.0, PR #2920, closes #2861 |
+| a read-only signal for a Campaign's accepted work not yet in its Project's integrated commit: `GET /api/v1/projects/{id}/unintegrated-increments` (§24dc item 7) | **shipped** (§24dc): `GET /api/v1/projects/{id}/unintegrated-increments` and `projects unintegrated` | 2.6.0, PR #2920, closes #2863 |
 | a vitest test-id reader, so a vitest-only criterion can be read as discriminating (§24ci (a)) | **shipped**: from vitest's default reporter, as the product's own command prints it (SIP-0112 H.10) | 2.5.0, PR #2764, closes #2757 |
+| a criterion's test credited on the candidate by its id among the passes, never by its absence from the failures: each test-id reader keeps its passing ids, and a baseline failure the candidate never collected reads `not_run` (§24ci (a); as built: §24dy) | **shipped** | 2.8.0, PR #3109, closes #3089 |
+| a cycle a skill stopped (SIP-0116 §17o), a proposal run's included, abandoned at row 20, counted toward no unaccepted limit, for a proposal shown the skill's line from the run's terminal decision (§24dz) | **shipped** | 2.8.0, PR #3133, refs #3041 |
+| cycles a skill stopped in a row hold the launch at the second, paused by `skill_stops_in_row`, so an item a skill's rule refuses isn't proposed until the cycles run out (§24ev) | **shipped** | 2.10 (PR #3506; refs #3496) |
+| a `skill_stopped` ending records the skill and the line it stopped on, carried on the decision row and quoted in the pause's question (§24ew) | **shipped** | 2.10 (PR #3507; refs #3496) |
+| in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
+| a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
+| the owner's goal delegation (SIP-0115 slice 3): `goal_delegation_granted`, the first record a completed Campaign refuses (§24dd) | **shipped** | 2.6.0, PR #2908 |
+| a goal-set Campaign's ledger rows name the backlog item and bound revision, and carry the goal evidence while a gate can be open on them (SIP-0115 slice 5, §24df) | **shipped** | 2.6.0, PR #2927, closes #2888 |
+| the owner's dismissal of a closed, unmerged Campaign contribution: `contribution_dismissed`, clearing it from the unintegrated set (§24dg) | **shipped** | 2.6.0, PR #2930, closes #2926 |
+| on a Luau product, a criterion's test for a module the change adds reaches an assertion on the accepted tree: every author of the spec or of its plan is told, through one asset, and the QA skill shows the idiom (§24ec) | **shipped** | 2.8.0, PR #3144, closes #3143 |
+| a campaign's policy names the development profile its product is developed under, every launch carries it alone, and a squad lacking what it requires is refused at creation (§24ed) | **shipped** | 2.8.0, PR #3158, closes #3157 |
+| the plan-review tier's fourth condition: no brief conflict the merge escalated to the operator, read from the framing's merge decisions (§24ee) | **shipped** | 2.8.0, PR #3167, closes #3164 |
+| an increment's framing roles are told which footprint files the framework writes, so a scenario criterion's declaration raises no brief conflict (§24ef) | **shipped** | 2.8.0, PR #3175, closes #3173 |
+| an increment whose plan authors no suite dispatches no suite step: each criterion's test file is a plan task's and each scenario's play is the framework's (§24eg) | **shipped** | 2.8.0, PR #3180, closes #3179 |
+| a Campaign's push and contribution carrying the token of its Project's declared contribution identity, with the forge identity on their rows and the accepted head beside the contribution commit (§24ea, ruled 2026-11-17, not yet built; SIP-0112 H.34) | **unplaced**, deliberately: the owner ruled the text as drafted (2026-11-17) and placed its build after the 2.8 cut (2026-11-16), for the next line's plan | #3137 |
+| a re-open: a fresh contribution from a dismissed or closed Campaign's accepted state (§24dg) | **unplaced**, deliberately: the owner chose dismiss first (2026-11-05) | — |
+| a criterion file a qa repair rewrote into a pass on the head is refused as that repair, spending the round, and a later pass on the head fails the run rather than abandon it at row 19 (§24dh) | **shipped** | 2.6.0, PR #2934, refs #2933 |
+| a product proposal is shown that what the product already does stays inside the criterion that changes it (§24di); whether row 19 re-queues a goal-set item waits for the owner (SIP-0115 §5.3) | **shipped** | 2.6.0, PR #2936, refs #2935 |
+| 2.10 item 6: a declared coverage gap is a structured field the increment gate shows and the ruling accepts explicitly; a gap never covers the main player outcome (§24ek) | **shipped** | 2.10 (PR #3367; closed #3335) |
+| 2.10 item 10: mechanical checks at the proposal seam, beside item 3's path check: an empty `prd_delta` on a feature, three shapes on an element the footprint adds, and a named reading that only repeats its wait (a numbered amendment in the building PR) | **shipped** | 2.10 (PR #3358; closed #3338) |
+| 2.10: the increment's approver is shown which of the footprint's literal paths the product holds and which it doesn't, from the same reading as the place map's check at the proposal seam (placed by the owner on 2026-11-29; §24el) | **shipped** | 2.10 (PR #3381; closed #3181) |
 
 **What closes this SIP:** Its 2.1.0 rows closing, #1710's remainder ruled, and #1708's remainder shipped in 2.2.0 or ruled out of scope. §24at, the consolidated status at the v2.0.0 cut, replaces the 2.0 plan's §5a as the permanent record. Promotion follows at the sweep after the last placed row closes.
 
@@ -5767,3 +5802,2525 @@ Tests:
   `runner_placements` reads, refuse it and name the file.
 
 **Who ruled it.** The owner, 2026-11-03, gave the go on 2.5.1's contents ("go ahead"), which include #2860.
+
+### 24cy. A Campaign on a goal set: `objective.goals`, the one-item rail, `goals_revised` at the ruling, and `stop_when: backlog_done` (2026-11-03, §7.2, §9.1, §9.2, §9.5, §10 row 3, §15, §24bv point 5, §24cj; SIP-0115 §5.1–§5.6, §10b; #2885; the implementer's design under the supervisor's brief, for the owner)
+
+**Why.** SIP-0115 makes a Project's goal set a source a Campaign's objective can name beside `objective.requirements`
+(its intake check: "the rails and rows it touches change by a numbered SIP-0109 amendment in the PR that builds
+them"). Slice 2 builds the Campaign's side. This section is what changes here; SIP-0115 §10b records what slice 2
+settles of its own text.
+
+**What changed.**
+1. **The definition (§15, §24bv point 5).** `CampaignObjective` takes two fields, each stored only when set, so every
+   campaign stored before keeps its creation hash:
+   - `goals: {goal_set, revision}`. `goal_set` is the Campaign's Project's id: a Project has one goal set (SIP-0115
+     Q44), so the field could be omitted. It is kept and checked, so a definition copied to another Project is refused
+     rather than read against that Project's goals, and a later shape with more than one goal set is additive.
+     `revision` is a number, pinned for the Campaign's life, or `current`.
+   - `stop_when: backlog_done`, refused without `goals`.
+
+   §24bv point 5's creation rule is extended. A repository-backed Campaign names `requirements` or `goals`, never
+   both, and never neither. A sample application's names neither. A Project with no goal set written, a pinned
+   revision it doesn't hold, and another Project's `goal_set` are each refused at creation (422), naming why.
+   `target_accepted_increments` stays required and is read as before.
+2. **The proposal's input (§9.1, §24cj item 3).** A goal-set Campaign's proposal is given `goals` in place of
+   `requirements`. It is composed at the proposal's run, as `requirements` is: the revision the Campaign binds (its
+   pinned one, or the latest for `current`), the goal, expected results, constraints, out of scope, and the backlog
+   with each item's status in this Campaign and why any was abandoned. The status is derived from this Campaign's
+   control log (`campaigns/backlog.py`), and the next item is named. The prompt is
+   `request.proposal_goal_set` and `request.proposal_next_backlog_item`. A revision run after a return reads the goal
+   set again. A goal set that can't be read, or a backlog with nothing pending, fails the run, as any unreadable input
+   does (§24bn bounds it).
+3. **The change request (§7.2).** It takes `backlog_item` (authored) and `goals_revision` (derived from the input the
+   proposal read, refused if authored). Each is stored only when set, and both are hashed, so a ruling binds to the
+   item and to the revision it was created under. The submission row records both (`gate.submission`), and the
+   derived backlog reads them back.
+4. **The one-item rail (§9.1).** `not_the_next_backlog_item` refuses, before a cycle is spent:
+   - a goal-set Campaign's request that names no item, or any item but the next eligible one. That is the first
+     `pending` item in the order; an `abandoned` one is skipped;
+   - a request on a Campaign with no goal set that names an item.
+
+   The refusal names the item to propose. It runs in the proposal task with the other rails, so the proposer revises
+   within `proposal_max_attempts`.
+5. **`goals_revised` at the ruling (§9.2, §9.5).** When the supervisor approves or rejects a `current` Campaign's
+   proposal, the ruling route reads the goal set's latest revision. It returns the proposal as `goals_revised`, in
+   place of the ruling asked for, when two things hold: a revision later than the proposal's exists, and in it the
+   named item is not the next eligible one (read with this proposal left out), or an expected result it serves changed.
+   - The gate decision recorded is `returned_for_revision`, its notes the reason. The `rule` row is marked
+     `returned_as: goals_revised` with the decision `requested`, and carries no §24bi class: nothing was found wrong
+     with the proposal.
+   - It ends no cycle, so it never counts toward `max_rejected_proposals_in_row`. The executor's revision budget leaves
+     it out too (`gate.goals_revised_runs`), so it can't spend the revisions and end the cycle `revision_unavailable`,
+     which §9.5 counts as rejected.
+   - A supervisor's own return is left as asked. A pinned Campaign reads no later revision. An approved proposal keeps
+     its revision.
+   - **A retry replays the ruling as committed** (added on the outside second review of PR #2901, its P2). The
+     ruling's row commits before its gate decision is recorded, and a process that dies between the two is retried
+     with the same key. The route first reads the applied `rule` row that key wrote on the run, and replays what it
+     committed, never reading the goal set again: a `goals_revised` return is returned again with its recorded reason,
+     and a committed approval or rejection is recorded as asked, whatever revision the owner wrote in between. A retry
+     asking a decision other than the row's `decision` (or `requested`, for a return) is a conflict, refused and
+     recorded by the registry (§12a). Before this, the retry read the goal set anew, built a different row, and the
+     key conflicted: the Campaign stood `building` with a ruling row and no gate decision.
+6. **`stop_when: backlog_done` at row 3 (§10).** Row 3's predicate is "the objective's measurement is met with this
+   increment counted". `backlog_done` is a second reading of it, beside the target. The decision reads the goal set's
+   revision then (the latest for `current`, never the one the increment was proposed under), and the measurement is
+   met when every item of that revision is accepted in this Campaign. The cause is `objective_met`. No terminal cause
+   is added: what stops the Campaign is still its objective's measurement, and the decision row records which revision
+   it read (`goals_revision`).
+   - **Narrowed: not one transaction.** SIP-0115 §5.5a asks that the read be "in the same transaction as the
+     decision". The goal set has its own store (SIP-0115 §10a), so it is read immediately before the decision's row is
+     written, and the row names the revision it read. A revision written in that interval is read by the next
+     decision, unless this one stopped the Campaign. The row then says exactly which revision the stop was judged on.
+   - **Narrowed: row 3 still needs an accepted increment** (§10's "stop_success needs latest.verdict = accepted"). A
+     backlog emptied only by a revision's removals, with no acceptance, is not stopped there. The next proposal finds
+     nothing pending (item 7).
+7. **Nothing pending escalates (§10, §12b).** A goal-set Campaign whose backlog has no pending item (each accepted or
+   abandoned, and no `backlog_done` to stop it) writes no proposal launch. Its decision escalates with the reason as
+   `unbuilt`, as any launch that can't be built does. The owner revises the goal set or stops the Campaign.
+   - **Eligibility is read against the transition being prepared** (added on the outside second review of PR #2901,
+     its P2). The owner's word (`resume`, §10) and a rebase's supersession (§24cd point 2) build their proposal before
+     their row commits, and a continuation decision builds its launch before its row. So the backlog is read with that
+     row applied: the owner's `propose` returns the decided increment's item to `pending`, the owner's
+     `abandon_and_propose` reads it `abandoned` (so a lone abandoned item still has nothing pending, and the word is
+     refused), and a rebase reads the repair or retry it supersedes as `upstream_moved` leaves it, pending. The
+     rebase's proposal is told which launch its row supersedes (`ProposeAfterRebase` takes it). The proposal run reads
+     only committed rows: its intent is written in the row's transaction and drained after it. Before this, the
+     owner's `propose` on an escalated goal-set Campaign was refused as "no pending backlog item", and every upstream
+     move that superseded a repair escalated instead of proposing the item again.
+
+**Unchanged.** A sample application's Campaigns and every requirements Campaign: no field, row, rail or prompt of
+theirs changes. The decision table's other rows, the counters, and the guards are unchanged too.
+
+**The evidence.**
+- `tests/unit/api/test_campaign_repository_creation.py`: the creation refusals, entered at `POST /api/v1/campaigns`.
+- `tests/unit/cycles/test_product_proposal.py`: the goal set composed at `RunProvisioning.prepare`, at the revision
+  the Campaign binds, with this Campaign's statuses and the next item.
+- `tests/unit/capabilities/test_strategy_propose_product_increment.py`: what the proposer is shown, and the rail
+  judged through `handle()`.
+- `tests/unit/cycles/test_increment_gate_wiring.py`: the submission's item and revision, and a `goals_revised` return
+  that spends no revision.
+- `tests/unit/api/test_goals_revised_ruling.py`: the return at the ruling route, and a retried ruling replaying what
+  its row committed (an approval, then a reorder; a `goals_revised` return, then the order restored), while a retry
+  asking another decision conflicts.
+- `tests/unit/campaigns/test_progress.py`: `backlog_done` and the escalation, entered at `CycleCompletion.end`; the
+  rebase's replacement proposal built with the superseded repair's item pending.
+- `tests/unit/api/test_campaign_owner_word.py`: the owner's `propose` and `abandon_and_propose` on an escalated
+  goal-set Campaign, through the resume route.
+- `tests/unit/campaigns/test_branch_rebase.py`: `before_launch` hands the proposal the launch it supersedes.
+
+**Who ruled it.** The owner accepted SIP-0115 as 2.6's headline and placed slice 2, with "a SIP-0109 amendment in
+the same PR", on 2026-11-03 (the 2.6 plan's D1). The shapes above are the implementer's under the supervisor's brief
+for #2885, for the owner's review in the PR: the `goal_set` field kept and checked, `objective_met` rather than a new
+cause, the escalation in item 7, and the revision budget's exception in item 5.
+
+### 24cz. A criterion already met is found as soon as its test exists: run on the campaign branch's head at the qa task, ending the increment `criteria_not_checkable` at row 19 (2026-11-04, §8.2, §10 rows 4 and 16, §12a, §24bv point 3, §24ci (a), §24cj, §24cl, §24ct; the 2.6 plan's D9; #2890; the implementer's build under the supervisor's brief, for the owner)
+
+**Why.** At the ruling only a criterion's statement and observable exist; its executable test is written by the
+increment cycle's qa task (§24cj). Until now the first reading of that test against the accepted tree was
+acceptance's, at the run's delivery (`no_baseline_failure`, §8.2, §24cl), on a cycle already spent, and row 16 then
+abandoned the increment (§24bq, §24ct). The 2.6 plan's D9 ruled the check moved to the earliest point a test exists.
+
+**What changed.**
+1. **The check (§8.2, §24bv point 3).** On a repository-backed increment, repair or retry (`IncrementBasis
+   .evaluated_at_delivery`, the same property acceptance asks), once a qa task's emission is collected on the run,
+   each of the increment's criterion files the run has stored (`criterion_files`, read as delivery reads the squad's
+   change: the path's latest accepted content from a test author) is run alone on its runner's one-file command in
+   the sandbox (`product_suite.run_on_product_runner`, #2818's run), read by the runner's test-id reader, against
+   **the head**: the pinned commit's tree from the managed clone, seeded as a checkout and read as the re-judged
+   suite reads it (`product_suite.product_tree_at_pin`, SIP-0112 H.19), with the criterion files patched on it. So a
+   tracked lockfile is content there and a Node product's setup installs (X-2, #2900): seeded as plain revision
+   content the sandbox refuses it, and the check would skip on every such product. No development emission is on the
+   tree. **That includes a removal** (SIP-0112 H.23): the re-judged suite lays the run's removals over the pin
+   because it judges the run's tree, and this check judges the head, which still holds the file. Laid here, a test
+   that a file is gone would pass on "the head" and end an increment that discriminates. A file that runs and passes
+   whole there is **already met**. Code: `execution/criterion_head_check.py`, entered from the executor's
+   `_after_task_success` with the task's dispatched inputs, whose product runners say which of the pin's files are
+   tests.
+2. **The record.** The run's `criterion_head_check` artifact (`campaigns/criterion_head.py`): the increment, the head
+   commit, each criterion's reading and each file's run. A met criterion's reading is `no_baseline_failure`, the word
+   acceptance's `discriminations` row carries for the same finding, so either record reads to the next proposal's
+   brief the same way; the others are `fails_on_head` (a failure the reader named) and `not_run`.
+3. **The ending (§10, §12a).** Any criterion already met ends the run there, with its own terminal kind
+   (`TerminalKind.CRITERIA_NOT_CHECKABLE`, SIP-0108 §4.1). The completion boundary reads a failed run's declared
+   kind and records the cycle's ending as `criteria_not_checkable` (a new `CycleStopReason`, migration 2003), so a
+   restart re-hears it as that and never as a failed build. The campaign reads it as
+   `CycleEnding.CRITERIA_NOT_CHECKABLE`: no verdict, nothing promoted, nothing evaluated.
+4. **Row 19 (§10).** Asked before row 6, beside rows 15 and 18: `abandon_and_propose`. The next proposal is told
+   which criteria the head already meets, with their statements, through row 16's `already_met` brief (#2315), read
+   from the check's record where no evaluation exists. **Counted toward no unaccepted limit** (§24ct's rule, now
+   `UNCOUNTED_ABANDONMENT_ROWS = {16, 19}`), and it does not count toward `max_rejected_proposals_in_row`: its proposal
+   was approved and built. `max_cycles`, the budget and the elapsed limit bound it as they bound row 16. The
+   attribution reads the kind as `criteria_or_contract_failure`: the criteria were the fault, not the work.
+5. **Where it can't run, the cycle proceeds as today, and the skip is logged with its reason** (as
+   `judge_on_product_runner` logs "not re-judged"): no sandbox, no managed clone, no derived profile or configuration
+   at the pin, a criterion file the request placed nowhere, a file no runner holds one by one or no test-id reader
+   can read (§24ci (a): Tally's unittest is such a runner), or any read, sandbox run or store that failed. Nothing
+   here fails a run.
+
+**Narrowed: the check spends the development task too.** The plan's D9 row says the check "spends one framing and
+one QA task". As built it spends the implementation workload's development task as well: the workload's order is the
+definition of done, development, then the qa task (`task_plan.IMPLEMENTATION_TASK_STEPS`; the plan merger's rule 8
+orders development's tasks before qa's), and the criterion's test exists only once the qa task has written it. What
+the check saves is the delivery, the acceptance and the repair cycle (or cycles) that row 16 cost. A check before
+development would need the test authored before the build, which the ruling named as the larger alternative and did
+not propose.
+
+**The seam table** (CLAUDE.md's rule for a typed check: every seam that evaluates a criterion's test, the tree it
+sees, and the outcome on a tree that lacks the file):
+
+| seam | where | the tree | the file absent |
+|---|---|---|---|
+| the emission | the qa role's container (`qa.test`) | the accepted workspace as the task sees it, development's emission, its own emission | the task's expected artifact is absent: a failed emission, the correction loop's |
+| **this check** | runtime-api, the sandbox, at the qa task's collection | the product's non-test files at the pin, seeded as a checkout, the stored criterion files patched on it, nothing else of the run's (no emission, no removal) | not checked ("no criterion file in this task's stored emission", logged); the cycle proceeds |
+| the re-judged suite (#2818, #2877) | runtime-api, the sandbox, on a failed `qa.test` | the same pin seeded as a checkout, with the run's tree patched on it (development's emission and its removals, H.19, H.23) and the emitted tests beside it | not re-judged: `run_on_product_runner` returns none for a file no runner holds |
+| a repair's retest (#2881) | runtime-api, the sandbox | the failed task's own suite with the repaired source on the tree | unchanged by this amendment |
+| acceptance (§24cl) | runtime-api, the sandbox, at delivery | the head and the candidate, the criterion's bundle frozen from the candidate on each | `BundleIncomplete`: the criterion reads `not_run`, blocked, never met |
+
+Only this check and acceptance read the head without the candidate, and only acceptance reads the candidate beside
+it: this check can say a criterion is already met and nothing else, and acceptance's read stays the last line.
+
+**Unchanged.** A sample application's increment (no source repository): the check does not apply. Acceptance's own
+discrimination read (§24cl, §24ct's preservation rule). Requirements and goal-set Campaigns alike: on a goal-set
+Campaign the item reads `abandoned` with its row, as row 16's does (§24cy item 2's backlog view). The decision table's
+other rows, the counters and the guards.
+
+**The evidence.** The 2.6 plan's §0 spike, unattended run `cmp_cf75c37569da` on `prj-shelfnote`, 2026-10-31
+(`var/verification_sets/2-6-0-spike/readings.md`): both unaccepted increments would have been caught before a cycle
+was spent, item 1's already-met criteria (row 16 after a whole cycle) and item 5's T21 (`no_baseline_failure` after a
+cycle and its repair). Tests:
+- `tests/unit/cycles/test_criterion_head_check.py`: entered at `_execute_sequential` on the shared fixture's Tally,
+  its tree seeded as provisioning seeds it, its plan `generate_task_plan`'s from the stored change request, each task
+  dispatched and collected by the executor, a fake sandbox answering the one-file command. A criterion passing on the
+  head ends the run after the qa task with the declared kind, nothing delivered, the head seeded without the
+  developer's report and the record written; one failing on the head proceeds to delivery with `fails_on_head`
+  recorded; no sandbox, no clone, no test-id reader, a sandbox error, a clone that refuses the pin and an unreadable
+  change request each proceed, with the reason logged. A Node product's tracked `package-lock.json` is seeded
+  `git_checkout` and the check runs and ends the increment, on the fake sandbox that applies `_safe_relpath`, the
+  sandbox's own rule. A file development removed is still on the head, with the removal shown reaching the qa task's
+  view.
+- `tests/unit/campaigns/test_progress.py`: entered at `CycleCompletion.end` on a failed implementation run whose
+  loop summary declares the kind, with the record stored: the ending recorded `criteria_not_checkable`, row 19
+  `abandon_and_propose`, the next proposal's `already_met` naming the criterion with its statement; the ending read
+  from the stop reason; a row-19 abandonment left out of the unaccepted count read from the log.
+- `tests/unit/campaigns/test_continuation.py`: row 19 at the unaccepted limit's edge and after a rejection proposes
+  again, never row 4, and spends no repair.
+- `tests/unit/cycles/test_failure_attribution.py`: the kind's attribution. `test_cycle_ends.py` holds the migration
+  to the stop reasons.
+
+**Who ruled it.** The owner's D9 (2026-11-03, the 2.6 plan §7): "checked as soon as the criterion's test exists, in
+the increment's cycle, against the head, since no test exists at the ruling." The shapes above are the implementer's
+under the supervisor's brief for #2890, for the owner's review in the PR: the run ended by a declared terminal kind
+that the completion boundary records as the ending, row 19 rather than row 16 widened (the ending has no verdict to
+read), the record's shared word, and the narrowing on the development task.
+
+### 24da. The unattended resume: the escalation classes a Campaign delegates to the crew's supervisor principal, enforced at the resume route, audited, and revoked by the owner's pause (2026-11-04, §9.3, §10, §12, §13, §24az, §24bj, §24bk, §24cs; #2837; #2891; the 2.6 plan's D6 and D7, the owner's rulings of 2026-11-03)
+
+**Why.** Since §24az only `campaigns:control` (the owner's admin role) resumes an escalation, a limit's pause or the
+owner's pause, and the crew's broker principals deliberately hold no admin role. So every overnight escalation waited
+for the owner. D6 rules which escalations the crew's `campaign-supervisor` principal may resume on its own, and D7
+that the grant goes to the crew's existing broker principals: no new identity is built.
+
+**What changed.**
+1. **The declaration (§15).** `policy.unattended_resume: [<class>, …]`, optional. Empty or absent, nothing is
+   delegated: today's behaviour. It is fixed at creation and enters the creation hash only when set, so every
+   campaign stored before keeps its hash (`lifecycle.creation_request_hash`). Its values are the **resumable
+   classes** (`models.ResumableClass`), one table mapping each to the escalation it covers and the move it permits
+   (`escalation.PERMITTED_MOVES`):
+
+   | class | the escalation it covers, read from the row that escalated | the move it permits |
+   |---|---|---|
+   | `plan_gate` | an `escalation_opened` row of kind `plan_review` (§24bj, §24bk): a plan gate the tier escalated | a decision on that gate, at the gate route (#2837's path) |
+   | `in_cycle_failure` | a `decide` row whose action is `escalate` with the ending `assessed` (§10 rows 9, 11, 14: the cycle's own failure) | `repair` or `retry`, within `max_repair_cycles_per_increment` / `max_retry_cycles_per_increment`, counted from the increment's launch intents |
+   | `launch_blocked` | a `launch_blocked` row that escalated (§9.3: the box refused past `launch_blocked_attempts`) | the relaunch: a resume with no action, back to `launch_blocked` |
+
+   **The never-classes are not in the table, so a definition can't declare them** (creation refuses an unknown class,
+   422): an upstream conflict (a launch the rebase or the cycle-create path refused, §24ba, §24cm), a limit's pause, a
+   security finding, and the owner's pause. Every other escalating row reads as no class too: a proposal that couldn't
+   be built (`unbuilt`), an operator's input held (row 17, `held_input`), a binding hold (§24bw). Classification is
+   `escalation.resumable_class`, a pure function of the row's own vocabulary.
+2. **Enforcement (§12, §13).** When a caller holding `campaigns:supervise` and not `campaigns:control` asks to resume
+   what `owner_held` reserves to the owner, the route applies `escalation.delegation_verdict`. The resume is allowed
+   only when the campaign isn't paused (a pause is never delegated), the escalating row has a class the campaign
+   declared, the requested move is the one that class permits (a `propose` or `abandon_and_propose` is the owner's:
+   only the owner abandons), and a repair or retry is within its per-increment limit. Anything else is refused **403
+   `RESUME_NOT_DELEGATED`** with its reason. The owner's path is unchanged. A caller with neither scope is refused as
+   before (`OWNER_AUTHORITY_REQUIRED`).
+   - **`plan_gate` at the gate route.** #2837 lets `campaigns:supervise` answer a campaign cycle's plan gate. Where the
+     tier escalated that gate and the escalation is pending, the answer is now this class's delegated resume: recorded
+     before the gate decision, or refused and the gate left undecided. **This narrows #2837** for escalated gates only:
+     a campaign that doesn't declare `plan_gate` no longer has its escalated plan gates answered by the supervisor
+     seat. A plan gate no escalation holds is answered as before, with nothing recorded here.
+   - **The row is written only for an answer that happens** (the owner's review of this PR). The route validates the
+     whole request first, then reads the verdict, so a refused delegation is still recorded. It then asks
+     `gate_decisions.refuse_undecidable` what the registry would say (a terminal run, a gate outside the policy, a
+     conflicting decision), and writes the applied row only if the decision would be taken. The row stays ahead of the
+     decision, so a delegated act can't happen unaudited. **What remains:** the preflight is a read, so a conflicting
+     decision landing between it and the record leaves an applied row for an answer the registry then refused 409. The
+     escalation stays pending in that case, and the caller sees the refusal.
+3. **The audit (§13).** Every delegated resume is the `resume` row it always was, its binding carrying `delegated:
+   true`, `class`, `move`, `escalation` (the escalating row's `seq`, operation and target, and the queue's
+   `escalation_id` for a plan gate) and `definition_hash` (the creation row's request hash). The principal is the row's
+   actor, from the token. **Every refusal is a `resume` row with outcome `refused` and the new refusal reason
+   `resume_not_delegated`** (migration `2002`), with the same fields, `delegated: false` and `why`. It is written by
+   the registry's new `refuse` (the caller decides the refusal; the row commits under the campaign's lock, the state
+   unchanged and no idempotency key consumed), and projected to the security audit like any refused row. The plan
+   gate's answer row is keyed `unattended:<escalation_id>`, so a retried answer replays it.
+4. **The digest (§14)** has an **Unattended resumes** section, read from the control log: what the campaign declared,
+   the counts of delegated resumes and refusals, and one line per row with the principal, the class, the move, the
+   escalation, the definition hash and, for a refusal, why.
+5. **Revocation.** The owner's pause revokes the grant: while the campaign is paused, every crew resume is refused
+   and recorded, its reason naming the pause. The owner's resume returns the campaign where it was, and the grant
+   applies again. (A limit's pause was never delegable; a supervisor's own pause is still the supervisor's to lift,
+   §24az, and nothing here changes that.)
+6. **The CLI.** `squadops campaigns resume` is unchanged; a refused crew resume prints `resume not delegated
+   (recorded as <entry>): <why>` instead of the client's generic "authentication failed".
+
+**A behaviour change beside the grant.** Before this, a supervisor's resume of an owner-held campaign was refused 403
+`OWNER_AUTHORITY_REQUIRED` before anything was written. D6 requires every refusal to be a control-log row, so the
+supervisor seat's refusal is now `RESUME_NOT_DELEGATED` and recorded, whether or not the campaign declared anything.
+The tests that pinned the old shape (`test_campaign_routes.py`'s owner's pause, `test_campaign_owner_word.py`'s
+escalation and limit pause) were updated to the recorded refusal.
+
+**Not here** (D6's scope): the box lease (#2287), notices (the crew's watcher reads the control log), any new
+identity (D7), and resuming an escalation whose cycle-create launch was refused (an upstream conflict among them).
+
+**The evidence.**
+- `tests/unit/api/test_unattended_resume_route.py`, entered at `POST /api/v1/campaigns/{id}/resume` behind the
+  Keycloak authorization adapter over the memory registry and the real `CampaignProgress`: a declared
+  `in_cycle_failure` resumed by the crew writes a retry bound to the increment through `owner_action`; an undeclared
+  class, a `propose` or `abandon_and_propose`, an upstream conflict, a limit's pause and an unbuilt proposal are each
+  refused, recorded with the principal, class, escalation and definition hash, and change neither the state nor the
+  outbox; the owner's pause revokes and the owner's resume restores; a third retry past a limit of 2 is refused; the
+  relaunch; the owner's path and a reader's refusal.
+- `tests/unit/api/test_increment_gate_route.py`: the crew's answer to an escalated plan gate, declared, undeclared and
+  under the owner's pause, entered at the gate route; a gate no escalation holds is unchanged.
+- `tests/unit/api/test_increment_gate_route.py`: an answer that can't happen (an increment field, a classification, a
+  bad waiver, a cancelled run, a gate decided otherwise) leaves no `resume` row and no decision; a refused delegation
+  is recorded even on a gate that can't be decided; a retried answer replays its row and decides once.
+- `tests/unit/cycles/test_gate_decision_preflight.py`: the preflight raises exactly what the registry raises, type and
+  message, in seven states, so the two can't drift.
+- `tests/integration/cycles/test_postgres_campaign_registry_integration.py`, against migration `2002`: a refusal
+  persists through a restart, the state doesn't move, and a later applied resume takes the refused key. Run on a
+  throwaway Postgres 16, and in CI's integration job.
+- `tests/unit/campaigns/test_unattended_resume.py`: the classifier over each escalating row, the declaration's
+  refusals, the creation hash (unchanged without the field, pinned to main's), the spent count, the verdict, and the
+  digest section.
+- Mutations, each run and restored: reading a `launch_refused` row (an upstream conflict) as `in_cycle_failure`
+  fails the classifier test and the route's upstream-conflict refusal; dropping the verdict's pause check lets the
+  crew decide an escalated plan gate under the owner's pause (the gate test fails) and fails the revocation test;
+  dropping it and reading the escalation beneath the owner's pause fails the same three. From the review: the
+  preflight not called (2 fail), the delegation moved back ahead of validation (5), the preflight ahead of the verdict
+  (1), each preflight rule dropped (3, 1 and 2), the same decision refused (2), migration `2002` without the value (the
+  integration test fails), and a refused key read as used (the integration test fails).
+
+**Who ruled it.** The owner's rulings D6 and D7 of 2026-11-03 (the 2.6 plan, PR #2883): the classes, the never-classes,
+enforcement at the resume route against the definition hash and the caller's principal, the audit rows, the digest,
+and the revocation by the owner's pause; and that the grant goes to the crew's existing broker principals. The shapes
+above (the class names, the permitted moves, the refusal reason, the gate route's narrowing of #2837, and the recorded
+refusal replacing `OWNER_AUTHORITY_REQUIRED` for the supervisor seat) are the implementer's, for the owner's review in
+the PR.
+
+### 24db. A repository-backed start is also refused on a task that can't fit its model's window, or on a size nobody could measure (2026-11-04, §24bv point 1, §24cc; SIP-0112 H.21; #2889; the Spark lane's design under the supervisor's brief, for the owner)
+
+**What changed.** §24bv point 1 refuses a repository-backed Campaign's start, before anything is written, when its
+calibration record can't be written: the Project not ready, drift unreconciled, no baseline, no profile at the pin, or a
+blocking gap in the derived profile. The start now also runs a size preflight after the record is read
+(`squadops.execution.size_preflight`, SIP-0112 H.21): every task type the Campaign's increments dispatch, composed on
+the product's tree at the record's commit and counted as the composer counts it, on the model its squad binds the role
+to. Two refusals are added to the record's (`CalibrationRecordRefused`, 409 `CALIBRATION_REFUSED`, nothing written):
+- **`blocking_gap`, gap `prompt_over_window`**: a binding whose prompt and completion reserve exceed its model's window,
+  at the least its prompt can be on that tree. Named by task type, role, model, size, reserve and window. It is not one
+  of contract 8's gaps, because it reads the Campaign's squad and profiles as well as the product.
+- **`size_unmeasured`**, a new `RefusalCause`: a model with no window the registry knows, or no model; a squad or
+  proposal profile that can't be read; a tree that can't be read, or that is past 2.4's limits.
+
+A sample application's start is unchanged: it writes no record and is never measured.
+
+**Evidence.** #2805 and #2810, each found an hour into a Campaign on `z_continuum`. The preflight's wiring tests enter at
+`POST /api/v1/campaigns/{id}/start` (`tests/unit/api/test_campaign_calibration_record.py`); SIP-0112 H.21 records them,
+what the preflight leaves out and its mutants.
+
+**Who ruled.** Placed in 2.6.0 by the 2.6 plan's Track A, adopted on the owner's rulings of 2026-11-03. The refusal's
+shape is the implementer's, for the owner's ruling in review. The delivery is tracked on SIP-0112's ledger, where #2889
+is placed.
+
+### 24dc. A Campaign's close records what contribution is due, the supervisor opens it, and the work not yet integrated is a signal (2026-11-04, §10, §12a, §14, §24ci (b), §24cn, §24cx; SIP-0112 E.4.3, E.4.4, H.22; #2861, #2863; the owner's ruling on the open, the implementer's design for the rest)
+
+**Why.** Campaigns 4 and 6 on `prj-shelfnote` closed with accepted increments that lived only on their campaign
+branches. Campaign 5 started without campaign 4's work, and the crew's next draft assumed campaign 6's had landed.
+Both were contributed by hand afterwards (z_shelfnote PRs #2 and #3), with the root criterion files renamed by hand
+(#2860's interim). The Nostromo crew asked for the close to open the contribution (#2861) and for a signal of
+accepted work not yet integrated, to gate a draft on (#2863).
+
+**The owner's ruling (2026-11-04): §24ci (b) stands.** PR #2920 first built an automatic open: at the close, with a
+token the deploy stored for the Project in `projects.review_request_tokens`. That reversed §24ci (b)'s "no automatic
+push from the deploy", so it went to the owner, and the owner chose to drop it. A close never pushes and never opens a
+review request, whatever the deploy holds. Only the supervisor's request opens one, with the supervisor's own token.
+#2861's "opens one contribution" narrows to item 1 and item 2 below.
+
+**What changed.**
+1. **The closing row says what is due, and that is all a close does** (§10, §12a). The row that completes a
+   repository-backed Campaign, its terminal decision or the abort, carries `contribution`:
+   - `{due: true, accepted: [<cycle>, …]}`, the increments accepted onto its branch; or
+   - `{due: false, reason: "no accepted increment: the Campaign opens no contribution"}`.
+
+   A sample application's closing row carries no key. Nothing else happens at the close: no push, no forge call, no
+   commit in the clone, and no `contribution_failed` row. Startup attempts nothing.
+2. **The supervisor opens it.** `POST /api/v1/campaigns/{id}/contributions` (`campaigns:manage`, 201, the contribution's
+   document; `token` required), or `squadops campaigns contribute <id> --token-from-gh`. The route honours a closing row
+   that says `due: true`, and refuses the rest with 409 `CONTRIBUTION_REFUSED`: a Campaign not closed, one with nothing
+   due, and one closed before this rule. `projects.review_request_tokens` isn't read on this path. It is serialized with
+   the Campaign's review pushes (§24cn item 6's lock).
+3. **The contribution is E.4.3's, through its path** (SIP-0112 H.22). `contribute_campaign` beside `contribute`, with
+   its checks (`_review_target`: a token, a forge, a base that is a branch) and its forge call:
+   - **the commit** is the branch's head with the criterion files its increments froze (every PROMOTE row's
+     `frozen_criteria[].test_path`, retired ones too) moved by #2860's interim, made the rule: `criterion_` in the
+     file name becomes `campaign_<hash>_`, the first 16 hex characters of the SHA-256 of the whole Campaign id, and a
+     file at the root moves under `tests/`. The runner's prefix and suffix stay. No later Campaign's placement finds the
+     name taken (§24cx). With no criterion file on the head it is the head itself. The move is one commit on the head,
+     kept at `refs/squadops/<campaign>/contribution`; a retry on the same head reuses it, so a branch a crash left pushed
+     is up to date. A moved name the head already holds is refused, never overwritten;
+   - **pushed** as `squadops/<campaign>`, never forced (`push_capture`). A branch a review push left there at an
+     ancestor fast-forwards, and the forge returns the open request rather than a second (the port's contract), so
+     the Campaign has one. A branch holding other history is refused, recorded, and the owner's;
+   - **recorded `pending`** as one of the Project's contributions, with the Campaign's id where a run's cycle id stands
+     and `campaign` where its run id does; the document carries `campaign_id`. Its parent is the branch's base, so a
+     sync reads the Campaign's whole change, and tracks its merge as any contribution's (E.4.4);
+   - **`patch_export`** records it and pushes nothing. `direct_push` is refused, as E.4.3 refuses it.
+
+   Opening the review request is the only outward act. Merging stays the owner's.
+4. **The moved criteria are run before anything leaves** (the review's finding 1). A move changes where a file runs: a
+   pytest criterion reading a sibling through `Path(__file__).with_name(...)` passes at the root and raises
+   `FileNotFoundError` under `tests/`. So `contribute_campaign` requires `verify`, and it runs before the commit:
+   - each live criterion the move touched is frozen from the moved tree (`freeze_product_bundle`) and run alone on its
+     runner in the sandbox (`frozen_on_runner`, `RunnerSetup`), the path a rebase's frozen criteria take (§24cd point 5).
+     Only `held` passes. So a criterion under a runner with no test-id reader is refused, by §24ci (a)'s rule;
+   - the runner's placement holds after the move: a moved file no runner holds, or another runner than the one that held
+     it, is refused;
+   - no sandbox wired, or no derived profile at the branch's base, is refused. Nothing is assumed verified;
+   - a retired criterion moves and isn't run: it may fail by design.
+5. **A failed attempt is recorded.** Each one (a refusal by the path, the verification, the product, the forge) writes a
+   `contribution_failed` row: a record, accepted on a completed Campaign (migration `2004`), with the error's class,
+   reason and message, never the token. The contribution stays due for the supervisor's next request. A refusal before
+   the attempt (item 2's) writes nothing.
+6. **The record is derived under the Campaign's lock** (the review's findings 3 and 4). A closing transition asks with
+   `repository_backed`; each registry derives `contribution` in its commit, from the log and intents the row commits on.
+   - **A promotion racing the close is on the record.** The abort route once read the log before its transaction, so a
+     PROMOTE between left `due: false` over accepted work, stranded. The terminal decision had the same gap.
+   - **It is outside the request's identity.** `repository_backed` and the derived key are left out of
+     `transition_request_hash`, so an abort stored before this rule, with no key, replays when its client retries,
+     unchanged, and a Campaign so closed stays one this rule doesn't contribute.
+   - **A Project that can't be found never blocks an abort** (the review's finding 6). A draft on an unknown Project
+     aborts. A Campaign with a branch is read as repository-backed from its log, whatever the lookup said.
+7. **The signal** (#2863). `GET /api/v1/projects/{id}/unintegrated-increments` (`cycles:read`) returns
+   `list[UnintegratedIncrementResponse]`, each `{campaign_id, campaign_state, cycle_id, title, commit, standing,
+   review_url}`, Campaign by Campaign, oldest first, in promotion order. `squadops projects unintegrated <project>`.
+   - **The set:** each accepted increment on a Campaign's branch, its commit followed through each rebase since
+     (`replayed`), unless the Project's `integrated_upstream_commit` carries it: the commit, or the merge commit a sync
+     recorded (a squash merge makes a new one), is in that commit's history in the managed clone. One a rebase dropped
+     is carried (upstream held its change). A running Campaign's increments are listed too.
+   - **Both kinds of contribution count** (the review's finding 2): each accepted cycle reads its own run's records
+     (`POST /api/v1/projects/{id}/contributions`) beside its Campaign's, and the furthest along says where it stands.
+   - **`standing`:** `not_contributed`; `contribution_pending`; `merged_not_synced` (a sync recorded it integrated, and
+     the integrated commit doesn't carry it until the Project is re-validated there, E.4.4); `contribution_closed` (its
+     review request closed unmerged, with that `review_url`, and it keeps blocking).
+   - **`title`:** the backlog item the increment's proposal served (SIP-0115), through the ledger for a repair or
+     retry; `null` otherwise.
+   - **Refusals:** an unknown Project is 404 `PROJECT_NOT_FOUND`; a sample application is 409 `NO_SOURCE_REPOSITORY`,
+     never an empty list a gate reads as integrated. A history the clone can't read reads as not carried (logged).
+
+**What remains.**
+- **Merged is known only by a sync.** The route reads no forge. A request merged on the forge stands
+  `contribution_pending` until `POST /api/v1/projects/{id}/syncs` records it: a sync after a merge is #2862.
+- **`contribution_closed` has one recovery, and it is the owner's on the forge:** reopen the request and merge it with a
+  merge commit, then re-validate the Project, so the integrated commit carries the increments. `squadops campaigns
+  contribute` can't do it: it answers the closed record and opens nothing (a test holds this). Two things are missing:
+  a sync reads only pending records, so a reopened request squash-merged stays `contribution_closed`; and no act
+  re-opens a closed contribution or declares its work abandoned, so a request the owner means to refuse blocks the
+  gate for good. Neither is built here.
+- **A contribution with moved criteria holds the request open while they run:** the setup and each file, one at a time.
+  The CLI takes the long timeout.
+
+**Unchanged.** The review push (§24cn) and its route. Campaigns 4 and 6 were contributed by hand.
+
+**The evidence.**
+- **Wiring:** `tests/unit/campaigns/test_close_contribution.py`, over `test_campaign_branch`'s world (a real managed
+  clone, real deliveries, the fixture's own repository as the product, and pytest really run in the sandbox service
+  with the deploy's reader):
+  - the close, entered at `CampaignProgress.cycle_ended` and at `POST …/abort`, on a deploy holding a token for the
+    Project: the row says due, the forge is never called, nothing is pushed or committed, and no failure row is written;
+  - the supervisor's request: one review request, whose branch holds the moved file, on the head, recorded pending;
+  - a request with no token is 422, and the stored one doesn't stand in.
+- **The review's findings, each failing first:**
+  - 1: a criterion reading its sibling opens nothing, and its row names it; no runner, no sandbox, no profile; a retired
+    criterion;
+  - 2: a per-run contribution squash-merged and synced reads integrated;
+  - 3: a PROMOTE injected just before the abort's row and before the terminal decision's;
+  - 4: an abort stored with no key, retried, replays unchanged (it answered 409 `conflicting_idempotency_key` before);
+  - 5: `cmp_product_feature_a` and `_b` take two names, each a valid module, each matching the runner's pattern;
+  - 6: a draft on an unknown Project aborts;
+  - 7: the fixture's repository sets `user.useConfigOnly`, which reproduces CI's exit 128 on any box, and stays as the
+    guard.
+- **The signal:** `tests/unit/api/test_unintegrated_increments.py` enters at the route over the same world: pending,
+  then `merged_not_synced`, then empty; `not_contributed`; `contribution_closed` with its address; the 404 and 409. On
+  the control log's rows: a repair's acceptance titled by its proposal's item, a partial merge, a squash merge.
+- **Postgres:** the closing row's derivation and `contribution_failed` on a completed Campaign, on a throwaway
+  `postgres:16` (`test_postgres_campaign_registry_integration.py`, 25 passed); `test_campaign_schema.py` holds migration
+  `2004`'s list to the enum.
+- **Mutations:** 19 on this review's fixes and the ruling, each on a commit and restored by commit, all caught. Four
+  survived the first run (blocked read as passing, another runner taking the file, a branch not read as
+  repository-backed, the least advanced record chosen), and each has a test now.
+
+**Who ruled.** The owner ruled the open on 2026-11-04 (the ruling above), and the owner's review of PR #2920 ruled the
+policy: a closed request keeps blocking, as `contribution_closed`. The supervisor briefed #2861 and #2863 from the
+crew's requests. The rest (the closing row's key, the rename's form, the standing's reading, the 409 for a sample
+application) is the implementer's, for the owner's review in the PR.
+
+### 24dd. The owner's goal delegation: a record a completed Campaign refuses (2026-11-04, §13, §17; SIP-0115 Q41, §10c; #2886; the owner's ruling)
+
+**What changed.** The control log gains an operation, and the record-only kind gains an exception.
+- **`goal_delegation_granted`** is the owner's grant of a Campaign's goal-set curation to the crew. The crew's
+  promotion, drop and split within a Campaign read it (SIP-0115 §10c). Written at
+  `POST /api/v1/campaigns/{id}/goal-delegation` with `campaigns:control`, which only the admin role holds, so the
+  supervisor seat can't write it, although it can create a Campaign. Its row names who granted it and why, and its
+  binding is `{goal_set, source_ref?}`. It moves no state. Migration `2102` replaces the operation CHECK list whole.
+- **A record that only a live Campaign takes.** A record is otherwise accepted on a completed Campaign, because it says
+  something that already happened. A grant is for the Campaign's life, and a completed Campaign has none left. So
+  `ControlOperation.needs_a_live_campaign` sends it through the completed and stale-state checks a move takes, and it
+  is refused and recorded as `campaign_completed`. The idempotency check still comes first, so a committed grant
+  replays after the close.
+- **It isn't an intervention** (SIP-0113 §4.3). It isn't in `outcomes.ledger._ACTED`: like an approval, it is the
+  design at work, a standing delegation made once, and it changes nothing the squad is doing. *The implementer's
+  reading, for the owner's review.*
+
+**Evidence.** The owner's review of PR #2908 (SIP-0115 §10c). `tests/unit/campaigns/test_goal_delegation.py` (the row
+through the registry), `tests/unit/api/test_goal_delegation_routes.py` (the routes, with the real authorization
+adapter), `tests/integration/cycles/test_postgres_campaign_registry_integration.py` (migration 2102, the refusal and
+the replay after the close).
+
+**Who ruled.** The owner, 2026-11-04: the owner chose the one-step grant, on Q41's "within a Campaign the owner
+started". The row's shape and the exception to the record-only kind are the implementer's, under the supervisor's brief.
+
+### 24df. A goal-set Campaign's ledger rows carry what a gate is judged against (2026-11-04, §9.4; SIP-0115 §8.5, §10d; #2888; the implementer's design under the supervisor's brief, for the owner)
+
+**What changed.** §9.4's ledger is what a reviewer outside SquadOps reads at a gate, so SIP-0115 §8.5's gate evidence is
+carried on it. `GET /api/v1/campaigns/{id}/ledger` gains three fields on a goal-set Campaign's rows:
+- `backlog_item` and `goals_revision`, on every row, read from the submission row §24cy item 3 writes;
+- `goal_evidence`, on the version whose item reads `proposed` or `in_increment`, the two statuses an increment or a plan
+  gate can be open on: the goal, the item and the expected results it serves, read at the revision the version is bound
+  to (SIP-0115 §5.5a).
+
+Each is left out when unset, so a requirements Campaign's rows are unchanged and its ledger reads no goal set. The
+decided rows carry no `goal_evidence` because a reviewer's request is bounded. The evidence package is unchanged: it
+doesn't read this ledger.
+
+**Evidence.** `tests/unit/api/test_crew_surface_routes.py`: the increment gate and the plan gate at the route with the
+crew's roles, a decided row, a later revision, and a requirements row's exact fields.
+
+**Who ruled.** The supervisor's brief for #2888; the design is the implementer's, for the owner's review in the PR.
+
+### 24dg. The owner's dismissal of a closed, unmerged contribution (2026-11-05, §13, §24dc; #2926; the owner's choice of the recovery, the implementer's design under the supervisor's brief)
+
+**Why.** §24dc keeps a contribution closed unmerged on the unintegrated set, because the work isn't in, and nothing cleared
+it. `campaigns contribute` answers the closed record, and a sync reads only pending ones. So a request the owner means to
+refuse blocked the crew's integration gate for good.
+
+**What changed.**
+- **`POST /api/v1/campaigns/{id}/contribution-dismissal`** (`squadops campaigns dismiss-contribution <id> --reason …
+  [--source-ref …]`) takes `reason`, `idempotency_key` and an optional `source_ref`, and answers 201 with the control
+  result. It needs `campaigns:control`, which only the admin role holds, as §24dd's grant does. The supervisor seat opens
+  a contribution with `campaigns:manage`, and is refused this `403 FORBIDDEN`: writing off work is the owner's.
+- **`contribution_dismissed`** is a record-only control-log row, binding `{commit, review_url, source_ref?}`, with who and
+  why. A completed Campaign takes it, since a contribution exists only after the close. Migration `2104` replaces the
+  operation CHECK list whole.
+- **The record stays.** The contribution's row is untouched and still reads `closed`, in
+  `GET /api/v1/projects/{id}/contributions`. Who dismissed it and why are on the Campaign's control log, and the work stays
+  on the Campaign's branch. No contribution state is added.
+- **The unintegrated set skips an increment that would stand `contribution_closed` on a Campaign with an applied
+  dismissal.** A live record of the same increment still decides: a per-run contribution pending or integrated stands as
+  it did, and stays listed.
+- **Refused** (`409 CONTRIBUTION_NOT_DISMISSABLE`, nothing written): a Campaign with no contribution, one pending or
+  integrated, one closed with an integrated commit, and one already dismissed under another key. A blank reason is `422`,
+  an unknown Campaign `404`.
+- **A retry replays,** answered before the contribution's state is read, so it holds whatever has happened to the record
+  since. As for any record (§12a), the key stands for the row's target and binding: another `source_ref` conflicts, and
+  another reason replays the first, which stands.
+
+**Deliberately not built.**
+- **Re-open:** a fresh contribution from the same accepted state. The owner chose dismiss first. A dismissal can't be undone,
+  and a request reopened on the forge after one stays out of the set unless the integrated commit carries it. The ledger
+  lists re-open as unplaced.
+- **A sync reading closed records** (#2926's other suggestion). It still reads pending ones only.
+- **A per-run contribution's dismissal.** A contribution through `POST /api/v1/projects/{id}/contributions` has no Campaign
+  of its own to record it on. An increment whose only closed record is a per-run one, on a Campaign with no contribution of
+  its own, still blocks.
+
+**A reading, for the owner's review:** it isn't an intervention (SIP-0113 §4.3) and isn't in `outcomes.ledger._ACTED`. It comes
+after the close and changes nothing the squad did, as §24dd's grant isn't one. It doesn't re-materialize the stored
+evidence package, which reads no contribution.
+
+**Evidence.** `tests/unit/api/test_contribution_dismissal_routes.py`, entered at the route with the real authorization adapter
+over a real managed clone: the owner clears the row, the record stays; each role; each refusal; a replay after the record
+moved. `tests/unit/api/test_unintegrated_increments.py`: a live record beside a dismissal.
+`tests/integration/cycles/test_postgres_campaign_registry_integration.py`: migration 2104 on Postgres. Twelve mutants, each on a
+commit, each failed a test; one survived at first, the Project's first contribution read as the Campaign's, and gained its test.
+
+**Who ruled.** The owner, 2026-11-05: dismiss first. The row's shape and the narrowings are the implementer's, under the
+supervisor's brief.
+
+### 24dh. A repaired test that passes on the head says nothing about the product (2026-11-05, §8.2, §10 row 19, §24cz, SIP-0104 §13f; #2933; the implementer's build, on the owner's "start on #2933")
+
+**Why.** `cmp_0a5376d902b5`'s BT-2 was abandoned at row 19 as "already met" on a head that hard-coded the behaviour's
+absence. qa's test read its fixture from the wrong path and failed, so §24cz's check, which runs when the qa task
+succeeds, hadn't run. `qa.test_repair` then replaced that fixture with an inline one missing a field the product
+filters on. The product answered with no units, every assertion sat in a loop over nothing, and the retest passed. That
+was the check's first reading: passed on the head, row 19, development's correct change discarded, and the next proposal
+told the criterion was met. Run against the head's file, the product returned `{"units":[]}` for that fixture and
+`throttle: 0` for every unit once the field was present.
+
+§24cz's reasoning holds for a test as qa wrote it. It doesn't hold for a rewrite: the head is pinned, so between a suite's
+failure and its repair only the test changed, and a pass there is news about the test.
+
+**What changed.**
+1. **The refusal (`PatchAcceptance`).** After a repair's retest passes and before it is accepted, any criterion file the
+   repair rewrote runs on the head, §24cz's way, with the repair's text laid over the stored files. One that passes is
+   refused: `REPAIR_SUITE_PASSES_ON_HEAD_MARKER` in the rejection carry, the round spent and nothing applied, as SIP-0104
+   §13f's refusal, and `repair_not_applied_in_round` reads it so the signature rule doesn't count it. The next round is told
+   which files passed and on what head. A head that can't be read refuses nothing, as in §24cz.
+2. **The backstop (`_end_if_criteria_met_on_head`).** A refused repair re-dispatches the task. If a later emission passes on
+   the head too, the run fails with no terminal kind, so the campaign reads an ordinary failure, repairs it and counts it.
+   It isn't `criteria_not_checkable`.
+3. **No record from either.** Neither reading writes `criterion_head_check`, because `_already_met_stated` tells the next
+   proposal what that record says the head meets, and a refused suite is no evidence of that.
+
+**Unchanged.** A first emission that passes on the head stays row 19. A repair that leaves the criterion files alone runs
+nothing here: a dev repair of a qa failure keeps qa's test, and the task's own check judges it as before.
+
+**Accepted cost.** A criterion the head really meets, behind a test that was only broken, now takes the failure path and is
+counted, instead of the uncounted abandonment. The two can't be told apart from a pass, and the failure path is the one that
+can't lose work silently.
+
+**Not covered.** (a) A test that is empty on its **first** emission: nothing separates it from a test of a met criterion, so it
+still ends at row 19. (b) A rewrite accepted as kept progress (#1522) in one round, then passed by a dev repair in a later one:
+that later repair touches no criterion file, so only the task's own check reads it. (c) The repair prompt itself is
+unchanged; #2933's fixture and non-empty guidance is prompt work, and the refusal's text is what reaches the next round today.
+
+### 24di. What the product already does stays inside the criterion that changes it (2026-11-06, §8.2, §10 row 19, §24cl, §24cz; #2935; the implementer's build, on the owner's "yes" to fixing #2935)
+
+**Why.** `cmp_20ff28fb82ef`'s BT-2 asked for full throttle when the match allows it and 0 otherwise. The head stands
+still, so the second half already held. The proposal made it a criterion of its own: T1 read `fails_on_head`, T2
+`no_baseline_failure`, §24cz's rule ended the run, and row 19 abandoned the item with a sound increment in hand.
+
+**What changed.** `request.strategy_propose_product_increment` shows the case: a half that already holds goes inside the
+criterion that changes it, whose test then fails on the head as a whole. §24cz's rule stands. Relaxing it to "every
+criterion passes" was considered and dropped, because acceptance's discrimination read (§24cl) would still refuse T2 as
+`no_baseline_failure`, after a cycle and a repair.
+
+**Not changed, for the owner's ruling.** Row 19 says the campaign proposes anew, but on a goal-set Campaign the item reads
+`abandoned` and is skipped (SIP-0115 §5.3), so its `already_met` brief reaches the next item's proposal instead. That
+is §5.3's rule, so it stays until the owner rules on it.
+
+**Evidence.** Cycle `cyc_e8fb13d8e3bf`, run `run_36f8952e9066`, its `criterion_head_check` record. Test:
+`tests/unit/capabilities/test_strategy_propose_product_increment.py`, through the real render.
+
+### 24dj. A product's declared reading of an accepted increment (2026-11-06, §8, §24cd point 6, §24df; #2938; the Spark lane)
+
+**What changed.** A repository-backed increment was judged only by criteria the squad wrote. Run in battle-trainer's provider engine on
+2026-11-06, every accepted head lost all four matches against the house bots, and two scored exactly what the hold-still baseline
+scores, because a criterion such as "every order's throttle is 65536" can be met by a tank driving into a wall. So a product can now
+declare **readings**: `technical.commands.readings`, each an `id` and an `argv`, optional and additive.
+
+1. **Where it runs.** After the verdict is formed, in `evaluate_product_increment`, on the candidate, in the sandbox's disposable copy,
+   after the product's setup, for at most 300 seconds.
+2. **What it records.** The last non-empty line of its stdout, a JSON object, because the sandbox keeps only the output's tail. The
+   record is `{id, argv, exit_code, reading}`, with `error` saying why when there's no result.
+3. **It reports.** The owner ruled this report-only on 2026-11-06. A reading never changes a verdict, and nothing that goes wrong with
+   one can fail an increment. A nonzero exit with a result is still reported.
+4. **Who reads it.** The `increment_evaluation` document, the promotion's binding, the digest (`read <id>: …`), and each open gate's
+   evidence as `latest_readings`.
+
+**The boundary.** Readings are development evidence on inputs the squad can see, so they are not SIP-0113's held-out evidence: sealed
+cases stay out of this path, and rung 3's pre-registered threshold is unchanged. It doesn't rule Q49 or Q50 of the Battle Training Squad
+Harness draft, of whose I1 it is the first part.
+
+**The evidence.** `tests/unit/campaigns/test_product_readings.py` enters at `evaluate_product_increment` and runs in the real sandbox
+service, and `test_campaign_branch.py` enters at the completion boundary and reads the promotion's row.
+
+**Not built.** A reading runs on the candidate alone, not the head beside it, so a change is read by comparing rows. The match
+recording itself stays out of the record, which holds the summary. The replay viewer still records versions by hand after a Campaign,
+so #2938 stays open for that.
+
+**Who ruled.** The owner: placed before the counted Campaign, and report-only (2026-11-06). The Spark lane chose `technical.commands`,
+beside the checks, over a flag on a check, since a check's failure is a verdict.
+
+### 24dk. The squad is shown its own reading (2026-11-07, §24dj; #2944; the Spark lane)
+
+**What changed.** §24dj's reading went to the record, the digest and the gate, and to nobody who builds the product. The only way play
+evidence had shaped a next increment was a person reading it and writing a goal. So a goal-set Campaign's proposal now carries the
+reading on the Campaign's latest promotion that has one, as it was read, up to 2,000 characters a reading. This adds a reader to
+§24dj point 4.
+
+**What didn't change.** A reading still reports (§24dj point 3): the request says it doesn't decide acceptance. Sealed cases stay out of
+this path. A Campaign's first proposal has no reading to show, since its log has no promotion yet, and a Campaign that names a
+requirements source shows none.
+
+**The evidence.** `test_product_proposal.py` enters at `RunProvisioning.prepare` and reads what the proposal is given, and
+`test_strategy_propose_product_increment.py` enters at `handle()` and reads the prompt.
+
+**Not built.** The squad choosing its own next item under an outcome goal (#2944's other question): the owner's ruling of 2026-11-07 is
+that the backlog's goals are written for it, so §5.3 of SIP-0115 stands.
+
+**Who ruled.** The owner, 2026-11-07: "The goal of squad ops is to learn and improve" product quality without an outside hand on the
+scales, and "Agree go" to showing the squad its readings before the next Campaign.
+
+### 24dl. The supervisor outside is the operator (2026-11-07, SIP-0115 §10e)
+
+**What changed.** The product calls whatever drives a Campaign from outside the operator, and names no external tool. The
+guarantee "no launch beside a crew model" (§24 and its readers) reads "no launch beside an operator model": what it reads is
+unchanged. No route, scope or field changed. Earlier sections keep their words as the record of their rulings.
+
+**Who ruled it.** The owner, 2026-11-07, as SIP-0115 §10e records.
+
+### 24dm. The replay viewer is the product's own tool (2026-11-08, §24dj; #2938; the owner's ruling R4 in the 2.7 plan)
+
+**What changed.** §24dj left one part of #2938 open: the replay viewer recording a new version with no step by hand. That
+viewer isn't SquadOps code. It lives in battle-trainer's own repository (`tools/viewer/`, battle-trainer PR #3), and
+SquadOps has nothing to build for it. So the ledger row is dropped from this SIP's scope. §24dj's readings, report-only
+and run in the sandbox at each accepted increment, are unchanged.
+
+**The evidence.** §24dj's "Not built" paragraph, and battle-trainer PR #3, which carries the viewer's versioning.
+
+**Who ruled it.** The owner, 2026-11-08: R4 of `docs/plans/2-7-0-plan.md`, "close #2938's SquadOps remainder after the
+numbered scope amendment and a linked product-side record for the viewer work".
+
+### 24dn. A re-attached cycle whose execution raises outside a run ends `run_failed` (2026-11-08, §12a, §24am; #2931; the Spark lane, the 2.7 plan's Track B)
+
+**What changed.** §12a's startup re-attach resumes a cycle the process died inside. `execute_run` maps a failure
+inside a run to a terminal status, but nothing handled one in the loop around the runs: re-entry's position lookup, the
+forwarding rebuild, a gate's reading. After the 2026-11-05 power loss, an empty artifact metadata file made that loop
+raise during a re-attach. The launcher only logged it (`campaign_cycle_execution_raised`), so the run stayed `running`
+with no owner and the Campaign stayed `building` with no row.
+
+Now such an escape ends the cycle through the completion boundary, as any failed run does:
+1. **The cycle's latest run, when still live** (`running` or `queued`), is failed. Its failure reason names the escape.
+2. **A completed run is left completed.**
+3. **The cycle ends `run_failed`,** so its Campaign hears it and repairs, counts or escalates by its own rules.
+
+The exception is still raised, so the launcher still logs it.
+
+**Left as they were:**
+- a cancellation;
+- a failure while the process is stopping, which §24am leaves for the next re-attach (#1929);
+- a cycle whose ending is already recorded.
+
+**The evidence.** `tests/unit/cycles/test_execute_cycle.py::TestAnEscapeOutsideARunEndsTheCycle`, entered at
+`execute_cycle`, the call the launcher's re-attach makes. The vault half of #2931 is in the adapter: an unreadable record
+no longer fails a listing, and a read that needs it gets a typed error.
+
+**Who ruled it.** The owner adopted the 2.7 plan on 2026-11-08 (its Track B and §4.2), with the line's judgement
+calls delegated.
+
+### 24do. A pass on the head says the test proved nothing about the work: qa's first emission is refused to its author too (2026-11-08, §8.2, §10 row 19, §24cz, §24dh; #2933; the owner's ruling D1, option (a), of 2026-11-07, and the 2.7 plan adopted 2026-11-08)
+
+**Why.** §24dh refused a repaired test that passes on the head and left one form open ("Not covered (a)"): a test that's
+empty on qa's **first** emission still ended at row 19 as already met. `cmp_ff52e424aea1`'s BT-9 (`cyc_5e313d0c7a3d`) was
+that form. `test/criterion_BT9_T1.test.js` iterated `unit.blocked` as an array while `play()` returns a number, so the loop
+never ran, all 16 tests passed having checked nothing, and row 19 abandoned the item. Measured on that head, 340 of 480
+tanks over the 160 games had a blocked run of 100 ticks or more. Nothing separates such a test from a test of a criterion
+the head really meets, so the owner ruled on the pass itself.
+
+**The rule.** A pass on the head says the test proved nothing about the work, never that the behaviour exists.
+
+**What changed.**
+1. **The refusal, before acceptance.** On a repository-backed increment, an emission the qa task reported succeeded is
+   read on the head before anything accepts it (§24cz's check, moved ahead of the collection). The read happens at the
+   dispatcher's success (`TaskDispatcher.dispatch_with_retry`'s `screen_success`, which is the executor's
+   `_screen_on_head`), and at a pass on the product's runner (#2818), which is the same emission's. The tree is the head,
+   with the run's stored criterion files and the emission's files laid over them. The first emission that passes there
+   becomes a failure (`criterion_head_check.refused_on_head`). It keeps the emission's files and verification rows, adds
+   the head's reading under `criteria_pass_on_head`, and has a semantic failure's outcome. So:
+   - **the correction loop sends it to `qa.test_repair`, deterministically.** The locus classifier reads
+     `criteria_pass_on_head` as the suite's own defect (`classify_failure_locus`), and the repair's target is the file
+     that passed (`_locus_and_repair_target`). The correction policy patches it whatever the lead decided, **`abort`
+     included** (`correction_policy`'s fourth anchor, `criterion_passes_on_head`). The override is disclosed on the
+     ledger and the event, as every override is. The lead's `abort` is not the hard stop the first anchor protects: the
+     refusal is the executor's own reading, and an abort would end the run without the round the ruling grants.
+   - **One repair round is spent**, as §24dh's refusal spends one.
+   - **The round is told** which criterion files passed on which head, in the rejection carry (the repair brief's
+     "prior repair rejected" block), as §24dh's next round is.
+   - The reading is diagnostic, not a check. It stays out of `validation_result.checks`, because a failed row there would
+     stay failed in the run's ledger after a repair that passes.
+2. **The allowance is one refusal per task** (`_Correction.refused_on_head`), kept in run state. It isn't read from the
+   carry, which keeps only three entries. §24dh refusing a repair of the task spends it too.
+3. **When the allowance is spent, §24dh's backstop applies, on every path.** After the collection,
+   `_fail_if_criteria_pass_on_head` uses the screen's reading, so the head is run once per success. It reads the head
+   itself where no screen did: the allowance spent, or an emission accepted through a repair, which no screen sees.
+   A pass there fails the run with no terminal kind. The campaign reads an ordinary failure (row 8, repaired) and
+   counts it. It is never `criteria_not_checkable`.
+4. **No record holds a pass.** `criterion_head_check` is stored only for a reading in which nothing passed on the head
+   (`store_head_check` refuses any other). `_already_met_stated` reads that record for the next proposal's "already met",
+   and a pass on the head is no evidence of it. A reading in which every file failed is stored as §24cz stored it.
+
+**Row 19 and `criteria_not_checkable` after this.** No executor path ends a run `criteria_not_checkable` any more. The
+first pass is refused, and every later pass is an ordinary failure. What stays is every reader of the ending: the terminal
+kind, the `CycleStopReason` (migration 2003), `CycleEnding.CRITERIA_NOT_CHECKABLE`, row 19 and `already_met_on_head`.
+The stop reason is persisted, and a cycle that ended that way before this deploy is re-heard as that after a restart. So
+row 19 is now reached only by an ending recorded before this change. **This bears on R3** (#2935's remainder: one automatic
+re-proposal after a row-19 ending, SIP-0115 §5.3). That design has no new ending to act on. Nothing here rules on it: R3
+is for the owner to re-read before it's built.
+
+**Preserved.** Every new criterion must still discriminate: acceptance's discrimination read (§24cl) is unchanged and stays
+the last line. A head that can't be read refuses nothing, as in §24cz: no sandbox, no clone, no runner with a test-id
+reader, a sandbox error, a read that fails. A cycle that pins no source is untouched, and so is every task that isn't the
+qa suite's author. §24dh's refusal of a repair is unchanged.
+
+**Divergence from the 2.6.1 plan's wording.** The 2.6.1 plan's option (a) said the item "is abandoned only if the round ends
+the same way". The adopted 2.7 plan's contract replaced that: the round ending the same way is an ordinary counted
+failure, never row 19. This section builds the 2.7 contract.
+
+**Accepted cost**, §24dh's, now on the first emission. A criterion the head really meets now takes the failure path and is
+counted. That includes a guard criterion, one saying a behaviour stays as it is, which passes on the head by nature (#2935's
+T2). It doesn't get the uncounted abandonment. §24di's brief keeps such a half inside the criterion that changes it. A
+pass can't tell a met criterion from an empty test, and the failure path is the one that can't lose work silently.
+
+**The seam table** (CLAUDE.md, typed checks: every seam that evaluates the qa task's criteria, the tree each one sees, and
+the outcome on a tree that lacks the criterion's file):
+
+| seam | where | the tree | the file absent |
+|---|---|---|---|
+| the emission (`qa.test`) | the qa role's container | the accepted workspace, development's emission, its own emission | the task's expected artifact is absent: a failed emission, the correction loop's (unchanged) |
+| **the screen** (this section) | runtime-api, the sandbox, before the emission is accepted: the dispatcher's success, and a pass on the product's runner | the head (the pin's non-test files, seeded as a checkout), the run's stored criterion files, and the emission's files laid over them; nothing else of the run's | no criterion file among the emission's files: nothing read, the emission goes on, and the step after the collection reads nothing either |
+| the re-judged suite (#2818, #2877) | runtime-api, the sandbox, on a failed `qa.test` | the pin seeded as a checkout, the run's tree on it (development's emission and its removals), the emitted tests beside it | not re-judged (unchanged); a pass it gives is now screened |
+| the qa repair (`qa.test_repair`) | the qa role's container | the accepted workspace, the refused emission's files (`forwarded_failed_artifacts`), its own patch | its target is the file that passed on the head; an empty emission is refunded (#1053), unchanged |
+| the verifier (patch verification) | runtime-api | the accepted workspace, the refused emission's artifacts, the repair's patch laid over them | the failed task's typed criteria on that overlay, as for any qa repair (unchanged) |
+| the file-owned gate (#870) | runtime-api, inside patch verification | the same overlay, and the contract's criteria owned by the patched files | no file of the overlay owns a criterion: the gate adds nothing (unchanged) |
+| the retest (#2881) | runtime-api, the qa image or the product's runner | the failed task's own suite with the repaired files | unchanged |
+| §24dh's read of the repair | runtime-api, the sandbox, before the repair is accepted | the head, the stored criterion files, the repair's rewritten criterion files over them | the repair rewrote no criterion file: nothing read, and the step after the collection reads the stored ones |
+| **the step after the collection** (`_fail_if_criteria_pass_on_head`) | runtime-api, the sandbox, once the qa task's emission is stored | the head, the stored criterion files as delivery reads them (the path's latest accepted content from a test author) | no criterion file stored: not checked, logged; the cycle proceeds |
+| acceptance (§24cl) | runtime-api, the sandbox, at delivery | the head and the candidate, the criterion's bundle frozen from the candidate on each | `BundleIncomplete`: `not_run`, blocked, never met (unchanged) |
+
+**The evidence.** The rule and the ruling are #2933's two live cases: `cmp_0a5376d902b5` BT-2 (a repaired test, §24dh) and
+`cmp_ff52e424aea1` BT-9 (a first emission, this section). Tests, each naming the bug it catches:
+- `tests/unit/cycles/test_criterion_head_check.py`, entered at `_execute_sequential` on the shared fixture's Tally, each
+  task dispatched by the executor's own dispatcher. **The wiring test** is
+  `test_a_first_emission_passing_on_the_head_is_refused_to_its_author_then_fails_the_run`. A first emission that passes on
+  the head dispatches `data.analyze_failure`, `governance.correction_decision` and then `qa.test_repair`, never
+  `development.correction_repair`. The lead's `abort` is overridden on the ledger. The repair is given the head's reading
+  and the refusal's carry. Its rewrite still passes (§24dh), the re-dispatch does too, and the run fails with no terminal
+  kind and no record. Beside it:
+  - a repair that fails on the head is accepted and delivered;
+  - a re-dispatch that discriminates is delivered;
+  - a product-runner pass is screened;
+  - a criterion failing on the head proceeds, reading the head once;
+  - the four can't-read cases and the two failed reads refuse nothing;
+  - a cycle with no source is untouched;
+  - the record never holds a pass;
+  - every post-collection pass fails with no kind.
+- `tests/unit/cycles/test_task_dispatcher.py`: a screened success is routed and its re-dispatch screened, with the events in
+  order.
+- `tests/unit/cycles/test_correction_policy.py`: the fourth anchor; `tests/unit/cycles/test_failure_evidence.py`: the
+  refused result's locus and target.
+- `tests/unit/campaigns/test_progress.py`, entered at `CycleCompletion.end`: such a failed run is row 8, repaired, counted,
+  and nothing it launches carries `already_met`.
+
+The tests were mutation-checked: removing the screen, the dispatcher's call to it, the product-runner screen, the policy
+anchor, the locus, the repair target or the record's guard each turns a named test red.
+
+**Not covered.** The refusal can't stop a vacuous test from being written; it spends a round on one. The repair brief's
+fixture and non-empty guidance is prompt work (the 2.6.1 plan's item 5). The refusal's carry line is evidence text, written
+where §24dh's is.
+
+**Who ruled it.** The owner, 2026-11-07: D1, option (a), "yes to both", built first in 2.7 (the 2.6.1 plan §3). The 2.7 plan,
+adopted 2026-11-08, wrote out the contract: refused to `qa.test_repair` before acceptance, §24dh's backstop once the
+allowance is spent, never `criteria_not_checkable`, no record. The implementer chose:
+- the screen at the dispatcher's success and at the product runner's pass;
+- the outputs key in place of a check row;
+- the policy anchor overriding `abort`;
+- the allowance kept in run state;
+- the read after the collection reusing the screen's reading.
+
+### 24dp. A page criterion on a vitest product loads its view through a page loader the framework places (2026-11-08, §8.1, §8.2, §24ci (a), §24cj, §24cp, §24cz; SIP-0112 H.4, H.7; #2799; the 2.7 plan's Track A, adopted by the owner 2026-11-08, option 1; the Spark lane's design under it)
+
+**What was wrong.** A page criterion's test on a vitest product imported the view its change adds. On the accepted tree
+that module doesn't exist, and Vite's import analysis refuses the test file when it transforms it, so vitest reports a
+failed suite. §24ci (a) reads that as `only_setup_failures`, and rightly: the test never reached what it asserts. So the
+increment was refused however correct the build. `cmp_73535ccef891`'s increment `cyc_7cbdae00b2ed` on `prj-shelfnote`
+read it on T3, T4 and T5 (2026-10-29), though the page rendered and its anchor held (§24cp). #2749 solved the same shape
+for the Next.js sample stack with a frozen `loadPage`. A product has no skeleton, so nothing gave its tests a way to fail
+as an assertion on a tree without the page.
+
+**What changed.** §24ci (a) is unchanged. The fix gives a page criterion's test a way to reach its assertion:
+1. **Placement (§24cj point 5) places a page loader** beside the criterion's file
+   (`campaigns/criterion_placement.py`, `RunnerPlacement.page_loader`), on these conditions:
+   - the criterion is a page criterion (`client_route`);
+   - its runner is the one the derived profile names `vitest`;
+   - its file is `.jsx` or `.tsx`;
+   - the runner's pattern wouldn't collect the loader as a test.
+   The loader is `criterion_page_loader.js`, or `.ts` beside a `.tsx` test. Its `criterion_` stem is the placed files'.
+   The rails store it on the criterion's placed file (`PlacedCriterionFile.page_loader`), which is derived and hashed
+   with the placement. It is left out of the document when empty, so every request stored before this keeps its
+   document and its hash. A stored loader that isn't the one beside its file, or that sits on another kind of
+   criterion, is refused by `placement_inconsistency`. The loader is never in the footprint: the build doesn't write it.
+2. **The loader** (`campaigns/page_loader.py`): `loadView(path)` imports a view module through a run-time import Vite
+   leaves alone (`/* @vite-ignore */`, a variable path), resolved from the loader's directory, the test's own.
+   - **Where no module is at the path,** it returns a component that renders a not-found marker. The test then fails
+     at its anchor's assertion (a `TestingLibraryElementError` under vitest 2.1.9), and the vitest reader reads that as
+     the test's own failure.
+   - **A module that exists is imported as it is.** An error it raises as it loads stays its own: a `ReferenceError` is
+     still setup. So the loader turns only absence into an assertion failure, never a broken module.
+3. **Every tree a criterion's test runs on holds the loader.** Before delivery, nothing has written it into the
+   candidate, so it is laid in from the test scope (`increment_test_scope.page_loaders`):
+   - the qa suite's run tree (`qa_run_tree.suite_run_tree`), for the qa image, the product runner's re-judgement and
+     re-read, and a retest. The retest now forwards the scope (`RETEST_PRESENCE_KEYS`);
+   - §24cz's head check, from the change request.
+   At delivery, the loader is written into the candidate over whatever the squad wrote at its path
+   (`source_delivery.with_framework_files`). So the tree verified, captured and judged holds it as the framework
+   wrote it.
+4. **The evaluator counts the loader a placed test file.** It reads the loaders from its inputs
+   (`increment_evaluation_inputs`' `increment_page_loaders`, present only when one is placed) and hands them to
+   `evaluate_on_runner(placed_support=...)`. So:
+   - a bundle whose test imports it is frozen with it (§8.1);
+   - the accepted tree's overlay takes it from the bundle, since the accepted tree has none;
+   - a later increment's re-run of the frozen criterion, and a rebase's (§24cd point 5), load the view through the
+     bundle's copy, whatever the head holds.
+5. **The qa author is shown it**: `request.increment_page_loader_appendix`, from the scope's `page_loaders`, with the
+   loader in full and the idiom. It reaches `qa.test` and its repair, which inherits the scope (`REPAIR_PRESENCE_KEYS`).
+
+**Where each seam reads the loader** (CLAUDE.md, typed checks; no typed check is bound or changed, and §24ch's
+containment judges nothing on a product, which has no stack):
+
+| seam | where | the tree it runs the criterion's test on | without the loader |
+|---|---|---|---|
+| qa's emission | the qa image; then the product's runner in the sandbox (H.18, H.19) | the pin's non-test files, the scope's loaders and the suite | the file fails at its import: a failed suite, read as the qa role's (`suite_broken`) |
+| the qa repair, and its retest | the qa container; the retest on the product's runner | the scope's loaders beside the repaired suite (the retest forwards the scope) | as above, every round |
+| a dev repair of a qa failure (#2881) | the product's runner | the failed suite, the patched source and the scope's loaders | as above |
+| the verifier (patch acceptance) | runtime-api | the retest's reading, and §24dh's head reading, each on a tree with the loaders | as above, or no reading |
+| the head check (§24cz) | the sandbox, on the pin | the pin, the criterion files and the change request's loaders | fails at its import on every head, so a test that would pass there is never refused to its author (§24do) |
+| delivery | the sandbox | the head and the squad's change, with the framework's loaders over it | the bundle can't be frozen whole (`BundleIncomplete`): not run, blocked |
+| the evaluator, accepted side | the sandbox | the accepted tree's product files and the bundle: test, loader, support files | `only_setup_failures`, as before this change |
+| the evaluator, candidate side | the sandbox | the candidate's product files and the same bundle | the same |
+| a later increment's frozen criterion, and a rebase's | the sandbox | the later candidate's product files and the stored bundle, which carries the loader | can't happen: the bundle carries it |
+
+On a tree that lacks the loader, the test fails at its import, a setup failure. That is never a false
+discrimination and never a false hold: the worst a missing loader can do is read as this change found it.
+
+**Out of scope, and why:**
+- **jest and every other runner.** jest has no test-id reader, so its criteria are unread anyway (§24ci (a)).
+- **A page criterion's test that isn't JSX** (`.js`, `.ts`, or a Vue single-file component's test).
+- **Vitest's browser mode.** The loader reads the file system to tell an absent module from a present one.
+- **A product whose own lint or type check refuses the loader.** The `.ts` loader carries `// @ts-nocheck`. Nothing
+  answers a lint rule against it.
+- **A product file of the loader's name.** The `criterion_` stem is the placed files', so one is read as an earlier
+  increment's loader and written again.
+- **A request stored before this change.** Its page criteria are placed with no loader, and read as before.
+- **Next.js,** whose stack has #2749's `loadPage`.
+
+**The evidence.**
+- **The loader under the real runner.** vitest 2.1.9 ran the product's own `npm --prefix frontend test --silent --
+  <name>` in `node:20-slim`, with no TTY and stdout and stderr apart, over an invented React and Vite product with
+  the framework's loader as `page_loader_source` writes it. The six recordings are in
+  `tests/fixtures/findings/vitest-2.1.9-page-*.txt`:
+  - through the loader, with the view absent and present;
+  - importing the view, absent and present;
+  - the loader missing;
+  - a view that throws as it loads.
+- **`tests/unit/campaigns/test_product_page_loader.py`:**
+  - the rails' placement and its refusals;
+  - the readings by §24ci (a);
+  - the wiring at `evaluate_product_increment`, the evaluator delivery calls, on the real sandbox service whose backend
+    replays the recordings by the overlay's shape. P1, through the loader, discriminates. P2, importing the view, reads
+    `only_setup_failures`. P1's bundle carries the loader;
+  - a later increment's frozen P1: held with the loader gone from its head, broken with the view removed;
+  - delivery at `_execute_sequential`'s end of plan on the shared fixture's real clone: the captured commit holds the
+    framework's loader over the squad's copy;
+  - the qa author's prompt through `generate_task_plan` and the handler;
+  - the suite and its retest on the product's runner (`judge_on_product_runner`, `reexecute_repaired_suite`);
+  - the head check (`check_criteria_on_head`).
+- **Fourteen mutants, each caught,** among them: the evaluator ignoring the loader, delivery writing none or keeping
+  the squad's copy, the run tree, the retest and the head check without it, a loader placed for any runner or where its
+  runner collects it, and the appendix without the loader's source.
+
+**Who ruled it.** The 2.7 plan's Track A row for #2799 names option 1, the framework-placed loader. The owner adopted
+the plan on 2026-11-08, with the line's judgement calls delegated. The scope above and the loader's shape are the
+Spark lane's calls under it.
+
+### 24dq. The accepted-page inventory: the pages accepted increments added, recorded at promotion, read by the rails, the proposer and acceptance (2026-11-08, §7.2, §8.3, §9.1, §12a, §24ap, §24bv point 5, §24co items 11 and 13, §24cp item 6; #2783; the 2.7 plan's Track A, adopted by the owner 2026-11-08; the implementer's design under it, for the owner's outside review)
+
+**Why.** §24cp item 6 made an added page's anchor unique against two sets: the approved manifest's routes, with every
+test id their views carry, and the other pages the same request adds. A page an earlier increment added was in
+neither. A product's change request carries no manifest delta (§24bv point 5), so no manifest learns that page, and it
+isn't in the next request. So a later request could name that page's anchor for a page it adds. Where the candidate
+never built the new page, the single-page app's fallback rendered the earlier page there, and the new page read held.
+§24co item 13's shared-root rule couldn't catch it: it compares the anchors the renderer knew. A product with no
+approved manifest knew none of its pages' ids at all. §24cp's "Not built here" named this as #2783.
+
+**What changed.**
+1. **The record: the PROMOTE row on a campaign branch** (`_promote_onto_branch`, `campaigns/progress.py`).
+   - Its binding gains `accepted_pages`. Each entry is a page the change request added (`source: change_request`)
+     that acceptance held, with the anchor it held by and every test id its page's elements carried, the anchor first
+     (`product_routes.pages_held`). §24dr items 2 and 4 amend this: the key is written on every repository-backed
+     increment's row, empty for none, and a page of the inventory that held again is recorded too.
+   - It's read from the stored `increment_evaluation`'s `renderings` (§24co item 9). Before this item, nothing read
+     that record. Reading it keeps the binding a function of stored data (#1943), so a replayed promotion writes the
+     same row.
+   - Every id, not only the root: the fallback renders the whole earlier view, as §24cp item 6 reasoned for a pinned
+     view.
+   - A row is keyed by its accepted tree's identity (`promote:<cycle>:<identity>`), so the record is keyed by the tree
+     it made.
+2. **The inventory: the fold of every applied PROMOTE row's pages** (`progress.accepted_pages`, beside
+   `frozen_criteria`). A refused row adds nothing, and a row that added no page keeps the earlier ones.
+3. **It reaches the proposal's input, as the frozen criteria do (§24ap).** `_propose_on_branch` pins it on the launch
+   block as `campaign_proposal.accepted_pages` (`increment_launch`), only when it isn't empty. `CONTINUED_KEYS` carries
+   it into a repair's or retry's block, so a continuation's acceptance reads the same pages. A sample application's
+   launch carries none: its pages are its manifest's.
+4. **The rails** (`_anchor_refusals`, `campaigns/change_request.py`). The proposal handler reads the block's inventory
+   into `ProductContext.accepted_pages` (`planning/proposal.product_context`).
+   - **An accepted page is judged like a pinned one.** A criterion on it names no anchor, or is refused as
+     `anchor_on_judged_route`, since acceptance reads it by the anchor it was accepted with.
+   - **An added page's anchor is unique against its ids too.** `anchor_conflicts` now reads the manifest's views and
+     the inventory, merged per route by one function, `pages_carrying`, which the renderer calls too. A reuse is
+     refused as `anchor_not_unique`, naming the earlier page.
+   - **A product with no approved manifest** is covered by the same inventory. `route_anchors` is empty there, so the
+     inventory is all the rails hold against.
+   - An inventory record the handler can't read (no route or no anchor) fails the proposal
+     (`product_routes.page_inventory`). It's the only record of those anchors, so it's never skipped.
+5. **The proposer is told** (`request.proposal_judged_routes`, version 2). Each accepted page is listed with the pages
+   acceptance already reads: `` - `/totals`, added by an earlier increment: its page carries `totals-view`,
+   `totals-row` ``. The asset gains one sentence: each of those ids is taken. The section renders when the profile
+   pins a page or the inventory holds one, so a launch with neither is shown what it was before.
+6. **The renderer's expected set** (`DeclaredStartRoutes.render`, `scenarios/declared_routes.py`). The
+   `RouteRenderer` protocol takes `accepted_pages`, required, and `evaluate_product_increment` hands it the block's
+   inventory.
+   - **The earlier pages join the expected set at acceptance.** Each is judged by its recorded anchor, as a pinned route
+     is by its manifest's. So a candidate that drops one reads broken, and the increment is rejected. Its record
+     names `source: accepted_page`.
+   - **An added page reusing one of their ids** is blocked, `the change request names an anchor another page carries
+     (<page>)`, on a request stored before item 4. Where it reuses the earlier page's root, that page is blocked too, by
+     §24co item 13.
+   - A route that's in the inventory and pinned by the profile is judged once, by its pin. A route that's in the
+     inventory and named by the request is judged by its recorded anchor, whatever the request names.
+
+**The choice: a record written at acceptance, not the frozen criteria's anchors.** The issue named both sources. A
+frozen criterion's record would have to carry its `client_route` anchor, and the inventory would be read from those
+records. That was rejected for three reasons:
+- **A criterion can be retired** (`retired_criteria`), and the page it was on stays in the tree. An inventory read
+  from the frozen criteria would lose that page's anchor, and reopen this issue's failure.
+- **A criterion freezes only with a bundle** (`new_bundles`). What it records is what the request asserted, not what
+  acceptance held.
+- **The renderer's own reading is the evidence.** The ids recorded are the ones the page's elements carried when it
+  held, at that tree. A criterion names one anchor.
+
+The PROMOTE row is written at acceptance, keyed by the accepted tree's identity, and part of the transition's replay
+identity, so it's the record the plan's scope asks for.
+
+**The seam table** (CLAUDE.md, typed checks): where an added page's anchor is checked, and what each seam sees.
+
+| seam | process | what it reads | on a tree without the earlier page |
+|------|---------|---------------|------------------------------------|
+| promotion (`_promote_onto_branch`) | runtime-api | the stored evaluation's `renderings`: the routes judged from the change request that held | records nothing for that page: an unheld page is never recorded |
+| launch (`_propose_on_branch`, `increment_launch`) | runtime-api | the control log's applied PROMOTE rows | the inventory still names the page: it was accepted on an earlier tree |
+| continuation (`_bound_launch`, `CONTINUED_KEYS`) | runtime-api | the failed cycle's block | carries the pinned inventory unchanged |
+| the rails (`validate_proposal`, `_anchor_refusals`) | nat, the proposal task | the launch block's inventory, beside the input's approved manifest | no tree is read: the anchor is refused as taken |
+| the proposer's prompt (`product_sections`) | nat | the same block | lists the page and its ids |
+| acceptance (`evaluate_product_increment`, `DeclaredStartRoutes.render`) | runtime-api, the sandbox's runner reading pages | the block's inventory, pinned at launch, rendered on the candidate | the earlier page reads broken (its anchor missing), and the increment is rejected; an added page reusing its anchor is blocked |
+| unchanged: the plan gate, the authors' views (`increment_views`, the test scope's `views`), and the rebase's frozen bundles | runtime-api, the roles | the change request's own pages | not affected |
+
+**Rollout** (corrected by §24dr item 4; this first version was wrong, and is kept as written so the record shows it).
+- ~~**What stays byte-identical:** every PROMOTE binding of an increment that added no page, every sample
+  application's launch block, and every launch block of a campaign with no accepted page. Each key is written only
+  when set.~~ Every sample application's launch block stays byte-identical. Every repository-backed increment's
+  PROMOTE binding and launch block now carries `accepted_pages` (§24dr item 4).
+- ~~**A skewed deploy fails closed.**~~ It didn't: an old runtime-api writes no inventory and makes no new acceptance
+  check, and a new nat read the missing inventory as empty, which keeps the original false acceptance. §24dr item 4
+  is the contract: the new nat and the new runtime-api each refuse a block without an inventory, and a deploy proves
+  both images by their loaded checks.
+- **The replay hazard** is wider than written here: any repository-backed increment's promotion attempted on the old
+  runtime-api and re-heard on the new one (§24dr). Its binding then differs, and the replay is refused as a
+  conflicting key (#1943's class). The 2.7 plan deploys nothing while a Campaign runs (§4.2).
+- **The loaded checks** `2783-runtime` and `2783-nat` (`scripts/dev/loaded_checks.yaml`) each answer their `expect`
+  on the source.
+
+**Not built here:**
+- **The inventory is one Campaign's.** A second Campaign on the same product starts with none, so the pages an
+  earlier Campaign's contribution added are known to it nowhere, as before this item. Filed as #2997.
+- **A page is never retired from the inventory.** A change that removes an accepted page is rejected, as one that
+  removes a pinned route is. Retiring one would be a typed field of §7.2's request, with its own design.
+- **A rebase onto a moved upstream** (§24cm) runs the frozen bundles, and doesn't render the accepted pages.
+- **An id the earlier page hid in markup** (§24co item 13) isn't recorded. A fallback rendering of that page doesn't
+  count it either, so the two readings agree.
+
+**Evidence.**
+- **The wiring, entered at the live callers:**
+  - `test_campaign_branch.py::test_the_pages_an_accepted_increment_added_reach_its_promotion_and_the_next_launch`:
+    `CampaignProgress.cycle_ended` on Tally's real campaign branch. The PROMOTE row records `/totals` and the ids its
+    page carried, not the pinned `/`, and row 7's launch block carries it. An increment with no page writes no key
+    (`test_an_accepted_increment_moves_the_branch_to_its_capture`).
+  - `test_strategy_propose_product_increment.py`: `handle()` with the real assets, on a product with no approved
+    manifest. The proposer is shown `/totals` and its ids, `/summary` reusing `totals-row` is returned as
+    `[anchor_not_unique]`, and only the revision's own anchor is stored. An unreadable inventory fails the task before
+    the model is asked.
+  - `test_product_runner_acceptance_wiring.py`, at the executor's end of plan (`_execute_sequential`): **the issue's
+    acceptance case.** The launch pinned `/totals`, and the request, stored before the rule, adds `/summary` naming
+    `totals-view`. The candidate never builds `/summary`, and the fallback renders the totals view there. `/summary`
+    and `/totals` read blocked, and the increment isn't accepted. A candidate that drops `/totals` is rejected with
+    `route /totals: missing totals-view`.
+  - `test_progress.py::test_a_continuation_carries_the_increments_keys_and_its_own_lineage_and_nothing_else`: a
+    retry's block carries the inventory.
+- **The rails:** `test_product_change_request.py` refuses a reused root and another recorded id, beside a manifest and
+  on a product with none, and judges a criterion on an accepted page by its accepted anchor.
+- **The renderer:** `test_product_routes.py` judges an accepted page held, or broken when the candidate drops it,
+  beside a manifest and with none, and blocks a page never built that reuses its root or another id.
+- **The record and the fold:** `test_accepted_pages.py`.
+- **Twenty mutants, each caught** (listed in PR #2998's evidence): in the rails, the inventory not judged or not held
+  against, and the merge keeping one reading; in the record, a pinned page recorded, only the root, a malformed record
+  skipped, only the root read back; at promotion, the key never written or always written; in the fold, a refused row
+  counted, only the latest row read; at launch, the inventory not passed, the block never carrying it, a continuation
+  dropping it; in the proposal, the rails or the prompt never reading it; at acceptance, the inventory not handed over,
+  the pages not in the expected set, the reuse not checked against them, or an accepted page judged as added.
+
+**Who ruled it.** The 2.7 plan's Track A row for #2783 sets the scope, adopted by the owner on 2026-11-08. Reading the
+record from the PROMOTE row and not the frozen criteria, recording every id the page carried, judging an accepted page
+like a pinned one, and blocking the reuse at the renderer too are the implementer's choices. It changes what a
+proposal is shown, so it takes the outside review SIP-0112 H.12 provides before it merges.
+
+### 24dr. The accepted-page inventory after its outside review: the candidate's own pages, refreshed records, a pinned page's ids kept, and a deploy that refuses what it can't read (2026-11-08, §24dq; #2783; the owner's outside review of PR #2998 at f259eb71, and the implementer's choices under the 2.7 delegation)
+
+**Why.** The owner's outside review of §24dq (PR #2998, at f259eb71) found three holes inside one Campaign and one false
+rollout promise. The reviewer reproduced the first and third holes with §24dq's own renderer and judgement functions,
+with the infrastructure stubbed. Both returned `held` for a page that doesn't exist.
+1. **The uniqueness check read only recorded ids.** §24dq held an added page's anchor against the ids the inventory
+   recorded at acceptance, before the candidate was rendered. Take an accepted `/totals` recorded with `totals-view`. A
+   candidate puts `summary-view` inside `/totals`, and the request adds `/summary` naming `summary-view`. The candidate
+   never builds `/summary`, so the fallback renders `/totals` there, and both pages read held.
+2. **A record was never refreshed.** `pages_added_and_held` recorded only pages the request added
+   (`source: change_request`). So an accepted page kept the ids it had when it was added. A later increment could give
+   it another id, be accepted, and leave that id free for the next proposal.
+3. **A pinned route's inventory ids were dropped.** The renderer left the inventory's entry out of the uniqueness check
+   for a route the profile also pins. The rails merged both readings (`pages_carrying`); the renderer didn't. So with
+   manifest `/totals: [totals-view]` and inventory `/totals: [totals-view, totals-row]`, a stored request for a missing
+   `/summary` anchored by `totals-row` held through the fallback.
+4. **"Both skew directions fail closed" was wrong.** An old runtime-api writes no inventory and makes no new
+   acceptance check. A new nat read the missing inventory as empty. That pair keeps the original false acceptance.
+   §24dq also said nothing about a Campaign that accepted pages under the old code and is resumed under the new code.
+
+**What changed.**
+1. **The candidate's own pages** (`DeclaredStartRoutes.render`, `scenarios/declared_routes.py`). After the candidate
+   is read, an added page's anchor is also checked against every expected page as this start rendered it. A page whose
+   anchor another page carries now is blocked, `the change request names an anchor another page carries (<page>)`. The
+   recorded readings and the current reading go through one function, `_reused`, over `anchor_conflicts`.
+2. **The records are refreshed** (`product_routes.pages_held`, renamed from `pages_added_and_held`).
+   - A promotion records each page the request added that held, and each page of the inventory its launch pinned that
+     held again. For an inventory page, that includes a route the profile also pins.
+   - Each record has its anchor and every id its page carries now.
+   - An inventory page keeps its accepted root. The renderer's record names it as `accepted_root`, and the recorder
+     writes the page under it.
+   - The fold (`progress.accepted_pages`) already let a later row's record of a route replace an earlier one's. So the
+     next launch pins the ids the accepted tree's page carries now.
+   - This adds to item 1; it doesn't replace it. A record is what the page carried when it was accepted. Item 1 reads
+     what the candidate carries.
+3. **A pinned route's inventory ids stay taken** (`declared_routes.py`). The renderer's uniqueness check reads
+   `pages_carrying(manifest views, every inventory entry)`, as the rails do. The route is still judged by its pin's
+   root. Its record names `source: approved_manifest`.
+4. **The rollout contract, enforced** (corrects §24dq's **Rollout**).
+   - **Every repository-backed increment now carries the key.** Its PROMOTE row and its launch block write
+     `accepted_pages`, an empty list when there are no pages (`_promote_onto_branch`, `increment_launch`). Before,
+     the key was written only when the list wasn't empty. So a row or a block without the key was written before
+     §24dq, and is never read as an empty inventory.
+   - **The new nat refuses an old runtime-api's block.** The proposal handler reads a repository-backed block's
+     inventory as required (`product_context(..., required=True)`). A block without one fails the proposal task
+     (`AcceptedPagesUnreadable`, inside `ProposalContextMissing`) before the model is asked.
+   - **The new runtime-api refuses an old launch at acceptance.** `evaluate_product_increment` reads the inventory as
+     required too, so an increment launched before the deploy is refused (`ProductAcceptanceRefused`), never judged
+     against an empty inventory.
+   - **An old nat with a new runtime-api** ignores the inventory at the rails. Acceptance still applies all of
+     §24dq and items 1–3 after the build, so a reused anchor is blocked there. It's a later refusal, not a false
+     acceptance.
+   - **What a deploy has to prove.** Before relying on the fix, both images have to answer their loaded checks:
+     `2783-runtime` (runtime-api: the refreshed record, the refusal of an old row and an old block, the current-reading
+     check) and `2783-nat` (nat: the inventory read and the refusal of a block without one)
+     (`python scripts/dev/verify_loaded.py --only 2783-runtime`, then `--only 2783-nat`). A deploy where only one of
+     them answers is a mixed deploy. The refusals above make it fail closed, but it is not a supported state.
+5. **Resumable Campaigns that accepted pages under the old code.** An applied promotion of a repository-backed
+   increment with no `accepted_pages` key was written before §24dq. `progress.accepted_pages` raises
+   `AcceptedPagesUnreadable` for it. A calibration's promotion adds no page and isn't checked. `_propose_on_branch`
+   reads the inventory before the proposal launches, so the Campaign escalates with the refusal as its `unbuilt` reason
+   instead of launching. The reason names the Campaign, the cycle, the control-log row's seq and its entry id.
+   - **How an operator finishes such a Campaign:** abort it. Its closing row records the contribution due (§24dc),
+     and the supervisor contributes the accepted increments as for any close. A new Campaign on the product starts with
+     an empty inventory, which is #2997's limit.
+   - **Why it's a refusal and not a backfill.** A deterministic backfill appended to the log would need the old
+     acceptance's stored reading of every page it held. The `increment_evaluation`'s `renderings` (§24co item 9) holds
+     that reading only where the renderer ran. An acceptance from before §24co stored none, so a stored `renderings:
+     null` reads the same whether the renderer judged no route or never ran. Also, the PROMOTE row names the cycle but not the run whose
+     evaluation it read. On the live deploy at this amendment's date, the latest repository-backed increments'
+     evaluations (`cyc_17da06e75b68`, `cyc_2efc17faf3e5`, `cyc_1b8c34e17db2`) all carry `renderings: null`. A backfill
+     couldn't be shown exact, so the Campaign is refused instead.
+   - **What it affects.** That day, every one of the deploy's 118 Campaigns was `completed`. So no resumable Campaign
+     meets this refusal. The completed ones are never proposed again.
+6. **The persisted inventory is validated before the proposal launches** (the review's answer 5). The same read
+   (`progress.accepted_pages`) refuses a record that names no route or no anchor. It names the row, and the Campaign
+   escalates before the proposal's task runs. A model repair can't fix a control-log row. The handler's read
+   (`page_inventory`) stays as the backstop.
+
+**What's corrected in §24dq.**
+- §24dq's **Rollout** said every PROMOTE binding of an increment that added no page stays byte-identical, and that
+  both skew directions fail closed. Neither holds now. Every repository-backed increment's PROMOTE binding and launch
+  block gains `accepted_pages`, often `[]`, and the skew contract is item 4 above.
+- **The replay hazard is wider than §24dq said.** Any repository-backed increment's promotion attempted on the old
+  runtime-api and re-heard on the new one has a different binding, and is refused as a conflicting key (#1943's
+  class), not only one that added a page. The 2.7 plan deploys nothing while a Campaign runs (§4.2).
+- §24dq item 1's "written only when the increment added a page" and its "Each entry is a page the change request
+  added" are replaced by item 2 above.
+
+**Not built here:**
+- §24dq's **Not built here** stands: the inventory is one Campaign's (#2997), and no page is retired from it.
+- **The current-reading check covers the pages the candidate rendered.** A page the fallback renders that isn't in
+  the expected set (neither pinned, nor in the inventory, nor requested) isn't read, so it can't be compared. Items 2
+  and 4 keep every accepted page in that set.
+- **A pinned or accepted page that the candidate moved onto another page**, while the fallback renders that page at
+  its old path, isn't caught by item 1. Item 1 checks only an added page's anchor, as the review asked. It's a
+  manifest page's hole as much as an inventory page's, and nothing here makes it worse.
+
+**Evidence.** Each of the review's three regressions was run on f259eb71's code (unchanged by the merge of main) and
+failed, before any fix was written:
+- item 1: `test_product_runner_acceptance_wiring.py::test_a_page_never_built_whose_anchor_the_candidate_put_on_an_accepted_page_never_holds`,
+  at the executor's end of plan. On f259eb71 `/summary` read `held`;
+- item 2: `test_accepted_pages.py::test_an_id_a_later_increment_put_on_an_accepted_page_is_taken_for_the_next_proposal`,
+  over three increments: the recorder, the fold, then the rails. On f259eb71 the inventory kept `totals-view` alone,
+  and `/summary` naming `totals-share` was accepted;
+- item 3: `test_product_routes.py::test_a_pinned_page_the_inventory_also_names_keeps_its_accepted_ids_at_acceptance`,
+  the renderer's counterpart of the rails' overlap test. On f259eb71 `/shelves/recent` read `held`.
+
+Item 4 and item 5's refusals each have a test at their own seam:
+- the old row: `test_accepted_pages.py`;
+- the launch's escalation: `test_campaign_branch.py`, entered at `cycle_ended`;
+- the old block at acceptance: `test_product_runner_acceptance_wiring.py`;
+- the old block at the proposal: `test_strategy_propose_product_increment.py`, entered at `handle()`.
+
+Five mutants, each caught by the tests above: the required inventory not enforced, an old row read as empty, no
+current-reading check, a pinned route's inventory ids dropped, and no refresh.
+
+**Who ruled it.** The owner's outside review asked for items 1–4, answer 5's validation before launch, and keeping
+the PROMOTE row as the record. Under the owner's 2.7 delegation of 2026-11-08, the ruling was that a Campaign whose
+log has a PROMOTE row with no inventory must never read as an empty one, with a backfill preferred where the stored
+evidence is exact. The implementer chose:
+- the refusal over a backfill, for item 5's reason;
+- the key on every repository-backed row and block, as the marker;
+- refusing at both the proposal and acceptance;
+- `accepted_root` on the renderer's record.
+
+### 24ds. The supervisor's draft gate asks for the integration check first (2026-11-08, §24dc item 7; SIP-0112 H.30; #2862; the owner's ruling of 2026-11-08, option 1, and the owner's outside review of PR #3002)
+
+**What changed.** §24dc's first "What remains" item said a merge is known only by a sync, so a request merged on the
+forge stood `contribution_pending` until someone ran `POST /api/v1/projects/{id}/syncs`. SIP-0112 H.30 answers it at
+the draft. The gate stays the supervisor's, as §24dc placed it, and its first call changes:
+- **before it reads the product** to compose the next Campaign (#2855's `source-file`), the supervisor calls
+  `POST /api/v1/projects/{id}/integration-check` (`campaigns:manage`), with its own forge token or none. The check
+  syncs where a row is `contribution_pending` or `merged_not_synced`, re-validates within H.30's bounded delegation
+  where one is `merged_not_synced`, and answers the set that remains;
+- **`clear: true`** means the draft may proceed;
+- **otherwise the draft waits** and says why, from each remaining row's `waits_on` and `clears_when`. A
+  `merge_state_unread` reason (`no_token`, `no_forge`, `sync_refused`, `fetch_unauthorized`, `source_unavailable`,
+  `forge_unavailable`) means the merge wasn't read, never that it isn't merged.
+
+**The supervisor's contract on the read** (the owner's outside review, answer 1). The supervisor records the
+`integrated_commit` the check answered and composes the draft from reads at that commit. Every
+`GET /api/v1/projects/{id}/source-file` answer carries the `commit` it read. A read whose `commit` differs means the
+integrated commit moved in between, by another check or the owner's validation: the draft is discarded, and the
+check is asked again. The route takes no commit to read at, since it reads the integrated commit only (#2855).
+Holding the read to the check's commit is the supervisor's comparison, not a parameter.
+
+`GET …/unintegrated-increments` is unchanged and stays read-only. A Campaign's creation still doesn't read the set:
+the reasons are in H.30's "Where the gate is", and the outside review's answer 1 kept that (option (b), no blanket
+refusal at creation).
+
+**The evidence.** SIP-0112 H.30's.
+
+**Who ruled.** The owner, 2026-11-08: no timer, and the check at the point of use (option 1). The owner's outside
+review of PR #3002 kept the gate on the supervisor's side and set the read contract above. The call's shape is the
+implementer's.
+
+### 24dt. A scripted Campaign names one script per cycle it launches (2026-11-08, §9.5, §12b, §15; #2892, #2495; the 2.7 plan's §4.4, adopted by the owner 2026-11-08, and the implementer's design under the 2.7 delegation)
+
+**What changed.** §9.5's policy gains one optional field, `llm_scripts`: a list of pinned scripts, `<name>@<version>`,
+one per cycle the campaign launches, in launch order. #2495's scripted squad answers each call from the script its
+cycle names (`llm_script`), keyed `(task_type, occurrence, call)` and counted within the cycle. A campaign's cycles
+are built server-side from its policy (§12b), which named no script. So a scripted campaign could only take a script
+from its request profile's defaults, the same one for every cycle. Every increment would then have made the first
+increment's change again, and D1 (§24do) refuses a criterion that already passes on the head.
+
+- **Where it binds.** At drain, as §24cd point 1 binds the head (`launch_requests.scripted_launch`, called from
+  `CampaignLaunchService._build_cycle`). The cycle's place is the count of the campaign's launches the control log
+  already marked `launched`. A calibration, an increment, a repair and a retry each take the next script, so a
+  script set can drive a deliberate repair. A restart re-drains the same launch onto the same script, since nothing
+  is counted in a process.
+- **No fallback.** A launch past the last script is refused, `LLM_SCRIPT_MISSING`, naming the launch and how many
+  scripts the campaign names, and the campaign escalates with the intent pending, as any refused launch does
+  (#1971). It is never answered from another script or by a model.
+- **Checked at creation.** Each entry must parse as `<name>@<version>` (the policy), and the deploy must hold that
+  script at that version (`POST /api/v1/campaigns`, 422). Whether the campaign's squad reads scripts stays the
+  cycle-create preflight's check, at each launch (`scripted_squad_decision`): a script on a model squad, or a
+  scripted squad with none, is refused there.
+- **Hashed only when declared,** as `unattended_resume` is (§24da): a creation stored before it keeps its hash.
+
+**The evidence.** `tests/unit/api/test_campaign_scripted_launch.py`, entered at `CampaignLaunchService.drain()` over
+intents the real builders wrote: three launches (a calibration, an increment, a repair) take the three scripts in
+order, and the scripted provider, given each cycle's resolved config the way an envelope carries it, answers the
+same key from each cycle's own script. A launch past the last escalates with no cycle. A fresh launch service, as
+after a restart, takes the next script and not the first.
+
+**What it doesn't change.** A cycle's script is still one per cycle, and the provider still counts its keys in the
+agent's process (#2495), so an agent restarted mid-cycle counts that cycle's remaining tasks from the first again.
+The soak's pre-registration places its restart where no task type straddles it
+(`docs/plans/verification-sets/2-7-0-soak-preregistration.md`).
+
+**Who ruled.** The owner adopted the 2.7 plan's soak contract (§4.4) on 2026-11-08 and delegated the 2.7 judgement
+calls the same day. The field, its launch-order key and its refusal are the implementer's.
+
+### 24du. An increment blocked only for want of a worker reaches rows 10 and 11, not row 8 (2026-11-15, §10; #3045, part A; SIP-0117 R5.10)
+
+**What changed.** §10's rows 10 and 11 retry, then escalate, a cycle that failed outside the work. Their input is
+widened: an increment whose evaluation is `blocked_unverified` **only** because no worker took its scenarios'
+operations (`blocked_only_by_availability`, delivery's own structured fact) takes them too, and never row 8.
+Row 8 would repair a candidate nothing faulted and spend the increment's repairs on an outage. The rows, their
+actions and their counters are unchanged. The retries are counted on the increment across its launches, so a worker
+that is there at every launch and gone at every reading spends them and escalates. Any other gap beside the outage
+keeps row 8, and a failure beside it keeps the rejection's rows.
+
+**The evidence.** SIP-0117 R5.10 holds the table: how availability is set (structured, never prose), what is left out
+on purpose (a worker that claimed and went silent), and the tests. A live-shaped run in `test_machinery_campaign`
+decides rows 5, 10 and 11.
+
+**Who ruled.** #3045 was placed by the 2.8 plan, which the owner adopted on 2026-11-11. The shape was agreed with the
+MacBook lane on 2026-11-12 and reviewed by it again on 2026-11-15.
+
+### 24dv. A launch refused only for want of a worker waits in `launch_blocked` (2026-11-15, §9.3, §24e item 5; #3045, part B; SIP-0117 R5.12)
+
+**What changed.** §24e item 5 (#1971) escalates a launch the cycle-create path refuses at once, since creating the
+same intent again is refused the same way. One refusal is not like that: no worker available for a tool the work
+requires. When every blocking finding of the create's preflight is `skillset_availability`, read from the
+refusal's codes, the campaign waits in `launch_blocked` as §9.3 waits out a busy box. It writes the box's row shape
+with refusal `worker_unavailable`, and each due attempt unblocks it for the drain to create the cycle again. Its
+attempts are counted on the launch since the owner last resumed, not on the episode. Each attempt's unblock ends an
+episode, so an episode's count would never escalate. It escalates at `launch_blocked_attempts`. Every other create
+refusal still escalates at once.
+
+**The evidence and who ruled.** SIP-0117 R5.12. #3045 was placed by the 2.8 plan, adopted by the owner on
+2026-11-11, and its shape was agreed with the MacBook lane on 2026-11-12 and 2026-11-15.
+
+### 24dw. The operator's lease on the box, outside every campaign (2026-11-15, §9.3; #2287, part 1; the Spark lane)
+
+**What changed.** §9.3 records one owner of the box at a time, but its lease could be taken only inside a campaign, by
+the supervisor at an increment gate. Between campaigns, an operator wanting the box for its own inference had no way to
+say so. A campaign launch that met that work went `launch_blocked` against a busy engine, spent its attempts (6 × 300 s
+in the 2.0 set's policy) and escalated, with nothing recording that the box had been handed over. So the box's one lease
+may now be held by the operator:
+1. **Taking it.** `POST /api/v1/box/lease` (`squadops box lease acquire --for 30m --reason …`), under the new scope
+   `box:operate`, which admin holds. It isn't `campaigns:supervise`, because this lease belongs to no campaign. It is
+   refused while:
+   - the supervisor or another operator holds the box (`box_held`);
+   - a run is running or queued (`run_in_flight`);
+   - a campaign is live (`campaign_live`). Every campaign must be a draft, paused, escalated or completed, the states
+     a campaign launches nothing from by itself.
+
+   It lasts at most an hour (`OPERATOR_LEASE_MAX_S`). The same operator asking again renews it from then and keeps its
+   first acquisition time.
+2. **Giving it back.** `POST /api/v1/box/lease/release`. Only the operator holding it may (`not_lease_holder`). A lease
+   past its expiry holds nothing, and anyone may record its return.
+3. **The record.** Every change is a row of the operator lease's own log (`box_lease_log`, migration 2005), applied or
+   refused, with what a refusal read. The rows go to the security audit. A key replays its row, and a key reused for
+   another change is refused. The lease sits outside every campaign's control log, so no `ControlOperation` was added.
+   `GET /api/v1/box/lease` (`squadops box lease show`) reads who holds the box and the latest rows, so an operator can
+   check before starting.
+4. **While the operator holds it:**
+   - a cycle create is refused with 409 `operator_holds_the_box`, as `supervisor_holds_the_box` is;
+   - a campaign's launch waits in `launch_blocked` with one row saying so. It counts no attempt and never escalates.
+     Each sweep reads the box, so a release resumes it within one sweep;
+   - a run start waits queued for what remains of the lease, re-read at each poll so a renewal extends the wait, and
+     then for its own campaign's one lease (§24an's wait, extended).
+
+   A model left resident after the release still fails the quiet-box check, as the box's first counted attempt.
+5. **The engine switch.** `engine_switch.py` reads a held lease, the operator's or the supervisor's, as work on the
+   box and refuses to move an engine under it. The other direction is not built: the switch's hold is a host file
+   lock (#2288) the runtime can't read. An acquire during a switch finds Ollama stopped, and the launches it would
+   protect are refused anyway (§24an).
+
+**What didn't change.** The supervisor's lease and its route are as they were. It is now refused (`box_held`) while
+the operator holds the box, as it already was while another supervisor did. The quiet-box check reads exactly what it
+read.
+
+**Not built in this part.** #2287's last point is an operator lease taken while a pre-registered set is open: it is an
+intervention, recorded as one, and a pre-registration may forbid it. It is the verification-set driver's to read, and
+it stays placed on #2287.
+
+**The evidence.**
+- `test_box_lease_routes.py` enters at the HTTP surface with the real authorization adapter. It covers the refusals,
+  the renewal, the replay, the conflicting key, the holder rule, the scope and the audit.
+- `test_launch_blocking.py` enters at the launcher. It covers a held launch writing one row and spending no attempt
+  through two attempts' worth of sweeps, a resident model still counting, and the release resuming the launch.
+- `test_dispatched_flow_executor.py` enters at `execute_run`. It covers a run outside every campaign waiting out the
+  lease, and a renewal extending the wait.
+- `test_postgres_campaign_registry_integration.py`, on real Postgres, covers two operators racing, the live campaign
+  read inside the lease's transaction, and 2005's constraints.
+- `test_engine_switch.py` covers the switch reading a held lease.
+
+**Who ruled.** #2287 was placed in 2.8.0 by the 2.7 plan's R1 (the owner, 2026-11-08), and the 2.8 plan, which the
+owner adopted on 2026-11-11, has it in the Spark lane. The shape is #2287's own proposal. The cuts named here, the
+switch's one direction and the intervention left for part 2, are the implementer's, named here for the owner's
+review.
+
+### 24dx. An operator lease beside a roll is an intervention (2026-11-15, §24dw; #2287, part 2; the Spark lane)
+
+**What changed.** §24dw left #2287's last point to the verification-set driver. A counted roll's cycle can sit at a gate with
+its run paused. A paused run doesn't refuse the operator's acquire, and neither does a cycle outside every campaign. So the
+operator can take the box beside a roll in progress. The driver now reads the operator lease's log over the cycle's window,
+from its launch to its record:
+- **Each applied acquire in that window** is recorded on the roll (`operator_leases`: the row, who, when, for how long).
+- **The driver logs it** as an intervention.
+- **The roll's record says** "this roll is not counted", as it does for a re-binding (SIP-0110 Appendix A §3.7) and an
+  instruction after admission (§3.5). A refused acquire or a release isn't an intervention.
+
+A deploy from before migration 2005 has no lease log, so no operator could have taken the box, and nothing is read.
+
+**"A pre-registration may forbid it."** This needs no separate flag: a counted roll refuses every intervention, so an
+operator's lease beside one is forbidden by the pre-registration the set already has. A set that wants to allow one
+records the roll as not counted, which is the only reading the rule leaves.
+
+**The evidence.** `test_verification_set_driver.py`:
+- entered at `_run_cycle`, the cycle's window is read and an applied acquire reaches the record;
+- the read covers only applied acquires within the window, and a deploy with no lease log reads none;
+- the record's line says the roll isn't counted, and a clean roll has no such line.
+
+**Who ruled.** The 2.8 plan, which the owner adopted on 2026-11-11: "Taking the lease during the counted run is an
+intervention, recorded under the pre-registration".
+
+### 24dy. A criterion's test is credited by its id among the candidate's passes (2026-11-15, §24ci (a); #3089; the Spark lane)
+
+**What changed.** §24ci (a) credited a test that failed on the baseline when it was absent from the candidate's failures.
+No reader kept the ids of the tests that passed. The frozen bundle runs on both sides, so a test renamed between the two
+runs can't occur. A test whose identity comes from the product's own data can: `parametrize` over `product.rules()`,
+vitest's `test.each`, a Luau spec looping over a module's entries. In that case:
+- the baseline fails `test_rule[cap]`;
+- the change renames the rule, so the candidate collects and passes `test_rule[limit]`;
+- the counts agree and `ran_every_test` holds;
+- yet `cap` was credited as discriminating, on a case the candidate never ran.
+
+Now:
+1. **Each test-id reader keeps the ids of the tests that passed** (`FindingsReading.passing`), keyed as its failures
+   are:
+   - pytest: its `PASSED <node id>` rows;
+   - vitest: its verbose reporter's `✓ <file> > <name path>` lines;
+   - Luau: the `PASS <file> > <name>` lines its contract already requires (SIP-0117 R5.13).
+
+   They must number exactly the summary's `passed`, with none twice, or the reading is unreadable. A run whose output
+   names no pass has `None`, never an empty set, and a run that passed none has an empty one. Like `passed`, this
+   changes no key and no readable rule, so there is no version bump, and a stored reading without it reads as before.
+2. **Acceptance's runs name their passes.** When a criterion's bundle is frozen, its one-file argv gets its reader's
+   `PASS_ID_ARGS`, appended after the product's own arguments:
+   - pytest gets `-rfEp`, which keeps the default `-r`'s `FAILED` and `ERROR` rows, and pytest's last `-r` wins;
+   - vitest gets `--reporter=verbose`, which prints the default reporter's summary and failure sections unchanged.
+
+   The derived profile's `single_file_argv` (SIP-0112 H.6) and the product's own command are unchanged everywhere
+   else: the QA suite, the retest and the head check run as before.
+3. **`discrimination_on_runner` credits a baseline failure only when its id is among the candidate's passes.**
+   - A candidate where it fails again reads `fails_on_candidate`, as before.
+   - Otherwise it reads `not_run`, whether the candidate collected the test under another id or its output names no
+     pass.
+
+**What didn't change.**
+- **Frozen criteria (§8.1):** they still hold on their file's whole run, so bundles frozen before this read as they did.
+- **Discrimination:** it happens only at the increment that freezes a bundle, which now carries the flags.
+
+**The evidence.** Every output below is real.
+- **The trigger case:** `pytest-renamed-case-*` and `vitest-2.1.9-renamed-case-*`, the case run on each runner, read
+  `not_run` through `discrimination_on_runner`. Under the old rule `cap` would have discriminated.
+- **The page-loader trees (#2799):** re-recorded under the verbose reporter (`vitest-2.1.9-page-*-verbose`), in an
+  environment whose default-reporter runs reproduce the committed recordings except for Vite's own stack frames.
+  P1 still discriminates through the loader.
+- **The real sandbox:** `test_runner_acceptance_sandbox.py` runs real pytest with `-rfEp` appended, and its criterion
+  still discriminates.
+- **Mutation:** five mutations each fail the tests:
+  - crediting by absence again;
+  - dropping the flags;
+  - dropping the add-up check;
+  - reading an unnamed pass as none passed;
+  - not storing the ids.
+
+**Who ruled.** The owner placed #3089 in 2.8's Spark lane on 2026-11-15. The shape is #3089's own "What closes it".
+
+### 24dz. A cycle a skill stopped is abandoned at row 20, uncounted, for a proposal shown the skill's line (2026-11-16, §7, §10 rows 2, 6, 8 and 16, §24cz; SIP-0116 §17o; #3041; the Spark lane)
+
+**What changed.** SIP-0116 §17o ends a run when a task's model answers with a stop one of its skills declares. The
+run's terminal kind is `skill_stopped`, and its terminal decision carries the stop. The completion boundary records
+the cycle's stop reason as `skill_stopped`. Before this, the campaign read that cycle as one of two things:
+- **a proposal run:** `proposal_failed`, since the run's status is failed. Row 6 proposed again with no brief, from
+  the same inputs, and each failure counted toward `max_proposal_run_retries`'s pause;
+- **an increment, repair or retry:** an assessed run, `blocked_unverified`, attributed `criteria_or_contract_failure`.
+  That isn't the environment's, so row 8 repaired the same work, the same skill stopped it again, and row 9 escalated
+  once the repairs were spent.
+
+Now:
+1. **The ending.** `skill_stopped` is a cycle ending of its own. It is read from the recorded stop reason before the
+   proposal's endings, so a stopped proposal run reads as the stop. The stop reasons a run declares for its cycle are
+   one table (`_ENDING_DECLARED_BY_STOP`), beside `criteria_not_checkable`.
+2. **Row 20.** It is asked before row 6, beside rows 15, 18 and 19, for an increment, a repair or a retry:
+   `abandon_and_propose`. A calibration a skill stopped wasn't accepted, so row 2 ends the campaign first.
+3. **Uncounted.** Row 20's abandonment counts toward no unaccepted limit (`UNCOUNTED_ABANDONMENT_ROWS`), as rows 16
+   and 19's do: what was asked crosses the skill's rule, and the work wasn't at fault.
+   - It still counts toward the cycles and the budget (row 4), so stops can't continue past them.
+   - A stopped proposal isn't a failed one, so it ends a run of failed proposals.
+4. **The next proposal is shown the line.** The brief carries the stop from the run's terminal decision: the
+   skillset, the skill, the opening words and the line, bounded as a reason is. It is never read from the failure
+   reason's text.
+   - The proposal shows it under its own heading, `request.proposal_stopped_by_skill`, in place of
+     `request.proposal_abandoned_increment`. That one says the increment was built and failed, which a stop isn't.
+   - The two are alternatives in the proposal's prompt contract, so the composer counts the larger.
+5. **A goal-set Campaign** abandons the item on row 20 as on any `abandon_and_propose` (SIP-0115 §5.3), with no
+   change here. It is skipped until a revision changes the item.
+
+**What didn't change.** A repair task's stop inside a correction chain ends that repair, and the correction runner
+reads it as a failed repair (SIP-0116 §17o). Only a run that ends `skill_stopped` reaches row 20.
+
+**The evidence.**
+- **`test_continuation.py`:** row 20 for an increment, a repair and a retry, with repairs left and at the unaccepted
+  limit's edge, and row 2 for a calibration.
+- **`test_progress.py`:**
+  - the ending, read from a stopped proposal, framing or implementation run;
+  - row 20, counted toward no limit;
+  - a stop ending a run of failed proposals;
+  - entered at the completion boundary as the executor ends a stopped proposal run: the recorded end, row 20's
+    decision and the launch's brief carrying the stop.
+- **`test_prior_cycle.py` and `test_strategy_propose_increment.py`:**
+  - the last run's stop, carried and shown fenced;
+  - no stop for any other failure;
+  - the proposal rendered through the real handler under the new heading.
+- **Mutation:** five mutations each fail the tests:
+  - the ending left unmapped;
+  - row 20 counted;
+  - row 20 removed;
+  - the stop not carried;
+  - the old heading used.
+- **The render:** the section is 764 characters, about 190 tokens, on the reference proposal.
+- **Not yet read live:** no stop has happened in a live run. The replay's stop cases on the Spark come first
+  (#3041).
+
+**Who ruled.** The MacBook lane proposed the question on #3041 (issuecomment-6925771589) and the Spark lane answered
+with this shape (issuecomment-6925831386), under the 2.8 plan the owner adopted on 2026-11-11. The MacBook lane built
+the terminal kind first (PR #3132).
+
+### 24ea. A Campaign's push and contribution may carry the token of its Project's contribution identity: ruled, not yet built (2026-11-16, ruled 2026-11-17, §13, §24ci (b), §24cn, §24dc, §24dg; SIP-0112 H.34; #3137; the MacBook lane's draft on the owner's brief, ruled by the owner as drafted)
+
+**Status: ruled, not yet built.** The owner ruled this text as drafted on 2026-11-17, with SIP-0112 H.34. Nothing
+here is built. It takes effect when #3137 ships, and until then §24ci (b), §24cn and §24dc read as they do.
+
+**Why.** Three sections and two ledger rows say whose token a Campaign's outward act carries:
+- §24ci (b): "passing the token with the request … (`--token-from-gh`, the box's `gh` login)";
+- §24cn item 4 and its evidence: "The CLI sends the caller's own token";
+- §24dc: "Only the supervisor's request opens one, with the supervisor's own token".
+
+Under SIP-0112 H.34 a Project may declare a contribution identity: a forge account its owner approved,
+such as a GitHub App's. Under it the token a request carries is that identity's, and the supervisor's own is
+refused for that Project.
+
+**What changes.** Where those sections and rows say the supervisor's own token, read: **the token the request
+carries, which is the caller's own, or the declared contribution identity's for a Project that declares one**
+(SIP-0112 H.34 items 1 and 2). Their text stays as the record of what was ruled then.
+
+**What stands.** Each is a ruling this leaves as it is:
+1. **The act is a person's.** A review push and a contribution are requests by an authenticated caller holding
+   `campaigns:manage` (§24cn, §24dc item 2). Holding the identity's token confers nothing.
+2. **The token comes with the request, and only with it** (§24cn item 4, §24dc item 2). Neither route reads
+   `projects.review_request_tokens`. The token is used in memory for the push and the forge call.
+3. **Nothing leaves the deploy on its own** (the owner, 2026-10-28 and 2026-11-04). A close, an abort, startup, a
+   sweep and a retry open nothing and push nothing. A service identity changes none of it: its key is outside the
+   deploy, which mints no token (SIP-0112 H.34 item 6).
+4. **A close records what is due, and that is all it does** (§24dc item 1).
+5. **The pushes** (§24cn items 2, 3 and 6; §24dc item 3):
+   - the first review push is never forced;
+   - each later one is leased on the last recorded push, and one after a rebase rewrites under that lease;
+   - a branch someone else moved is refused;
+   - the contribution is never forced;
+   - the per-Campaign serialization, the replay by idempotency key, the crash recovery and the one review request
+     hold as built.
+6. **The owner's dismissal** (§24dg) and **the draft gate's integration check** (§24ds).
+
+**What is added.**
+7. **The rows name the forge identity.** `review_pushed`, the contribution's record and `contribution_failed`
+   carry the account as the forge reported it, beside `actor` and `actor_role`, and the authority revision the
+   token was checked against (SIP-0112 H.34 item 5). Never the token.
+8. **The accepted head and the contribution commit are both named.** §24dc item 3 can add one commit to the
+   branch's head, moving the criterion files, so the two differ. Today the contribution's record holds the
+   contribution commit and the base, and the accepted head is read from the Campaign's log. The contribution's
+   document gains the accepted head. The review request is opened on the contribution commit, so a product's
+   review is of that commit.
+9. **No second approval.** A goal-set Campaign under the owner's delegation (§24dd; SIP-0115 §10c) runs as it
+   does. What it binds is its goal revisions and its instruction snapshot (SIP-0110). A product's own signal that
+   an issue is ready, a label for one, is that product's process and no key the framework reads. Work past the
+   delegation returns to the owner as it does today. The contribution stays a separate, explicit act.
+
+**Outside this SIP.** A crew's review of a contribution and its supervision of a Campaign are the crew's. This
+section names no reviewer.
+
+**The evidence.** SIP-0112 H.34's, read on main at `28a7a0df`. Its eight checks cover this section: checks 5 and 6
+are items 3 to 5 here, under the identity's token.
+
+**Who ruled.** The owner brought the brief (2026-11-16) and placed the build after the 2.8 cut. The text is the
+MacBook lane's draft, which the owner ruled as drafted on 2026-11-17, with SIP-0112 H.34.
+
+### 24ec. A criterion's test for a module the change adds, on a Luau product: its absence is an assertion the spec makes (2026-11-16, §8.2, §24ci (a), §24dp; SIP-0112 H.31; SIP-0118 R4.3; #3143; the MacBook lane, on the Spark lane's finding)
+
+**What was wrong.** The #3041 capture Campaign `cmp_22ca0525782c` on z_tower-ascension (uncounted) ended at row 4
+with its one increment refused, though the build was right:
+- **the baseline:** the criterion's spec ran alone on the accepted product and the runner reported the file
+  `[setup]`, with none of its tests;
+- **the candidate:** six of six passed;
+- **the reading:** `only_setup_failures`, by §24ci (a), and rightly. The test never reached what it asserts.
+
+The spec required the module the change adds at the top of its file, and the accepted product has no such module.
+The design stage's draft of the spec had that shape. The brief and both proposers carried the draft, and the plan's
+qa criterion asked for it: "The spec begins with `local SalePricing = require(Shared.Modules.SalePricing)`". This is
+§24dp's shape on a fourth stack.
+
+**What changed.** §24ci (a) is unchanged, and the framework places no file. A Roblox product's own instance tree
+already tells an absent module from a broken one: `FindFirstChild` gives `nil` for a child that isn't there. So a
+spec looks the new module up inside each test, checks that it is there, and only then requires it. Read from
+z_tower's runner under Lune, at `0beaac0`:
+- **module absent:** `FAIL … > <test> [assertion] Shared.Modules.StreakRules exists: got nil`, the test's own
+  failure;
+- **module present:** `PASS`;
+- **module present and failing to load** (it asks for an engine service): `[setup]`, as before. Only absence becomes
+  an assertion, as §24dp has it.
+
+Two things carry that to the authors:
+1. **One asset, for every author of the spec or of its plan**
+   (`request.increment_added_module_test_luau_appendix`, through `source_repository.added_module_test_section`),
+   on a product that tests only with Luau runners:
+   - the framing stages and the brief, after the approved change request. The design stage drafts the spec, and
+     the plan follows its draft;
+   - the qa proposer and the plan's sole author, with the criterion files' appendix (§8.1). The development
+     proposer is shown its own appendix, which leaves those files to qa (§24cr);
+   - the suite's author and its repair, in the test scope (#1884), where the increment has a criterion a test
+     proves.
+   It states the rule in the runner's terms and names `FindFirstChild` for an instance tree. It shows no code:
+   the spec's globals are the product's runner's, and the platform's name stays in its skillset (SIP-0118 R4.6).
+   It also says that each folder the change adds is looked up and checked like the module, and that an observable
+   written as `require(<the new module>)…` says what to call, not where the `require` goes.
+2. **The Roblox QA skill shows the idiom** (`roblox-studio-qa/luau-test-loader`, "A module the change adds"), with
+   the spec whose lines are quoted above. The skill is the one that knows the product's runner.
+
+**Not changed, and for the owner.** The same shape holds on every stack: a criterion's test that imports, at the top
+of its file, a module its change adds can't load on the accepted tree. §24dp answered it for a vitest page with a
+loader the framework places, and this answers it for a Luau product with the product's own tree. Whether the rails
+should handle "the module this change adds is absent on the baseline" once for every stack is recorded on #3143 for
+the owner.
+
+**The evidence.**
+- **`test_added_module_test_luau.py`:**
+  - entered at `discrimination_on_runner` with the framework's `luau` reading of the runner's own lines: the
+    idiom discriminates, by its test's id, and a file-level require reads `only_setup_failures`;
+  - the skill's example is the spec those lines came from;
+  - each of the five seams, entered at the handler's own section with the real assets: told on a Luau product,
+    and not on a pytest one;
+  - the development proposer and an increment no test proves aren't told.
+- **Read live, the asset alone (2026-11-17).** The Spark's second #3041 capture, Campaign `cmp_2b1aa826d5bb`
+  (uncounted, no skill loaded), on deploy `dep_4601ff9093d7` at `460eee5a`:
+  - the asset was in the design stage's, the brief's, the qa proposer's and the suite author's prompts, and in no
+    other;
+  - the plan's qa task listed a top-level `require` of the new module as a fault to avoid;
+  - the spec looked the module up with `FindFirstChild` inside each test. On the baseline all six tests failed as
+    `assertion`, on the candidate all six passed, and the increment was accepted. The first capture, on the same
+    goal before this change, read `only_setup_failures`.
+- **Read live a second time,** on deploy `dep_aa7d76fa46a7` at `a4bb41d6`: capture Campaign `cmp_6f3664949d4c`,
+  again with no skill loaded. Its spec looked up each level down to the new module with `FindFirstChild`, five of
+  five tests failed as `assertion` on the baseline and passed on the candidate, and the increment was accepted.
+- **The skill's section** is read by the skills replay. Its captured `qa.test` case expects `discriminates`:
+  each emitted spec is run alone on the product at the pin and again with the task's implementation laid
+  beneath, and the two readings go through `discrimination_on_runner`. In `roblox-skills-v2` all three
+  generations' specs discriminated, on the record (SIP-0116 §17s). In `roblox-skills-v1` all six authorings' did,
+  read by hand since that run misjudged the case (SIP-0116 §17r).
+
+**Who ruled.** The Spark lane found it and proposed the shape on #3143 (2026-11-16), tracing the plan's wording
+to the design stage's draft. The MacBook lane built it, under the 2.8 plan the owner adopted on 2026-11-11.
+
+
+### 24ed. A campaign names the development profile its product is developed under (2026-11-17, §24bs, §24bv point 5; SIP-0112 H.4 point 3; SIP-0116 §9, §17q; SIP-0118 R5.2; #3157; the MacBook lane, on the Spark lane's finding)
+
+**What changed.** A campaign's policy may declare `development_profile`, beside `stack` and separate from it.
+Every cycle the campaign launches carries it as the cycle's `development_profile` and nothing else.
+
+**The evidence.** The `game_dev_roblox` profile (SIP-0116 §17q) is one "an operator names, for a Campaign on a
+Roblox game". At the first Campaign that was to name it, the Spark lane found no way to (#3157):
+- §24bs's `stack` is passed to each launch as both `build_profile` and `development_profile`, and the policy
+  refuses a stack that is no scaffold stack. With `stack: game_dev_roblox` the refusal reads "is not a stack a
+  campaign can run on: it needs a scaffold that declares where a criterion's test file lives (§8.1)".
+- Were it accepted, a `build_profile` would be set too. A repository-backed campaign refuses that (§24bv
+  point 5: its increments seed no skeleton), and a cycle with one pins no development profile.
+- The increment's request profile names neither key, deliberately (SIP-0112 H.4 point 3), and nothing else in
+  a policy or an objective reaches a launch's values.
+
+So no campaign could run under the profile, and the Roblox squad's first cycle and the 2.8 demonstration both
+need one.
+
+**The rule.**
+1. **What it names:** a development profile this deployment holds. A name it doesn't hold is refused at
+   creation, with the names it does.
+2. **What a launch carries:** `development_profile` alone, on the increment and on every repair and retry
+   (`launch_requests._profile_values`, the one place a policy's stack or profile becomes a launch's values).
+   The cycle's own pin then records it with the operator as its origin (SIP-0112 H.4), and its preflight
+   refuses one that contradicts the product's runners, as it does for a cycle an operator creates.
+3. **Never with `stack`.** A stack sets both of a cycle's keys, so a policy declaring both is refused.
+4. **A repository-backed Project's only.** A sample application's campaign builds on a scaffold stack and
+   names that as `stack`. It is refused the field, by name.
+5. **The squad carries what the profile requires, or the creation is refused.** The policy's squad is read
+   and compared as each launch's preflight compares it (SIP-0116 §9, `skillset_coverage_decision`), and the
+   refusal is that decision's words under `policy.development_profile`. A squad the deployment doesn't hold is
+   refused under `policy.squad_profile`. A policy naming no development profile is left to its launches, as
+   before.
+6. **The creation hash names it only when declared,** as it does the stack, so a stored campaign's replayed
+   creation is unchanged. A stored policy without the field reads as naming none.
+
+**What needed no change.** The start's size preflight builds the campaign's first launch through
+`increment_launch` and pins its profile through `development_profile_pin`, so it measures each task with the
+skills the named profile hands it (SIP-0116 §17m). The equipment pin (SIP-0116 §10) is taken from the first
+launch's cycle, which now carries the profile.
+
+**Considered and set aside:** a request profile that carries the development profile. It works on the launch
+path as it stood, and it ties what an operator names to one request profile per product family.
+
+**The evidence it works** (`tests/unit/api/test_campaign_development_profile.py`, entered at
+`POST /api/v1/campaigns`):
+- A campaign naming `game_dev_roblox` on the seeded `game-dev-roblox` squad is created and read back. From the
+  stored campaign, the increment's launch and a repair's each resolve a configuration that holds the profile
+  and no `build_profile`, seeds nothing, is pinned as the operator's on a Luau product's derived profile, and
+  is assigned all three skillsets.
+- A campaign naming none launches as before, and a Luau product's cycle derives `product_neutral`.
+- Refused at creation, each naming its field: a squad lacking the skillsets, a squad the deployment doesn't
+  hold, a profile it doesn't hold, an empty name, a profile with a stack, and a sample application.
+- The creation hash of a policy naming none is the digest pinned before the field existed, and two profiles
+  hash apart.
+- A loaded-check row, `3157-campaign-development-profile`.
+
+**Not shown:** a campaign's cycle under the profile. That is the Spark lane's, as #3041's run plan part 5.
+
+**Who ruled.** The Spark lane found the gap and recommended a policy field over a request profile. The design
+is the MacBook lane's, within §24bs and the 2.8 plan.
+
+### 24ee. The plan-review tier doesn't approve past a brief conflict the merge escalated (2026-11-17, §24bj; SIP-0093 §5.8 rule 1, §15d; #3164; ruled by the owner)
+
+**What changed.** §24bj's tier approves when every condition holds. It gains a fourth: the plan's merge
+escalated no brief conflict to the operator.
+
+**The evidence.** Reading #3163, where a proposer's disagreement with the brief was dropped before anyone saw it,
+the MacBook lane followed where one that parses goes:
+- The merge gives each raised brief conflict a disposition (SIP-0093 §5.8 rule 1): a `warning` is accepted, and a
+  `blocking` one is `escalated_to_operator`, with a line in `merge_decisions.yaml`'s `operator_notes`. Since
+  SIP-0093 §15d a conflict that couldn't be read is escalated too.
+- The tier read the design's open questions, the plan's footprint and the framing's runs. It read no merge
+  decision. So on a Campaign with `plan_gate: tier`, a conflict escalated to an operator was approved by the
+  tier with no operator having seen it.
+
+This was read in the code. No run showed it: the one conflict a live cycle raised was dropped earlier, at the
+parse (#3163).
+
+**The rule.**
+- **The condition, `no_escalated_conflict`:** the tier reads the framing run's `merge_decisions.yaml`. It holds
+  when no disposition is `escalated_to_operator`. A conflict the merge settled (a `warning`, accepted) leaves it
+  held, and the reading says how many were raised.
+- **It fails with each escalated conflict's field and reason,** which for an unread one is why it couldn't be
+  read and what the proposer wrote. The gate then escalates as it does for any failed condition (§24bj), and the
+  escalation's row carries the reading to whoever rules the gate.
+- **Merge decisions that are absent or can't be read fail it too.** Every framing that reaches the plan gate
+  ran the merge, so their absence establishes nothing, as a cycle with no manifest does for the open questions.
+- **Fourth, after §24bj's three.** A verdict lists every condition, and the gate's notes carry each reading.
+
+**What it does not change.** The tier still only approves. A supervised campaign's gate reads as it did. The
+merge's own rules (SIP-0093 §5.8) are untouched: which conflicts are escalated is the merge's, and SIP-0093 §15a's
+dropped rule 5 (conflicts between proposals blocking the gate) stays dropped.
+
+**The evidence it works.**
+- **`test_plan_review_tier.py`:** against merge decisions the merger itself writes, a blocking conflict and an
+  unread one each fail the condition with the conflict's words; none written, an empty document, a partial one
+  and one that isn't YAML each fail it; no conflict and an accepted warning hold it, with all four conditions in
+  the verdict in order.
+- **`test_plan_review_tier_wiring.py`,** entered at the gate's `decide` with the framing run's artifacts in a
+  vault: an escalated conflict, and a framing that stored no merge decisions, each leave the gate waiting for a
+  person with one escalation naming `no_escalated_conflict`, the first carrying the proposer's reason.
+- A loaded-check row, `3164-tier-reads-merge-decisions`.
+
+**Who ruled.** §24bj's policy is the owner's (2026-10-08). The MacBook lane found the gap and recommended the
+condition (#3164), and the owner ruled it on 2026-11-17 ("use recommendations on the others as well").
+
+### 24ef. A plan's authors are told which footprint files the framework writes (2026-11-17, §7.3, §24ee; SIP-0093 §15d; SIP-0116 §17x; #3173)
+
+**What changed.** An increment whose change request holds a scenario criterion tells its framing roles that the
+criterion's declaration, which the footprint names, is the framework's file.
+
+**The evidence.** On the same full-path gate attempt (§17x's), both task proposers raised a blocking brief
+conflict, and the plan gate escalated under §24ee, as designed. The brief listed the two scenario declarations
+among the files the increment changes; the increment's own constraint named the client script alone; and nothing
+said who writes the declarations. The proposers asked an operator to add the files or confirm them provisioned
+elsewhere. On its substance the conflict was moot, as #3163's was. With §24ee, every increment with a scenario
+criterion would stop at its plan gate for a person.
+
+**The rule.**
+- **The stages shown the change request** (§7.3: the design, the brief's author) get a short section after it,
+  `request.increment_framework_files_section`, naming the footprint's files the framework writes itself and
+  saying to plan no task for them and that they are no conflict with the brief.
+- **Every plan author** is told the same in the scenario-criteria appendix they are already shown
+  (`request.increment_scenario_criteria_appendix`, #3081), since the proposers read the brief and not the change
+  request.
+- **Only on an increment that holds a scenario criterion.** Every other increment's framing requests are the
+  ones they were.
+- The plan gate still refuses a task that names a declaration (`validate_increment_scenario_files`), and §24ee
+  still escalates a conflict a proposer raises anyway.
+
+**The evidence it works** (the same test file): the brief author's section names both declarations after the
+change request; an increment with none renders the section it always did; a document that is no change request
+names none; and the proposers' and the merger's surfaces carry the appendix's new paragraph.
+
+**Not shown:** a framing that raises no such conflict. That is read on the next full-path gate.
+
+**Who ruled.** The Spark lane named the gap. The fix is the MacBook lane's.
+
+### 24eg. An increment's suites are its plan's (2026-11-17, §8.1, §8.2, §24bv point 5; SIP-0117 R5.14; SIP-0118 R5.5; #3179)
+
+**What changed.** An increment whose plan authors no `qa.test` dispatches none. The workload's own suite step is
+re-appended to every other cycle, as before.
+
+**The evidence.** The 2.8 demonstration's full-path gate, attempt 3 (`cmp_35659d2394a3`, `run_178243ba831b`).
+The plan gate passed, both baseline plays read as they should, and the developer's task completed. Then
+`qa.test` failed three times before any model call: `PROMPT_EXCEEDS_CONTEXT_WINDOW`, 570,726 estimated tokens
+against a 65,536 window. The run was aborted as a model limitation and no candidate play ran.
+- **The plan held one task,** a developer's. Every criterion of the increment was a scenario criterion, which
+  the framing is told to give no test (#3081).
+- **`task_plan` re-appended the workload's `qa.test`** (the #439 tail), which no plan task stood in for. It
+  carries no subtask, so its prompt is the monolithic one: every source and support file of the stack. On the
+  game's tree that is 181 files and 2,249,267 characters.
+- **It was the first increment to reach that step on a product.** Every earlier one had a criterion with its own
+  test file, which the plan gate requires a `qa.test` task to author (§8.1).
+
+**The rule.**
+- **Each file of an increment has an owner.** The footprint's source files are the plan's tasks'. A criterion's
+  test file is a plan `qa.test` task's, and the plan gate refuses a plan that leaves one unplanned
+  (`validate_increment_criterion_files`). A scenario's declaration is the framework's, and its play is the
+  framework's step (SIP-0117 R5.14).
+- **So a plan that authors no suite has none to author,** and `_replace_build_steps_with_plan` re-appends no
+  suite step for an increment (`TaskType.authors_qa_suite`, `increment_tree.is_increment`). A repair or a retry
+  of an increment is an increment.
+- **#439's rule stands where it was made.** A cycle that is no increment and whose plan drops verification
+  still ends in the workload's `qa.test`.
+
+**What the step produced, and who read it.** On a scenario-only increment the workload's `qa.test` wrote a suite
+no criterion named and ran it. The machinery Campaign's scripted squad answered it with a check file outside
+the footprint. Acceptance never read it: it reads each criterion's own test file and each scenario's plays
+(§8.2). The cycle's own verification keeps the plays, which fail the task and route to the developer's repair.
+
+**Not changed, and open (#3182).** A plan's own `qa.test` is shown the top-level directories its expected files
+live in, and the whole tree when none matches. On the game a spec under `tests/` is shown 18,182 characters. A
+task naming a file under `src/` would be shown all of `src/`, and nothing at the plan gate refuses it there: the
+game's profile declares no test namespace for `validate_qa_suite_namespace` to hold it to. No run has planned
+one, and the prompt guard refuses such a prompt by name, as it did here.
+
+**Not shown:** a scenario-only increment that runs its developer's task and then its candidate plays on a real
+product. That is read on the next full-path gate.
+
+**Who ruled.** The Spark lane read the record. The MacBook lane read the cause and made the change.
+
+### 24eh. A person's decision ends its escalation where it is recorded, and a decision after the bound reads expired (2026-11-18, §24bj, §24bk, §24da, §4.3; #3174; the 2.8.1 plan's item 2, adopted by the owner)
+
+**What changed.** §24bk has the sweep end every escalation, and "any decision a person records on the gate
+resolves its escalation". Two things are different now.
+1. **The ending is written where the decision is recorded.** The cycle's gate route
+   (`POST …/runs/{run}/gates/{gate}`, the one route a person's gate decision takes, which `squadops runs gate` and
+   the console both post to) writes the `escalation_closed` row as soon as the decision is stored. The sweep
+   writes the same row for a stored decision whose ending is missing, in any state its campaign has reached.
+2. **`resolved` is a decision made before the ruling bound,** read by the decision's own time. A decision made
+   once the bound has passed since the escalation opened ends it `expired`.
+
+**The cause, read first.** No route wrote the ending. Only the sweep did (`CampaignProgress._sweep_escalations`),
+every 60 seconds, and only for a campaign in `calibrating`, `building`, `repairing` or `retrying`.
+
+**The evidence** (#3174, the 2.8 demonstration's full-path gate, 2026-11-17, times UTC):
+- **Attempt 1** (`cmp_c22ad50e1de0`): a person approved the escalated plan gate at 14:23:28. The run failed at
+  14:23:55, and within a second the campaign went `evaluating`, `retrying`, then `escalated` on a refused launch.
+  The sweep's next pass found it `escalated` and read nothing. Ten minutes on the escalation read `pending`, and
+  the abort then read it `cancelled`: the record said nobody answered it.
+- **Attempt 2** (`cmp_1afaeaaacd46`): the same approval, on a run that went on. The sweep wrote `resolved` 27
+  seconds after the decision.
+
+**As built.**
+
+| Point | As built |
+|---|---|
+| **One writer** | `campaigns.escalation_ending.end_decided`: each pending plan-gate escalation of a campaign, read against the person's decision **stored on its run**. The route and the sweep both call it, so they write the same row |
+| **Once** | Every ending of one escalation shares a key (§24bk). The same decision posted twice, or the route and the sweep meeting, writes one row |
+| **What the row carries** | `decided_by` and `decided_at` in its binding, from the stored decision. The row's actor is the decider, as before |
+| **`closed_at`** | For a `resolved` ending it is the decision's time. A sweep that finds the decision ten minutes later doesn't date the ending by itself. A row written before this amendment keeps its own time |
+| **A failure to write it** | The decision is already recorded, so the request doesn't fail. It is logged, and the sweep writes the ending from the same stored decision |
+| **The sweep's reach** | In its four building states it reads everything, as before. In every other state but `completed` it ends decided escalations and nothing else: an undecided one isn't superseded or expired there |
+| **A decision after the bound** | Ends the escalation `expired`, naming the decision. The decision stands on the run, as §24bk's late decision does. The cycle isn't parked (`parked_run` reads an expiry that names a decision as no park), so row 15 doesn't apply |
+| **The interventions ledger** (§4.3) | A closing row that names a person's decision is an intervention, `resolved` or `expired` |
+| **The digest** | An expired escalation that names a decision says who decided and when, and the owner isn't asked to answer it late |
+| **A completed campaign** | Nothing is written. Its terminal row is its escalations' record, and one still pending reads `cancelled` (§24bk) |
+
+**What §24bk said, and why it changed.**
+- **"The sweep ends it."** That holds for an escalation nobody decided. For a decided one it left the ending to a
+  timer and a state filter, and the evidence above is what that cost.
+- **"Any decision a person records on the gate resolves its escalation."** §24bk's correction was about a
+  blank-noted approval, and that stands: whatever the decision says, it ends the escalation. What changes is the
+  bound. With the ending written at the decision, a decision made in the minute between the bound and the sweep's
+  next pass would have read `resolved` or `expired` by the sweep's phase. It now reads `expired` by its own time.
+
+**The tests.**
+- `tests/unit/api/test_escalation_ends_at_the_gate_route.py` enters at the cycle's gate route with the real
+  authorization adapter, over the memory registries:
+  - an approval ends the escalation `resolved`, once, with who decided and when;
+  - the same when the run then fails and the campaign escalates, as attempt 1 did, with the row written before
+    the cycle's end moved the campaign;
+  - an ending the route couldn't write is written by a restarted runtime's sweep, dated by the decision;
+  - the same decision posted twice writes one ending;
+  - a decision a minute inside the bound reads `resolved`, and one ten seconds past it reads `expired`, with the
+    run left as it was;
+  - a gate no escalation holds ends nothing.
+- `tests/unit/campaigns/test_plan_gate_escalations.py` enters at `CampaignProgress.sweep_ruling_bounds`: a
+  decided escalation is ended in a campaign that has left its building states; a decision after the bound expires
+  it, parks nothing, and the digest says who decided.
+- `tests/unit/outcomes/test_intervention_ledger.py`: a late decision's row is an intervention.
+- Nine mutations of these rules each fail at least one test.
+
+**Not changed.** The escalations route's response: `closed_by` and `closed_at` are what it had. A late
+decision's `decided_by` is on the control-log row and in the digest.
+
+**Who ruled.** The owner adopted the 2.8.1 plan on 2026-11-18. Its item 2 states the fix and its five cases,
+the decision after the bound among them. The three readings that follow from that case (no park, the ledger, the
+digest) are the MacBook lane's, for the owner's reading.
+
+### 24ei. A gate that can't read its recorded input ends the cycle as the environment's (2026-11-26, §10 rows 10 and 11, §12a, §24bw, §24cb; #3128; the 2.9 plan's item 4)
+
+**What changed.** A cycle's gate between workloads reads artifacts the run it judges has recorded: its plan, its
+manifest, its merge decisions, and the contract the cycle is bound to. When the vault can't return one of them,
+the cycle now ends `gate_input_unavailable`. A Campaign reads that as an infrastructure ending:
+- **rows 10 and 11 gain an ending.** The cycle is retried while retry cycles remain, and escalated when they are
+  spent, as a cycle held on the store until its bound passed is (§24bw). No row is added to §10.
+- **It is counted nowhere.** It is no unaccepted increment, no failed proposal and no rejected one.
+- **The ending names the artifact.** The cycle's recorded ending (§12a) carries it as `detail`, and the
+  decision's control-log row carries it as `ending_detail`, so an escalation on row 11 says which artifact
+  couldn't be read. Only a row that has a detail carries the key, and every other row hashes as before.
+
+**The cause, read first** (main at `5c93b8ba`). Five reads at the gate treated an artifact the vault couldn't
+return as one that wasn't there:
+
+| Read | What a failed retrieval read as |
+|---|---|
+| the framing gate's scan of the run's artifacts (`FramingGateCheck.reject_invalid_plan_before_workload_gate`) | no plan, or no manifest: the plan check rejects, and the squad re-rolls its framing |
+| the manifest a run authored (`_run_manifest_content`) | the seeded manifest, or none |
+| the seeded manifest, for the gate (`load_seeded_manifest_content`) | no manifest seeded |
+| the run's merge decisions (`_run_artifact_text`) | the framing stored none, which the plan-review tier can't approve |
+| the contract the cycle is bound to (`_load_contract_for_run`) | "missing or unparseable": one more plan error |
+
+Each was #1990's rule, "an artifact that cannot be read reads as absent, with a warning naming it". The 2.9 plan's
+item 4 rules the opposite for the executor: a retrieval failure is never read as absence. Failing closed at the
+gate needed an ending to fail to. A raise there ended the cycle `gate_failed`, which `cycle_ending` reads as
+`stopped_at_plan_gate` for a framing run (row 18 abandons the increment, row 2 ends a calibration) and as
+`proposal_failed` for a proposal run (row 6 proposes again). Both charge the vault's fault to the squad's work,
+and the artifact was named only in a log line.
+
+**As built.**
+
+| Point | As built |
+|---|---|
+| **The stop reason** | `CycleStopReason.GATE_INPUT_UNAVAILABLE`, recorded by the executor's gate handler for `ArtifactUnavailable` alone. Every other raise at the gate is still `gate_failed` (#2213) |
+| **The cycle's status** | `failed`, as `gate_failed` reads (`lifecycle.STATUS_OF_ENDING`) |
+| **The record** | `RecordedEnd.detail`, written by the completion boundary with the ending, before the Campaign is told. `cycle_ends.detail` and the stop reason's place in the CHECK list are migration 2203 |
+| **The Campaign's ending** | `CycleEnding.GATE_INPUT_UNAVAILABLE`, declared in `progress._ENDING_DECLARED_BY_STOP`, which is asked before the proposal's and the framing run's endings |
+| **Rows 10 and 11** | `continuation.ENVIRONMENT_ENDINGS` holds `held_store` and this ending. The rows ask the set, so a third environment ending is one entry |
+| **The decision row** | `ending_detail`, read from the cycle's recorded ending by `CampaignProgress._ending_detail` |
+| **The reads** | Each goes through `cycles.vault_reads.retrieve_recorded`, which raises `ArtifactUnavailable` naming the artifact, what it is to the run, and how the read failed (`artifact_missing`, `artifact_unreadable`, `artifact_unretrieved`). The executor's manifest lookup is `load_recorded_manifest_content`; the create path keeps `load_seeded_manifest_content`, since it has no cycle to end |
+| **A standalone cycle** | Ends `gate_input_unavailable`, status `failed`, with the detail on its recorded ending. Nothing retries it |
+
+**What stays.** A plan, manifest or contract that is read and doesn't parse is decided as before: by the plan
+check, for the squad to re-roll. An artifact the run's record doesn't name is absent, and reads so.
+
+**Who ruled it.** The Spark lane, 2026-11-26, as a call the adopted 2.9 plan leaves open under its D11,
+implementing item 4's rule. The alternative was to leave the five gate reads under #1990's rule and say so in
+the plan, which would have changed item 4's done-when (the owner's, D16) and kept charging a vault fault to the
+squad. The MacBook lane built it; the Spark lane reviewed the Campaign's side. The owner is told afterwards.
+
+**The tests.**
+- `tests/unit/cycles/test_execute_cycle.py` enters at `execute_cycle` with the real gate and the real completion
+  boundary: a framing run whose artifact the vault can't return ends the cycle `gate_input_unavailable`, with the
+  artifact on the recorded ending, and no implementation run is created. Its neighbour holds that any other raise
+  still ends `gate_failed`.
+- `tests/unit/campaigns/test_gate_input_unavailable.py` enters at `CampaignProgress.cycle_ended` over the memory
+  registries, for a framing run and a proposal run: row 10 retries, the decision row names the artifact, and
+  nothing is promoted on the vacuous `accepted` such a cycle reads.
+- `tests/unit/campaigns/test_continuation.py`: rows 10 and 11 for each ending of `ENVIRONMENT_ENDINGS`, with
+  retries left and spent, at the unaccepted limit and after a failed proposal.
+- `tests/unit/campaigns/test_progress.py`: `cycle_ending` for both workloads.
+- `tests/integration/cycles/test_postgres_cycle_ends_integration.py`: the detail and the new reason round-trip.
+- `tests/unit/architecture/test_executor_vault_reads_are_declared.py`: its pending list is gone.
+
+### 24ej. The proposal seam refuses the shapes 2.9's rulings returned by hand (2026-11-30, §9.1, §24bv point 5; SIP-0117 R5.39; #3338; the 2.10 plan's item 10, D6)
+
+**What changed.** Five checks join the rails at the proposal seam, beside the place map's path check. Each is
+returned to the proposer by name, with every other refusal, before a person reads the proposal:
+- **`empty_prd_delta`:** a feature whose `prd_delta` changes no requirement. This holds on a goal set too: the
+  handler's goal-set example had dropped its `prd_delta`, and keeps it now;
+- on an element the footprint adds, named in the proposal's `adds` (SIP-0117 R5.39), three shapes:
+  - **`not_equals_on_added`:** a `not_equals` on the element. An absent instance meets `not_equals`, so the check
+    passes on the baseline;
+  - **`setup_needs_added`:** a setup action that needs the element, a click on it or a wait on it. The baseline's
+    setup then fails, and the criterion can't be checked there;
+  - **`precondition_on_added`:** a precondition on the element. What must hold on the baseline can't be the
+    change's;
+- **`reading_repeats_wait`:** the named assertion reads exactly what a step's `wait_until` waited for, after a step
+  that holds a key.
+
+**How the last rule is read.** The 2.10 plan states it as "a named reading that only repeats its own wait's
+condition is refused, since it doesn't depend on the time waited". 2.9's case 1 B-2 is what it names: the scenario
+held a key, waited for the clock's text, and then read the same text. So any clock that reached that text within
+the wait's deadline passed, and the time held never counted. The rule is that shape: a held key, then a wait whose
+condition the named reading repeats. A wait for an untimed effect (a click, then the door, then the door read) is
+the ordinary way to let an effect land. It isn't refused, and a test holds that edge.
+
+**The evidence.** Every rehearsal of 2.9's certification returned an increment's first proposal on at least one of
+these. Its counted window returned all three first proposals for empty `prd_delta`, and one for a timed reading that
+didn't depend on its wait. The ruler's first read missed one in rehearsal 2 (amendment 13g).
+
+**Its limit.** A check that passes doesn't make a proposal sound. The ruling still reads it, and the judgement stays
+the ruling's.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29 (D6).
+
+**As built:**
+- `squadops.campaigns.scenario_shapes.shape_findings`, called from `change_request._scenario_refusals`;
+- `_delta_refusals`, from `_validate_product_proposal`;
+- `place_map.is_added`, the one reading of what `adds` covers, which the place map's check uses too.
+
+**The tests** are in `tests/unit/capabilities/test_strategy_propose_product_increment.py`, entered at the proposal
+handler's `handle()`:
+- each of the five is returned by name, and alone, as its only refusal;
+- an untimed wait for an effect is accepted.
+
+### 24ek. A proposal marks its main outcome, declares what it can't check, and the ruling accepts each gap by id (2026-11-30, §9.1, §9.2, §24ej; SIP-0115 §5.3; SIP-0117 R5.42; #3335; the 2.10 plan's item 6, D1)
+
+**What changed.**
+- **The main outcome.** A feature marks exactly one `prd_delta` section `main`: the player outcome it is for.
+  - **On a goal-set Campaign** the mark names the request's own `backlog_item` (`main: B-2`). The owner's
+    approved goal text is the outside anchor, so a mark that names another item is refused
+    (`main_outcome_not_the_item`).
+  - **On any other Campaign** it's `main: true`.
+  - **None, or more than one,** is refused (`main_outcome_unmarked`). A feature with no sections is refused only as
+    an empty delta (§24ej).
+- **Coverage gaps.** Where the vocabulary can't prove an effect, the proposal declares it in `gaps`, as
+  `{id, requirement, effect, why}`, and a weaker check never substitutes.
+  - **What's refused:** a gap that names no section of the request, or an id given twice
+    (`gap_unknown_requirement`); and a gap on the main outcome (`gap_on_main_outcome`).
+  - **Why:** an increment whose main outcome can't be verified isn't proposed as useful: "Split it, or wait for the
+    vocabulary".
+- **The ruling.** An approval accepts each declared gap by its id (`accepted_gaps`; the CLI's `--accept-gap`).
+  - An approval that leaves one unaccepted, or accepts one the proposal doesn't declare, is refused.
+  - Any other decision accepts none, and no other gate takes them.
+  - The ruling's row records what it accepted.
+- **What the ruler reads.** The proposal emits `increment_review.md`: the main outcome first, beside the backlog
+  item it names, then each gap. Whether the marked section is what the item asks for is the ruling's judgement. The
+  seam checks only that it names the item, because nothing in the data links a section to an item.
+
+**The evidence.** 2.8.1 item 4 put a gap in the proposal's text, where no gate read it. A gap the ruler can't see
+reads as ruled on when nobody read it. The Spark lane asked for the outside anchor: the main outcome would
+otherwise be the proposer's own word, and could be moved onto a verifiable section while the real outcome went
+undeclared.
+
+**Who ruled:** the 2.10 plan, adopted by the owner on 2026-11-29. The design was agreed with the Spark lane on
+2026-11-30.
+
+**As built:**
+
+| Where | What |
+|---|---|
+| `change_request` | `PrdSection.main`, `CoverageGap`, `ChangeRequest.gaps` and `Criterion.players`. Each is left out of the document and its hash at its default, so every stored request keeps its identity. `_outcome_refusals` runs at the seam, not at parse, so stored requests still load |
+| The gate | `SubmittedProposal.gaps`, set at submission (`gap_ids_from_change_request`) and kept in the submission's JSON, so no migration is needed. `unaccepted_gaps` and the rule route's `_check_accepted_gaps` |
+| The proposer | `request.strategy_propose_product_increment` v6 teaches the mark, `gaps` and `players` |
+
+**Its limit.** A gap that's declared and accepted is still unverified. The record names it as accepted, never as met.
+
+**The tests:**
+- **The seam:** `test_strategy_propose_product_increment.py`, at `handle()`, returns each refusal by name, and shows
+  a gap reaching the review after the main outcome.
+- **The ruling:** `tests/unit/api/test_coverage_gap_ruling.py`, at the rule route, covers an approval leaving a gap
+  unaccepted, accepting one the proposal doesn't declare, accepting each, and a return carrying gaps. It also
+  covers the submission's ids, and a proposal stored before gaps reading back.
+- **The submission:** `test_increment_gate_wiring.py` checks the gate's submission carries the declared gaps.
+
+### 24el. The ruler reads each footprint path against the paths the product holds (2026-11-30, §9.2, §24ek; #3181)
+
+**What changed.** `increment_review.md`, which the ruler reads at the increment gate (§24ek), gains a section after the
+main outcome and the gaps: the footprint against the product.
+- **A literal path** reads `held`, or **new**: the product holds no file at that path. A new path names the held files
+  that share its file name, at most three (#3382, from the Spark lane's review). Close spellings aren't named, since a
+  genuinely new file beside its neighbours, such as a criterion's own test, would point the ruler at the wrong one.
+- **A glob** reads with the count of the product's files it matches, and one matching none says so.
+- **The paths** are every path at the head the proposal was shown: its `source_repository` view, the same reading
+  the proposer's tree comes from. A proposal shown no tree gets no section, so nothing is claimed about what the
+  product holds.
+- **No refusal.** A new file is an ordinary change, and so is one sharing its name with a file elsewhere
+  (`init.luau`, `index.ts`, `__init__.py`). Whether a new path is the one meant is the ruling's judgement.
+
+**The evidence.** On the 2.8 demonstration's full-path gate, two approved footprints named a client HUD module one
+directory off the one the product held (#3178). Both were approved without the path being read against the tree.
+#3178 fixed the squad's side, which is shown which of its files are new. This is the ruler's side.
+
+**Who ruled:** the owner placed #3181 in 2.10 on 2026-11-29, and approved building it in the MacBook lane's session on
+2026-11-30 ("Yes").
+
+### 24em. A repair's brief carries what stopped the failed cycle's plays at setup (2026-12-03, §10 row 8, §10a; SIP-0117 R5.32; #3272)
+
+**What changed.** §10a gives a repair and a retry the failed cycle's brief. For a cycle whose plays stopped at setup,
+that brief said only that their checks were unverified, with the reason `evaluator_gap:setup_failed`. It now also
+carries `blocked_plays`: for each scenario whose newest candidate reading stopped at setup,
+- **every script error that reading named,** with its file, its line and its message. The reading has carried the
+  tool's log since SIP-0117 R5.32;
+- **what the run's attribution read,** when it kept one beside the play: that every condition held, or each condition
+  that didn't, with its evidence.
+
+**How it's shown.** The brief's text gains a section after the evaluation's findings. Each error is shown verbatim.
+Plays that named the same errors and read the same attribution are shown once, under all their scenarios. A play
+whose log named no error says so, so the list isn't read as complete when it isn't.
+
+**What it never says.** An attribution that didn't hold is shown as not holding, with the condition. A play with no
+attribution kept says the record doesn't say what caused it. The successor is told what was read, and is never told
+the change is at fault when the record doesn't say so.
+
+**Where it's read from.** The failed cycle's own stored artifacts, at the launch that builds the brief: its play
+readings and the `setup_attribution.json` documents beside them. A scenario's newest candidate reading is the one
+read, an attribution is its scenario's only on that reading's revision, and a play a correction later got past isn't
+shown. A document that can't be read is left out with a warning, and the rest of the brief still goes.
+
+**The evidence.** The 2.8.1 row-8 diagnostic (`cmp_2c451478218f`, 2026-11-19): its repair cycle's prompt had no match
+for the fault's error or its line, though every candidate play's log named both. Its candidate passed because the
+injected fault is held out of repair cycles, so the diagnostic proved the routing and didn't prove a repair can fix
+a real client-start error. 2.9's second rehearsal showed the same: the repair cycle repeated the candidate's fault.
+SIP-0117's R5.32 amendment named this as not done.
+
+**Deliberately not done here, so silence doesn't read as done.**
+- **The played proof.** #3272's done-when asks for a repair cycle, run with the fault left in its own candidate, that
+  fixes it. That needs a play on the Studio worker, and it hasn't been run.
+- **No routing changes.** Row 8 is reached as before, and an in-run correction still takes an attributed failure
+  first.
+
+**Who ruled.** The 2.10 plan, adopted by the owner on 2026-11-29, takes #3272 with its item 11. The Spark lane built it.
+
+### 24en. The instrument for §24em's played proof: a run's own mark, and a reader of the repair's prompt (2026-12-04, §10 row 8; #3272)
+
+**What changed.** Two things, so that §24em can be shown on a live Campaign. Neither changes what a Campaign does.
+- **The diagnostic's thrown error carries its run's own mark.** `luau_client_throws_at_start` throws
+  `… the client stops at start [run mark <12 hex digits>]`, the digits taken from the run id
+  (`fault_injection.run_mark`). Every task of a run gives the same mark, and no other run's does.
+- **A reader** (`scripts/dev/repair_prompt_proof.py`) takes a failed run and its repair run. It reads the failed
+  run's stored plays for the script errors that carry the mark, and the repair run's stored developer prompts for
+  three things, each looked for on its own: the mark, the error's file and its line.
+
+**Why a mark.** Without one, a generic sentence or an older Campaign's brief satisfies "the prompt names the
+error". The mark ties the failed run's play reading to the repair's prompt exactly. The three are matched apart so
+that a change in how the brief words an error fails nothing (both points are the MacBook lane's, from its review of
+the design).
+
+**What the reader's pass means:** every play of the failed run named the marked error, and one developer prompt of
+the repair run holds the mark, the file and the line. It prints counts, offsets and lengths, and never a file's name
+or a prompt's text.
+
+**What it doesn't show.** #3272's done-when has a second clause: a repair cycle "run with the fault left in its own
+candidate" fixes it. A repair builds afresh on the increment's bound baseline, with the failed cycle's record as its
+brief and none of its files (`bound_launch`, `prior_cycle`). So a fault is in a repair's candidate only when the
+model writes it again, and that clause is a measurement of a model, which no planted fault can stand in for. Whether
+#3272 closes on the first clause is the owner's ruling, asked on 2026-12-04 (ruled 2026-12-05: §24eo).
+
+**Not yet run.** The proof needs two cycles' plays on the Studio worker. Its prediction, written before any launch:
+the failed cycle's plays each read `setup_failed` with the marked error among their script errors; the repair
+cycle's developer prompt holds the mark, the file and the line; the repair cycle's plays execute.
+
+**Who ruled:** the 2.10 plan takes #3272 with item 11. The Spark lane built the instrument; the design was reviewed by
+the MacBook lane.
+
+### 24eo. #3272's done-when is its first clause (2026-12-05, §24em, §24en; #3272)
+
+**What changed.** #3272 was filed with a two-clause done-when: "the row-8 diagnostic's repair prompt names the error
+and its line, and a repair cycle run with the fault left in its own candidate fixes it". It is now the first clause
+alone. The issue closes when a row-8 repair cycle's developer prompt is read to hold the script error its failed
+cycle's plays named, with its file and its line.
+
+**Why the second clause is dropped.** §24en's reason, which the MacBook lane's review of the proof's design
+agreed: a repair cycle builds afresh on the increment's bound baseline, with the failed cycle's record as its brief
+and none of its files (`bound_launch`, `prior_cycle`). So a fault is in a repair's candidate only when the model
+writes it again. That clause measures a model, and no planted fault can stand in for it.
+
+**What still has to happen.** The first clause is not yet shown on a played run. §24em's brief was read on stored
+records (14 past cycles held 27 plays stopped at setup; the 11 that named a script error all have it in the
+rendered brief), and §24en's instrument is on main and deployed. The played proof is pre-registered in
+`docs/plans/verification-sets/2-10-0-repair-prompt-proof-preregistration.md`: its predictions P1 to P3 close the
+issue. It waits on two things outside the Spark lane: the product declaring its place's states, without which no
+proposal on it runs (SIP-0117 R5.39), and the MacBook's worker, unlocked and idle.
+
+**Not done, so silence doesn't read as done.** No repair cycle has been shown to fix a real client-start error from
+what its brief tells it. That would be a measurement of the models on a set of real failures, and nothing places it.
+
+**Who ruled.** The owner, in the Spark session on 2026-12-05: "Yes, close #3272 on the first clause". The Spark
+lane had recommended it on 2026-12-04.
+
+### 24ep. A seeded gameplay defect for the certification: a rule's number raised in the first development emission (2026-12-06, §10; SIP-0118 R5.6; #3170, #3208, #3452)
+
+**What is added.** A fault, `luau_rule_number_off_by_one`, and the request profile that declares it,
+`campaign-increment-source-wrong-rule`. It is to a gameplay increment what `luau_player_text_drops_a_word` (#3170) is
+to a text one: a defect that plays and is wrong, which a play's assertion meets as an executed failure.
+
+| | The rule | Why |
+|---|---|---|
+| **What it changes** | The first whole number of two or more that the change adds, on a code line that assigns, compares, computes or returns. It is raised by one | A rule's value: a reward, a threshold, a rate. The candidate still loads and plays, and the scenario fails with the two values side by side |
+| **Where it looks first** | A server script, then a client script, then any other Luau source | A headless spec loads no server or client script, so a play is the verifier that meets it. A shared module may be met by a spec first, which is still the run's correction |
+| **What it passes over** | A line that places, sizes, colours, layers or times something; a shown engine property (a text size, a z-index, a padding); a loop's header; texts, comments, indexes, decimals, 0 and 1; a spec | None is a rule a player meets, and a changed loop bound more often breaks the script than changes a value |
+| **A line the product already holds** | Left alone, as #3208 made the text fault leave it | The first number in an existing file is usually an existing rule's, which no criterion of the change reads |
+| **Nothing to change** | The emission is returned unchanged, and the run reads as not seeded | A fault that reads as applied and changed nothing proves nothing |
+| **When it applies** | The task's first attempt only. A Campaign's repair or retry of the increment builds without it | What follows the first candidate is the recovery |
+| **In-run correction** | The profile keeps the base profile's `max_correction_attempts`. The row-8 diagnostics' profiles set 0 | The defect is recovered by the run's own correction, which needs one to spend |
+
+**It runs as a Campaign of its own, labelled apart.** A cycle that declares a fault is a diagnostic (the fault
+registry's own rule). So the certification's seeded defect is not one of its counted Campaign's increments: it is a
+one-increment Campaign under this profile, in the same window, and the line of the claim it answers is read on it.
+Binding a fault to one increment of a longer Campaign is therefore not built.
+
+**What keeps it apart is the profile and the label.** The verification-set driver refuses to count a roll that
+declares a fault, and reads this one by the same readout as the wrong text's. Nothing in a Campaign's own path
+refuses to count an increment that declares one: a counted Campaign is kept clean by running under a profile that
+declares none, which its pre-registration reads before launch.
+
+**The evidence.** Read on six stored implementation runs of a played product, by the run's emitted sources against
+the baseline's (counts only): four text increments are left unchanged; two change the one computation the increment
+added. The first version raised a label's text size in two of them, which is why a shown property is passed over.
+No stored run is a gameplay increment: the first is the rehearsal's.
+
+**Not shown yet.** The whole path on a played candidate: the scenario fails on the seeded value, the correction
+changes the seeded line, the retest passes. That is the certification's rehearsal, and its pre-registration's.
+
+**Who ruled.** The 2.10 plan's §3, adopted by the owner on 2026-11-29, asks for a seeded, attributable gameplay
+defect recovered through the intended path. The Spark lane built it, and the MacBook lane agreed the path is the
+run's own correction.
+
+### 24eq. The reader finds a run by the id its tasks carry (2026-12-06, §24en; #3272)
+
+**What changed.** §24en's reader (`scripts/dev/repair_prompt_proof.py`) worked out the run's mark, and selected
+the failed run's plays, from the run id it is given. A task's id holds the run id's first twelve characters, which
+is `run_` and eight of its twelve hex digits (`task_plan`, `correction_ids.correction_task_id`). The fault writes
+its mark from a task's id, and a play is stored under one. So the reader now takes that form of the run id
+(`run_as_task_ids_carry_it`) for both. Nothing else in it changes: the three things it looks for, how near its file
+a line number must stand, and when it exits 0.
+
+**§24en, made exact.** It says the mark's digits are "taken from the run id". They are taken from the run id as a
+task's id holds it. Every task of a run still gives the same mark. Two runs whose ids share their first eight hex
+digits would give the same one, which §24en's "no other run's does" didn't allow for.
+
+**The evidence.** The proof's second launch (`cmp_3293974ea722`, 2026-12-06). The reader exited 1, counting no play
+for the failed run. Read from the stored records: the first candidate's four plays each named one script error
+carrying one mark, which is `run_mark` of the failed run's task ids and not of its whole id; no other play of the
+Campaign carried any. The reader had failed closed on its own lookup.
+
+**Why the tests didn't catch it.** They gave the reader a run id short enough that its whole form and its
+shortened form were the same, and the query had no test. Both now have one that builds a task's id with the
+framework's own builder from a run id of the registry's length.
+
+**What it doesn't change.** The predictions, and the stored records. The proof's pre-registration records the
+correction as its amendment 7c, and reads the same records with the corrected reader.
+
+**Who ruled:** the Spark lane, which wrote the reader, found and corrected it. The MacBook lane was asked to read
+the correction before #3272 closes.
+
+### 24er. §24em's played proof was run, and its predictions hold (2026-12-06, §24em, §24en, §24eo; #3272)
+
+**What this records.** §24en ends "Not yet run". It has been run: the second of two launches
+(`cmp_3293974ea722`, 2026-12-06) reached §10 row 8 on the seeded script error, and its repair cycle's one developer
+prompt holds the run's mark, the error's file and its line. All four of the proof's predictions hold. The record
+is `docs/plans/verification-sets/2-10-0-repair-prompt-proof-record.md`.
+
+**What it shows of §24em:** a play's script errors reach a row-8 repair's brief on a live Campaign, on the Studio
+worker, by the path a real error would take.
+
+**What it doesn't show** is unchanged from §24en and the record's §8: a repair fixing a fault in its own candidate
+(§24eo dropped that clause), an error nobody planted, and whether the model used what it was told.
+
+**Evidence, and its one correction.** The registered reader exited 1 on a defect of its own (§24eq). The corrected
+reader reads the same stored records and exits 0, and the plays and the prompt were read by hand beside it.
+
+**No design change.** Nothing in §24em or §24en is altered by the run.
+
+**Who ruled:** the owner set #3272's done-when (§24eo). The Spark lane ran the proof and read it. The MacBook lane
+ran the worker, and read the reader's correction before it merged.
+
+### 24es. A scenario's declaration is the change request's, and no tree of the product holds it (2026-12-06, §8.1, §8.2, §24ci (b); SIP-0117 R5.46; #3044, #3053, #3468)
+
+**What was wrong.** #3044 made a scenario criterion's declaration a file the framework wrote into the delivered
+candidate, under its scenario directory. An accepted increment's commit therefore held it, the campaign branch held
+it, and the review request pushed from that branch (§24ci (b)) would have stored a SquadOps file with the product.
+Read in the code on 2026-12-06; no contribution was read to carry one.
+
+**Who ruled.** The owner, 2026-12-05, for the place states: no SquadOps file is stored with the product (SIP-0117
+R5.46). On 2026-12-06, asked about these files, the owner ruled the same for them. The two lanes agreed the way to
+meet it on #3468: the declaration never enters a tree the product is contributed from, and everything that plays
+one takes it from the approved change request. The other way, leaving the files out at the push, was the smaller
+change and was not taken: a filter at one exit leaks at the next exit somebody adds.
+
+**What changed.**
+- **Delivery lays no declaration.** `placed_framework_files` returns the page loaders only (those are #3473's).
+- **Acceptance is handed the declarations.** `evaluate_on_runner` takes them from the approved change request
+  (`increment_scenario_files`), and a new scenario's discrimination and a replaced scenario's renewal freeze their
+  one-file bundle from that text. A scenario criterion the change request placed no declaration for is `not_run`,
+  and says so.
+- **A squad changes nothing under the scenario directory.** Whatever a task writes or removes there is left out
+  of the candidate and named in the verification record's `left_out`. That holds in a product that already has the
+  directory, where the path would otherwise read as one of the product's own.
+
+**Every seam that reads a declaration, and where it reads it from now:**
+
+| seam | reads the declaration from | on a tree without the file |
+|---|---|---|
+| the baseline step, before development | the approved change request, as before | unchanged |
+| the in-cycle play (the qa task's remote operation) | the envelope's scenario, set from the change request, and laid into the tree staged for the play | unchanged: the staged tree is built for the play |
+| a new scenario's discrimination, at delivery | the approved change request (was: the candidate) | played on both sides |
+| a replaced scenario's renewal, at delivery | the approved change request (was: the candidate) | frozen anew |
+| an earlier increment's scenario, replayed on a later candidate | its stored frozen bundle, as before | unchanged |
+| the check on changed verifiers | skips a path the candidate lacks, as before | says nothing |
+| the plan gate | the change request's footprint; a task that names a declaration is refused, as before | unchanged |
+| source delivery | nothing; it leaves out what a squad wrote there | names the path in `left_out` |
+| the review request and `campaigns contribute` | the campaign branch as it stands | carries no declaration |
+
+**The overlay is not the product's tree.** A play is staged on an overlay: the tree under judgement with the
+criterion's bundle laid on it. That tree is sent to the worker, read once and discarded. It is never committed and
+is nothing a Campaign contributes.
+
+**The path stays as an address.** `scenario_criterion_path` still names each declaration in the change request's
+footprint, in its bundle and in a staged tree. Only the write into the delivered candidate is gone.
+
+**What it does not do.**
+- It removes nothing from a product. A declaration an earlier contribution left in a product's own repository
+  stays until its owner removes it.
+- The page loaders the same writer lays into a web product are still written (#3473, for 2.11's intake).
+
+**Evidence.** Three wiring tests: `deliver_source_change` into a git clone, whose captured commit holds no file
+under the directory while the squad's change beside it lands; `evaluate_product_increment` on a candidate with no
+declaration, which plays both sides and reads the criterion met; and a declaration a squad wrote into the candidate,
+which is never the one played. The first fails on the code before this section.
+
+**Shown on 2026-12-07,** at the certification's first rehearsal (`cmp_e04e086bf70a`, uncounted, deploy
+`dep_7d7ffa33f805` on main `51ad3371`; two increments accepted, three scenarios frozen):
+- **the closed Campaign's branch carries no file under the scenario directory.** Its review request was pushed at the
+  Campaign's accepted commit, and that commit's tree, read through the hosting service's API, holds 0 paths under
+  the directory;
+- **the second increment replayed the first's frozen scenario with the file absent.**
+
+The same two readings were taken one Campaign earlier, on the second uncounted shakeout (`cmp_f3fbe4be4f87`, the
+same deploy). #3468 holds each reading as it was taken.
+
+### 24et. A fresh proposal is shown what each unapproved criterion observed (2026-12-06, §24bu, §9.5; #3483)
+
+**What main did.** §24bu shows a fresh proposal each proposal its campaign never approved: the ruling's reason, its
+PRD sections, and each criterion's id and statement. A criterion's statement says what it claims, and not where it
+looked: its surface, and for a scenario criterion the observation its named assertion makes.
+
+**The evidence.** The 2.10 shakeout of 2026-12-06 (`cmp_b40cc0a621bb`, uncounted, on `dep_73f0f343d10e`):
+- a proposal was returned three times. Its first version's scenario read an instance that never shows the value the
+  criterion is about; by its third version the scenario read the right one;
+- the third return was for something else, and it spent the proposal's revisions (§9.5), so the cycle failed and row 6
+  launched a fresh proposal;
+- the fresh proposal's scenario read the instance the first version had been returned for. It had been shown the last
+  ruling's reason, which said the scenario was now right, and the criterion's statement, which names no instance.
+
+**What changed.** Each criterion of an unapproved proposal is shown with:
+- its surface kind and its surface, as authored;
+- for a scenario criterion, its named assertion's id and that assertion's observation, every argument as authored.
+
+It is read from the same ruled change request §24bu reads (`unapproved_proposals.unapproved_proposal`). A stored
+scenario that names no assertion it holds is shown without a reading, never refused: the next proposal's launch
+doesn't fail on an old record.
+
+**Unchanged:** which proposals are shown and how many, the ruling's reason and classification, what a revision is
+shown (the whole returned change request, §9.2), and the copy rule for a goal's statement. Nothing of the product is
+shown that the proposer's own earlier version didn't hold.
+
+**Not built here:** a returned proposal's earlier versions. One entry per proposal, by its last ruling, stands.
+
+**Evidence.**
+- `tests/unit/campaigns/test_progress.py::test_a_rejected_proposals_reason_reaches_the_fresh_proposal_after_it`
+  enters at the completion hook, and row 6's launch block carries each criterion's surface from the ruled document.
+- `tests/unit/capabilities/test_strategy_propose_increment.py::test_a_fresh_proposal_is_shown_each_proposal_the_campaign_never_approved`
+  enters at the proposal handler, and the rendered prompt holds the surface's line.
+- `tests/unit/campaigns/test_unapproved_proposals.py`: the named assertion's observation, not the first one's, and
+  four stored shapes that name no reading.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, as a correction to §24bu found on the shakeout.
+
+### 24eu. A revision is shown its request as authored, and a footprint may name a placed criterion file (2026-12-07, §9.1, §9.2, §24bv point 5, §24cj; #3493)
+
+**What main did.** §9.2 shows a revision the change request the supervisor returned. The request shown was the stored
+document, after the rails ran. It carries what the rails add:
+- the fields the framework derives (on a campaign branch: `basis`, `criterion_files`, `goals_revision`, the hash, the
+  proposal's id, its version and the baseline's tree; on a sample application the footprint too);
+- on a campaign branch, each placed criterion file at the end of the footprint.
+
+The revision's prompt called that document "as you emitted it". An author that kept those lines was refused for them:
+`authored_derived_field`, and then `out_of_scope`, because §9.1's scope rail read the authored footprint before any
+criterion file was placed, so a placed file's own path counted as a product file. The scope refusal's text ended
+"Each criterion's own test file is the framework's and is not read against the scope", in the message that refused it.
+
+**The evidence.** The 2.10 certification's counted Campaign of 2026-12-07 (`cmp_a1250871ef6b`, on `dep_7d7ffa33f805`):
+- a returned proposal's revision run made 11 author calls. The two that wrote a change request were refused, one for
+  three derived fields and one for two criterion test files in the footprint. The stored request it was shown held all
+  of them;
+- the run ended `proposal_failed` after its revision budget, and its cycle with it. The same document was shown to the
+  revisions of the day's first rehearsal, which weren't refused for them.
+
+**What changed.**
+- A revision is shown the request as authored (`change_request.authored_view`): without the derived fields of its
+  basis, and without the placed criterion files in its footprint. The gate builds it where it builds the revision's
+  block (`workload_gate._proposal_revision`). The stored document, its hash and the version read from it are as before.
+- The scope rail on a repository-backed Project reads the footprint once the criterion files are placed, and a path
+  the framework places there is not read against the scope, as §24cj already ruled for the files it appends. A request
+  that names one is the request without it: same footprint, same hash.
+- The scope refusal says what to do with a criterion file's path: leave it out.
+
+**Unchanged:** a product's own test files are the scope's (§24cj); the refusal keeps its place among the rails; a test
+path the framework places nothing at is refused as before; what a fresh proposal is shown (§24bu, §24et).
+
+**Not built here:** what `**/` means in a scope entry or a footprint. `tests/**/*.spec.luau` doesn't cover a file
+directly under `tests/`, because the match is `fnmatch`. Reading it as zero or more directories widens every scope
+already written, so it waits for a ruling (#3493 stays open for it).
+
+**Evidence.**
+- `tests/unit/cycles/test_increment_gate_wiring.py::test_a_returned_proposal_is_revised_in_a_new_run_from_the_version_it_returned`
+  enters at the increment gate, and the revision's block holds the request without a derived field.
+- `tests/unit/campaigns/test_product_change_request.py::test_a_stored_request_shown_for_revision_is_as_authored_and_passes_the_rails_again`
+  feeds the shown request back through `validate_proposal` and gets the request that was ruled on; the stored
+  document, on the same input, is refused.
+- `tests/unit/campaigns/test_product_change_request.py::test_a_footprint_naming_its_own_placed_criterion_file_is_the_request_without_it`.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, as a correction to §9.2 found on the counted Campaign. It merges
+after that Campaign's window, by the pre-registration's §16.
+
+### 24ev. Skill stops in a row hold the launch for the owner (2026-12-08, §9.5, §10 row 20, §24dz, §24bn; SIP-0116 §17ae; #3496)
+
+**What changed.** §24dz sends a cycle a skill stopped to a new proposal shown the skill's line, and counts it toward
+no limit but the cycles and the budget. That holds for the first stop. Cycles in a row that end on a skill's stop
+are now counted (`skill_stops_in_row`), and the stop past the first proposal's answer holds the next launch, paused
+by a limit of its own, `skill_stops_in_row`.
+
+| | Before | Now |
+|---|---|---|
+| **The first stop** | Row 20: abandon and propose, shown the line | The same, whatever the policy's retries. That proposal is the stop's answer, not a retry |
+| **A second stop in a row** | Row 20 again, and again, until `max_cycles` or the budget | Row 20, held: `paused_by: skill_stops_in_row`. The Campaign resumes on the owner's recorded word, as from any limit's pause |
+| **The bound** | None | `max(1, max_proposal_run_retries)` stops in a row are proposed again. No policy field is added: a stopped proposal is asked again as often as a failed one is, and never less than once |
+| **What ends a run of stops** | | Any other ending, as for failed and rejected proposals (§24bn) |
+
+**Why.** A stopped proposal submits nothing, so it names no backlog item, and on a goal set the item it was asked for
+stays pending. The next proposal is asked for the same item. When the item is what the skill's rule refuses, every
+proposal stops, and each is counted toward no unaccepted limit. SIP-0116 §17ae gave the scenario-writing skill a stop
+for an item no play can prove, which is that case: without this section, one such item in a goal set would be
+proposed until the cycles ran out.
+
+**Why the first stop is still answered.** One stop may be the model's mistake, and the next proposal is shown the
+line. In the skills replay behind §17ae no generation stopped on a provable case (21 strategy authorings over seven
+such cases), and two of three stopped on the unprovable one.
+
+**The evidence.** The counted Campaign of 2026-12-07 met an item no play could prove. It had no stop to answer with
+then, and paused on failed proposals after 24 author calls
+(`docs/plans/verification-sets/2-10-0-certification-record.md`). With §17ae's stop and without this section the same
+item would have paused on nothing.
+
+**What the owner or a supervisor does at the pause.** The pause names the limit, and each stopped run's terminal
+decision carries the skill's line. The item is then abandoned by the owner's word, or the goal set is revised, which
+re-queues it (§5.3), or the Campaign is resumed to propose again.
+
+**Tests.**
+- `tests/unit/campaigns/test_progress.py::test_the_stop_past_the_proposal_retries_pauses_the_campaign` enters at
+  the completion hook as each live proposal run ends: the first stop is decided row 20 `proceed`, the second row 20
+  `paused_by: skill_stops_in_row`, and the Campaign is paused.
+- `test_a_proposal_a_skill_stopped_goes_to_a_new_proposal_shown_the_line` runs with no retries, and still proceeds.
+- `test_failed_proposals_in_a_row_are_read_back_until_another_ending` reads the three runs apart.
+
+**Deliberately not done here, so silence doesn't read as done.** The pause doesn't abandon the item itself, and a
+stopped proposal still names no item on the backlog's view. Whether a stop on a goal set's item should record the
+item it was asked for is left to a later section.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, from the counted Campaign's record and §17ae's replay.
+
+### 24ew. A pause on skill stops says which skill stopped the proposals, and on what line (2026-12-08, §12a, §24ei, §24ev; #3496)
+
+**What changed.** A cycle that ends `skill_stopped` now records what it names, as a cycle whose gate couldn't read an
+artifact does (§24ei): the skill and the line the run stopped on.
+
+| | Before | Now |
+|---|---|---|
+| **The cycle's recorded ending** (§12a) | `skill_stopped`, no detail | Its detail is `<skillset>/<skill>: <the line>`, read from the run's terminal decision at the completion boundary, kept to 400 characters |
+| **The decision row** (row 20) | Named the ending | Carries `ending_detail`, on the row that proposes again and on the row that pauses |
+| **What the owner is asked at the pause** | "A limit (skill_stops_in_row) holds `abandon_and_propose`. Your resume executes it as recorded." | The same, then the skill and its line, that the backlog's next item is the one the stopped proposals were written for, and that the item is changed or dropped in the goal set first if the line is right about it |
+
+**Why.** §24ev pauses a Campaign at the second stop in a row, and said the owner or a supervisor then decides between
+resuming, revising the goal set and abandoning. The pause gave them the limit's name only. The line that says what was
+refused was on each run's loop summary, which a person at the pause would have had to go and read. A resume made
+without it proposes for the same item and meets the same stop.
+
+**Why the detail is read at the completion boundary.** The boundary already reads the run's terminal decision there to
+name the ending (#2890), and the recorded ending is the one record a restart re-hears from (§12a). A decision row built
+from a re-heard ending carries the same detail.
+
+**Tests.**
+- `tests/unit/cycles/test_execute_cycle.py::test_a_stopped_run_s_ending_names_the_skill_and_its_line` enters at
+  `execute_cycle`: the recorded ending names the skill and line, a long line is bounded, and an ending that names
+  nothing records none.
+- `tests/unit/campaigns/test_progress.py::test_the_pause_on_skill_stops_names_the_skill_and_its_line` enters at the
+  completion boundary with each proposal run failed and its loop summary carrying the stop: both row-20 decisions
+  carry the detail, and the pause's question reads as above.
+- `test_a_pause_on_another_limit_asks_what_it_always_asked` holds every other pause's question as it was.
+
+**Still not done, so silence doesn't read as done.** The backlog's view shows the item as `pending` with no word of
+the stop, and no row records the item a stopped proposal was asked for: the question says it is the backlog's next
+item, which is true while the goal set's order is unchanged. The pause still doesn't abandon the item. #3496 stays
+open for both.
+
+**Who ruled.** The Spark lane, under the 2.10 grant.
+### 24ex. In a scope entry and a footprint, `**/` is zero or more directories (2026-12-08, §9.1, §24bj, §24eu; #3493)
+
+**The ruling §24eu left open.** `**/` stands for zero or more directories, as it does in gitignore and a shell's
+globstar. `tests/**/*.spec.luau` covers `tests/a.spec.luau` as well as `tests/unit/a.spec.luau`.
+
+**What main did.** Every match went through `fnmatch`, where `**/` needs at least one directory. An entry written to
+cover every file of a kind under a folder refused the ones directly in it.
+
+**Where it applies.** One function reads both (`change_request._path_match`):
+
+| What is read | What the ruling changes |
+|---|---|
+| The objective's allowed scope (§9.1's rail, §24bj's plan-review tier) | An entry with `**/` admits the folder's own files too |
+| A proposal's footprint (the rails, the implementation plan's check, a write authorization's slots, setup-failure attribution) | A footprint pattern with `**/` holds the folder's own files too |
+
+Two readers already read `**/` this way: a product's reserved paths (`projects/reserved_paths`, SIP-0112 H.35) and
+an acceptance check's glob (`acceptance_check_spec`). So a reservation written `**/secrets.py` reserved a file at the
+repository's root while a scope written the same way didn't admit one. The three now agree.
+
+**Why it is safe to widen.** No entry is narrowed, so nothing accepted before is refused now. What widens is what the
+entry's author meant: the certification's counted Campaign scoped its tests as `tests/**/*.spec.luau`, and the
+product keeps spec files directly under that folder.
+
+**Not changed here:** a product's reserved paths, which already read it so, and a runner's `files.test` glob
+(`runner_acceptance`, contract 8), which is the product's own declaration of its test files and keeps `fnmatch`.
+
+**What doesn't change.** A pattern is not widened past its own folder or its file's name; `*` still stops at nothing
+`fnmatch` didn't stop it at; a bracket is still literal (#2512); an entry with no `**/` reads as before.
+
+**Tests.**
+- `tests/unit/campaigns/test_product_change_request.py::test_a_double_star_directory_stands_for_none_too`: ten paths
+  and patterns, with two `**/` in one pattern, and four that must stay outside.
+- `test_a_scope_written_with_a_double_star_covers_the_folders_own_files` enters at `validate_proposal`: a product
+  test file directly under the scoped folder is accepted, and the same file under another folder's entry is refused.
+
+**Who ruled.** The Spark lane, under the 2.10 grant, on 2026-12-08. §24eu had held it for a ruling because it widens
+scopes already written; the second counted Campaign's preparation made the cost of leaving it concrete, and the
+owner is told in that day's report.
+

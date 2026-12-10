@@ -81,6 +81,23 @@ profiles:
       - { agent_id: eve, role: qa, model: "Qwen/Qwen3.8-27B-FP8", enabled: true, config_overrides: { max_completion_tokens: 12288 }, serves_roles: [qa] }
       - { agent_id: data, role: data, model: "Qwen/Qwen3.8-27B-FP8", enabled: true, serves_roles: [data] }
 
+  # SIP-0118 phase 2f (#3041): the Roblox squad, for the Spark. `full-38-tf`'s roster without the
+  # builder, which has no step in the first milestone (the game plan's §2.8), and with the three
+  # Roblox skillsets on the agents that carry them. A skillset is loaded only where a cycle's
+  # development profile requires it (SIP-0116 §5.3), so under any other profile this squad
+  # authors exactly as `full-38-tf` does. There is no MacBook twin: every cycle of the game line
+  # runs on the Spark (SIP-0118 R5.4).
+  - profile_id: game-dev-roblox
+    name: "Roblox Game Squad"
+    description: "The Roblox squad on the Spark: full-38-tf's models and completion budget with no builder, except the proposal author's budget, which is twice the others' (#3494: on a backlog item that was hard to prove, 18 of 24 of its calls spent 12288 tokens on reasoning and wrote nothing, and at 24576 both replayed calls finished). Nat carries roblox-increment-design, Neo roblox-luau-dev and Eve roblox-studio-qa (SIP-0118 R4.3). Its skills load only on a cycle whose development profile requires them."
+    version: 2
+    agents:
+      - { agent_id: max, role: lead, model: "qwen3.8-27b-tf-nvfp4", enabled: true, serves_roles: [lead], config_overrides: { max_completion_tokens: 12288 } }
+      - { agent_id: neo, role: dev, model: "qwen3.8-27b-tf-nvfp4", enabled: true, serves_roles: [dev], config_overrides: { max_completion_tokens: 12288 }, skillsets: [roblox-luau-dev] }
+      - { agent_id: nat, role: strat, model: "qwen3.8-27b-tf-nvfp4", enabled: true, serves_roles: [strat], config_overrides: { max_completion_tokens: 24576 }, skillsets: [roblox-increment-design] }
+      - { agent_id: eve, role: qa, model: "qwen3.8-27b-tf-nvfp4", enabled: true, config_overrides: { max_completion_tokens: 12288 }, serves_roles: [qa], skillsets: [roblox-studio-qa] }
+      - { agent_id: data, role: data, model: "qwen3.8-27b-tf-nvfp4", enabled: true, config_overrides: { max_completion_tokens: 12288 }, serves_roles: [data] }
+
   - profile_id: full
     name: "Full Squad"
     description: "All 6 roles incl. builder on qwen3.6:27b — uniform single-loaded model on Spark (no swap overhead), max reasoning depth at the ~16 tps ceiling. The quality squad. (Consolidates the former full-squad + spark-squad-with-builder; #173.)"
@@ -97,6 +114,23 @@ profiles:
 # always-runnable 'smoke' tier so an unspecified cycle never hard-fails on a missing
 # model (the former 'full-squad' default was the #173 footgun). Real cycles pass
 # --squad-profile explicitly; the model-availability preflight (#224) guards the rest.
+  # #2495: the scripted squad. Every agent names the model `scripted`, so each call is answered
+  # from the recorded script the cycle names (`--set llm_script=<name>@<version>`, scripts in
+  # src/squadops/llm/llm_scripts/) and dispatch, emission, correction and acceptance run their
+  # normal paths with no model loaded. Checks the machinery only: a scripted run is never
+  # evidence about a model or a prompt, and its cycle record says it was scripted.
+  - profile_id: machinery
+    name: "Machinery Squad (scripted)"
+    description: "All 6 agents answered from a recorded script, no model — for checking execution machinery (dispatch, emission, correction, acceptance) in seconds and with the same outcome every run. NOT evidence about any model or prompt."
+    version: 1
+    agents:
+      - { agent_id: max, role: lead, model: "scripted", enabled: true, serves_roles: [lead] }
+      - { agent_id: neo, role: dev, model: "scripted", enabled: true, serves_roles: [dev] }
+      - { agent_id: nat, role: strat, model: "scripted", enabled: true, serves_roles: [strat] }
+      - { agent_id: bob, role: builder, model: "scripted", enabled: true, serves_roles: [builder] }
+      - { agent_id: eve, role: qa, model: "scripted", enabled: true, serves_roles: [qa] }
+      - { agent_id: data, role: data, model: "scripted", enabled: true, serves_roles: [data] }
+
   # SIP-0108 §10i (1.8.1 plan §3.5): the Solo arm — declarations only. One process, `han`,
   # role `generalist` in source, serving every step role the squad's `full-38` serves. The
   # flat completion cap is `full-38`'s (§10l: the arms are held equal by flattening the

@@ -234,46 +234,110 @@ class TestArtifactContentsPreResolution:
 
         assert contents["lib/errors.ts"] == "frozen v2"
 
-    async def test_size_limit_stops_resolution(self, executor):
-        """If content exceeds 512KB, resolution stops early."""
-        big_content = b"x" * (256 * 1024)  # 256KB each, 2 = 512KB
-
-        ref1 = _make_artifact_ref(
-            "art_001",
-            "file1.md",
-            "document",
-            producing_task_type="strategy.analyze_prd",
-        )
-        ref2 = _make_artifact_ref(
-            "art_002",
-            "file2.md",
-            "document",
-            producing_task_type="development.design",
-        )
-        ref3 = _make_artifact_ref(
-            "art_003",
-            "file3.md",
-            "document",
-            producing_task_type="strategy.analyze_prd",
+    async def test_a_tree_past_the_limit_is_refused_never_cut_short(self, executor):
+        """#3118. Bug caught: the resolution stopping at its limit and handing the task the files
+        before it, which the task reads as the whole tree (a check failing on an import the
+        workspace lost, or a test author shown half the package)."""
+        from squadops.capabilities.context_assembly import (
+            ARTIFACT_CONTENTS_LIMIT_BYTES,
+            ContentsOverLimit,
         )
 
-        stored = [("art_001", ref1), ("art_002", ref2), ("art_003", ref3)]
+        half = b"x" * (ARTIFACT_CONTENTS_LIMIT_BYTES // 2)
+        entries = [(self._source_ref(f"art_{n}", f"src/file{n}.luau"), half) for n in range(3)]
 
-        executor._artifact_vault.retrieve = AsyncMock(
-            side_effect=[
-                (ref1, big_content),
-                (ref2, big_content),
-                (ref3, big_content),  # Should not be reached
-            ]
+        with pytest.raises(ContentsOverLimit, match="over 3 files, past the 4,194,304-byte"):
+            await self._resolve(executor, entries)
+
+    async def test_a_file_rewritten_many_times_counts_once(self, executor):
+        """#3118. Bug caught: every stored version of a file counted toward the limit, so a run
+        whose repairs rewrote one file across rounds is refused for a tree it doesn't carry."""
+        from squadops.capabilities.context_assembly import ARTIFACT_CONTENTS_LIMIT_BYTES
+
+        third = b"x" * (ARTIFACT_CONTENTS_LIMIT_BYTES // 3)
+        entries = [(self._source_ref(f"art_{n}", "src/Main.luau"), third) for n in range(5)]
+
+        contents = await self._resolve(executor, entries)
+
+        assert list(contents) == ["src/Main.luau"]
+
+    async def test_a_task_whose_tree_is_past_the_limit_ends_the_run_by_name(self, executor):
+        """#3118, entered at ``_enrich_envelope``, the call every dispatch makes. Bug caught: the
+        refusal escaping as an unclassified error, or swallowed, so the run retries a dispatch
+        that is refused every time, or proceeds without the task's tree."""
+        from squadops.capabilities.context_assembly import ARTIFACT_CONTENTS_LIMIT_BYTES
+        from squadops.cycles.failure_attribution import CONTENTS_OVER_LIMIT, TerminalKind
+        from squadops.execution.execution_errors import _ExecutionError
+        from squadops.tasks.models import TaskEnvelope
+
+        half = b"x" * (ARTIFACT_CONTENTS_LIMIT_BYTES // 2)
+        entries = [(self._source_ref(f"art_{n}", f"src/file{n}.luau"), half) for n in range(3)]
+        stored = [(ref.artifact_id, ref) for ref, _ in entries]
+        executor._artifact_vault.retrieve = AsyncMock(side_effect=lambda art_id: next(
+            (ref, content) for ref, content in entries if ref.artifact_id == art_id))  # fmt: skip
+        envelope = TaskEnvelope(
+            task_id="t-qa", agent_id="eve", cycle_id="c", pulse_id="p", project_id="proj",
+            task_type="qa.test", correlation_id="x", causation_id="x", trace_id="x", span_id="x",
+        )  # fmt: skip
+
+        with pytest.raises(_ExecutionError) as raised:
+            await executor._enrich_envelope(envelope, {}, [], stored)
+
+        terminal = raised.value.terminal
+        assert (terminal.kind, terminal.failure_classification, terminal.task_id) == (
+            TerminalKind.INPUT_REFUSED,
+            CONTENTS_OVER_LIMIT,
+            "t-qa",
         )
+        assert "qa.test's context would carry 6,291,456 bytes" in terminal.termination_reason
 
-        contents = await executor._resolve_artifact_contents(
-            "development.develop",
-            stored,
+    @pytest.mark.parametrize(
+        ("error", "kind"),
+        [
+            ("not-found", "artifact_missing"),
+            ("unreadable", "artifact_unreadable"),
+            ("unreachable", "artifact_unretrieved"),
+        ],
+    )
+    async def test_a_file_the_vault_cant_return_ends_the_run_naming_it(self, executor, error, kind):
+        """#3120, entered at ``_enrich_envelope``, the call every dispatch makes. Bugs caught: a
+        file the vault failed to return dropped with a warning, so the task is handed the tree
+        without it and reads the rest as the whole; a missing artifact reported as the vault not
+        answering, or the other way round."""
+        from squadops.cycles.failure_attribution import TerminalKind
+        from squadops.cycles.models import ArtifactNotFoundError, ArtifactUnreadableError
+        from squadops.execution.execution_errors import _ExecutionError
+        from squadops.tasks.models import TaskEnvelope
+
+        raised = {
+            "not-found": ArtifactNotFoundError("art_2"),
+            "unreadable": ArtifactUnreadableError("art_2: content doesn't match its hash"),
+            "unreachable": ConnectionError("the vault didn't answer"),
+        }[error]
+        kept = self._source_ref("art_1", "src/Shared/Rules.luau")
+        lost = self._source_ref("art_2", "src/Server/Boot.server.luau")
+
+        async def retrieve(art_id):
+            if art_id == "art_2":
+                raise raised
+            return kept, b"return {}"
+
+        executor._artifact_vault.retrieve = AsyncMock(side_effect=retrieve)
+        envelope = TaskEnvelope(
+            task_id="t-qa", agent_id="eve", cycle_id="c", pulse_id="p", project_id="proj",
+            task_type="qa.test", correlation_id="x", causation_id="x", trace_id="x", span_id="x",
+        )  # fmt: skip
+
+        with pytest.raises(_ExecutionError) as ended:
+            await executor._enrich_envelope(envelope, {}, [], [("art_1", kept), ("art_2", lost)])
+
+        terminal = ended.value.terminal
+        assert (terminal.kind, terminal.failure_classification, terminal.task_id) == (
+            TerminalKind.INFRASTRUCTURE_FAILED,
+            kind,
+            "t-qa",
         )
-
-        # First two fit (256+256=512), third would exceed limit
-        assert len(contents) == 2
+        assert "src/Server/Boot.server.luau (artifact art_2)" in terminal.termination_reason
 
     async def test_repair_patch_wins_over_original_on_filename_collision(self, executor):
         """RC3 (pf-23): when stored_artifacts accumulates a correction repair's
@@ -1485,3 +1549,142 @@ class TestTheCorrectionRepairCollaboratorIsBuiltWhereItIsCalled:
             "collaborator captured a bound method instead of looking it up"
         )
         assert result.outputs == {"artifacts": []}
+
+
+async def test_an_operation_stages_its_scenarios_declaration_as_the_framework_froze_it(executor):
+    """#3044, entered at ``_enrich_envelope``, the dispatch's one composition point. Bugs
+    caught: the operation step's workspace missing the declaration (the vault holds only the
+    squad's files), so the handler refuses the task; or the squad's copy at that path staged in
+    the framework's place; or the revision cut before the declaration was laid in."""
+    import dataclasses
+
+    from squadops.sandbox.models import RevisionOrigin, WorkspaceRevision
+    from squadops.tasks.models import TaskEnvelope
+
+    stored = [
+        (
+            "art_src",
+            _make_artifact_ref("art_src", "src/door.luau", "source", "development.develop"),
+        ),
+        (
+            "art_forged",
+            _make_artifact_ref(
+                "art_forged", ".squadops/scenarios/criterion_C_2.json", "source",
+                "development.develop",
+            ),
+        ),
+    ]  # fmt: skip
+    bodies = {"art_src": b"return {}\n", "art_forged": b'{"forged":true}'}
+
+    async def retrieve(art_id):
+        return dict(stored)[art_id], bodies[art_id]
+
+    executor._artifact_vault.retrieve = AsyncMock(side_effect=retrieve)
+    frozen = '{"scenario_id":"C-2"}'
+    envelope = dataclasses.replace(
+        TaskEnvelope(
+            task_id="t1", agent_id="eve", cycle_id="cyc_001", pulse_id="p1",
+            project_id="proj_001", task_type="qa.run_remote_operation", correlation_id="c",
+            causation_id="ca", trace_id="tr", span_id="s",
+        ),
+        inputs={
+            "operation_scenario": {
+                "path": ".squadops/scenarios/criterion_C_2.json",
+                "document": frozen,
+            }
+        },
+    )  # fmt: skip
+
+    enriched = await executor._enrich_envelope(envelope, {}, [], stored)
+
+    staged = enriched.inputs["acceptance_workspace_files"]
+    assert staged[".squadops/scenarios/criterion_C_2.json"] == frozen
+    assert staged["src/door.luau"] == "return {}\n"
+    assert (
+        enriched.inputs["workspace_revision_id"]
+        == WorkspaceRevision.cut(
+            cycle_id="cyc_001", origin=RevisionOrigin.ACCEPTANCE_ASSEMBLY, files=staged
+        ).revision_id
+    )
+
+
+@pytest.mark.parametrize(
+    ("context", "place"),
+    [(SimpleNamespace(development_configuration_revision=4), "f" * 64), (None, "")],
+    ids=["repository-backed", "no-product"],
+)
+async def test_an_operation_is_laid_the_place_its_cycles_pinned_configuration_names(
+    executor, context, place
+):
+    """#3475, entered at ``_enrich_envelope``. Bugs caught: the place read from the Project's
+    current configuration, not the revision the cycle pins, so a re-registration mid-Campaign
+    moves the place under a running cycle; or none laid in, so the worker refuses every play."""
+    import dataclasses
+    from unittest.mock import AsyncMock
+
+    from squadops.tasks.models import TaskEnvelope
+
+    executor._artifact_vault.retrieve = AsyncMock()
+    executor._cycle_registry.get_cycle = AsyncMock(
+        return_value=SimpleNamespace(project_id="proj_001", source_context=context)
+    )
+    executor._project_registry.get_development_configuration = AsyncMock(
+        return_value=SimpleNamespace(pinned_place="f" * 64)
+    )
+    envelope = dataclasses.replace(
+        TaskEnvelope(
+            task_id="t1", agent_id="eve", cycle_id="cyc_001", pulse_id="p1",
+            project_id="proj_001", task_type="qa.run_remote_operation", correlation_id="c",
+            causation_id="ca", trace_id="tr", span_id="s",
+        ),
+        inputs={"operation_scenario": {"path": ".squadops/scenarios/criterion_C_2.json",
+                                       "document": '{"scenario_id":"C-2"}'}},
+    )  # fmt: skip
+
+    enriched = await executor._enrich_envelope(envelope, {}, [], [])
+
+    assert enriched.inputs["operation_place"] == place
+    asked = executor._project_registry.get_development_configuration.await_args_list
+    assert [a.args for a in asked] == ([("proj_001", 4)] if context is not None else [])
+
+
+async def test_an_operation_whose_cycles_configuration_cant_be_read_ends_the_run_as_infrastructure(
+    executor,
+):
+    """#3475, entered at ``_enrich_envelope``. Bug caught: the registry's error let out of the
+    dispatch unnamed, or the operation asked with no place for want of reading one, so the
+    worker's refusal reads as the Campaign's to retry when the runtime's own record is broken."""
+    import dataclasses
+    from unittest.mock import AsyncMock
+
+    from squadops.cycles.failure_attribution import TerminalKind
+    from squadops.cycles.models import DevelopmentConfigurationNotFoundError
+    from squadops.execution.execution_errors import _ExecutionError
+    from squadops.tasks.models import TaskEnvelope
+
+    executor._artifact_vault.retrieve = AsyncMock()
+    executor._cycle_registry.get_cycle = AsyncMock(
+        return_value=SimpleNamespace(
+            project_id="proj_001",
+            source_context=SimpleNamespace(development_configuration_revision=4),
+        )
+    )
+    executor._project_registry.get_development_configuration = AsyncMock(
+        side_effect=DevelopmentConfigurationNotFoundError("proj_001 has no revision 4")
+    )
+    envelope = dataclasses.replace(
+        TaskEnvelope(
+            task_id="t1", agent_id="eve", cycle_id="cyc_001", pulse_id="p1",
+            project_id="proj_001", task_type="qa.run_remote_operation", correlation_id="c",
+            causation_id="ca", trace_id="tr", span_id="s",
+        ),
+        inputs={"operation_scenario": {"path": ".squadops/scenarios/criterion_C_2.json",
+                                       "document": '{"scenario_id":"C-2"}'}},
+    )  # fmt: skip
+
+    with pytest.raises(_ExecutionError) as ended:
+        await executor._enrich_envelope(envelope, {}, [], [])
+
+    assert ended.value.terminal.kind is TerminalKind.INFRASTRUCTURE_FAILED
+    assert "cycle cyc_001's Development Configuration can't be read" in str(ended.value)
+    assert "proj_001 has no revision 4" in str(ended.value)

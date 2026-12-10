@@ -1,0 +1,11 @@
+# SIP-0109 §24ex (#3493): in a scope entry and a footprint, `**/` is zero or more directories.
+checks:
+  - id: "3493-double-star-covers-the-folders-own-files"
+    what: a scope entry or footprint pattern with a double-star directory covers a file directly in its folder as well as one below it, and nothing outside the folder (SIP-0109 §24ex)
+    container: squadops-runtime-api
+    code: |
+      from squadops.campaigns.change_request import in_footprint, outside_allowed_scope
+      pattern = ("checks/**/check_*.py",)
+      inside = [in_footprint(p, pattern) for p in ("checks/check_a.py", "checks/unit/check_a.py", "checksum/check_a.py")]
+      print(inside, outside_allowed_scope(("checks/check_a.py", "other/check_a.py"), pattern, stack=""))
+    expect: "[True, True, False] ['other/check_a.py']"

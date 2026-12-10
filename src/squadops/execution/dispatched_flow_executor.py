@@ -18,7 +18,7 @@ import functools
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import PurePosixPath
@@ -34,10 +34,14 @@ from squadops.campaigns.runner_acceptance import CandidateNotDelivered
 from squadops.capabilities.assembly_notes import ASSEMBLY_NOTES_DOCUMENT
 from squadops.capabilities.context_assembly import (
     ACCEPTANCE_WORKSPACE_FILTER,
+    ARTIFACT_CONTENTS_LIMIT_BYTES,
     INCREMENT_CANDIDATE_FILTER,
     LANDING_PRIOR_OUTPUTS,
     PRIOR_SLOT_FAILURES_KEY,
     RETAKE_CURRENT_FILES_KEY,
+    ArtifactFilter,
+    ContentsOverLimit,
+    ContentsUnavailable,
     dispatch_artifact_filter_spec,
     get_context_contract,
     manifest_surface_fragments,
@@ -47,6 +51,10 @@ from squadops.capabilities.context_assembly import (
 )
 from squadops.capabilities.handlers.build_profiles import get_profile
 from squadops.capabilities.lesson_supply import supply_the_dispatch
+from squadops.capabilities.operation_supply import OperationSupplyError, tool_request
+from squadops.capabilities.skill_stops import describe_stop
+from squadops.capabilities.skillsets import packaged_skillsets
+from squadops.capabilities.tool_checks import AgentReport, unavailable
 from squadops.capabilities.verification_scaffold_fill import SLOT_SUBJECT_DROPPED_KEY
 from squadops.cycles.build_completeness import compute_missing_required_files
 from squadops.cycles.checkpoint import RunCheckpoint
@@ -56,17 +64,25 @@ from squadops.cycles.contract_derivation import (
     derive_and_store_contract,
     find_interface_manifest,
     is_interface_manifest,
-    load_seeded_manifest_content,
+    load_recorded_manifest_content,
 )
 from squadops.cycles.correction_signature import (
     REPAIR_DROPPED_MARKER,
     REPAIR_EMPTY_MARKER,
+    REPAIR_REMOVAL_REFUSED_MARKER,
+    REPAIR_STEP_FAILED_MARKER,
     REPAIR_SUBJECT_DROPPED_MARKER,
+    REPAIR_SUITE_PASSES_ON_HEAD_MARKER,
 )
 from squadops.cycles.cycle_end import STOP_REASON_FOR_UNCOMPLETED_RUN, CycleStopReason
 from squadops.cycles.cycle_outcome import resolve_cycle_outcome
-from squadops.cycles.emission_integrity import EMISSION_FAILURE_KEY, EMISSION_STATUS_FAILED
-from squadops.cycles.failure_attribution import TerminalKind
+from squadops.cycles.deletions import DELETIONS_KEY, deleted_paths, deletion_record
+from squadops.cycles.emission_integrity import EMISSION_FAILURE_KEY, EmissionStatus, banked_as
+from squadops.cycles.failure_attribution import (
+    CONTENTS_OVER_LIMIT,
+    WORKER_UNAVAILABLE,
+    TerminalKind,
+)
 from squadops.cycles.failure_evidence import failing_cases_from_evidence
 from squadops.cycles.flow_runs import end_open_flow_runs
 from squadops.cycles.gate_decisions import record_gate_decision
@@ -82,6 +98,7 @@ from squadops.cycles.models import (
     ArtifactRef,
     Cycle,
     DerivedProfileNotFoundError,
+    DevelopmentConfigurationNotFoundError,
     FlowMode,
     GateDecision,
     GateDecisionValue,
@@ -124,14 +141,24 @@ from squadops.cycles.task_outcome import (
     TaskOutcome,
 )
 from squadops.cycles.task_plan import REPAIR_TASK_TYPES, inject_contract_inputs
-from squadops.cycles.vault_reads import retrieve_or_absent
+from squadops.cycles.vault_reads import (
+    ArtifactUnavailable,
+    retrieve_recorded,
+    unavailable_kind,
+)
 from squadops.cycles.verification_contract import VerificationContract
-from squadops.cycles.verification_normalize import normalize_task_checks
+from squadops.cycles.verification_normalize import has_blocking_failure, normalize_task_checks
 from squadops.cycles.wrapup_models import verification_evidence_summary
 from squadops.events.types import EventType
 from squadops.execution.binding_holds import BindingFill, BindingHolds
-from squadops.execution.correction_repair import CorrectionRepair
-from squadops.execution.correction_runner import CorrectionRunner
+from squadops.execution.correction_repair import CorrectionRepair, describe_failed_steps
+from squadops.execution.correction_runner import CorrectionProtocolResult, CorrectionRunner
+from squadops.execution.criterion_head_check import (
+    check_criteria_on_head,
+    refusal_entry,
+    refused_on_head,
+    store_head_check,
+)
 from squadops.execution.cycle_completion import CycleCompletion
 from squadops.execution.execution_errors import (
     _CancellationError,
@@ -152,14 +179,35 @@ from squadops.execution.product_acceptance import (
     evaluate_product_increment,
     evaluated_at_delivery,
 )
-from squadops.execution.product_suite import judge_on_product_runner
+from squadops.execution.product_suite import judge_on_product_runner, left_to_the_product_runner
 from squadops.execution.pulse_boundary_runner import PulseBoundaryRunner
 from squadops.execution.run_admission import RunAdmission
 from squadops.execution.run_completion import RunCompletion, resolve_terminal_outcome
 from squadops.execution.run_provisioning import RunInProgress, RunProvisioning
-from squadops.execution.source_checkout import seed_checkout_artifacts, task_source_repository
-from squadops.execution.source_delivery import SourceDeliveryRefused, deliver_source_change
-from squadops.execution.task_dispatcher import TaskDispatcher
+from squadops.execution.scenario_baseline import (
+    baseline_ending,
+    judge_scenario_baselines,
+    scenario_criteria_of,
+)
+from squadops.execution.setup_failure_correction import (
+    attributed_setup_failure,
+    screen_setup_failure,
+    unrepaired_reading,
+)
+from squadops.execution.skill_supply import SkillSupply
+from squadops.execution.source_checkout import (
+    pinned_place,
+    seed_checkout_artifacts,
+    task_source_repository,
+)
+from squadops.execution.source_delivery import (
+    SourceDelivery,
+    SourceDeliveryRefused,
+    deliver_source_change,
+    regression_failure,
+    regression_subject,
+)
+from squadops.execution.task_dispatcher import HandOff, TaskDispatcher
 from squadops.execution.task_naming import build_task_name
 from squadops.execution.workload_gate import GateOutcome, WorkloadGate, stored_change_request
 from squadops.memory.emergency import EMERGENCY_RESTART_OVERRIDE, restart_checkpoint
@@ -168,6 +216,8 @@ from squadops.ports.cycles.flow_execution import FlowExecutionPort
 from squadops.ports.events.noop import NoOpCycleEventBus
 from squadops.projects.models import SourceUnavailable
 from squadops.projects.source_context import ProjectSourceContext
+from squadops.projects.verification import REGRESSED as VERIFICATION_REGRESSED
+from squadops.projects.verification import RepairOf
 from squadops.projects.workspaces import SandboxUnavailable
 from squadops.sandbox.models import RevisionOrigin, WorkspaceRevision
 from squadops.stacks.scaffold import (
@@ -184,6 +234,7 @@ from squadops.stacks.verification_scaffold_emission import (
 from squadops.stacks.verification_scaffold_gate import validate_execution_readiness
 from squadops.tasks.models import (
     INPUT_REFUSAL_EVIDENCE,
+    SKILL_STOP_EVIDENCE,
     TaskEnvelope,
     TaskResult,
     TaskResultStatus,
@@ -192,7 +243,9 @@ from squadops.tasks.task_types import (
     TaskType,
     authors_qa_suite,
     authors_source,
+    corrects_only_executed_failures,
     fails_without_correction,
+    runs_an_operation,
 )
 from squadops.telemetry.context import use_correlation_context
 from squadops.telemetry.models import CorrelationContext, StructuredEvent
@@ -213,7 +266,9 @@ if TYPE_CHECKING:
     from squadops.ports.events.cycle_event_bus import CycleEventBusPort
     from squadops.ports.memory.recall import FailurePatternRecallPort
     from squadops.ports.outcomes import ProposalEvidencePort
+    from squadops.ports.projects.goal_sets import GoalSetRegistryPort
     from squadops.ports.projects.source_repository import SourceRepositoryPort
+    from squadops.ports.remote_execution import RemoteExecutionPort
     from squadops.ports.runtime.activity import RuntimeActivityPort
     from squadops.ports.runtime.assignments import AssignmentPort
     from squadops.ports.runtime.focus_lease import FocusLeasePort
@@ -226,6 +281,14 @@ logger = logging.getLogger(__name__)
 #: #870: per-entry and per-task bounds on the rejected-repair record — evidence for a
 #: prompt block, not a transcript. Three entries covers every correction attempt any
 #: profile currently budgets; 500 chars keeps a verbose check reason from bloating it.
+
+
+#: The route's answer for a played task whose correction round left its tree as it was
+#: (#3309): the task is not dispatched again. A step that runs an operation authors nothing,
+#: so its re-dispatch reads the tree it has already read. Only an accepted or kept repair
+#: changes that tree, and each of those comes with its own re-run. ``_TaskOutcomeRouter.route``
+#: takes it from there, and the dispatcher never sees this token.
+NOT_REPLAYED = "not_replayed"
 
 
 def refund_empty_emission_attempt(
@@ -268,6 +331,40 @@ def record_absent_emission(ledger: RunLedger, task_result: Any, envelope: TaskEn
             attempt=int((envelope.inputs or {}).get("prior_attempts") or 0) + 1,
         )
     )
+
+
+def _what_the_empty_round_was(protocol: CorrectionProtocolResult) -> str:
+    """What a refunded round produced, for its log line (#998, #3020): a repair step that failed
+    with no classification saying a retry repeats it, named with its error, or an emission with no
+    content, named by its signatures. Never the second for the first."""
+    if protocol.repair_failed_refundable:
+        return (
+            f"{REPAIR_STEP_FAILED_MARKER} ({describe_failed_steps(protocol.repair_failed_refundable)})"
+            " with no classification saying a retry repeats it"
+        )
+    signatures = ", ".join(protocol.empty_emission_signatures) or "signature unreported"
+    return f"the repair emitted no content ({signatures})"
+
+
+def _what_ended_the_run(protocol: CorrectionProtocolResult, attempt: int, max_attempts: int) -> str:
+    """The rest of a rewind's or an abort's failure reason (#3020): the round it was decided on,
+    the attempts it leaves unspent, the classification it acted on, the first sentence of its
+    rationale, and the plan delta that records it. Both paths end the run, and the bare path said
+    none of this. A round that banked no delta says so."""
+    unspent = max(max_attempts - attempt, 0)
+    clause = (
+        f": the correction decision ended the run at round {attempt} of {max_attempts}, "
+        f"leaving {unspent} attempt{'' if unspent == 1 else 's'} unspent"
+    )
+    record = protocol.decision_record
+    if not record:
+        return clause + "; no plan delta recorded the decision"
+    rationale = str(record.get("rationale") or "").strip()
+    first = rationale.split(". ")[0].rstrip(".") if rationale else ""
+    clause += f"; classification {record.get('classification') or 'unrecorded'}"
+    if first:
+        clause += f'; "{first}"'
+    return clause + f" (see {record.get('artifact_id')})"
 
 
 def _carry_retake_suite(
@@ -465,6 +562,15 @@ class _Correction:
     #: #994: task ids whose repair was accepted and stored this run — a rewind after one
     #: discards known-good state, so the correction policy is told.
     accepted_repair_task_ids: set[str] = dataclasses.field(default_factory=set)
+    #: SIP-0109 §24do (#2933): qa task ids whose emission has had its one refusal for a criterion
+    #: passing on the head. Kept here, not read from the carry, which keeps its last three entries.
+    refused_on_head: set[str] = dataclasses.field(default_factory=set)
+    #: §24do: the head's reading of the emission about to be accepted, by task id, taken before
+    #: its acceptance and recorded after its collection (``_fail_if_criteria_pass_on_head``).
+    head_readings: dict[str, Any] = dataclasses.field(default_factory=dict)
+    #: SIP-0117 R5.32 (#3200): the played tasks that have had their one correction for a setup
+    #: failure attributed to the candidate.
+    setup_failure_repaired: set[str] = dataclasses.field(default_factory=set)
 
 
 @dataclasses.dataclass
@@ -543,6 +649,21 @@ class RunState:
     authored: tuple[Any, Any] = (None, None)
 
 
+#: Where a router keeps a hand-off's admission between its verdict and its routing (#3000).
+_ADMITTED = "admitted_hand_off"
+
+
+@dataclasses.dataclass
+class _RunnerReading:
+    """The product runner's reading of one failed attempt (#2818), taken while it is admitted."""
+
+    #: The runner's pass, accepted as the task's verdict.
+    accepted: TaskResult | None = None
+    #: Otherwise the runner's reading in place of the image's (#2877), or the head's refusal of
+    #: its pass (§24do); ``None`` when the runner read nothing, and the agent's result stands.
+    judged: TaskResult | None = None
+
+
 @dataclasses.dataclass(frozen=True)
 class _TaskOutcomeRouter:
     """One task's routing of its failed attempts, built once per task by ``_execute_task``.
@@ -606,41 +727,87 @@ class _TaskOutcomeRouter:
             ledger=ledger,
         )
 
+    async def admit(self, result) -> tuple[TaskResult, _RunnerReading]:
+        """One failed attempt, admitted and read on the product's runner: the first step of its
+        routing. Returns the admitted result and the runner's reading of it."""
+        # #1323: authorize BEFORE holding. The held result is the base the repair
+        # overlay is built from (``_try_accept_patch``) and the source the triage
+        # bank stores (#971) — both must see the same authorized set, or a path
+        # the producer may not write is admitted here and the repair that fixes
+        # it is refused at storage for touching it.
+        # #2949: the product runner reads the admitted result before it is banked, so the bank's
+        # marker says what the attempt was: handed off when the runner's pass is accepted.
+        reading = _RunnerReading()
+        admitted = await self.executor._admit_failed_emission(
+            result,
+            self.envelope,
+            self.cycle,
+            self.run_id,
+            self.state.produced.all_artifact_refs,
+            bound_record=self.state.ownership.bound_record,
+            compliance_counter=self.state.ownership.compliance_counter,
+            read_hand_off=lambda taken: self.read_on_product_runner(taken, reading),
+        )
+        return admitted, reading
+
+    async def hand_off_accepted(self, result) -> bool:
+        """The dispatcher's ``HandOff.accepted`` (#3000): whether the product's runner passed the
+        suite the qa image left to it, and the pass was accepted on the head.
+
+        The dispatcher asks before it routes the attempt, so the task's signals end on this
+        verdict. The admission and the reading are the routing's own first step: they are kept
+        for ``route``, which is called next with the same reply and takes them from here, so
+        nothing is admitted or run twice."""
+        admitted = await self.admit(result)
+        self.held[_ADMITTED] = (result, admitted)
+        return admitted[1].accepted is not None
+
     async def route(self, result):
         """The dispatcher's ``handle_task_outcome``: route one failed attempt."""
         _envelope, _enriched, _holder = self.envelope, self.enriched, self.held
         _next_action, _record_task_evidence = self.next_action, self.record_evidence
         executor, state, cycle, run_id = self.executor, self.state, self.cycle, self.run_id
         interface_manifest, ledger = self.interface_manifest, self.ledger
-        # #1323: authorize BEFORE holding. The held result is the base the repair
-        # overlay is built from (``_try_accept_patch``) and the source the triage
-        # bank stores (#971) — both must see the same authorized set, or a path
-        # the producer may not write is admitted here and the repair that fixes
-        # it is refused at storage for touching it.
-        result = await executor._admit_failed_emission(
-            result,
-            _envelope,
-            cycle,
-            run_id,
-            state.produced.all_artifact_refs,
-            bound_record=state.ownership.bound_record,
-            compliance_counter=state.ownership.compliance_counter,
-        )
+        kept = _holder.pop(_ADMITTED, None)
+        if kept is not None and kept[0] is result:
+            # #3000: a hand-off's verdict was read before routing (``hand_off_accepted``).
+            result, reading = kept[1]
+        else:
+            result, reading = await self.admit(result)
         _holder["result"] = result
         if ledger is not None:
             record_absent_emission(ledger, result, _envelope)
-        # #2818: a product's suite failing only ``tests_pass`` in the qa image is run again on
-        # the product's own runner, after its configured setup; a pass there judges the task.
-        judged = await executor._judged_on_product_runner(
-            result, _envelope, _enriched, cycle, run_id
-        )
-        if judged is not None:
+        if reading.accepted is not None:
             _record_task_evidence(result)
-            _holder["patched_result"] = judged
+            _holder["patched_result"] = reading.accepted
             state.correction.accepted_repair_task_ids.add(_envelope.task_id)
             return "accept_patch"
+        judged = reading.judged
+        if judged is not None:
+            # #2877: the qa image couldn't run the suite; the correction loop reads the product
+            # runner's reading of it, not the image's "not run".
+            result = judged
+            _holder["result"] = result
         action = await _next_action(result, _envelope, _enriched, _holder)
-        while action == KEEP_PROGRESS:
+        while action in (KEEP_PROGRESS, NOT_REPLAYED):
+            if action == NOT_REPLAYED:
+                # #3309: the round's repair wrote no file, or was refused, so the candidate's
+                # tree is the one this play read. Playing it again reads the same thing (the
+                # 2.9 window's case 1: two repairs that wrote nothing, two replays). The
+                # reading in hand is routed as the replay's would have been, and the attempt
+                # is recorded as a re-dispatched one is (#379).
+                _record_task_evidence(result)
+                if attributed_setup_failure(result.outputs):
+                    # R5.32 spends one correction on a setup failure, and this was it. The
+                    # play is given back unverified, and its kept attribution says what
+                    # became of the repair. No repair was accepted, so the task is not
+                    # recorded as holding one (#994).
+                    told = state.correction.rejection_carry.get(_envelope.task_id) or [""]
+                    _holder["patched_result"] = unrepaired_reading(result, told[-1])
+                    return "accept_patch"
+                # An executed failure stands, and is the next round's: the budget ends it.
+                action = await _next_action(result, _envelope, _enriched, _holder)
+                continue
             # #1522: the repair made progress and broke nothing (``retest_reduction``). It
             # becomes accepted state, and the retest's failure (the task run on the kept
             # tree) is routed as the next round's: nothing is re-dispatched. Every round
@@ -665,6 +832,8 @@ class _TaskOutcomeRouter:
             # before, it rode the first attempt's envelope and had none.
             # §3.6: a re-dispatch whose binding sections are incomplete holds the run here, at
             # the task's boundary, until re-supply completes it (#2178).
+            # SIP-0116 §7: and it is handed its skills again, from the kept copy.
+            await executor._skill_supply.hand(cycle, _envelope, _enriched)
             await executor._binding_holds.supplied(
                 run_id,
                 cycle,
@@ -691,6 +860,61 @@ class _TaskOutcomeRouter:
             # carries no validation_result/test_result → nothing is recorded.
             _record_task_evidence(result)
         return action
+
+    async def read_on_product_runner(
+        self, result: TaskResult, reading: _RunnerReading
+    ) -> EmissionStatus:
+        """#2818: a product's suite failing only ``tests_pass`` in the qa image is run again on the
+        product's own runner, after its configured setup; a pass there judges the task. #2877: a
+        suite the image couldn't run is read there whatever else failed. SIP-0109 §24do: the
+        runner's pass is the emission's, read on the head before it is accepted, as an emission
+        the agent reported succeeded is.
+
+        The reading goes into ``reading``. The return is what the bank marks the emission
+        (#2949): handed off when the qa image left the suite to the product's runner and the
+        runner's pass is accepted, so the hand-off never reads as a failure the runner then
+        passed. Failed otherwise, as before: the runner failed the suite or couldn't run it, the
+        pass was refused on the head, or the image ran the suite and failed it (#2818's missing
+        dependency), which is a failed attempt the runner overruled, not a hand-off."""
+        # Read off the image's own row before the runner's reading is laid over it.
+        handed_off = left_to_the_product_runner(result)
+        judged = await self.executor._judged_on_product_runner(
+            result, self.envelope, self.enriched, self.cycle, self.run_id
+        )
+        if judged is not None and judged.status == TaskResultStatus.SUCCEEDED:
+            screened = await self.screen(judged)
+            if screened.status == TaskResultStatus.SUCCEEDED:
+                reading.accepted = judged
+                return EmissionStatus.HANDED_OFF if handed_off else EmissionStatus.FAILED
+            judged = screened
+        reading.judged = judged
+        return EmissionStatus.FAILED
+
+    async def screen(self, result: TaskResult) -> TaskResult:
+        """The dispatcher's ``screen_success``, and the router's for a pass on the product's
+        runner: ``result`` before it is accepted, or the failure it is refused as (§24do)."""
+        executor, state, cycle = self.executor, self.state, self.cycle
+        screened = await executor._screen_on_head(
+            result, self.envelope, self.enriched, cycle, self.run_id, state
+        )
+        if screened.status != TaskResultStatus.SUCCEEDED or not runs_an_operation(
+            str(self.envelope.task_type)
+        ):
+            return screened
+        # SIP-0117 R5.32 (#3200): a played scenario whose setup failed, read for whether the
+        # failure is the candidate's own before its play is accepted as unverified.
+        budget = cycle.resolved_config().get("max_correction_attempts", 2)
+        return await screen_setup_failure(
+            screened,
+            self.envelope,
+            self.enriched,
+            cycle,
+            vault=executor._artifact_vault,
+            repository=executor._source_repository,
+            registry=executor._project_registry,
+            spent=state.correction.setup_failure_repaired,
+            correction_left=state.correction.counter["n"] < budget,
+        )
 
     def record_evidence(self, task_result) -> None:
         # The body is shared with the fan-out path (#1148) — see ``record_task_evidence``.
@@ -732,6 +956,34 @@ def _flow_run_tags_for(cycle: Cycle) -> list[str]:
         increment_id=cycle.increment_id,
         kind=cycle.kind,
         replay_of=replay.source_run_id if replay else None,
+    )
+
+
+def _contents_unavailable(envelope: TaskEnvelope, missing: ContentsUnavailable) -> _ExecutionError:
+    """#3120: the run ends ``infrastructure_failed``, a fault outside the work, when a file of a
+    task's tree can't be read from the vault, classified by how the retrieval failed."""
+    return _ExecutionError(
+        f"task {envelope.task_id} ({envelope.task_type}) can't be handed its tree: {missing}",
+        terminal=RunTerminalDecision(
+            kind=TerminalKind.INFRASTRUCTURE_FAILED,
+            termination_reason=str(missing),
+            failure_classification=missing.kind,
+            task_id=envelope.task_id,
+        ),
+    )
+
+
+def _contents_refused(envelope: TaskEnvelope, refused: ContentsOverLimit) -> _ExecutionError:
+    """#3118: the run ends ``input_refused`` when a task's tree is past its resolution's limit,
+    classified ``contents_over_limit``. Its envelope would be the same at every dispatch."""
+    return _ExecutionError(
+        f"task {envelope.task_id} ({envelope.task_type}) can't be handed its tree: {refused}",
+        terminal=RunTerminalDecision(
+            kind=TerminalKind.INPUT_REFUSED,
+            termination_reason=str(refused),
+            failure_classification=CONTENTS_OVER_LIMIT,
+            task_id=envelope.task_id,
+        ),
     )
 
 
@@ -788,6 +1040,19 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         source_repository: SourceRepositoryPort | None = None,
         sandbox: ExecutionSandboxPort | None = None,
         route_renderer: RouteRenderer | None = None,
+        # SIP-0117 (#3053, #3044): how the runtime itself reaches a worker. ``None``: no remote
+        # execution is bound here, and a scenario's reading is not executed.
+        remote_execution: RemoteExecutionPort | None = None,
+        # SIP-0116 §8 (#3036): read at dispatch for an operation task's tool. Required at the
+        # factory; ``None``: no worker tool is available, and such a task's run ends, naming it.
+        worker_registry: Any | None = None,
+        # #3235: each agent's own report of the remote execution it binds, read at dispatch for
+        # the agent an operation task goes to. Required at the factory; ``None``: no worker
+        # tool is available, and such a task's run ends, naming it.
+        agent_report: AgentReport | None = None,
+        # SIP-0115 §5.2: the goal sets a goal-set Campaign's proposal reads. Required at the
+        # factory, the roots' seam. ``None``: such a proposal's run fails, naming it.
+        goal_set_registry: GoalSetRegistryPort | None = None,
         run_completion: RunCompletion | None = None,
         correction_runner: CorrectionRunner | None = None,
         pulse_boundary_runner: PulseBoundaryRunner | None = None,
@@ -801,6 +1066,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         # SIP-0109 §9.2: the campaign a cycle belongs to hears its increment gate open. A
         # campaign cycle run by an executor without one fails at that gate, loudly.
         self._campaign_registry = campaign_registry
+        self._goal_set_registry = goal_set_registry
         # SIP-0109 §10: what a campaign does when one of its cycles ends (CycleCompletion).
         self._campaign_progress = campaign_progress
         # SIP-0109 §9.3 (#1802, #1928): whether a launch is allowed now, which a run start
@@ -811,6 +1077,8 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         # as it was, for the startup re-attach (SIP-0109 §24am), never recorded as ended.
         self._stopping = False
         self._artifact_vault = artifact_vault
+        # SIP-0116 §7: each dispatch is handed its skills from its cycle's kept copy.
+        self._skill_supply = SkillSupply(artifact_vault)
         self._queue = queue
         self._reply_router = reply_router
         self._squad_profile = squad_profile
@@ -849,6 +1117,12 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         # module never imports the held-out scenarios' package (SIP-0113 §4.1). ``None``: none, so
         # each route a profile names is read ``blocked_unverified``.
         self._route_renderer = route_renderer
+        # SIP-0117 (#3053, #3044): the runtime's own way to a worker, straight into the registry
+        # the worker routes serve. A scenario criterion's baseline is read on it before
+        # development, and its readings at an increment's delivery.
+        self._remote_execution = remote_execution
+        self._worker_registry = worker_registry
+        self._agent_report = agent_report
         self._cancelled: set[str] = set()
         # SIP-0097 §6.4: run-completion collaborator (terminal path). Plain
         # injected collaborator with a default composed from this executor's
@@ -897,6 +1171,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             ),
             failure_recall=failure_recall,
             hold=lambda *args, **kw: self._binding_holds.supplied(*args, **kw),
+            skills=self._skill_supply,
         )
         self._correction_runner = correction_runner or CorrectionRunner(
             cycle_registry=cycle_registry,
@@ -919,6 +1194,9 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             reexecute_repaired_suite=(
                 lambda *args, **kw: self._correction_runner.reexecute_repaired_suite(*args, **kw)
             ),
+            reexecute_operation=(
+                lambda *args, **kw: self._correction_runner.reexecute_operation(*args, **kw)
+            ),
             enforce_frozen_ownership=lambda *args, **kw: self._enforce_frozen_ownership(
                 *args, **kw
             ),
@@ -928,6 +1206,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             enforce_compliance_budget=lambda *args, **kw: self._enforce_compliance_budget(
                 *args, **kw
             ),
+            read_repaired_suite_on_head=lambda *args: self._read_repaired_suite_on_head(*args),
         )
         # SIP-0097 §6.2: pulse-boundary collaborator (boundary verification +
         # bounded repair loop). LLM observability is event-emission-only per
@@ -940,6 +1219,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             store_artifact=lambda *args, **kw: self._store_artifact(*args, **kw),
             failure_recall=failure_recall,
             hold=lambda *args, **kw: self._binding_holds.supplied(*args, **kw),
+            skills=self._skill_supply,
         )
         # SIP-0097 §6.6: per-run pulse summaries live on the RunLedger created
         # in execute_run() and passed explicitly; multi-workload forwarding
@@ -1180,6 +1460,69 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         *,
         reentry: bool = False,
     ) -> None:
+        """Execute a full cycle (``_execute_workloads``), and end it when its execution raises
+        outside a run.
+
+        #2931: ``execute_run`` maps every failure inside a run to a terminal status, but the loop
+        around the runs (re-entry's position lookup, the forwarding rebuild, a gate's reading)
+        had no handler. An exception there escaped to the campaign launcher, which only logged it,
+        so a re-attached run stayed ``running`` with no owner and its campaign waited with no row.
+        Now the cycle's latest run, when still live, is failed with the escape named, and the cycle
+        ends ``run_failed`` through the completion boundary, so its campaign hears it and acts as
+        on any failed run. The exception is raised on, so it is still logged where it was. A
+        cancellation, and a failure while the process is stopping (#1929, left for the re-attach),
+        are left as they were."""
+        try:
+            await self._execute_workloads(cycle_id, first_run_id, profile_id, reentry=reentry)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if not self._stopping:
+                await self._end_escaped_cycle(cycle_id, exc)
+            raise
+
+    async def _end_escaped_cycle(self, cycle_id: str, exc: Exception) -> None:
+        """Fail the cycle's live run and end the cycle ``run_failed`` (#2931). Never raises: a
+        failure here is logged beside the escape it was ending."""
+        registry = self._cycle_registry
+        if registry is None:
+            return
+        try:
+            if await registry.get_cycle_end(cycle_id) is not None:
+                return  # it ended before the escape: nothing is left to end
+            runs = [
+                r
+                for r in await registry.list_runs(cycle_id)
+                if r.status != RunStatus.CANCELLED.value
+            ]
+            if not runs:
+                return
+            latest = max(runs, key=lambda r: r.run_number)
+            if latest.status in (RunStatus.RUNNING.value, RunStatus.QUEUED.value):
+                await self._safe_transition(
+                    latest.run_id,
+                    RunStatus.FAILED,
+                    failure_reason=(
+                        f"the cycle's execution raised outside a run: {type(exc).__name__}: {exc}"
+                    ),
+                )
+            ended = await registry.get_run(latest.run_id)
+            await self._cycle_completion.end(cycle_id, ended, CycleStopReason.RUN_FAILED)
+            logger.error(
+                "cycle_execution_escaped_and_ended",
+                extra={"cycle_id": cycle_id, "run_id": latest.run_id, "error": type(exc).__name__},
+            )
+        except Exception:
+            logger.exception("cycle_execution_escape_not_ended", extra={"cycle_id": cycle_id})
+
+    async def _execute_workloads(
+        self,
+        cycle_id: str,
+        first_run_id: str,
+        profile_id: str | None = None,
+        *,
+        reentry: bool = False,
+    ) -> None:
         """Execute a full cycle by iterating over workload_sequence.
 
         ``reentry`` is an adapter-internal keyword extension, as ``execute_run``'s
@@ -1262,6 +1605,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         # #1507 step 3: every way the loop ends names why, and meets CycleCompletion after it.
         run = None
         stopped_because = CycleStopReason.SEQUENCE_COMPLETED
+        ending_detail: str | None = None
         while i < len(workload_sequence):
             workload_entry = workload_sequence[i]
             # #1922: the first gate of a re-entry reads the decision already recorded on it.
@@ -1348,6 +1692,24 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                     run = await self._cycle_registry.get_run(run.run_id)  # type: ignore[union-attr]
                     stopped_because = CycleStopReason.RUN_CANCELLED
                     break
+                except ArtifactUnavailable as unread:
+                    # #3128 (SIP-0109 §24ei): the gate couldn't read an artifact the run's record
+                    # names. That is the vault's fault and says nothing about the plan, so the
+                    # cycle ends as the environment's, naming the artifact, and never as a plan
+                    # rejected for want of what was never read.
+                    logger.error(
+                        "inter_workload_gate_input_unavailable",
+                        extra={
+                            "cycle_id": cycle_id,
+                            "run_id": current_run_id,
+                            "gate": gate_name,
+                            "artifact_id": unread.artifact_id,
+                            "kind": unread.kind,
+                        },
+                    )
+                    stopped_because = CycleStopReason.GATE_INPUT_UNAVAILABLE
+                    ending_detail = str(unread)
+                    break
                 except Exception:
                     # #2213: every raise in the gate is a defect, and one here used to escape a
                     # task nothing awaits, leaving the campaign waiting with no row. The cycle
@@ -1408,7 +1770,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
 
         # #1507 step 3: the completion boundary — one CycleEnd for every way the cycle ended.
         if run is not None:
-            await self._cycle_completion.end(cycle_id, run, stopped_because)
+            await self._cycle_completion.end(cycle_id, run, stopped_because, detail=ending_detail)
 
     @staticmethod
     def _typed_workload_position(run, workload_sequence, non_cancelled) -> int | None:
@@ -1755,15 +2117,29 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         an unreadable artifact degrades the re-roll context to reasons-only,
         never blocks the re-roll.
         """
-        for ref_id in tuple(run.artifact_refs or ()):
-            got = await retrieve_or_absent(self._artifact_vault, ref_id)
-            if got is None:
-                continue
-            ref, content_bytes = got
-            if (
+        return await self._run_artifact_text(
+            run,
+            lambda ref: (
                 ref.filename == "implementation_plan.yaml"
                 or getattr(ref, "artifact_type", None) == "control_implementation_plan"
-            ):
+            ),
+        )
+
+    async def _load_run_merge_decisions(self, run: Run) -> str | None:
+        """The run's ``merge_decisions.yaml`` content, or None when it wrote none: what the
+        plan-review tier reads a proposer's escalated brief conflict from (SIP-0109 §24ee)."""
+        return await self._run_artifact_text(
+            run, lambda ref: ref.filename == "merge_decisions.yaml"
+        )
+
+    async def _run_artifact_text(self, run: Run, matches: Callable[[Any], bool]) -> str | None:
+        """The text of the first of ``run``'s artifacts ``matches`` holds for, or None."""
+        for ref_id in tuple(run.artifact_refs or ()):
+            # #3128: a ref the vault can't return is never read as "not the one asked for".
+            ref, content_bytes = await retrieve_recorded(
+                self._artifact_vault, ref_id, what="an artifact of the run its gate reads"
+            )
+            if matches(ref):
                 return content_bytes.decode(errors="replace")
         return None
 
@@ -1781,6 +2157,17 @@ class DispatchedFlowExecutor(FlowExecutionPort):
     # keeps the composition MECHANICS (the I/O and the merge point) with zero
     # task-type opinions of its own; adding a per-task input is a registry
     # edit beside the capability code, never an executor diff.
+
+    async def _contents_within_limit(
+        self, envelope: TaskEnvelope, stored_artifacts: list[tuple[str, ArtifactRef]]
+    ) -> dict[str, str]:
+        """The correction loop's re-resolution (RC3), ending the run by name past the limit."""
+        try:
+            return await self._resolve_artifact_contents(envelope.task_type, stored_artifacts)
+        except ContentsOverLimit as e:
+            raise _contents_refused(envelope, e) from e
+        except ContentsUnavailable as e:
+            raise _contents_unavailable(envelope, e) from e
 
     async def _resolve_artifact_contents(
         self,
@@ -1816,17 +2203,18 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         if not filter_spec:
             return {}
 
-        # #971: a FAILED emission is never workspace input, for any caller. Unlike the
+        # #971: a banked emission is never workspace input, for any caller. Unlike the
         # repair-candidate exclusion below this one is unconditional and takes no flag —
         # a candidate is merely unaccepted (the correction loop legitimately reads its
         # own accumulation), whereas an emission that failed its checks is known-bad.
         # Storing it is a triage instrument (#971); letting it compose a workspace would
         # feed known-bad bytes to the next task and, on the acceptance workspace, into
-        # the assembled deliverable.
+        # the assembled deliverable. A handed-off one (#2949) is the qa image's copy of a
+        # suite whose accepted copy is stored as the task's own.
         stored_artifacts = [
             (art_id, ref)
             for art_id, ref in stored_artifacts
-            if ref.metadata.get("emission_status") != EMISSION_STATUS_FAILED
+            if banked_as(ref.metadata.get("emission_status")) is None
         ]
 
         if not include_repair_candidates:
@@ -1836,28 +2224,17 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 if ref.metadata.get("producing_task_type", "") not in REPAIR_TASK_TYPES
             ]
 
-        producing_tasks = set(filter_spec.get("by_producing_task", []))
-        type_filter = set(filter_spec.get("by_type", []))
-        type_fallback = set(filter_spec.get("by_type_fallback", []))
+        # The selection rule is the filter's own (``ArtifactFilter.selects``), which the size
+        # preflight reads too (#2889). Fallback types reach artifacts with no provenance
+        # (e.g., injected plan refs).
+        selection = ArtifactFilter.from_spec(filter_spec)
+        selected_ids = [
+            art_id
+            for art_id, ref in stored_artifacts
+            if selection.selects(ref.metadata.get("producing_task_type", ""), ref.artifact_type)
+        ]
 
-        selected_ids: list[str] = []
-        for art_id, ref in stored_artifacts:
-            producing_task = ref.metadata.get("producing_task_type", "")
-            if producing_task and producing_task in producing_tasks:
-                selected_ids.append(art_id)
-            elif producing_task and producing_task in type_filter:
-                # by_type filter applies to all artifacts with matching type
-                pass  # handled below
-            elif not producing_task and ref.artifact_type in type_fallback:
-                # Fallback for artifacts without provenance (e.g., injected plan refs)
-                selected_ids.append(art_id)
-
-            # by_type: match artifact_type regardless of producing_task
-            if type_filter and ref.artifact_type in type_filter:
-                if art_id not in selected_ids:
-                    selected_ids.append(art_id)
-
-        # Resolve content (D3: 512KB limit). Per filename, later-in-order wins
+        # Resolve content (D3). Per filename, later-in-order wins
         # (RC3: the latest correction attempt supersedes earlier ones) with ONE
         # exception (#881): a scaffold-seeded artifact never shadows produced
         # content. The run's artifact list is a log, not a manifest — a resumed
@@ -1866,39 +2243,41 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         # back to the skeleton. Frozen files exist only as seeded artifacts and
         # are unaffected; among seeded versions the latest still wins.
         contents: dict[str, str] = {}
+        sizes: dict[str, int] = {}
         seeded_holder: set[str] = set()
-        total_bytes = 0
-        limit = 512 * 1024
 
+        selected_refs = dict(stored_artifacts)
         for art_id in selected_ids:
             try:
                 ref, content_bytes = await self._artifact_vault.retrieve(art_id)
-                decoded = content_bytes.decode(errors="replace")
-                total_bytes += len(content_bytes)
-                if total_bytes > limit:
-                    logger.warning(
-                        "Artifact content limit exceeded (%d bytes) for %s, "
-                        "stopping pre-resolution",
-                        total_bytes,
-                        task_type,
-                    )
-                    break
-                is_seeded = bool(ref.metadata.get("scaffold_seeded"))
-                if is_seeded and ref.filename in contents and ref.filename not in seeded_holder:
-                    continue
-                contents[ref.filename] = decoded
-                if is_seeded:
-                    seeded_holder.add(ref.filename)
-                else:
-                    seeded_holder.discard(ref.filename)
-            except Exception:
-                logger.warning(
-                    "Failed to retrieve artifact %s for build task %s",
-                    art_id,
+            except Exception as e:  # noqa: BLE001 - every way it failed is named, never skipped
+                # #3120: a task handed the tree without this file reads the rest as the whole.
+                raise ContentsUnavailable(
                     task_type,
-                    exc_info=True,
-                )
+                    art_id,
+                    getattr(selected_refs.get(art_id), "filename", "an unnamed file"),
+                    unavailable_kind(e),
+                    e,
+                ) from e
+            is_seeded = bool(ref.metadata.get("scaffold_seeded"))
+            if is_seeded and ref.filename in contents and ref.filename not in seeded_holder:
+                continue
+            contents[ref.filename] = content_bytes.decode(errors="replace")
+            sizes[ref.filename] = len(content_bytes)
+            if is_seeded:
+                seeded_holder.add(ref.filename)
+            else:
+                seeded_holder.discard(ref.filename)
 
+        # #2612: a path whose latest accepted entry is a removal holds no file in the workspace,
+        # whichever filter selected an earlier copy of it (the checkout's seed, a prior write).
+        for path in deleted_paths(stored_artifacts):
+            contents.pop(path, None)
+            sizes.pop(path, None)
+        # #3118: the tree as the task is handed it, each file once. A task handed part of a tree
+        # reads it as the whole, so a tree past the limit is refused, never cut short.
+        if sum(sizes.values()) > ARTIFACT_CONTENTS_LIMIT_BYTES:
+            raise ContentsOverLimit(task_type, sum(sizes.values()), len(sizes))
         return contents
 
     async def _resolve_assembly_notes(
@@ -1914,7 +2293,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         Three rules, all of them the reason this does not simply read
         ``artifact_contents``:
 
-        * A **failed** emission is never notes (#971) — the same unconditional rule the
+        * A **banked** emission is never notes (#971) — the same unconditional rule the
           workspace composer applies. A builder attempt that failed its checks may still
           have written a notes file; rendering it would hand the test author a fact from
           an emission the framework rejected.
@@ -1932,7 +2311,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         for art_id, ref in stored_artifacts:
             if PurePosixPath(str(ref.filename)).name != ASSEMBLY_NOTES_DOCUMENT:
                 continue
-            if ref.metadata.get("emission_status") == EMISSION_STATUS_FAILED:
+            if banked_as(ref.metadata.get("emission_status")) is not None:
                 continue
             if ref.metadata.get("producing_task_type", "") in REPAIR_TASK_TYPES:
                 continue
@@ -1940,11 +2319,12 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         if latest is None:
             return None
         art_id, ref = latest
-        try:
-            _ref, content_bytes = await self._artifact_vault.retrieve(art_id)
-        except Exception:
-            logger.warning("assembly notes %s could not be retrieved", art_id, exc_info=True)
-            return None
+        # #3128: optional means the builder may write none, which the record above settles.
+        # Notes it did write and the vault can't return are a fault outside the work: the test
+        # author is never handed "there were none" for notes that exist.
+        _ref, content_bytes = await retrieve_recorded(
+            self._artifact_vault, art_id, what=f"the builder's {ASSEMBLY_NOTES_DOCUMENT}"
+        )
         text = content_bytes.decode(errors="replace").strip()
         if not text:
             # An empty file is not context. Rendering the heading over nothing would tell
@@ -2044,6 +2424,11 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 state.produced.stored_artifacts,
             )
 
+        # #3044 2b: each scenario the plan plays is read on the accepted baseline before any
+        # work starts. A resumed run read it before it stopped.
+        if not checkpoint:
+            await self._judge_scenario_baselines(cycle, run_id, plan)
+
         # #683 (SIP-0096 §14): wrap-up tasks consume the CycleOutcome — inject
         # the structured evidence ONCE per wrap-up run into state.produced.prior_outputs, so
         # every wrap-up prompt shows the basis (summary) and the closeout
@@ -2118,7 +2503,17 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         if cycle.source_context is not None and any(
             authors_source(e.task_type) or authors_qa_suite(e.task_type) for e in plan
         ):
-            await self._deliver_source_change(cycle, run_id, state.produced)
+            await self._deliver_source_change(
+                cycle,
+                run_id,
+                state,
+                plan=plan,
+                profile=profile,
+                flow_run_id=flow_run_id,
+                interface_manifest=interface_manifest,
+                budget_guard=_budget_guard,
+                ledger=ledger,
+            )
 
     async def _execute_task(
         self,
@@ -2158,6 +2553,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             # the time budget). In the loop this was `continue`; as a method it is the
             # same statement — this task is done, the run moves on.
             return
+        await self._require_tool_available(envelope)
 
         # Enrich envelope with chain context and dispatch
         authored_contract, authored_manifest = state.authored
@@ -2198,6 +2594,10 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 flow_run_id=flow_run_id,
                 task_run_id=task_run_id,
                 handle_task_outcome=router.route,
+                hand_off=HandOff(
+                    left=left_to_the_product_runner, accepted=router.hand_off_accepted
+                ),
+                screen_success=router.screen,
             )
         except Exception:
             # Correction aborted (raised inside dispatch_with_retry). Record the
@@ -2216,6 +2616,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         await self._after_task_success(
             state,
             envelope,
+            enriched,
             result,
             task_idx=task_idx,
             plan=plan,
@@ -2234,7 +2635,11 @@ class DispatchedFlowExecutor(FlowExecutionPort):
     ) -> None:
         """SIP-0110 §0.9, §3.6 (#2681): memory's sections composed for this dispatch, on the envelope
         as it goes out (``enriched``), and disclosed as its exposure. One that can't be read, bound
-        or fitted holds the run here, at the task's boundary, until re-supply completes it."""
+        or fitted holds the run here, at the task's boundary, until re-supply completes it.
+
+        SIP-0116 §7: its skills are handed first, from its cycle's kept copy, so the prompt
+        memory measures already carries them and lessons are given what they leave."""
+        await self._skill_supply.hand(cycle, envelope, enriched)
         await self._binding_holds.supplied(
             run_id,
             cycle,
@@ -2280,6 +2685,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         self,
         state: RunState,
         envelope: TaskEnvelope,
+        enriched: TaskEnvelope,
         result: TaskResult,
         *,
         task_idx: int,
@@ -2318,6 +2724,12 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         state.authored = await self._bind_authored_manifest(
             cycle, run_id, state.produced.stored_artifacts, state.authored
         )
+
+        # #2890 (SIP-0109 §24cz), §24do: a repository-backed increment's criterion files, now
+        # stored, as read on the campaign branch's head before the run goes on to deliver. The
+        # reading is recorded; a file that passes there fails the run (an emission's first pass
+        # was refused before it was accepted, so this is the pass after it, or one nothing read).
+        await self._fail_if_criteria_pass_on_head(envelope, enriched, cycle, run_id, state)
 
         # ----------------------------------------------------------
         # SIP-0070: Pulse boundary evaluation (after task, before gate)
@@ -2394,8 +2806,12 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             return None
 
         for ref_id in plan_refs:
+            # #3128: a forwarded ref the vault can't return ends the run by name. Read as
+            # "not the plan", the run would go on to static task steps without it.
+            ref, content_bytes = await retrieve_recorded(
+                self._artifact_vault, ref_id, what="a planning artifact forwarded to the run"
+            )
             try:
-                ref, content_bytes = await self._artifact_vault.retrieve(ref_id)
                 if ref.filename == "implementation_plan.yaml" or (
                     hasattr(ref, "artifact_type")
                     and ref.artifact_type == "control_implementation_plan"
@@ -2445,8 +2861,11 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             return None
 
         for ref_id in plan_refs:
+            # #3128: as the plan's loader. Read as "no manifest", the run would skip its skeleton.
+            ref, content_bytes = await retrieve_recorded(
+                self._artifact_vault, ref_id, what="a planning artifact forwarded to the run"
+            )
             try:
-                ref, content_bytes = await self._artifact_vault.retrieve(ref_id)
                 if ref.filename == SEEDED_MANIFEST_FILENAME or (
                     getattr(ref, "artifact_type", None) == MANIFEST_ARTIFACT_TYPE
                 ):
@@ -2555,30 +2974,39 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             registry=self._project_registry,
         )
 
-    async def _deliver_source_change(self, cycle: Cycle, run_id: str, produced: Any) -> None:
+    async def _deliver_source_change(
+        self,
+        cycle: Cycle,
+        run_id: str,
+        state: RunState,
+        *,
+        plan: list[TaskEnvelope],
+        profile: SquadProfile | None,
+        flow_run_id: str | None,
+        interface_manifest: Any,
+        budget_guard: Callable[[], None],
+        ledger: RunLedger,
+    ) -> None:
         """Verify the run's change against the inherited baseline and capture it when accepted
-        (``source_delivery``). Its evidence is the run's whether or not it is accepted; a
-        candidate that regressed or that nothing verified fails the run with it."""
-        try:
-            delivery = await deliver_source_change(
+        (``source_delivery``). Its evidence is the run's whether or not it is accepted. A
+        candidate that regressed gets one repair round from the run's correction budget, and is
+        delivered again (#2613); one that regressed after it, or that nothing verified, fails the
+        run with it."""
+        produced = state.produced
+        delivery = await self._verify_source_change(cycle, run_id, produced)
+        if delivery.verification.verdict == VERIFICATION_REGRESSED:
+            delivery = await self._repair_source_regression(
+                delivery,
                 cycle,
                 run_id,
-                produced.stored_artifacts,
-                vault=self._artifact_vault,
-                registry=self._project_registry,
-                repository=self._source_repository,
-                sandbox=self._sandbox,
+                state,
+                plan=plan,
+                profile=profile,
+                flow_run_id=flow_run_id,
+                interface_manifest=interface_manifest,
+                budget_guard=budget_guard,
+                ledger=ledger,
             )
-        except (
-            SourceDeliveryRefused,
-            SourceUnavailable,
-            SandboxUnavailable,
-            InheritedBaselineNotFoundError,
-        ) as e:
-            raise _ExecutionError(f"source delivery: {e}") from e
-        produced.all_artifact_refs.extend(delivery.artifact_ids)
-        if self._cycle_registry is not None:
-            await self._cycle_registry.append_artifact_refs(run_id, delivery.artifact_ids)
         if delivery.captured_commit is None:
             raise _ExecutionError(
                 f"source delivery: the product's own checks: {delivery.verification.summary()}"
@@ -2596,6 +3024,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                     sandbox=self._sandbox,
                     route_renderer=self._route_renderer,
                     read_profile=self._derived_profile_for,
+                    remote_execution=self._remote_execution,
                 )
             except (
                 ProductAcceptanceRefused,
@@ -2606,6 +3035,149 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             produced.all_artifact_refs.append(evaluation)
             if self._cycle_registry is not None:
                 await self._cycle_registry.append_artifact_refs(run_id, (evaluation,))
+
+    async def _verify_source_change(
+        self, cycle: Cycle, run_id: str, produced: Any, *, repair_of: RepairOf | None = None
+    ) -> SourceDelivery:
+        """One delivery of the run's candidate, its evidence appended to the run's."""
+        try:
+            delivery = await deliver_source_change(
+                cycle,
+                run_id,
+                produced.stored_artifacts,
+                vault=self._artifact_vault,
+                registry=self._project_registry,
+                repository=self._source_repository,
+                sandbox=self._sandbox,
+                repair_of=repair_of,
+            )
+        except (
+            SourceDeliveryRefused,
+            SourceUnavailable,
+            SandboxUnavailable,
+            InheritedBaselineNotFoundError,
+        ) as e:
+            raise _ExecutionError(f"source delivery: {e}") from e
+        produced.all_artifact_refs.extend(delivery.artifact_ids)
+        if self._cycle_registry is not None:
+            await self._cycle_registry.append_artifact_refs(run_id, delivery.artifact_ids)
+        return delivery
+
+    async def _repair_source_regression(
+        self,
+        delivery: SourceDelivery,
+        cycle: Cycle,
+        run_id: str,
+        state: RunState,
+        *,
+        plan: list[TaskEnvelope],
+        profile: SquadProfile | None,
+        flow_run_id: str | None,
+        interface_manifest: Any,
+        budget_guard: Callable[[], None],
+        ledger: RunLedger,
+    ) -> SourceDelivery:
+        """#2613 (SIP-0112 H.20): one repair round for a regressed candidate, then its delivery.
+
+        The round is the plan's own correction chain, entered where an in-plan failure enters it
+        (``_dispatch_correction_protocol``): the same budget check, the same counter, the same
+        analyze, decide and repair. Its failed result is the regression as the product's runner
+        read it (``regression_failure``), on the plan's last source author. A ``patch`` whose
+        repair wrote files is stored as that task's own, and the candidate built from it is
+        delivered again: verified, and captured when accepted. That verification is the round's
+        verdict, so the in-plan verifier (``_try_accept_patch``) doesn't run here.
+
+        Raises:
+            _ExecutionError: The budget is spent; the round decided anything but a patch, or its
+                repair wrote nothing. Each names the regressed verification's checks. A
+                repaired candidate that regresses again, or that can't run a check it owes
+                (``RepairOf``), is returned uncaptured, and fails the run there.
+        """
+        verification = delivery.verification
+        regressed = f"source delivery: the product's own checks: {verification.summary()}"
+        subject = regression_subject(plan)
+        max_corrections = cycle.resolved_config().get("max_correction_attempts", 2)
+        counter = state.correction.counter
+        if subject is None or counter["n"] >= max_corrections:
+            raise _ExecutionError(
+                f"{regressed}; no repair round: the run's correction budget "
+                f"({max_corrections}) is spent"
+            )
+        produced = state.produced
+        authored_contract, authored_manifest = state.authored
+        enriched = await self._enrich_envelope(
+            subject,
+            produced.prior_outputs,
+            produced.all_artifact_refs,
+            produced.stored_artifacts,
+            interface_manifest=interface_manifest or authored_manifest,
+            run_derived_contract=authored_contract,
+        )
+        # Not recorded on the ledger as a task's rows: the verification records are the evidence,
+        # and a passing re-verification writes no row that would supersede them.
+        failure = regression_failure(subject.task_id, verification)
+        round_ = await self._dispatch_correction_protocol(
+            failure,
+            subject,
+            cycle,
+            run_id,
+            correction_counter=counter,
+            correction_signature_state=state.correction.signature_state,
+            scaffold_enforcement_carry=state.ownership.enforcement_carry,
+            prior_outputs=produced.prior_outputs,
+            all_artifact_refs=produced.all_artifact_refs,
+            stored_artifacts=produced.stored_artifacts,
+            completed_task_ids=state.checkpoint.completed_task_ids,
+            plan_delta_refs=state.checkpoint.plan_delta_refs,
+            profile=profile,
+            flow_run_id=flow_run_id,
+            enriched_envelope=enriched,
+            interface_manifest=interface_manifest,
+            budget_guard=budget_guard,
+            repair_rejection_carry=state.correction.rejection_carry,
+            repair_dispute_carry=state.correction.dispute_carry,
+            accepted_repair_task_ids=state.correction.accepted_repair_task_ids,
+            ledger=ledger,
+        )
+        protocol = round_.protocol
+        if protocol.correction_path != "patch":
+            raise _ExecutionError(
+                f"{regressed}; the repair round decided {protocol.correction_path!r}"
+            )
+        if protocol.repair_dropped:
+            raise _ExecutionError(
+                f"{regressed}; the repair round's writes were refused: "
+                + "; ".join(f"{d['path']}: {d['reason']}" for d in protocol.repair_dropped)
+            )
+        if protocol.emission_empty or not (protocol.repair_artifacts or protocol.repair_deletions):
+            raise _ExecutionError(f"{regressed}; the repair round wrote no file of the product")
+        # #2612: a removal the repair makes is stored with its files, and the next delivery
+        # judges the candidate without the file: its verification names it in changed_paths.
+        await self._store_accepted_artifacts(
+            protocol.repair_artifacts,
+            None,
+            subject,
+            cycle,
+            run_id,
+            produced.all_artifact_refs,
+            produced.stored_artifacts,
+            bound_record=state.ownership.bound_record,
+            compliance_counter=state.ownership.compliance_counter,
+            deletions=protocol.repair_deletions,
+        )
+        logger.info(
+            "source regression repaired in correction round %d of %d (task %s): delivering the "
+            "repaired candidate again (#2613)",
+            round_.attempt + 1,
+            max_corrections,
+            subject.task_id,
+        )
+        return await self._verify_source_change(
+            cycle,
+            run_id,
+            produced,
+            repair_of=RepairOf(delivery.artifact_ids[0], tuple(verification.blocking)),
+        )
 
     async def _seed_verification_scaffold_artifacts(
         self,
@@ -2756,14 +3328,15 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         # The completed run the caller already fetched — re-reading it here would add a
         # registry round-trip per gate for a value the loop is holding.
         for ref_id in tuple(run.artifact_refs or ()):
-            got = await retrieve_or_absent(self._artifact_vault, ref_id)
-            if got is None:
-                continue
-            ref, content_bytes = got
+            # #3128: as ``_run_artifact_text``. Read as absent, an unreadable manifest sent the
+            # reader to the seeded one, or to "no manifest".
+            ref, content_bytes = await retrieve_recorded(
+                self._artifact_vault, ref_id, what="an artifact of the run its gate reads"
+            )
             if is_interface_manifest(ref):
                 return content_bytes.decode(errors="replace")
 
-        return await load_seeded_manifest_content(
+        return await load_recorded_manifest_content(
             self._artifact_vault, cycle.execution_overrides.get("plan_artifact_refs")
         )
 
@@ -2840,9 +3413,11 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         is fixed" needs no mid-run invalidation rule — and a second derivation inside one run
         would be a moving target, which is the #494 stale-binding class by construction.
 
-        Never raises. A manifest that cannot derive is already a winnability finding, so the
-        gate rejects it with the deriver's own reason (``contract_derives``, attributed to
-        infrastructure by M6) rather than this seam inventing a second verdict.
+        A manifest that cannot derive is already a winnability finding, so the gate rejects it
+        with the deriver's own reason (``contract_derives``, attributed to infrastructure by M6)
+        rather than this seam inventing a second verdict. It raises for one thing only (#3128):
+        the manifest, or the contract just stored, can't be read from the vault. That says
+        nothing about the manifest, and the run ends by name.
         """
 
         contract, _manifest = current
@@ -2855,7 +3430,9 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             return current
 
         try:
-            _, manifest_bytes = await self._artifact_vault.retrieve(manifest_id)
+            _, manifest_bytes = await retrieve_recorded(
+                self._artifact_vault, manifest_id, what="the interface manifest the run authored"
+            )
             manifest_content = manifest_bytes.decode(errors="replace")
             contract_ref = await derive_and_store_contract(
                 self._artifact_vault,
@@ -2864,7 +3441,11 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 cycle_id=cycle.cycle_id,
                 run_id=run_id,
             )
-            _, contract_bytes = await self._artifact_vault.retrieve(contract_ref)
+            _, contract_bytes = await retrieve_recorded(
+                self._artifact_vault,
+                contract_ref,
+                what="the contract derived from the run's manifest",
+            )
             derived = VerificationContract.from_yaml(contract_bytes.decode(errors="replace"))
             manifest = InterfaceManifest.from_yaml(manifest_content)
             # On the run's own ref list, like any other output: it is then visible in
@@ -2873,6 +3454,10 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             # workload. A contract only this loop knew about would bind the plan and then
             # vanish at the gate.
             await self._cycle_registry.append_artifact_refs(run_id, (contract_ref,))
+        except ArtifactUnavailable:
+            # #3128: the vault's fault is no finding about the manifest. The gate's "cannot
+            # derive" would send the squad to re-roll a design that was never read.
+            raise
         except Exception:
             logger.warning(
                 "Could not derive a contract from the manifest authored by run %s; the "
@@ -2900,7 +3485,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         ``ref`` overrides that lookup with a contract the run itself derived from an
         authored manifest (#796) — the same artifact, arriving on a different rail.
         Returns the contract, or ``None`` when no ref is seeded (author mode) or the
-        seeded ref is unreadable/unparseable. A seeded-but-broken ref is NOT silently
+        seeded ref doesn't parse. A seeded-but-broken ref is NOT silently
         treated as author mode — ``_is_bind_mode`` stays true, so the plan-validation
         net records a rejection rather than letting the run fall through unverified
         (the stale-binding class, SIP §10)."""
@@ -2911,8 +3496,13 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         ref_id = ref[0] if isinstance(ref, (list, tuple)) and ref else ref
         if not isinstance(ref_id, str):
             return None
+        # #3128: a contract the vault can't return is the vault's fault and ends the run, or the
+        # gate's cycle, by name. One that is read and doesn't parse is still rejected by
+        # bind-mode validation.
+        _, content_bytes = await retrieve_recorded(
+            self._artifact_vault, ref_id, what="the verification contract the cycle is bound to"
+        )
         try:
-            _, content_bytes = await self._artifact_vault.retrieve(ref_id)
             contract = VerificationContract.from_yaml(content_bytes.decode(errors="replace"))
         except Exception:
             logger.warning(
@@ -2970,6 +3560,48 @@ class DispatchedFlowExecutor(FlowExecutionPort):
 
         return False
 
+    async def _require_tool_available(self, envelope: TaskEnvelope) -> None:
+        """SIP-0116 §8 (#3036): an operation task's tool is read available again as it is
+        dispatched, since a worker can go offline after the cycle was created. One that isn't
+        ends the run ``infrastructure_failed``, classified ``worker_unavailable`` and naming the
+        tool, rather than running to an unverified verdict. Every other task is not asked.
+
+        #3235: the agent the task goes to is read again too, by its own report. An agent that
+        was recreated without the provider after the cycle was created binds no port, and its
+        task ends here as the environment's, never as an unverified check the candidate carries."""
+        operation = envelope.inputs.get("operation")
+        if not runs_an_operation(str(envelope.task_type)) or not isinstance(operation, Mapping):
+            return
+        try:
+            tool = tool_request(packaged_skillsets(), operation)
+        except OperationSupplyError:
+            # The handler refuses the task with this reason, as a supplier it can't vouch for.
+            return
+        why = await unavailable(
+            tool,
+            agent_id=envelope.agent_id,
+            worker_registry=self._worker_registry,
+            sandbox_client=self._sandbox,
+            remote_execution=self._remote_execution,
+            agent_report=self._agent_report,
+            # The agent has just finished a task or is about to take this one. A heartbeat it
+            # is late with says nothing of its port, so what it last said decides.
+            agent_heard_from_now=False,
+            # #3475: and a worker holding the place the cycle's pinned configuration names.
+            place=await self._pinned_place(envelope.cycle_id),
+        )
+        if why is not None:
+            raise _ExecutionError(
+                f"task {envelope.task_id} runs tool {tool.id} ({tool.provider}, at "
+                f"{tool.location}), and no provider can run it now: {why}",
+                terminal=RunTerminalDecision(
+                    kind=TerminalKind.INFRASTRUCTURE_FAILED,
+                    termination_reason=f"tool {tool.id} at {tool.location}: {why}",
+                    failure_classification=WORKER_UNAVAILABLE,
+                    task_id=envelope.task_id,
+                ),
+            )
+
     async def _inject_wrapup_evidence(
         self, plan: list[TaskEnvelope], cycle: Cycle, prior_outputs: dict[str, Any]
     ) -> None:
@@ -2995,7 +3627,51 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 exc_info=True,
             )
 
+    async def _pinned_place(self, cycle_id: str) -> str:
+        """The place ``cycle_id``'s pinned Development Configuration names (#3475), or empty for
+        a cycle on no repository-backed product or a Project that pins none. A revision that
+        can't be read ends the run as infrastructure, naming it: an operation is never asked
+        with no place for want of reading one, and the work isn't at fault."""
+        if self._cycle_registry is None or self._project_registry is None:
+            return ""
+        cycle = await self._cycle_registry.get_cycle(cycle_id)
+        try:
+            return await pinned_place(
+                self._project_registry, cycle.project_id, cycle.source_context
+            )
+        except DevelopmentConfigurationNotFoundError as e:
+            raise _ExecutionError(
+                f"cycle {cycle_id}'s Development Configuration can't be read for the place its "
+                f"operations play on: {e}",
+                terminal=RunTerminalDecision(kind=TerminalKind.INFRASTRUCTURE_FAILED),
+            ) from e
+
     async def _enrich_envelope(
+        self,
+        envelope: TaskEnvelope,
+        prior_outputs: dict[str, Any],
+        all_artifact_refs: list[str],
+        stored_artifacts: list[tuple[str, ArtifactRef]],
+        interface_manifest: Any = None,
+        run_derived_contract: Any = None,
+    ) -> TaskEnvelope:
+        """:meth:`_enriched_envelope`, with a tree past its resolution's limit ending the run by
+        name (#3118): it would be past it at every dispatch, and is never cut short."""
+        try:
+            return await self._enriched_envelope(
+                envelope,
+                prior_outputs,
+                all_artifact_refs,
+                stored_artifacts,
+                interface_manifest=interface_manifest,
+                run_derived_contract=run_derived_contract,
+            )
+        except ContentsOverLimit as e:
+            raise _contents_refused(envelope, e) from e
+        except ContentsUnavailable as e:
+            raise _contents_unavailable(envelope, e) from e
+
+    async def _enriched_envelope(
         self,
         envelope: TaskEnvelope,
         prior_outputs: dict[str, Any],
@@ -3114,6 +3790,23 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 include_repair_candidates=False,
                 filter_spec=workspace_filter.to_spec(),
             )
+            scenario = envelope.inputs.get("operation_scenario")
+            if runs_an_operation(envelope.task_type) and isinstance(scenario, Mapping):
+                # #3044: a scenario's declaration is the framework's file, laid into the tree its
+                # operation stages as the approved change request froze it. That tree is staged
+                # for the play and is never the delivered candidate (§24es, #3468).
+                workspace_files = {
+                    **(workspace_files or {}),
+                    scenario["path"]: scenario["document"],
+                }
+                # #3475: the place the cycle's pinned configuration names, which the operation's
+                # request pins and a worker holding another refuses.
+                extra_inputs["operation_place"] = await self._pinned_place(envelope.cycle_id)
+                # #3049: the tree the operation stages, the scenario's file in it, is what the
+                # port carries, so it is held to the same limit here and never refused there.
+                staged = sum(len(str(text).encode()) for text in workspace_files.values())
+                if staged > ARTIFACT_CONTENTS_LIMIT_BYTES:
+                    raise ContentsOverLimit(envelope.task_type, staged, len(workspace_files))
             if workspace_files:
                 extra_inputs["acceptance_workspace_files"] = workspace_files
             # #734 Slice A: cut a revision from the EXACT post-filter mapping
@@ -3271,13 +3964,12 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         for art_id in checkpoint.artifact_refs:
             if art_id not in all_artifact_refs:
                 all_artifact_refs.append(art_id)
-            try:
-                ref, _ = await self._artifact_vault.retrieve(art_id)
-                stored_artifacts.append((art_id, ref))
-            except Exception:
-                logger.warning(
-                    "Failed to restore artifact %s from checkpoint", art_id, exc_info=True
-                )
+            # #3128: a resumed run that drops one of its checkpoint's files hands later tasks
+            # a tree without it, which they read as the whole.
+            ref, _ = await retrieve_recorded(
+                self._artifact_vault, art_id, what="an artifact the run's checkpoint names"
+            )
+            stored_artifacts.append((art_id, ref))
         self._cycle_event_bus.emit(
             EventType.CHECKPOINT_RESTORED,
             entity_type="run",
@@ -3311,16 +4003,12 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         for art_id in seed_artifact_refs:
             if art_id in all_artifact_refs:
                 continue
-            try:
-                ref, _ = await self._artifact_vault.retrieve(art_id)
-                stored_artifacts.append((art_id, ref))
-                all_artifact_refs.append(art_id)
-            except Exception:
-                logger.warning(
-                    "Failed to seed artifact %s for build-only run",
-                    art_id,
-                    exc_info=True,
-                )
+            # #3128: a seed the vault can't return is never left out of the run's tree.
+            ref, _ = await retrieve_recorded(
+                self._artifact_vault, art_id, what="an artifact the run is seeded with"
+            )
+            stored_artifacts.append((art_id, ref))
+            all_artifact_refs.append(art_id)
 
     async def _handle_task_outcome(
         self,
@@ -3378,6 +4066,10 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 re-rolls its artifacts and clobbers the repair).
             "break_correction" — correction handled without re-run (governance
                 "continue": advance without repair), advance to next task.
+            ``NOT_REPLAYED`` — (#3309) a correction round that left the tree of a task that
+                runs an operation as it was. ``_TaskOutcomeRouter.route`` gives a setup failure's
+                play back unverified and routes an executed failure as the next round's, so the
+                dispatcher never sees this token and the candidate is not played again.
             ``KEEP_PROGRESS`` — (#1522) a ``patch`` correction whose retest made progress
                 and broke nothing (``retest_reduction``, #2306); ``_route_outcome`` stores the kept
                 repair and routes the retest's failure as the next round's, so the
@@ -3398,6 +4090,19 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 + "; ".join(str(e) for e in refused),
                 terminal=RunTerminalDecision(
                     kind=TerminalKind.INPUT_REFUSED, task_id=envelope.task_id
+                ),
+            )
+        # SIP-0116 §17o: the task's model answered with a stop one of its skills declares. A
+        # retry asks for the refused thing again and a repair has no defect to mend, so the
+        # run ends here, carrying the stop for whoever continues from it.
+        stopped = (result.execution_evidence or {}).get(SKILL_STOP_EVIDENCE)
+        if stopped:
+            raise _ExecutionError(
+                f"Task {envelope.task_id} ({envelope.task_type}) was {describe_stop(stopped)}",
+                terminal=RunTerminalDecision(
+                    kind=TerminalKind.SKILL_STOPPED,
+                    task_id=envelope.task_id,
+                    skill_stop=dict(stopped),
                 ),
             )
         outcome = (result.outputs or {}).get("outcome_class") if result.outputs else None
@@ -3449,7 +4154,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             ledger=ledger,
         )
 
-        return await self._route_correction_path(
+        action = await self._route_correction_path(
             round_,
             result,
             envelope,
@@ -3472,6 +4177,12 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             compliance_counter=compliance_counter,
             ledger=ledger,
         )
+        if action == "continue" and runs_an_operation(envelope.task_type):
+            # #3309: every "continue" a correction round answers means its repair is not in
+            # the tree. For a step that authors nothing, a re-dispatch would read that tree
+            # again.
+            return NOT_REPLAYED
+        return action
 
     def _carry_facts_to_the_next_attempt(
         self,
@@ -3612,6 +4323,20 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 f"{envelope.task_type} task {envelope.task_id} failed (no correction): "
                 f"{result.error}"
             )
+        # SIP-0117 R5.1: a remote operation is corrected by repairing the application, which
+        # is a remedy only for an assertion that executed and failed. Without one there is
+        # nothing a developer's edit could fix.
+        # R5.32 (#3200) adds one case: a setup failure the six conditions attribute to the
+        # candidate, which the screen refused with its attribution on the result.
+        if (
+            corrects_only_executed_failures(envelope.task_type)
+            and not has_blocking_failure(result.outputs)
+            and not attributed_setup_failure(result.outputs)
+        ):
+            raise _ExecutionError(
+                f"{envelope.task_type} task {envelope.task_id} failed with no executed "
+                f"failure to repair (no correction): {result.error}"
+            )
         return None
 
     async def _dispatch_correction_protocol(
@@ -3728,7 +4453,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             # file and never converged. Fall back to the enriched copy for task
             # types with no build-artifact filter (non-build corrections unchanged).
             artifact_contents=(
-                await self._resolve_artifact_contents(envelope.task_type, stored_artifacts)
+                await self._contents_within_limit(envelope, stored_artifacts)
                 or ((enriched_envelope.inputs if enriched_envelope is not None else {}) or {}).get(
                     "artifact_contents"
                 )
@@ -3808,11 +4533,11 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                         )
                     )
                 logger.warning(
-                    "correction attempt %d refunded (round s%02d): the repair emitted no content "
-                    "(%s), so the round is re-taken rather than spent (refund %d of %d, #1053/#998)",
+                    "correction attempt %d refunded (round s%02d): %s, so the round is re-taken "
+                    "rather than spent (refund %d of %d, #1053/#998/#3020)",
                     attempt,
                     round_seq,
-                    ", ".join(protocol.empty_emission_signatures) or "signature unreported",
+                    _what_the_empty_round_was(protocol),
                     correction_counter["empty_refunds"],
                     max_corrections,
                 )
@@ -3838,12 +4563,73 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             _record_repair_rejection(
                 repair_rejection_carry,
                 envelope.task_id,
-                f"correction attempt {attempt}: {REPAIR_EMPTY_MARKER} "
+                (
+                    f"correction attempt {attempt}: {REPAIR_STEP_FAILED_MARKER} ("
+                    + describe_failed_steps(protocol.repair_failed_refundable)
+                    + ") — nothing was applied, verified or retested"
+                )
+                if protocol.repair_failed_refundable
+                else f"correction attempt {attempt}: {REPAIR_EMPTY_MARKER} "
                 f"({', '.join(protocol.empty_emission_signatures) or 'signature unreported'})"
                 " — nothing was applied, verified or retested",
             )
             _carry_retake_suite(result, envelope, enriched_envelope)
             return "continue"
+        if protocol.repair_failed_spent and correction_path == "patch":
+            # #3020: a repair step failed in a way a retry repeats (a missing scripted answer, for
+            # one). It is a repair that failed, not an absent one, so the round is spent, as a
+            # refused patch's is, and the next one is told the step and its error.
+            logger.warning(
+                "correction attempt %d spent (round s%02d): %s (%s), and a retry repeats it (#3020)",
+                attempt,
+                round_seq,
+                REPAIR_STEP_FAILED_MARKER,
+                describe_failed_steps(protocol.repair_failed_spent),
+            )
+            # A mixed round: another step emitted files. The round was one attempt at the failure,
+            # so they are not applied either (#2664's reading of a refusal beside an emission),
+            # and the entry says which.
+            discarded = sorted(
+                str(a.get("name")) for a in protocol.repair_artifacts if isinstance(a, dict)
+            )
+            _record_repair_rejection(
+                repair_rejection_carry,
+                envelope.task_id,
+                f"correction attempt {attempt}: {REPAIR_STEP_FAILED_MARKER} ("
+                + describe_failed_steps(protocol.repair_failed_spent)
+                + ") — nothing was applied, verified or retested, and a retry repeats it"
+                + (
+                    "; the files the round's other steps emitted were not applied either ("
+                    + ", ".join(discarded)
+                    + "): the round was one attempt at the failure"
+                    if discarded
+                    else ""
+                ),
+            )
+            _carry_retake_suite(result, envelope, enriched_envelope)
+            return "continue"
+        if protocol.repair_failed_refundable and not protocol.emission_empty:
+            # #3020: a mixed round. A step failed with no classification saying a retry repeats
+            # it, and another step emitted files, which go on to verification as the round's
+            # repair. The failed step is named in the log and told to the next round. The entry
+            # does not open with the marker: these files may be applied, so the plan_defect rule
+            # must not read the round as unapplied (``repair_not_applied_in_round``).
+            logger.warning(
+                "correction attempt %d (round s%02d): beside the files its other steps emitted, "
+                "%s (%s); those files are verified as the round's repair (#3020)",
+                attempt,
+                round_seq,
+                REPAIR_STEP_FAILED_MARKER,
+                describe_failed_steps(protocol.repair_failed_refundable),
+            )
+            _record_repair_rejection(
+                repair_rejection_carry,
+                envelope.task_id,
+                f"correction attempt {attempt}: beside the files its other steps emitted, "
+                f"{REPAIR_STEP_FAILED_MARKER} ("
+                + describe_failed_steps(protocol.repair_failed_refundable)
+                + ") — those files are verified as the round's repair, without that step's part",
+            )
         if protocol.repair_dropped and correction_path == "patch":
             # #2521: every file the repair emitted was one its grant excludes, so nothing reached
             # the tree. The round is spent — it was not refunded above, since the repair emitted
@@ -3859,6 +4645,19 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 )
                 + ") — nothing was applied, verified or retested; the fix belongs in files the "
                 "repair may write, or the plan's grant is wrong",
+            )
+            return "continue"
+        if protocol.repair_deletions and correction_path == "patch":
+            # #2612 (SIP-0112 H.23): the verifier and the retest judge the workspace overlaid with
+            # the repair's files, which can't hold a removal, so accepting one would store a tree
+            # no verdict was about (SIP-0107 §20). Spent, as a dropped patch is, and named.
+            _record_repair_rejection(
+                repair_rejection_carry,
+                envelope.task_id,
+                f"correction attempt {attempt}: {REPAIR_REMOVAL_REFUSED_MARKER} ("
+                + ", ".join(protocol.repair_deletions)
+                + ") — nothing was applied, verified or retested; inside the plan a repair "
+                "changes files, and a removal belongs in the task's own emission",
             )
             return "continue"
         if protocol.repair_subject_dropped and correction_path == "patch":
@@ -3878,9 +4677,13 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         if correction_path == "abort":
             raise _ExecutionError(
                 f"Correction protocol decided to abort after {envelope.task_type} failure"
+                + _what_ended_the_run(protocol, attempt, max_corrections)
             )
         elif correction_path == "rewind":
-            raise _ExecutionError(f"Rewinding to checkpoint after {envelope.task_type} failure")
+            raise _ExecutionError(
+                f"Rewinding to checkpoint after {envelope.task_type} failure"
+                + _what_ended_the_run(protocol, attempt, max_corrections)
+            )
         elif correction_path == "patch":
             # #374/#389 (pure-behavioral): the verdict is the re-executed check,
             # never an LLM judgment (the validate_repair step was removed, #556).
@@ -4073,6 +4876,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             stored_artifacts,
             bound_record=bound_record,
             compliance_counter=compliance_counter,
+            deletions=(result.outputs or {}).get(DELETIONS_KEY) or (),
         )
 
         # Chain outputs by role
@@ -4115,6 +4919,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         *,
         bound_record: Any = None,
         compliance_counter: dict[str, int] | None = None,
+        deletions: Iterable[str] = (),
     ) -> None:
         """Store a task's artifacts as the run's accepted state (producing_task_type metadata).
 
@@ -4122,6 +4927,10 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         kept mid-loop (#1522), which stores without completing the task or
         checkpointing. ``outputs`` is what the §5.5 guard reads: a set carrying
         ``persisted_revision_id`` is a verified candidate, and enforcement may not change it.
+
+        ``deletions`` (#2612) are the product paths the task removed, each judged by its handler
+        against its view and grant. Each is recorded after the files, as a removal of that path
+        under the task (``cycles.deletions``).
         """
         # SIP-0100 2.4: on a scaffold-bound run, a producer's emission of a scaffold-frozen path
         # has its content restored to the bound scaffold bytes (D2 authority) — the producer
@@ -4157,7 +4966,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 f"set it evaluated (evaluated={mismatch[0]}, stored={mismatch[1]}) — SIP-0107 §20"
             )
         new_refs: list[str] = []
-        for art in artifacts:
+        for art in [*artifacts, *(deletion_record(path) for path in dict.fromkeys(deletions))]:
             ref = await self._store_artifact(
                 art,
                 cycle,
@@ -4195,9 +5004,10 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         it passes. The kept set is recorded for #994's rewind guard, as an accepted patch is,
         since a rewind re-authors from the checkpoint and cannot preserve it.
         """
+        kept_outputs = holder.pop(KEPT_OUTPUTS_KEY)
         await self._store_accepted_artifacts(
             holder.pop(KEPT_ARTIFACTS_KEY),
-            holder.pop(KEPT_OUTPUTS_KEY),
+            kept_outputs,
             envelope,
             cycle,
             run_id,
@@ -4205,6 +5015,9 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             state.produced.stored_artifacts,
             bound_record=state.ownership.bound_record,
             compliance_counter=state.ownership.compliance_counter,
+            # #2612: the failed task's removals are part of the candidate kept; its retest's
+            # result, which the next round starts from, carries none.
+            deletions=(kept_outputs or {}).get(DELETIONS_KEY) or (),
         )
         state.correction.accepted_repair_task_ids.add(envelope.task_id)
         authored_contract, authored_manifest = state.authored
@@ -4254,16 +5067,12 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         # Resolve PRD content — if prd_ref is an artifact ID, fetch the
         # actual content so handlers receive the PRD text, not just the ID.
         prd_content = cycle.prd_ref
-        if prd_content and prd_content.startswith("art_") and self._artifact_vault:
-            try:
-                _, raw = await self._artifact_vault.retrieve(prd_content)
-                prd_content = raw.decode("utf-8", errors="replace")
-            except Exception:
-                logger.warning(
-                    "Failed to resolve PRD artifact %s, falling back to ID",
-                    prd_content,
-                    exc_info=True,
-                )
+        if prd_content and prd_content.startswith("art_"):
+            # #3128: handlers were handed the artifact's id as the PRD's text when this failed.
+            _, raw = await retrieve_recorded(
+                self._artifact_vault, prd_content, what="the cycle's PRD"
+            )
+            prd_content = raw.decode("utf-8", errors="replace")
         if not prd_content:
             prd_content = await self._resolve_prd_from_project(cycle.project_id)
         if prd_content and prd_content != cycle.prd_ref:
@@ -4609,8 +5418,189 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             run_id=run_id,
             sandbox=self._sandbox,
             projects=self._project_registry,
+            repository=self._source_repository,
             read_profile=self._derived_profile_for,
         )
+
+    async def _screen_on_head(
+        self,
+        result: TaskResult,
+        envelope: TaskEnvelope,
+        enriched: TaskEnvelope,
+        cycle: Any,
+        run_id: str,
+        state: RunState,
+    ) -> TaskResult:
+        """SIP-0109 §24do (#2933): an emission the qa task reported succeeded, its criterion files
+        read on the campaign branch's head before it is accepted (§24cz's check, moved ahead of the
+        acceptance). A pass there says the test can't tell this run's work from its absence, never
+        that the head meets the criterion, so the first is refused to the suite's author: the
+        emission becomes the failure the correction loop routes to ``qa.test_repair`` (the locus
+        reads the head's reading), spending a repair round, and the next round is told which files
+        passed on which head, as §24dh's is.
+
+        The allowance is one refusal per task. Once it's spent, here or by §24dh refusing a repair
+        of the task, the emission goes on unread, and ``_fail_if_criteria_pass_on_head`` reads it
+        once it's stored. A check that doesn't apply or can't run refuses nothing (§24cz), and
+        nothing here writes the record."""
+        task_id = envelope.task_id
+        if self._head_refusal_spent(task_id, state):
+            return result
+        emitted = {
+            str(a.get("name")): str(a.get("content") or "")
+            for a in (result.outputs or {}).get("artifacts") or ()
+            if isinstance(a, dict) and a.get("name")
+        }
+        check = await self._read_criteria_on_head(
+            envelope, enriched, cycle, run_id, state.produced.stored_artifacts, repaired=emitted
+        )
+        if check is None or not check.already_met:
+            # The reading, or that none could be taken, for the step after the collection.
+            state.correction.head_readings[task_id] = check
+            return result
+        state.correction.refused_on_head.add(task_id)
+        attempt = int(envelope.inputs.get("prior_attempts") or 0) + 1
+        _record_repair_rejection(
+            state.correction.rejection_carry,
+            task_id,
+            refusal_entry(envelope.task_type, attempt, check),
+        )
+        logger.warning(
+            "criterion head check %s: refused to the suite's author: %s pass on the head %s "
+            "(SIP-0109 §24do)",
+            task_id,
+            check.passing_files(),
+            check.head_commit[:12],
+        )
+        return refused_on_head(result, check)
+
+    @staticmethod
+    def _head_refusal_spent(task_id: str, state: RunState) -> bool:
+        """Whether the task has had its one refusal for passing on the head: its emission's
+        (§24do), or a repair of it (§24dh, read from the carry)."""
+        return task_id in state.correction.refused_on_head or any(
+            REPAIR_SUITE_PASSES_ON_HEAD_MARKER in str(e)
+            for e in state.correction.rejection_carry.get(task_id) or ()
+        )
+
+    async def _fail_if_criteria_pass_on_head(
+        self,
+        envelope: TaskEnvelope,
+        enriched: TaskEnvelope,
+        cycle: Any,
+        run_id: str,
+        state: RunState,
+    ) -> None:
+        """#2890 (SIP-0109 §24cz), §24do: the qa task's criterion files on the campaign branch's
+        head, once its emission is stored. The screen's reading of that emission is used where it
+        took one, so the head runs once. Otherwise it is read now: the allowance was spent, or the
+        emission was accepted through a repair, which no screen sees.
+
+        A reading in which nothing passed is recorded (``criterion_head_check``). A pass fails the
+        run with no terminal kind: the campaign reads an ordinary failure, repairs it and counts
+        it, and no record tells the next proposal the head meets the criterion (§24dh's backstop,
+        now every path's). A check that doesn't apply or can't run leaves the run to proceed."""
+        task_id = envelope.task_id
+        if task_id in state.correction.head_readings:
+            check = state.correction.head_readings.pop(task_id)
+        else:
+            check = await self._read_criteria_on_head(
+                envelope, enriched, cycle, run_id, state.produced.stored_artifacts
+            )
+        if check is None:
+            return
+        if not check.already_met:
+            await store_head_check(cycle, run_id, check, self._artifact_vault)
+            return
+        passing = ", ".join(check.already_met)
+        head = check.head_commit[:12]
+        if self._head_refusal_spent(task_id, state):
+            raise _ExecutionError(
+                f"{passing}: after the suite was refused for passing on the head, it still passes "
+                f"on {head}, so it can't tell this run's work from its absence, and nothing shows "
+                "the head meets it (SIP-0109 §24dh, §24do)"
+            )
+        raise _ExecutionError(
+            f"{passing}: the suite, accepted through a repair the head check didn't read, passes "
+            f"on the campaign branch's head {head} without this run's work, so it can't tell the "
+            "work from its absence, and nothing shows the head meets it (SIP-0109 §24do)"
+        )
+
+    async def _read_repaired_suite_on_head(
+        self,
+        envelope: TaskEnvelope,
+        enriched: TaskEnvelope,
+        cycle: Any,
+        run_id: str,
+        stored_artifacts: list[tuple[str, ArtifactRef]],
+        repaired: Mapping[str, str],
+    ) -> Any:
+        """#2933 (SIP-0109 §24dh): a repair's criterion files on the head, before it's accepted."""
+        return await self._read_criteria_on_head(
+            envelope, enriched, cycle, run_id, stored_artifacts, repaired=repaired
+        )
+
+    async def _read_criteria_on_head(
+        self,
+        envelope: TaskEnvelope,
+        enriched: TaskEnvelope,
+        cycle: Any,
+        run_id: str,
+        stored_artifacts: list[tuple[str, ArtifactRef]],
+        *,
+        repaired: Mapping[str, str] | None = None,
+    ) -> Any:
+        return await check_criteria_on_head(
+            task_type=envelope.task_type,
+            task_id=envelope.task_id,
+            inputs=enriched.inputs,
+            cycle=cycle,
+            run_id=run_id,
+            stored_artifacts=stored_artifacts,
+            vault=self._artifact_vault,
+            sandbox=self._sandbox,
+            projects=self._project_registry,
+            repository=self._source_repository,
+            read_profile=self._derived_profile_for,
+            repaired=repaired,
+        )
+
+    async def _judge_scenario_baselines(
+        self, cycle: Cycle, run_id: str, plan: list[TaskEnvelope]
+    ) -> None:
+        """#3044 2b: the baseline step (``scenario_baseline``). Ends the run when a scenario is
+        refused on the baseline or can't be read there; returns for a plan that plays none."""
+        criteria = scenario_criteria_of(plan)
+        if not criteria:
+            return
+        # #3160: a run cancelled while it was preparing asks no provider for anything. The task
+        # loop reads the run's status before each task, and this step comes before the loop.
+        if await self._is_cancelled(run_id):
+            raise _CancellationError(run_id)
+        try:
+            judgements = await judge_scenario_baselines(
+                cycle,
+                run_id,
+                criteria,
+                vault=self._artifact_vault,
+                remote_execution=self._remote_execution,
+                repository=self._source_repository,
+                registry=self._project_registry,
+                read_profile=self._derived_profile_for,
+            )
+        except (ValueError, SourceUnavailable) as e:
+            raise _ExecutionError(
+                f"the scenarios {', '.join(criteria)} can't be read on the accepted baseline: {e}",
+                terminal=RunTerminalDecision(kind=TerminalKind.INFRASTRUCTURE_FAILED),
+            ) from e
+        for judgement in judgements:
+            logger.info(
+                "scenario_baseline_read cycle=%s criterion=%s verdict=%s: %s",
+                cycle.cycle_id, judgement.criterion_id, judgement.verdict.value, judgement.why,
+            )  # fmt: skip
+        ending = baseline_ending(judgements)
+        if ending is not None:
+            raise ending
 
     async def _derived_profile_for(self, cycle: Any) -> Any:
         """SIP-0112 H.4: the derived profile recorded at the source a cycle pinned, or ``None``
@@ -4657,9 +5647,11 @@ class DispatchedFlowExecutor(FlowExecutionPort):
 
         The selection rule itself lives in ``cycles.contract_derivation`` (#779) so the
         create path, which derives a contract from this same artifact, cannot disagree
-        with the executor about which ref is the manifest."""
+        with the executor about which ref is the manifest. The executor's read fails closed
+        (#3128): a seeded ref the vault can't return raises, where the create path's reads it
+        as absent and rejects."""
 
-        return await load_seeded_manifest_content(
+        return await load_recorded_manifest_content(
             self._artifact_vault, cycle.execution_overrides.get("plan_artifact_refs")
         )
 
@@ -4725,12 +5717,15 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             if ref.filename == "implementation_plan.yaml" or (
                 hasattr(ref, "artifact_type") and ref.artifact_type == "control_implementation_plan"
             ):
+                # #3128: a plan the vault can't return is never a gate passed unread.
+                _, content_bytes = await retrieve_recorded(
+                    self._artifact_vault, artifact_id, what="the run's implementation plan"
+                )
                 try:
-                    _, content_bytes = await self._artifact_vault.retrieve(artifact_id)
                     plan = ImplementationPlan.from_yaml(content_bytes.decode(errors="replace"))
                 except Exception:
                     logger.warning(
-                        "Plan artifact %s unreadable at gate(s) %s — deferring to the "
+                        "Plan artifact %s doesn't parse at gate(s) %s — deferring to the "
                         "dispatch-time validation net",
                         artifact_id,
                         gate_names,
@@ -4757,6 +5752,13 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         errors += classifier.collect(
             "validate_build_config", plan.validate_build_config(cycle.resolved_config())
         )
+        # SIP-0116 §9: a task outside the base set is a contract the cycle's requirements
+        # name, supplied by its routed agent. Both seams, per the #718/#719 rule.
+        errors += classifier.collect(
+            "validate_against_offered", plan.validate_against_offered(cycle.skillset_record)
+        )
+        # SIP-0117 R4.4: an operation task authors nothing. Both seams.
+        errors += classifier.collect("validate_operation_tasks", plan.validate_operation_tasks())
         # Roll 15: builder floor coverage — both seams per the #718/#719 rule.
         errors += classifier.collect(
             "validate_builder_floor", plan.validate_builder_floor(cycle.resolved_config())
@@ -4776,9 +5778,15 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         )
         # SIP-0112 H.4 (H.8): as at the promotion seam, no task writes where a blocking gap stops
         # the work.
+        derived = await self._derived_profile_for(cycle)
+        errors += classifier.collect("validate_blocking_gaps", plan.validate_blocking_gaps(derived))
+        # SIP-0112 H.35 (#3155): nor a path the product's owner reserves from a cycle's change.
         errors += classifier.collect(
-            "validate_blocking_gaps",
-            plan.validate_blocking_gaps(await self._derived_profile_for(cycle)),
+            "validate_reserved_paths", plan.validate_reserved_paths(derived)
+        )
+        # SIP-0112 H.4 point 3 (#3182): nor names a qa.test file no runner of the product collects.
+        errors += classifier.collect(
+            "validate_qa_suite_collected", plan.validate_qa_suite_collected(derived)
         )
         if errors:
             raise _ExecutionError(
@@ -4833,7 +5841,8 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         tell them apart, and a timestamp cluster is a heuristic in an evidence
         instrument).
 
-        ``emission_status`` (#971) marks an emission that did NOT pass. It is
+        ``emission_status`` (#971) marks a banked emission (``EmissionStatus``): one that did
+        NOT pass, or one the qa image handed to the product's runner (#2949). It is
         provenance, not a type: ``producing_task_type`` stays truthful, because a
         failed ``qa.test`` emission really was produced by ``qa.test`` and every
         post-hoc reader — triage, the analyzer audit, the replay harness — wants to
@@ -4863,7 +5872,8 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             metadata["written_by_task_type"] = writer.task_type
             metadata["written_by_role"] = writer.role
         if emission_status:
-            metadata["emission_status"] = emission_status
+            # A plain string on the record: the vocabulary is the core's (``EmissionStatus``).
+            metadata["emission_status"] = str(emission_status)
         if attempt is not None:
             metadata["attempt"] = attempt
         ref = ArtifactRef(
@@ -4891,8 +5901,14 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         *,
         bound_record: Any = None,
         compliance_counter: dict[str, int] | None = None,
+        read_hand_off: Callable[[Any], Awaitable[EmissionStatus]] | None = None,
     ) -> Any:
         """Authorize a failed attempt's emission, bank what survives, return it (#1323).
+
+        ``read_hand_off`` (#2949) reads the authorized result before it is banked and returns
+        what the bank marks it. It is the router's reading on the product's runner, so a suite
+        the qa image handed to that runner, which passed it, is banked handed off, never failed.
+        An emission that wrote where it may not is banked failed whatever the runner read.
 
         The failed result is used twice downstream: ``_try_accept_patch`` overlays the
         repair on ITS artifacts to build the tree the verifier sees, and
@@ -4931,7 +5947,16 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 result = dataclasses.replace(
                     result, outputs={**(result.outputs or {}), "artifacts": enforced}
                 )
-        await self._store_failed_emission(result, envelope, cycle, run_id, all_artifact_refs)
+        status = EmissionStatus.FAILED
+        try:
+            if read_hand_off is not None:
+                read = await read_hand_off(result)
+                status = EmissionStatus.FAILED if dropped else read
+        finally:
+            # The bank runs whatever the reading did: evidence never waits on it.
+            await self._store_failed_emission(
+                result, envelope, cycle, run_id, all_artifact_refs, emission_status=status
+            )
         if dropped and compliance_counter is not None:
             # After the bank, so the budget's terminal failure never costs the evidence.
             self._enforce_compliance_budget(dropped, cycle, envelope, compliance_counter)
@@ -4944,6 +5969,8 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         cycle: Cycle,
         run_id: str,
         all_artifact_refs: list[str],
+        *,
+        emission_status: EmissionStatus = EmissionStatus.FAILED,
     ) -> None:
         """Bank a failed attempt's emission so the failure can be READ afterwards (#971).
 
@@ -4954,8 +5981,9 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         13 of the 17 rejected implementation runs in the 08-14→08-23 census are
         unreadable for exactly this reason.
 
-        **Triage only.** The emission is recorded and never used: marked
-        ``emission_status="failed"``, kept out of the run's ``stored_artifacts``
+        **Triage only.** The emission is recorded and never used: marked with its
+        ``emission_status`` (``failed``, or ``handed_off`` for a suite the product's runner
+        passed, #2949), kept out of the run's ``stored_artifacts``
         list, and filtered unconditionally by ``_resolve_artifact_contents``. Two
         independent guarantees, because the failure mode is feeding known-bad bytes
         to the next task or into the assembled deliverable. ``audit_delivered_app``
@@ -4988,7 +6016,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                     run_id,
                     envelope,
                     producing_task_type=envelope.task_type,
-                    emission_status=EMISSION_STATUS_FAILED,
+                    emission_status=emission_status,
                     attempt=attempt,
                 )
                 new_refs.append(ref.artifact_id)
@@ -5021,14 +6049,14 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         prd_ref = cycle.prd_ref
         if prd_ref:
             prd_path = run_root / "prd.md"
-            if prd_ref.startswith("art_") and self._artifact_vault:
-                # Artifact ID — fetch content from vault
-                try:
-                    _, content = await self._artifact_vault.retrieve(prd_ref)
-                    prd_path.write_bytes(content)
-                    logger.info("Materialized PRD %s to %s", prd_ref, prd_path)
-                except Exception:
-                    logger.warning("Failed to materialize PRD %s", prd_ref, exc_info=True)
+            if prd_ref.startswith("art_"):
+                # Artifact ID — fetch content from vault. #3128: a failure ends the run by
+                # name, never a run root without its PRD (or with the id written as its text).
+                _, content = await retrieve_recorded(
+                    self._artifact_vault, prd_ref, what="the cycle's PRD"
+                )
+                prd_path.write_bytes(content)
+                logger.info("Materialized PRD %s to %s", prd_ref, prd_path)
             else:
                 # Inline PRD content
                 prd_path.write_text(prd_ref, encoding="utf-8")

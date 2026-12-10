@@ -23,6 +23,7 @@ from squadops.memory.exposures import Exposure
 from squadops.memory.lessons import Approval, PatternRevision, Snapshot, UnitKind
 from squadops.memory.observations import Observation, ObservationSource
 from squadops.memory.records import PinnedInstruction
+from squadops.memory.replay_runs import ReplayRun
 
 
 class SnapshotMoved(RuntimeError):
@@ -84,6 +85,30 @@ class CrossCycleMemoryStorePort(ABC):
     @abstractmethod
     async def list_approvals(self, project_id: str) -> list[Approval]:
         """The approvals of a project's revisions, revoked ones included, oldest first."""
+
+    @abstractmethod
+    async def record_replay(self, run: ReplayRun) -> bool:
+        """Store a replay as it begins (``squadops.memory.replay_runs.begin``); a second write
+        of the same ``replay_id`` is a no-op. Returns whether it was new."""
+
+    @abstractmethod
+    async def record_replay_settled(self, settled: ReplayRun) -> bool:
+        """Store how a replay ended (``replay_runs.settle``): its state, records, when and why.
+        Only a replay still running is settled, and the first settlement stands. Returns whether
+        this one was it. Raises ``KeyError`` for a replay the store doesn't hold."""
+
+    @abstractmethod
+    async def get_replay(self, replay_id: str) -> ReplayRun | None:
+        """The replay, or ``None``."""
+
+    @abstractmethod
+    async def list_replays(self, project_id: str) -> list[ReplayRun]:
+        """A project's replays, settled or not, oldest first."""
+
+    @abstractmethod
+    async def list_running_replays(self) -> list[ReplayRun]:
+        """Every replay still recorded as running, across projects, oldest first: what a
+        restarted runtime settles as interrupted."""
 
     @abstractmethod
     async def record_snapshot(self, snapshot: Snapshot) -> Snapshot:

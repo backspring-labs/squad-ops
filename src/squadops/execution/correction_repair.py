@@ -20,7 +20,7 @@ is the inconsistency Scoped Code Revision exists to remove.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -36,12 +36,15 @@ from squadops.capabilities.verification_scaffold_fill import SLOT_SUBJECT_DROPPE
 from squadops.cycles.acceptance_check_spec import is_frontend_source
 from squadops.cycles.agent_config import resolve_agent_config
 from squadops.cycles.check_registry import CHECK_FRONTEND_BUILD
+from squadops.cycles.correction_signature import REPAIR_STEP_FAILED_MARKER
+from squadops.cycles.deletions import DELETIONS_KEY, DELETIONS_REFUSED_KEY
 from squadops.cycles.failure_evidence import (
     OWN_ARTIFACT_FROM_TESTS_PASS_ROW,
     FailureLocus,
     _locus_from_scaffold_classification,
     absent_anchor_cases,
     classify_failure_locus,
+    criteria_passing_on_head,
     decision_disputes_own_artifact,
     failing_cases_from_evidence,
     own_artifact_signal,
@@ -51,14 +54,17 @@ from squadops.cycles.failure_evidence import (
 from squadops.cycles.patch_verification import rebase_artifact_paths
 from squadops.cycles.scaffold_enforcement import name_producer
 from squadops.cycles.scaffold_evidence import CLASS_APP_CONTRACT, CLASS_FILL
+from squadops.cycles.task_outcome import TaskOutcome
 from squadops.cycles.task_plan import own_artifact_role, repair_steps_for
 from squadops.cycles.verification_contract import Probe
 from squadops.cycles.write_authorization import normalize_ws_path
 from squadops.execution.binding_holds import supplied_or_held
 from squadops.execution.correction_ids import correction_task_id
+from squadops.execution.execution_errors import _ExecutionError
+from squadops.execution.skill_supply import SkillSupply
 from squadops.stacks.development_profiles import matches_test_file_patterns, test_file_patterns_for
-from squadops.tasks.models import TaskEnvelope
-from squadops.tasks.task_types import authors_qa_suite
+from squadops.tasks.models import TaskEnvelope, TaskResult, TaskResultStatus
+from squadops.tasks.task_types import authors_qa_suite, runs_an_operation
 
 if TYPE_CHECKING:
     from squadops.cycles.models import ArtifactRef, Cycle
@@ -367,6 +373,23 @@ def _emitted_content(artifacts: list[dict[str, Any]]) -> bool:
     )
 
 
+def _removals(result: Any, task_type: str) -> tuple[list[str], list[dict[str, str]]]:
+    """A repair step's accepted removals, and its refused ones as dropped writes (#2612): each
+    names its path, the step whose grant or view excluded it, and why."""
+    outputs = getattr(result, "outputs", None) or {}
+    removed = [str(p) for p in outputs.get(DELETIONS_KEY) or () if p]
+    refused = [
+        {
+            "path": str(r.get("path") or ""),
+            "producer_task_type": str(task_type),
+            "reason": f"removal refused: {r.get('detail')} ({r.get('reason')})",
+        }
+        for r in outputs.get(DELETIONS_REFUSED_KEY) or ()
+        if isinstance(r, dict)
+    ]
+    return removed, refused
+
+
 def _anchored_edits_refused(result: Any) -> bool:
     """Whether a repair step's revision was refused on its retry too: its anchored edits, or a
     whole re-emission of an existing file (SIP-0107 §22, §46s). A refused repair failed; it is
@@ -601,8 +624,55 @@ def _locus_and_repair_target(
     existing target resolution unchanged.
     """
 
+    if runs_an_operation(failed_task_type):
+        # SIP-0117 R4.4: the operation authors nothing and owns no file, so its failed
+        # assertion is the application's. The target is the plan's implementation, narrowed
+        # to the files the analyzer verified when it named any. Decided here, ahead of the
+        # classifier: its signals are about a task's own emission, and this task has none.
+        surface = [str(a) for a in (failed_inputs.get("implementation_artifacts") or []) if a]
+        if not surface:
+            raise _ExecutionError(
+                f"{failed_task_type} failed and its envelope carries no implementation "
+                "surface, so there is no file a repair could be aimed at"
+            )
+        named = [
+            f for f in _verified_implicated_files(failure_analysis, failed_inputs) if f in surface
+        ]
+        target = named or surface
+        logger.info(
+            "correction_repair_locus: subject — %s authors nothing; the dev repair targets %s (%s)",
+            failed_task_type,
+            ", ".join(target),
+            "the analyzer's verified files" if named else "the plan's implementation",
+        )
+        return (
+            FailureLocus.SUBJECT,
+            target,
+            failed_inputs.get("subtask_focus"),
+            failed_inputs.get("subtask_description"),
+        )
     failure_locus = classify_failure_locus(failure_evidence)
     own_expected = [str(e) for e in (failed_inputs.get("expected_artifacts") or []) if e]
+    # SIP-0109 §24do (#2933): qa's emission was refused because a criterion's test passes on the
+    # head. The target is that test's file: the suite's other files weren't the refusal's reason.
+    on_head = list(
+        dict.fromkeys(str(row["path"]) for row in criteria_passing_on_head(failure_evidence))
+    )
+    if failure_locus == FailureLocus.OWN_ARTIFACT and on_head:
+        target = [f for f in own_expected if f in on_head] or on_head
+        logger.info(
+            "correction_repair_locus: own_artifact — criterion_passes_on_head: %s pass on the "
+            "head without this run's work; %s re-authors %s (SIP-0109 §24do)",
+            ", ".join(on_head),
+            failed_task_type,
+            ", ".join(target),
+        )
+        return (
+            failure_locus,
+            target,
+            failed_inputs.get("subtask_focus"),
+            failed_inputs.get("subtask_description"),
+        )
     # #970 (1.6.5 D): under fill mode the shells are merge products, never in
     # ``expected_artifacts``, so aiming the own-artifact repair at the plan's declared
     # file left a failing FILL structurally unreachable — roll 6 of the 1.6.4 set
@@ -945,6 +1015,13 @@ class RepairOutcome:
     #: dropped a failing assertion's subject. The repair handed back nothing, but it emitted a
     #: repair that failed a gate, so the round is spent, never refunded as empty.
     subject_dropped: list[dict[str, Any]] = field(default_factory=list)
+    #: #2612: the product files the round's repair steps removed, each accepted by its handler
+    #: against the view and the repairing step's grant. Not a file: the overlay never carries one.
+    deletions: list[str] = field(default_factory=list)
+    #: #3020: each repair step whose task FAILED, naming its task type, its task id, its error and
+    #: its ``outcome_class`` as the failed result stated it (``None`` when it stated none). Such a
+    #: step emitted no file, but it is not an empty emission: it is read by :meth:`failed_steps`.
+    failed_steps: list[dict[str, str | None]] = field(default_factory=list)
 
 
 class CorrectionRepair:
@@ -963,8 +1040,13 @@ class CorrectionRepair:
         dispatch_step: Callable[..., Any],
         failure_recall: FailurePatternRecallPort,
         hold: Callable[..., Awaitable[Any]] | None = None,
+        skills: SkillSupply | None = None,
     ) -> None:
         self._dispatch_step = dispatch_step
+        # SIP-0116 §7.1: each repair is handed the skills of the step it revises, from its
+        # cycle's kept copy. Outside an executor there is no vault: a repair of a cycle whose
+        # record names skills then raises, and one that names none is handed none.
+        self._skills = skills or SkillSupply(None)
         # SIP-0110 §0.9: each repair asks its unit's pinned snapshot for the lessons approved for
         # it, composed here as the plan's tasks are at provisioning. Required: a repair that is
         # never asked records no exposure, which no measurement can tell from memory disabled.
@@ -1028,6 +1110,8 @@ class CorrectionRepair:
         repair_disputes: list[dict[str, Any]] = []
         repair_dropped: list[dict[str, str]] = []
         repair_subject_dropped: list[dict[str, Any]] = []
+        repair_deletions: list[str] = []
+        repair_failed_steps: list[dict[str, str | None]] = []
         anchored_edits_refused = False
         repair_steps_ran = False
         empty_signatures: list[str] = []
@@ -1148,6 +1232,9 @@ class CorrectionRepair:
                     inputs=repair_inputs,
                     metadata={"role": role, "step_index": step_idx},
                 )
+                # SIP-0116 §7.1: the skills of the step this repair revises, before memory
+                # measures the prompt they are part of.
+                await self._skills.hand(cycle, repair_envelope)
                 # SIP-0110 §0.9: the lessons approved for this repair, if any, and its exposure.
                 [repair_envelope] = await supplied_or_held(
                     self._hold,
@@ -1206,6 +1293,14 @@ class CorrectionRepair:
                 )
                 repair_dropped.extend(_ownership_dropped(repair_result))
                 repair_subject_dropped.extend(_slot_subject_dropped(repair_result))
+                # #2612: a removal rides beside the files, and a refused one is a write the
+                # grant or the view excluded: the round is spent, and the next one told why.
+                # #3020: a step whose task failed is named, never read as an empty emission.
+                if repair_result.status != TaskResultStatus.SUCCEEDED:
+                    repair_failed_steps.append(_failed_step(repair_envelope, repair_result))
+                removed, refused = _removals(repair_result, task_type)
+                repair_deletions.extend(p for p in removed if p not in repair_deletions)
+                repair_dropped.extend(refused)
                 # #507: re-home repair files onto the failed task's expected
                 # paths before they reach the overlay — a repair emitted under
                 # the wrong directory otherwise lands as a net-new file, patch
@@ -1259,6 +1354,8 @@ class CorrectionRepair:
             offered_scoped=offered_scoped,
             dropped=repair_dropped,
             subject_dropped=repair_subject_dropped,
+            deletions=repair_deletions,
+            failed_steps=repair_failed_steps,
         )
 
     @staticmethod
@@ -1283,9 +1380,34 @@ class CorrectionRepair:
         anchored edit. Its round is spent, and the next one is told which paths were dropped and
         whose grant excluded them. Empty when content survived: that repair is verified as any.
         """
-        if not repair.steps_ran or not repair.dropped or _emitted_content(repair.artifacts):
+        if (
+            not repair.steps_ran
+            or not repair.dropped
+            or _emitted_content(repair.artifacts)
+            or repair.deletions
+        ):
             return ()
         return tuple(repair.dropped)
+
+    @staticmethod
+    def failed_steps(
+        repair: RepairOutcome,
+    ) -> tuple[tuple[dict[str, str | None], ...], tuple[dict[str, str | None], ...]]:
+        """The round's failed repair steps, split by what a retry would do (#3020).
+
+        Returns ``(spent, refundable)``. A step whose failure says a retry repeats it
+        (``outcome_class`` ``semantic_failure``: a missing scripted answer, for one) spends the
+        round, as a refused patch does. Every other failed step, an unclassified one included, is
+        refundable: a correction step is dispatched once, so the refund is its only retry. Each
+        split is explicit, and neither reading is taken for a failure that stated nothing.
+        """
+        if not repair.steps_ran:
+            return (), ()
+        spent = tuple(
+            s for s in repair.failed_steps if s.get("outcome_class") == TaskOutcome.SEMANTIC_FAILURE
+        )
+        refundable = tuple(s for s in repair.failed_steps if s not in spent)
+        return spent, refundable
 
     def judge_emission(self, repair: RepairOutcome, correction_attempts: int) -> bool:
         """Step 5 — did the repair emit a *file*?
@@ -1312,14 +1434,28 @@ class CorrectionRepair:
         # #2521: so are files write authorization dropped — the repair emitted them, and a
         # refund re-took the round unchanged until the budget was spent (cyc_0df8d7215ef2).
         # #2664: and so is a repair whose merge refused a slot revision for dropping its subject.
+        # #2612: and a repair whose one act was a removal emitted one.
+        # #3020: and a step that failed in a way a retry repeats is a repair that failed. A failed
+        # step with any other classification stays refundable (a correction step is dispatched
+        # once, so the refund is its only retry), and is named below, never as "no content".
         emission_empty = (
             repair_steps_ran
             and not repair.anchored_edits_refused
             and not repair.dropped
             and not repair.subject_dropped
+            and not repair.deletions
+            and not self.failed_steps(repair)[0]
             and not _emitted_content(repair_artifacts)
         )
-        if emission_empty:
+        if emission_empty and repair.failed_steps:
+            logger.warning(
+                "correction: %s on attempt %d (%s) with no classification saying a retry "
+                "repeats it — read as possibly transient, so its round may be refunded (#3020)",
+                REPAIR_STEP_FAILED_MARKER,
+                correction_attempts,
+                describe_failed_steps(repair.failed_steps),
+            )
+        elif emission_empty:
             logger.warning(
                 "correction: repair emitted no content on attempt %d (%d artifact(s), all "
                 "empty; signature %s) — the round produced nothing to verify (#1053, #998)",
@@ -1328,3 +1464,24 @@ class CorrectionRepair:
                 ", ".join(empty_signatures) or "unreported",
             )
         return emission_empty
+
+
+def _failed_step(envelope: TaskEnvelope, result: TaskResult) -> dict[str, str | None]:
+    """A failed repair step as the round records it (#3020): its task, its error, and the
+    ``outcome_class`` its result stated, or ``None`` when it stated none."""
+    outcome = (result.outputs or {}).get("outcome_class")
+    return {
+        "task_type": envelope.task_type,
+        "task_id": envelope.task_id,
+        "error": result.error or "the failed result recorded no error",
+        "outcome_class": str(outcome) if outcome is not None else None,
+    }
+
+
+def describe_failed_steps(steps: Sequence[Mapping[str, str | None]]) -> str:
+    """The failed steps, one clause each, for a log line and the rejection carry (#3020)."""
+    return "; ".join(
+        f"{s.get('task_type')} {s.get('task_id')}: {s.get('error')} "
+        f"(outcome {s.get('outcome_class') or 'unclassified'})"
+        for s in steps
+    )

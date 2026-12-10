@@ -57,6 +57,10 @@ class TaskType(StrEnum):
     QA_ASSESS_OUTCOMES = "qa.assess_outcomes"
     #: SIP-0109 §8: an increment's acceptance, run on the stack's runner — deterministic, no model.
     QA_EVALUATE_INCREMENT = "qa.evaluate_increment"
+    #: SIP-0117 R4.4: a verification run by an operation behind the remote-execution port,
+    #: named in a plan by its capability contract and mode. Engine-neutral: the operation is a
+    #: provider's, behind an adapter. Plannable, and outside the base set.
+    QA_RUN_REMOTE_OPERATION = "qa.run_remote_operation"
 
     # --- builder ---
     BUILDER_ASSEMBLE = "builder.assemble"
@@ -86,7 +90,22 @@ class TaskType(StrEnum):
     DATA_PROFILE_CYCLE_METRICS = "data.profile_cycle_metrics"
     DATA_COMPOSE_CYCLE_SUMMARY = "data.compose_cycle_summary"
 
+    # --- memory ---
+    # SIP-0110 §5av (#3205): an authoring replay, run on the agent of the envelopes' role. Sent
+    # by the runtime's replay service and never planned: no step list holds it.
+    MEMORY_REPLAY_AUTHORING = "memory.replay_authoring"
+
     # --- properties: the kind of step, declared once beside the members (rule 3) ---
+
+    @property
+    def plannable(self) -> bool:
+        """A planner may put a task of this type in an implementation plan (SIP-0116 §6.3).
+
+        Being plannable makes a type *eligible*, never offered: a cycle's planner is offered
+        the base set's types, plus those its requirements name through a capability contract
+        that its routed agent supplies. A new plannable type is its own proposal, with its
+        handler, expected artifacts, footprint rules, correction mapping and verifier seams."""
+        return self in _PLANNABLE
 
     @property
     def authors_qa_suite(self) -> bool:
@@ -131,6 +150,26 @@ class TaskType(StrEnum):
         return self in (TaskType.GOVERNANCE_DEFINE_DONE, TaskType.STRATEGY_PROPOSE_INCREMENT)
 
     @property
+    def corrects_only_executed_failures(self) -> bool:
+        """A failure here enters the correction loop only when a check executed and failed
+        (SIP-0117 R4.4, R5.1).
+
+        A remote operation is repaired by changing the application it verified. That is a
+        remedy for one thing: an assertion that ran and was wrong. An operation that didn't
+        run, a supplier the deployment can't vouch for, or a provider that raised has no
+        application defect to repair, so that failure ends the run, named, and never becomes
+        a developer's edit.
+        """
+        return self is TaskType.QA_RUN_REMOTE_OPERATION
+
+    @property
+    def runs_an_operation(self) -> bool:
+        """The step runs a provider's operation and authors nothing (SIP-0117 R4.4): its
+        artifacts are the operation's evidence, named by the handler, so a plan task of this
+        type declares no expected artifacts and claims no file."""
+        return self is TaskType.QA_RUN_REMOTE_OPERATION
+
+    @property
     def shown_outcome_evidence(self) -> bool:
         """The one step shown its campaign's outcome evidence: the increment's proposal, which
         chooses the gap the next increment closes (SIP-0113 §4.5). No other role is shown a goal
@@ -144,6 +183,13 @@ class TaskType(StrEnum):
         proposal's input: the head, the derived profile, the previous verification and the
         requirements source (§24bv point 5)."""
         return self is TaskType.STRATEGY_PROPOSE_INCREMENT
+
+    @property
+    def deletion_grant(self) -> DeletionGrant | None:
+        """What this step may remove from a source-backed run's product (#2612, SIP-0112 H.23):
+        ``PRODUCT`` for the steps that author its source, ``TESTS`` for the steps that author its
+        suite alone, ``None`` for every other step, whose deletion form is refused by name."""
+        return _DELETION_GRANTS.get(self)
 
     @property
     def domain(self) -> str:
@@ -160,11 +206,65 @@ class TaskType(StrEnum):
         return self.domain == "builder"
 
 
+#: The plannable task types: the base set's three, and SIP-0117's ``qa.run_remote_operation``,
+#: which no base set holds. A cycle is offered it only through a capability contract its
+#: requirements name (SIP-0116 §6.3).
+_PLANNABLE: frozenset[TaskType] = frozenset(
+    {
+        TaskType.DEVELOPMENT_DEVELOP,
+        TaskType.QA_TEST,
+        TaskType.BUILDER_ASSEMBLE,
+        TaskType.QA_RUN_REMOTE_OPERATION,
+    }
+)
+
+
+class DeletionGrant(StrEnum):
+    """The files a step's deletion form may remove (#2612)."""
+
+    #: Any text file of the product's tree the task's view lists.
+    PRODUCT = "product_file"
+    #: Only a file one of the product's own test runners holds as a test.
+    TESTS = "product_test"
+
+
+_DELETION_GRANTS: dict[TaskType, DeletionGrant] = {
+    TaskType.DEVELOPMENT_DEVELOP: DeletionGrant.PRODUCT,
+    TaskType.DEVELOPMENT_CORRECTION_REPAIR: DeletionGrant.PRODUCT,
+    TaskType.QA_TEST: DeletionGrant.TESTS,
+    TaskType.QA_TEST_REPAIR: DeletionGrant.TESTS,
+}
+
+
+def deletion_grant(task_type: object) -> DeletionGrant | None:
+    """``TaskType.deletion_grant`` for a value that may be a raw string."""
+    member = _member_or_none(task_type)
+    return member.deletion_grant if member else None
+
+
 def _member_or_none(value: object) -> TaskType | None:
     try:
         return TaskType(str(value))
     except ValueError:
         return None
+
+
+def corrects_only_executed_failures(task_type: object) -> bool:
+    """``TaskType.corrects_only_executed_failures`` for a value that may be a raw string."""
+    member = _member_or_none(task_type)
+    return bool(member and member.corrects_only_executed_failures)
+
+
+def runs_an_operation(task_type: object) -> bool:
+    """``TaskType.runs_an_operation`` for a value that may be a raw string."""
+    member = _member_or_none(task_type)
+    return bool(member and member.runs_an_operation)
+
+
+def plannable(task_type: object) -> bool:
+    """``TaskType.plannable`` for a value that may be a raw string."""
+    member = _member_or_none(task_type)
+    return bool(member and member.plannable)
 
 
 def authors_qa_suite(task_type: object) -> bool:

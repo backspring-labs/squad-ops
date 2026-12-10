@@ -109,7 +109,7 @@ Checked against `sips/PORTFOLIO.md` on 2026-10-09, and again for revision 2 (CLA
 - **Conflicts:** one, **resolved by the owner on 2026-10-09** (Q1). 2.3 is feature-free by rule, and G0–G2 are placed
   there, dark, under SIP-0106 §4.3's waiver.
 
-## Delivery ledger (current as of 2026-10-30)
+## Delivery ledger (current as of 2026-12-08, the 2.10.0 cut)
 
 Placed by the owner's Q1 ruling (2026-10-09). The rows are ordered as the work runs.
 
@@ -123,7 +123,7 @@ Placed by the owner's Q1 ruling (2026-10-09). The rows are ordered as the work r
 | a seed on every TensorFold call, G3's finding (§9j) | **shipped** | 2.3.0, #2283, closing #2281 |
 | G4: cutover | **shipped** | 2.3.0, #2285, closing #2229 and #2284 (the switch records the deploy, §9k): adopted by the owner on G3's evidence on 2026-10-13 (§9j). The Spark serves on TensorFold from 2026-10-13 20:01 ET (dep_1724f586cc3a), and its cutover pair passed (§9k) |
 | the memory watchdog as a host service that restores Ollama after a kill (§9l) | **shipped** | 2.3.0, #2289, closing #2288 |
-| the upgrade to TensorFold 1.x, measured two ways: the engine, 1.x against 0.6.6 on the 27B; and the model, the 27B against Flash-Next on 1.x. S, G0 and G1 per checkpoint, then G2 to G4 for what is selected (§9m, which replaces §9a item 5's second candidate) | **deferred to 3.x (ruled 2026-10-30)**: the owner, "tensorfold 1.x is not important to me rn and can be pushed furter out to 3.x consideration". The 2.5 plan's D5 had deferred it to 2.6 as that line's recommended first track; this replaces that placement. 3.0's plan re-reads it | #2230. Earlier: the owner on 2026-10-18, "I will want to tackle this move to 1.1.0 - but not just yet", and on its sequencing, "I think this model change will come after 2.4 and the outcome evaluation work". The second candidate it replaces was unplaced by the owner on 2026-10-15 ("no second tensorfold candidate at this time") and kept so by the 2.4 plan's D9 (ruled 2026-10-17). 2.3 ran only an exploratory measure of Flash-Next, and not measuring it is not a negative |
+| the upgrade to TensorFold 1.x, measured two ways: the engine, 1.x against 0.6.6 on the 27B; and the model, the 27B against Flash-Next on 1.x. S, G0 and G1 per checkpoint, then G2 to G4 for what is selected (§9m, which replaces §9a item 5's second candidate) | **unplaced, deliberately** (§9z; the owner, 2026-12-03: "let's stick with 27b on 0.6.6; we can revisit later"). It was measured in 2.10 as that line's Phase 0 (§9o), and neither candidate was eligible on its frozen recipe: the 27B on 1.3.7 (§9w) and Flash Next on 1.3.7 (§9y). Production keeps the 27B on 0.6.6 at `--parallel 2`, qualified in the same phase (§9s). No line is named for the revisit | #3310, closed by the ruling; it superseded #2230 (closed at the 2.7 plan's adoption under the deferral, R4, the owner, 2026-11-08; its evidence and rulings stand). The records a revisit starts from: `docs/plans/verification-sets/2-10-phase-0-tf137-comparison-record.md` and `2-10-phase-0-flash-next-comparison-record.md`. Earlier: placed in 2.10 by the owner's proposal of 2026-11-28 and the plan's adoption of 2026-11-29, from a 3.x deferral (the owner, 2026-10-30: "tensorfold 1.x is not important to me rn and can be pushed furter out to 3.x consideration"); the owner on 2026-10-18, "I will want to tackle this move to 1.1.0 - but not just yet", and on its sequencing, "I think this model change will come after 2.4 and the outcome evaluation work". The second candidate it replaces was unplaced by the owner on 2026-10-15 ("no second tensorfold candidate at this time") and kept so by the 2.4 plan's D9 (ruled 2026-10-17) |
 
 **What closes this SIP:** G4 decided (adopted, or parked with its record), with each earlier row shipped or its negative
 recorded.
@@ -1162,3 +1162,423 @@ requests beside the squad's (`--parallel 2`). `unauthorized`, `unreachable` and 
 The rule and its evidence are in SIP-0109 §24cu, where the quiet box is decided.
 
 **Who ruled it.** The owner, 2026-11-01, on a launch that the crew's own model call blocked (SIP-0109 §24cu).
+
+### 9o. The upgrade to TensorFold 1.x is brought forward to 2.10's Phase 0 (2026-11-29; §9m; #3310, superseding #2230; the owner's proposal of 2026-11-28 and adoption of 2026-11-29)
+
+**What changed.** §9m's two measurements were deferred to 3.x on 2026-10-30. They're placed in 2.10 instead, as its
+Phase 0 (`docs/plans/2-10-0-plan.md` §0), which qualifies the inference stack before that line's certification:
+- **the engine:** TensorFold 1.3.7 against 0.6.6 on the 27B, with the checkpoint, tokenizer, quantization and drafter
+  held constant wherever 1.3.7 supports them;
+- **the model:** Flash Next against the 27B on 1.3.7, its two checkpoints screened one at a time;
+- **concurrency and a second client:** native concurrent inference, shared with the operator's second client.
+
+Production's control has two recipes, and both are named: the qualified single-stream recipe, and the `--parallel 2`
+candidate recipe production actually runs. **The second is qualified first,** at the 1- and 2-stream bars, before it
+is the reference for shared inference. If it fails a bar, production goes back to the qualified recipe.
+
+**Phase 0 ends at the decision on the engine and the model, and keeping the current stack ends it.**
+
+**What it doesn't change:**
+- §9m's gates: S, G0 and G1 per checkpoint, then G2 to G4 for what is selected.
+- #2230's evidence and rulings stand. #3310 cites them and doesn't rewrite them.
+- No qualified checkpoint is removed, and no host setting changed, without the owner.
+
+**The evidence:**
+- The owner's proposal of 2026-11-28 brought it forward.
+- 1.3.7's release notes describe native CUDA on GB10, the 27B on the NVFP4 checkpoint, DFlash2 drafting and an explicit
+  `--parallel N`. §9d ran the 27B on 0.6.6 because the native line had no CUDA path for it on the Spark then. These
+  claims aren't verified here yet. Phase 0 checks each one against the pinned release, the checkpoints and the Spark
+  before anything is pre-registered.
+- Read on the Spark on 2026-11-28, the live engine serves with `--parallel 2` from a candidate recipe that has no
+  qualification of its own.
+
+**Who ruled.** The owner:
+- proposed it on 2026-11-28;
+- adopted the 2.10 plan, Phase 0 opening the line (D7), on 2026-11-29: "Adopt with your recommendations";
+- on its end, the same morning: "If we decide not to upgrade tensor fold and stay with 27b then that's fine; phase 0
+  ends there and we move on. The end of phase 0 is the decision on which engine and model we are moving forward with."
+
+The 3.x deferral it replaces was the owner's of 2026-10-30: "tensorfold 1.x is not important to me rn and can be
+pushed furter out to 3.x consideration".
+
+### 9p. On a shared engine, a drop after the abandonment confirms an abandoned request's release (2026-11-30, §5.4, §9n; #3351; the Spark lane's fix, found by 2.10 Phase 0's gap assessment)
+
+**What changed.** §5.4 has the adapter confirm on authenticated metrics that an abandoned request is gone before the next
+one is sent. The adapter read that as "the engine's in-flight count is back to what it was before the abandoned call".
+`/metrics` counts every client's requests, and since §9n the engine is shared with the operator's second client. So on
+a busy shared engine the count may never return to that figure, and the next call failed as "the server's state is
+unknown" after the release window, for nothing.
+
+The release is now confirmed by either of two readings:
+- **the count back to what it was before the abandoned call,** as before, which is exact on an engine with one client;
+- **the count dropping below the highest seen since the abandonment:** some request ended, and TensorFold cancels a
+  request whose stream is closed.
+
+A request still running on an engine with no other client shows neither reading, so it is still unknown, never quiet.
+
+**What it doesn't change:** the release window, the refusal when nothing can be confirmed, and the rule that a
+retry waits for the confirmation.
+
+**The limit, said plainly:** the gauges can't name a request. A drop says that *a* request ended, which on a shared
+engine may be another client's. The engine reports in-flight requests by key label only (`requests_total` counts
+replies by key and status), and every squad agent shares one key. A per-request reading would need the engine to report
+one, which 0.6.6 doesn't. Phase 0's 0B reads what 1.3.7 reports.
+
+**The evidence.**
+- Read on the Spark's live engine on 2026-11-30: `num_requests_running` and `num_requests_waiting` are
+  gauges over all clients.
+- No live occurrence was found in the current containers' logs. The shape is certain on a shared engine, which is
+  production's since 2026-10-30.
+- Tests: two shared-engine cases, where the count never returns to its value before the abandoned call, confirm the
+  release by the drop. Both fail under the old rule. The one-client "never released" case still raises.
+
+**Who ruled.** The Spark lane, as a fix inside §5.4's intent. It is recorded here for the owner, as §9n was.
+### 9q. A failed switch restores the TensorFold recipe that was serving, before Ollama (2026-11-30, §5.6; #3353; the Spark lane's fix, found by 2.10 Phase 0's gap assessment)
+
+**What changed.** §5.6 has a failed switch to TensorFold restore Ollama. That was right while Ollama was production's
+engine. Since the G4 cutover (§9k), TensorFold serves production, so a candidate recipe that failed its switch left
+the deploy on Ollama, not on the recipe that had been serving. Phase 0's 0A asks for "a rollback to Arm A shown".
+
+Now the switch reads which recipe the running container serves before it stops anything:
+- **How it's read:** from the container's own command line and image, exactly (#3340's `running_recipe`).
+- **On a failed switch:** it restores that recipe first, and records the restoration and its deploy.
+- **Ollama:** it's restored only when no recipe was serving, when the failed switch was to that same recipe, or when
+  the restoration to it fails too. Each case is recorded.
+
+**What it doesn't change:**
+- One engine at a time.
+- The release check between them.
+- The memory watchdog's restoration (§9l), which still restores Ollama: TensorFold's own memory is what it acted on.
+
+**The evidence.** Read on the Spark on 2026-11-30, the running container's command line is
+`candidates/qwen27b-nvfp4-parallel2.yaml`'s exactly. Tests: a failed switch with that recipe resident restores it. When
+the restoration fails too, it restores Ollama. With no recipe resident, it restores Ollama as before.
+
+**A refusal restores nothing (2026-11-30).** A switch refused because the box isn't free fails before anything is
+stopped, so the engine that served still serves. It's recorded as `refused`, with nothing restored and no deploy
+written. On 2026-11-30 the box check refused a switch because an escalated Campaign was open, and the failure path
+restored Ollama anyway, stopping the TensorFold that was serving.
+
+**Who ruled.** The Spark lane, as a fix inside §5.6's intent (restore what served). It's recorded here for the owner.
+
+### 9r. A disk floor before a checkpoint is pulled or an engine image built (2026-11-30, §5.7; #3355; the Spark lane's fix, found by 2.10 Phase 0's gap assessment)
+
+**What changed.** The memory floors (§5.6) were checked at load, and disk was only named as an open item. Now
+`tensorfold_install.py` refuses a build or a download that would leave its filesystem with less than 50 GiB free:
+- **A download's size** is read from Hugging Face at the recipe's revision, by the image's own `huggingface_hub`,
+  before anything is fetched. A size that can't be read is refused, because the floor can't be checked on a size
+  nobody knows.
+- **A build** is taken as 40 GiB on Docker's filesystem.
+- **A refusal** names the free space, the size and the reserve.
+- **Nothing is removed to make room.** A qualified checkpoint is removed only by the owner (the 2.10 plan's §0.2, 0A).
+
+**The evidence.** Flash Next's two checkpoints need about 215 GB, against about 288 GB free on 2026-11-28, before a
+native 1.3.7 image (the 2.10 plan's §0.1). Without a floor, Phase 0's screening could fill the disk the deploy runs on.
+
+**Who ruled.** The Spark lane, closing the open item. It's recorded here for the owner.
+
+### 9s. Production's recipe is the parallel-2 recipe, frozen and pinned (2026-12-01, §5.6, §9k; #3353; 2.10 Phase 0's first reading)
+
+**What changed.** Since the 2.5 line, production had served `candidates/qwen27b-nvfp4-parallel2.yaml`
+(`--parallel 2`). The Spark's bootstrap pinned the single-stream `qwen27b-nvfp4.yaml` and refused any recipe that
+isn't frozen, so the tracked configuration didn't describe production, and a re-bootstrap would have moved it back
+to one stream. Now:
+- **The parallel-2 recipe is frozen in place.** It stays under `candidates/`, because every deploy record since
+  2026-10 names that path. Moving it would break their lookups for nothing.
+- **The Spark's bootstrap pins it.** `config/profiles/bootstrap/local-spark.yaml` and `docs/ops/inference_engine.md`
+  name it.
+- **The single-stream recipe stays frozen,** as the control.
+
+**The evidence.** `docs/plans/verification-sets/2-10-phase-0-parallel2-qualification-record.md`. It passed every bar
+of the approved pre-registration, on 144 held-out envelopes, at one stream and at two:
+- **at one stream:** 1.007× the single-stream recipe's median time, with net loss 0 in every seam;
+- **at two streams:**
+  - 1.63× the aggregate throughput, at 1.21× each call's median time;
+  - first-token time 1.33×;
+  - net loss 0;
+  - streams at 0.49/0.51;
+  - at least 76.6 GiB free.
+
+The record sets out one deviation, a drift panel run at two streams, and its one-stream recheck.
+
+**What remains of #3353:** the live rollback demonstration. A switch to a candidate, made to fail, must restore this
+recipe (§9q), recorded in `var/engine_switch/`. The switch has no way yet to fail only the attempted recipe's
+readiness: the restoration shares its timeout.
+
+**Who ruled.** The owner approved the pre-registration and its decision rule ("Approved. Start when the setup is
+done", 2026-11-30, with the seeded half). The rule applied here is its "passing both" branch. The drift deviation's
+reading is the Spark lane's, recorded for the owner.
+
+### 9t. A native TensorFold image beside the qualified one (2026-12-01, §5.7, §9o; #3310; 2.10 Phase 0's 0A)
+
+**What changed.** §5.7's installer built one kind of image: SquadOps' `infra/tensorfold/Dockerfile`, which installs
+TensorFold from a commit on NVIDIA's PyTorch image. TensorFold 1.x ships a native, signed release archive instead,
+with its own Dockerfile. The gap assessment recorded "no native CUDA build for 1.3.7". Now:
+- **A native recipe names `native: {version, source}`.** The installer builds it from upstream's Dockerfile at
+  `source#tensorfold_commit`. That build installs the release's signed archive for `version`, and stops unless the
+  archive's checksum, its signature and every unpacked file's checksum match. The commit is set as the image's
+  revision label, so §5.7's check holds: an image built from another commit is refused.
+- **A native recipe names a `fetch_image`.** The native image has no Python, so the checkpoint and the drafter are
+  sized and fetched in an image that has, which must already be on the box. A native recipe without one is refused.
+- **A 0.6.x recipe builds exactly as before.**
+- **The first native recipe** is `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, for Phase 0's Arm B. It mirrors
+  production's parallel-2 recipe except for the engine, adds `--no-update-check`, and is a candidate, not frozen.
+
+**The evidence, read on the Spark on 2026-12-01** (`var/engine_replay/2026-12-01-tensorfold-1.3.7-capabilities/`):
+- **The image** `squadops-tensorfold-native:1.3.7-7ad9c145` (`sha256:b5d311a6…`, 1.62 GB) was built in 119 s from
+  tag v1.3.7's commit `7ad9c145`.
+- **`capabilities --json`** reports `nvidia-sm121` on the `cuda` backend, and lists `modelopt-nvfp4` for `qwen3_5`,
+  the format of the checkpoint production serves.
+- **`serve --help`** accepts every flag the switch passes: `--name`, `--host`, `--port`, `--context`,
+  `--api-key-file`, `--drafter` and `--parallel`.
+- **Its environment list** includes `HF_HOME` and `TENSORFOLD_MEMORY_RESERVE_GIB`, which the switch sets.
+
+**Not yet read:** whether 1.3.7 serves this checkpoint and drafter, and answers the switch's readiness probe
+(`/v1/models`, and `/tokenize`'s `max_model_len`). That's the first serve, which stops production's engine, so it
+runs with the box free and before Arm B's pre-registration.
+
+**Who ruled.** The owner delegated the build on 2026-11-30 ("Go with your best judgment on these"). The design is
+the Spark lane's, recorded here for review.
+
+### 9u. Flash Next is screened first on the MLX 4-bit checkpoint, and a misread of its memory is corrected (2026-12-01, §5.6, §9m; #3310; 2.10 Phase 0's Arm C)
+
+**What changed.** §9m and the 2.10 plan's §0.1 approved two Flash Next checkpoints, to be screened one at a time.
+The first screened is `TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP` at revision `2b170fa6`. Its recipe is
+`candidates/flash-next-mlx4mtp-tf137-parallel2.yaml`:
+- 1.3.7's native image;
+- served id `flash-next-tf-mlx4`: a family of its own, never `qwen3.8`, as §9a item 5 requires;
+- production's context, streams and sampling;
+- no drafter named, because its MTP head drafts natively.
+
+It's a candidate, screened by a measure-only switch, since the adapter serves no unfrozen id. NVIDIA's `FP4-Local`
+stays approved. Upstream calls its CUDA path experimental, so it isn't screened first.
+
+**The correction, the same day.** The Spark lane first told the owner that neither approved checkpoint fit the Spark
+with §5.6's 16 GiB floor:
+- **What it read:** the MLX checkpoint's 105.43 GiB from its model card, and 1.3.7's `info` floor of the weights
+  plus 2 GiB, against 106.7 GiB free with the deploy running.
+- **What followed:** on that reading the owner chose a third checkpoint, TFQ-Balanced (78.99 GiB, TFQ3).
+- **What was wrong:** within the hour, upstream's own GB10 measurements showed the reading was wrong.
+  - **`docs/recipes/flash-next-cuda.md` at v1.3.7:** the native CUDA engine serves this MLX 4-bit group-32
+    checkpoint with its MTP head on one GB10. "The download is 105.5 GiB; the engine uploads 73.3 GiB of it to the
+    GPU", and "the n-gram tables stay mapped from the shards". Its model and scratch take 75.8 to 79.0 GiB at
+    startup, by the prompt chunk (`--parallel 1`, a 73,728-token window, no prompt cache; 79.0 at that setting's
+    default chunk). One stream drafts at 84.2 tok/s on code and 62.6 on chat.
+  - **The same file:** `FP4-Local` holds 73.2 GiB on one GB10, with a 12.2 GiB reserve.
+  - **TFQ3:** its CUDA path appears in 1.3.7's `capabilities --json` but in none of upstream's CUDA measurements.
+    Its model card describes the Metal build.
+
+The owner then chose this checkpoint. TFQ-Balanced's download was stopped at 29 GB, and nothing was served from it.
+
+**Not yet read, and the first serve reads it.** The allocation fits; whether the mapped tables stay in memory beside
+it isn't known.
+- **Upstream's caution** (`docs/recipes/qwen3.8-flash-next.md` at v1.3.7): "N-gram tables are file-backed host data.
+  On unified-memory GPUs they compete with weights and cache allocations for RAM, so a checkpoint's GPU allocation
+  alone does not describe its memory requirement." When they have no room, "their lookups then page from disk, a
+  cost of about 1.3x on prompts."
+- **On this Spark:** about 32 GiB of the download isn't uploaded (105.5 less 73.3), most of it the tables. With
+  106.7 GiB free before the load, 76 to 79 GiB allocated and two streams' caches, about 25 GiB is left for them and
+  for the 16 GiB floor. MemAvailable counts a mapped file's pages as available, so the floor can read as met while
+  the tables page.
+- **So the first serve reads,** beside the switch's own checks: the engine's startup memory plan, the streams it
+  admits at the recipe's 65,536-token window and 20 GiB reserve, MemAvailable, and a long prompt's first-token time
+  cold and repeated. Upstream measured on a GB10 with nothing else running; this one runs the deploy beside the
+  engine.
+
+**Not changed.** Arm C's terms (§9a item 5, §9m):
+- its own frozen recipe, registry identity and model family;
+- S, G0 and G1 at Arm B's bars;
+- one Flash Next recipe goes on to the counted comparison.
+
+**Who ruled.** The owner, 2026-12-01, in the Spark session. They first chose TFQ-Balanced on the misread, then the
+MLX-4bit-MTP once the correction was put to them.
+
+### 9v. TensorFold 1.3.7's first serves and its frozen recipe for the engine comparison (2026-12-01, §4, §5.6, §9t, §9u; #3310; 2.10 Phase 0)
+
+**What changed.**
+- **§9t's "Not yet read" is read.** 1.3.7 serves production's checkpoint and drafter and answers the switch's
+  probe: the served id and the 65,536-token window verified, `/tokenize` answered, and the clients generated
+  through an agent's adapter (15:18 ET, `var/engine_replay/2026-12-01-tensorfold-1.3.7-first-serve/`).
+- **Arm B's recipe is frozen:** `candidates/qwen27b-nvfp4-tf137-parallel2.yaml`, chosen on tuning envelopes by the
+  engine comparison's pre-registration, with no flag changed
+  (`docs/plans/verification-sets/2-10-phase-0-tf137-comparison-tuning-record.md`). It's frozen for the counted run.
+  It isn't production's recipe: that's the owner's ruling at Phase 0's decision. §9t's recipe differs from
+  production's in the engine and in one flag, `--no-update-check`.
+- **Flash Next's first serve is read** (§9u's "Not yet read"), at 20:03 ET, by a measure-only switch
+  (`var/engine_replay/2026-12-01-flash-next-first-serve/`):
+  - **The allocation:** the engine's own plan is "model 76.62 GiB; 2 streams at once, 2.26 GiB each at a
+    65536-token window, of 8.4 GiB left after a 20.0 GiB reserve", with a 3.9 GiB prompt cache. A third stream
+    doesn't fit at this window and reserve.
+  - **MemAvailable** was 28.3 GiB after the load and 24.3 at its lowest, above §5.6's 16 GiB floor. Swap wasn't
+    used.
+  - **The mapped tables:** two cold prompts of 11,502 and 47,502 tokens ran at the same rate (about 1,820 tokens a
+    second), so no paging showed. A long run isn't read yet.
+- **Three tuning recipes** sit beside Arm B's (`…-mtp3-…`, `…-cache0-…`, `…-think4096-…`). None is frozen.
+
+**A gap found: the memory watchdog isn't installed on the Spark.** §5.6 has it run always, as the host service
+`squadops-memory-watchdog`. On 2026-12-01 systemd had no such unit there, and the last watchdog record is
+2026-10-14: nothing shows it running since, while TensorFold served production. The parallel-2 qualification's
+pre-registration named it as a stop condition; MemAvailable never fell under 76.6 GiB in that run's two-stream
+arm, the one sampled, so it would have had nothing to act on. Installing the unit needs sudo, which is the owner's
+(`scripts/dev/ops/install_host_unit.sh squadops-memory-watchdog`). Until it's installed, each Phase 0 run starts
+`scripts/dev/ops/memory_watchdog.py` itself and stops it at its end.
+
+**Who ruled.** The owner approved the engine comparison's pre-registration on 2026-12-01 and gave the Spark lane
+Phase 0's sequencing. The recipe's choice is that pre-registration's rule applied to its tuning readings.
+
+### 9w. The engine comparison's result: the 27B on TensorFold 1.3.7 isn't eligible on its frozen recipe (2026-12-02, §4, §5.6, §9v; #3310; 2.10 Phase 0's Arm B)
+
+**What this records.** The engine comparison's counted run ended on 2026-12-02
+(`docs/plans/verification-sets/2-10-phase-0-tf137-comparison-record.md`): 1.3.7 against 0.6.6 on the 27B, each at 1
+and 2 streams, on 144 held-out envelopes. No design changes here. It records a result and two measured facts that
+§5.6 and §9v didn't have.
+
+**The result, by the pre-registration's own rule:**
+- **A failed bar ends path A on this recipe.** The first token is 1.84 times 0.6.6's, where the bar fails above
+  1.25. Three more bars failed as registered, each on a handful of answers: truncation (5 of 144 against 1),
+  validity in proposal writing (a paired net loss of 2 where 1 is allowed), and the two-stream tail.
+- **Speed is in its tradeoff band:** 1.037 times at one stream, and 0.953 of 0.6.6's throughput at two.
+- **1.3.7's own sharing, memory and all four drift panels passed.** Overall validity didn't move: 120 of 144 passed
+  against 118.
+- **`candidates/qwen27b-nvfp4-tf137-parallel2.yaml` stays frozen.** Its arms are the reference for Flash Next's
+  comparison (§9u). It isn't production's recipe, and this result doesn't make it a candidate for it.
+
+**Two facts for §5.6's budget, measured on this run:**
+- **1.3.7's prompt cache for the 27B is 27.3 GiB** at a 65,536-token window and 2 streams, by the engine's startup
+  plan, budgeted as host memory. §9v's first serve read 6.5 GiB less MemAvailable after load, which is before the
+  cache fills. It filled in the first hour of each arm, and MemAvailable then sat at 47 to 48 GiB against 0.6.6's
+  78. The lowest sample was 46.9 GiB, above the 16 GiB floor.
+- **1.3.7's prompt pass is the whole of its cost on this checkpoint:** 1,469 tokens a second against 0.6.6's 2,732.
+  Drafting and decoding are level with 0.6.6's. No flag on the tuning list changes the prompt pass.
+
+**Not decided here.** Flash Next (§9u) is read by its own counted run on 1.3.7 (the owner, 2026-12-01: "With the
+test of 1.3.7 dont drop flash next based on its performance on 0.6.6"). The choice among keeping 0.6.6 with the 27B,
+1.x with the 27B and 1.x with Flash Next is the owner's, at Phase 0's decision.
+
+**Who ruled.** Nobody had to: the reading is the registered bars applied to the counted run. The Spark lane ran it
+under the owner's grant of 2026-12-01 for Phase 0's sequencing.
+
+### 9x. Flash Next's recipe is frozen for the model comparison's counted run, and its draft depth isn't a setting on this engine (2026-12-02, §4, §5.6, §9a, §9u, §9w; #3310; 2.10 Phase 0's Arm C)
+
+**What this records.** The model comparison's screening and tuning ran on 2026-12-02
+(`docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-tuning-record.md`). No design changes here. It
+records a freeze, one thing the engine refuses and one measured fact for §5.6's budget.
+
+**The freeze.**
+- **`candidates/flash-next-mlx4mtp-tf137-parallel2.yaml` is frozen, with no flag changed,** for Flash Next's counted
+  run on 1.3.7. §9a item 5's plan-authoring screening passed: 16 of the 17 plan-writing envelopes against the
+  27B's 15 on 0.6.6, with no answer cut at the cap and none lost to runaway thinking on either side.
+- **On all 35 tuning envelopes it's level with the 27B on 0.6.6:** 28 passed on each, a median wall-clock ratio of
+  0.919, and a first token 1.37 times slower.
+- **It's served by a measure-only switch.** The adapter's table (§5.7) doesn't name its served id, so the squad's
+  clients can't be moved onto it. Naming it there is part of adopting it, which is the owner's ruling at Phase 0's
+  decision.
+
+**What the engine refuses.** 1.3.7 doesn't take `--mtp-drafts` for this checkpoint family: "this CUDA family's
+drafts are not tunable". The pre-registration's tuning list named the draft depth as one of two settings. So the
+variant was never served, its recipe file is removed, and the tuning matrix was the candidate recipe alone. The
+setting stands for the 27B's NVFP4 checkpoint, where §9v's tuning stage ran it.
+
+**A fact for §5.6's budget, measured on tuning.** With Flash Next resident, MemAvailable sat between 23.7 and 28.8
+GiB, above the 16 GiB floor, and swap climbed while it served: from 0.01 to 1.13 GiB over a 47-minute replay. The
+27B's arms on either engine left swap flat (§9w). The counted run's memory bar reads both.
+
+**Found on the way.** The refused start restarted in a loop, which the switch's ready wait read as still starting
+for its whole 2,400-second deadline (#3405).
+
+**Not decided here.** Whether Flash Next is adopted. Its counted run reads it against the 27B on 0.6.6 and on
+1.3.7, and the choice among the three paths is the owner's.
+
+**Who ruled.** The owner approved the checkpoint (§9u) and ruled that Flash Next gets its own counted run on 1.3.7
+(§9w). The freeze is the pre-registration's rule applied to the tuning stage's readings, by the Spark lane under the
+owner's grant of 2026-12-01 for Phase 0's sequencing.
+
+### 9y. The model comparison's result: Flash Next on TensorFold 1.3.7 isn't eligible on its frozen recipe (2026-12-03, §4, §5.6, §9a, §9w, §9x; #3310; 2.10 Phase 0's Arm C)
+
+**What this records.** The model comparison's counted run ended on 2026-12-02
+(`docs/plans/verification-sets/2-10-phase-0-flash-next-comparison-record.md`): Flash Next on 1.3.7 at 1 and 2
+streams, on the 144 held-out envelopes, against the engine comparison's four arms (§9w), which were reused after
+their drift panels passed again. No design changes here. It records a result, §9a item 6's guide as read, and three
+measured facts.
+
+**The result, by the pre-registration's own rule:**
+- **A failed bar ends path B on this recipe.** Against the 27B on 0.6.6:
+  - **truncation and runaway thinking:** 13 of 144 answers cut at the cap against 1, and 11 against 1 with every
+    token spent on thinking;
+  - **validity:** 110 first answers passed against 118, a paired net loss of 8 where 7 are allowed, and outside
+    the allowance in plan writing, repair and proposal writing. Nine of the 14 answers lost were cut at the cap;
+  - **first token:** 1.357 times, where the bar fails above 1.25;
+  - **the two-stream tail:** 2.13 as registered, and above the bar on every other reading of it;
+  - **swap:** it rose 0.23 GiB through the one-stream arm's first two and a half hours, then stopped.
+- **Speed is level:** a median wall-clock ratio of 1.003 at one stream, in the tradeoff band by 0.003.
+- **The two-stream throughput bar passed on tokens a second** (1.019), and the same envelopes took 1.25 times as
+  long, because Flash Next wrote 27.5% more tokens.
+- **Its own sharing, the memory floor and both drift panels passed.**
+- **`candidates/flash-next-mlx4mtp-tf137-parallel2.yaml` stays frozen** as the recipe this result was read on. It
+  isn't production's recipe, and the adapter's table (§5.7) still doesn't name its served id.
+
+**§9a item 6's guide, read:** it prefers the 27B, against production and against the 27B on 1.3.7. Flash Next's
+ratio isn't 0.15 lower than either, its pass rate is lower in three of the four seams, and its truncation and
+runaway counts are higher.
+
+**Three measured facts:**
+- **What Flash Next costs is its thinking.** It decodes at a median 68.0 tokens a second against the 27B's 51.4 on
+  0.6.6, and its visible output is the same size. Its thinking is 1.40 times the 27B's. The screening (§9x) saw one
+  runaway answer in 35 tuning envelopes; the held-out set saw 11 in 144.
+- **For §5.6's budget:** with Flash Next resident, MemAvailable's lowest sample was 22.7 GiB at one stream and
+  20.2 GiB at two, above the 16 GiB floor. Swap rose from 1.15 to 1.39 GiB and then held.
+- **1.3.7's slow prompt pass (§9w) belongs to the 27B's checkpoint, not to the engine.** Flash Next's prompt pass on
+  the same engine runs at 1,950 tokens a second against the 27B's 1,469, and its arms ran no hotter than 0.6.6's.
+
+**Not measured.** A recipe that bounds Flash Next's thinking. That is a different recipe, and it would need its own
+registration.
+
+**Not decided here.** Both comparisons are read. Path A (§9w) and path B aren't eligible on their frozen recipes;
+keeping 0.6.6 with the 27B is the only path with no failed bar. The choice is the owner's (the 2.10 plan's §0.6),
+and it ends Phase 0.
+
+**Who ruled.** Nobody had to: the reading is the registered bars applied to the counted run. The Spark lane ran it
+under the owner's grant of 2026-12-01 for Phase 0's sequencing.
+
+### 9z. Phase 0's decision: production keeps the 27B on TensorFold 0.6.6, and the 1.x upgrade is unplaced (RULED 2026-12-03, §9m, §9o, §9s, §9w, §9y; #3310; 2.10 Phase 0's 0F)
+
+**The ruling.** The owner, 2026-12-03, with both comparisons' records and the three paths in front of them (the
+summary on #3310): "Ok let's stick with 27b on 0.6.6; we can revisit later. Let's keep moving".
+
+**What it decides.**
+- **Path C.** Production stays the 27B on TensorFold 0.6.6, on `candidates/qwen27b-nvfp4-parallel2.yaml` at
+  `--parallel 2`, the recipe §9s qualified. It served throughout Phase 0, so nothing is switched.
+- **Phase 0 of 2.10 ends here** (the 2.10 plan's §0.6: it ends at the decision, and keeping the current stack is a
+  complete ending). The rest of 2.10 runs on this stack.
+- **The upgrade to TensorFold 1.x is unplaced,** deliberately. The owner named no line for the revisit. The ledger's
+  row moves from placed to unplaced, and #3310 closes.
+
+**The evidence it was ruled on.**
+- **The 27B on 1.3.7** (§9w) wasn't eligible on its frozen recipe: a first token 1.84 times slower, and nothing
+  measured read better than 0.6.6.
+- **Flash Next on 1.3.7** (§9y) wasn't eligible on its frozen recipe: 13 answers cut at the cap against 1, a net 8
+  first answers lost where 7 are allowed, and no gain in wall-clock.
+- **The 27B on 0.6.6** was the only arm of the six with no failed bar.
+
+**What stays as it is.**
+- **Both candidate recipes stay in `candidates/`, frozen,** as the recipes their results were read on:
+  `qwen27b-nvfp4-tf137-parallel2.yaml` and `flash-next-mlx4mtp-tf137-parallel2.yaml`. Neither is production's, and
+  the adapter's table (§5.7) names neither's served id.
+- **The 1.3.7 image and Flash Next's checkpoint stay on the Spark.** Removing a checkpoint is the owner's (the 2.10
+  plan's §0.6), and it hasn't been asked for.
+- **The engine switch's work from Phase 0 stands:** the measure-only switch, the restore of the parallel-2 recipe
+  (§9q) and the restart-loop reading (#3407).
+
+**Deliberately not done in Phase 0, so silence doesn't read as done.**
+- **4 and 8 streams** (the 2.10 plan's 0C) weren't measured, on either engine. Production's concurrency is the
+  qualified 2 streams.
+- **The Group Run software-delivery comparison** (0E) didn't run: only an arm that qualified in 0D would have run
+  it, and neither candidate did.
+- **G2 to G4 for a 1.x recipe** weren't started: no recipe was selected.
+- **A recipe that bounds Flash Next's thinking** wasn't measured (§9y).
+
+**What a revisit starts from.** The two counted records and their held-out plan, the two frozen recipes, and two
+measured facts: on this checkpoint 1.3.7's cost for the 27B is its prompt pass (§9w), and Flash Next's cost is its
+thinking (§9y). A revisit is a new placement by the owner, with its own pre-registration.
+
+**Who ruled.** The owner, in the Spark session on 2026-12-03, as quoted.

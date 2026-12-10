@@ -33,18 +33,18 @@ from squadops.api.cycle_schemas import (
     WorkloadProgressEntry,
 )
 from squadops.api.runtime.agent_labels import get_role_label
-from squadops.cycles.lifecycle import resolve_cycle_status
+from squadops.cycles.cycle_end import RecordedEnd
+from squadops.cycles.lifecycle import CycleReading, cycle_reading, workload_progress
 from squadops.cycles.models import (
     ArtifactRef,
     Cycle,
     CycleStatus,
-    GateDecisionValue,
     Project,
     Run,
-    RunStatus,
     SquadProfile,
 )
 from squadops.cycles.verification_integrity import CycleOutcome
+from squadops.ports.cycles.cycle_registry import CycleRegistryPort
 
 
 def project_to_response(project: Project) -> ProjectResponse:
@@ -143,75 +143,38 @@ def _policy_to_dto(policy) -> TaskFlowPolicyDTO:
     )
 
 
-_RUN_STATUS_TO_PROGRESS: dict[str, str] = {
-    RunStatus.QUEUED.value: "pending",
-    RunStatus.RUNNING.value: "running",
-    RunStatus.PAUSED.value: "gate_awaiting",
-    RunStatus.COMPLETED.value: "completed",
-    RunStatus.FAILED.value: "failed",
-}
-
-
 def compute_workload_progress(
     workload_sequence: list[dict],
     runs: list[Run],
 ) -> list[WorkloadProgressEntry]:
-    """Derive workload_progress by positional alignment (SIP-0083 §5.8).
-
-    Non-cancelled runs are sorted by run_number and aligned to
-    workload_sequence entries positionally.  Domain run statuses are
-    mapped to the DTO vocabulary; raw status values are never passed
-    through.
-    """
-    non_cancelled = sorted(
-        [r for r in runs if r.status != RunStatus.CANCELLED.value],
-        key=lambda r: r.run_number,
-    )
-    entries = []
-    for i, ws_entry in enumerate(workload_sequence):
-        if i < len(non_cancelled):
-            run = non_cancelled[i]
-            gate_name = ws_entry.get("gate")
-            rejected = gate_name and any(
-                gd.decision == GateDecisionValue.REJECTED
-                for gd in run.gate_decisions
-                if gd.gate_name == gate_name
-            )
-            if rejected:
-                status = "rejected"
-            else:
-                status = _RUN_STATUS_TO_PROGRESS.get(run.status, run.status)
-            entries.append(
-                WorkloadProgressEntry(
-                    index=i,
-                    workload_type=ws_entry.get("type", "unknown"),
-                    run_id=run.run_id,
-                    status=status,
-                )
-            )
-        else:
-            entries.append(
-                WorkloadProgressEntry(
-                    index=i,
-                    workload_type=ws_entry.get("type", "unknown"),
-                    run_id=None,
-                    status="pending",
-                )
-            )
-    return entries
+    """The cycle's workload progress as the response carries it. The alignment and the status
+    vocabulary are the domain's (``lifecycle.workload_progress``), which the cycle's reading and
+    the list's status filter read too (#3224)."""
+    return [
+        WorkloadProgressEntry(
+            index=e.index, workload_type=e.workload_type, run_id=e.run_id, status=e.status
+        )
+        for e in workload_progress(workload_sequence, runs)
+    ]
 
 
-def cycle_status_of(cycle: Cycle, runs: list[Run]) -> CycleStatus:
-    """The cycle's status as the cycle route reads it: its runs, and its workload progress
-    (SIP-0083 D5). One reading for every caller that asks whether a cycle has ended: a campaign's
-    abort read only the latest run (``derive_cycle_status``), so a cycle waiting between workloads
-    read ``completed`` there and ``active`` here, and the abort left it running (#2214)."""
-    ws = cycle.resolved_config().get("workload_sequence", [])
-    progress = compute_workload_progress(ws, runs)
-    workload_statuses = [e.status for e in progress] if progress else None
-    return resolve_cycle_status(
-        runs, cycle_cancelled=cycle.cancelled, workload_statuses=workload_statuses
-    )
+def cycle_reading_of(cycle: Cycle, runs: list[Run], end: RecordedEnd | None) -> CycleReading:
+    """The cycle's status as the cycle route reads it, which is the domain's one reading
+    (``lifecycle.cycle_reading``): the list's status filter in each registry reads the same one
+    (#3224). ``end`` is required, never defaulted: a caller that skips the end record reads #3201
+    again."""
+    return cycle_reading(cycle, runs, end)
+
+
+def cycle_status_of(cycle: Cycle, runs: list[Run], end: RecordedEnd | None) -> CycleStatus:
+    """``cycle_reading_of``'s status alone."""
+    return cycle_reading_of(cycle, runs, end).status
+
+
+async def read_status_of(cycles: CycleRegistryPort, cycle: Cycle) -> CycleStatus:
+    """Read a cycle's runs and its latest recorded ending from the registry, then its status."""
+    runs = await cycles.list_runs(cycle.cycle_id)
+    return cycle_status_of(cycle, runs, await cycles.get_cycle_end(cycle.cycle_id))
 
 
 def _cycle_outcome_to_dto(outcome: CycleOutcome) -> CycleOutcomeDTO:
@@ -301,11 +264,15 @@ def assessment_to_response(assessment) -> CycleAssessmentResponse:
 
 
 def cycle_to_response(
-    cycle: Cycle, runs: list[Run], cycle_outcome: CycleOutcome | None = None
+    cycle: Cycle,
+    runs: list[Run],
+    end: RecordedEnd | None,
+    cycle_outcome: CycleOutcome | None = None,
 ) -> CycleResponse:
     ws = cycle.resolved_config().get("workload_sequence", [])
     progress = compute_workload_progress(ws, runs)
-    status = cycle_status_of(cycle, runs)
+    reading = cycle_reading_of(cycle, runs, end)
+    status = reading.status
     return CycleResponse(
         cycle_id=cycle.cycle_id,
         project_id=cycle.project_id,
@@ -330,8 +297,13 @@ def cycle_to_response(
         source_context=(
             cycle.source_context.to_document() if cycle.source_context is not None else None
         ),
+        skillset_record=cycle.skillset_record,
         notes=cycle.notes,
         status=status.value,
+        recorded_ending=(
+            reading.recorded_ending.value if reading.recorded_ending is not None else None
+        ),
+        status_conflict=reading.conflict.value if reading.conflict is not None else None,
         runs=[run_to_response(r) for r in runs],
         workload_progress=progress,
         cycle_outcome=_cycle_outcome_to_dto(cycle_outcome) if cycle_outcome else None,
@@ -354,6 +326,7 @@ def profile_to_response(
                 agent_id=a.agent_id,
                 role=a.role,
                 serves_roles=list(a.serves_roles),
+                skillsets=list(a.skillsets),
                 role_label=get_role_label(a.role),
                 display_name=a.agent_id.title(),
                 model=a.model,

@@ -91,6 +91,12 @@ class TestFullSquadBuilderProfile:
             "full-38-atlas",
             "full-38-tf",
             "solo",
+            # machinery is the scripted squad (#2495): every call answered from a recorded
+            # script, no model. Inert until a cycle names it with its llm_script.
+            "machinery",
+            # game-dev-roblox is the Roblox squad on the Spark (SIP-0118 phase 2f, #3041). Its
+            # skills load only under a development profile that requires them.
+            "game-dev-roblox",
         }
 
 
@@ -118,6 +124,23 @@ class TestFull38QaCompletionBudget:
     async def test_full_is_untouched(self, provider):
         profile = await provider.get_profile("full")
         assert all(not a.config_overrides for a in profile.agents)
+
+
+async def test_the_roblox_squads_proposal_author_has_twice_the_budget_and_room_for_its_prompt(
+    provider,
+):
+    """#3494. Bugs caught: the raised budget landing on every role (each development call then
+    reserves twice the window), or dropped from the proposal author; and a later raise that
+    leaves the prompt guard less room than a proposal's prompt takes, so it strips sections of
+    the prompt silently. The counted Campaign's proposal prompts ran to 30,398 tokens."""
+    from squadops.llm.model_registry import get_model_spec
+
+    profile = await provider.get_profile("game-dev-roblox")
+
+    caps = {a.role: a.config_overrides.get("max_completion_tokens") for a in profile.agents}
+    author = next(a for a in profile.agents if a.role == "strat")
+    assert caps == {"lead": 12288, "dev": 12288, "strat": 24576, "qa": 12288, "data": 12288}
+    assert get_model_spec(author.model).context_window - caps["strat"] >= 40_000
 
 
 def test_the_14b_lite_squad_is_lite_on_the_14b():

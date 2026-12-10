@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from squadops.cycles.failure_attribution import TerminalKind
 from squadops.cycles.models import RunStatus
 from squadops.cycles.run_loop_summary import RunTerminalDecision
 
@@ -41,6 +42,17 @@ class CycleStopReason(StrEnum):
     GATE_DECISION_UNRECOGNIZED = "gate_decision_unrecognized"
     #: The inter-workload gate raised before any decision (#2213): a defect, never an approval.
     GATE_FAILED = "gate_failed"
+    #: #3128 (SIP-0109 §24ei): the gate between workloads couldn't read an artifact the run's
+    #: record names. A fault outside the work, never a finding about the plan: the ending's
+    #: ``detail`` names the artifact, and a Campaign retries it (§10 rows 10 and 11).
+    GATE_INPUT_UNAVAILABLE = "gate_input_unavailable"
+    #: #2890 (SIP-0109 §24cz): the implementation run ended at its qa task because a criterion's
+    #: test already passes on the campaign branch's head. The run declares it in its terminal
+    #: decision (``TerminalKind.CRITERIA_NOT_CHECKABLE``); the completion boundary reads it.
+    CRITERIA_NOT_CHECKABLE = "criteria_not_checkable"
+    #: SIP-0116 §17o: a task of the run was stopped by one of its skills. The run declares it
+    #: in its terminal decision (``TerminalKind.SKILL_STOPPED``), with the stop it read.
+    SKILL_STOPPED = "skill_stopped"
 
 
 #: Why the sequence stops on a run that did not complete — every ``RunStatus`` but ``COMPLETED``
@@ -52,6 +64,56 @@ STOP_REASON_FOR_UNCOMPLETED_RUN: dict[RunStatus, CycleStopReason] = {
     RunStatus.QUEUED: CycleStopReason.RUN_NOT_TERMINAL,
     RunStatus.RUNNING: CycleStopReason.RUN_NOT_TERMINAL,
 }
+
+#: The endings a failed run declares for the cycle, by its terminal decision's kind (#2890). A
+#: failed run stops the sequence as ``run_failed``; one whose raise site declared an ending of the
+#: cycle's own (SIP-0108 §4.1) is recorded and heard as that ending, so the campaign reads what
+#: the run decided rather than an assessment of a build that never delivered.
+STOP_REASON_FOR_TERMINAL_KIND: dict[TerminalKind, CycleStopReason] = {
+    TerminalKind.CRITERIA_NOT_CHECKABLE: CycleStopReason.CRITERIA_NOT_CHECKABLE,
+    TerminalKind.SKILL_STOPPED: CycleStopReason.SKILL_STOPPED,
+}
+
+
+#: The stops a run's own ending reaches the boundary by: a sequence's failed run, and the one run
+#: of a single-workload cycle, which is how a campaign's repair runs (#2946).
+_STOPS_A_RUN_CAN_DECLARE_OVER = frozenset(
+    {CycleStopReason.RUN_FAILED, CycleStopReason.SINGLE_WORKLOAD_ENDED}
+)
+
+
+def declared_stop_reason(
+    stopped_because: CycleStopReason, terminal: RunTerminalDecision | None
+) -> CycleStopReason:
+    """``stopped_because``, or the cycle's ending the run's terminal decision declares
+    (``STOP_REASON_FOR_TERMINAL_KIND``). Any other stop, a run that declared no ending of the
+    cycle's, and a summary whose terminal is not a decision, are left as the sequence read them."""
+    if stopped_because not in _STOPS_A_RUN_CAN_DECLARE_OVER or not isinstance(
+        terminal, RunTerminalDecision
+    ):
+        return stopped_because
+    return STOP_REASON_FOR_TERMINAL_KIND.get(terminal.kind, stopped_because)
+
+
+#: How much of a stop's line an ending's detail keeps: a decision row is read by a person.
+STOP_DETAIL_BOUND = 400
+
+
+def declared_detail(
+    stopped_because: CycleStopReason, terminal: RunTerminalDecision | None
+) -> str | None:
+    """What a declared ending names beyond its reason (SIP-0109 §24ew, #3496): for
+    ``skill_stopped``, the skill that stopped the run and the line it stopped on, read from the
+    terminal decision. ``None`` for every other ending, and for a stop the decision doesn't
+    carry."""
+    if stopped_because is not CycleStopReason.SKILL_STOPPED or not isinstance(
+        terminal, RunTerminalDecision
+    ):
+        return None
+    stop = terminal.skill_stop
+    if not stop:
+        return None
+    return f"{stop['skillset']}/{stop['skill']}: {stop['line']}"[:STOP_DETAIL_BOUND]
 
 
 @dataclass(frozen=True)
@@ -73,8 +135,13 @@ class CycleEnd:
 class RecordedEnd:
     """One ending of a cycle as the completion boundary recorded it, before its campaign was told
     (SIP-0109 §12a, #1803). What a re-entry reads: never a stop reason reconstructed from the
-    cycle's runs, which a gate rejection and a failed run can leave looking alike."""
+    cycle's runs, which a gate rejection and a failed run can leave looking alike.
+
+    ``detail`` is what the stop names beyond its reason, for the stops that have something to
+    name: the artifact a gate couldn't read (#3128), or the skill and the line a
+    ``skill_stopped`` run ended on (#3496). ``None`` for every other ending."""
 
     cycle_id: str
     last_run_id: str
     stopped_because: CycleStopReason
+    detail: str | None = None

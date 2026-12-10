@@ -38,6 +38,7 @@ from squadops.cycles.cycle_assessment import AssessorIdentity, CycleEvidence, Ru
 from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
 from squadops.cycles.models import ArtifactRef, Cycle, Gate, Run, TaskFlowPolicy
 from squadops.cycles.verification_integrity import CycleOutcome, RunVerdict
+from tests.fixtures.merge_decisions import merge_decisions_yaml
 from tests.unit.campaigns.builders import campaign, move, policy
 
 NOW = datetime(2026, 10, 2, 15, 0, tzinfo=UTC)
@@ -121,7 +122,9 @@ class _Vault:
 
 
 class _World:
-    def __init__(self, verdict: RunVerdict | None, evaluator=None, branch=None) -> None:
+    def __init__(
+        self, verdict: RunVerdict | None, evaluator=None, branch=None, goal_sets=None
+    ) -> None:
         from squadops.execution.dispatched_flow_executor import DispatchedFlowExecutor
 
         self.campaigns = MemoryCampaignRegistry()
@@ -142,6 +145,7 @@ class _World:
             outcome_section=None,
             intervention_section=None,
             campaign_branch=branch,
+            goal_sets=goal_sets,
             clock=lambda: self.now,
         )
         self.executor = DispatchedFlowExecutor(
@@ -219,9 +223,10 @@ async def calibrating() -> _World:
         overrides=None,
         workload="implementation",
         branch=None,
+        goal_sets=None,
         **policy_overrides,
     ):
-        w = _World(verdict, evaluator, branch)
+        w = _World(verdict, evaluator, branch, goal_sets)
         draft = campaign(
             CID,
             policy=policy(
@@ -667,6 +672,35 @@ async def test_a_cycle_that_can_still_continue_is_not_decided(calibrating, stopp
             )
         ],
         ("implementation", "failed", CycleStopReason.RUN_FAILED, CycleEnding.ASSESSED, False),
+        # §24cz (#2890): the implementation run ended at its qa task on a criterion the head
+        # already meets; the completion boundary recorded the ending the run declared.
+        (
+            "implementation",
+            "failed",
+            CycleStopReason.CRITERIA_NOT_CHECKABLE,
+            CycleEnding.CRITERIA_NOT_CHECKABLE,
+            False,
+        ),
+        # §24dz (SIP-0116 §17o): a run a task's skill stopped, the proposal run included. A stopped
+        # proposal read as ``proposal_failed`` is proposed again unexplained by row 6.
+        *[
+            (workload, "failed", CycleStopReason.SKILL_STOPPED, CycleEnding.SKILL_STOPPED, False)
+            for workload in ("proposal", "framing", "implementation")
+        ],
+        # §24ei (#3128): the gate couldn't read an artifact the run's record names. The run it
+        # judged had completed. Read as ``proposal_failed`` it is proposed again by row 6, and as
+        # ``stopped_at_plan_gate`` the increment is abandoned by row 18: both charge the vault's
+        # fault to the squad.
+        *[
+            (
+                workload,
+                "completed",
+                CycleStopReason.GATE_INPUT_UNAVAILABLE,
+                CycleEnding.GATE_INPUT_UNAVAILABLE,
+                False,
+            )
+            for workload in ("proposal", "framing")
+        ],
         # A framing run that failed stopped on its own run, not its gate: its summary judges it.
         ("framing", "failed", CycleStopReason.RUN_FAILED, CycleEnding.ASSESSED, False),
         # §24bj: the expired escalation's run, cancelled for it.
@@ -707,6 +741,10 @@ def test_the_counters_are_read_from_the_campaigns_own_records():
         decided("assessed", action="abandon_and_propose"),
         # #2849 (§24ct): row 16's abandonment (criteria already met) counts toward no limit.
         decided("assessed", action="abandon_and_propose", row=16),
+        # #2890 (§24cz): nor row 19's (criteria already met on the head, before delivery).
+        decided("criteria_not_checkable", action="abandon_and_propose", row=19),
+        # §24dz: nor row 20's (a skill stopped the work).
+        decided("skill_stopped", action="abandon_and_propose", row=20),
         decided("rejected_at_gate"),
     ]
     launched = [
@@ -733,21 +771,36 @@ def test_the_counters_are_read_from_the_campaigns_own_records():
 
 
 @pytest.mark.parametrize(
-    ("earlier", "ending", "failed", "rejected"),
+    ("earlier", "ending", "failed", "rejected", "stopped"),
     [
-        (["proposal_failed", "proposal_failed"], CycleEnding.PROPOSAL_FAILED, 3, 0),
-        (["proposal_failed", "rejected_at_gate"], CycleEnding.PROPOSAL_FAILED, 1, 0),
-        (["proposal_failed"], CycleEnding.REJECTED_AT_GATE, 0, 1),
-        (["proposal_failed"], CycleEnding.ASSESSED, 0, 0),
+        (["proposal_failed", "proposal_failed"], CycleEnding.PROPOSAL_FAILED, 3, 0, 0),
+        (["proposal_failed", "rejected_at_gate"], CycleEnding.PROPOSAL_FAILED, 1, 0, 0),
+        (["proposal_failed"], CycleEnding.REJECTED_AT_GATE, 0, 1, 0),
+        (["proposal_failed"], CycleEnding.ASSESSED, 0, 0, 0),
+        # §24dz: a proposal a skill stopped didn't fail; it ends the run of failures.
+        (["proposal_failed"], CycleEnding.SKILL_STOPPED, 0, 0, 1),
+        # §24ev (#3496): stops are a run of their own, ended by any other ending.
+        (["skill_stopped", "skill_stopped"], CycleEnding.SKILL_STOPPED, 0, 0, 3),
+        (["skill_stopped", "proposal_failed"], CycleEnding.SKILL_STOPPED, 0, 0, 1),
+        (["skill_stopped"], CycleEnding.PROPOSAL_FAILED, 1, 0, 0),
     ],
-    ids=["a-run-of-failures", "a-rejection-breaks-it", "a-rejection-ends-it", "a-build-ends-it"],
+    ids=[
+        "a-run-of-failures",
+        "a-rejection-breaks-it",
+        "a-rejection-ends-it",
+        "a-build-ends-it",
+        "a-skill-stop-ends-it",
+        "a-run-of-stops",
+        "a-failure-breaks-the-stops",
+        "a-failure-ends-the-stops",
+    ],
 )
 def test_failed_proposals_in_a_row_are_read_back_until_another_ending(
-    earlier, ending, failed, rejected
+    earlier, ending, failed, rejected, stopped
 ):
-    """§24bn (#2231). Bugs caught: failures counted across a rejection or a built increment, so
-    a campaign pauses on failures that were never consecutive; or failures and rejections
-    counted as one run."""
+    """§24bn (#2231), §24ev (#3496). Bugs caught: failures counted across a rejection or a built
+    increment, so a campaign pauses on failures that were never consecutive; or failures,
+    rejections and skill stops counted as one run."""
     started = MagicMock()
     started.operation, started.committed_at = ControlOperation.START, NOW
     rows = []
@@ -766,10 +819,11 @@ def test_failed_proposals_in_a_row_are_read_back_until_another_ending(
         objective_met=False,
     )
 
-    assert (counters.failed_proposals_in_row, counters.rejected_proposals_in_row) == (
-        failed,
-        rejected,
-    )
+    assert (
+        counters.failed_proposals_in_row,
+        counters.rejected_proposals_in_row,
+        counters.skill_stops_in_row,
+    ) == (failed, rejected, stopped)
 
 
 async def test_the_failure_past_the_proposal_retries_pauses_the_campaign(calibrating):
@@ -795,6 +849,105 @@ async def test_the_failure_past_the_proposal_retries_pauses_the_campaign(calibra
         "failed_proposals_in_row",
     )
     assert (await w.campaigns.get_campaign(CID)).state is CampaignState.PAUSED
+
+
+async def test_the_stop_past_the_proposal_retries_pauses_the_campaign(calibrating):
+    """§24ev (#3496), entered at the completion hook as each live proposal run ends. Bug caught:
+    the 2026-12-07 counted Campaign's shape with the skill's new stop. A stopped proposal names
+    no backlog item, so the item stays pending and row 20 proposes for it again, counted toward
+    no limit: an item no play can prove would be proposed until ``max_cycles``. The first stop
+    gets its proposal shown the line (§24dz); the second in a row pauses for the owner, with the
+    abandonment held."""
+    w, run = await calibrating(RunVerdict.ACCEPTED, max_proposal_run_retries=1)
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    w.verdict = None
+
+    first = await w.launched_cycle("increment", "cyc_inc1", "proposal", "failed")
+    await w.end("cyc_inc1", first, CycleStopReason.SKILL_STOPPED)
+    again = (await w.campaigns.control_log(CID))[-1]
+    second = await w.launched_cycle("increment", "cyc_inc2", "proposal", "failed")
+    await w.end("cyc_inc2", second, CycleStopReason.SKILL_STOPPED)
+
+    paused = (await w.campaigns.control_log(CID))[-1]
+    assert (again.binding["row"], again.binding["guard"]) == (20, "proceed")
+    assert (paused.binding["row"], paused.binding["ending"], paused.binding["paused_by"]) == (
+        20,
+        "skill_stopped",
+        "skill_stops_in_row",
+    )
+    assert (await w.campaigns.get_campaign(CID)).state is CampaignState.PAUSED
+
+
+async def test_the_pause_on_skill_stops_names_the_skill_and_its_line(calibrating):
+    """§24ew (#3496), entered at the completion boundary with each proposal run failed and its
+    loop summary carrying the stop, as the executor leaves it. Bug caught: the paused row and
+    the owner's question say only that a limit holds the next proposal, so the owner resumes
+    into the same refusal or reads run summaries to learn what was refused."""
+    from squadops.campaigns.evidence import _questions
+    from squadops.cycles.failure_attribution import TerminalKind
+    from squadops.cycles.llm_usage import RunUsage
+    from squadops.cycles.run_loop_summary import RunLoopSummary, RunTerminalDecision
+
+    w, run = await calibrating(RunVerdict.ACCEPTED, max_proposal_run_retries=1)
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    w.verdict = None
+    stop = {
+        "skillset": "garden",
+        "skill": "pruning",
+        "opening": "no cut:",
+        "line": "no cut: the branch is bare",
+    }
+    for cycle_id in ("cyc_inc1", "cyc_inc2"):
+        stopped = await w.launched_cycle("increment", cycle_id, "proposal", "failed")
+        await w.cycles.record_run_loop_summary(
+            stopped.run_id,
+            RunLoopSummary(
+                run_id=stopped.run_id,
+                usage=RunUsage(by_task_type={}, tasks_reported=0, tasks_unreported=()),
+                terminal=RunTerminalDecision(kind=TerminalKind.SKILL_STOPPED, skill_stop=stop),
+            ),
+        )
+        # The sequence reads a failed run; the run's own decision declares the ending.
+        await w.end(cycle_id, stopped, CycleStopReason.RUN_FAILED)
+
+    decided = [r for r in await w.campaigns.control_log(CID) if (r.binding or {}).get("row") == 20]
+    proposed_again, paused = decided
+    assert proposed_again.binding["ending_detail"] == "garden/pruning: no cut: the branch is bare"
+    assert (paused.binding["paused_by"], paused.binding["ending_detail"]) == (
+        "skill_stops_in_row",
+        "garden/pruning: no cut: the branch is bare",
+    )
+    [question] = _questions(
+        {"state": CampaignState.PAUSED, "policy": {}},
+        [{"operation": "decide", "outcome": "applied", "binding": paused.binding}],
+    )
+    assert question == (
+        "A limit (skill_stops_in_row) holds `abandon_and_propose`. Your resume executes it as "
+        "recorded. A skill stopped the last proposals in a row (garden/pruning: no cut: the "
+        "branch is bare). A stopped proposal names no item, so the backlog's next item is the "
+        "one it was written for, and a resume proposes for it again. If the line is right about "
+        "that item, change or drop the item in the goal set first."
+    )
+
+
+def test_a_pause_on_another_limit_asks_what_it_always_asked():
+    """Bug caught: the skill-stop wording, or a missing detail, leaking into every pause."""
+    from squadops.campaigns.evidence import _questions
+
+    [question] = _questions(
+        {"state": CampaignState.PAUSED, "policy": {}},
+        [
+            {
+                "operation": "decide",
+                "outcome": "applied",
+                "binding": {"action": "propose", "guard": "paused", "paused_by": "max_cycles"},
+            }
+        ],
+    )
+
+    assert question == (
+        "A limit (max_cycles) holds `propose`. Your resume executes it as recorded."
+    )
 
 
 def test_the_increment_launch_reads_its_profile_from_the_policy():
@@ -1648,6 +1801,12 @@ async def test_a_rejected_proposals_reason_reaches_the_fresh_proposal_after_it(c
     }
     assert [(s["id"], s["op"]) for s in shown["prd_delta"]] == [("capacity-limit", "add")]
     assert [c["id"] for c in shown["criteria"]] == ["C1", "C2", "C3"]
+    # #3483: what each criterion observed travels with it, from the ruled document itself.
+    assert [(c["surface_kind"], c["surface"]) for c in shown["criteria"]] == [
+        ("endpoint", "POST /runs"),
+        ("endpoint", "POST /runs/{run_id}/join"),
+        ("client_route", "/runs/:run_id"),
+    ]
 
 
 async def test_a_ruled_request_whose_read_fails_launches_nothing_and_the_rehearing_shows_it(
@@ -1728,6 +1887,8 @@ async def test_a_continuation_carries_the_increments_keys_and_its_own_lineage_an
             "unapproved_proposals": [{"proposal_id": "prop_old"}],
             "supervisor_note": "narrow it",
             "a_lineage_key_added_later": "cyc_first",
+            # §24dq: the continuation's acceptance judges the pages its increment's launch pinned.
+            "accepted_pages": [{"route": "/t", "anchor": "t-view", "testids": ["t-view"]}],
         },
     )
 
@@ -1736,9 +1897,10 @@ async def test_a_continuation_carries_the_increments_keys_and_its_own_lineage_an
     assert retry.cycle_kind is CycleKind.RETRY
     assert sorted(block) == sorted(
         ["proposal_id", "version", "baseline_tree", "accepted_cycle_id", "baseline_manifest"]
-        + ["continues", "prior_cycle"]
+        + ["accepted_pages", "continues", "prior_cycle"]
     )
     assert (block["continues"], block["prior_cycle"]["cycle_id"]) == ("cyc_inc", "cyc_inc")
+    assert block["accepted_pages"] == [{"route": "/t", "anchor": "t-view", "testids": ["t-view"]}]
 
 
 async def test_a_retry_whose_failed_cycle_cant_be_read_carries_no_brief_not_an_older_one(
@@ -1765,6 +1927,90 @@ async def test_a_retry_whose_failed_cycle_cant_be_read_carries_no_brief_not_an_o
     block = retry.cycle_request["body"]["execution_overrides"]["campaign_proposal"]
     assert retry.cycle_kind is CycleKind.RETRY
     assert "prior_cycle" not in block
+
+
+async def test_a_repairs_launch_carries_what_stopped_the_failed_cycles_plays_at_setup(
+    calibrating, stored
+):
+    """#3272. Wiring, entered at the cycle's end, where the Campaign decides the repair and
+    builds its launch. Bugs caught: the repair's brief built from the assessment alone, so it
+    says a play was unverified and never what broke; a stored document of another type read as
+    a play; and one unreadable reading costing the repair its whole brief."""
+    import dataclasses
+
+    def held(art_id, filename, kind, created, document):
+        ref = dataclasses.replace(_ref(art_id, filename, kind, created), cycle_id="cyc_inc")
+        content = document if isinstance(document, bytes) else json.dumps(document).encode()
+        stored[art_id] = (ref, content)
+
+    reading = {
+        "side": "candidate",
+        "source_revision": "rev_c",
+        "status": "completed",
+        "scenario": {"scenario_id": "S1"},
+        "script_errors": [
+            {"path": "src/Client/Dock.luau", "line": 12, "message": "attempt to call a nil value"}
+        ],
+        "assertions": [{"assertion_id": "a1", "outcome": "setup_failed"}],
+    }
+    held("art_play", "operation_assertions.json", "remote_operation_assertions", 10, reading)
+    held("art_torn", "operation_assertions.json", "remote_operation_assertions", 11, b"{not json")
+    held(
+        "art_attr",
+        "setup_attribution.json",
+        "remote_operation_evidence",
+        12,
+        {
+            "scenario_id": "S1",
+            "candidate_revision": "rev_c",
+            "attributed": False,
+            "conditions": [
+                {"condition": "baseline_setup_met", "holds": True, "evidence": "it passed"},
+                {
+                    "condition": "error_absent_from_baseline",
+                    "holds": False,
+                    "evidence": "the baseline's log names the same error",
+                },
+            ],
+            "errors": [],
+        },
+    )
+    held("art_shot", "play.json", "remote_operation_evidence", 13, {"scenario_id": "S1"})
+    # A repair re-runs the approved plan, so the failed cycle holds one.
+    stored["art_plan"] = (
+        dataclasses.replace(
+            _ref("art_plan", "implementation_plan.yaml", "control_implementation_plan", 5),
+            promotion_status="promoted",
+        ),
+        b"version: 1",
+    )
+
+    w = await _increment_failed_by_the_environment(calibrating, stored, environment=False)
+
+    *_, repair = await w.campaigns.launch_intents(CID)
+    brief = repair.cycle_request["body"]["execution_overrides"]["campaign_proposal"]["prior_cycle"]
+    assert repair.cycle_kind is CycleKind.REPAIR and brief["cycle_id"] == "cyc_inc"
+    assert brief["blocked_plays"] == [
+        {
+            "scenario_id": "S1",
+            "errors": [
+                {
+                    "path": "src/Client/Dock.luau",
+                    "line": 12,
+                    "message": "attempt to call a nil value",
+                }
+            ],
+            "attribution": {
+                "attributed": False,
+                "not_held": [
+                    {
+                        "condition": "error_absent_from_baseline",
+                        "evidence": "the baseline's log names the same error",
+                    }
+                ],
+            },
+        }
+    ]
 
 
 @pytest.mark.parametrize(
@@ -2034,6 +2280,7 @@ async def _a_late_answer_on_record(
         stack="fullstack_fastapi_react",
         refused_framing_runs=(),
         answered_on_record={},
+        merge_decisions=merge_decisions_yaml(),
     )
     await campaigns.transition(
         prior, opening_transition(identity, verdict, ((decision_id, question),), NOW)
@@ -2336,6 +2583,125 @@ async def test_an_accepted_increment_that_meets_the_target_ends_the_campaign_in_
             CampaignOutcome.SUCCESS,
             "objective_met",
         )
+
+
+# --- SIP-0115 §5.5a, §5.6 (SIP-0109 §24cy): ``stop_when: backlog_done`` ---
+
+
+async def _approve_item(w, item: str, revision: int, cycle_id: str) -> None:
+    """The proposal for ``item`` submitted and approved at the increment gate, as the executor
+    and the ruling route write them, on the campaign's accepted tree."""
+    from squadops.campaigns.gate import ruling_transition, submission
+    from squadops.campaigns.models import ProposalBinding, SubmittedProposal
+    from squadops.cycles.models import GateDecisionValue
+
+    now = await w.campaigns.get_campaign(CID)
+    binding = ProposalBinding(f"prop_{cycle_id}", 1, f"hash-{cycle_id}", now.accepted.identity)
+    await w.campaigns.transition(
+        CID,
+        submission(
+            now.state,
+            SubmittedProposal(binding, cycle_id, f"run_p_{cycle_id}"),
+            {"backlog_item": item, "goals_revision": revision},
+        ),
+    )
+    await w.campaigns.transition(
+        CID,
+        ruling_transition(
+            GateDecisionValue.APPROVED, binding, run_id=f"run_p_{cycle_id}", actor="supervisor",
+            actor_role="campaign-supervisor", reason="it serves the item", idempotency_key=f"r-{cycle_id}",
+        ),
+    )  # fmt: skip
+
+
+def _goal_set_objective(stop_when: str | None):
+    from squadops.campaigns.models import CampaignGoals, CampaignObjective
+
+    return CampaignObjective(
+        statement="work through the goal set",
+        allowed_scope=("backend", "frontend"),
+        measurement="the backlog done",
+        # The target stays read as today (§5.6); set past the backlog so only it can stop here.
+        target_accepted_increments=9,
+        work_class=None,
+        goals=CampaignGoals(goal_set="group_run", revision="current"),
+        stop_when=stop_when,
+    )
+
+
+@pytest.mark.parametrize(
+    ("added_mid_increment", "row", "state", "read"),
+    [(False, 3, CampaignState.COMPLETED, 1), (True, 7, CampaignState.AT_PROPOSAL, 2)],
+    ids=["its last item accepted", "an item added during the increment"],
+)
+async def test_backlog_done_is_read_at_the_decision_from_the_current_revision(
+    calibrating, stored, added_mid_increment, row, state, read
+):
+    """§5.5a: decided at the continuation decision, reading the goal set's current revision and
+    recording which. Entered at ``CycleCompletion.end`` as the live loop calls it. Bugs caught:
+    the backlog read at the revision the increment was proposed under, so work the owner added
+    during it is never built and the Campaign stops ``success``; the revision read not recorded,
+    so nobody can say which goal set the stop was judged against; or ``backlog_done`` never read,
+    so a done backlog proposes until a limit stops it."""
+    from tests.fixtures.goal_set import GoalSetStore, backlog_document
+
+    goal_sets = GoalSetStore()
+    goal_sets.write("group_run", backlog_document("B-1"))
+    w, run = await calibrating(
+        RunVerdict.ACCEPTED, objective=_goal_set_objective("backlog_done"), goal_sets=goal_sets
+    )
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    await _approve_item(w, "B-1", 1, "cyc_inc")
+    stored["art_eval"] = (
+        _ref("art_eval", "increment_evaluation.json", "increment_evaluation", 20),
+        _evaluation("accepted"),
+    )
+    increment_run = await w.launched_cycle("increment", "cyc_inc", "implementation", "completed")
+    if added_mid_increment:
+        goal_sets.write("group_run", backlog_document("B-1", "B-2"))
+
+    await w.end("cyc_inc", increment_run, CycleStopReason.SEQUENCE_COMPLETED)
+
+    final = await w.campaigns.get_campaign(CID)
+    decision = (await w.campaigns.control_log(CID))[-1]
+    assert (decision.binding["row"], final.state) == (row, state)
+    assert decision.binding["goals_revision"] == read
+    if row == 3:
+        assert (final.outcome, decision.binding["cause"]) == (
+            CampaignOutcome.SUCCESS,
+            "objective_met",
+        )
+
+
+async def test_a_goal_set_campaign_with_nothing_pending_escalates_rather_than_propose(
+    calibrating, stored
+):
+    """§5.3: a Campaign that doesn't stop on ``backlog_done`` and has accepted every item has no
+    item for a proposal to name. Bug caught: a proposal launched anyway, refused by the one-item
+    rail at every attempt and counted as failed until a limit pauses it; or the decision row not
+    reading the goal set (no ``goals_revision``) when nothing asked it to stop."""
+    from tests.fixtures.goal_set import GoalSetStore, backlog_document
+
+    goal_sets = GoalSetStore()
+    goal_sets.write("group_run", backlog_document("B-1"))
+    w, run = await calibrating(
+        RunVerdict.ACCEPTED, objective=_goal_set_objective(None), goal_sets=goal_sets
+    )
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    await _approve_item(w, "B-1", 1, "cyc_inc")
+    stored["art_eval"] = (
+        _ref("art_eval", "increment_evaluation.json", "increment_evaluation", 20),
+        _evaluation("accepted"),
+    )
+    increment_run = await w.launched_cycle("increment", "cyc_inc", "implementation", "completed")
+
+    await w.end("cyc_inc", increment_run, CycleStopReason.SEQUENCE_COMPLETED)
+
+    final = await w.campaigns.get_campaign(CID)
+    decision = (await w.campaigns.control_log(CID))[-1]
+    assert (decision.binding["row"], final.state) == (7, CampaignState.ESCALATED)
+    assert "has no pending backlog item" in decision.binding["unbuilt"]
+    assert "goals_revision" not in decision.binding
 
 
 def test_the_accepted_increments_count_each_increment_family_cycle_once():
@@ -2703,6 +3069,217 @@ async def test_an_increment_rejected_only_for_criteria_already_met_goes_to_a_new
         ]
 
 
+async def test_a_cycle_ended_for_criteria_met_on_the_head_goes_to_a_new_proposal_told_which(
+    calibrating, stored
+):
+    """#2890 (§24cz, row 19), entered at the completion boundary as the executor ends a failed
+    implementation run whose terminal decision declares the criteria not checkable, with the
+    check's record stored on the run. Bugs caught: the boundary recording ``run_failed``, so the
+    campaign reads a failed build (an escalation on a run that delivered nothing) and a restart
+    re-hears it as one; or the next proposal not told which criteria the head meets, so it
+    proposes them again (the spike's item 1, twice)."""
+    from squadops.campaigns.change_request import (
+        ProposalContext,
+        stored_change_request,
+        validate_proposal,
+    )
+    from squadops.cycles.failure_attribution import TerminalKind
+    from squadops.cycles.llm_usage import RunUsage
+    from squadops.cycles.run_loop_summary import RunLoopSummary, RunTerminalDecision
+
+    fixtures = Path(__file__).resolve().parents[2] / "fixtures" / "campaigns"
+    request = validate_proposal(
+        yaml.safe_load((fixtures / "reference-capacity-change-request.yaml").read_text()),
+        ProposalContext(
+            "prop_cap",
+            1,
+            "sha-accepted",
+            (fixtures / "baseline-cyc_7a4b7a6fbf0e-interface_manifest.yaml").read_text(),
+            "fullstack_fastapi_react",
+            ("backend/**", "frontend/**"),
+            (),
+        ),
+    ).change_request
+    stored["art_candidate"] = (
+        _ref("art_candidate", "interface_manifest.yaml", "interface_manifest", -2),
+        MANIFEST.encode(),
+    )
+    stored["art_cr"] = (
+        _ref("art_cr", "change_request.yaml", "change_request", -1),
+        stored_change_request(request).encode(),
+    )
+    stored["art_head"] = (
+        _ref("art_head", "criterion_head_check.json", "criterion_head_check", 20),
+        json.dumps(
+            {
+                "increment_id": "prop_cap",
+                "head_commit": "a" * 40,
+                "checked_on": "product_runner",
+                "criteria": [
+                    {
+                        "criterion_id": "C1",
+                        "path": "tests/test_c1.py",
+                        "reading": "no_baseline_failure",
+                    }
+                ],
+                "runs": [],
+            }
+        ).encode(),
+    )
+    w, run = await calibrating(RunVerdict.ACCEPTED)
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    block = {
+        "proposal_id": "prop_cap",
+        "version": 1,
+        "baseline_tree": (await w.campaigns.get_campaign(CID)).accepted.identity,
+        "accepted_cycle_id": "cyc_cal",
+        "baseline_manifest": MANIFEST,
+    }
+    increment_run = await w.launched_cycle(
+        "increment", "cyc_inc", "implementation", "failed", overrides={"campaign_proposal": block}
+    )
+    await w.cycles.create_run(
+        Run(
+            run_id="run_prop",
+            cycle_id="cyc_inc",
+            run_number=0,
+            status="completed",
+            initiated_by="system",
+            resolved_config_hash="cfg",
+            workload_type="proposal",
+        )
+    )
+    await w.cycles.record_run_loop_summary(
+        increment_run.run_id,
+        RunLoopSummary(
+            run_id=increment_run.run_id,
+            usage=RunUsage(by_task_type={}, tasks_reported=0, tasks_unreported=()),
+            terminal=RunTerminalDecision(kind=TerminalKind.CRITERIA_NOT_CHECKABLE),
+        ),
+    )
+
+    await w.end("cyc_inc", increment_run, CycleStopReason.RUN_FAILED)
+
+    recorded_end = await w.cycles.get_cycle_end("cyc_inc")
+    assert recorded_end is not None
+    assert recorded_end.stopped_because is CycleStopReason.CRITERIA_NOT_CHECKABLE
+    decision = (await w.campaigns.control_log(CID))[-1]
+    assert (decision.binding["row"], decision.binding["action"], decision.binding["ending"]) == (
+        19,
+        "abandon_and_propose",
+        "criteria_not_checkable",
+    )
+    assert (await w.campaigns.get_campaign(CID)).state is CampaignState.AT_PROPOSAL
+    *_, launched = await w.campaigns.launch_intents(CID)
+    launched_block = launched.cycle_request["body"]["execution_overrides"]["campaign_proposal"]
+    assert launched.cycle_kind is CycleKind.INCREMENT
+    assert launched_block["abandoned_increment"]["already_met"] == [
+        {
+            "criterion_id": "C1",
+            "statement": "A run created with capacity 2 is returned with capacity 2",
+            "surface": "POST /runs",
+        }
+    ]
+
+
+async def test_a_proposal_a_skill_stopped_goes_to_a_new_proposal_shown_the_line(calibrating):
+    """§24dz (row 20, SIP-0116 §17o), entered at the completion boundary as the executor ends a
+    failed proposal run whose terminal decision carries the skill's stop. Bugs caught: the
+    boundary recording ``run_failed``, so the campaign reads ``proposal_failed``, counts it
+    toward the failed-proposals pause and has row 6 propose again unexplained, from the same
+    inputs, into the same stop; or the next proposal shown the stop under the template for an
+    increment that was built and failed, or not shown the skill's line at all."""
+    from squadops.cycles.failure_attribution import TerminalKind
+    from squadops.cycles.llm_usage import RunUsage
+    from squadops.cycles.run_loop_summary import RunLoopSummary, RunTerminalDecision
+
+    stop = {
+        "skillset": "roblox-increment-design",
+        "skill": "play-scenario-authoring",
+        "opening": "no scenario:",
+        "line": "no scenario: the criterion names a value no player can see in play",
+    }
+    w, run = await calibrating(RunVerdict.ACCEPTED, max_proposal_run_retries=0)
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    w.verdict = None
+    proposal_run = await w.launched_cycle("increment", "cyc_inc", "proposal", "failed")
+    await w.cycles.record_run_loop_summary(
+        proposal_run.run_id,
+        RunLoopSummary(
+            run_id=proposal_run.run_id,
+            usage=RunUsage(by_task_type={}, tasks_reported=0, tasks_unreported=()),
+            terminal=RunTerminalDecision(kind=TerminalKind.SKILL_STOPPED, skill_stop=stop),
+        ),
+    )
+
+    await w.end("cyc_inc", proposal_run, CycleStopReason.RUN_FAILED)
+
+    recorded_end = await w.cycles.get_cycle_end("cyc_inc")
+    assert recorded_end is not None
+    assert recorded_end.stopped_because is CycleStopReason.SKILL_STOPPED
+    decision = (await w.campaigns.control_log(CID))[-1]
+    assert (
+        decision.binding["row"],
+        decision.binding["action"],
+        decision.binding["ending"],
+        decision.binding["guard"],
+    ) == (20, "abandon_and_propose", "skill_stopped", "proceed")
+    *_, launched = await w.campaigns.launch_intents(CID)
+    launched_block = launched.cycle_request["body"]["execution_overrides"]["campaign_proposal"]
+    assert launched.cycle_kind is CycleKind.INCREMENT
+    assert launched_block["abandoned_increment"]["skill_stop"] == stop
+
+
+async def test_a_run_failed_for_a_test_that_passes_on_the_head_is_repaired_and_never_already_met(
+    calibrating, stored
+):
+    """#2933 D1 (SIP-0109 §24do), the campaign's side, entered at the completion boundary as the
+    executor ends the run once qa's refusal is spent: a failed implementation run with no terminal
+    kind and no ``criterion_head_check`` record (the executor stores none for a pass on the head).
+    Bugs caught: the ending read as row 19, an uncounted abandonment; or the next cycle told the
+    head already meets the criterion, so the backlog moves on with the behaviour missing (BT-2)."""
+    from squadops.campaigns.continuation import UNCOUNTED_ABANDONMENT_ROWS
+    from squadops.cycles.llm_usage import RunUsage
+    from squadops.cycles.run_loop_summary import RunLoopSummary
+
+    stored["art_candidate"] = (
+        _ref("art_candidate", "interface_manifest.yaml", "interface_manifest", -2),
+        MANIFEST.encode(),
+    )
+    w, run = await calibrating(RunVerdict.ACCEPTED)
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    block = {
+        "proposal_id": "prop_cap",
+        "version": 1,
+        "baseline_tree": (await w.campaigns.get_campaign(CID)).accepted.identity,
+        "accepted_cycle_id": "cyc_cal",
+        "baseline_manifest": MANIFEST,
+    }
+    increment_run = await w.launched_cycle(
+        "increment", "cyc_inc", "implementation", "failed", overrides={"campaign_proposal": block}
+    )
+    await w.cycles.record_run_loop_summary(
+        increment_run.run_id,
+        RunLoopSummary(
+            run_id=increment_run.run_id,
+            usage=RunUsage(by_task_type={}, tasks_reported=0, tasks_unreported=()),
+            terminal=None,
+        ),
+    )
+
+    await w.end("cyc_inc", increment_run, CycleStopReason.RUN_FAILED)
+
+    recorded_end = await w.cycles.get_cycle_end("cyc_inc")
+    assert recorded_end is not None
+    assert recorded_end.stopped_because is CycleStopReason.RUN_FAILED
+    decision = (await w.campaigns.control_log(CID))[-1]
+    # Row 8: a run with no verdict, repaired, and counted (it isn't one of rows 16 and 19).
+    assert (decision.binding["row"], decision.binding["action"]) == (8, "repair")
+    assert decision.binding["row"] not in UNCOUNTED_ABANDONMENT_ROWS
+    *_, launched = await w.campaigns.launch_intents(CID)
+    assert "already_met" not in json.dumps(launched.cycle_request, default=str)
+
+
 @pytest.mark.parametrize(
     ("evaluation", "only"),
     [
@@ -2838,3 +3415,61 @@ async def test_each_built_ending_is_evaluated_before_its_decision_against_the_tr
     assert cal.evaluated_tree_identity == promoted["cyc_cal"]
     assert inc.previous_accepted_tree_identity == promoted["cyc_cal"]
     assert [decided for _, decided in runner.calls] == [[], ["cyc_cal"]]
+
+
+async def test_a_rebase_that_supersedes_the_items_repair_proposes_the_item_again(
+    calibrating, stored
+):
+    """§24cd point 2 on a goal-set Campaign (§24cy item 7; the outside review of PR #2901, P2).
+    The fresh proposal is built before the rebase's row commits, so it is told which launch the
+    row supersedes. Entered at ``proposal_after_rebase``, as ``BranchRebase.before_launch`` calls
+    it. Bugs caught: the superseded repair's item read ``in_increment``, so the replacement
+    proposal has nothing pending and every upstream move escalates the campaign; or a proposal
+    that supersedes nothing reading a live repair's item as pending, and proposing it twice."""
+    import dataclasses
+
+    from squadops.campaigns.continuation import ContinuationDecision, Guard, PendingAction
+    from squadops.campaigns.models import CycleKind, LaunchRequest
+    from squadops.campaigns.progress import decision_transition
+    from tests.fixtures.goal_set import GoalSetStore, backlog_document
+
+    goal_sets = GoalSetStore()
+    goal_sets.write("group_run", backlog_document("B-1"))
+    w, run = await calibrating(
+        RunVerdict.ACCEPTED, objective=_goal_set_objective(None), goal_sets=goal_sets
+    )
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    await _approve_item(w, "B-1", 1, "cyc_inc")
+    await w.launched_cycle("increment", "cyc_inc", "implementation", "completed")
+    await w.campaigns.transition(CID, move(CampaignState.EVALUATING, "evaluate:cyc_inc"))
+    repair = LaunchRequest(
+        CycleKind.REPAIR,
+        {"body": {"execution_overrides": {"campaign_proposal": {
+            "proposal_id": "prop_cyc_inc", "version": 1, "continues": "cyc_inc"}}}},
+    )  # fmt: skip
+    decided = await w.campaigns.transition(
+        CID,
+        decision_transition(
+            await w.campaigns.get_campaign(CID),
+            ContinuationDecision("cyc_inc", 12, action=PendingAction.REPAIR, guard=Guard.PROCEED),
+            ending=CycleEnding.ASSESSED, verdict=RunVerdict.REJECTED, launch=repair,
+        ),
+    )  # fmt: skip
+    # The campaign at the rebased head, as ``before_launch`` hands it over.
+    moved = dataclasses.replace(
+        decided.campaign, accepted=dataclasses.replace(decided.campaign.accepted, commit="b" * 40)
+    )
+
+    built = await w.progress.proposal_after_rebase(moved, "cyc_inc", decided.intent.launch_id)
+    unaware = await w.progress.proposal_after_rebase(moved, "cyc_inc")
+
+    assert isinstance(built, LaunchRequest) and built.cycle_kind is CycleKind.INCREMENT
+    block = built.cycle_request["body"]["execution_overrides"]["campaign_proposal"]
+    assert (block["basis"], block["abandoned_increment"]["abandoned_as"]) == (
+        "campaign_branch",
+        "upstream_moved",
+    )
+    # SIP-0109 §24dr item 4: pinned on every repository-backed launch, empty for none, so the
+    # proposal and acceptance can tell it from a block an old runtime-api wrote.
+    assert block["accepted_pages"] == []
+    assert isinstance(unaware, str) and "no pending backlog item" in unaware

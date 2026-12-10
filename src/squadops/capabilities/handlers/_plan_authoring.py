@@ -25,6 +25,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from squadops.capabilities.handlers.fenced_parser import extract_fenced_files
+from squadops.capabilities.handlers.source_repository import added_module_test_section
 from squadops.llm.exceptions import LLMError
 from squadops.llm.models import ChatMessage
 
@@ -90,6 +91,12 @@ INCREMENT_SURFACES = (
         "scope_lines",
         "increment_test_scope_index",
     ),
+    # #3081: the criteria a scenario checks, which no test asserts. Only on an increment holding one.
+    (
+        "request.increment_scenario_criteria_appendix",
+        "scenario_lines",
+        "increment_scenario_criteria_index",
+    ),
     # SIP-0109 §24cp: the pages a repository-backed change adds, and the anchor each view
     # renders, which acceptance reads the page for.
     ("request.increment_views_appendix", "view_lines", "increment_views_index"),
@@ -112,7 +119,19 @@ DEVELOPMENT_INCREMENT_SURFACES = tuple(
 
 #: SIP-0112 H.8: what a source-backed plan's authors are shown, as ``(asset, variable, input key)``:
 #: where a blocking gap stops the work, which the plan gate refuses a task for writing (#686).
-SOURCE_SURFACES = (("request.plan_blocking_gaps_appendix", "blocked_index", "blocked_paths_index"),)
+#: And, SIP-0112 H.35 (#3155), the paths the product's owner reserves from a cycle's change.
+SOURCE_SURFACES = (
+    ("request.plan_blocking_gaps_appendix", "blocked_index", "blocked_paths_index"),
+    ("request.plan_reserved_paths_appendix", "reserved_index", "reserved_paths_index"),
+    # #3182: what each of the product's test runners collects, which a qa.test's file must be.
+    ("request.plan_test_runners_appendix", "runners_index", "test_runners_index"),
+)
+
+
+#: The appendix that tells a plan's author to plan each new criterion's test file: the qa
+#: proposer's and the merger's. The development proposer is shown its own, which leaves those
+#: files to qa.
+_CRITERION_FILES_APPENDIX = "request.plan_increment_criteria_appendix"
 
 
 async def render_surfaces(renderer: Any, inputs: dict[str, Any], surfaces) -> str:
@@ -125,6 +144,11 @@ async def render_surfaces(renderer: Any, inputs: dict[str, Any], surfaces) -> st
         if index:
             rendered = await renderer.render(template_id, {variable: index})
             sections.append(rendered.content)
+            if template_id == _CRITERION_FILES_APPENDIX:
+                # #3143: the author who plans each criterion's test file, on a Luau product.
+                added = await added_module_test_section(renderer, inputs)
+                if added:
+                    sections.append(added)
     return "\n\n".join(sections)
 
 

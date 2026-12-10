@@ -22,6 +22,10 @@ On a repository-backed product's own runner (SIP-0109 §24bv point 3), the same 
 read each run by the runner's test-id reader (``squadops.sandbox.findings``) instead of the
 stack's rows: ``discrimination_on_runner`` and ``held_on_runner``. A runner with no test-id reader
 reads no criterion as discriminating (§24ci (a)).
+
+A scenario criterion (SIP-0117 R3.7, #3044) is read from its operation's assertion records
+instead: ``discrimination_on_scenario`` and ``held_on_scenario``. A reading counts only for the
+frozen digest and the revision being judged (#3053).
 """
 
 from __future__ import annotations
@@ -30,6 +34,14 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
+
+from squadops.remote_execution.models import (
+    AssertionOutcome,
+    OperationStatus,
+    ReadingSide,
+    Scenario,
+)
+from squadops.remote_execution.scenario import BaselineVerdict, baseline_verdict
 
 if TYPE_CHECKING:
     from squadops.sandbox.findings import FindingsReading
@@ -102,6 +114,12 @@ class Discrimination:
     #: #2849: on ``no_baseline_failure``, whether the file's tests passed on the candidate too, so
     #: the criterion describes behaviour the change keeps (a preservation check), not one it broke.
     candidate_passed: bool = False
+    #: Why, in words, when it isn't met: which reading was unread and why (#3053).
+    detail: str = ""
+    #: #3045: ``not_run`` only because no worker took a scenario reading's operation, or (#3192)
+    #: the one that took it found its tool not ready, as the reading says
+    #: (``reading_for_want_of_a_worker``). A fact about the workers, never about the work.
+    unavailable: bool = False
 
 
 def discrimination(
@@ -151,6 +169,9 @@ def discrimination(
 SETUP_CLASSES: Mapping[str, frozenset[str]] = {
     "pytest": frozenset({"ImportError", "ModuleNotFoundError", "SyntaxError", "NameError"}),
     "vitest": frozenset({"SyntaxError", "ReferenceError"}),
+    # #2906 (SIP-0117 R5.13): the Luau runner contract tags a failure to load what a test tests
+    # ``setup``; an ``error`` (the product's own code raising included) is the test's own.
+    "luau": frozenset({"setup"}),
 }
 
 
@@ -187,8 +208,13 @@ def discrimination_on_runner(
     - **A candidate run that doesn't show its tests ran** (SIP-0096: only executed-and-passed
       credits; SIP-0109 §24cl item 13): a test it skipped, or one expected to fail, isn't failing,
       and isn't passing either. A reading that names no pass count shows nothing: not run.
+    - **A candidate run that doesn't name its passing tests** (#3089): not run, unless the test
+      fails there too. Nothing else shows a baseline failure ran on the candidate at all.
     - **Otherwise** it discriminates when a test fails on the baseline for the intended reason
-      (``_intended``) and doesn't fail on the candidate."""
+      (``_intended``) and its id is among the candidate's passes. A pass is never credited by a
+      test's absence among the failures: a test generated from the product's data
+      (``parametrize`` over ``product.rules()``) the candidate's change renamed is collected under
+      another id, and the one the baseline failed never ran. It reads not run."""
     # deferred (pair): squadops.sandbox imports this package at load (its API's seed plan)
     from squadops.sandbox.findings import FAILED, comparable
 
@@ -212,9 +238,15 @@ def discrimination_on_runner(
     intended = _intended(baseline)
     if not intended:
         return Discrimination(criterion_id, False, DiscriminationReason.ONLY_SETUP_FAILURES)
-    passing = intended - set(candidate.counts)
+    passes = candidate.passing or frozenset()
+    passing = {key for key in intended if key.removeprefix(f"{FAILED} ") in passes}
     if not passing:
-        return Discrimination(criterion_id, False, DiscriminationReason.FAILS_ON_CANDIDATE)
+        reason = (
+            DiscriminationReason.FAILS_ON_CANDIDATE
+            if intended & set(candidate.counts)
+            else DiscriminationReason.NOT_RUN
+        )
+        return Discrimination(criterion_id, False, reason)
     tests = tuple(sorted(key.removeprefix(f"{FAILED} ") for key in passing))
     return Discrimination(criterion_id, True, DiscriminationReason.DISCRIMINATES, tests)
 
@@ -244,6 +276,9 @@ class FrozenResult:
     bundle_address: str | None
     held: Held
     detail: str = ""
+    #: #3045: ``blocked_unverified`` only because no worker took the scenario's operation, or
+    #: (#3192) the one that took it found its tool not ready.
+    unavailable: bool = False
 
 
 def accumulated_acceptance(
@@ -342,6 +377,139 @@ def held_on_runner(
 
 
 # =============================================================================
+# §8.1/§8.2 on a frozen scenario's assertion records (SIP-0117 R3.7; #3053)
+# =============================================================================
+
+
+def credited_outcomes(
+    reading: Mapping | None, frozen: Scenario, revision: str, side: ReadingSide
+) -> tuple[dict[str, AssertionOutcome] | None, str]:
+    """Each declared assertion's outcome in ``reading`` (a ``remote_operation_assertions``
+    document), or ``None`` and why it can't be credited.
+
+    A reading counts only for the scenario that was frozen, on the revision being judged and the
+    side it is read for (#3044 §4); ``revision`` is ``scenario.staged_revision`` over the files
+    the judged tree put on the request. One for another digest or revision counts for nothing: an
+    edit after freezing, or a run of an older tree, is never this tree's evidence. A declared
+    assertion with no record is ``missing``, never a pass.
+    """
+    if reading is None:
+        return None, f"no {side} reading"
+    if reading.get("side") != side:
+        return None, f"the reading is the {reading.get('side') or 'unnamed'} side's, not the {side}"
+    scenario = reading.get("scenario") or {}
+    if scenario.get("digest") != frozen.digest:
+        return None, (
+            f"the reading ran scenario {scenario.get('digest') or 'with no digest'}, and the "
+            f"frozen one is {frozen.digest}"
+        )
+    if reading.get("source_revision") != revision:
+        return None, (
+            f"the reading is of revision {reading.get('source_revision') or 'unnamed'}, and the "
+            f"{side} judged is {revision}"
+        )
+    status = reading.get("status")
+    if status != OperationStatus.COMPLETED:
+        why = reading.get("reason") or "no reason given"
+        return None, f"the operation is {status or 'unread'}: {why}"
+    # What was declared is the frozen scenario's: the digest matched, so it is the reading's too.
+    declared = frozen.assertions
+    if frozen.named_assertion not in declared:
+        return None, f"the frozen scenario declares no assertion {frozen.named_assertion!r}"
+    recorded: dict[str, AssertionOutcome] = {}
+    for record in reading.get("assertions") or ():
+        try:
+            recorded[str(record.get("assertion_id"))] = AssertionOutcome(record.get("outcome"))
+        except ValueError:
+            return None, f"a record's outcome {record.get('outcome')!r} is no assertion outcome"
+    return {a: recorded.get(a, AssertionOutcome.MISSING) for a in declared}, ""
+
+
+def _unexecuted(outcomes: Mapping[str, AssertionOutcome]) -> list[str]:
+    return [f"{a} ({o})" for a, o in sorted(outcomes.items()) if not o.executed]
+
+
+def _failed(outcomes: Mapping[str, AssertionOutcome]) -> list[str]:
+    return sorted(a for a, o in outcomes.items() if o is AssertionOutcome.FAILED)
+
+
+def discrimination_on_scenario(
+    criterion_id: str,
+    frozen: Scenario,
+    baseline_revision: str,
+    candidate_revision: str,
+    baseline: Mapping | None,
+    candidate: Mapping | None,
+) -> Discrimination:
+    """§8.2 for a new scenario criterion: its named assertion executed and failed on the
+    baseline, with every precondition passing, and every declared assertion executed and passed
+    on the candidate. Each reading is credited only for the frozen digest and its own side's
+    revision; anything unread is ``not_run``, never unmet."""
+    outcomes, why = credited_outcomes(baseline, frozen, baseline_revision, ReadingSide.BASELINE)
+    if outcomes is None:
+        return Discrimination(criterion_id, False, DiscriminationReason.NOT_RUN, detail=why)
+    verdict, why = baseline_verdict(outcomes, frozen.named_assertion)
+    if verdict is BaselineVerdict.BLOCKED:
+        return Discrimination(criterion_id, False, DiscriminationReason.NOT_RUN, detail=why)
+    if verdict is BaselineVerdict.PRECONDITION_FAILS:
+        return Discrimination(
+            criterion_id, False, DiscriminationReason.ONLY_SETUP_FAILURES, detail=why
+        )
+    on_candidate, candidate_why = credited_outcomes(
+        candidate, frozen, candidate_revision, ReadingSide.CANDIDATE
+    )
+    if verdict is BaselineVerdict.PASSES_ON_BASELINE:
+        return Discrimination(
+            criterion_id,
+            False,
+            DiscriminationReason.NO_BASELINE_FAILURE,
+            candidate_passed=on_candidate is not None
+            and all(o is AssertionOutcome.PASSED for o in on_candidate.values()),
+            detail=why,
+        )
+    if on_candidate is None:
+        return Discrimination(
+            criterion_id, False, DiscriminationReason.NOT_RUN, detail=candidate_why
+        )
+    failed = _failed(on_candidate)
+    if failed:
+        return Discrimination(
+            criterion_id,
+            False,
+            DiscriminationReason.FAILS_ON_CANDIDATE,
+            detail="fail on the candidate: " + ", ".join(failed),
+        )
+    unexecuted = _unexecuted(on_candidate)
+    if unexecuted:
+        return Discrimination(
+            criterion_id,
+            False,
+            DiscriminationReason.NOT_RUN,
+            detail="didn't execute on the candidate: " + ", ".join(unexecuted),
+        )
+    return Discrimination(
+        criterion_id, True, DiscriminationReason.DISCRIMINATES, (frozen.named_assertion,)
+    )
+
+
+def held_on_scenario(frozen: Scenario, revision: str, reading: Mapping | None) -> tuple[Held, str]:
+    """§8.1 for an earlier increment's scenario, replayed on this candidate: it holds when every
+    assertion it declares executed and passed on this revision. A failure breaks it, a
+    precondition's as much as the named one's (the world it relied on is gone). An unread
+    reading, or one with an assertion that didn't execute, is blocked, never held."""
+    outcomes, why = credited_outcomes(reading, frozen, revision, ReadingSide.CANDIDATE)
+    if outcomes is None:
+        return Held.BLOCKED_UNVERIFIED, why
+    failed = _failed(outcomes)
+    if failed:
+        return Held.BROKEN, ", ".join(failed)
+    unexecuted = _unexecuted(outcomes)
+    if unexecuted:
+        return Held.BLOCKED_UNVERIFIED, "didn't execute: " + ", ".join(unexecuted)
+    return Held.HELD, ""
+
+
+# =============================================================================
 # §8.3: every declared route renders
 # =============================================================================
 
@@ -409,6 +577,10 @@ class IncrementAcceptance:
     #: #2849: new criteria the accepted tree already met and the candidate still meets, kept as
     #: preservation checks beside criteria that discriminate, rather than rejecting the increment.
     preserved: tuple[str, ...] = field(default_factory=tuple)
+    #: #3045: blocked, and every gap that blocks it is a scenario no worker took. Nothing failed
+    #: and nothing else is unread, so building again changes nothing: the increment waits for a
+    #: worker (a retry), and is never repaired for it.
+    blocked_only_by_availability: bool = False
 
 
 def preserved_criteria(discriminations: tuple[Discrimination, ...]) -> tuple[str, ...]:
@@ -436,33 +608,43 @@ def increment_acceptance(
     (SIP-0096), and it outranks a failure only when nothing failed."""
     preserved = preserved_criteria(discriminations)
     unmet = [
-        f"criterion {d.criterion_id}: {d.reason}"
+        f"criterion {d.criterion_id}: {d.reason}" + (f" ({d.detail})" if d.detail else "")
         for d in discriminations
         if not d.met and d.reason not in _UNREAD and d.criterion_id not in preserved
     ]
     blocked = [
         f"criterion {d.criterion_id}: "
         + ("not run" if d.reason is DiscriminationReason.NOT_RUN else "its runner names no test")
+        + (f": {d.detail}" if d.detail else "")
         for d in discriminations
         if d.reason in _UNREAD
     ]
+    # #3045: whether each gap that blocks is one no worker took.
+    for_want_of_a_worker = [d.unavailable for d in discriminations if d.reason in _UNREAD]
     for r in frozen:
         if r.held is Held.BROKEN:
             unmet.append(f"frozen {r.criterion_id}: {r.detail}")
         elif r.held is Held.BLOCKED_UNVERIFIED:
             blocked.append(f"frozen {r.criterion_id}: {r.detail}")
+            for_want_of_a_worker.append(r.unavailable)
     for route in routes:
         if route.held is Held.BROKEN:
             unmet.append(f"route {route.path}: missing {', '.join(route.missing)}")
         elif route.unseeded:
             blocked.append(f"route {route.path}: not read, no seed brings its page into being")
+            for_want_of_a_worker.append(False)
         elif route.held is Held.BLOCKED_UNVERIFIED:
             why = f": {route.detail}" if route.detail else ""
             blocked.append(f"route {route.path}: not rendered{why}")
+            for_want_of_a_worker.append(False)
     if unmet:
         return IncrementAcceptance(IncrementVerdict.REJECTED, tuple(unmet), tuple(blocked))
     if blocked:
         return IncrementAcceptance(
-            IncrementVerdict.BLOCKED_UNVERIFIED, (), tuple(blocked), preserved=preserved
+            IncrementVerdict.BLOCKED_UNVERIFIED,
+            (),
+            tuple(blocked),
+            preserved=preserved,
+            blocked_only_by_availability=all(for_want_of_a_worker),
         )
     return IncrementAcceptance(IncrementVerdict.ACCEPTED, preserved=preserved)

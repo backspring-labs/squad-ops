@@ -26,7 +26,7 @@ from squadops.cycles.failure_records import FailureRecord, FailureRecordState
 from squadops.cycles.lifecycle import (
     GATE_REJECTED_STATES,
     TERMINAL_STATES,
-    derive_cycle_status,
+    cycle_reading,
     validate_run_transition,
 )
 from squadops.cycles.models import (
@@ -74,7 +74,7 @@ _CYCLE_INSERT_COLUMNS = (
     "build_strategy, applied_defaults, execution_overrides, "
     "expected_artifact_types, experiment_context, notes, request_profile, "
     "framework_version, framework_git_sha, deploy_id, campaign_id, kind, source_context, "
-    "increment_id"
+    "increment_id, skillset_record"
 )
 _CYCLE_INSERT_COLUMN_COUNT = len(_CYCLE_INSERT_COLUMNS.split(","))
 
@@ -107,6 +107,7 @@ def _cycle_insert_args(cycle: Cycle) -> tuple:
         cycle.kind,
         cycle.source_context.to_document() if cycle.source_context is not None else None,
         cycle.increment_id,
+        cycle.skillset_record,
     )
 
 
@@ -188,11 +189,16 @@ class PostgresCycleRegistry(CycleRegistryPort):
             rows = await self._cycle_rows(project_id, limit, offset, created_before)
             return [self._row_to_cycle(r) for r in rows]
 
-        # #1891: the filter comes before the page, as the port says. Status is derived from
-        # each cycle's latest run (D6), so the project is read newest first in batches until
-        # the page is filled; filtering one LIMIT'd page returned "the matches among the newest
-        # 50", which the API showed as the project's history (11 of 156 failed cycles). Each
-        # batch's latest runs are one query (#1976), not one per cycle.
+        # #1891: the filter comes before the page, as the port says. A cycle's status is read
+        # from its runs, its workload progress and its recorded ending, so the project is read
+        # newest first in batches until the page is filled; filtering one LIMIT'd page returned
+        # "the matches among the newest 50", which the API showed as the project's history (11
+        # of 156 failed cycles).
+        # #3224: the reading is the cycle's own row's (``lifecycle.cycle_reading``). It read the
+        # latest run alone, so ``--status completed`` returned a cycle whose row read ``failed``.
+        # Each batch costs five reads whatever its size (#1976): its runs, their gate decisions,
+        # binding holds and halts (``list_runs_for_cycles``, as the cycle list's rows are read),
+        # and its recorded endings.
         matched: list[Cycle] = []
         read = 0
         while len(matched) < offset + limit:
@@ -200,14 +206,14 @@ class PostgresCycleRegistry(CycleRegistryPort):
             if not rows:
                 break
             read += len(rows)
-            latest_runs = await self._latest_runs([row["cycle_id"] for row in rows])
+            ids = [row["cycle_id"] for row in rows]
+            runs = await self.list_runs_for_cycles(ids)
+            ends = await self.get_cycle_ends(ids)
             for row in rows:
-                latest = latest_runs.get(row["cycle_id"])
-                derived = derive_cycle_status(
-                    [latest] if latest else [], cycle_cancelled=row["cancelled"]
-                )
-                if derived == status:
-                    matched.append(self._row_to_cycle(row))
+                cycle = self._row_to_cycle(row)
+                reading = cycle_reading(cycle, runs[cycle.cycle_id], ends.get(cycle.cycle_id))
+                if reading.status == status:
+                    matched.append(cycle)
             if len(rows) < _STATUS_SCAN_BATCH:
                 break  # a short batch is the project's last
         return matched[offset : offset + limit]
@@ -740,6 +746,18 @@ class PostgresCycleRegistry(CycleRegistryPort):
             )
         return [dict(row["envelope"]) for row in rows]
 
+    async def get_authoring_envelopes(self, envelope_ids: Sequence[str]) -> list[dict[str, Any]]:
+        """The recorded envelopes among ``envelope_ids``, in capture order."""
+        if not envelope_ids:
+            return []
+        async with self._retry.acquire(self._pool) as conn:
+            rows = await conn.fetch(
+                "SELECT envelope FROM authoring_envelopes WHERE envelope_id = ANY($1::text[]) "
+                "ORDER BY captured_at, envelope_id",
+                list(envelope_ids),
+            )
+        return [dict(row["envelope"]) for row in rows]
+
     async def record_failure_records(
         self, cycle_id: str, last_run_id: str, records: tuple[FailureRecord, ...]
     ) -> int:
@@ -798,12 +816,13 @@ class PostgresCycleRegistry(CycleRegistryPort):
             )
             await conn.execute(
                 "INSERT INTO cycle_ends "
-                "(cycle_id, end_index, last_run_id, stopped_because, recorded_at) "
-                "VALUES ($1, $2, $3, $4, now())",
+                "(cycle_id, end_index, last_run_id, stopped_because, detail, recorded_at) "
+                "VALUES ($1, $2, $3, $4, $5, now())",
                 end.cycle_id,
                 end_index,
                 end.last_run_id,
                 end.stopped_because.value,
+                end.detail,
             )
             return end_index
 
@@ -812,7 +831,7 @@ class PostgresCycleRegistry(CycleRegistryPort):
     async def get_cycle_end(self, cycle_id: str) -> RecordedEnd | None:
         async with self._retry.acquire(self._pool) as conn:
             row = await conn.fetchrow(
-                "SELECT last_run_id, stopped_because FROM cycle_ends WHERE cycle_id = $1 "
+                "SELECT last_run_id, stopped_because, detail FROM cycle_ends WHERE cycle_id = $1 "
                 "ORDER BY end_index DESC LIMIT 1",
                 cycle_id,
             )
@@ -822,7 +841,27 @@ class PostgresCycleRegistry(CycleRegistryPort):
             cycle_id=cycle_id,
             last_run_id=row["last_run_id"],
             stopped_because=CycleStopReason(row["stopped_because"]),
+            detail=row["detail"],
         )
+
+    async def get_cycle_ends(self, cycle_ids: Sequence[str]) -> dict[str, RecordedEnd]:
+        if not cycle_ids:
+            return {}
+        async with self._retry.acquire(self._pool) as conn:
+            rows = await conn.fetch(
+                "SELECT DISTINCT ON (cycle_id) cycle_id, last_run_id, stopped_because, detail "
+                "FROM cycle_ends WHERE cycle_id = ANY($1) ORDER BY cycle_id, end_index DESC",
+                list(cycle_ids),
+            )
+        return {
+            row["cycle_id"]: RecordedEnd(
+                cycle_id=row["cycle_id"],
+                last_run_id=row["last_run_id"],
+                stopped_because=CycleStopReason(row["stopped_because"]),
+                detail=row["detail"],
+            )
+            for row in rows
+        }
 
     async def get_failure_records(self, cycle_id: str) -> tuple[FailureRecord, ...] | None:
         async with self._retry.acquire(self._pool) as conn:
@@ -963,6 +1002,7 @@ class PostgresCycleRegistry(CycleRegistryPort):
                 if row["source_context"] is not None
                 else None
             ),
+            skillset_record=row["skillset_record"],
             notes=row["notes"],
             cancelled=row["cancelled"],
         )
@@ -1041,22 +1081,6 @@ class PostgresCycleRegistry(CycleRegistryPort):
             plan_delta_refs=tuple(row["plan_delta_refs"]),
             created_at=row["created_at"],
         )
-
-    async def _latest_runs(self, cycle_ids: list[str]) -> dict[str, Run]:
-        """Each cycle's most recent run, for status derivation (D6), in two queries; a cycle
-        with no run has no key."""
-        if not cycle_ids:
-            return {}
-        async with self._retry.acquire(self._pool) as conn:
-            rows = await conn.fetch(
-                "SELECT DISTINCT ON (cycle_id) * FROM cycle_runs WHERE cycle_id = ANY($1) "
-                "ORDER BY cycle_id, run_number DESC",
-                cycle_ids,
-            )
-            gates_by_run = await self._gates_by_run(conn, [r["run_id"] for r in rows])
-        return {
-            r["cycle_id"]: self._assemble_run(r, gates_by_run.get(r["run_id"], [])) for r in rows
-        }
 
 
 # --- Helpers ---

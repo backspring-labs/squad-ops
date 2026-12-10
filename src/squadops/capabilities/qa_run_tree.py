@@ -13,7 +13,9 @@ one (the emission, the execute-only retest, the contract probes and the lint rea
   config its runtime reads (a plugin manifest, a template, a settings file), and its own test
   support (a ``conftest.py``, a fixture file, a helper under ``__tests__/``). A product reads files
   the stack's filter doesn't call source, so its suite on the source files alone failed a criterion
-  the product met: #2815's runtime discovered its plugins from manifests that weren't there.
+  the product met: #2815's runtime discovered its plugins from manifests that weren't there. An
+  increment's page loaders (#2799), which its test scope names, are laid in too: the framework's
+  files, which a page criterion's test imports and delivery writes only into the candidate.
 
 The product's own tests are left out, so the run judges the suite under test and nothing else. A
 test is either of two things:
@@ -35,7 +37,8 @@ purpose to keep helpers out of a source set, isn't used here.
   collect it.
 - A product with no derived profile has only the stacks' JavaScript extensions, so a ``.test.mjs``
   stays in its run tree.
-- Past the executor's 512 KB ``artifact_contents`` limit, the run can lack a file the product holds.
+- A tree past the executor's ``artifact_contents`` limit is refused before dispatch (#3118), so the
+  run never lacks a file the product holds for that reason.
 
 Pure: no I/O. The qa handler calls it.
 """
@@ -46,7 +49,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from squadops.capabilities.handlers.source_repository import source_backed
-from squadops.capabilities.qa_prompt_contents import source_files
+from squadops.capabilities.qa_prompt_contents import product_runners, source_files
 from squadops.projects.derived_profile import runner_holds
 from squadops.stacks.development_profiles import (
     DEVELOPMENT_PROFILES,
@@ -72,26 +75,22 @@ def suite_run_tree(inputs: Mapping[str, Any]) -> dict[str, str]:
     profile = get_development_profile(effective_development_profile(inputs.get("resolved_config")))
     if not source_backed(inputs):
         return source_files(inputs.get("artifact_contents", {}), profile)
-    return product_tree(inputs.get("artifact_contents") or {}, product_runners(inputs))
+    # deferred (cycle): campaigns.increment_tree loads the capabilities package
+    from squadops.campaigns.increment_tree import scope_page_loader_files
+
+    return {
+        **product_tree(inputs.get("artifact_contents") or {}, product_runners(inputs)),
+        **scope_page_loader_files(inputs.get("increment_test_scope")),
+    }
 
 
-def product_runners(inputs: Mapping[str, Any]) -> tuple[tuple[tuple[str, ...], str], ...]:
-    """Each of the product's own runners as ``(roots, file_pattern)``, from the task's
-    ``source_repository`` (``checkout.RunnerView``; contract 8 requires its roots)."""
-    runners = (inputs.get("source_repository") or {}).get("runners") or ()
-    return tuple(
-        (tuple(str(r) for r in runner.get("roots") or ()), str(runner["file_pattern"]))
-        for runner in runners
-        if isinstance(runner, Mapping) and runner.get("file_pattern")
-    )
-
-
-def product_tree(
-    artifact_contents: Mapping[str, str],
+def product_tree[C: (str, bytes)](
+    artifact_contents: Mapping[str, C],
     runners: tuple[tuple[tuple[str, ...], str], ...] = (),
-) -> dict[str, str]:
+) -> dict[str, C]:
     """Every file of the product's workspace that is no test, in its order: no stack calls it
-    one, and none of ``runners`` (``(roots, file_pattern)``) holds it."""
+    one, and none of ``runners`` (``(roots, file_pattern)``) holds it. Text from a run's artifacts,
+    or bytes from the product's clone (the product runner's base tree, #2900)."""
     return {
         path: content
         for path, content in artifact_contents.items()

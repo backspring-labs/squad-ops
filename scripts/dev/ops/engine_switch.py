@@ -4,7 +4,10 @@
 Both engines are containers (#2249): Ollama is the deploy's ``ollama`` service, TensorFold is started here
 from a pinned recipe (``infra/tensorfold/recipes/*.yaml``). Only one is ever resident.
 
-    engine_switch.py to-tensorfold RECIPE   the switch, steps 1-7; any failure restores Ollama
+    engine_switch.py to-tensorfold RECIPE   the switch, steps 1-7; a failure restores what served (#3353)
+    engine_switch.py to-tensorfold RECIPE --measure-only
+                                            steps 1-6, the clients left where they are: a candidate's
+                                            measurement, whose served id the adapter refuses
     engine_switch.py to-ollama              restoration: TensorFold stopped and released, then Ollama
     engine_switch.py restore                the same, for the memory watchdog after it killed TensorFold:
                                             no refusal for work on the box, nothing done if Ollama serves
@@ -58,6 +61,13 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from checkouts import main_checkout  # noqa: E402
 
+from squadops.llm.tensorfold_recipe import (  # noqa: E402
+    RECIPES_DIR,
+    known_recipes,
+    running_recipe,
+    serve_args,
+)
+
 #: The records go under the main checkout, whichever checkout runs the switch (scripts/dev/checkouts.py).
 MAIN = main_checkout(Path(__file__).resolve().parents[3])
 RECORDS = MAIN / "var" / "engine_switch"
@@ -66,6 +76,8 @@ LOCK = RECORDS / ".switch.lock"
 #: A switch to TensorFold takes about 30 s with its kernels cached, and a first start compiles them.
 LOCK_WAIT_SECONDS = 2700
 TF_CONTAINER = "squadops-tensorfold"
+#: The pinned recipes (SIP-0111 §5.6), in the main checkout.
+RECIPES = MAIN / RECIPES_DIR
 TF_PORT = 8090
 TF_URL = f"http://127.0.0.1:{TF_PORT}"
 OLLAMA_URL = "http://127.0.0.1:11434"
@@ -119,6 +131,11 @@ def switch_lock() -> Iterator[None]:
 
 class SwitchFailed(RuntimeError):
     """A step of the switch failed; the caller restores Ollama."""
+
+
+class SwitchRefused(SwitchFailed):
+    """The switch was refused before anything was stopped: the box isn't free. Nothing changed,
+    so nothing is restored (2026-11-30: a refused switch fell back to Ollama all the same)."""
 
 
 @dataclass
@@ -193,7 +210,8 @@ def psql(sql: str) -> str:
 
 
 def box_work() -> list[str]:
-    """What holds the box: runs in flight and open campaigns. Empty means the switch may hold it."""
+    """What holds the box: runs in flight, open campaigns, a lease and running replays. Empty
+    means the switch may hold it."""
     held = []
     runs = psql("select count(*) from cycle_runs where status in ('running','queued','paused')")
     if runs != "0":
@@ -201,6 +219,21 @@ def box_work() -> list[str]:
     campaigns = psql("select count(*) from campaigns where state <> 'completed'")
     if campaigns != "0":
         held.append(f"{campaigns} campaign(s) open")
+    # SIP-0109 §24dw (#2287): the operator's lease, or the supervisor's, holds the box for its
+    # holder's inference, so the engine it runs on isn't the switch's to move.
+    lease = psql(
+        "select holder || ' (' || held_by || ') until ' || to_char(expires_at at time zone 'UTC', "
+        "'HH24:MI:SS') || 'Z' from box_lease where holder <> 'squad' and expires_at > now()"
+    )
+    if lease:
+        held.append(f"the {lease} holds the box's lease")
+    # SIP-0110 §5av (#3205): a replay the runtime is running authors on the engine, in no run
+    # and no campaign. A switch under it would end it interrupted.
+    # A database migrated before the replay store holds no such table, and so no replay.
+    if psql("select to_regclass('public.memory_replays') is not null") == "t":
+        replays = psql("select count(*) from memory_replays where state = 'running'")
+        if replays != "0":
+            held.append(f"{replays} replay(s) running")
     return held
 
 
@@ -218,9 +251,51 @@ def compose(
     )
 
 
+def resident_recipe() -> Path | None:
+    """The recipe the running TensorFold container serves, read from its own command line and
+    image (#3353), or ``None`` when none runs or no recipe is exactly what runs. A failed switch
+    restores it, so a rollback lands on the recipe that was serving, not on another engine."""
+    if not container_running(TF_CONTAINER):
+        return None
+    proc = run("docker", "inspect", TF_CONTAINER, check=False)
+    if proc.returncode != 0:
+        return None
+    [info] = json.loads(proc.stdout)
+    found = running_recipe(
+        info.get("Args") or [], (info.get("Config") or {}).get("Image", ""), known_recipes(RECIPES)
+    )
+    return RECIPES / found.path if found else None
+
+
 def container_running(name: str) -> bool:
     proc = run("docker", "inspect", "-f", "{{.State.Running}}", name, check=False)
     return proc.returncode == 0 and proc.stdout.strip() == "true"
+
+
+def startup_failure(name: str) -> str | None:
+    """Why a starting container can't come up, or None while it still may. Docker reports a
+    container in a restart loop as running between attempts, so its restart count is what tells an
+    engine that refused its command line from one still loading (#3405: a refused flag
+    restart-looped for the whole 2,400 s ready timeout, 2026-12-02). The engine's last lines go in
+    the failure, since they are the reason."""
+    proc = run(
+        "docker",
+        "inspect",
+        "-f",
+        "{{.State.Running}} {{.State.Restarting}} {{.RestartCount}}",
+        name,
+        check=False,
+    )
+    fields = proc.stdout.split()
+    if proc.returncode != 0 or len(fields) != 3 or fields[0] != "true":
+        why = "tensorfold exited during startup"
+    elif fields[1] == "true" or fields[2] != "0":
+        why = f"tensorfold exited during startup and Docker restarted it ({fields[2]} restarts)"
+    else:
+        return None
+    logs = run("docker", "logs", "--tail", "20", name, check=False)
+    said = [line.strip() for line in (logs.stdout + logs.stderr).splitlines() if line.strip()]
+    return f"{why}: {' | '.join(said[-3:])[-350:]}" if said else f"{why} (its log is empty)"
 
 
 def wait_released(rec: Record, step: str, timeout: float = 180) -> None:
@@ -307,6 +382,12 @@ def serve_command(recipe: dict[str, Any], network: str | None = None) -> list[st
         "docker",
         "run",
         "-d",
+        # #2932: back after a reboot or a crash, as Ollama's compose service is. The engines never
+        # run together, and this keeps them apart: the switch removes this container, compose
+        # stops Ollama's, and the watchdog's `docker kill` counts as a manual stop too. Docker
+        # restarts none of those (a killed `unless-stopped` container stayed down, 2026-11-07).
+        "--restart",
+        "unless-stopped",
         "--name",
         TF_CONTAINER,
         "--device",
@@ -337,19 +418,9 @@ def serve_command(recipe: dict[str, Any], network: str | None = None) -> list[st
         # The squad's network, where every model client reaches it as `tensorfold` (§5.6 step 7).
         *(["--network", network, "--network-alias", TF_ALIAS] if network else []),
         recipe["image"],
-        "serve",
-        recipe["checkpoint"]["container_path"],
-        "--name",
-        recipe["served_id"],
-        "--host",
-        "0.0.0.0",
-        "--port",
-        "8080",
-        "--context",
-        str(recipe["context"]),
-        "--api-key-file",
-        "/run/tensorfold_api_key",
-        *[str(f) for f in recipe["serve_flags"]],
+        # #3340: the server's command line is single-sourced, so the deploy record can read which
+        # recipe runs from the container's own.
+        *serve_args(recipe),
     ]
     return cmd
 
@@ -426,8 +497,9 @@ def start_tensorfold(rec: Record, recipe: dict[str, Any], ready_timeout: float) 
     deadline = time.monotonic() + ready_timeout
     unauthorized = 0
     while time.monotonic() < deadline:
-        if not container_running(TF_CONTAINER):
-            raise SwitchFailed("tensorfold exited during startup (see the record's log)")
+        failure = startup_failure(TF_CONTAINER)
+        if failure:
+            raise SwitchFailed(failure)
         try:
             resp = tf_get("/v1/models")
             if resp.status_code == 200:
@@ -456,10 +528,12 @@ def verify_tensorfold(rec: Record, recipe: dict[str, Any]) -> None:
     if window != recipe["context"]:
         raise SwitchFailed(f"served window {window} != the recipe's {recipe['context']}")
     args = json.loads(run("docker", "inspect", "-f", "{{json .Args}}", TF_CONTAINER).stdout)
-    if args[1] != recipe["checkpoint"]["container_path"] or not all(
-        str(f) in args for f in recipe["serve_flags"]
-    ):
-        raise SwitchFailed("the running command line is not the recipe's")
+    # #3340: exactly the recipe's. A subset check took the single-stream recipe's flags for a
+    # `--parallel 2` container's, so the two read as one.
+    if args != serve_args(recipe):
+        raise SwitchFailed(
+            f"the running command line is not the recipe's: {args} against {serve_args(recipe)}"
+        )
     available = mem_available()
     if available < FLOOR_AFTER_LOAD:
         raise SwitchFailed(
@@ -684,18 +758,33 @@ def restore(rec: Record) -> bool:
     return True
 
 
-def to_tensorfold(rec: Record, recipe_path: Path, ready_timeout: float) -> None:
-    recipe = load_recipe(recipe_path)
+def to_tensorfold(
+    rec: Record, recipe_path: Path, ready_timeout: float, *, move_clients: bool
+) -> None:
+    """Steps 1-7. With ``move_clients`` false, a measurement's serve: steps 1-6, and the clients stay
+    where they are. An unfrozen candidate's served id is refused by the adapter (``RECIPES``), so
+    step 7 would fail it for being unfrozen, not for how it serves (2.10 Phase 0, Flash Next's
+    screening). The box stays held: no client can use the engine, and the switch back moves them."""
+    try:
+        recipe = load_recipe(recipe_path)
+    except (OSError, yaml.YAMLError, SwitchFailed) as exc:
+        # Read before anything stops: a recipe that isn't there or isn't whole changes nothing, so
+        # nothing is restored (2026-12-01: a path missing from a stale checkout stopped and
+        # restarted the engine that served).
+        raise SwitchRefused(f"recipe {recipe_path}: {exc}") from exc
     held = box_work()
     if held:
-        raise SwitchFailed(f"the box is not free: {'; '.join(held)}")
+        raise SwitchRefused(f"the box is not free: {'; '.join(held)}")
     rec.write("box_held", recipe=recipe["name"])
     stop_ollama(rec)
     stop_tensorfold(rec)  # another recipe may be resident: one engine, one recipe, at a time
     wait_released(rec, "released_for_tensorfold")
     start_tensorfold(rec, recipe, ready_timeout)
     verify_tensorfold(rec, recipe)
-    switch_clients(rec, "tensorfold", recipe["served_id"])
+    if move_clients:
+        switch_clients(rec, "tensorfold", recipe["served_id"])
+    else:
+        rec.write("clients_held", served_id=recipe["served_id"], reason="measure-only")
 
 
 def main() -> int:
@@ -710,6 +799,12 @@ def main() -> int:
         type=float,
         default=2400,
         help="seconds for the first answer (a first start compiles TensorFold's kernels)",
+    )
+    tf.add_argument(
+        "--measure-only",
+        action="store_true",
+        help="steps 1-6 only, the clients left where they are: a candidate's measurement, whose "
+        "served id the adapter refuses until its recipe is frozen. The switch back moves them",
     )
     sub.add_parser("to-ollama")
     sub.add_parser("restore")
@@ -740,39 +835,72 @@ def main() -> int:
         return 5
 
 
+#: What a switch step can raise, short of a bug: each is a failure the switch restores after.
+_STEP_ERRORS = (SwitchFailed, httpx.HTTPError, subprocess.TimeoutExpired, OSError, ValueError)
+
+
+def restore_after_failed_switch(
+    rec: Record, attempted: Path, previous: Path | None, ready_timeout: float
+) -> int:
+    """After a switch to ``attempted`` failed past its start: the TensorFold recipe that was
+    serving (#3353), and Ollama when there was none, it was the one attempted, or that fails too.
+    2 when restored, 3 when nothing could be."""
+    if previous is not None and previous.resolve() != attempted.resolve():
+        try:
+            to_tensorfold(rec, previous, ready_timeout, move_clients=True)
+            rec.write("restored", engine="tensorfold", recipe=str(previous.relative_to(RECIPES)))
+            record_deploy(rec, "to-tensorfold (restoration)")
+            return 2
+        except _STEP_ERRORS as again:
+            rec.write("restoration_to_previous_failed", error=str(again)[:500])
+    try:
+        to_ollama(rec)
+        rec.write("restored", engine="ollama")
+    except Exception as restore_exc:  # noqa: BLE001 — say so loudly; nothing is left running
+        rec.write("RESTORATION_FAILED", error=str(restore_exc)[:500])
+        return 3
+    record_deploy(rec, "to-ollama (restoration)")
+    return 2
+
+
 def switch(args: argparse.Namespace, rec: Record) -> int:
     """One command that moves an engine, under the host's lock. Exits 0 when it completed and
-    recorded the deploy, 2 when it failed (a failed switch to TensorFold restores Ollama), 3 when
-    a restoration failed, and 4 when it completed but could not record."""
+    recorded the deploy, 2 when it failed, 3 when a restoration failed, and 4 when it completed but
+    could not record. A failed switch to TensorFold restores the TensorFold recipe that was
+    serving (#3353), and Ollama when there was none or that fails too."""
+    previous: Path | None = None
     try:
         if args.command == "to-ollama":
             # Asked for, not a restoration: the clients are recreated, so nothing may be running.
             held = box_work()
             if held:
-                raise SwitchFailed(f"the box is not free: {'; '.join(held)}")
+                raise SwitchRefused(f"the box is not free: {'; '.join(held)}")
             to_ollama(rec)
         elif args.command == "restore":
             if not restore(rec):
                 rec.write("done", command=args.command)
                 return 0
         else:
-            to_tensorfold(rec, args.recipe, args.ready_timeout)
-        recorded = record_deploy(rec, args.command)
+            # #3353: read before anything stops, so a failure restores what was serving.
+            previous = resident_recipe()
+            if previous is not None:
+                rec.write("resident", recipe=str(previous.relative_to(RECIPES)))
+            to_tensorfold(rec, args.recipe, args.ready_timeout, move_clients=not args.measure_only)
+        command = args.command + (" --measure-only" if getattr(args, "measure_only", False) else "")
+        recorded = record_deploy(rec, command)
         rec.write("done", command=args.command)
         return 0 if recorded else 4
-    except (SwitchFailed, httpx.HTTPError, subprocess.TimeoutExpired, OSError, ValueError) as exc:
+    except SwitchRefused as exc:
+        # Refused before anything stopped: the engine that served still serves. Nothing to restore.
+        rec.write("refused", error=str(exc)[:500])
+        return 2
+    except _STEP_ERRORS as exc:
         rec.write("failed", error=str(exc)[:500])
         if args.command == "restore":
             rec.write("RESTORATION_FAILED", error=str(exc)[:500])
             return 3
         if args.command == "to-tensorfold":
-            try:
-                to_ollama(rec)
-                rec.write("restored", engine="ollama")
-            except Exception as restore_exc:  # noqa: BLE001 — say so loudly; nothing is left running
-                rec.write("RESTORATION_FAILED", error=str(restore_exc)[:500])
-                return 3
-            record_deploy(rec, "to-ollama (restoration)")
+            return restore_after_failed_switch(rec, args.recipe, previous, args.ready_timeout)
         return 2
 
 

@@ -10,8 +10,10 @@ invented changes to Tally.
 
 from __future__ import annotations
 
+import re
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 import yaml
 
 from adapters.prompts.factory import create_prompt_asset_source, create_prompt_repository
@@ -30,6 +32,7 @@ prd_delta:
   - id: report-totals
     op: add
     text: "The report ends in a line giving the total of its amounts."
+    main: true
 footprint:
   - "tally/report.py"
 criteria:
@@ -77,6 +80,8 @@ def _inputs(*, product: bool = True) -> dict:
                     "requirements": "repo:file:README.md@current",
                 },
                 "prior_criteria": [],
+                # §24dr item 4: every repository-backed launch pins one, empty for none.
+                "accepted_pages": [],
             },
         },
         "source_repository": {
@@ -108,6 +113,12 @@ def _inputs(*, product: bool = True) -> dict:
     return inputs
 
 
+def _named(result, name: str) -> dict:
+    """The proposal's artifact named ``name``: the change request, or a review beside it."""
+    [artifact] = [a for a in result.outputs["artifacts"] if a["name"] == name]
+    return artifact
+
+
 def _prompts(ctx) -> list[str]:
     return [
         "\n".join(m.content for m in call.args[0])
@@ -136,7 +147,7 @@ async def test_the_product_proposal_sees_the_product_and_emits_a_placed_change_r
     assert "Tally adds up a ledger and reports it." in prompt
     assert "- `tally/report.py` (812 bytes)" in prompt  # the head's tree view
     assert "interface manifest, exactly as it stands" not in prompt
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     document = yaml.safe_load(artifact["content"])
     assert document["basis"] == "campaign_branch"
     assert document["footprint"] == ["tally/report.py", "checks/check_criterion_R1.py"]
@@ -158,6 +169,64 @@ async def test_a_manifest_delta_on_a_product_is_returned_to_the_proposer_and_rev
     assert "[manifest_delta_on_product]" not in first
     assert "[manifest_delta_on_product]" in second
     assert result.success
+
+
+def _reserving(*reserved: str) -> dict:
+    """The run's input for Tally, with ``reserved`` declared by its Development Configuration:
+    composed as ``execution.product_proposal`` composes it, through ``profile_view``."""
+    import dataclasses
+
+    profile = dataclasses.replace(
+        parse_profile(recorded("derived_profile", "valid")), reserved_paths=reserved
+    )
+    inputs = _inputs()
+    inputs["product_proposal"]["profile"] = profile_view(profile, product_files())
+    return inputs
+
+
+async def test_a_proposal_reaching_a_reserved_path_is_shown_it_refused_by_path_and_revises():
+    """SIP-0112 H.35 (#3155). Wiring, entered at ``handle()`` with the input the run composes,
+    so the declaration is followed from the derived profile to the prompt and to the rails. Bugs
+    caught: the reserved paths composed and never shown, so the proposer is refused for a path
+    nobody named; or shown and never read by the rails, so the refusal is the model's to make."""
+    reaching = yaml.safe_load(_REQUEST)
+    beside = yaml.safe_load(_REQUEST)
+    beside["footprint"] = ["tally/ledger.py"]
+    beside["criteria"][0]["surface"] = "tally.ledger"
+    ctx = _ctx(_fenced(yaml.safe_dump(reaching)), _fenced(yaml.safe_dump(beside)))
+
+    result = await StrategyProposeIncrementHandler().handle(
+        ctx, _reserving("tally/report.py", "docs")
+    )
+
+    first, second = _prompts(ctx)
+    assert (
+        "**Paths the product's owner reserves.** The owner changes these themselves, and no "
+        "cycle writes\nthem."
+    ) in first
+    assert first.rstrip().count("- `tally/report.py`\n- `docs`") == 1
+    assert (
+        "the footprint reaches tally/report.py, which the product's owner reserves from a "
+        "cycle's change"
+    ) in second
+    assert result.success, result.error
+    artifact = _named(result, "change_request.yaml")
+    assert yaml.safe_load(artifact["content"])["footprint"][0] == "tally/ledger.py"
+
+
+async def test_a_product_reserving_nothing_is_sent_the_request_it_always_was():
+    """The edge every product is today. Bugs caught: the section rendered empty, a blank line
+    added where it would stand, or a key added to the input, any of which changes a captured
+    proposal's prompt and so every replay taken from it."""
+    with_none, as_before = _ctx(_fenced(_REQUEST)), _ctx(_fenced(_REQUEST))
+
+    await StrategyProposeIncrementHandler().handle(with_none, _reserving())
+    await StrategyProposeIncrementHandler().handle(as_before, _inputs())
+
+    assert _prompts(with_none) == _prompts(as_before)
+    assert "reserves" not in _prompts(with_none)[0]
+    assert "reserved_paths" not in _reserving()["product_proposal"]["profile"]
+    assert _reserving("docs")["product_proposal"]["profile"]["reserved_paths"] == ["docs"]
 
 
 async def test_a_branch_proposal_given_no_product_input_fails_and_never_reads_as_a_manifests():
@@ -201,6 +270,7 @@ prd_delta:
   - id: report-totals-page
     op: add
     text: "A totals page shows the ledger's total."
+    main: true
 footprint:
   - "tally/report.py"
 criteria:
@@ -242,7 +312,7 @@ async def test_a_page_the_change_adds_is_returned_for_its_anchor_and_stored_with
     assert "**A criterion on a page this change adds names its view's `anchor`.**" in first
     assert 'anchor: "export-view"' in first  # the example
     assert "[anchor_required]" in second and "/totals, a page this change adds" in second
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     [criterion] = yaml.safe_load(artifact["content"])["criteria"]
     assert (criterion["surface"], criterion["anchor"]) == ("/totals", "totals-view")
 
@@ -257,7 +327,7 @@ async def test_a_page_criterion_on_a_judged_page_is_accepted_without_an_anchor()
     result = await StrategyProposeIncrementHandler().handle(ctx, _with_pages())
 
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert "anchor" not in yaml.safe_load(artifact["content"])["criteria"][0]
 
 
@@ -323,5 +393,709 @@ async def test_an_added_page_reusing_a_pinned_views_anchor_is_returned_and_revis
     assert "[anchor_not_unique]" in second
     assert "anchor 'shelf-list' for /totals, a page this change adds, and / already" in second
     assert result.success, result.error
-    [artifact] = result.outputs["artifacts"]
+    artifact = _named(result, "change_request.yaml")
     assert yaml.safe_load(artifact["content"])["criteria"][0]["anchor"] == "totals-view"
+
+
+def _after_totals(pages: list) -> dict:
+    """Tally with a UI base and no blueprint, so no approved manifest and no judged page, launched
+    with the inventory ``increment_launch`` pins (§24dq): ``/totals``, an earlier increment's."""
+    inputs = _inputs()
+    inputs["product_proposal"]["profile"]["public_surfaces"].append(
+        {"kind": "ui_base", "url": "http://127.0.0.1:18408/"}
+    )
+    inputs["resolved_config"]["campaign_proposal"]["accepted_pages"] = pages
+    return inputs
+
+
+async def test_a_page_reusing_an_earlier_increments_anchor_is_returned_and_revised():
+    """SIP-0109 §24dq, at ``handle()`` with the real assets, on a product with no approved
+    manifest: the launch block's inventory reaches the proposer, who is shown ``/totals`` and the
+    ids its page carried, and the rails, which return ``/summary`` reusing ``totals-row``. Bugs
+    caught: the inventory pinned and never read, so the reuse passes and ``/summary``, never built,
+    holds where the fallback renders the totals view; or the proposer told nothing, so it guesses
+    an anchor and spends a revision learning it was taken."""
+    page = {"route": "/totals", "anchor": "totals-view", "testids": ["totals-view", "totals-row"]}
+    reusing = yaml.safe_load(_ADDS_A_PAGE)
+    reusing["criteria"][0].update(surface="/summary", anchor="totals-row")
+    own = yaml.safe_load(_ADDS_A_PAGE)
+    own["criteria"][0].update(surface="/summary", anchor="summary-view")
+    ctx = _ctx(
+        _fenced(yaml.safe_dump(reusing, sort_keys=False)),
+        _fenced(yaml.safe_dump(own, sort_keys=False)),
+    )
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _after_totals([page]))
+
+    first, second = _prompts(ctx)
+    assert "**The pages acceptance already reads.**" in first
+    assert (
+        "\n- `/totals`, added by an earlier increment: its page carries `totals-view`, "
+        "`totals-row`\n" in first
+    )
+    assert "[anchor_not_unique]" in second
+    assert "anchor 'totals-row' for /summary, a page this change adds, and /totals" in second
+    assert result.success, result.error
+    artifact = _named(result, "change_request.yaml")
+    assert yaml.safe_load(artifact["content"])["criteria"][0]["anchor"] == "summary-view"
+
+
+async def test_an_inventory_the_proposal_cant_read_fails_it_and_proposes_nothing():
+    """The edge: a page with no anchor can't be held against. Bug caught: it skipped, so the
+    proposal runs with that page's anchor free to reuse."""
+    ctx = _ctx(_fenced(_ADDS_A_PAGE))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _after_totals([{"route": "/t"}]))
+
+    assert not result.success
+    assert "names no route or no anchor" in result.error
+    ctx.ports.llm.chat_stream_with_usage.assert_not_awaited()
+
+
+async def test_a_block_an_old_runtime_api_launched_with_no_inventory_fails_the_proposal():
+    """SIP-0109 §24dr item 4, the skew a mixed deploy makes: a runtime-api from before §24dq
+    launched the proposal, so its block names no inventory. Bug caught: the new nat reading it as
+    an empty one, so a page reusing an accepted page's anchor passes the rails, as before #2783."""
+    ctx = _ctx(_fenced(_ADDS_A_PAGE))
+    inputs = _after_totals([])
+    del inputs["resolved_config"]["campaign_proposal"]["accepted_pages"]
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert not result.success
+    assert "the accepted-page inventory can't be read: the launch pinned none" in result.error
+    ctx.ports.llm.chat_stream_with_usage.assert_not_awaited()
+
+
+# --- SIP-0115 §5.2, §5.3: a goal-set Campaign's proposal (SIP-0109 §24cy) ---
+
+#: The ``goals`` input ``execution.product_proposal`` composes, for an invented goal set on Tally:
+#: the first item accepted, the second abandoned, so the third is next.
+_GOALS = {
+    "revision": 4,
+    "reads": "current",
+    "goal": "Tally tells a reader what their ledger adds up to",
+    "expected_results": [
+        {
+            "id": "ER-total",
+            "statement": "The report ends in the total of its amounts",
+            "surface": {"kind": "package_interface", "ref": "tally.report"},
+        },
+        {
+            "id": "ER-plain",
+            "statement": "The report reads plainly",
+            "surface": {"kind": "none", "reason": "judged by the owner"},
+        },
+    ],
+    "constraints": ["No network access"],
+    "out_of_scope": ["Currencies"],
+    "backlog": [
+        {"id": "B-1", "title": "Parse amounts", "description": "", "serves": ["ER-total"],
+         "status": "accepted"},
+        {"id": "B-2", "title": "Round totals", "description": "", "serves": ["ER-total"],
+         "status": "abandoned", "reason": "§10 row 13: its increment was abandoned"},
+        {"id": "B-3", "title": "Report totals", "description": "The report's last line totals it.",
+         "serves": ["ER-total"], "status": "pending"},
+    ],
+    "next_item": "B-3",
+}  # fmt: skip
+
+
+def _on_goals() -> dict:
+    inputs = _inputs()
+    product = inputs["product_proposal"]
+    del product["requirements"]
+    product["goals"] = _GOALS
+    objective = inputs["resolved_config"]["campaign_proposal"]["objective"]
+    del objective["requirements"]
+    objective["goals"] = {"goal_set": "prj-tally", "revision": "current"}
+    return inputs
+
+
+def _naming(item: str | None) -> str:
+    # A feature names the requirement it adds, on a goal set as anywhere (#3338): 2.9's ruler
+    # returned every first proposal that named none.
+    request = yaml.safe_load(_REQUEST)
+    if item is not None:
+        request["backlog_item"] = item
+        # §24ek: on a goal set, the main outcome names the item the request serves.
+        request["prd_delta"][0]["main"] = item
+    return _fenced(yaml.safe_dump(request, sort_keys=False))
+
+
+async def test_a_result_seen_in_play_is_shown_to_the_proposal_as_a_scenario_surface():
+    """Wiring, entered at ``handle()`` with the input the run composes. Bug caught (#3042): a
+    result on a ``scenario`` surface rendered as "not observed", or with its kind dropped, so
+    the proposer is steered off the scenario criterion the result needs."""
+    import copy
+
+    inputs = copy.deepcopy(_on_goals())
+    inputs["product_proposal"]["goals"]["expected_results"][0]["surface"] = {
+        "kind": "scenario",
+        "ref": "the HUD in a play session",
+    }
+    ctx = _ctx(_naming("B-3"))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success, result.error
+    [prompt] = _prompts(ctx)
+    assert (
+        "- `ER-total`: The report ends in the total of its amounts "
+        "(scenario `the HUD in a play session`)"
+    ) in prompt
+    assert "- `ER-plain`: The report reads plainly (not observed: judged by the owner)" in prompt
+
+
+async def test_a_goal_set_proposal_is_shown_the_goal_set_and_names_the_next_item():
+    """Wiring (anti-pattern 6a), entered at ``handle()`` with the input the run composes. Bugs
+    caught: the goal set composed and never rendered, so the proposer is shown no requirements at
+    all; the abandoned item's reason or an item's status dropped (§5.2); the next item computed
+    and not shown, so the proposer guesses; the stored request without its item or its revision,
+    so the submission binds the proposal to nothing (§5.5a)."""
+    ctx = _ctx(_naming("B-3"))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _on_goals())
+
+    assert result.success, result.error
+    [prompt] = _prompts(ctx)
+    assert "### The product's goal set, revision 4" in prompt
+    assert "**The goal:** Tally tells a reader what their ledger adds up to" in prompt
+    assert "- `ER-total`: The report ends in the total of its amounts (package_interface " in prompt
+    assert "- `ER-plain`: The report reads plainly (not observed: judged by the owner)" in prompt
+    assert "- No network access" in prompt and "- Currencies" in prompt
+    assert "1. `B-1` Parse amounts: **accepted** (serves ER-total)" in prompt
+    assert "2. `B-2` Round totals: **abandoned** (serves ER-total). §10 row 13: its" in prompt
+    assert "**Your proposal serves B-3, and only it:** Report totals." in prompt
+    assert "backlog_item: B-3" in prompt
+    assert "requirements, as `repo:file" not in prompt  # no requirements source is named
+    artifact = _named(result, "change_request.yaml")
+    stored = yaml.safe_load(artifact["content"])
+    assert (stored["backlog_item"], stored["goals_revision"]) == ("B-3", 4)
+
+
+@pytest.mark.parametrize(
+    ("readings", "shown"),
+    [(['play: {"wins": 43}'], True), ([], False)],
+    ids=["a reading", "no increment read yet"],
+)
+async def test_a_goal_set_proposal_is_shown_the_products_latest_reading(readings, shown):
+    """§24dk, entered at ``handle()``. Bugs caught: the reading composed and not rendered, so the
+    squad never sees how its work played; a heading with nothing under it on a Campaign's first
+    proposal, which reads as a measure of nothing."""
+    ctx = _ctx(_naming("B-3"))
+    inputs = _on_goals()
+    inputs["product_proposal"]["goals"] = {**_GOALS, "latest_readings": readings}
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success, result.error
+    [prompt] = _prompts(ctx)
+    assert ("How the product measured" in prompt) is shown
+    assert ('- play: {"wins": 43}' in prompt) is shown
+
+
+@pytest.mark.parametrize(
+    ("assessments", "shown"),
+    [
+        (["`ER-1` stale: **not_met**, cause app_work; assessment 2 by op. the sum is off"], True),
+        ([], False),
+    ],
+    ids=["an assessment", "none assessed yet"],
+)
+async def test_a_goal_set_proposal_is_shown_the_operators_latest_assessments(assessments, shown):
+    """#2954, entered at ``handle()``. Bugs caught: the assessments composed and not rendered, so
+    the squad never sees how its results were judged; a heading with nothing under it before
+    anything was assessed."""
+    ctx = _ctx(_naming("B-3"))
+    inputs = _on_goals()
+    inputs["product_proposal"]["goals"] = {**_GOALS, "assessments": assessments}
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success, result.error
+    [prompt] = _prompts(ctx)
+    assert ("How the operator judged each expected result" in prompt) is shown
+    assert ("- `ER-1` stale: **not_met**, cause app_work; assessment 2" in prompt) is shown
+
+
+@pytest.mark.parametrize(
+    ("named", "why"),
+    [
+        (None, "names no backlog item"),
+        ("B-2", "names backlog_item 'B-2', which is abandoned"),
+        ("B-1", "names backlog_item 'B-1', which is accepted"),
+        ("B-9", "names backlog_item 'B-9', which the backlog doesn't hold"),
+    ],
+    ids=["names none", "names the abandoned item", "names an accepted item", "names no such item"],
+)
+async def test_a_proposal_naming_any_but_the_next_item_is_returned_before_a_cycle_is_spent(
+    named, why
+):
+    """§5.3's rail, judged in the proposal task by the real rails on the real input. Bugs caught:
+    a proposal naming no item, or an earlier, abandoned or unknown one, reaching the increment
+    gate and spending a ruling and a cycle; the refusal not naming the item to propose, so the
+    revision guesses again."""
+    ctx = _ctx(_naming(named), _naming("B-3"))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _on_goals())
+
+    _first, second = _prompts(ctx)
+    assert "[not_the_next_backlog_item]" in second
+    assert why in second and "backlog_item: B-3" in second
+    assert result.success, result.error
+    artifact = _named(result, "change_request.yaml")
+    assert yaml.safe_load(artifact["content"])["backlog_item"] == "B-3"
+
+
+async def test_a_requirements_campaigns_proposal_naming_an_item_is_returned():
+    """The edge: no goal set. Bug caught: a ``backlog_item`` stored on a Campaign with no backlog,
+    so a submission binds it to an item nothing reads."""
+    ctx = _ctx(_naming("B-3"), _fenced(_REQUEST))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    _first, second = _prompts(ctx)
+    assert "this Campaign works from no goal set" in second
+    assert result.success, result.error
+    assert "backlog_item" not in yaml.safe_load(result.outputs["artifacts"][0]["content"])
+
+
+async def test_a_product_proposal_is_shown_that_a_half_already_true_stays_in_one_criterion():
+    """#2935, through the real render. Bug caught: BT-2's proposal wrote the half of its item the
+    head already met as its own criterion, and that criterion's pass abandoned a sound increment
+    at row 19. The rule alone didn't prevent it, so the request shows the case, as a split of the
+    example's two halves into one criterion."""
+    ctx = _ctx(_naming("B-3"))
+
+    await StrategyProposeIncrementHandler().handle(ctx, _on_goals())
+
+    [prompt] = _prompts(ctx)
+    assert "**What the product already does stays inside the criterion that changes it.**" in prompt
+    assert "this is one criterion, not\ntwo:" in prompt
+
+
+async def test_a_scenario_proposal_emits_what_each_scenario_observes_for_its_ruling():
+    """#3044, entered at the handler's ``handle()``, as the proposal task runs it. Bugs caught:
+    a reviewer ruling on a scenario criterion from raw YAML, never shown which assertion is the
+    criterion's or what it observes; or the review folded into the stored request, moving the
+    hash the ruling binds to."""
+    from adapters.remote_execution.fixture_operation_runner import VOCABULARY
+    from squadops.campaigns.change_request import SCENARIO_REVIEW_FILENAME
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+
+    inputs = _inputs()
+    inputs["product_proposal"]["scenario_vocabulary"] = VOCABULARY.to_document()
+    ctx = _ctx(_fenced(yaml.safe_dump(scenario_request(), sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success, result.error
+    request, review = _named(result, "change_request.yaml"), _named(result, "scenario_review.md")
+    assert "scenario_review" not in request["content"]
+    assert (review["name"], review["media_type"]) == (SCENARIO_REVIEW_FILENAME, "text/markdown")
+    assert "## C-2: Clicking the panel's button opens the door" in review["content"]
+    assert (
+        "| `door-open` (named) | property (path=`Workspace.Door`, name=`CanCollide`) | server "
+        "| equals `false` |"
+    ) in review["content"]
+    assert "| `spawned` (precondition) |" in review["content"]
+
+
+_SCENARIO_SKILL = [
+    {
+        "skillset": "fixture-design",
+        "version": 1,
+        "skill": "scenario-authoring",
+        "digest": "0" * 64,
+        "files": {
+            "SKILL.md": (
+                '---\nname: scenario-authoring\ndescription: d\nstops: ["no scenario:"]\n---\n'
+                "Write the scenario. If its effect can't be observed, write no change request "
+                "and say in one line: `no scenario: <why>`.\n"
+            )
+        },
+    }
+]
+
+
+async def test_a_proposal_answered_with_its_skills_stop_is_not_asked_to_revise():
+    """SIP-0116 §17o, at the seam the outside review named: the proposal's revision loop. Bug
+    caught: the stop read as a missing ``change_request.yaml`` block, so the model is asked
+    again for the change request its skill told it to refuse, and the task fails as "refused
+    after its revision budget" with the reason lost."""
+    from squadops.capabilities.skill_stops import SkillStop
+
+    line = "no scenario: the total line shows itself as a sound, which fixture/1 can't observe"
+    ctx = _ctx(f"`{line}`", _fenced(_REQUEST))
+    ctx.task_id = "task-proposal"
+
+    result = await StrategyProposeIncrementHandler().handle(
+        ctx, {**_inputs(), "skills": _SCENARIO_SKILL}
+    )
+
+    assert ctx.ports.llm.chat_stream_with_usage.await_count == 1
+    assert result.success is False
+    assert ctx.skill_stop == SkillStop("fixture-design", "scenario-authoring", "no scenario:", line)
+
+
+def _mapped_inputs(place_map: dict | None = None) -> dict:
+    """``_inputs()`` with the fixture's scenario reader and the door place's map (SIP-0117
+    R5.39), as a run composes them for a Campaign on a mapped place."""
+    from adapters.remote_execution.fixture_operation_runner import VOCABULARY
+    from tests.unit.remote_execution.place_map_fixture import door_map
+
+    inputs = _inputs()
+    inputs["product_proposal"]["scenario_vocabulary"] = VOCABULARY.to_document()
+    inputs["product_proposal"]["place_map"] = place_map if place_map is not None else door_map()
+    return inputs
+
+
+async def test_a_scenario_reaching_past_the_place_map_is_returned_and_revised_with_its_adds():
+    """SIP-0117 R5.39 (#3332), entered at ``handle()``: the proposer is shown the place's map,
+    and a scenario that clicks a control neither the map nor the change holds is returned to it
+    by name. Its revision declares the panel it adds, and is accepted with ``adds`` stored.
+    Bugs caught: the map never reaching the prompt; the check never wired into the seam, so the
+    unmapped click is ruled on by a person and spends a play; ``adds`` dropped from the stored
+    request, so the ruling binds to a request that doesn't say what it adds."""
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+
+    unmapped = scenario_request()
+    revised = {**scenario_request(), "adds": [{"path": "PlayerGui.DoorPanel"}]}
+    ctx = _ctx(
+        _fenced(yaml.safe_dump(unmapped, sort_keys=False)),
+        _fenced(yaml.safe_dump(revised, sort_keys=False)),
+    )
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs())
+
+    first, second = _prompts(ctx)
+    assert "### The place's map, read on tree `" + "f" * 64 + "`" in first
+    assert (
+        "- `PlayerGui.Deck.Crate.Bench` TextButton, client: start not shown, not actionable; "
+        "crate_open shown, actionable"
+    ) in first
+    assert "[path_unmapped] criterion C-2: step 2 (click_gui) names " in second
+    assert result.success, result.error
+    stored = yaml.safe_load(result.outputs["artifacts"][0]["content"])
+    assert stored["adds"] == [{"path": "PlayerGui.DoorPanel"}]
+
+
+async def test_a_scenario_keyed_on_text_where_the_place_holds_a_number_is_returned_by_name():
+    """SIP-0117 R5.39, entered at ``handle()``. The 2.9 rehearsals' defect: a rule keyed on
+    strings where the game holds a number, caught then only by a person reading the source.
+    Bug caught: the mistyped key passing the seam, so the criterion passes on a rule the game
+    never calls with those values."""
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+    from tests.unit.remote_execution.scenario_fixture import DOOR_OPENS
+
+    scenario = {
+        **DOOR_OPENS,
+        "assertions": [
+            DOOR_OPENS["assertions"][0],
+            {
+                "id": "door-open",
+                "observe": {
+                    "kind": "attribute",
+                    "path": "Workspace.Door",
+                    "name": "Gauge",
+                    "context": "server",
+                },
+                "expect": {"op": "equals", "value": "2"},
+            },
+        ],
+    }
+    mistyped = {**scenario_request(scenario), "adds": [{"path": "PlayerGui.DoorPanel"}]}
+    ctx = _ctx(*[_fenced(yaml.safe_dump(mistyped, sort_keys=False))] * 2)
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs())
+
+    _first, second = _prompts(ctx)
+    assert (
+        "[value_mistyped] criterion C-2: assertion door-open reads attribute Workspace.Door "
+        "'Gauge' in server and compares it with '2' (text), and the place holds that value as "
+        "number"
+    ) in second
+    assert result.success is False
+
+
+async def test_a_place_map_read_on_another_tree_fails_the_task_before_the_model_is_asked():
+    """SIP-0117 R5.39: a map is versioned against the tree it was read on. Bug caught: a map
+    read before the last accepted increment shown and checked, so what that increment added
+    reads as unmapped and the proposer is refused for the framework's stale input."""
+    from tests.unit.remote_execution.place_map_fixture import door_map
+
+    ctx = _ctx(_fenced(_REQUEST))
+
+    result = await StrategyProposeIncrementHandler().handle(
+        ctx, _mapped_inputs(door_map(baseline_tree="e" * 64))
+    )
+
+    assert result.success is False
+    assert "read on tree eeeeeeeeeeee, and the proposal changes tree ffffffffffff" in result.error
+    assert ctx.ports.llm.chat_stream_with_usage.await_count == 0
+
+
+_PANEL_BUTTON = "PlayerGui.DoorPanel.OpenButton"
+
+
+def _shaped(shape: str) -> dict:
+    """The door request, with the panel its click needs added, and one shape of 2.10 item 10."""
+    import copy
+
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+    from tests.unit.remote_execution.scenario_fixture import DOOR_OPENS
+
+    scenario = copy.deepcopy(DOOR_OPENS)
+    shown = {"kind": "gui_state", "path": _PANEL_BUTTON, "state": "visible", "context": "client"}
+    if shape == "not_equals_on_added":
+        scenario["assertions"][1] = {
+            "id": "door-open", "observe": {"kind": "property", "path": "Workspace.Door",
+                                           "name": "CanCollide", "context": "server"},
+            "expect": {"op": "equals", "value": False},
+        }  # fmt: skip
+        # The criterion's own reading: absent on the baseline, so not_equals passes there.
+        scenario["assertions"].append(
+            {"id": "panel", "observe": shown, "expect": {"op": "not_equals", "value": False}}
+        )
+        scenario["named_assertion"] = "panel"
+    elif shape == "setup_needs_added":
+        scenario["setup"].append(
+            {"action": "wait_until", "observe": shown, "expect": {"op": "equals", "value": True},
+             "deadline_s": 5}
+        )  # fmt: skip
+    elif shape == "precondition_on_added":
+        scenario["assertions"].append(
+            {"id": "panel", "observe": shown, "expect": {"op": "equals", "value": True}}
+        )
+    elif shape == "reading_repeats_wait":
+        door = scenario["assertions"][1]
+        scenario["steps"] = [
+            {"action": "hold_key", "key": "E", "seconds": 3},
+            {"action": "wait_until", "observe": door["observe"], "expect": door["expect"],
+             "deadline_s": 20},
+        ]  # fmt: skip
+    elif shape == "untimed_wait":
+        door = scenario["assertions"][1]
+        scenario["steps"].append(
+            {"action": "wait_until", "observe": door["observe"], "expect": door["expect"],
+             "deadline_s": 20}
+        )  # fmt: skip
+    surface = {"surface": _PANEL_BUTTON} if shape == "not_equals_on_added" else {}
+    request = {**scenario_request(scenario, **surface), "adds": [{"path": "PlayerGui.DoorPanel"}]}
+    if shape == "empty_prd_delta":
+        request["prd_delta"] = []
+    return request
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "empty_prd_delta",
+        "not_equals_on_added",
+        "setup_needs_added",
+        "precondition_on_added",
+        "reading_repeats_wait",
+    ],
+)
+async def test_each_shape_2_9_returned_by_hand_is_returned_by_name_at_the_seam(shape):
+    """The 2.10 plan's item 10 (#3338, SIP-0109 §24ej), entered at ``handle()``. Every rehearsal
+    of 2.9's certification returned an increment's first proposal on at least one of these, and
+    the ruler's first read missed one. Bug caught: any of them reaching a person, or a play,
+    before the rails name it to the proposer."""
+    from adapters.remote_execution.fixture_operation_runner import VOCABULARY
+
+    inputs = _inputs()
+    inputs["product_proposal"]["scenario_vocabulary"] = VOCABULARY.to_document()
+    ctx = _ctx(*[_fenced(yaml.safe_dump(_shaped(shape), sort_keys=False))] * 2)
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    _first, second = _prompts(ctx)
+    kinds = re.findall(r"^- \[(\w+)\]", second, re.M)
+    assert kinds == [shape], kinds
+    assert result.success is False
+
+
+async def test_a_wait_for_an_effect_that_isnt_timed_is_not_refused_as_a_repeated_reading():
+    """The rule's edge: a click, a wait for the door, then the door read is the ordinary way to
+    let an effect land. Bug caught: the repeated-wait rule refusing every scenario that waits
+    for its own effect, when only a held key's time is defeated by the wait."""
+    from adapters.remote_execution.fixture_operation_runner import VOCABULARY
+
+    inputs = _inputs()
+    inputs["product_proposal"]["scenario_vocabulary"] = VOCABULARY.to_document()
+    ctx = _ctx(_fenced(yaml.safe_dump(_shaped("untimed_wait"), sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success, result.error
+
+
+async def test_a_whole_places_map_reaches_the_proposer_as_a_selection_that_says_so():
+    """SIP-0117 R5.39 part 3, entered at ``handle()``. Bugs caught: a map the size of a whole
+    place's (about 13,000 instances) rendered whole into the request; or a selection the
+    proposer isn't told is one, so it reads an unlisted path as one the place doesn't hold."""
+    from tests.unit.remote_execution.place_map_fixture import door_map
+
+    document = door_map()
+    start = document["states"][0]
+    start["instances"] = [
+        *start["instances"],
+        *({"path": f"Workspace.Yard.Row{n // 100}.Part{n}", "class": "Part",
+           "context": "server"} for n in range(13_000)),
+    ]  # fmt: skip
+    document["states"] = [start]
+    ctx = _ctx(_fenced(_REQUEST))
+
+    small = await StrategyProposeIncrementHandler().handle(
+        _ctx(_fenced(_REQUEST)), _mapped_inputs()
+    )
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs(document))
+
+    assert small.success and result.success, result.error
+    [prompt] = _prompts(ctx)
+    import re
+
+    left_out = re.search(
+        r"\*\*What this selection leaves out:\*\* (\d+) instances and 0 values", prompt
+    )
+    assert left_out and int(left_out.group(1)) > 12_000
+    assert re.search(r"- `Workspace\.Yard\.Row\d+`: 100 instances \(Part 100\)", prompt)
+    assert len(prompt) < 120_000
+
+
+def _outcomes(edit) -> dict:
+    request = yaml.safe_load(_REQUEST)
+    edit(request)
+    return request
+
+
+def _second_section(r):
+    r["prd_delta"].append({"id": "report-csv", "op": "add", "text": "The report exports as CSV."})
+
+
+@pytest.mark.parametrize(
+    ("edit", "kind"),
+    [
+        (lambda r: r["prd_delta"][0].pop("main"), "main_outcome_unmarked"),
+        (lambda r: (_second_section(r), r["prd_delta"][1].update(main=True)),
+         "main_outcome_unmarked"),
+        (lambda r: r["prd_delta"][0].update(main="B-9"), "main_outcome_not_the_item"),
+        (lambda r: r.update(gaps=[{"id": "G1", "requirement": "nowhere", "effect": "e",
+                                   "why": "w"}]), "gap_unknown_requirement"),
+        (lambda r: r.update(gaps=[{"id": "G1", "requirement": "report-totals",
+                                   "effect": "the total is right", "why": "w"}]),
+         "gap_on_main_outcome"),
+        (lambda r: r["criteria"][0].update(players=2), "multi_client_criterion"),
+    ],
+)  # fmt: skip
+async def test_a_main_outcome_or_gap_the_seam_cant_rule_on_is_returned_by_name(edit, kind):
+    """SIP-0109 §24ek and SIP-0117 R5.42 (#3335, #3336), entered at ``handle()``. Bugs caught: a
+    feature with no main outcome, or two, ruled on as if the ruler knew what it's for; a main
+    mark that names some other item; a gap on nothing, or on the main outcome itself, so the
+    increment's point is accepted unverified; a multi-client effect proposed as checked."""
+    ctx = _ctx(*[_fenced(yaml.safe_dump(_outcomes(edit), sort_keys=False))] * 2)
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    _first, second = _prompts(ctx)
+    kinds = re.findall(r"^- \[(\w+)\]", second, re.M)
+    assert kinds == [kind], kinds
+    assert result.success is False
+
+
+async def test_a_declared_gap_reaches_the_ruler_after_the_main_outcome():
+    """SIP-0109 §24ek, entered at ``handle()``. Bugs caught: the gap stored but never shown, so
+    an approval accepts what nobody read; the main outcome shown after the gaps, so the ruler
+    reads the caveats before the claim."""
+    gap = {"id": "G1", "requirement": "report-csv", "effect": "the file opens in a spreadsheet",
+           "why": "no check here opens another application"}  # fmt: skip
+    request = _outcomes(lambda r: (_second_section(r), r.update(gaps=[gap])))
+    ctx = _ctx(_fenced(yaml.safe_dump(request, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    assert result.success, result.error
+    stored = yaml.safe_load(_named(result, "change_request.yaml")["content"])
+    assert stored["gaps"] == [gap]
+    review = _named(result, "increment_review.md")["content"]
+    assert review.index("## Main outcome") < review.index("## Coverage gaps")
+    assert "- **report-totals:** The report ends in a line giving the total" in review
+    assert "| `G1` | report-csv | the file opens in a spreadsheet |" in review
+
+
+async def test_a_gaps_text_with_a_pipe_stays_in_its_cell():
+    """The Spark's review. Bug caught: a `|` or a line break in a gap's text ends its cell, so
+    the ruler reads the why under the wrong column, or loses it."""
+    gap = {"id": "G1", "requirement": "report-csv", "effect": "opens in A | B",
+           "why": "no check\nopens it"}  # fmt: skip
+    request = _outcomes(lambda r: (_second_section(r), r.update(gaps=[gap])))
+    ctx = _ctx(_fenced(yaml.safe_dump(request, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    review = _named(result, "increment_review.md")["content"]
+    assert "| `G1` | report-csv | opens in A \\| B | no check opens it |" in review
+
+
+_TREE = ["tally/report.py", "tally/ledger.py", "checks/check_report.py"]
+
+
+@pytest.mark.parametrize(
+    ("footprint", "paths", "rows"),
+    [
+        # #3178's shape: a path one directory off the file the product holds.
+        (["tally/report.py", "tally/ui/report.py"], _TREE,
+         ["| `tally/report.py` | held |",
+          "| `tally/ui/report.py` | **new**: the product holds no file at this path; nearest "
+          "held: `tally/report.py` |"]),
+        # #3382: a common name held in many places names the first three, in order.
+        (["tally/new/__init__.py"],
+         [*_TREE, "tally/d/__init__.py", "tally/a/__init__.py", "tally/c/__init__.py",
+          "tally/b/__init__.py"],
+         ["| `tally/new/__init__.py` | **new**: the product holds no file at this path; nearest "
+          "held: `tally/a/__init__.py`, `tally/b/__init__.py`, `tally/c/__init__.py` |"]),
+        # #3382: a new file no held file shares a name with names no neighbour.
+        (["tally/summary.py"], _TREE,
+         ["| `tally/summary.py` | **new**: the product holds no file at this path |"]),
+        (["tally/*.py", "tally/docs/**"], _TREE,
+         ["| `tally/*.py` | a pattern matching 2 files |",
+          "| `tally/docs/**` | a pattern matching **no file** the product holds |"]),
+        (["tally/l*.py", "tally/ledge?.py"], _TREE,
+         ["| `tally/l*.py` | a pattern matching 1 file |",
+          "| `tally/ledge?.py` | a pattern matching 1 file |"]),
+        # Shown no tree: nothing is said of what the product holds.
+        (["tally/report.py"], None, None),
+    ],
+)  # fmt: skip
+async def test_the_ruler_reads_each_footprint_path_against_the_product(footprint, paths, rows):
+    """#3181, entered at ``handle()`` with the ``source_repository`` view a source-backed run
+    gives. Bugs caught: a footprint approved with a path the product doesn't hold, unread
+    against the tree (#3178: two approved footprints named a HUD one directory off the one the
+    product held); a glob that matches nothing read as covering something; and a section
+    written for a proposal shown no tree, claiming what the product holds."""
+    request = _outcomes(lambda r: r.update(footprint=footprint))
+    inputs = _inputs()
+    if paths is None:
+        inputs["source_repository"].pop("paths", None)
+    else:
+        inputs["source_repository"]["paths"] = paths
+    ctx = _ctx(_fenced(yaml.safe_dump(request, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success, result.error
+    review = _named(result, "increment_review.md")["content"]
+    if rows is None:
+        assert "## Footprint against the product" not in review
+        return
+    section = review[review.index("## Footprint against the product") :]
+    shown = [line for line in section.splitlines() if line.startswith("| `")]
+    # The authored entries, then the criterion's own test file the framework adds, which is new.
+    assert shown == [
+        *rows,
+        "| `checks/check_criterion_R1.py` | **new**: the product holds no file at this path |",
+    ]
+    # After the claim and its caveats: the ruler reads what the change is before where it lands.
+    assert review.index("## Main outcome") < review.index("## Footprint against the product")

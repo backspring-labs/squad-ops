@@ -204,7 +204,7 @@ def executor(campaigns):
         return_value=GateDecision(
             gate_name=INCREMENT_RULING_GATE,
             decision=GateDecisionValue.APPROVED.value,
-            decided_by="human:crew-supervisor",
+            decided_by="human:operator-supervisor",
             decided_at=NOW,
         )
     )
@@ -280,7 +280,7 @@ def _returned(notes: str = "Keep it backend only.") -> GateDecision:
     return GateDecision(
         gate_name=INCREMENT_RULING_GATE,
         decision=GateDecisionValue.RETURNED_FOR_REVISION.value,
-        decided_by="human:crew-supervisor",
+        decided_by="human:operator-supervisor",
         decided_at=NOW,
         notes=notes,
     )
@@ -310,7 +310,12 @@ async def test_a_returned_proposal_is_revised_in_a_new_run_from_the_version_it_r
     assert step.current_run_id == "run_prop2"
     revising._cycle_registry.cancel_run.assert_awaited_once_with("run_prop")
     assert (revised["version"], revised["supervisor_note"]) == (2, "Keep it backend only.")
-    assert revised["prior_change_request"] == _CHANGE_REQUEST
+    # #3493: the request as its author emitted it. On a sample application every derived field
+    # is the framework's, the footprint included, and a revision that kept one was refused for it.
+    shown, stored = yaml.safe_load(revised["prior_change_request"]), yaml.safe_load(_CHANGE_REQUEST)
+    derived = {"footprint", "content_hash", "proposal_id", "version", "baseline_tree"}
+    assert derived <= set(stored)
+    assert shown == {k: v for k, v in stored.items() if k not in derived}
     assert revised["proposal_id"] == "prop_cap"
 
 
@@ -438,6 +443,10 @@ async def test_the_plan_gate_judges_an_increments_plan_in_bind_mode(executor):
     executor._reject_invalid_plan_before_workload_gate = plan_check
     framing = dataclasses.replace(_PROPOSAL_RUN, run_id="run_frame", workload_type="framing")
     forwarded = {"plan_artifact_refs": ["art_seed", "art_cr"], "contract_ref": "art_contract"}
+    # What forwarding names, the vault holds (#3128: a forwarded ref it can't return is a fault).
+    executor._artifact_vault.stored["art_seed"] = _ref(
+        "art_seed", "interface_manifest", "interface_manifest.yaml", _QUESTION_FREE_MANIFEST
+    )
 
     await executor._workload_gate.decide(
         cycle=_cycle(CID),
@@ -598,3 +607,99 @@ async def test_the_plan_gate_stops_for_the_injected_question(executor):
 
     assert await _decide_framing_gate(executor, injected)
     assert _questions_asked(executor) == [INJECTED_QUESTION]
+
+
+# --- SIP-0115 §5.5a (SIP-0109 §24cy): a goal-set Campaign's proposal at the gate ---
+
+
+def _goal_set_change_request() -> tuple:
+    """The reference request as a goal-set Campaign's rails store it: naming its item, with the
+    revision it was created under."""
+    from squadops.campaigns.change_request import content_hash, stored_change_request
+
+    named = dataclasses.replace(_REQUEST, backlog_item="B-2", goals_revision=3)
+    named = dataclasses.replace(named, content_hash=content_hash(named))
+    return named, stored_change_request(named)
+
+
+async def test_the_submission_records_the_item_and_the_revision_the_proposal_serves(
+    executor, campaigns
+):
+    """Wiring: the derived backlog reads a proposal's item and revision from its submission row
+    (§4, §5.5a), so the gate must write them from the stored request. Bugs caught: the row
+    written without them, so every goal-set item reads pending forever and the rail lets the
+    squad propose the same item again; or a request's hash computed without them, so a ruling
+    binds to a proposal whose item could be changed after it."""
+    request, document = _goal_set_change_request()
+    executor._artifact_vault.stored["art_cr"] = _ref(
+        "art_cr", "change_request", "change_request.yaml", document
+    )
+
+    await _reach_the_gate(executor, _cycle(CID))
+
+    [submitted] = [e for e in await campaigns.control_log(CID) if e.operation == "submit"]
+    assert (submitted.binding["backlog_item"], submitted.binding["goals_revision"]) == ("B-2", 3)
+    assert submitted.binding["content_hash"] == request.content_hash != _REQUEST.content_hash
+
+
+async def test_a_goals_revised_return_spends_none_of_the_revision_budget(revising, campaigns):
+    """§5.5a: a ``goals_revised`` return is not a rejection. Bug caught: the framework's return
+    counted as a supervisor's, so with the budget spent the cycle stops as
+    ``revision_unavailable``, which §9.5 counts as rejected toward
+    ``max_rejected_proposals_in_row``."""
+    from squadops.campaigns.gate import ruling_transition
+    from squadops.execution.workload_gate import GateOutcome
+
+    async def returned_as_goals_revised(*_args):
+        await campaigns.transition(
+            CID,
+            ruling_transition(
+                GateDecisionValue.RETURNED_FOR_REVISION,
+                ProposalBinding("prop_cap", 1, _REQUEST.content_hash, "sha-accepted"),
+                run_id="run_prop",
+                actor="operator-supervisor",
+                actor_role="campaign-supervisor",
+                reason="goals_revised: B-2 is no longer the next item",
+                idempotency_key="rule-goals",
+                goals_revised_from=GateDecisionValue.APPROVED,
+            ),
+        )
+        return _returned("goals_revised: B-2 is no longer the next item")
+
+    revising._poll_inter_workload_gate.side_effect = returned_as_goals_revised
+    superseded = dataclasses.replace(_PROPOSAL_RUN, run_id="run_prop0", status="cancelled")
+    revising._cycle_registry.list_runs.return_value = [superseded, _PROPOSAL_RUN]
+
+    step = await _reach_the_gate(revising, _cycle(CID))
+
+    assert step.outcome is GateOutcome.RE_EXECUTE
+    revised = step.forwarding_overrides["campaign_proposal"]
+    assert revised["supervisor_note"] == "goals_revised: B-2 is no longer the next item"
+
+
+async def test_the_submission_carries_the_gaps_its_request_declares(
+    executor, campaigns, monkeypatch
+):
+    """SIP-0109 §24ek (#3335), at the gate the live cycle reaches. Bug caught: the submission
+    dropping the request's gaps, so the ruling route reads none declared and an approval that
+    accepts none passes a proposal that declared some."""
+    from unittest.mock import AsyncMock
+
+    from squadops.campaigns.change_request import (
+        CoverageGap,
+        content_hash,
+        stored_change_request,
+    )
+
+    gapped = dataclasses.replace(_REQUEST, gaps=(CoverageGap("G1", "r", "e", "w"),))
+    declaring = stored_change_request(
+        dataclasses.replace(gapped, content_hash=content_hash(gapped))
+    )
+    monkeypatch.setattr(
+        executor._workload_gate, "_change_request_document", AsyncMock(return_value=declaring)
+    )
+
+    await _reach_the_gate(executor, _cycle(CID))
+
+    stored = await campaigns.get_campaign(CID)
+    assert stored.proposal.gaps == ("G1",)

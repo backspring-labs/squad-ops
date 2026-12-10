@@ -37,6 +37,7 @@ from squadops.ports.cycles.workflow_tracker import WorkflowTrackerPort
 from squadops.ports.events.cycle_event_bus import CycleEventBusPort
 from squadops.ports.events.noop import NoOpCycleEventBus
 from squadops.ports.llm.provider import LLMPort
+from squadops.ports.projects.goal_sets import GoalSetRegistryPort
 from squadops.ports.projects.source_repository import SourceRepositoryPort
 from squadops.ports.runtime.assignments import AssignmentPort
 from squadops.projects.registration import LocatorPolicy
@@ -56,12 +57,14 @@ PORT_SLOTS = (
     "authz_port",
     "audit_port",  # SIP-0062 Phase 3b
     "project_registry",  # SIP-0064
+    "goal_set_registry",  # SIP-0115 §4 (#2884)
     "cycle_registry",
     "deploy_registry",  # #1720
     "campaign_registry",  # SIP-0109 §16
     "intervention_ledger",  # SIP-0113 §4.3 (#2417)
     "sandbox_client",  # #2451: the runtime API's client of the sandbox service
     "scenario_store",  # SIP-0113 §4.1 (#2413): held-out scenario suites
+    "worker_registry",  # SIP-0117 R3.3, R5.4: remote-execution workers and their operations
     "squad_profile",
     "artifact_vault",
     "flow_executor",
@@ -120,6 +123,11 @@ def get_project_registry(request: Request) -> ProjectRegistryPort:
     return _required(request, "project_registry", "ProjectRegistryPort")
 
 
+def get_goal_set_registry(request: Request) -> GoalSetRegistryPort:
+    """A Project's goal-set revisions (SIP-0115 §4, #2884)."""
+    return _required(request, "goal_set_registry", "GoalSetRegistryPort")
+
+
 def get_project_locator_policy(request: Request) -> LocatorPolicy:
     """The deploy's registration locator rules (SIP-0112 R5), built from config at start."""
     return _required(request, "project_locator_policy", "LocatorPolicy")
@@ -153,6 +161,11 @@ def get_campaign_registry(request: Request) -> CampaignRegistryPort:
 def get_campaign_progress(request: Request):
     """Return the campaign progress service (SIP-0109 §10): the owner's word executes through it."""
     return _required(request, "campaign_progress", "CampaignProgress")
+
+
+def get_campaign_contribution(request: Request):
+    """Return the service that opens a closed Campaign's contribution (SIP-0109 §24dc)."""
+    return _required(request, "campaign_contribution", "CampaignContribution")
 
 
 def get_campaign_launch(request: Request):
@@ -190,9 +203,39 @@ def get_scenario_store(request: Request):
     return _slot(request, "scenario_store")
 
 
+def get_tool_authorities(request: Request) -> dict:
+    """SIP-0116 §8: each provider's authority over its operations, by provider name, as the
+    composition root registered them. Empty where none is registered: every worker tool is then
+    refused at creation, since nothing governs it."""
+    return getattr(request.app.state, "tool_authorities", None) or {}
+
+
+def get_worker_registry(request: Request):
+    """SIP-0117 R5.4: the worker registry, beside the cycle registry whose operations it queues."""
+    return _slot(request, "worker_registry")
+
+
+def get_remote_execution(request: Request):
+    """#3159: the runtime's own remote-execution port, or ``None`` when it binds none
+    (``remote_execution.provider none``). Read beside the worker registry: a worker listed
+    there is reached only through this."""
+    return _slot(request, "remote_execution")
+
+
+def get_reply_router(request: Request):
+    """SIP-0094: the per-agent reply router, which holds each task's current send (#2932)."""
+    return _slot(request, "reply_router")
+
+
 def get_memory_store(request: Request):
     """SIP-0110 (D13): Cross-Cycle Memory's store, beside the cycle registry (``main._init_memory``)."""
     return _slot(request, "memory_store")
+
+
+def get_replay_runner(request: Request):
+    """SIP-0110 §5av (#3205): the runner of replays an API client asks for
+    (``main._replay_runner``)."""
+    return _slot(request, "replay_runner")
 
 
 def get_memory_records(request: Request):

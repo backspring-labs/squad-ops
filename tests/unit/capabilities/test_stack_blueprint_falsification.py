@@ -135,6 +135,14 @@ _DECLARED_OPTIONAL = {
         "it declares no store paragraph rather than inheriting stack #1's"
     ),
     ("probe profile", "prepare_argv"): "uvicorn needs no build step before boot",
+    # SIP-0116 §5.1, §17q: recorded as unevidenced until the first profile with requirements was
+    # registered (its §17a point 6, the owner's ruling of 2026-11-09). ``game_dev_roblox`` is.
+    ("DevelopmentProfile", "platform"): (
+        "the scaffold stacks' work targets no platform a squad must be equipped for"
+    ),
+    ("DevelopmentProfile", "requires"): (
+        "the scaffold stacks' work requires nothing of the squad beyond the base set"
+    ),
     # #1967: three string fields the empty-string blind spot had passed without a reason.
     # #2577: stack #1's ``client`` fixture answers a missing route 404, so its criterion tests
     # fail on the accepted tree as assertions already; only nextjs_ts needs a route caller.
@@ -201,7 +209,23 @@ _RUNTIME_ONLY = "RUNTIME_ONLY"  # runtime-only reader, nothing in this file exer
 _DECORATIVE_FOUND: dict[tuple[str, str], str] = {}
 
 #: A real reader, and no declaration anywhere supplies data. See the module docstring.
+#:
+#: SIP-0116 phase 1 (#3011) recorded two here, knowingly: a development profile's ``platform``
+#: and ``requires`` landed as inert declarations first (its §17a point 6, the owner's ruling of
+#: 2026-11-09). ``game_dev_roblox`` populates both now, so they are declared optionals (§17q),
+#: and this list is empty again. It stays for the next finding.
 _UNEVIDENCED: dict[tuple[str, str], str] = {}
+
+#: Declared optionals that a registry entry outside the two scaffold stacks populates, as
+#: ``(registry, field) -> the entry``. SIP-0116 §17a point 6 said ``platform`` and ``requires``
+#: become declared optionals once ``game_dev_roblox`` is registered. That profile is a
+#: product's (it has no skeleton, so no scaffold stack resolves to it), and this file's stacks
+#: are the scaffold's two. So the entry that populates each is named here, and
+#: ``test_a_declared_optional_is_populated_by_some_stack`` reads it there (SIP-0116 §17q).
+_POPULATED_OUTSIDE_THE_SCAFFOLD_STACKS = {
+    ("DevelopmentProfile", "platform"): "game_dev_roblox",
+    ("DevelopmentProfile", "requires"): "game_dev_roblox",
+}
 
 
 def _corrupt(value):
@@ -445,9 +469,25 @@ def test_a_declared_optional_is_populated_by_some_stack():
     for (registry, field), reason in _DECLARED_OPTIONAL.items():
         mapping, resolve = _REGISTRIES[registry]
         populated = [s for s in _STACKS if getattr(mapping[resolve(scaffold._STACKS[s])], field)]
+        outside = _POPULATED_OUTSIDE_THE_SCAFFOLD_STACKS.get((registry, field))
+        if outside is not None and getattr(mapping[outside], field):
+            populated.append(outside)
         assert populated, (
             f"{registry}.{field} is empty on every stack, yet recorded as optional: {reason}"
         )
+
+
+def test_an_entry_named_as_populating_a_field_is_a_declared_optionals_and_not_a_stacks():
+    """Bug caught: the list above naming an entry for a field that is no declared optional, or a
+    scaffold stack's own entry, where it would excuse a field the stacks leave empty."""
+    stack_entries = {
+        (registry, resolve(scaffold._STACKS[s]))
+        for registry, (_mapping, resolve) in _REGISTRIES.items()
+        for s in _STACKS
+    }
+    for (registry, field), entry in _POPULATED_OUTSIDE_THE_SCAFFOLD_STACKS.items():
+        assert (registry, field) in _DECLARED_OPTIONAL
+        assert (registry, entry) not in stack_entries
 
 
 def test_check_stack_is_falsified_at_the_acceptance_layer():
@@ -487,6 +527,20 @@ def test_check_stack_is_falsified_at_the_acceptance_layer():
                 f"as unverified, and crediting it would be the false-green class"
             )
             assert skipped.reason == "unsupported_stack_or_syntax"
+
+
+def test_an_unevidenced_field_is_still_populated_by_no_stack():
+    """A recorded exception ends when its reason does. Bug caught: a field admitted as
+    unevidenced "until a stack declares it" staying on this list after one does, where the
+    gate no longer asks why the other stacks leave it unset."""
+    for (registry, field), why in _UNEVIDENCED.items():
+        mapping, resolve = _REGISTRIES[registry]
+        populated = [s for s in _STACKS if getattr(mapping[resolve(scaffold._STACKS[s])], field)]
+        assert not populated, (
+            f"{registry}.{field} is now populated on {populated} — it is no longer "
+            f"unevidenced. Move it to _DECLARED_OPTIONAL with the reason the other stacks "
+            f"leave it unset. Recorded reason was: {why}"
+        )
 
 
 def test_the_decorative_fields_are_still_unread():

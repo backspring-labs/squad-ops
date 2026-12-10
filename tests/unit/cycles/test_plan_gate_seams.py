@@ -118,6 +118,21 @@ def test_seam_error_channels_stay_distinct():
             "a plan writing where a blocking gap stops the work reaches implementation, where "
             "nothing it writes there can be verified (SIP-0112 H.8)",
         ),
+        (
+            "validate_reserved_paths",
+            "a plan naming a path the product's owner reserves reaches implementation, to be "
+            "refused only at delivery after the whole run (SIP-0112 H.35)",
+        ),
+        (
+            "validate_against_offered",
+            "a plan naming a contract the cycle's squad doesn't supply reaches dispatch through "
+            "that path, where its task fails as handler_not_found (SIP-0116 §9)",
+        ),
+        (
+            "validate_operation_tasks",
+            "a planner-written operation reaches dispatch through that path with no frozen "
+            "scenario to play (SIP-0117 R5.14)",
+        ),
     ],
 )
 def test_a_rule_both_seams_need_is_wired_at_both_seams(validator, consequence):

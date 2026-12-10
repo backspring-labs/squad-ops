@@ -34,6 +34,7 @@ _ENTRY_MODULE = {
     "squadops.api.runtime": "squadops.api.runtime.main",
     "squadops.agents.entrypoint": "squadops.agents.entrypoint",
     "squadops.sandbox.main": "squadops.sandbox.main",
+    "squadops.remote_execution.worker_main": "squadops.remote_execution.worker_main",
     "squadops.bootstrap": "squadops.bootstrap",
 }
 
@@ -212,6 +213,8 @@ _EXPECTED_FACTORY_CALLS: dict[str, dict[str, int]] = {
     # two are an if/else over one selector) and the two deploy-registry calls.
     "squadops.api.runtime": {
         "create_llm_provider": 2,
+        # #2495: each LLM binding serves the scripted model beside its engine.
+        "with_scripted_model": 2,
         "create_queue_adapter": 1,
         "create_a2a_client": 1,
         "create_project_registry": 1,
@@ -228,8 +231,10 @@ _EXPECTED_FACTORY_CALLS: dict[str, dict[str, int]] = {
     },
     "squadops.agents.entrypoint": {
         "create_llm_provider": 1,
+        "with_scripted_model": 1,
         "create_queue_adapter": 1,
         "create_filesystem_provider": 1,
+        "create_remote_execution": 1,  # SIP-0117 R5.6
         "create_prompt_repository": 1,
         "create_prompt_asset_source": 2,
         "create_telemetry_provider": 1,
@@ -237,6 +242,11 @@ _EXPECTED_FACTORY_CALLS: dict[str, dict[str, int]] = {
         "create_a2a_server": 1,
     },
     "squadops.sandbox.main": {"create_sandbox_service": 1},
+    # SIP-0117 R5.5: the worker's way to the runtime, and the runner its provider selects.
+    "squadops.remote_execution.worker_main": {
+        "create_worker_api": 1,
+        "create_operation_runner": 1,
+    },
     # secret_provider_for is DEFINED here and called by the other roots; the binding this
     # package performs is the secrets adapter, through adapters.secrets.factory.
     "squadops.bootstrap": {"create_provider": 1},
@@ -279,6 +289,7 @@ _SELECTORS = (
     ("PromptsConfig", "asset_source_provider", "SQUADOPS__PROMPTS__ASSET_SOURCE_PROVIDER"),
     ("TelemetryConfig", "backend", "SQUADOPS__TELEMETRY__BACKEND"),
     ("SandboxConfig", "provider", "SQUADOPS__SANDBOX__PROVIDER"),
+    ("RemoteExecutionConfig", "provider", "SQUADOPS__REMOTE_EXECUTION__PROVIDER"),  # SIP-0117 R5.3
 )
 
 #: Selectors one root reads, in a section no other loader carries, with the compose service that
@@ -421,7 +432,6 @@ _FACTORY_SELECTORS = (
     ("adapters.cycles.factory", "create_squad_profile_port", "provider"),
     ("adapters.cycles.factory", "create_artifact_vault", "provider"),
     ("adapters.cycles.factory", "create_flow_executor", "provider"),
-    ("adapters.embeddings.factory", "create_embeddings_provider", "provider"),
     ("adapters.events.factory", "create_cycle_event_bus", "provider"),
     ("adapters.prompts.factory", "create_prompt_repository", "provider"),
     ("adapters.prompts.factory", "create_prompt_asset_source", "provider"),

@@ -28,15 +28,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-RUFF, PYTEST, LINES, VITEST = "ruff", "pytest", "lines", "vitest"
+RUFF, PYTEST, LINES, VITEST, LUAU = "ruff", "pytest", "lines", "vitest", "luau"
 #: The closed set a check's ``findings:`` declaration names, with each reader's version. A version
 #: changes whenever a key or the readable rule does, so readings of two versions never compare.
-READERS: Mapping[str, int] = {RUFF: 1, PYTEST: 1, LINES: 1, VITEST: 1}
+READERS: Mapping[str, int] = {RUFF: 1, PYTEST: 1, LINES: 1, VITEST: 1, LUAU: 1}
 #: A test's own failure, and one in its setup, collection or teardown: each key of a test-id
 #: reader (pytest, vitest) starts with one of the two.
 FAILED, ERROR = "FAILED", "ERROR"
 #: More distinct findings than this is unreadable, never a partial count.
 MAX_KEYS = 10_000
+
+#: #3089: what each test-id reader's run is given so its output names its passing tests, which a
+#: product's own command needn't. Real emissions: pytest's ``-rfEp`` keeps the ``FAILED`` and
+#: ``ERROR`` rows of its default ``-r`` and adds a ``PASSED <node id>`` row per pass (pytest's
+#: last ``-r`` wins, so it follows the product's own); vitest 2's verbose reporter prints the
+#: default reporter's summary and failure sections unchanged, and a ``✓ <file> > <name path>``
+#: line per pass. The Luau contract's ``PASS`` lines are required already (SIP-0117 R5.13).
+PASS_ID_ARGS: Mapping[str, tuple[str, ...]] = {PYTEST: ("-rfEp",), VITEST: ("--reporter=verbose",)}
 
 #: A rule code, or a syntax error, which ruff names without one (``invalid-syntax``; older ruff,
 #: ``E999`` or ``SyntaxError``) and counts in its "Found" line all the same.
@@ -46,6 +54,8 @@ _RUFF_FULL_HEAD = re.compile(rf"^{_RUFF_CODE}[: ]")
 _RUFF_FULL_AT = re.compile(r"^\s*--> (?P<path>.+?):\d+:\d+\s*$")
 _RUFF_FOUND = re.compile(r"^Found (\d+) errors?\.")
 _PYTEST_ROW = re.compile(r"^(?P<kind>FAILED|ERROR) (?P<node>\S.*?)(?: - .*)?$")
+#: #3089: a passing test's row in pytest's short summary, printed under ``-rp`` (``PASS_ID_ARGS``).
+_PYTEST_PASSED = re.compile(r"^PASSED (?P<node>\S.*?)\s*$")
 _PYTEST_SUMMARY = re.compile(r"^=*\s*(?P<counts>\d+ [a-z]+(?:, \d+ [a-z]+)*) in [\d.]+s\b")
 _PYTEST_COUNT = re.compile(r"(\d+) ([a-z]+)")
 #: The outcomes a run's summary counts as tests it collected and ran.
@@ -71,8 +81,21 @@ _VITEST_SUITE_FILE = re.compile(r"^(?P<path>\S+) \[ (?P=path) \]$")
 _VITEST_TESTS = re.compile(r"^\s*Tests {2}(?P<counts>\S.*?)\s*$")
 _VITEST_ERRORS = re.compile(r"^\s*Errors {2}\d+ errors?\b")
 _VITEST_TOTAL = re.compile(r"\((?P<n>\d+)\)$")
+#: #3089: a passing test's line under vitest's verbose reporter: ``✓ <file> > <name path>``, with
+#: its duration when it was slow. A file's own line names no ``>`` path.
+_VITEST_PASSED = re.compile(r"^\s*✓ (?P<id>\S.*? > .+?)(?: \d+ms)?\s*$")
 _VITEST_CLASS = re.compile(r"^(?P<cls>[A-Za-z_$][\w$]*(?:\.[\w$]+)*)(?::\s|:$|$)")
 _DIGITS = re.compile(r"\d+")
+#: #2906 (SIP-0117 R5.13): the Luau runner contract's lines. A failure names its file, the test
+#: (absent when the file itself failed to load), and its tag; the summary carries all four counts.
+_LUAU_PASS = re.compile(r"^PASS (?P<file>\S+) > (?P<name>.+)$")
+_LUAU_FAIL = re.compile(
+    r"^FAIL (?P<file>\S+?)(?: > (?P<name>.+?))? \[(?P<tag>assertion|error|setup)\](?: .*)?$"
+)
+_LUAU_TESTS = re.compile(
+    r"^Tests: (?P<passed>\d+) passed, (?P<failed>\d+) failed, (?P<errored>\d+) errored, "
+    r"(?P<setup>\d+) setup, (?P<total>\d+) total$"
+)
 
 
 class UnknownReader(ValueError):
@@ -99,6 +122,11 @@ class FindingsReading:
     collected: int | None = None
     classes: Mapping[str, str] = field(default_factory=dict)
     passed: int | None = None
+    #: #3089: the ids of the tests that ran and passed, as its failures name them (``<file> >
+    #: <name>``, pytest's node id), when the output names them; ``None`` when it doesn't (pytest
+    #: without ``-rp``, vitest's default reporter). A reading that has them names every pass: their
+    #: number is the summary's ``passed``, or the reading is unreadable.
+    passing: frozenset[str] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -111,6 +139,7 @@ class FindingsReading:
             # Only when there are any, so a reading with none is stored as it was before them.
             **({"classes": dict(sorted(self.classes.items()))} if self.classes else {}),
             **({"passed": self.passed} if self.passed is not None else {}),
+            **({"passing": sorted(self.passing)} if self.passing is not None else {}),
         }
 
     @classmethod
@@ -134,6 +163,11 @@ class FindingsReading:
             isinstance(passed, bool) or not isinstance(passed, int) or passed < 0
         ):
             raise ValueError("a reading's passed tests are a count, or absent")
+        passing = doc.get("passing")
+        if passing is not None and not (
+            isinstance(passing, list) and all(isinstance(i, str) and i for i in passing)
+        ):
+            raise ValueError("a reading's passing tests are ids, or absent")
         return cls(
             reader=reader,
             version=int(doc["version"]),
@@ -143,6 +177,7 @@ class FindingsReading:
             collected=collected,
             classes=dict(classes),
             passed=passed,
+            passing=frozenset(passing) if passing is not None else None,
         )
 
 
@@ -162,10 +197,16 @@ def read(reader: str, stdout: str, stderr: str, exit_code: int | None) -> Findin
             classes = _pytest_classes(output, counts)
     elif reader == VITEST:
         counts, reason, collected, classes = _read_vitest(stdout, stderr, exit_code)
+    elif reader == LUAU:
+        counts, reason, collected, classes = _read_luau(stdout, stderr, exit_code)
     else:
         counts, reason, collected = _read_lines(stdout, stderr, exit_code)
     if reason is None and len(counts) > MAX_KEYS:
         reason = f"too many findings: {len(counts)} distinct, over {MAX_KEYS}"
+    passed = _passed(reader, stdout, stderr) if reason is None else None
+    passing: frozenset[str] | None = None
+    if reason is None:
+        passing, reason = _passing(reader, stdout, stderr, passed)
     if reason is not None:
         return FindingsReading(reader, version, readable=False, reason=reason)
     return FindingsReading(
@@ -175,8 +216,39 @@ def read(reader: str, stdout: str, stderr: str, exit_code: int | None) -> Findin
         counts=dict(counts),
         collected=collected,
         classes=classes,
-        passed=_passed(reader, stdout, stderr),
+        passed=passed,
+        passing=passing,
     )
+
+
+def _passing(
+    reader: str, stdout: str, stderr: str, passed: int | None
+) -> tuple[frozenset[str] | None, str | None]:
+    """#3089: the passing tests' ids a readable run's output names, and why it's unreadable when
+    they don't add up to its summary's ``passed``. ``None`` when the output names no pass and the
+    reader's rows need a flag it wasn't given; a run that passed none names none and is read so."""
+    if reader == PYTEST:
+        rows = [
+            m["node"] for m in map(_PYTEST_PASSED.match, (stdout + "\n" + stderr).splitlines()) if m
+        ]
+        word = "PASSED rows"
+    elif reader == VITEST:
+        rows = [m["id"] for m in map(_VITEST_PASSED.match, _ANSI.sub("", stdout).splitlines()) if m]
+        word = "passing lines"
+    elif reader == LUAU:
+        rows = [
+            f"{m['file']} > {m['name']}"
+            for m in map(_LUAU_PASS.match, (line.strip() for line in _lines(stdout, stderr)))
+            if m
+        ]
+        word = "PASS lines"
+    else:
+        return None, None
+    if not rows:
+        return (frozenset(), None) if passed == 0 else (None, None)
+    if passed is None or len(rows) != passed or len(set(rows)) != len(rows):
+        return None, f"{reader} printed {len(rows)} {word} for {passed} passed"
+    return frozenset(rows), None
 
 
 def _passed(reader: str, stdout: str, stderr: str) -> int | None:
@@ -193,6 +265,10 @@ def _passed(reader: str, stdout: str, stderr: str) -> int | None:
             tests = _VITEST_TESTS.match(line)
             if tests:
                 summary = tests["counts"]
+    elif reader == LUAU:
+        summaries = [_LUAU_TESTS.match(line.strip()) for line in _lines(stdout, stderr)]
+        found = [m for m in summaries if m]
+        return int(found[-1]["passed"]) if found else None
     if summary is None:
         return None
     outcomes: Counter[str] = Counter()
@@ -393,6 +469,84 @@ def _vitest_failures(stderr: str) -> tuple[Counter[str], dict[str, str], dict[st
                     classes[key] = error["cls"].rsplit(".", 1)[-1]
             group = []
     return counts, classes, declared
+
+
+def _lines(stdout: str, stderr: str) -> list[str]:
+    return _ANSI.sub("", stdout + "\n" + stderr).splitlines()
+
+
+def _read_luau(stdout: str, stderr: str, exit_code: int | None):
+    """The Luau runner contract (#2906, SIP-0117 R5.13), a product's ``tests/run.luau`` under
+    Lune, Zune or Lute: one line per failure, tagged, and a ``Tests:`` summary.
+
+    - ``PASS <file> > <name>``: a test that ran and passed. Every passing test has one, and the
+      summary's ``passed`` must equal their number: a pass is never inferred from a test's
+      absence among the failures.
+    - ``FAIL <file> > <name> [assertion] …``: the test's own assert failed. Keyed
+      ``"FAILED <file> > <name>"``, class ``assertion``.
+    - ``FAIL <file> > <name> [error] …``: the test ran and something raised, the product's code
+      included. ``"FAILED <file> > <name>"``, class ``error``: the test's own failure too.
+    - ``FAIL <file> > <name> [setup] …``: loading what it tests failed (a require, a before hook).
+      ``"ERROR <file> > <name>"``, class ``setup``. ``FAIL <file> [setup] …``, with no name, is
+      the file itself failing to load: ``"ERROR <file>"``.
+
+    Readable at exit 0 and 1 when there is one summary to read; the ``PASS`` lines and the tagged
+    lines add up to its passed, failed, errored and setup counts; those add up to its total; and the
+    exit says the same as the counts. Anything else is unreadable, never clean. Each pattern is the
+    whole line's shape, so a line the contract doesn't name (a test's own print) is left unread;
+    a print shaped like a result line is one, and a test mustn't print one."""
+    if exit_code not in (0, 1):
+        return {}, f"the Luau runner exited {exit_code}: the run didn't finish its tests", None, {}
+    lines = [line.strip() for line in _lines(stdout, stderr)]
+    summaries = [m for m in (_LUAU_TESTS.match(line) for line in lines) if m]
+    if len(summaries) != 1:
+        return {}, f"the Luau runner printed {len(summaries)} Tests: summaries, not one", None, {}
+    summary = {k: int(v) for k, v in summaries[0].groupdict().items()}
+    counts: Counter[str] = Counter()
+    classes: dict[str, str] = {}
+    tags: Counter[str] = Counter()
+    for line in lines:
+        failed = _LUAU_FAIL.match(line)
+        if not failed:
+            continue
+        tag = failed["tag"]
+        tags[tag] += 1
+        kind = ERROR if tag == "setup" else FAILED
+        key = f"{kind} {failed['file']}" + (f" > {failed['name']}" if failed["name"] else "")
+        counts[key] += 1
+        classes[key] = tag
+    passes = sum(1 for line in lines if _LUAU_PASS.match(line) and not _LUAU_FAIL.match(line))
+    if passes != summary["passed"]:
+        return (
+            {},
+            f"the summary counts {summary['passed']} passed, and {passes} PASS lines",
+            None,
+            {},
+        )
+    expected = {
+        "assertion": summary["failed"],
+        "error": summary["errored"],
+        "setup": summary["setup"],
+    }
+    for tag, n in expected.items():
+        if tags[tag] != n:
+            return {}, f"the summary counts {n} {tag} failures, and {tags[tag]} lines", None, {}
+    ran = summary["passed"] + summary["failed"] + summary["errored"] + summary["setup"]
+    if ran != summary["total"]:
+        return (
+            {},
+            f"the summary's counts add up to {ran}, not its total {summary['total']}",
+            None,
+            {},
+        )
+    if (exit_code == 1) != bool(counts):
+        return (
+            {},
+            f"the Luau runner exited {exit_code}, and {sum(counts.values())} failures read",
+            None,
+            {},
+        )
+    return counts, None, summary["total"], classes
 
 
 def _read_lines(stdout: str, stderr: str, exit_code: int | None):

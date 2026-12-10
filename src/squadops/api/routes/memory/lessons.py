@@ -79,6 +79,7 @@ from squadops.memory.lessons import (
 )
 from squadops.memory.record_uses import handed_instructions, withdrawn_uses
 from squadops.memory.records import MemoryRecord
+from squadops.memory.replay_runs import cited_replay_id
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}", tags=["memory"])
 logger = logging.getLogger(__name__)
@@ -89,7 +90,6 @@ def _error(status: int, code: str, message: str) -> HTTPException:
 
 
 def _store(request: Request):
-
     store = get_memory_store(request)
     if store is None:
         raise _error(
@@ -158,10 +158,15 @@ async def draft_lesson(
     owner approves it."""
     _actor(identity)
     store = _store(request)
-    allowed = citable(
-        await store.list_observations(project_id), await store.list_annotations(project_id)
-    )
+    observations = await store.list_observations(project_id)
+    allowed = citable(observations, await store.list_annotations(project_id))
     try:
+        # SIP-0116 §10a: the skills the cited observations' dispatches loaded, from their runs'
+        # exposures.
+        runs = {o.run_id for o in observations if o.source_id in body.cited_observations}
+        exposures = [
+            e for run in sorted(r for r in runs if r) for e in await store.list_exposures(run)
+        ]
         revision = draft_revision(
             target_behavior=body.target_behavior,
             text=body.text,
@@ -173,6 +178,8 @@ async def draft_lesson(
             cited_observations=body.cited_observations,
             citable_observations=allowed,
             revisions=await store.list_revisions(project_id),
+            observations=observations,
+            exposures=exposures,
             now=datetime.now(UTC),
         )
     except LessonRefused as e:
@@ -228,6 +235,7 @@ async def approve_lesson(
         if body.applicability is not None
         else revision.applicability
     )
+    replay_id = cited_replay_id(body.replay_check.reference)
     try:
         approval = approve(
             revision,
@@ -235,6 +243,7 @@ async def approve_lesson(
             approved_by=approved_by,
             ruling=body.ruling,
             replay_check=body.replay_check.model_dump(),
+            cited_replay=await store.get_replay(replay_id) if replay_id is not None else None,
             combined_check=CombinedCheck(
                 tuple(body.combined_check.revision_ids),
                 body.combined_check.verdict,

@@ -19,6 +19,7 @@ from squadops.memory.lessons import Approval, PatternRevision, Snapshot, UnitKin
 from squadops.memory.observations import Observation, ObservationSource
 from squadops.memory.project_instructions import units_pinning
 from squadops.memory.records import PinnedInstruction
+from squadops.memory.replay_runs import ReplayRun, ReplayState
 from squadops.ports.memory.cross_cycle import (
     CrossCycleMemoryStorePort,
     RecordIncompatible,
@@ -48,7 +49,36 @@ class InMemoryCrossCycleMemoryStore(CrossCycleMemoryStorePort):
         self._chat_exposures: dict[tuple[str, str], ChatExposure] = {}
         self._assessments: dict[str, Assessment] = {}
         self._annotations: dict[str, Annotation] = {}
+        self._replays: dict[str, ReplayRun] = {}
         self._turns = DispatchTurns()
+
+    async def record_replay(self, run: ReplayRun) -> bool:
+        if run.replay_id in self._replays:
+            return False
+        self._replays[run.replay_id] = run
+        return True
+
+    async def record_replay_settled(self, settled: ReplayRun) -> bool:
+        held = self._replays[settled.replay_id]
+        if held.state is not ReplayState.RUNNING:
+            return False
+        self._replays[settled.replay_id] = settled
+        return True
+
+    async def get_replay(self, replay_id: str) -> ReplayRun | None:
+        return self._replays.get(replay_id)
+
+    async def list_replays(self, project_id: str) -> list[ReplayRun]:
+        return sorted(
+            (r for r in self._replays.values() if r.project_id == project_id),
+            key=lambda r: (r.requested_at, r.replay_id),
+        )
+
+    async def list_running_replays(self) -> list[ReplayRun]:
+        return sorted(
+            (r for r in self._replays.values() if r.state is ReplayState.RUNNING),
+            key=lambda r: (r.requested_at, r.replay_id),
+        )
 
     async def record_observations(self, observations: Sequence[Observation]) -> int:
         new = 0
@@ -231,6 +261,65 @@ class PostgresCrossCycleMemoryStore(CrossCycleMemoryStorePort):
         #: #2545: in this process, as every dispatch and every change to a binding is (the runtime
         #: API's one server process). A second process needs them ordered in Postgres instead.
         self._turns = DispatchTurns()
+
+    async def record_replay(self, run: ReplayRun) -> bool:
+        async with self._pool.acquire() as conn:
+            status = await conn.execute(
+                "INSERT INTO memory_replays (replay_id, project_id, requested_by, requested_at, "
+                "state, settled_at, replay_body) VALUES ($1, $2, $3, $4, $5, $6, $7) "
+                "ON CONFLICT (replay_id) DO NOTHING",
+                run.replay_id,
+                run.project_id,
+                run.requested_by,
+                run.requested_at,
+                run.state.value,
+                run.settled_at,
+                run.to_dict(),
+            )
+        return status.endswith(" 1")
+
+    async def record_replay_settled(self, settled: ReplayRun) -> bool:
+        async with self._pool.acquire() as conn:
+            # The first settlement stands: an agent's late answer never rewrites an interruption.
+            status = await conn.execute(
+                "UPDATE memory_replays SET state = $2, settled_at = $3, replay_body = $4 "
+                "WHERE replay_id = $1 AND state = 'running'",
+                settled.replay_id,
+                settled.state.value,
+                settled.settled_at,
+                settled.to_dict(),
+            )
+            if status.endswith(" 1"):
+                return True
+            if not await conn.fetchval(
+                "SELECT 1 FROM memory_replays WHERE replay_id = $1", settled.replay_id
+            ):
+                raise KeyError(settled.replay_id)
+        return False
+
+    async def get_replay(self, replay_id: str) -> ReplayRun | None:
+        async with self._pool.acquire() as conn:
+            body = await conn.fetchval(
+                "SELECT replay_body FROM memory_replays WHERE replay_id = $1", replay_id
+            )
+        return ReplayRun.from_dict(body) if body is not None else None
+
+    async def list_replays(self, project_id: str) -> list[ReplayRun]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT replay_body FROM memory_replays WHERE project_id = $1 "
+                "ORDER BY requested_at, replay_id",
+                project_id,
+            )
+        return [ReplayRun.from_dict(row["replay_body"]) for row in rows]
+
+    async def list_running_replays(self) -> list[ReplayRun]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT replay_body FROM memory_replays WHERE state = 'running' "
+                "ORDER BY requested_at, replay_id"
+            )
+        return [ReplayRun.from_dict(row["replay_body"]) for row in rows]
 
     async def record_observations(self, observations: Sequence[Observation]) -> int:
         new = 0

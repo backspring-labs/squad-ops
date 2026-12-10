@@ -1,6 +1,6 @@
 ---
 template_id: request.strategy_propose_product_increment
-version: "2"
+version: "6"
 required_variables:
   - objective_statement
   - objective_measurement
@@ -9,9 +9,11 @@ required_variables:
   - head_commit
   - product_profile_section
   - previous_verification_section
-  - requirements_section
 optional_variables:
+  - requirements_section
+  - goal_set_section
   - product_tree_section
+  - place_map_section
   - approved_manifest_section
   - frozen_conventions_section
   - supervisor_note_section
@@ -24,6 +26,7 @@ optional_variables:
   - qa_proposed_behaviours_section
   - task_instructions_section
   - project_instructions_section
+  - skills_section
   - cross_cycle_lessons_section
 ---
 ## Propose the next increment of this product
@@ -52,7 +55,15 @@ criterion the product already meets cannot be proven, and the proposal is return
 fails only because it imports something your change adds does not count as failing: assert the
 behaviour where a caller reaches it.
 
-{{requirements_section}}
+**What the product already does stays inside the criterion that changes it.** Read each half of what
+you were asked for against the product as it stands. A half that already holds can't be a criterion
+of its own, because its test passes before your change, and that ends the increment before it is
+delivered. Say the export command prints nothing today, and the ask is "CSV with --format csv, and
+no output without it". "No output without --format" already holds, so this is one criterion, not
+two: "with --format csv stdout is the CSV, and without it stdout stays empty". Its test fails today
+on the first half, and its second half guards what the change must leave alone.
+
+{{requirements_section}}{{goal_set_section}}
 
 {{product_profile_section}}
 
@@ -61,8 +72,8 @@ behaviour where a caller reaches it.
 {{unapproved_proposals_section}}
 {{abandoned_increment_section}}
 {{qa_proposed_behaviours_section}}
-{{task_instructions_section}}{{project_instructions_section}}{{cross_cycle_lessons_section}}
-{{product_tree_section}}
+{{task_instructions_section}}{{project_instructions_section}}{{skills_section}}{{cross_cycle_lessons_section}}
+{{product_tree_section}}{{place_map_section}}
 {{approved_manifest_section}}
 
 ### What you emit
@@ -76,6 +87,7 @@ prd_delta:
   - id: export-csv
     op: add              # add | modify | retire, against the requirements above
     text: "The export command writes the ledger as CSV when given --format csv."
+    main: true           # the one section that is the change's main outcome (see below)
 footprint:               # the product files the change touches, as path globs
   - "src/ledgerkit/export.py"
   - "src/ledgerkit/cli.py"
@@ -98,6 +110,25 @@ criteria:
       - "web/src/views/ExportView.jsx"
 must_not_break: []                 # earlier criteria ids, from the list above
 ```
+
+**Mark the change's main outcome.** A feature marks exactly one `prd_delta` section `main`: the
+outcome the change is for. When the proposal names a `backlog_item`, mark it with that item's id
+(`main: B-2`); otherwise `main: true`. The ruling reads the main outcome first.
+
+**Declare what can't be checked, never check it weakly.** When the checks you can write can't prove
+an effect, declare it in `gaps`, beside `criteria`, and the ruling accepts each one by its id:
+
+```yaml
+gaps:
+  - id: G1
+    requirement: export-csv        # the prd_delta section whose effect it is
+    effect: "the file opens in a spreadsheet application"
+    why: "no check here can open another application"
+```
+
+A gap is never on the main outcome. A change whose main outcome can't be checked isn't useful as
+proposed: split it, or wait. A criterion whose effect needs more than one player sets
+`players: 2`, and is refused while no check can play a second client: declare it as a gap instead.
 
 **A criterion on a page this change adds names its view's `anchor`.** At acceptance each page is
 opened in a browser on the built product. A page this change adds holds only when an element on it

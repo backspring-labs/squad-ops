@@ -25,6 +25,7 @@
         "failure_classification": "work_product",
         "kind": "correction_terminated",
         "refused_validators": [],
+        "skill_stop": null,
         "task_id": "task-run_abcdef12-m001-development.develop",
         "termination_reason": "contested_check"
       }
@@ -293,6 +294,8 @@
           "emission_empty": true,
           "empty_emission_signatures": [],
           "repair_dropped": [],
+          "repair_failed_refundable": [],
+          "repair_failed_spent": [],
           "repair_subject_dropped": []
         }
       }
@@ -300,11 +303,19 @@
     "raised": null,
     "returned": {
       "correction_path": "patch",
+      "decision_record": {
+        "artifact_id": "delta_000000000000",
+        "classification": "work_product",
+        "rationale": "patch the routes module"
+      },
       "emission_empty": true,
       "empty_emission_offered_scoped": null,
       "empty_emission_signatures": [],
       "repair_artifacts": [],
+      "repair_deletions": [],
       "repair_dropped": [],
+      "repair_failed_refundable": [],
+      "repair_failed_spent": [],
       "repair_subject_dropped": [],
       "repair_typed_checks": []
     },
@@ -541,6 +552,7 @@
           "acceptance_criteria",
           "correction_attempt",
           "max_correction_attempts",
+          "implementation_artifacts",
           "failed_task_artifacts"
         ],
         "inputs": {
@@ -634,6 +646,10 @@
               "summary": "1/2 checks passed"
             }
           },
+          "implementation_artifacts": [
+            "backend/routes.py",
+            "backend/models.py"
+          ],
           "max_correction_attempts": 3,
           "prd": "PRD-CONTENT",
           "prior_outputs": {
@@ -701,6 +717,8 @@
           "emission_empty": true,
           "empty_emission_signatures": [],
           "repair_dropped": [],
+          "repair_failed_refundable": [],
+          "repair_failed_spent": [],
           "repair_subject_dropped": []
         }
       }
@@ -708,11 +726,19 @@
     "raised": null,
     "returned": {
       "correction_path": "patch",
+      "decision_record": {
+        "artifact_id": "delta_000000000000",
+        "classification": "work_product",
+        "rationale": "patch the routes module"
+      },
       "emission_empty": true,
       "empty_emission_offered_scoped": null,
       "empty_emission_signatures": [],
       "repair_artifacts": [],
+      "repair_deletions": [],
       "repair_dropped": [],
+      "repair_failed_refundable": [],
+      "repair_failed_spent": [],
       "repair_subject_dropped": [],
       "repair_typed_checks": []
     },
@@ -960,6 +986,7 @@
           "frozen_client_surface",
           "frozen_surface",
           "response_surface",
+          "implementation_artifacts",
           "failed_task_artifacts"
         ],
         "inputs": {
@@ -1090,6 +1117,10 @@
             "- `frontend/src/api.js` \u2014 classes `ApiError(code, message, status)`; functions `apiFetch(path, options = {})`",
             "- `frontend/src/App.jsx` \u2014 its own imports `./views/CreateRunView.jsx`, `./views/RunDetailView.jsx`, `./views/RunsListView.jsx`, `react-router-dom`"
           ],
+          "implementation_artifacts": [
+            "backend/routes.py",
+            "backend/models.py"
+          ],
           "max_correction_attempts": 3,
           "model_surface": [
             "`backend/models.py` is scaffold-frozen and defines EXACTLY these names: `Participant(id, name)`, `RunEvent(id, title, datetime, location, distance, pace_target, route_notes, participants)`, `RunEventCreate(title, datetime, location, distance, pace_target, route_notes)`, `ParticipantName(name)`. Import only from this list \u2014 these are the complete contents of that module",
@@ -1176,6 +1207,8 @@
           "emission_empty": true,
           "empty_emission_signatures": [],
           "repair_dropped": [],
+          "repair_failed_refundable": [],
+          "repair_failed_spent": [],
           "repair_subject_dropped": []
         }
       }
@@ -1183,11 +1216,19 @@
     "raised": null,
     "returned": {
       "correction_path": "patch",
+      "decision_record": {
+        "artifact_id": "delta_000000000000",
+        "classification": "work_product",
+        "rationale": "patch the routes module"
+      },
       "emission_empty": true,
       "empty_emission_offered_scoped": null,
       "empty_emission_signatures": [],
       "repair_artifacts": [],
+      "repair_deletions": [],
       "repair_dropped": [],
+      "repair_failed_refundable": [],
+      "repair_failed_spent": [],
       "repair_subject_dropped": [],
       "repair_typed_checks": []
     },
@@ -1401,6 +1442,7 @@
           "acceptance_criteria",
           "correction_attempt",
           "max_correction_attempts",
+          "implementation_artifacts",
           "failed_task_artifacts"
         ],
         "inputs": {
@@ -1479,6 +1521,10 @@
               "summary": "1/2 checks passed"
             }
           },
+          "implementation_artifacts": [
+            "backend/routes.py",
+            "backend/models.py"
+          ],
           "max_correction_attempts": 3,
           "prd": "PRD-CONTENT",
           "prior_outputs": {
@@ -1546,6 +1592,8 @@
           "emission_empty": true,
           "empty_emission_signatures": [],
           "repair_dropped": [],
+          "repair_failed_refundable": [],
+          "repair_failed_spent": [],
           "repair_subject_dropped": []
         }
       }
@@ -1553,11 +1601,19 @@
     "raised": null,
     "returned": {
       "correction_path": "patch",
+      "decision_record": {
+        "artifact_id": "delta_000000000000",
+        "classification": "unknown",
+        "rationale": "no `decide` step declared \u2014 the rule chose the path"
+      },
       "emission_empty": true,
       "empty_emission_offered_scoped": null,
       "empty_emission_signatures": [],
       "repair_artifacts": [],
+      "repair_deletions": [],
       "repair_dropped": [],
+      "repair_failed_refundable": [],
+      "repair_failed_spent": [],
       "repair_subject_dropped": [],
       "repair_typed_checks": []
     },
@@ -1601,6 +1657,7 @@
           "acceptance_criteria",
           "correction_attempt",
           "max_correction_attempts",
+          "implementation_artifacts",
           "failed_task_artifacts"
         ],
         "inputs": {
@@ -1669,6 +1726,10 @@
               "summary": "1/2 checks passed"
             }
           },
+          "implementation_artifacts": [
+            "backend/routes.py",
+            "backend/models.py"
+          ],
           "max_correction_attempts": 3,
           "prd": "PRD-CONTENT",
           "prior_outputs": {
@@ -1718,6 +1779,7 @@
         "failure_classification": null,
         "kind": "correction_terminated",
         "refused_validators": [],
+        "skill_stop": null,
         "task_id": "task-run_abcdef12-m001-development.develop",
         "termination_reason": "reserved_for_required"
       }
