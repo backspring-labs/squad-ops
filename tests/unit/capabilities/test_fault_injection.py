@@ -1704,7 +1704,10 @@ class TestThePlayedProductsWrongTextFault:
                 _HUD_BASELINE.replace('"RANK 1"', '"Level 1 of"'),
             ),
             # A text added on a line the product's file already has elsewhere: nothing to cut.
-            (_HUD_BASELINE.replace("return level", 'level.Text = "RANK 1"\n    return level'), None),
+            (
+                _HUD_BASELINE.replace("return level", 'level.Text = "RANK 1"\n    return level'),
+                None,
+            ),
         ],
         ids=["an existing text reworded", "a line the product already has"],
     )
