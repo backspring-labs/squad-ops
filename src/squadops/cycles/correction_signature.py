@@ -511,6 +511,15 @@ def should_terminate_plan_defect(
 REPAIR_REFUSED_MARKER = "repair REJECTED by patch verification"
 
 
+#: The executor's wording for a repair of a remote operation whose re-run on the repaired tree didn't
+#: pass, so the repair was refused and never applied (SIP-0117 R4.4, #3557). The task authors
+#: nothing and isn't re-dispatched: the next round routes the play in hand, the one before the
+#: repair, so its signature repeats by construction. One constant, three readers: the executor
+#: writes it, the terminal below reads it, and the next round's evidence reads it to show the
+#: refused repair's own play.
+OPERATION_REPAIR_REFUSED_MARKER = "the operation's repair was refused on its re-run"
+
+
 #: The executor's wording for a repair that emitted NOTHING (#1053/#1589): the round is
 #: refunded and "nothing was applied, verified or retested". One constant, two readers, like
 #: ``REPAIR_REFUSED_MARKER``: the executor writes it into the rejection carry, and the terminal
@@ -573,7 +582,9 @@ def repair_not_applied_in_round(repair_rejections: list[str] | None, round_no: i
       and nothing of the repair reached the tree;
     - **refused for removing a file inside the plan** (#2612) — the same;
     - **refused for a rewritten suite that passes on the head** (#2933) — the same;
-    - **a repair step that failed** (#3020) — refunded or spent, nothing of it was applied.
+    - **a repair step that failed** (#3020) — refunded or spent, nothing of it was applied;
+    - **a remote operation's repair whose re-run didn't pass** (#3557) — refused, and the next
+      round routes the play before the repair again, since the task authors nothing.
 
     The carry entries are the executor's own ``"correction attempt N: <marker> …"`` lines; a
     retest that ran and FAILED is a different entry and stays informative.
@@ -588,6 +599,7 @@ def repair_not_applied_in_round(repair_rejections: list[str] | None, round_no: i
             REPAIR_REMOVAL_REFUSED_MARKER,
             REPAIR_SUITE_PASSES_ON_HEAD_MARKER,
             REPAIR_STEP_FAILED_MARKER,
+            OPERATION_REPAIR_REFUSED_MARKER,
         )
     )
     return any(str(entry).startswith(prefixes) for entry in repair_rejections or [])
