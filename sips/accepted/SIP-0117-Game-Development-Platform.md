@@ -4253,14 +4253,22 @@ analysis wrote that the console held no related warning.
 
 **What changed.**
 - **The analysis of a failed operation is shown the candidate's implementation:** the plan's implementation files,
-  read from the candidate tree the operation ran on, the same files the repair is aimed at. Each is shown whole,
-  in its own block after the Failure Evidence, up to 48,000 characters in all. A file past that is named with its
-  size and not shown, never cut. A file the plan names that the tree doesn't hold is named as missing.
+  read from the candidate tree the operation ran on, the same files the repair is aimed at, in their own block after
+  the Failure Evidence, up to 48,000 characters in all.
+  - **The files the evidence names come first,** by path or by the file's stem as a whole word, and then the
+    smallest. A budget filled in path order showed two files of four on the replay of round B, and the analysis
+    named one of the two it hadn't been shown.
+  - **A file that doesn't fit whole is shown cut,** under how much of it is shown, when at least 4,000 characters
+    are left; otherwise it is named, and its block says it wasn't read and isn't to be described or named as the
+    cause unless the evidence names it. A file the plan names that the tree doesn't hold is named as missing.
 - **Only the analysis is shown them.** The decision reads the analysis, and the repair is handed the files by
   its own route, so neither prompt grows.
-- **An operation's plain-text evidence is shown by its end:** its last 1500 characters, headed with how much of
-  it that is. Its JSON evidence (the play log, the stage timings, the setup attribution) is shown by its head, as
-  before, and the reading is shown as R5.52 has it.
+- **An operation's plain-text evidence (its console) is shown with its repeated lines collapsed:** a line whose
+  form, its numbers and long hex runs masked, occurs three times or more is kept once with how many more there were.
+  What is left is shown whole within 3,000 characters, or as its head and its tail of 1,500 each with how much
+  between them isn't shown. On the replay's two rounds the last 1,500 characters of the console were the tool's
+  asset-fetch refusals, one line repeated with different ids, and the candidate's own lines sat between them. Its
+  JSON evidence (the play log, the stage timings, the setup attribution) is shown by its head, as before.
 - **Encoded evidence is named, not shown:** a screenshot (an image) or anything stored as base64 reaches the
   analysis as its media type and size. Every analysis of a failed play in the 2.10 certification was shown 1500
   characters of base64 per screenshot, one to five of them (#3557's second finding).
@@ -4276,8 +4284,10 @@ qa suite, a build) is shown nothing new: its emission is already in its evidence
 
 **The proof before a Campaign is spent on it** (the 2.11 plan's §2): `scripts/dev/replay_play_analysis.py`
 rebuilds a stored round's analysis as this section gives it and sends it once through the real handler. It runs
-on the box that holds the rounds and prints what the analysis names now beside what it named then. Its output is
-recorded on #3521 before the issue closes.
+on the box that holds the rounds and prints what the analysis names now beside what it named then, how many files it
+was shown whole, cut and not at all, and any file it named that it wasn't shown (`named_unread`). Its output is
+recorded on #3521 before the issue closes. Its first run, on the head before this section's file order and console
+rule, didn't pass: those two rules are what it found.
 
 **The tests.**
 - `tests/unit/cycles/test_operation_correction.py::test_the_analysis_of_a_failed_operation_is_shown_the_candidates_implementation`

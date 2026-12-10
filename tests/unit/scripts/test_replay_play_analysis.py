@@ -63,7 +63,7 @@ def test_the_console_is_shown_again_by_its_end_and_an_evidence_without_one_is_re
     nothing about the console's half of the change; or a missing console row passed over
     silently."""
     evidence = json.loads(json.dumps(_EVIDENCE))
-    console = "boot\n" * 600 + "Lamp: switch not found\n"
+    console = "".join(f"asset {n} refused\n" for n in range(600)) + "Lamp: switch not found\n"
 
     assert script.with_console(evidence, console) == 1
     (row,) = evidence["rejected_artifacts"]
@@ -80,7 +80,9 @@ def test_main_sends_the_rebuilt_inputs_and_prints_one_line(tmp_path, monkeypatch
     (tmp_path / "candidate" / "src").mkdir(parents=True)
     (tmp_path / "candidate" / "src" / "lamp.luau").write_text("return false\n")
     (tmp_path / "prompt.md").write_text(_PROMPT)
-    (tmp_path / "console.txt").write_text("boot\n" * 600 + "Lamp: switch not found\n")
+    (tmp_path / "console.txt").write_text(
+        "".join(f"asset {n} refused\n" for n in range(600)) + "Lamp: switch not found\n"
+    )
     (tmp_path / "answer.md").write_text('```json\n{"implicated_files": []}\n```')
     sent: list[dict] = []
 
@@ -107,9 +109,35 @@ def test_main_sends_the_rebuilt_inputs_and_prints_one_line(tmp_path, monkeypatch
         "Lamp: switch not found\n"
     )
     line = json.loads(capsys.readouterr().out)
-    assert {k: line[k] for k in ("label", "named_before", "named_now", "console")} == {
+    assert {
+        k: line[k] for k in ("label", "named_before", "named_now", "named_unread", "console")
+    } == {
         "label": "round-3",
         "named_before": [],
         "named_now": ["src/lamp.luau"],
+        "named_unread": [],
         "console": "rebuilt",
     }
+
+
+def test_a_file_named_that_the_analysis_wasnt_shown_is_listed(tmp_path, monkeypatch, capsys):
+    """#3521's replay, round B: the analysis named a file it had been shown none of. Bug caught:
+    the line reporting that as a file named, with nothing to tell it from one read."""
+    (tmp_path / "candidate").mkdir()
+    (tmp_path / "candidate" / "big.luau").write_text("b" * 50_000)
+    (tmp_path / "candidate" / "huge.luau").write_text("h" * 60_000)
+    (tmp_path / "candidate" / "small.luau").write_text("return 1\n")
+    (tmp_path / "prompt.md").write_text(_PROMPT)
+
+    async def _analyse(inputs):
+        return {"implicated_files": ["huge.luau", "small.luau"], "classification": "x"}, "m"
+
+    monkeypatch.setattr(script, "_analyse", _analyse)
+    args = ["--prompt", str(tmp_path / "prompt.md"), "--sources", str(tmp_path / "candidate")]
+
+    assert script.main(args) == 0
+
+    line = json.loads(capsys.readouterr().out)
+    counts = (line["sources_whole"], line["sources_cut"], line["sources_named_only"])
+    assert counts == (1, 1, 1)
+    assert line["named_unread"] == ["huge.luau"]

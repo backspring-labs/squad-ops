@@ -1515,7 +1515,11 @@ class CorrectionRunner:
         # files the repair it steers is aimed at. Only the analysis: the decision reads the
         # analysis, and the repair is handed the files by its own route.
         if _CORRECTION_STEP_OUTPUT_BUCKET.get(task_type) == "analysis":
-            sources = operation_candidate_sources(envelope.task_type, envelope.inputs or {})
+            sources = operation_candidate_sources(
+                envelope.task_type,
+                envelope.inputs or {},
+                json.dumps(failure_evidence, default=str),
+            )
             if sources:
                 corr_inputs["candidate_sources"] = sources
         if analysis_outputs:

@@ -14,9 +14,11 @@ written: the answer goes to standard output, one JSON line per round.
   Evidence are read from it. ``--evidence FILE`` (the evidence as JSON) and ``--prd FILE`` take
   their place where the prompt wasn't kept.
 - ``--sources``: a directory holding the candidate's implementation files at their tree paths. Each
-  file under it is a file of the plan's implementation, in path order.
+  file under it is a file of the plan's implementation; they are ordered as the change orders them
+  (the ones the evidence names first). The line counts the files shown whole, cut and named only,
+  and lists in ``named_unread`` any file the analysis named that it wasn't shown.
 - ``--console``: the play's console as the play stored it. Its row in the evidence is shown again
-  by the change's rule (its end, not its head). Without it the stored snippet stands, and the line
+  by the change's rule (repeated lines collapsed, then its head and its tail). Without it the stored snippet stands, and the line
   says so.
 - ``--answer``: the round's stored analysis, so the line shows what it named then.
 - ``--model``: the model the cycle's profile gave the data role. Without it, the configured default
@@ -65,10 +67,10 @@ def prd_from_prompt(prompt: str) -> str:
     return prompt[start : end if end >= 0 else len(prompt)].strip()
 
 
-def sources_from_directory(root: Path) -> list[dict[str, Any]]:
+def sources_from_directory(root: Path, evidence: dict[str, Any]) -> list[dict[str, Any]]:
     """The candidate's implementation, read from a directory laid out at the tree's paths, as
-    ``operation_candidate_sources`` gives it to the analysis: whole files within its limit, and a
-    file past it named and not shown."""
+    ``operation_candidate_sources`` gives it to the analysis: the files ``evidence`` names first,
+    then the smallest, whole, cut or named only within its limit."""
     from squadops.cycles.failure_evidence import operation_candidate_sources
     from squadops.tasks.task_types import TaskType
 
@@ -82,7 +84,9 @@ def sources_from_directory(root: Path) -> list[dict[str, Any]]:
     if not tree:
         raise ValueError(f"{root} holds no file")
     inputs = {"implementation_artifacts": list(tree), "acceptance_workspace_files": tree}
-    return operation_candidate_sources(TaskType.QA_RUN_REMOTE_OPERATION, inputs)
+    return operation_candidate_sources(
+        TaskType.QA_RUN_REMOTE_OPERATION, inputs, json.dumps(evidence, default=str)
+    )
 
 
 def with_console(evidence: dict[str, Any], console: str) -> int:
@@ -153,6 +157,12 @@ async def _analyse(inputs: dict[str, Any]) -> tuple[dict[str, Any], str]:
     return dict(result.outputs or {}), inputs.get("agent_model") or str(config.llm.model)
 
 
+def unread_sources(sources: list[dict[str, Any]]) -> set[str]:
+    from squadops.cycles.failure_evidence import unread_sources as _unread
+
+    return _unread(sources)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -179,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     console_rebuilt = (
         with_console(evidence, args.console.read_text(encoding="utf-8")) if args.console else 0
     )
-    sources = sources_from_directory(args.sources)
+    sources = sources_from_directory(args.sources, evidence)
     inputs: dict[str, Any] = {
         "prd": prd,
         "failure_evidence": evidence,
@@ -192,13 +202,18 @@ def main(argv: list[str] | None = None) -> int:
     line = {
         "label": args.label,
         "model": model,
-        "sources_shown": sum(1 for s in sources if "content" in s),
+        "sources_whole": sum(1 for s in sources if "content" in s and "chars" not in s),
+        "sources_cut": sum(1 for s in sources if "content" in s and "chars" in s),
         "sources_named_only": sum(1 for s in sources if "content" not in s),
         "console": "rebuilt" if console_rebuilt else "as stored",
         "named_before": named_files(args.answer.read_text(encoding="utf-8"))
         if args.answer
         else None,
         "named_now": list(outputs.get("implicated_files") or []),
+        # A file the analysis named that it wasn't shown any of: a claim about unread code.
+        "named_unread": sorted(
+            set(outputs.get("implicated_files") or []) & unread_sources(sources)
+        ),
         "classification": outputs.get("classification"),
         "analysis_summary": outputs.get("analysis_summary"),
     }

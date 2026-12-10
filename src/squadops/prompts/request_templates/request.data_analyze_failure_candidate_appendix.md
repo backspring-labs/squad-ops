@@ -8,8 +8,9 @@ optional_variables: []
 ## The candidate's source
 
 The operation ran on the candidate tree, and these are the files the change wrote, as that tree
-holds them. An operation authors nothing, so the cause of its failed assertion is in these files
-or in what they call.
+holds them: the ones the Failure Evidence names first. An operation authors nothing, so the cause
+of its failed assertion is in these files or in what they call. A file shown cut says how much of
+it you have, and a file not shown says so: you haven't read it.
 
 {{sources}}
 

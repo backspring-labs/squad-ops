@@ -405,9 +405,10 @@ async def test_the_analysis_of_a_failed_operation_is_shown_the_candidates_implem
     analysis = await _step("data.analyze_failure", "data", _envelope())
     decision = await _step("governance.correction_decision", "lead", _envelope())
 
+    # Neither file is named by the evidence, so the smaller comes first.
     assert analysis.inputs["candidate_sources"] == [
-        {"path": "src/map.py", "content": TREE["src/map.py"]},
         {"path": "src/menu.py", "content": TREE["src/menu.py"]},
+        {"path": "src/map.py", "content": TREE["src/map.py"]},
     ]
     assert "candidate_sources" not in decision.inputs
 
@@ -423,44 +424,78 @@ async def test_the_analysis_of_a_task_that_authors_its_files_is_shown_no_candida
 
 
 @pytest.mark.parametrize(
-    ("tree", "expected"),
+    ("evidence", "expected"),
     [
         (
-            {"src/map.py": "x" * 30_000, "src/menu.py": "y" * 30_000},
+            "",
             [
                 {"path": "src/map.py", "content": "x" * 30_000},
+                {"path": "src/menu.py", "content": "y" * 18_000, "chars": 30_000},
+                {"path": "src/rules.py", "chars": 40_000, "shown": False},
+            ],
+        ),
+        (
+            "attempt to index nil in src/rules.py line 3",
+            [
+                {"path": "src/rules.py", "content": "z" * 40_000},
+                {"path": "src/map.py", "content": "x" * 8_000, "chars": 30_000},
                 {"path": "src/menu.py", "chars": 30_000, "shown": False},
             ],
         ),
         (
-            {"src/map.py": "def open_map():\n    return False\n"},
+            "Script 'Server.menu', Line 9",
             [
-                {"path": "src/map.py", "content": "def open_map():\n    return False\n"},
-                {"path": "src/menu.py", "in_tree": False},
+                {"path": "src/menu.py", "content": "y" * 30_000},
+                {"path": "src/map.py", "content": "x" * 18_000, "chars": 30_000},
+                {"path": "src/rules.py", "chars": 40_000, "shown": False},
             ],
         ),
     ],
-    ids=["a file past the limit is named, not cut", "a file the tree lacks is named"],
+    ids=["none named: smallest first", "named by its path", "named by its stem"],
 )
-def test_the_candidate_source_names_what_it_does_not_show(tree, expected):
-    """Bugs caught: a file cut part-way, so the analysis reads half a function as the whole; or a
-    file the plan names and the tree lacks dropped silently, when its absence may be the
-    failure."""
+def test_the_files_the_evidence_names_are_shown_first_and_a_file_that_doesnt_fit_is_cut_or_named(
+    evidence, expected
+):
+    """#3521's replay, round B: four files filled in path order showed two, and the analysis named
+    one it hadn't been shown. Bugs caught: a file the evidence names left unshown behind larger
+    unnamed ones; a file that half fits dropped whole instead of shown cut under its size; or a
+    stem matched inside another word."""
     from squadops.cycles.failure_evidence import operation_candidate_sources
 
-    inputs = {"implementation_artifacts": SURFACE, "acceptance_workspace_files": tree}
+    tree = {"src/map.py": "x" * 30_000, "src/menu.py": "y" * 30_000, "src/rules.py": "z" * 40_000}
+    inputs = {
+        "implementation_artifacts": ["src/map.py", "src/menu.py", "src/rules.py"],
+        "acceptance_workspace_files": tree,
+    }
 
-    assert operation_candidate_sources("qa.run_remote_operation", inputs) == expected
+    assert operation_candidate_sources("qa.run_remote_operation", inputs, evidence) == expected
 
 
-def test_an_operations_console_is_shown_by_its_end_its_json_by_its_head_and_an_image_not_at_all():
-    """Entered at ``build_failure_evidence``. Bugs caught: the console shown by its first 1500
-    characters, which are the tool's start-up lines, so the line the candidate wrote that names
-    the cause is never read (round 3 of the 2.10 certification's rehearsal); or a screenshot's
-    base64 shown as text."""
+def test_a_file_the_tree_lacks_is_named_as_missing():
+    """Bug caught: a file the plan names and the tree lacks dropped silently, when its absence
+    may be the failure."""
+    from squadops.cycles.failure_evidence import operation_candidate_sources
+
+    inputs = {
+        "implementation_artifacts": SURFACE,
+        "acceptance_workspace_files": {"src/map.py": "m"},
+    }
+
+    assert operation_candidate_sources("qa.run_remote_operation", inputs) == [
+        {"path": "src/map.py", "content": "m"},
+        {"path": "src/menu.py", "in_tree": False},
+    ]
+
+
+def test_an_operations_console_is_shown_collapsed_its_json_by_its_head_and_an_image_not_at_all():
+    """Entered at ``build_failure_evidence``. Bugs caught: a console whose window is filled by one
+    line repeated with different ids, so the line the candidate wrote that names the cause is
+    never read (#3521's replay: 1,500 of the last 1,500 characters were asset fetch refusals);
+    or a screenshot's base64 shown as text."""
     from squadops.cycles.failure_evidence import SNIPPET_CHARS, build_failure_evidence
 
-    console = "start-up line\n" * 400 + "Map: prompt never created\n"
+    console = "".join(f"Asset {n} failed to load\n" for n in range(1, 401))
+    console += "Map: prompt never created\n"
     play_log = json.dumps({"steps": ["opened"], "padding": "z" * 3000})
     result = TaskResult(
         task_id="t",
@@ -495,9 +530,37 @@ def test_an_operations_console_is_shown_by_its_end_its_json_by_its_head_and_an_i
     # #3557: a screenshot's base64 was 1500 characters of every analysis's prompt per screenshot.
     assert screenshot_row["content_snippet"] == "[image/jpeg, 4004 characters: not shown]"
     assert screenshot_row["size"] == 4004
-    assert console_row["content_snippet"].endswith("Map: prompt never created\n")
-    assert console_row["content_snippet"].startswith(
-        f"[the last {SNIPPET_CHARS} of {len(console)} characters]\n"
+    assert console_row["content_snippet"] == (
+        "Asset 1 failed to load  [and 399 more like it]\nMap: prompt never created\n"
     )
     assert console_row["size"] == len(console)
     assert log_row["content_snippet"] == play_log[:SNIPPET_CHARS]
+
+
+def test_a_console_still_too_long_after_collapsing_is_shown_by_its_head_and_its_tail():
+    """Bug caught: a console of distinct lines shown by one end only, so either the operation's
+    first lines or its last ones are never read."""
+    from squadops.cycles.failure_evidence import SNIPPET_CHARS, evidence_snippet
+
+    console = "".join(
+        f"line {chr(65 + n % 26)}{chr(65 + n // 26 % 26)} written\n" for n in range(600)
+    )
+    art = {"type": "remote_operation_evidence", "media_type": "text/plain"}
+
+    shown = evidence_snippet(art, console)
+
+    assert shown.startswith(console[:SNIPPET_CHARS])
+    assert shown.endswith(console[-SNIPPET_CHARS:])
+    assert f"[… {len(console) - 2 * SNIPPET_CHARS} characters not shown …]" in shown
+
+
+def test_two_frames_of_one_script_are_kept_and_a_line_repeated_three_times_is_collapsed():
+    """Bug caught: the collapse merging a stack's frames that differ only in their line, so the
+    analysis loses where the candidate's code called from."""
+    from squadops.cycles.failure_evidence import collapse_repeated_lines
+
+    text = "Script 'Main', Line 3\nScript 'Main', Line 9\nwait 1\nwait 2\nwait 3\n"
+
+    assert collapse_repeated_lines(text) == (
+        "Script 'Main', Line 3\nScript 'Main', Line 9\nwait 1  [and 2 more like it]\n"
+    )
