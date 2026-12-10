@@ -67,7 +67,7 @@ B-1's six plays came out as intended:
 
 - Every return was entered with the class `criteria_not_checkable`. That class is the Spark's mapping of the lane's reason, and each ruling's notes say so.
 - B-2's baselines failed `<absent>` (09:53:16, 09:54:58).
-- **The squad's build threw at the client's start.** The candidate's `HUD.luau` line 311 set `.Visible` on the `TA_HUD` ScreenGui, which has `Enabled`, not `Visible`. Every play's console read `Visible is not a valid member of ScreenGui "TA_HUD"`.
+- **The squad's build threw at the client's start.** The candidate's `HUD.luau` line 311 set `.Visible` on the HUD's ScreenGui, which has `Enabled`, not `Visible`. Every play's console read `Visible is not a valid member of ScreenGui "…"`.
 - **So all six candidate plays read `setup_failed`.** Setup 1 (the title's Play button within 20 s) wasn't met. Those were the run's S5 and S6, the Campaign's S5 and S6, and the replays of frozen S1 and S2. All six staged the same `HUD.luau` (hash `dbc64001…`).
 - `setup_failed` is "not executed" by design, so there was no in-run correction.
 - The cycle ended at 10:10:56, `blocked_unverified`, at §10 row 8 (repair). The elapsed-time guard, past `max_elapsed_s` 7200, paused it before the repair.

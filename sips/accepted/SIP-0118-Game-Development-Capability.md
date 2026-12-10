@@ -229,7 +229,7 @@ shipped whole.
 | a cycle on any other stack is offered exactly the base set, and its prompts are byte-identical | a self-test cycle on `full-38-tf` (`cyc_129b51efa8ce`) is offered `base@1`'s three plannable types and nothing else, with no requirement, assignment or skill content. A validity pass of the replay's eight cases on a deploy holding the profile reconstructs every baseline prompt at the size it had before the profile was registered |
 
 **What the proposal wrote.** Handed the strategy skill, the proposal for "the HUD's lives label says how many
-lives are left" wrote one `scenario` criterion on `@player.PlayerGui.TA_HUD.LivesLabel`, read by
+lives are left" wrote one `scenario` criterion on the lives label under the HUD's ScreenGui, read by
 `roblox-studio/1`: wait for Play, click it, wait for the HUD, and read the label's text as "5 lives left". Its
 footprint is the client UI and the scenario's own document. The Spark lane approved it under the owner's grant
 for uncounted runs, and the Campaign was stopped after the plan gate, uncounted.

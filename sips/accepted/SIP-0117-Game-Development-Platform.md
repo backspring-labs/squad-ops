@@ -1392,7 +1392,7 @@ the MacBook lane's proposal to close #3046 on that ruling.
 harness read `gui_state` of a GUI object alone and refused a screen as unsupported.
 
 **The evidence.** The 2.8 demonstration's full-path gate, second attempt (`cmp_1afaeaaacd46`): both baseline
-plays ran in Studio and stopped at the scenario's third setup action, "…TA_HUD can't be observed (…is a
+plays ran in Studio and stopped at the scenario's third setup action, "…[the HUD's ScreenGui] can't be observed (…is a
 ScreenGui, not a GUI object)". The setup stopped, no assertion executed, and the baseline read was blocked. The
 strategy skill's worked example observes the HUD with `property` `Enabled`, which works. The proposals wrote
 `gui_state visible` on the screen in three of three (#3041's part 5 and both attempts of this gate).

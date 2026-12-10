@@ -38,20 +38,20 @@ from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
     _runner,
 )
 
-HUD = "StarterPlayer.StarterPlayerScripts.Client.UI.Screens.HUD"
-CONTROLLER = "StarterPlayer.StarterPlayerScripts.Client.Controllers.UIController"
+HUD = "StarterPlayer.StarterPlayerScripts.Client.Views.StatusPanel"
+CONTROLLER = "StarterPlayer.StarterPlayerScripts.Client.Controllers.ViewController"
 MAIN = "StarterPlayer.StarterPlayerScripts.Client.Main"
-STAGED = {HUD: "src/Client/UI/Screens/HUD.luau", CONTROLLER: "src/Client/Controllers/UIController.luau",
+STAGED = {HUD: "src/Client/Views/StatusPanel.luau", CONTROLLER: "src/Client/Controllers/ViewController.luau",
           MAIN: "src/Client/Main.client.luau"}  # fmt: skip
 PLAYER = "Players.PlayerOne.PlayerScripts.Client"
 
 #: Rehearsal 3's block: a property its screen object doesn't have, raised as the client starts.
 REHEARSAL_3 = f"""\
 The server is starting
-Visible is not a valid member of ScreenGui "TA_HUD"
+Visible is not a valid member of ScreenGui "StatusPanel"
 Stack Begin
-Script '{PLAYER}.UI.Screens.HUD', Line 311 - function new
-Script '{PLAYER}.Controllers.UIController', Line 444 - function Init
+Script '{PLAYER}.Views.StatusPanel', Line 311 - function new
+Script '{PLAYER}.Controllers.ViewController', Line 444 - function Init
 Script '{PLAYER}.Main', Line 3
 Stack End
 PlayerOne joined the game
@@ -59,13 +59,13 @@ PlayerOne joined the game
 
 #: #3222's injected fault: the module's own block, then one follow-on per step up the chain.
 MODULE_LOAD = f"""\
-{PLAYER}.UI.Screens.HUD:6: __squadops_injected_fault__ the screen failed
+{PLAYER}.Views.StatusPanel:6: __squadops_injected_fault__ the screen failed
 Stack Begin
-Script '{PLAYER}.UI.Screens.HUD', Line 6
+Script '{PLAYER}.Views.StatusPanel', Line 6
 Stack End
 Requested module experienced an error while loading
 Stack Begin
-Script '{PLAYER}.Controllers.UIController', Line 31
+Script '{PLAYER}.Controllers.ViewController', Line 31
 Stack End
 Requested module experienced an error while loading
 Stack Begin
@@ -77,10 +77,10 @@ Stack End
 #: own line with no stack, then the follow-ons with theirs. The compiler's text is a stand-in.
 PARSE = f"""\
 The server is starting
-{PLAYER}.UI.Screens.HUD:26: Expected identifier when parsing expression, got '::'
+{PLAYER}.Views.StatusPanel:26: Expected identifier when parsing expression, got '::'
 Requested module experienced an error while loading
 Stack Begin
-Script '{PLAYER}.Controllers.UIController', Line 31
+Script '{PLAYER}.Controllers.ViewController', Line 31
 Stack End
 Requested module experienced an error while loading
 Stack Begin
@@ -93,10 +93,10 @@ Stack End
     ("console", "reported"),
     [
         (PARSE, ConsoleError(
-            HUD, 26, f"{PLAYER}.UI.Screens.HUD:26: Expected identifier when parsing expression, got '::'")),
-        (REHEARSAL_3, ConsoleError(HUD, 311, 'Visible is not a valid member of ScreenGui "TA_HUD"')),
+            HUD, 26, f"{PLAYER}.Views.StatusPanel:26: Expected identifier when parsing expression, got '::'")),
+        (REHEARSAL_3, ConsoleError(HUD, 311, 'Visible is not a valid member of ScreenGui "StatusPanel"')),
         (MODULE_LOAD, ConsoleError(
-            HUD, 6, f"{PLAYER}.UI.Screens.HUD:6: __squadops_injected_fault__ the screen failed")),
+            HUD, 6, f"{PLAYER}.Views.StatusPanel:6: __squadops_injected_fault__ the screen failed")),
     ],
     ids=["a-module-that-doesnt-compile", "rehearsal-3", "a-module-that-failed-to-load"],
 )  # fmt: skip
@@ -110,7 +110,7 @@ def test_the_first_block_raised_in_a_staged_script_is_reported(console, reported
         # The module's own error was raised outside the staged tree: its follow-ons, all in
         # staged scripts, are never the error.
         MODULE_LOAD.replace(
-            f"'{PLAYER}.UI.Screens.HUD', Line 6", "'CoreGui.RobloxGui.Modules.X', Line 6"
+            f"'{PLAYER}.Views.StatusPanel', Line 6", "'CoreGui.RobloxGui.Modules.X', Line 6"
         ),
         # Raised in the command the provider's probe ran.
         "attempt to index nil with 'Name'\nStack Begin\nScript 'AssistantCommand', Line 2\nStack End\n",
@@ -127,7 +127,7 @@ def test_the_first_block_raised_in_a_staged_script_is_reported(console, reported
         f"{PLAYER}.Vendor.Lib:3: Expected 'end', got <eof>\n",
         "CoreGui.RobloxGui.Modules.X:12: Expected identifier\n",
         # A follow-on is never a compile error, whatever it names.
-        f"{PLAYER}.UI.Screens.HUD:1: Requested module experienced an error while loading\n",
+        f"{PLAYER}.Views.StatusPanel:1: Requested module experienced an error while loading\n",
         "",
     ],
     ids=[
@@ -154,7 +154,7 @@ def test_the_first_error_wins_whether_stacked_or_a_compile_error():
     unrelated_parse = f"{PLAYER}.Main:2: Expected identifier\n"
 
     assert first_script_error(MODULE_LOAD + unrelated_parse, STAGED) == ConsoleError(
-        HUD, 6, f"{PLAYER}.UI.Screens.HUD:6: __squadops_injected_fault__ the screen failed"
+        HUD, 6, f"{PLAYER}.Views.StatusPanel:6: __squadops_injected_fault__ the screen failed"
     )
     assert first_script_error(unrelated_parse + REHEARSAL_3, STAGED) == ConsoleError(
         MAIN, 2, f"{PLAYER}.Main:2: Expected identifier"

@@ -440,8 +440,8 @@ for uncounted runs, with the owner's "Ok to proceed".
   - **The re-rolled plan escalated on `framed_once` alone.** No brief conflict was raised that time.
 - **The play leg worked end to end.** Both baseline plays ran in Studio, 77 s each by the worker's log: claim, sync,
   play, the setup actions, the reader's records and the evidence.
-- **Both stopped at setup.** The squad's scenario waits on `gui_state` `visible` of `@player.PlayerGui.TA_HUD`. The
-  reader refused it: "TA_HUD is a ScreenGui, not a GUI object". So the named assertions didn't execute, and the
+- **Both stopped at setup.** The squad's scenario waits on `gui_state` `visible` of the HUD's ScreenGui under
+  `@player.PlayerGui`. The reader refused it: "… is a ScreenGui, not a GUI object". So the named assertions didn't execute, and the
   run failed before development.
   - The model wrote this shape in all three proposals so far (part 5, attempts 1 and 2), although the strategy
     skill's own example observes `Enabled`.
@@ -468,7 +468,7 @@ for uncounted runs, with the owner's "Ok to proceed".
    - **The provider's version goes to 2.**
    - **The worker was requalified on Studio 0.747.0.7471481** under version 2, on the MacBook, 10:11–10:14:46 ET, by
      `studio_requalify.py`. The scenario's third setup action waits on `gui_state` `visible` of
-     `@player.PlayerGui.TA_HUD`, the shape both attempts wrote.
+     the HUD's ScreenGui under `@player.PlayerGui`, the shape both attempts wrote.
      - Play 1 passed.
      - Then a reset: Studio quit, the place restored from the pristine file, and Studio reopened.
      - Play 2 passed.
@@ -500,7 +500,7 @@ grant for uncounted runs.
 - **The plan gate was approved by the tier unescalated:** no brief conflict over the scenario declarations, and no
   re-roll.
 - **Both baseline plays executed their named assertions and failed them,** observed `<absent>`. Both preconditions
-  passed (the v2 reader read `TA_HUD`'s visibility). This is §7.3 C3's mechanism working on the real place.
+  passed (the v2 reader read the HUD's ScreenGui's visibility). This is §7.3 C3's mechanism working on the real place.
 
 **Finding 1: the framework's `qa.test` overflowed** (#3179).
 - The plan held one `development.develop` task and no `qa.test`. So the task plan re-appended the workload's static
@@ -516,7 +516,7 @@ grant for uncounted runs.
   holds that file one level deeper (26,586 bytes at `0beaac09`) and nothing at the path named.
 - The repository map shown to every author was top-level only (`src/ (137 files)`). The developer's
   `existing_files` was empty, and its prompt never showed the real HUD.
-- It wrote a new 42-line module at the named path, inventing its own `TA_HUD`. Nothing requires that module, so the
+- It wrote a new 42-line module at the named path, inventing its own ScreenGui of the HUD's name. Nothing requires that module, so the
   candidate play couldn't have passed.
 - The Spark approved attempts 1 and 3 under the grant without reading their paths against the tree. The check added
   to §5 and §7.4 above is that reading.
