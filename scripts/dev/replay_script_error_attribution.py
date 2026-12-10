@@ -27,7 +27,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
@@ -54,8 +53,11 @@ def replay(
         tuple(ScriptFrame(staged[s], line) for s, line in found.frames),
     )
 
+    from squadops.campaigns.change_request import in_footprint as framework_in_footprint
+
     def in_footprint(path: str) -> bool:
-        return any(fnmatch(path, glob) for glob in footprint)
+        # The framework's own reading of a footprint, as the setup attribution is handed it.
+        return framework_in_footprint(path, tuple(footprint))
 
     site = _site(error, changed, in_footprint)
     admitted = (AttributedError(error, site),) if site is not None else ()
