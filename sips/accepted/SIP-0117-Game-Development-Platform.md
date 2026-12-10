@@ -157,7 +157,7 @@ in the portfolio's §4).
   `docs/ideas/Testing protocol.txt`, `docs/ideas/Task logging and metrics.txt` and
   `docs/ideas/Doc traceability.txt`; the repository's SIP template, `sips/TEMPLATE.md`.
 
-## Delivery ledger (current as of 2026-12-08, the 2.10.0 cut)
+## Delivery ledger (current as of 2026-12-10, the 2.11 plan's adoption)
 
 One row per part that ships separately. Statuses: *shipped* (the release, the PR, and the issue it closed),
 *placed* (the release and the open issue tracking it, labelled `sip:NNNN` once numbered), *unplaced* (said
@@ -228,6 +228,9 @@ phases are in its own ledger.
 | A walk that stops short of its target is asked again from where it stands, inside its deadline (R5.50) | **shipped** | 2.10 (PR #3509, closing #3508) |
 | A play re-run inside a run carries the place its first dispatch pinned (R5.51) | **shipped** | 2.10 (PR #3512, closing #3511) |
 | The failure analysis is shown a failed play's reading with its outcome first and without its provenance (R5.52) | **shipped** | 2.10 (PR #3516, closing #3515) |
+| A played failure that repeats is repaired again until the attempt cap, not ended as a plan defect (R5.54) | **shipped** | 2.11 (PR #3556, closing #3520) |
+| The Studio worker runs under its service definition and follows a deploy, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; its R5 amendment is written where it is built) | **placed** | 2.11, #3533 |
+| A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
 shipped, then G-1 and U-1 shipped or dropped by a numbered amendment. B-1 is optional. "The squad can build and improve a playable game" is the companion's to close
@@ -4230,3 +4233,45 @@ the evidence reports is the record's.
 **Who ruled:** the Spark lane, under the 2.10 grant. The MacBook lane, which owns the worker's record, ruled
 that the record's fields stay as they are and the fix belongs on this side.
 
+
+## R5.54 A played failure that repeats is repaired again, not ended as a plan defect (#3520, 2026-12-10; R4.4)
+
+**What was wrong.** The correction loop ends a chain as `plan_defect` when a failure is carried from one round to the
+next and both rounds' decisions name a structural plan-change candidate (SIP-0108's A4.3 rule). The decision prompt
+asks for that candidate as a diagnostic, and tells the model to name the change it would make if plan changes were
+available. For a played failure the model named one every time (`tighten_acceptance` or `add_task`), and the
+same assertion failing after one repair is a carried failure, so in-run repair of a played failure was in effect one
+attempt.
+
+**The evidence.** The 2.10 certification's second attempt, rehearsal rounds 2 and 3 (2026-12-08; the certification
+record's §10). A candidate's play met its setup and failed its named assertion. The run repaired it once, the
+re-run failed the same assertion, and the run ended `plan_defect`. That happened in every implementation run of both
+rounds (five runs), and in each the cause was in the candidate's own code while the plan was sound. Each attempt
+then cost a whole repair cycle, about 20 minutes, instead of a second in-run repair.
+
+**What changed.** The rule takes `criteria_frozen`. It is True when the failed task runs an operation: an operation's
+assertions are the approved change's criteria, fixed before development, and the operation authors nothing of them
+(R4.4). A repeat of such a failure is never read as a plan defect, with or without a declared decision, and the
+attempt cap bounds the repairs. The runner logs each round where the rule would otherwise have been asked.
+
+**What didn't.** The decision prompt is unchanged, and its candidate is still recorded on the plan delta. A task that
+authors its own files (a suite, a build) is held to the rule as before. A repair patch verification refused still
+isn't counted as a round (#1129).
+
+**The proof before a Campaign is spent on it** (the 2.11 plan's §2): `scripts/dev/replay_plan_defect_rule.py`
+reads each stored `correction_termination.json` through the rule as it is now and prints whether it fires. Run on the
+rounds' records on the box that holds them, it is recorded on #3520 before the issue closes.
+
+**The tests.**
+- `tests/unit/cycles/test_correction_runner.py::TestProgressAwareTermination::test_a_played_failure_that_repeats_is_repaired_again_whatever_its_candidate`
+  enters at `run_correction_protocol` with three rounds of the same played failure and both candidates named. On
+  main's code it ends at round 1 with the issue's own message. Its control is the test before it: the same repeat on a
+  suite still terminates.
+- `tests/unit/cycles/test_correction_signature.py::TestTerminationRule::test_a_frozen_criteria_repeat_never_fires`,
+  with and without a declared decision.
+- `tests/unit/scripts/test_replay_plan_defect_rule.py`: the replay reads a record's type and carried failures as the
+  executor wrote them.
+
+**Who ruled:** the MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows. Of the issue's two options it
+takes the rule's, which is deterministic and touches no other stack. The prompt's option would change what every
+stack's decision is asked.

@@ -20,8 +20,17 @@ owner's request)
 - §3.5 adds a sixth question to the trial, about the Prefect SDK in the runtime's image;
 - §7 places Part D in 2.12, since a new adapter is a feature;
 - §2.2's first row, a mislabelled reference to SIP-0086, and several line references are corrected.
-**Target:** unplaced. The recommendation (§7) is the trial and the port in 2.11, an odd release, and
-the dev/QA pipeline in 2.12, a feature release.
+**Target:** the executor's size ratchet in 2.11 (#3542). Every other part is deferred to 3.x, by the owner's
+ruling of 2026-12-10 (the 2.11 plan's D6). §7's recommendation is what this draft proposed before that ruling, and
+it is kept as the draft's reasoning.
+**The ruling (2026-12-10).** The 2.11 plan is the last release the lanes lead, and the owner ruled on this proposal
+in it:
+- **Taken in 2.11:** the size ratchet on `dispatched_flow_executor.py` (§3.6), and nothing else.
+- **Deferred to 3.x:** the dependency edges, the Prefect trial, the port and its adapters, the dev/QA pipeline and
+  concurrent build items.
+- **This document merges as proposed, and isn't accepted.** It is kept as architectural context for whoever
+  plans 3.x: the reading of the executor (§2), the design (§3) and the reasons. No lane writes 3.x's plan, so
+  nothing here places a part in a 3.x release.
 **Authors:** jladd, drafted by the Spark lane
 
 **The owner's direction (2026-11-30, in the Spark session).** This draft starts from four of the
@@ -83,22 +92,24 @@ covered §1, §2, §3's clusters 8 and 9, and the intake log, plus the SIPs name
 
 The same finding goes into the portfolio's §2 table, §3 (cluster 8) and the intake log.
 
-## Delivery ledger (current as of 2026-11-30)
+## Delivery ledger (current as of 2026-12-10, the 2.11 plan's adoption)
 
 One row per part that ships separately. Statuses: *shipped*, *placed*, *unplaced*, *dropped* or
 *deferred to N.x (ruled <date>)* (CLAUDE.md, "SIP System").
 
 | part | status | where |
 |---|---|---|
-| A. Dependency edges on today's Prefect tracker (§3.1) | **unplaced** | recommended as 2.10 hardening (§7) |
-| B. The trial: one real run's graph on Prefect 3 (§3.5) | **unplaced** | — |
-| C. The port, the in-process adapter, and the mechanics out of the executor (§3.2, §3.3) | **unplaced** | — |
-| D. The Prefect adapter and the contract suite (§3.3) | **unplaced** | — |
-| E. The dev/QA pipeline (§3.4) | **unplaced** | — |
-| F. Independent build items concurrently (§3.4) | **unplaced** | after Phase 0C's 4- and 8-stream readings |
+| A. Dependency edges on today's Prefect tracker (§3.1) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D6 |
+| B. The trial: one real run's graph on Prefect 3 (§3.5) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D6 |
+| C. The port, the in-process adapter, and the mechanics out of the executor (§3.2, §3.3) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D6 |
+| D. The Prefect adapter and the contract suite (§3.3) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D6 |
+| E. The dev/QA pipeline (§3.4) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D6 |
+| F. Independent build items concurrently (§3.4) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D6 |
+| G. The size ratchet on the executor (§3.6) | **placed** | 2.11, #3542 |
 
-**What closes this SIP:** A, C and E shipped. B shipped as a record (its verdict decides D). D shipped
-or dropped by an amendment that cites B. F shipped or dropped.
+**What closes this SIP:** G shipped, and then A, C and E shipped. B shipped as a record (its verdict
+decides D). D shipped or dropped by an amendment that cites B. F shipped or dropped. A to F wait for a
+3.x plan to place them.
 
 ## 1. Summary
 
