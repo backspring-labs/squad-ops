@@ -8324,3 +8324,52 @@ product keeps spec files directly under that folder.
 scopes already written; the second counted Campaign's preparation made the cost of leaving it concrete, and the
 owner is told in that day's report.
 
+
+### 24ey. A cycle cancelled between workloads records its ending, and a Campaign isn't told it (2026-12-10, §12a; #3265)
+
+**What §12a reads.** Every way a cycle ends is on record, before its Campaign is told. A cycle cancelled while a run is
+running ends that run cancelled, and `execute_cycle` records `run_cancelled`.
+
+**What main did.** A cycle cancelled while none of its runs was queued or running ends no run, so nothing was
+recorded. The usual way there is a Campaign's abort while its cycle waits at a gate between workloads. The cycle read
+`cancelled` with `recorded_ending: null`, the ledger gave it no ending, and the control log had no ending row: 17 cycles
+on the Spark's deploy on 2026-11-26 (`read_cycle_views.py`, #3264). The same held for a cycle whose last record was
+`run_paused` or `run_not_terminal`, which aren't endings.
+
+**What changed.**
+- **A new ending, `cycle_cancelled`,** recorded by the one cancel path (`cancel_cycle_by_the_existing_path`, which the
+  cycle route and a Campaign's abort both call). Its status is `cancelled`, and its `detail` names the last run and how
+  it ended. Migration 2204 replaces the stop-reason CHECK list with it added.
+- **It is recorded only when no ending covers the cancel** (`lifecycle.ending_owed_at_cancel`):
+  - no run is queued or running. A paused run's loop has already ended, so it counts as none;
+  - the cycle has no ending that is one: none recorded, or only `run_paused` or `run_not_terminal`. A cycle that ended
+    before the cancel keeps its ending (#3201);
+  - the cycle has a run, which the ending names as its last. A cycle with none was never started.
+- **It is written before the cancel cancels any run,** from the runs as they stood. A failure to write it is logged and
+  never blocks the cancel; the cycle then reads as it did before.
+- **A Campaign isn't told it** (`progress._NOT_HEARD`). The ending is the cancel's, not one the cycle reached:
+  - after a Campaign's own abort, the Campaign has already ended;
+  - after an operator's cancel of the cycle, the act is the operator's, and it is on the record as theirs.
+
+  Before this the Campaign heard nothing of either, and it hears nothing still. A decision would read the cycle's last
+  completed run as assessed, and the Campaign would move on from a cycle an operator cancelled. The re-hearing at
+  startup (`rehear_ended`) reads the same rule.
+
+**What doesn't change.** No earlier cycle is rewritten: the 17 keep their reading. A cycle cancelled while a run runs
+records `run_cancelled` as before. The two `group_run` cycles #3265 also names (an ending `run_not_terminal` then a
+cancel, and a completed cycle with no end record) are read the same way now: the first records `cycle_cancelled` at
+its next cancel, and the second isn't a cancel's to record.
+
+**Tests.**
+- `tests/unit/cycles/test_api_cycles.py::TestCancelCycle::test_a_cycle_cancelled_between_workloads_records_its_ending`
+  enters at the cancel route with six shapes: between workloads, a paused run, an ending that wasn't one, a run still
+  running, an ending recorded before the cancel, and a cycle never started. On main's code the three that should
+  record fail.
+- `tests/unit/cycles/test_cycle_status_reading.py::test_a_cycle_cancelled_between_workloads_reads_cancelled_by_its_recorded_ending`:
+  the reading is `cancelled`, with no conflict against the cycle's own cancel flag.
+- `tests/unit/campaigns/test_progress.py::test_a_cycle_that_can_still_continue_is_not_decided`: a `cycle_cancelled`
+  ending isn't decided.
+- `tests/unit/cycles/test_cycle_ends.py` holds the migration's CHECK list to the stop reasons.
+
+**Who ruled.** The MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows (the 2.11 plan's §3, P0). The
+ending's name is new vocabulary; the Spark lane reads this section on the PR.

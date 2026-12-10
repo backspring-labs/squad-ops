@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **A cycle cancelled between workloads records its ending** (#3265, SIP-0109 §24ey). A cycle cancelled while none of
+  its runs ran, such as a Campaign's abort at a gate, ended no run, so it read `cancelled` with no recorded ending,
+  ledger entry or control-log row: 17 cycles on the Spark's deploy. The cancel path now records `cycle_cancelled` when
+  no run is queued or running and no ending covers the cancel (migration 2204). A Campaign isn't told it, as it wasn't
+  told anything before.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
