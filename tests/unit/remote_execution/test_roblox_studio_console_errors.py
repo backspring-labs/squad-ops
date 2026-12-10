@@ -14,6 +14,7 @@ What bugs would these catch?
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 from pathlib import Path
 
@@ -94,7 +95,8 @@ Stack End
     [
         (PARSE, ConsoleError(
             HUD, 26, f"{PLAYER}.UI.Screens.HUD:26: Expected identifier when parsing expression, got '::'")),
-        (REHEARSAL_3, ConsoleError(HUD, 311, 'Visible is not a valid member of ScreenGui "TA_HUD"')),
+        (REHEARSAL_3, ConsoleError(HUD, 311, 'Visible is not a valid member of ScreenGui "TA_HUD"',
+                                   ((CONTROLLER, 444), (MAIN, 3)))),
         (MODULE_LOAD, ConsoleError(
             HUD, 6, f"{PLAYER}.UI.Screens.HUD:6: __squadops_injected_fault__ the screen failed")),
     ],
@@ -409,3 +411,76 @@ async def test_the_providers_readings_satisfy_the_six_conditions_for_an_attribut
     )
     assert attribution.attributed is True
     assert [e.path for e in attribution.errors] == [STAGED_MAIN]
+
+
+STAGED_LOG, SERVER_LOG = "src/Server/Util/Log.luau", "ServerScriptService.Server.Util.Log"
+#: #3517's shape: the candidate's new code in Main calls a module it didn't change wrongly, and
+#: the module raises. Studio's own frame between them isn't a staged script.
+RAISED_IN_A_CALLEE = (
+    "ServerScriptService.Server.Util.Log:2: attempt to concatenate nil with string\n"
+    "Stack Begin\n"
+    f"Script '{SERVER_LOG}', Line 2 - function line\n"
+    "Script 'CoreGui.RobloxGui.Modules.Common.Signal', Line 40 - function fire\n"
+    f"Script '{SERVER_MAIN}', Line 9 - function award\n"
+    "Stack End\n"
+)
+
+
+async def test_an_error_raised_in_a_module_the_candidate_left_alone_is_its_through_its_caller(
+    tmp_path, monkeypatch
+):
+    """#3517, end to end over this provider: the worker's reading, as core keeps it, through the
+    six conditions. Bugs caught: the stack read for its raising frame only, so the error is in a
+    file the candidate didn't change and is never attributed (the 2.10 certification's second
+    rehearsal: the Campaign escalated); the caller's frame named by Studio's name and not the
+    request's file; a frame in Studio's own code kept; or the attributed error re-keyed to the
+    caller, so a repair whose re-run still raises it in the module is read as having fixed it."""
+    from adapters.remote_execution.game_dev_roblox_studio import play
+    from squadops.remote_execution.models import ReadingSide, ScriptFrame, records_document
+    from squadops.remote_execution.setup_attribution import attribute
+    from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
+        PLAY_BUTTON,
+        PLAYING,
+    )
+
+    monkeypatch.setattr(play, "READY_SECONDS", 0.5)
+    asked = _request()
+    for side in ("baseline", "candidate"):
+        (tmp_path / side).mkdir()
+    baseline_world = _played(tmp_path / "baseline", console_edit="", console="PlayerOne joined\n")
+    candidate_world = _played(
+        tmp_path / "candidate",
+        console_edit="",
+        console=RAISED_IN_A_CALLEE,
+        play={**PLAYING, "client": {**PLAYING["client"], PLAY_BUTTON: {"gui": {"visible": False}}}},
+    )
+
+    def reading(result, side):
+        document = records_document(asked, result, side, not_staged=())
+        document["ran_with"] = {**document["ran_with"], "served_by": "macbook"}
+        return document
+
+    candidate_result = await _runner(candidate_world).run(asked)
+    baseline = reading(await _runner(baseline_world).run(asked), ReadingSide.BASELINE)
+    candidate = reading(candidate_result, ReadingSide.CANDIDATE)
+    attribution = attribute(candidate, baseline, changed={STAGED_MAIN}, in_footprint=lambda _: True)
+
+    (error,) = candidate_result.script_errors
+    assert (error.path, error.line, error.frames) == (STAGED_LOG, 2, (ScriptFrame(STAGED_MAIN, 9),))
+    assert result_defects(asked, candidate_result) == []
+    outside = dataclasses.replace(
+        candidate_result,
+        script_errors=(dataclasses.replace(error, frames=(ScriptFrame("src/Elsewhere.luau", 1),)),),
+    )
+    assert result_defects(asked, outside) == [
+        "a script error's frame in 'src/Elsewhere.luau', which the request's staged tree doesn't hold"
+    ]
+    assert attribution.attributed is True
+    (attributed,) = attribution.errors
+    assert (attributed.path, attributed.site) == (STAGED_LOG, ScriptFrame(STAGED_MAIN, 9))
+    document = attribution.document(baseline_reading="b", candidate_revision="r")
+    assert document["errors"][0]["path"] == STAGED_LOG
+    assert document["errors"][0]["called_from"] == {"path": STAGED_MAIN, "line": 9}
+    assert attribution.repair_evidence().startswith(
+        f"{STAGED_LOG} line 2, called from {STAGED_MAIN} line 9: "
+    )
