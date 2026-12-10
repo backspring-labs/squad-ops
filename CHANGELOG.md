@@ -6,6 +6,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **The analysis of a failed play is shown the candidate's source, and the console's end** (#3521, SIP-0117 R5.53).
+  The repair of a failed play is aimed at the plan's implementation, and the analysis that steers it was shown none
+  of it, with the console's first 1500 characters, which are the tool's start-up lines. In three rehearsal rounds of
+  the 2.10 certification it named no file nine times, and each repair kept its build's fault. The analysis of a
+  failed operation is now shown the implementation files as the candidate tree holds them, whole, up to 48,000
+  characters, with a file past that or missing from the tree named; and an operation's plain-text evidence is shown
+  by its end. `scripts/dev/replay_play_analysis.py` replays a stored round's analysis with the change.
 - **The pre-push held-out scan read main's own content when a branch merged main** (#3528). A fast-forward was
   scanned from the branch's last push to its new head, and after a merge of main that range holds everything main
   added in between. On 2026-12-08 a branch that merged 81 of main's commits was refused for a marker whose stored
