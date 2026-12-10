@@ -443,6 +443,14 @@ async def test_the_analysis_of_a_task_that_authors_its_files_is_shown_no_candida
             ],
         ),
         (
+            "src/rules.py and src/menu.py both raised",
+            [
+                {"path": "src/menu.py", "content": "y" * 30_000},
+                {"path": "src/rules.py", "content": "z" * 18_000, "chars": 40_000},
+                {"path": "src/map.py", "chars": 30_000, "shown": False},
+            ],
+        ),
+        (
             "Script 'Server.menu', Line 9",
             [
                 {"path": "src/menu.py", "content": "y" * 30_000},
@@ -451,7 +459,12 @@ async def test_the_analysis_of_a_task_that_authors_its_files_is_shown_no_candida
             ],
         ),
     ],
-    ids=["none named: smallest first", "named by its path", "named by its stem"],
+    ids=[
+        "none named: smallest first",
+        "named by its path",
+        "two named: the smaller first",
+        "named by its stem",
+    ],
 )
 def test_the_files_the_evidence_names_are_shown_first_and_a_file_that_doesnt_fit_is_cut_or_named(
     evidence, expected

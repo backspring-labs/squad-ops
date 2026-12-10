@@ -215,7 +215,7 @@ def operation_candidate_sources(
     failed_task_type: str, failed_inputs: Mapping[str, Any], evidence_text: str = ""
 ) -> list[dict[str, Any]]:
     """The plan's implementation files as the candidate tree the failed operation ran on holds
-    them (#3521), the ones ``evidence_text`` names first and then the smallest first. Empty for a
+    them (#3521): the ones ``evidence_text`` names first, then the rest, each group smallest first. Empty for a
     task that doesn't run an operation, or one whose envelope carries no tree or no
     implementation.
 
@@ -242,7 +242,11 @@ def operation_candidate_sources(
         return []
     paths = list(dict.fromkeys(surface))
     held = [p for p in paths if isinstance(tree.get(p), str)]
-    named = [p for p in held if _named_by(p, evidence_text)]
+    # Smallest first within each group, so a small named file isn't left unshown by the cut of
+    # a large one (the replay's round B: a 785-character named file lost its place so).
+    named = sorted(
+        (p for p in held if _named_by(p, evidence_text)), key=lambda p: (len(tree[p]), p)
+    )
     rest = sorted((p for p in held if p not in named), key=lambda p: (len(tree[p]), p))
     sources: list[dict[str, Any]] = []
     left = CANDIDATE_SOURCE_CHARS
