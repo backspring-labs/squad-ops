@@ -6,6 +6,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **The remote-execution worker's log names why it didn't run an operation** (#3518). A result that didn't complete
+  was logged as `not_executed, accepted`, with its reason only at the runtime, so a refusal on the Mac could be read
+  only through the other lane. The log line now carries the reason as the result does.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
