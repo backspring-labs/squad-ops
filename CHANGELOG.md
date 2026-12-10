@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **A Studio script error keeps the staged calls below it, and is attributed through a changed caller** (#3517,
+  SIP-0117 R5.55). The provider kept a stacked error's raising frame only, so an error raised in a module the
+  candidate didn't change, from the candidate's own new code, was never attributed, and the 2.10 certification's
+  second rehearsal escalated on one. The error now carries its staged frames, and the setup attribution admits it
+  through the first changed footprint file below the raising one, keeping the raising file for the re-run's judgement.
 - **The pre-push held-out scan read main's own content when a branch merged main** (#3528). A fast-forward was
   scanned from the branch's last push to its new head, and after a merge of main that range holds everything main
   added in between. On 2026-12-08 a branch that merged 81 of main's commits was refused for a marker whose stored

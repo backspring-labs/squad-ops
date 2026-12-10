@@ -4232,3 +4232,47 @@ the evidence reports is the record's.
 **Who ruled:** the Spark lane, under the 2.10 grant. The MacBook lane, which owns the worker's record, ruled
 that the record's fields stay as they are and the fix belongs on this side.
 
+
+## R5.55 A script error keeps the staged calls below it, and is attributed through a changed caller (#3517, 2026-12-10; R5.32)
+
+**What was wrong.** R5.32's provider fact is a script error: the staged file that raised it, its line, and what the
+tool said. The Studio provider read a stacked error from its raising frame only, and dropped the frames below it.
+Condition 3 of the setup attribution reads the error's own file. A candidate whose new code makes an unchanged module
+raise, a shared signal or service module say, has a raising frame in a file it didn't change, so the error was never
+attributed, even when the next frame down was the candidate's changed file.
+
+**The evidence.** The 2.10 certification's second rehearsal (2026-12-08). The repair cycle's error was raised inside
+an unchanged module by the squad's new code, attribution declined, and the Campaign escalated.
+
+**What changed.**
+- **The provider keeps the calls below the raising frame** that are scripts of the staged tree, each mapped to its
+  staged file, in the stack's order: `ScriptError.frames`, a tuple of `ScriptFrame(path, line)`. A frame in the
+  tool's own code, or the provider's probe, isn't kept. A compile error has no stack and keeps none.
+- **On the wire and in a reading,** `frames` is written only when an error has any, so an error with none reads as it
+  did, and a worker built before this, or a stored reading, names none. A frame in a file the request didn't stage
+  is a result defect, as an error's own file is.
+- **Condition 3 admits an error raised in a file the candidate left alone** when a call below it is in a file the
+  candidate changed inside its footprint: the first such call is the one it is attributed through. The condition's
+  evidence names both: "raised in X line N, called from Y line M, changed and inside the footprint".
+- **The attributed error keeps the file that raised it.** A repair's re-run is judged on whether that file still
+  raises it (R5.32, #3312), and condition 5 compares the baseline's errors by the raising file. Re-keying the error to
+  its caller would read a re-run that still raises it as a repair that fixed it. The attribution's document adds
+  `called_from` with the changed call, and the repair is told where the error was raised and the changed call it came
+  from.
+
+**What didn't.** An error raised in a changed footprint file is attributed as before. The console reader's digest
+moves, so a play's `environment` moves with this deploy (R5.32's design, #3313): a cycle's baseline is read on its
+own deploy, so condition 2 compares like with like. The qualification doesn't read the console reader, and no
+requalification is needed.
+
+**The tests.**
+- `tests/unit/remote_execution/test_roblox_studio_console_errors.py::test_an_error_raised_in_a_module_the_candidate_left_alone_is_its_through_its_caller`
+  enters at the Studio runner with a console whose module raises from the candidate's file, with a frame of the tool's
+  own between them, and reads the result through `records_document` and `attribute`. On main's code the same reading
+  fails condition 3 ("src/Log.luau (unchanged by the candidate)").
+- `test_setup_attribution.py`: attributed through the changed caller, with the raising file kept; not attributed when
+  no caller changed, when the changed caller is outside the footprint, or when the baseline raised the same error.
+- `test_wire.py`: frames cross the wire, an error with none is the document it was, and a frame without a line is
+  refused by name.
+
+**Who ruled:** the MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows.
