@@ -2754,10 +2754,10 @@ checks:
     container: squadops-neo
     code: |
       from squadops.capabilities.handlers.fault_injection import FAULTS
-      held = "level.Text = 'LV 1'"
+      held = "level.Text = 'RANK 1'"
       emission = "```luau:src/Client/Scoreboard.luau\n" + held + "\nhint.Text = 'The tower is waiting'\n```"
       cut = FAULTS["luau_player_text_drops_a_word"].product_transform(emission, {"src/Client/Scoreboard.luau": held})
-      print("'LV 1'" in cut, "'The tower is'\n" in cut)
+      print("'RANK 1'" in cut, "'The tower is'\n" in cut)
     expect: "True True"
   - id: "3173-squad-footprint"
     what: a provider's authority is asked about the squad's footprint, without the scenario declarations the framework writes (SIP-0116 §17x)
