@@ -165,6 +165,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | cycles a skill stopped in a row hold the launch at the second, paused by `skill_stops_in_row`, so an item a skill's rule refuses isn't proposed until the cycles run out (§24ev) | **shipped** | 2.10 (PR #3506; refs #3496) |
 | a `skill_stopped` ending records the skill and the line it stopped on, carried on the decision row and quoted in the pause's question (§24ew) | **shipped** | 2.10 (PR #3507; refs #3496) |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
+| a cycle cancelled between workloads records `cycle_cancelled`, and a Campaign isn't told it (§24ey) | **shipped** | 2.11 (PR #3567, closing #3265) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
