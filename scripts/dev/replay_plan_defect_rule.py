@@ -46,7 +46,7 @@ def _signature(rows: Any) -> frozenset[tuple[str, str, str]]:
 
 def replay(record: dict[str, Any]) -> dict[str, Any]:
     """One stored termination through the rule as it is now."""
-    from squadops.cycles.correction_signature import should_terminate_plan_defect
+    from squadops.cycles.correction_signature import CANDIDATE_NONE, should_terminate_plan_defect
     from squadops.cycles.task_outcome import CorrectionTerminationReason
     from squadops.tasks.task_types import runs_an_operation
 
@@ -62,12 +62,17 @@ def replay(record: dict[str, Any]) -> dict[str, Any]:
         return line
     carried = _signature(record.get("repeated_signature"))
     candidate = str(record.get("structural_candidate") or "")
+    # A plan-defect termination with no candidate ended under the form for a profile that declares
+    # no ``decide`` step: the carried failures alone. The record doesn't name the form otherwise.
+    decided = candidate not in ("", CANDIDATE_NONE)
     line["carried_failures"] = len(carried)
+    line["form"] = "decided" if decided else "no decide step"
     line["fires_now"] = should_terminate_plan_defect(
         carried,
         carried,
         candidate,
         candidate,
+        decision_declared=decided,
         criteria_frozen=runs_an_operation(task_type),
     )
     return line

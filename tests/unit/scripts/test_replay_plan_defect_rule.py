@@ -73,3 +73,14 @@ def test_main_reads_every_record_under_a_directory(tmp_path, capsys):
         ("qa.run_remote_operation", False),
         ("qa.test", True),
     ]
+
+
+def test_a_termination_with_no_candidate_is_replayed_in_the_no_decide_form():
+    """Bug caught (the Spark lane's run over the vault, 2026-12-10): a suite's plan defect that
+    ended under a profile with no ``decide`` step replayed with a decision assumed, so it read as
+    no longer firing when the change doesn't touch it."""
+    line = script.replay(
+        {**_record("task-run_ab12cd34-m002-qa.test"), "structural_candidate": "none"}
+    )
+
+    assert (line["form"], line["fires_now"]) == ("no decide step", True)
