@@ -229,6 +229,7 @@ phases are in its own ledger.
 | A play re-run inside a run carries the place its first dispatch pinned (R5.51) | **shipped** | 2.10 (PR #3512, closing #3511) |
 | The failure analysis is shown a failed play's reading with its outcome first and without its provenance (R5.52) | **shipped** | 2.10 (PR #3516, closing #3515) |
 | A played failure that repeats is repaired again until the attempt cap, not ended as a plan defect (R5.54) | **shipped** | 2.11 (PR #3556, closing #3520) |
+| A refused play repair's own play is stored, and shown to the next round (R5.56) | **shipped** | 2.11 (PR #3561, closing #3557) |
 | The Studio worker runs under its service definition and follows a deploy, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; its R5 amendment is written where it is built) | **placed** | 2.11, #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
