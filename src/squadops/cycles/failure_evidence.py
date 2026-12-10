@@ -137,11 +137,17 @@ def evidence_snippet(art: Mapping[str, Any], content: str) -> str:
       tool's start-up lines. In three rounds of the 2.10 certification the analysis was shown
       only those start-up lines, and reported that the console held no related warning when the
       candidate's own line named the cause.
+    - **Encoded bytes** (an image, or anything stored as base64) aren't shown, only named with
+      their media type and size. Every analysis of a failed play in the 2.10 certification was
+      shown 1500 characters of a screenshot's base64 per screenshot, one to five of them (#3557).
     - **Anything else** is shown by its head.
 
     The size the evidence reports is still the stored text's.
     """
     kind = art.get("type", "")
+    media_type = str(art.get("media_type") or "")
+    if media_type.startswith("image/") or media_type.endswith("+base64"):
+        return f"[{media_type}, {len(content)} characters: not shown]"
     if kind == ASSERTION_RECORDS_ARTIFACT_TYPE:
         return reading_for_diagnosis(content)[:SNIPPET_CHARS]
     if kind == OPERATION_EVIDENCE_ARTIFACT_TYPE and art.get("media_type") == "text/plain":

@@ -4261,6 +4261,13 @@ analysis wrote that the console held no related warning.
 - **An operation's plain-text evidence is shown by its end:** its last 1500 characters, headed with how much of
   it that is. Its JSON evidence (the play log, the stage timings, the setup attribution) is shown by its head, as
   before, and the reading is shown as R5.52 has it.
+- **Encoded evidence is named, not shown:** a screenshot (an image) or anything stored as base64 reaches the
+  analysis as its media type and size. Every analysis of a failed play in the 2.10 certification was shown 1500
+  characters of base64 per screenshot, one to five of them (#3557's second finding).
+- **Which play and which tree a later round reads.** The analysis reads the play from the result the executor
+  routes and the source from the envelope it routes with it. After a repair the operation's re-run refused, that is
+  the play before the repair and the tree without it. After a repair kept as progress (#1522), it is the re-run and
+  the kept tree. The refused re-run's own play isn't shown to the next round: that is #3557.
 - **The prompt asks for the line:** find the line that makes the assertion come out as the evidence shows, name
   its file, quote it, and quote a console line the candidate wrote where it decides the cause.
 

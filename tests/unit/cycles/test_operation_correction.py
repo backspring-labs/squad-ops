@@ -453,10 +453,11 @@ def test_the_candidate_source_names_what_it_does_not_show(tree, expected):
     assert operation_candidate_sources("qa.run_remote_operation", inputs) == expected
 
 
-def test_an_operations_console_is_shown_by_its_end_and_its_json_by_its_head():
-    """Entered at ``build_failure_evidence``. Bug caught: the console shown by its first 1500
+def test_an_operations_console_is_shown_by_its_end_its_json_by_its_head_and_an_image_not_at_all():
+    """Entered at ``build_failure_evidence``. Bugs caught: the console shown by its first 1500
     characters, which are the tool's start-up lines, so the line the candidate wrote that names
-    the cause is never read (round 3 of the 2.10 certification's rehearsal)."""
+    the cause is never read (round 3 of the 2.10 certification's rehearsal); or a screenshot's
+    base64 shown as text."""
     from squadops.cycles.failure_evidence import SNIPPET_CHARS, build_failure_evidence
 
     console = "start-up line\n" * 400 + "Map: prompt never created\n"
@@ -478,13 +479,22 @@ def test_an_operations_console_is_shown_by_its_end_and_its_json_by_its_head():
                     "media_type": "application/json",
                     "type": "remote_operation_evidence",
                 },
+                {
+                    "name": "screenshot-1.jpg",
+                    "content": "/9j/" + "A" * 4000,
+                    "media_type": "image/jpeg",
+                    "type": "remote_operation_evidence",
+                },
             ]
         },
     )
 
     shown = build_failure_evidence(_envelope(), result, prior_plan_deltas_count=0)
 
-    console_row, log_row = shown["rejected_artifacts"]
+    console_row, log_row, screenshot_row = shown["rejected_artifacts"]
+    # #3557: a screenshot's base64 was 1500 characters of every analysis's prompt per screenshot.
+    assert screenshot_row["content_snippet"] == "[image/jpeg, 4004 characters: not shown]"
+    assert screenshot_row["size"] == 4004
     assert console_row["content_snippet"].endswith("Map: prompt never created\n")
     assert console_row["content_snippet"].startswith(
         f"[the last {SNIPPET_CHARS} of {len(console)} characters]\n"
