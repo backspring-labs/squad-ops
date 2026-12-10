@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **A played repair is never re-run without the envelope its play was dispatched with** (#3519). The repair's
+  acceptance re-ran a failed operation on the dispatched (enriched) envelope when it was handed one, and on the base
+  envelope otherwise, which lacks what dispatch laid in: the candidate tree, the staged scenario and the place the
+  cycle pins. A worker that holds a place refuses a request that pins none (#3511). Without the dispatched envelope
+  the re-run is now refused by name, and the next round is told why.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
