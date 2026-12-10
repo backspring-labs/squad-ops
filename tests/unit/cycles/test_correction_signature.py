@@ -149,6 +149,20 @@ class TestTerminationRule:
             self._SIG, frozenset(self._SIG), prev_cand, curr_cand
         )
 
+    @pytest.mark.parametrize("decision_declared", [True, False], ids=["decided", "no decide step"])
+    def test_a_frozen_criteria_repeat_never_fires(self, decision_declared):
+        """#3520. Bug caught: the frozen-criteria form honoured only where a decision is declared,
+        so a profile with no ``decide`` step still ends a played failure after one repair on the
+        carried failures alone."""
+        assert not should_terminate_plan_defect(
+            self._SIG,
+            frozenset(self._SIG),
+            "tighten_acceptance",
+            "tighten_acceptance",
+            decision_declared=decision_declared,
+            criteria_frozen=True,
+        )
+
     def test_first_round_never_fires(self):
         # the gate evaluation's false-positive population: single-round
         # candidate cycles that then converge
