@@ -1,11 +1,14 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 2, 2026-12-10. SquadOps's half, with the worker's host read.** The operator's half joins
+**Status: DRAFT, revision 3, 2026-12-10. SquadOps's half, with the worker's host read.** The operator's half joins
 it before the gate. Nothing here is decided: the gate (§7) is the owner's.
 
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
   reading of its code for rows 7, 21 and 22, the two designs' paths, the held-out sweep, and the lanes' draft
   recommendations for the gate's items 3 to 5.
+
+- **Revision 3** adds the SquadOps half of the gate's item 6 (§7.4), and the row counts of the two designs after
+  the operator-repository lane read them from the crew's side.
 
 - **What it is:** the 2.11 plan's first deliverable (`docs/plans/2-11-0-plan.md` §1; #3531). One row per operation
   an operator's crew must run without a lane, with what serves it today, what is missing, and what is read to call
@@ -506,12 +509,12 @@ recommendation (the plan's §1).
 
 | # | decision | where the recommendation is | ready |
 |---|---|---|---|
-| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, nine rows. The worker's lifecycle is #3533, the MacBook lane's | The route: yes. The worker's lifecycle: owed |
-| 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, ten rows | Yes |
+| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, ten rows. The worker's lifecycle is #3533, the MacBook lane's | The route: yes. The worker's lifecycle: owed |
+| 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, twelve rows. Both designs took the operator-repository lane's reading from the crew's side on 2026-12-10 | Yes |
 | 3 | The crew's identities on this repository, and main's protection | §7.1 below | A draft: the settings are the owner's |
 | 4 | The scorecard's bounds | §7.2 below | A draft: three bounds have no baseline yet |
 | 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | A draft |
-| 6 | Size and cost against the owner's ceiling | Not drafted | Owed: it needs the crew's half |
+| 6 | Size and cost against the owner's ceiling | §7.4 below, the SquadOps half | A draft: the cost is the crew's to add |
 
 ### 7.1 Item 3, drafted: who may review and who may merge
 
@@ -560,6 +563,40 @@ Each is set from §5's baseline, or it is named as having none.
   in the registry has had earlier Campaigns, so B is that case.
 - **#2782:** a page hidden by a stylesheet reads as rendered. It makes an independent verification read wrong in
   the direction that credits work that isn't there.
+
+### 7.4 Item 6, the SquadOps half: what the commissioning asks of the box and of a supervisor
+
+**What costs money, and what doesn't.**
+- **The squad runs on the box's own model.** A Campaign spends no provider's money. Its limit is the box's hours.
+- **The crew's supervision is what is metered.** The owner's ceiling is held in the operator's repository, and
+  the crew's consumption for each ruling and each hour supervised is in that side's records. This side holds
+  neither.
+- **The lanes' own sessions** run under the owner's account, and the owner reads them.
+
+**The counts the crew's cost is multiplied by,** each from the deploy's own record since 2026-10-24:
+
+| exercise | hours of the box | rulings by the supervisor | from |
+|---|---|---|---|
+| A: one Campaign, one increment, a played product | About 1 | 2 to 5 | 30 successful Campaigns of a played product: 0.7 hours and 1.8 rulings each, 4 at most. The three successful rehearsal Campaigns: 0.7 to 1.7 hours, 3 or 4 rulings |
+| B: a web product, 8 to 12 hours | 8 to 12, by its scope | 13 to 20 | Successful web Campaigns were ruled on 1.65 times an hour. The one Campaign of that length (10.9 hours, six accepted) took 8 rulings and two pauses |
+| C: the certification's third attempt | No baseline | No baseline | The one certification Campaign in the record was aborted at 2.6 hours. C's pre-registration states its window |
+| D: a framework change | No Campaign. One rehearsal and one deploy by the route | None | The route doesn't exist yet, so neither has been timed |
+| The final demonstration | As A | As A | |
+
+- **If each passes the first time:** about 10 to 14 hours of Campaigns and 17 to 30 rulings for A, B and the
+  demonstration, with C's on top.
+- **A failed attempt is run again** (the plan's §9), and each repeat costs its row again. In the record, 29 of 64
+  Campaigns of a played product were aborted, and they took 109 of the 141 hours.
+- **An escalation costs more than a ruling.** The record holds 34 in 177 Campaigns, none in a successful
+  Campaign of a played product.
+
+**Recommended:**
+1. **The gate takes the crew's own estimate for exercise A,** from its records of the 16 Campaigns its control
+   client created, against the owner's ceiling.
+2. **A is the measurement.** Its consumption for each ruling and each hour supervised is read before B is
+   pre-registered, and B's and C's cost is this table multiplied by it.
+3. **If that doesn't fit the ceiling, the smallest remediation is B at 8 hours and not 12.** No exercise is
+   dropped and no bar is lowered.
 
 ## 8. What the assessment has found
 
