@@ -6,6 +6,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **A framing re-roll is shown every refusal of the framing so far** (#3514). Each re-roll after a plan-validation
+  refusal was shown that refusal alone, so a fault an earlier one named came back two runs later: one increment's
+  plan took four framing runs (54 minutes) in the 2.10 certification's second rehearsal. The re-roll's context now
+  carries every refusal, each named by its framing attempt, with the latest rejected plan.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,

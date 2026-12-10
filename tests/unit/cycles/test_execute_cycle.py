@@ -2358,7 +2358,7 @@ class TestFramingReroll:
         assert executor.execute_run.await_count == 3
         reroll_forwarding = executor.execute_run.await_args_list[1].kwargs["forwarding_overrides"]
         context = reroll_forwarding["framing_rejection_context"]
-        assert context["rejection_reasons"] == rejection
+        assert context["rejection_reasons"] == [f"framing attempt 1: {rejection[0]}"]
         assert context["rejected_plan_yaml"] == "version: 1\ntasks: []\n"
         impl_forwarding = (
             executor.execute_run.await_args_list[2].kwargs.get("forwarding_overrides") or {}
@@ -2392,8 +2392,60 @@ class TestFramingReroll:
         context = executor.execute_run.await_args_list[1].kwargs["forwarding_overrides"][
             "framing_rejection_context"
         ]
-        assert context["rejection_reasons"] == ["a teaching rejection"]
+        assert context["rejection_reasons"] == ["framing attempt 1: a teaching rejection"]
         assert "rejected_plan_yaml" not in context
+
+    async def test_a_second_reroll_is_shown_every_refusal_so_far_and_the_latest_plan(
+        self, executor, mock_registry, mock_event_bus
+    ):
+        """#3514, entered at ``execute_cycle``. Bug caught: a second re-roll's context replacing
+        the first's, so a fault the first refusal named comes back two runs later (the 2.10
+        certification's second rehearsal: four framing runs, 54 minutes, for one plan)."""
+        import dataclasses as _dc
+        from unittest.mock import MagicMock as _MM
+
+        cycle = _make_cycle(
+            workload_sequence=self._seq(), applied_defaults_extra={"framing_max_rerolls": 2}
+        )
+        mock_registry.get_cycle.return_value = cycle
+        runs = [
+            _dc.replace(_make_run("run_001", 1, "completed", "framing"), artifact_refs=("plan_1",)),
+            _dc.replace(_make_run("run_002", 2, "completed", "framing"), artifact_refs=("plan_2",)),
+            _make_run("run_003", 3, "completed", "framing"),
+            _make_run("run_004", 4, "completed", "implementation"),
+        ]
+        mock_registry.get_run.side_effect = runs
+        mock_registry.list_runs.return_value = [runs[0]]
+        executor._reject_invalid_plan_before_workload_gate = AsyncMock(
+            side_effect=[
+                ["a test file outside the footprint"],
+                ["a task depends on a later one"],
+                [],
+            ]
+        )
+        executor._create_next_workload_run = AsyncMock(side_effect=runs[1:])
+        executor._poll_inter_workload_gate = AsyncMock(
+            return_value=_gate_decision("progress_plan_review", GateDecisionValue.APPROVED)
+        )
+        plans = {"plan_1": b"plan: first\n", "plan_2": b"plan: second\n"}
+
+        async def _retrieve(ref):
+            meta = _MM()
+            meta.filename = "implementation_plan.yaml"
+            return meta, plans[ref]
+
+        executor._artifact_vault.retrieve = AsyncMock(side_effect=_retrieve)
+
+        await executor.execute_cycle("cyc_001", "run_001")
+
+        context = executor.execute_run.await_args_list[2].kwargs["forwarding_overrides"][
+            "framing_rejection_context"
+        ]
+        assert context["rejection_reasons"] == [
+            "framing attempt 1: a test file outside the footprint",
+            "framing attempt 2: a task depends on a later one",
+        ]
+        assert context["rejected_plan_yaml"] == "plan: second\n"
 
     async def test_budget_exhausted_kills_cycle_no_impl_run(
         self, executor, mock_registry, mock_event_bus
