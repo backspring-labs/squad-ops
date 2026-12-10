@@ -476,6 +476,7 @@ def should_terminate_plan_defect(
     current_candidate: str | None,
     *,
     decision_declared: bool = True,
+    criteria_frozen: bool = False,
 ) -> bool:
     """The A4.3 default rule — the ONLY termination this lever authorizes.
 
@@ -491,7 +492,17 @@ def should_terminate_plan_defect(
     Keeping the conjunct there would read every absent candidate as "not a plan defect" and
     let a repeating failure spend the whole budget; dropping it is what §10i specifies, and
     the window's pre-registration states both forms.
+
+    ``criteria_frozen`` is True when the failed task's checks are criteria fixed before
+    development: a played assertion of the approved change's criterion, which the operation
+    runs and authors nothing of (SIP-0117 R4.4, R5.54). A repeat of such a failure is never
+    read as a plan defect, and the attempt cap bounds the repairs. The decision's structural
+    candidate is a diagnostic its prompt presses for. On a played failure it named one in every
+    run of the 2.10 certification's rehearsal (five runs), each time with a cause in the
+    candidate's own code, and so ended every run after one repair (#3520).
     """
+    if criteria_frozen:
+        return False
     if not carried_failures(previous, current):
         return False
     if not decision_declared:
