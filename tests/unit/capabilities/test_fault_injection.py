@@ -1577,8 +1577,8 @@ _HUD_PATH = "src/Client/UI/Screens/Scoreboard.luau"
 _HUD_BASELINE = """local HUD = {}
 function HUD.new(parent)
     local level = Instance.new("TextLabel")
-    level.Name = "LevelLabel"
-    level.Text = "LV 1"
+    level.Name = "RankLabel"
+    level.Text = "RANK 1"
     level.Parent = parent
     return level
 end
@@ -1673,7 +1673,7 @@ class TestThePlayedProductsWrongTextFault:
                 [('hint.Text = "The tower is waiting"', 'hint.Text = "The tower is"')],
             ),
             # A path the product doesn't hold is a new file, and its first text is the change's.
-            ({}, [('level.Text = "LV 1"', 'level.Text = "LV"')]),
+            ({}, [('level.Text = "RANK 1"', 'level.Text = "RANK"')]),
             # The file as the product holds it: nothing in it is the change's.
             ({_HUD_PATH: _HUD_CANDIDATE}, []),
         ],
@@ -1700,11 +1700,11 @@ class TestThePlayedProductsWrongTextFault:
         [
             # An existing text reworded: the line is the change's, and it is the one cut.
             (
-                _HUD_BASELINE.replace('"LV 1"', '"Level 1 of 9"'),
-                _HUD_BASELINE.replace('"LV 1"', '"Level 1 of"'),
+                _HUD_BASELINE.replace('"RANK 1"', '"Level 1 of 9"'),
+                _HUD_BASELINE.replace('"RANK 1"', '"Level 1 of"'),
             ),
             # A text added on a line the product's file already has elsewhere: nothing to cut.
-            (_HUD_BASELINE.replace("return level", 'level.Text = "LV 1"\n    return level'), None),
+            (_HUD_BASELINE.replace("return level", 'level.Text = "RANK 1"\n    return level'), None),
         ],
         ids=["an existing text reworded", "a line the product already has"],
     )
@@ -1809,7 +1809,7 @@ class TestThePlayedProductsWrongTextFault:
             first = await self._develop(declared, inputs, emission)
 
         assert 'hint.Text = "The tower is"\n' in first
-        assert 'level.Text = "LV 1"\n' in first
+        assert 'level.Text = "RANK 1"\n' in first
         applied = [r.getMessage() for r in caplog.records if "APPLIED" in r.getMessage()]
         assert len(applied) == 1
         assert applied[0].endswith(

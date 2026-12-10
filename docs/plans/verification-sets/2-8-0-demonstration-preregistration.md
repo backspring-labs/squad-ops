@@ -422,7 +422,7 @@ the owner's grant for uncounted runs.
 - **The plan gate escalated under §24ee.** Both task proposers raised a blocking `must_cover_requirements`
   conflict. The brief lists the footprint's scenario declarations (`.squadops/scenarios/criterion_T1.json`,
   `criterion_T2.json`) among the files modified. The increment's writable list names only
-  `src/Client/UI/HUD.luau`.
+  the HUD's client script.
   - **The Spark's answer**, approving under the grant: the framework places those files
     (`change_request.scenario_criterion_path`, #3044).
   - **The escalation stayed `pending`** after that decision (#3174).
@@ -570,7 +570,7 @@ Attempts 1 to 3 don't count toward step 1 (12a, 12b).
 **Rehearsal 1 is not clean** (§6.1). It ran as `cmp_85f97e001320`, cycle `cyc_4a918c004fa5`, on the same deploy, 12:48–14:35 ET.
 
 **What it ran, in order:**
-- **B-1's proposal** `prop_80a5e297b406` v1 was submitted at 12:52:10. The Spark's path reading went with it: `Screens/HUD.luau` held; `src/Shared/Modules/HudRules.luau` and `tests/criterion_P1.spec.luau` are implied additions.
+- **B-1's proposal** `prop_80a5e297b406` v1 was submitted at 12:52:10. The Spark's path reading went with it: the HUD's client script held; a new rules module and the criterion's test are implied additions.
 - **The ruling bound passed at 13:22:50** (`ruling_overdue`). The Campaign stayed `awaiting_ruling`, and nothing proceeded.
 - **The owner ruled at about 14:10,** through the MacBook session: "approve as it stands". The Spark entered it at 14:11:06. The MacBook lane's scenario reading found none of the three shapes (§7.4).
 - **The tier approved the plan gate** at 14:19:50, unescalated.
@@ -738,14 +738,14 @@ The owner can narrow or withdraw the delegation at any time. A ruling the owner 
 
 ### 12g. The diagnostic's rerun, on the fault that cuts the text the change adds (2026-11-18, before the rerun)
 
-**Why:** the diagnostic's first attempt (`cmp_31ca1eef7424`, 14:36–14:55 ET; the record's §7) didn't exercise the scenario. `luau_player_text_drops_a_word` cut the first two-word literal in the client script, which was the level label's existing `"LV 1"` at HUD.luau line 106. The hint the increment added, `"The tower is waiting"`, was left whole, so the frozen scenario couldn't fail (#3208). The Spark aborted it under the grant before any candidate played.
+**Why:** the diagnostic's first attempt (`cmp_31ca1eef7424`, 14:36–14:55 ET; the record's §7) didn't exercise the scenario. `luau_player_text_drops_a_word` cut the first two-word literal in the client script, which was the level label's existing literal, at line 106 of the HUD's client script. The hint the increment added, `"The tower is waiting"`, was left whole, so the frozen scenario couldn't fail (#3208). The Spark aborted it under the grant before any candidate played.
 
 **The fix:** #3210, merged at 15:24:12 ET as `1083c158`. It closes #3208 and carries SIP-0118 R5.7.
 - **What it cuts:** the first player-facing text on a line the product doesn't already hold. The product's text comes from the develop task's own inputs, `source_repository.existing_files` and then `acceptance_workspace_files`.
 - **What it reads otherwise:** `DID NOT BITE` when the change adds no such text.
 - **What it logs:** `APPLIED` now names the line it changed.
 - **Its pass:** a self-evaluation pass holds that one line, and no other.
-- **Replayed before the merge,** on the Spark: on the first attempt's own candidate `HUD.luau` (`art_f035cb548def`, with `"LV 1"` restored), against the baseline file, the fixed transform changes only line 252, `"The tower is waiting"` → `"The tower is"` (the PR's comment).
+- **Replayed before the merge,** on the Spark: on the first attempt's own candidate HUD script (`art_f035cb548def`, with the level label's literal restored), against the baseline file, the fixed transform changes only line 252, `"The tower is waiting"` → `"The tower is"` (the PR's comment).
 
 **The deploy:** built from `1083c158`, with `runtime_api` bound. `verify_loaded.py` is expected to read 296 loaded, including `3208-wrong-text-cuts-added-text` and the reworded `3170-wrong-text-fault`. The worker runs on the same commit (check 5). Check 4 is as in 12f: the version, and the channel `zluauordereddensehashmapcontrol`.
 

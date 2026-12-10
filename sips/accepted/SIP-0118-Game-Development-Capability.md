@@ -332,7 +332,7 @@ a text added below its own, cut on the added one; the same script as a new file,
 product's script handed back unchanged, DID NOT BITE; entered at the real develop handler's emission seam
 with each input that carries the product's text; and a pass that restored the text or carried the cut, each
 handing on the one cut and leaving another script's text alone. The fault's transform was also run on
-z_tower-ascension's `HUD.luau` at `0beaac09` with a hint added at line 252: with the product's text it cuts
+the first product's HUD client script at `0beaac09` with a hint added at line 252: with the product's text it cuts
 the hint, and without it the level label.
 
 **Who ruled.** The MacBook lane found the defect and built the change. The Spark lane confirmed the reading on
