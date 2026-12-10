@@ -1255,3 +1255,12 @@ sips:
   approver: null
   created_at: '2026-10-09T00:00:00Z'
   updated_at: '2026-10-09T14:35:13.751261Z'
+- sip_uid: '17969119936491554'
+  sip_number: null
+  title: Deploy Route
+  path: sips/proposed/SIP-Deploy-Route.md
+  status: proposed
+  author: jladd
+  approver: null
+  created_at: '2026-12-10T00:00:00Z'
+  updated_at: null
