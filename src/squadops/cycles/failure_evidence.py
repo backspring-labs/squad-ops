@@ -8,7 +8,7 @@ have no adapter dependencies.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from squadops.capabilities.disputed_checks import mark_contested
@@ -35,8 +35,10 @@ from squadops.cycles.verification_normalize import row_is_blocking_failure
 from squadops.cycles.write_authorization import normalize_ws_path
 from squadops.remote_execution.models import (
     ASSERTION_RECORDS_ARTIFACT_TYPE,
+    OPERATION_EVIDENCE_ARTIFACT_TYPE,
     reading_for_diagnosis,
 )
+from squadops.tasks.task_types import runs_an_operation
 
 #: Check rows whose failure means the suite contradicts a declaration (the contract's
 #: pinned statuses, the manifest's field kinds, the manifest's DOM anchors — #668) — the
@@ -121,14 +123,98 @@ def prior_emission_history(
     return history
 
 
-def _as_it_is(content: str) -> str:
-    return content
+#: How much of each rejected artifact the analysis is shown.
+SNIPPET_CHARS = 1500
 
 
-#: How an artifact's content is shown to the analysis, by its type, where that isn't the stored
-#: text's head. A play's assertion records lead with what a diagnosis reads and leave the
-#: play's provenance out (#3515); the size the evidence reports is still the stored text's.
-_SHOWN_AS = {ASSERTION_RECORDS_ARTIFACT_TYPE: reading_for_diagnosis}
+def evidence_snippet(art: Mapping[str, Any], content: str) -> str:
+    """The part of an artifact's text the analysis is shown, within ``SNIPPET_CHARS``.
+
+    - **A play's assertion records** lead with what a diagnosis reads and leave the play's
+      provenance out (#3515).
+    - **An operation's plain-text evidence** (its console, a log) is shown by its end (#3521).
+      Such a text grows forward: its end holds what the operation itself wrote, and its head the
+      tool's start-up lines. In three rounds of the 2.10 certification the analysis was shown
+      only those start-up lines, and reported that the console held no related warning when the
+      candidate's own line named the cause.
+    - **Anything else** is shown by its head.
+
+    The size the evidence reports is still the stored text's.
+    """
+    kind = art.get("type", "")
+    if kind == ASSERTION_RECORDS_ARTIFACT_TYPE:
+        return reading_for_diagnosis(content)[:SNIPPET_CHARS]
+    if kind == OPERATION_EVIDENCE_ARTIFACT_TYPE and art.get("media_type") == "text/plain":
+        if len(content) <= SNIPPET_CHARS:
+            return content
+        return (
+            f"[the last {SNIPPET_CHARS} of {len(content)} characters]\n{content[-SNIPPET_CHARS:]}"
+        )
+    return content[:SNIPPET_CHARS]
+
+
+#: The most of the candidate's own source the analysis of a failed operation is shown (#3521). A
+#: change's implementation is a few files, and the analysis can name a file only from code it has
+#: read. A file past the limit is named with its size, and never shown cut.
+CANDIDATE_SOURCE_CHARS = 48_000
+
+
+def operation_candidate_sources(
+    failed_task_type: str, failed_inputs: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """The plan's implementation files as the candidate tree the failed operation ran on holds
+    them (#3521), in the plan's order. Empty for a task that doesn't run an operation, or one
+    whose envelope carries no tree or no implementation.
+
+    An operation authors nothing, so the cause of its failed assertion is in the application, and
+    the repair is aimed at the plan's implementation for that reason
+    (``correction_repair._locus_and_repair_target``). The analysis that steers the repair is
+    shown the same files.
+
+    Each entry is one of:
+    - ``{"path", "content"}``: shown whole;
+    - ``{"path", "chars", "shown": False}``: past ``CANDIDATE_SOURCE_CHARS``, named and not shown;
+    - ``{"path", "in_tree": False}``: the plan names it and the candidate tree doesn't hold it,
+      which is itself a fact about the failure.
+    """
+    if not runs_an_operation(failed_task_type):
+        return []
+    tree = failed_inputs.get("acceptance_workspace_files")
+    surface = [str(p) for p in (failed_inputs.get("implementation_artifacts") or ()) if p]
+    if not isinstance(tree, Mapping) or not surface:
+        return []
+    sources: list[dict[str, Any]] = []
+    used = 0
+    for path in dict.fromkeys(surface):
+        content = tree.get(path)
+        if not isinstance(content, str):
+            sources.append({"path": path, "in_tree": False})
+        elif used + len(content) > CANDIDATE_SOURCE_CHARS:
+            sources.append({"path": path, "chars": len(content), "shown": False})
+        else:
+            used += len(content)
+            sources.append({"path": path, "content": content})
+    return sources
+
+
+def candidate_source_blocks(sources: Iterable[Mapping[str, Any]]) -> str:
+    """The candidate's source as the analysis prompt shows it: a heading per file, and the file
+    in a fence, or why it isn't shown."""
+    blocks = []
+    for source in sources:
+        path = source.get("path", "")
+        if "content" in source:
+            blocks.append(f"### {path}\n\n```\n{source['content']}\n```")
+        elif source.get("in_tree") is False:
+            blocks.append(
+                f"### {path}\n\n(The plan names this file. The candidate tree doesn't hold it.)"
+            )
+        else:
+            blocks.append(
+                f"### {path}\n\n({source.get('chars', 0)} characters: past what the analysis is "
+                "shown, so not shown.)"
+            )
+    return "\n\n".join(blocks)
 
 
 def build_failure_evidence(
@@ -148,7 +234,8 @@ def build_failure_evidence(
     `failure_classification` + rejected artifact summaries so the
     analyzer reasons about concrete checks instead of free-text
     error strings. Each rejected-artifact content snippet is capped
-    at 1500 chars so a multi-file failure doesn't bloat the prompt.
+    at ``SNIPPET_CHARS`` so a multi-file failure doesn't bloat the prompt (``evidence_snippet`` says
+    which part is shown).
     """
     result_outputs = result.outputs or {}
     validation_result = result_outputs.get("validation_result") or {}
@@ -162,7 +249,7 @@ def build_failure_evidence(
         content = art.get("content", "")
         if isinstance(content, str):
             size = len(content)
-            snippet = _SHOWN_AS.get(art.get("type", ""), _as_it_is)(content)[:1500]
+            snippet = evidence_snippet(art, content)
         else:
             size = 0
             snippet = ""

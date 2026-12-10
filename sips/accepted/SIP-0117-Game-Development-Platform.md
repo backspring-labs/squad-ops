@@ -4232,3 +4232,54 @@ the evidence reports is the record's.
 **Who ruled:** the Spark lane, under the 2.10 grant. The MacBook lane, which owns the worker's record, ruled
 that the record's fields stay as they are and the fix belongs on this side.
 
+
+## R5.53 The analysis of a failed play is shown the candidate's source, and the console's end (#3521, 2026-12-10; R4.4, R5.52)
+
+**What was wrong.** When a play fails its assertion, the repair is aimed at the plan's implementation (R4.4): a
+play authors nothing, so the cause is in the application. The failure analysis that steers that repair was shown
+the play's reading (R5.52), the play log, and the console, and nothing of the application's code.
+- **No file.** A played assertion that reads `false` with no script error leaves the analysis nothing to reason
+  from but the code, and it wasn't given the code. It named no file, and described the failure in general terms.
+- **The wrong end of the console.** Each artifact was shown by its first 1500 characters. A play's console is the
+  tool's whole log, kept by its end, and its first 1500 characters are the tool's start-up lines. The lines the
+  candidate's own code wrote are at the end.
+
+**The evidence.** The 2.10 certification's second attempt, all three rehearsal rounds (2026-12-08; the
+certification record's §10). A change that adds an interaction to a game failed its played criterion nine times,
+for three different causes in the candidate's own code. `implicated_files` was empty every time, and each repair
+rewrote around the fault and kept it. In round 3 the candidate's own console line named the cause, and the
+analysis wrote that the console held no related warning.
+
+**What changed.**
+- **The analysis of a failed operation is shown the candidate's implementation:** the plan's implementation files,
+  read from the candidate tree the operation ran on, the same files the repair is aimed at. Each is shown whole,
+  in its own block after the Failure Evidence, up to 48,000 characters in all. A file past that is named with its
+  size and not shown, never cut. A file the plan names that the tree doesn't hold is named as missing.
+- **Only the analysis is shown them.** The decision reads the analysis, and the repair is handed the files by
+  its own route, so neither prompt grows.
+- **An operation's plain-text evidence is shown by its end:** its last 1500 characters, headed with how much of
+  it that is. Its JSON evidence (the play log, the stage timings, the setup attribution) is shown by its head, as
+  before, and the reading is shown as R5.52 has it.
+- **The prompt asks for the line:** find the line that makes the assertion come out as the evidence shows, name
+  its file, quote it, and quote a console line the candidate wrote where it decides the cause.
+
+**What didn't.** No stored record changes, and the worker doesn't change. A task that authors its own files (a
+qa suite, a build) is shown nothing new: its emission is already in its evidence.
+
+**The proof before a Campaign is spent on it** (the 2.11 plan's §2): `scripts/dev/replay_play_analysis.py`
+rebuilds a stored round's analysis as this section gives it and sends it once through the real handler. It runs
+on the box that holds the rounds and prints what the analysis names now beside what it named then. Its output is
+recorded on #3521 before the issue closes.
+
+**The tests.**
+- `tests/unit/cycles/test_operation_correction.py::test_the_analysis_of_a_failed_operation_is_shown_the_candidates_implementation`
+  enters at the step dispatch the live round calls, and checks that the decision isn't shown the source.
+- `tests/unit/capabilities/test_analysis_sees_candidate_source.py` enters at the analysis handler on the real
+  templates.
+- `tests/unit/cycles/test_operation_correction.py`: a file past the limit is named, not cut; a missing file is
+  named; the console shown by its end and the JSON by its head; a task that authors its files is shown nothing
+  new.
+- `tests/unit/scripts/test_replay_play_analysis.py`: the replay rebuilds a round's inputs as the change does.
+
+**Who ruled:** the MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows. The issue and its
+proof by replay are the adopted 2.11 plan's (§2).

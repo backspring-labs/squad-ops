@@ -8,6 +8,8 @@ here, and the executor's outcome classification and patch acceptance in
 
 from __future__ import annotations
 
+import dataclasses
+import json
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
@@ -351,3 +353,141 @@ def test_source_accepted_from_an_operations_failure_is_delivered_and_its_evidenc
 
     assert changes == {"src/map.py": b"def open_map():\n    return True\n"}
     assert list(left_out) == []
+
+
+# --- the analysis: what it is shown (#3521) ---------------------------------------------------
+
+_DIAGNOSING = SquadProfile(
+    profile_id="full",
+    name="F",
+    description="",
+    version=1,
+    agents=(
+        AgentProfileEntry("eve", "qa", "m", True, {}, ("qa",)),
+        AgentProfileEntry("data", "data", "m", True, {}, ("data",)),
+        AgentProfileEntry("max", "lead", "m", True, {}, ("lead",)),
+    ),
+    created_at=NOW,
+)
+
+
+async def _step(task_type: str, role: str, envelope: TaskEnvelope) -> TaskEnvelope:
+    """One declared correction step, dispatched as the runner's round dispatches it."""
+    runner, dispatcher = _runner(lambda env: TaskResult(task_id=env.task_id, status="SUCCEEDED"))
+    await runner._dispatch_declared_step(
+        "run_001",
+        _CYCLE,
+        envelope,
+        1,
+        step_idx=0,
+        task_type=task_type,
+        role=role,
+        round_seq=0,
+        corr_correlation_id="corr",
+        failure_evidence={"error": "scenario:open-the-map:opens: observed"},
+        analysis_outputs={},
+        profile=_DIAGNOSING,
+        flow_run_id=None,
+        budget_guard=None,
+        bound_record=None,
+        **_STATE,
+    )
+    (dispatched,) = dispatcher.dispatched
+    return dispatched
+
+
+async def test_the_analysis_of_a_failed_operation_is_shown_the_candidates_implementation():
+    """Entered at the step dispatch the live round calls. Bugs caught: the analysis of a failed
+    play shown nothing of the code the repair will be aimed at, so it can name no file (three
+    rounds of the 2.10 certification, nine failures, no file named); the files read from the
+    tree before the repair rather than the candidate's; or the source handed to the decision
+    too, which reads the analysis and would carry the whole implementation for nothing."""
+    analysis = await _step("data.analyze_failure", "data", _envelope())
+    decision = await _step("governance.correction_decision", "lead", _envelope())
+
+    assert analysis.inputs["candidate_sources"] == [
+        {"path": "src/map.py", "content": TREE["src/map.py"]},
+        {"path": "src/menu.py", "content": TREE["src/menu.py"]},
+    ]
+    assert "candidate_sources" not in decision.inputs
+
+
+async def test_the_analysis_of_a_task_that_authors_its_files_is_shown_no_candidate_source():
+    """Bug caught: a web build's qa failure, whose own emission is already in its evidence,
+    handed the whole implementation as well."""
+    envelope = dataclasses.replace(_envelope(), task_type="qa.test")
+
+    analysis = await _step("data.analyze_failure", "data", envelope)
+
+    assert "candidate_sources" not in analysis.inputs
+
+
+@pytest.mark.parametrize(
+    ("tree", "expected"),
+    [
+        (
+            {"src/map.py": "x" * 30_000, "src/menu.py": "y" * 30_000},
+            [
+                {"path": "src/map.py", "content": "x" * 30_000},
+                {"path": "src/menu.py", "chars": 30_000, "shown": False},
+            ],
+        ),
+        (
+            {"src/map.py": "def open_map():\n    return False\n"},
+            [
+                {"path": "src/map.py", "content": "def open_map():\n    return False\n"},
+                {"path": "src/menu.py", "in_tree": False},
+            ],
+        ),
+    ],
+    ids=["a file past the limit is named, not cut", "a file the tree lacks is named"],
+)
+def test_the_candidate_source_names_what_it_does_not_show(tree, expected):
+    """Bugs caught: a file cut part-way, so the analysis reads half a function as the whole; or a
+    file the plan names and the tree lacks dropped silently, when its absence may be the
+    failure."""
+    from squadops.cycles.failure_evidence import operation_candidate_sources
+
+    inputs = {"implementation_artifacts": SURFACE, "acceptance_workspace_files": tree}
+
+    assert operation_candidate_sources("qa.run_remote_operation", inputs) == expected
+
+
+def test_an_operations_console_is_shown_by_its_end_and_its_json_by_its_head():
+    """Entered at ``build_failure_evidence``. Bug caught: the console shown by its first 1500
+    characters, which are the tool's start-up lines, so the line the candidate wrote that names
+    the cause is never read (round 3 of the 2.10 certification's rehearsal)."""
+    from squadops.cycles.failure_evidence import SNIPPET_CHARS, build_failure_evidence
+
+    console = "start-up line\n" * 400 + "Map: prompt never created\n"
+    play_log = json.dumps({"steps": ["opened"], "padding": "z" * 3000})
+    result = TaskResult(
+        task_id="t",
+        status="FAILED",
+        outputs={
+            "artifacts": [
+                {
+                    "name": "console.txt",
+                    "content": console,
+                    "media_type": "text/plain",
+                    "type": "remote_operation_evidence",
+                },
+                {
+                    "name": "play_log.json",
+                    "content": play_log,
+                    "media_type": "application/json",
+                    "type": "remote_operation_evidence",
+                },
+            ]
+        },
+    )
+
+    shown = build_failure_evidence(_envelope(), result, prior_plan_deltas_count=0)
+
+    console_row, log_row = shown["rejected_artifacts"]
+    assert console_row["content_snippet"].endswith("Map: prompt never created\n")
+    assert console_row["content_snippet"].startswith(
+        f"[the last {SNIPPET_CHARS} of {len(console)} characters]\n"
+    )
+    assert console_row["size"] == len(console)
+    assert log_row["content_snippet"] == play_log[:SNIPPET_CHARS]

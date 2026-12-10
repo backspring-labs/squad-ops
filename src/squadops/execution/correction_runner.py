@@ -65,6 +65,7 @@ from squadops.cycles.failure_evidence import (
     build_failure_evidence,
     compose_failure_trigger,
     mark_contested_rows,
+    operation_candidate_sources,
     prior_emission_history,
 )
 from squadops.cycles.interface_conformance import detect_interface_drift
@@ -1510,6 +1511,13 @@ class CorrectionRunner:
             # overrides arrive on their own keys above (#110).
             "resolved_config": cycle.resolved_config(),
         }
+        # #3521: the analysis of a failed operation is shown the candidate's implementation, the
+        # files the repair it steers is aimed at. Only the analysis: the decision reads the
+        # analysis, and the repair is handed the files by its own route.
+        if _CORRECTION_STEP_OUTPUT_BUCKET.get(task_type) == "analysis":
+            sources = operation_candidate_sources(envelope.task_type, envelope.inputs or {})
+            if sources:
+                corr_inputs["candidate_sources"] = sources
         if analysis_outputs:
             corr_inputs["failure_analysis"] = analysis_outputs
             _attach_refuted_claims(
