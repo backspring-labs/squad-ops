@@ -4905,6 +4905,43 @@ class TestProgressAwareTermination:
         ]
         assert "correction_termination" in stored_types
 
+    async def test_a_played_failure_that_repeats_is_repaired_again_whatever_its_candidate(
+        self, cycle
+    ):
+        """#3520, entered at ``run_correction_protocol``. Bug caught: a played assertion of the
+        approved change's criterion, failing again after one repair, ended as a plan defect
+        because both decisions answered the diagnostic field their prompt presses for. Every run
+        of the 2.10 certification's rehearsal ended so after one repair, each with its cause in
+        the candidate's own code. The control is the test above: the same repeat on a task that
+        authors its own suite still terminates."""
+        import dataclasses
+
+        runner = self._runner()
+        self._wire_steps(runner, "tighten_acceptance")
+        state: dict = {}
+        played = dataclasses.replace(self._envelope(), task_type="qa.run_remote_operation")
+
+        for attempt in (0, 1, 2):
+            await runner.run_correction_protocol(
+                run_id="run_001",
+                cycle=cycle,
+                envelope=played,
+                result=self._failed_result(),
+                correction_attempts=attempt,
+                prior_outputs={},
+                all_artifact_refs=[],
+                stored_artifacts=[],
+                completed_task_ids=[],
+                plan_delta_refs=[],
+                signature_state=state,
+                correction_budget=3,
+            )
+
+        stored_types = [
+            call.args[0].artifact_type for call in runner._artifact_vault.store.call_args_list
+        ]
+        assert "correction_termination" not in stored_types
+
     async def test_candidate_none_never_terminates(self, cycle):
         runner = self._runner()
         self._wire_steps(runner, "none")

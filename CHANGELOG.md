@@ -14,6 +14,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   first, up to 48,000 characters, with a file cut or not shown saying so; the console is shown with its repeated
   lines collapsed, by its head and its tail; and a screenshot or other base64 evidence is named with its size.
   `scripts/dev/replay_play_analysis.py` replays a stored round's analysis with the change.
+- **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
+  correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
+  plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
+  so in every implementation run of the 2.10 certification's rehearsal (five runs) a play got one in-run repair,
+  with the cause in the candidate's code each time. An operation's assertions are the approved change's criteria,
+  so their repeat is now repaired again until the attempt cap. `scripts/dev/replay_plan_defect_rule.py` reads stored
+  terminations through the rule as it is now.
 - **The pre-push held-out scan read main's own content when a branch merged main** (#3528). A fast-forward was
   scanned from the branch's last push to its new head, and after a merge of main that range holds everything main
   added in between. On 2026-12-08 a branch that merged 81 of main's commits was refused for a marker whose stored

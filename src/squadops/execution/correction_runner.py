@@ -104,7 +104,7 @@ from squadops.execution.product_suite import RETEST_SUITE_KEY
 from squadops.sandbox.models import RevisionOrigin, WorkspaceRevision
 from squadops.stacks.scaffold import error_seam_instructions, model_surface_instructions
 from squadops.tasks.models import TaskEnvelope, TaskResult, TaskResultStatus
-from squadops.tasks.task_types import TaskType
+from squadops.tasks.task_types import TaskType, runs_an_operation
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -845,12 +845,23 @@ class CorrectionRunner:
                 )
             )
 
+        if runs_an_operation(envelope.task_type) and carried_failures(prev_sig, current_sig):
+            logger.info(
+                "plan_defect terminal not applied: task=%s runs an operation, and its carried "
+                "failures %s are the approved change's criteria; it is repaired again until the "
+                "attempt cap (#3520)",
+                envelope.task_id,
+                render_signature(carried_failures(prev_sig, current_sig)),
+            )
         if should_terminate_plan_defect(
             prev_sig,
             current_sig,
             prev_candidate,
             candidate,
             decision_declared=decision_is_declared(cycle.resolved_config()),
+            # #3520: an operation's assertions are the approved change's criteria, fixed before
+            # development, so a repeat is repaired again until the attempt cap.
+            criteria_frozen=runs_an_operation(envelope.task_type),
         ):
             termination = CorrectionTermination(
                 reason=CorrectionTerminationReason.PLAN_DEFECT,
