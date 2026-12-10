@@ -31,8 +31,8 @@ plan carries the ruling out (D11):
 - **The simulator-score step stays future feature design.**
 - **It merges as proposed and unnumbered.** Accepting it and building it are separate decisions.
 - **What changed in the text:** the intake check and the ledger below are rewritten for 2026-12-10. In the body,
-  each of the operator's agents is named by its role, and the operator's repository by what it is. Nothing else
-  of the owner's text is changed.
+  each of the operator's agents is named by its role, and the operator's repository by what it is. One label in
+  §6.4 is reworded. Nothing else of the owner's text is changed.
 
 ## Intake check
 
@@ -463,7 +463,7 @@ The public ladder is nonstationary: the opponent population, match selection, sk
 
 **Controls:** Same rules/engine revision, seeded opponent cohorts, scoring, starting controller, human approval rules, clock window, resource ceiling and output artifact contract. Repeat with several independent runs or starting seeds and randomize arm order; a single head-to-head is a case study, not an estimate of universal agent superiority.
 
-**Primary comparative measures:** held-out tactical effectiveness, total human interventions, time and spend per accepted improvement, and reproducibility. Secondary: diagnosis accuracy, failed attempts, regression count, transfer to unseen opponent families and memory-use effectiveness.
+**Primary comparative measures:** held-out tactical effectiveness, total human interventions, time and spend per accepted improvement, and reproducibility. Also measured: diagnosis accuracy, failed attempts, regression count, transfer to unseen opponent families and memory-use effectiveness.
 
 **Decision:** Report effects and uncertainty without forcing a squad win. If the squad loses or costs more, retain evidence of organizational bottlenecks and formulate targeted framework experiments under existing approval gates.
 
