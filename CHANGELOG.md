@@ -6,6 +6,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **A plan that doesn't parse is refused at the framing gate and re-rolled** (#3513, its framing half). The framing
+  gate deferred a plan that didn't parse to the dispatch-time net, so it promoted a plan that couldn't run, and a
+  Campaign's plan-review tier read it as naming no file and asked the supervisor. It is now refused with the parser's
+  message, like every other mechanical refusal there, and the framing re-rolls told what broke.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
