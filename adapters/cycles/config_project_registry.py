@@ -130,6 +130,10 @@ class ConfigProjectRegistry(ProjectRegistryPort):
     async def get_initialization(self, project_id):
         return None
 
+    async def project_history(self, project_id):
+        # The config provider changes no record, so it holds no events.
+        return []
+
     async def get_inherited_baseline(self, project_id):
         raise InheritedBaselineNotFoundError(
             f"Project {project_id} is a sample application: it has no inherited baseline"

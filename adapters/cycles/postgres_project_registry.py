@@ -37,6 +37,7 @@ from squadops.projects.development_configuration import (
 )
 from squadops.projects.initialization import ProjectInitialization
 from squadops.projects.models import (
+    ProjectEvent,
     ProjectLifecycleStatus,
     ProjectOwnership,
     ProjectProvenance,
@@ -819,6 +820,28 @@ class PostgresProjectRegistry(ProjectRegistryPort):
                 now,
             )
         return document, False
+
+    async def project_history(self, project_id: str) -> list[ProjectEvent]:
+        """The record's events in the order they were applied: by the version each left, then by
+        time, since every write bumps the version under the record's row lock."""
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT operation, record_version, actor, idempotency_key, detail, recorded_at "
+                "FROM project_record_events WHERE project_id = $1 "
+                "ORDER BY record_version, recorded_at, event_id",
+                project_id,
+            )
+        return [
+            ProjectEvent(
+                operation=r["operation"],
+                record_version=r["record_version"],
+                actor=r["actor"],
+                recorded_at=r["recorded_at"],
+                idempotency_key=r["idempotency_key"],
+                detail=dict(r["detail"]),
+            )
+            for r in rows
+        ]
 
     async def source_syncs(self, project_id: str) -> list[dict]:
         async with self._pool.acquire() as conn:

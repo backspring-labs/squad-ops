@@ -17,6 +17,7 @@ from squadops.projects.registration import ProjectRegistration
 if TYPE_CHECKING:
     from squadops.projects.contribution import Contribution
     from squadops.projects.initialization import ProjectInitialization
+    from squadops.projects.models import ProjectEvent
     from squadops.projects.workspaces import SourceMapping
 
 
@@ -210,3 +211,8 @@ class ProjectRegistryPort(ABC):
     async def get_initialization(self, project_id: str) -> ProjectInitialization | None:
         """The Project's initialization, or ``None`` for a Project that wasn't initialized here: an
         existing product, or a sample application."""
+
+    @abstractmethod
+    async def project_history(self, project_id: str) -> list[ProjectEvent]:
+        """The Project's events, oldest first (SIP-0112 FR-14, E.4.5): every change the registry
+        made to its record. A provider that records no changes holds none for any Project."""

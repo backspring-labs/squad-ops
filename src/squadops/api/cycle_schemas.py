@@ -610,6 +610,27 @@ class SourceSyncResponse(BaseModel):
     replayed: bool = False
 
 
+class ProjectEventResponse(BaseModel):
+    """One change to a Project Record (SIP-0112 FR-14, E.4.5)."""
+
+    operation: str
+    record_version: int
+    actor: str
+    recorded_at: datetime
+    idempotency_key: str | None = None
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProjectHistoryResponse(BaseModel):
+    """A Project's history: its record's current version and every change that led to it,
+    oldest first (SIP-0112 E.4.5). A writer refused for a stale version reads what changed
+    here before it tries again."""
+
+    project_id: str
+    record_version: int
+    events: list[ProjectEventResponse]
+
+
 class IntegrationCheckRequest(BaseModel):
     """The integration check a Campaign's draft makes (SIP-0112 H.30, #2862)."""
 
