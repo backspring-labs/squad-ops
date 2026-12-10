@@ -1,7 +1,11 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 1, 2026-12-10. SquadOps's half.** The operator's half joins it before the gate. Nothing
-here is decided: the gate (§5) is the owner's.
+**Status: DRAFT, revision 2, 2026-12-10. SquadOps's half, with the worker's host read.** The operator's half joins
+it before the gate. Nothing here is decided: the gate (§7) is the owner's.
+
+- **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
+  reading of its code for rows 7, 21 and 22, the two designs' paths, the held-out sweep, and the lanes' draft
+  recommendations for the gate's items 3 to 5.
 
 - **What it is:** the 2.11 plan's first deliverable (`docs/plans/2-11-0-plan.md` §1; #3531). One row per operation
   an operator's crew must run without a lane, with what serves it today, what is missing, and what is read to call
@@ -121,9 +125,9 @@ need a lane today for at least part of the operation.
 | Interface | `GET /api/v1/models` and `/models/pulled` (`api/routes/cycles/models.py:42`, `:84`); `GET /health/host` (`platform_health.py:68`); `GET /api/v1/workers` (`api/routes/worker_readings.py:90`); `GET /api/v1/box/lease` (`api/routes/box.py:49`) |
 | Repository | SquadOps |
 | Identity | `cycles:read`, `workers:read`, `campaigns:read`: all held by `campaign-supervisor` and `campaign-triage` |
-| Needs a lane today | **Yes, for one thing:** the hours a worker will accept work are a file on the worker's host, served to no one. A Campaign that needs a play outside them is refused, and the reason is read from the worker's log |
+| Needs a lane today | **Yes, for one thing:** the hours a worker will accept work are two settings in a file on the worker's host. Only the owner sets them, the worker reads them once at its start, and its registration sends the runtime its platform, tool versions and operations and no window. So `GET /api/v1/workers` can't show it (the MacBook lane's reading, 2026-12-10) |
 | Live reading | 200 on each: 11 models in the registry, 2 pulled; the host's verdicts for disk, memory and board temperature; one worker, `health: offline` beside `reported_status: online`, last heartbeat 2026-12-09 (stopped at the cut, as recorded). The reading's fields include what the worker holds and its recent refusals. The crew reads `/health/host` only (the operator-repository lane, 2026-12-10) |
-| Remediation | #3533: the worker's lifecycle, which includes its window being readable through the worker's reading. The crew reads the models and the workers before it launches |
+| Remediation | #3533: the worker's lifecycle, which includes its window being readable through the worker's reading. The worker already reports the place it holds as a fact beside its tool versions, and the window can be carried the same way. The crew reads the models and the workers before it launches |
 | Closed when | Before exercise C's first launch, the crew's record shows the worker's window and health read through the API, with no message to a lane |
 | Blocks | C |
 | Accountable | The MacBook lane (the worker); the crew (its reads) |
@@ -168,7 +172,7 @@ need a lane today for at least part of the operation.
 | Identity | `campaigns:supervise`, as `campaign-supervisor` |
 | Needs a lane today | No |
 | Live reading | From the control log: 157 rulings under the role. 13 of them, all on the crew's own 16 Campaigns, came from a second supervisor-role identity in 2026-10-26 to 2026-11-02. Its time from a submission to its ruling is in §4 |
-| Remediation | None |
+| Remediation | None. On the crew's side a ruling goes out through a review client that is separate from the client that creates a Campaign, and its broker refuses a ruling that has no signed review bound to it by digest (the operator-repository lane's reading of its code) |
 | Closed when | Already. The exercises read its latency |
 | Blocks | No |
 | Accountable | The crew |
@@ -182,7 +186,7 @@ need a lane today for at least part of the operation.
 | Repository | SquadOps |
 | Identity | `cycles:read` |
 | Needs a lane today | **Yes, for the tool's own failures.** A play that never started, a lost tool connection and a crash are in the worker's log on its host, and nowhere the runtime serves |
-| Live reading | The deploy's records since 2026-11-28: 316 plays settled, half inside 83 seconds and nine in ten inside 98. The MacBook lane's reading of what the worker's log holds beyond that is owed |
+| Live reading | The deploy's records since 2026-11-28: 316 plays settled, half inside 83 seconds and nine in ten inside 98. **What only the worker's host log holds, 2026-11-27 to 2026-12-08** (the MacBook lane's reading): 504 lines of the identity provider not answering, between 2026-11-30 and 2026-12-06, cause unread (#3554); 78 session calls that got no answer, 52 of them heartbeats; one start-up reset refused because the tool had replaced itself with a newer version; one play stopped by a cancel; no crash |
 | Remediation | #3536 for the read; #3533 for the worker reporting its own failures in its reading |
 | Closed when | A fault injected into the tool during a guided run is named by the crew from the API alone |
 | Blocks | C |
@@ -211,9 +215,9 @@ need a lane today for at least part of the operation.
 | Interface | A Campaign with a pinned suite evaluates its baseline and each cycle's outcome as it runs. Drafting a suite is `scenarios:draft` (`api/routes/scenarios.py:77`). A suite's content (`:115`), its approval (`:130`), an evaluation's evidence (`:145`) and the purge (`:166`) are `scenarios:approve`, held by admin alone. A scenario's surface is an HTTP endpoint or a page (`scenarios/models.py:25-29`): none is a product that is played |
 | Repository | SquadOps |
 | Identity | None exists for it. The reviewing identity is the gate's to approve |
-| Needs a lane today | **Yes, whole.** The held-out plays of a played product were run by a lane's hand on the worker's host, with a script that drives the tool directly. The suite files sit on the deploy's box where any shell reads them |
+| Needs a lane today | **Yes, whole.** The held-out plays of a played product were run by a lane: by hand on the worker's host, or queued by a lane's tool. The suite files sit on the deploy's box where a lane's shell reads them, and the played product's held-out drafts are on the worker's host as well |
 | Live reading | 200 on the suite list (7 suites, by name and digest only). 403 on an evaluation's evidence: "Missing required scopes: ['scenarios:approve']". So an implementing or supervising role can't read a stored suite's content through the API today. The files on disk are the open half |
-| Remediation | #3534 (custody under a reviewing identity) and #3535 (the reviewer's held-out play). Both designs come to the gate |
+| Remediation | #3534 (custody under a reviewing identity) and #3535 (the reviewer's held-out play). The design is `docs/plans/2-11-held-out-evaluation-design.md`, with a baseline sweep of the box: nothing held-out on a surface an implementing identity reads, and three stored play requests that hold a declaration |
 | Closed when | SIP-0113 §10ag's constraints are each read live: the reviewing identity requests a held-out play against an exact commit and retrieves its evidence; an implementing identity is refused at every surface, including logs, artifacts and shared context |
 | Blocks | C |
 | Accountable | The Spark lane (the route and custody); the MacBook lane (the worker's side of the play); the owner (the designs) |
@@ -258,7 +262,7 @@ need a lane today for at least part of the operation.
 | Identity | None exists for it |
 | Needs a lane today | **Yes, whole** |
 | Live reading | 317 deploy records, each written by a script run from a shell on the box (the record names the script) |
-| Remediation | #3532, to the plan's §6 requirements. Its design comes to the gate |
+| Remediation | #3532, to the plan's §6 requirements. The design is `sips/proposed/SIP-Deploy-Route.md` |
 | Closed when | The plan's §6 demonstration: a deploy of an approved revision, a failed deploy, a rollback and a recovery, each by the crew's own route and each on the durable record |
 | Blocks | Graduation |
 | Accountable | The Spark lane; the owner (the design, and each deploy's authorization) |
@@ -272,7 +276,7 @@ need a lane today for at least part of the operation.
 | Repository | SquadOps |
 | Identity | A shell on the host, today |
 | Needs a lane today | **Yes.** After a reboot of the deploy's box, a privileged step for the GPU's device file has been needed, and it is the owner's to run. What else returns by itself is in a lane's notes |
-| Live reading | Not taken: a reboot isn't made for a reading. #3545 asks for one planned reboot followed from the runbook alone |
+| Live reading | Not taken on the box: a reboot isn't made for a reading. #3545 asks for one planned reboot followed from the runbook alone. **The worker's host** (the MacBook lane's reading): it last booted on 2026-11-16, and the worker has never run across a reboot there. A reboot holds at the disk's unlock until the owner logs in |
 | Remediation | #3545 (the runbook, read live once); #3533 (the worker under its service definition) |
 | Closed when | A planned reboot of each host is followed from the runbook by the crew, with the owner's step escalated and nothing else needing a person |
 | Blocks | Graduation, except what is a person's by name |
@@ -354,7 +358,7 @@ remediation, #3532.
 | Repository | SquadOps |
 | Identity | A shell on the host, today |
 | Needs a lane today | **Yes** |
-| Live reading | The worker stopped at the 2.10.0 cut and has stayed stopped: `health: offline` on 2026-12-10. The MacBook lane's reading of the worker's host is owed |
+| Live reading | The worker stopped at the 2.10.0 cut and has stayed stopped: `health: offline` on 2026-12-10. **On its host** (the MacBook lane's reading): the service definition is installed and not loaded, and its settings are an older copy with no window. A play under a locked screen has not been tried since the idle lock was turned off on 2026-11-19. While a person uses the machine a play is refused, by design, and the refusal reaches the runtime. **A worker that stops tells the runtime nothing,** so a deliberate stop reads the same as a crash or a lost connection |
 | Remediation | #3533 for the worker. #3545 for the engine after a reboot. Switching engines stays a privileged act, and the gate says whose |
 | Closed when | The worker returns after its host's reboot, with the host locked and with a person using it, and takes a play, with no session of a lane's open |
 | Blocks | Graduation |
@@ -370,7 +374,7 @@ remediation, #3532.
 | Identity | Each rotation is the owner's to run or approve |
 | Needs a lane today | **Yes.** No credential has a written lifetime. A CLI token lapsed in the middle of a task on 2026-12-08 and a lane read the database from a shell to go on |
 | Live reading | The deploy holds 18 secret-named values; the document's table has 12 rows. The worker's client secret is in the registry and absent from the document. An access token issued in this reading lasts 600 seconds |
-| Remediation | #3546: lifetimes, renewers, and what a client sees. #2760 for the least privilege of the crew's clients |
+| Remediation | #3546: lifetimes, renewers, and what a client sees. #2760 for the least privilege of the crew's clients. The crew's side has its own part under this row: naming an expired credential as one, and its own credentials' lifetimes |
 | Closed when | A token is let lapse during a guided run and the crew's client recovers by itself, or stops with an answer its record names |
 | Blocks | Graduation |
 | Accountable | The Spark lane (the document and the client's answer); the owner (rotations) |
@@ -385,7 +389,7 @@ remediation, #3532.
 | Identity | Reading the lease is `campaigns:read`. Taking it is `box:operate`, which admin alone holds (`auth/models.py`: "grantable to a dedicated operator role") |
 | Needs a lane today | **Yes.** A busy engine still counts as quiet (SIP-0109 §24cu), so nothing keeps another client off the engine while a counted Campaign runs. The window has been kept by a lane asking |
 | Live reading | 200 on the lease's reading as the supervisor. Taking it isn't probed |
-| Remediation | #3541 (isolation enforced), #3530 (two runbooks say something enforces it). **Found here:** the crew's roles hold no scope that takes the lease, so "the lease is the interface both will use" needs a role granted `box:operate`, which is the owner's to grant |
+| Remediation | #3541 (isolation enforced), #3530 (two runbooks say something enforces it). **Found here:** the crew's roles hold no scope that takes the lease, so "the lease is the interface both will use" needs a role granted `box:operate`, which is the owner's to grant. The operator-repository lane proposes a new client for it, apart from its three. The crew's side has its own part under this row too: its admission and transition checks |
 | Closed when | During exercise C, a request to the engine from a client outside the counted Campaign is refused or held, and the record shows it |
 | Blocks | C |
 | Accountable | The Spark lane; the owner (the grant) |
@@ -486,18 +490,79 @@ supervision for the most part. None is a bound: the gate sets those.
 
 | owed | by |
 |---|---|
-| The operator's half of every row, by role and interface | The operator-repository lane, from its own plan keyed to these numbers |
-| Rows 4, 8, 14 and 20 as read on the worker's host, and what the worker's host logs hold | The MacBook lane |
-| A sweep of the logs, artifacts and shared context an implementing identity can reach, for held-out content (row 10) | The Spark lane, with the custody design |
-| The three designs: the deploy route, held-out custody, the reviewer's play | The Spark lane, each as its own document, brought with this matrix |
-| The commissioning's size and cost against the owner's ceiling | Both sides, once the exercises' scopes are proposed |
+| The operator's half of every row, with live readings under each role's own client | **The crew itself,** as the first step of its guided stage under the operator's own plan. That step waits for the owner's word on that side. A lane checks it and doesn't take the readings for it |
+| The crew's ruling latency and its Campaigns' count from its own store, to set beside §5 | The same step |
+| The model traces searched for held-out text | The Spark lane, with the acceptance sweep's structured check |
+| The commissioning's size and cost against the owner's ceiling | Both sides, once the exercises' scopes are ruled |
+
+**No longer owed:** the worker's host (read by the MacBook lane, in rows 4, 8, 10, 14 and 20); the deploy route's
+design (`sips/proposed/SIP-Deploy-Route.md`); the held-out design and the box's baseline sweep
+(`docs/plans/2-11-held-out-evaluation-design.md`).
 
 ## 7. The gate
 
 The gate is the owner's, and it is the only thing that ends the assessment. It brings six decisions, each with one
-recommendation (the plan's §1). This revision brings none of them: the matrix's two halves are joined first.
+recommendation (the plan's §1).
 
-**What the assessment has found so far that the gate will read:**
+| # | decision | where the recommendation is | ready |
+|---|---|---|---|
+| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, nine rows. The worker's lifecycle is #3533, the MacBook lane's | The route: yes. The worker's lifecycle: owed |
+| 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, ten rows | Yes |
+| 3 | The crew's identities on this repository, and main's protection | §7.1 below | A draft: the settings are the owner's |
+| 4 | The scorecard's bounds | §7.2 below | A draft: three bounds have no baseline yet |
+| 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | A draft |
+| 6 | Size and cost against the owner's ceiling | Not drafted | Owed: it needs the crew's half |
+
+### 7.1 Item 3, drafted: who may review and who may merge
+
+**Read on 2026-12-10:** main asks for five checks and no review, keeps an approval after a later push, and
+restricts nobody from merging. The lanes work under the owner's account.
+
+**Recommended:**
+
+| setting | value | why |
+|---|---|---|
+| The crew's implementing identity | No write access. It works from a fork | An identity that can't push to the repository can't merge, whatever a check misses |
+| The crew's reviewing identity | The least access under which its approval counts | A review by an identity that didn't write the change, on the record |
+| A pull request from the crew | Needs that approval on its last commit, and a later push voids it | The review is bound to the exact commit |
+| Who updates main | The owner's account alone, through the ladder and exercise D | The plan's D10: the owner approves each merge until graduation |
+| The lanes' own pull requests | Unchanged until the handover: the owner's account merges on green | The lanes can't review each other on the record, and the plan doesn't ask them to |
+| Changes to the checks, the workflows, the auth code and the deploy route | The owner's approval always, by a code-owners entry | These are what the other settings stand on |
+
+- **It is read live at rung 1:** a push after the review is shown to void it, and the implementing identity is
+  shown unable to merge. Nobody probes it before then.
+- **Who may move a SIP's status** is the same decision: the maintainer flag enforces nothing (row 16).
+
+### 7.2 Item 4, drafted: the scorecard's bounds
+
+Each is set from §5's baseline, or it is named as having none.
+
+| measure | recommended bound | from |
+|---|---|---|
+| Supervision latency: a submission to its ruling | Nine in ten inside 5 minutes, and none overdue | Nine in ten inside 104 to 172 seconds in the record; overdue 5 times in 323 rulings |
+| Hours of the box per accepted increment | No more than twice the successful baseline for the product's kind: 1.1 hours played, 1.3 hours web | 0.55 and 0.67 hours in the record |
+| A play | Nine in ten inside 2 minutes | Nine in ten inside 98 seconds |
+| Review latency on an engineering change | **No bound yet.** Read on rungs 1 to 3, and set at the 2.11.0 floor | No such review has happened |
+| Model consumption per accepted outcome | **No bound yet.** Read in exercise A, once a Campaign's total is served (#3536) | Not in the registry |
+| The crew's spending | The owner's ceiling, read by the owner | The plan |
+
+### 7.3 Item 5, drafted: the exercises' scopes
+
+| exercise | recommended scope | why |
+|---|---|---|
+| A | One Campaign of one increment on the certification's product, launched, supervised and closed by the crew, with a lane watching and not acting | The crew has never supervised a Campaign of a played product (row 5) |
+| B | **A web product,** with an approved suite pinned, 8 to 12 hours, at least two accepted increments | The record's one unattended Campaign of that length was a web product's. A web product's independent evaluation exists today, so B doesn't wait for the reviewer's play |
+| C | The certification's third attempt, on the played product, after the reviewer's play is read live | The plan's D2 |
+| D | A deficiency the crew finds in the evidence of A, B or C | The plan |
+
+**Promoted to blockers of B, if B is ruled a web product's:**
+- **#2997:** a second Campaign on a product knows none of the pages an earlier Campaign added. Every web product
+  in the registry has had earlier Campaigns, so B is that case.
+- **#2782:** a page hidden by a stylesheet reads as rendered. It makes an independent verification read wrong in
+  the direction that credits work that isn't there.
+
+## 8. What the assessment has found
+
 - **Eighteen of twenty-five operations need a lane today.** Fifteen are at the foundation stage: the crew does no
   part of them.
 - **The largest three are whole operations with no interface at all:** deploying (rows 13 and 18), an independent
@@ -505,5 +570,10 @@ recommendation (the plan's §1). This revision brings none of them: the matrix's
 - **The crew has never supervised a Campaign of a played product.** Its 16 Campaigns were of web products, in
   2026-10 and 2026-11.
 - **Exercise B's length has one precedent in the record, on a web product, and none on a played one** (§5).
-- **A new owner's grant is needed for isolation:** a role of the crew's holding `box:operate` (row 22).
-- **Five gaps had no issue and now do:** #3545 to #3549.
+- **A new owner's grant is needed for isolation:** a client of the crew's holding `box:operate` (row 22).
+- **Held-out material is in three places it shouldn't rest:** a lane-readable directory on the box, a copy on the
+  worker's host, and three stored play requests.
+- **The worker has never run across a reboot of its host, and its service definition isn't loaded.**
+- **The 2.10 rehearsal's stored rounds show the last analysis reading the play before it** (#3557, not yet traced
+  in the code). It bears on the plan's §2: two of the repair fixes assume the repeat was real.
+- **Eight gaps had no issue and now do:** #3545 to #3549, #3552, #3554 and #3557.
