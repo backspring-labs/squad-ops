@@ -12,6 +12,7 @@ it before the gate. Nothing here is decided: the gate (§7) is the owner's.
 
 - **Revision 4** adds what #2760 found about the crew's clients, read by the operator-repository lane from its
   code on 2026-12-10: one role to remove (row 21) and where the clients' definitions and keys are kept (row 14).
+  It also adds one repository setting to the gate's item 3 (§7.1), for #3526.
 
 - **What it is:** the 2.11 plan's first deliverable (`docs/plans/2-11-0-plan.md` §1; #3531). One row per operation
   an operator's crew must run without a lane, with what serves it today, what is missing, and what is read to call
@@ -534,6 +535,7 @@ restricts nobody from merging. The lanes work under the owner's account.
 | Who updates main | The owner's account alone, through the ladder and exercise D | The plan's D10: the owner approves each merge until graduation |
 | The lanes' own pull requests | Unchanged until the handover: the owner's account merges on green | The lanes can't review each other on the record, and the plan doesn't ask them to |
 | Changes to the checks, the workflows, the auth code and the deploy route | The owner's approval always, by a code-owners entry | These are what the other settings stand on |
+| Workflows may open pull requests ("Allow GitHub Actions to create and approve pull requests") | On. Read off on 2026-12-10 | #3526: the weekly dependency refresh pushes a branch and waits for someone to open it, and 13 went unopened in three months. With the setting on, the workflow opens the pull request and starts CI on it. It gives a workflow no way to merge: main's checks and the rows above still hold |
 
 - **It is read live at rung 1:** a push after the review is shown to void it, and the implementing identity is
   shown unable to merge. Nobody probes it before then.
