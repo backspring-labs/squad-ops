@@ -14,6 +14,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   first, up to 48,000 characters, with a file cut or not shown saying so; the console is shown with its repeated
   lines collapsed, by its head and its tail; and a screenshot or other base64 evidence is named with its size.
   `scripts/dev/replay_play_analysis.py` replays a stored round's analysis with the change.
+- **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP
+  client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,
+  and a call sent as the runtime closed it got no answer: twice in 16 hours on the Mac. A heartbeat survives that; a
+  claim's or a result's lost answer costs a play. The pool now drops an idle connection after 2 s.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,

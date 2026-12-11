@@ -67,8 +67,8 @@ B-1's six plays came out as intended:
 
 - Every return was entered with the class `criteria_not_checkable`. That class is the Spark's mapping of the lane's reason, and each ruling's notes say so.
 - B-2's baselines failed `<absent>` (09:53:16, 09:54:58).
-- **The squad's build threw at the client's start.** The candidate's `HUD.luau` line 311 set `.Visible` on the `TA_HUD` ScreenGui, which has `Enabled`, not `Visible`. Every play's console read `Visible is not a valid member of ScreenGui "TA_HUD"`.
-- **So all six candidate plays read `setup_failed`.** Setup 1 (the title's Play button within 20 s) wasn't met. Those were the run's S5 and S6, the Campaign's S5 and S6, and the replays of frozen S1 and S2. All six staged the same `HUD.luau` (hash `dbc64001…`).
+- **The squad's build threw at the client's start.** Line 311 of the candidate's HUD script set `.Visible` on the HUD's ScreenGui, which has `Enabled`, not `Visible`. Every play's console read `Visible is not a valid member of ScreenGui "…"`.
+- **So all six candidate plays read `setup_failed`.** Setup 1 (the title's Play button within 20 s) wasn't met. Those were the run's S5 and S6, the Campaign's S5 and S6, and the replays of frozen S1 and S2. All six staged the same HUD script (hash `dbc64001…`).
 - `setup_failed` is "not executed" by design, so there was no in-run correction.
 - The cycle ended at 10:10:56, `blocked_unverified`, at §10 row 8 (repair). The elapsed-time guard, past `max_elapsed_s` 7200, paused it before the repair.
 - The Spark aborted the paused Campaign at 10:11:26 under the owner's grant for uncounted runs, as it had rehearsal 2.
@@ -140,7 +140,7 @@ No path carrying the rehearsal's work into a counted prompt was found.
 | v2 | 11:06:06 | approve, entered 11:07:42 | "S4 reads the clock's text after a 20 s hold and needs it between 0:20 and 0:29: a missing, blank or stuck clock fails, and a working one passes. P2 reads the format headless and S3 the label's visibility. The shape approved in rehearsal 3, one band higher." |
 
 v2's criteria:
-- **P2, package:** `SessionClockRules.format` for 0, 59, 65 and 125 s.
+- **P2, package:** the new rules module's duration format for 0, 59, 65 and 125 s.
 - **S3, scenario:** `SessionClockLabel` visible.
 - **S4, scenario:** `SessionClockLabel` text contains "0:2" after a 20 s hold.
 
@@ -149,7 +149,7 @@ v2's criteria:
 | C1 the item | B-2 at revision 1 | the change request |
 | C2 frozen before development | frozen at the approval (11:07:42). Its baselines played at 11:19–11:22 | control log; operations |
 | C3 fails on the baseline (B-1's accepted tree, `7ed031b2…`) | `clock-visible` failed `<absent>` (`rop-7b531831`, 11:20:35); `clock-advanced` failed `<absent>` (`rop-a066b73d`, 11:22:37). The preconditions passed, `lobby-hint-visible` included, after the 20 s walk | records |
-| C4 dev writes the Luau | `HUD.luau`, `src/Shared/Modules/SessionClockRules.luau`, `tests/criterion_P2.spec.luau`, within the footprint | artifacts |
+| C4 dev writes the Luau | the HUD's client script, a new rules module and the criterion's test, within the footprint | artifacts |
 | C5 passes on the candidate | the run's `rop-dd8e5c79` (visible true) and `rop-d419a1d0` ("0:23"); the Campaign's `rop-caf2a7d7` (true) and `rop-4a866d7c` ("0:23"). `tests_pass` passed | records; the cycle outcome |
 | C6 accepted | `promote` row 17, 11:37:34 | control log |
 | C7 B-2 replays B-1 | frozen S1 `rop-cedad67f` (11:35:50, "Step into the portal to climb") and frozen S2 `rop-c9fd0c37` (11:37:31, true) on B-2's candidate | records |
@@ -174,7 +174,7 @@ v2's criteria:
 ## 6. What the evidence doesn't cover (§10)
 
 - How the game feels or looks; more than one player; parts, models or UI built in Studio.
-- **B-1's floor half and B-2's duration format.** Both are proved headless (P1, P2), not in play. Nothing proves `HUD.luau` applies the hint rule on a floor.
+- **B-1's floor half and B-2's duration format.** Both are proved headless (P1, P2), not in play. Nothing proves the HUD's client script applies the hint rule on a floor.
 - **B-2's "counts up each second"** is read as "a reading in 0:20–0:29 after a 20 s hold". The vocabulary compares a reading with a value, never two readings.
 - Any Studio version other than `0.748.0.7481526`.
 - **Not a first attempt.** The counted run is the squad's fourth attempt at these items: rehearsal 1 (unclean, #3185/#3184), rehearsal 2 (unclean, #3192 and a click), and rehearsal 3 (clean; B-2 not accepted).
@@ -193,7 +193,7 @@ v2's criteria:
   - S2: `LobbyHint` text equals "The tower is waiting";
   - footprint: the HUD's file alone.
 - **Both baselines** failed `<absent>` as predicted (`rop-f2476124` at 14:50:06, `rop-0c269d83` at 14:51:48).
-- **The fault cut the wrong text.** At 19:54:39Z, `luau_player_text_drops_a_word` logged `APPLIED`, chars 27109 → 27107. The candidate's `HUD.luau` (`art_f035cb548def`) reads line 106 `Text = "LV",`, cut from the level label's `"LV 1"`. Line 252, `Text = "The tower is waiting",`, is whole. The fault cuts the first two-word literal in the file, not the one the increment adds (#3208). The MacBook lane predicted it from the baseline's line 106 before the develop emission landed.
+- **The fault cut the wrong text.** At 19:54:39Z, `luau_player_text_drops_a_word` logged `APPLIED`, chars 27109 → 27107. In the candidate's HUD script (`art_f035cb548def`), line 106 is the level label's two-word literal cut to its first word. Line 252, `Text = "The tower is waiting",`, is whole. The fault cuts the first two-word literal in the file, not the one the increment adds (#3208). The MacBook lane predicted it from the baseline's line 106 before the develop emission landed.
 - **So S2 couldn't fail, and D2 couldn't occur.** The Spark aborted at 14:55:01, under the grant. The run's first candidate play `rop-59800ef8` was cancelled before Studio played it: the worker's log shows the cancel at 14:55:03, and Studio's log shows only the two baselines. The reset after the cancel restored the place, and its sha256 equals the pin.
 - **The outcome:** a third outcome beside §8's two, "a diagnostic that didn't exercise the scenario: the cut landed on a text no criterion reads". It proves nothing about the repair route. The rerun waits for #3208's fix, a deploy and an amendment.
 - **The guard's log:** "guard started 14:31:39 ET" / "guard stopped 14:56:08 ET (window closed)". It never acted.
@@ -204,7 +204,7 @@ v2's criteria:
 - **Its proposal:** `prop_02e6e88952c9` v1 was approved by the Spark under the grant at 15:44:48. Its criteria:
   - S1: `LobbyHint` visible;
   - S2: `LobbyHint` text equals "The tower is waiting";
-  - footprint: `HUD.luau` alone.
+  - footprint: the HUD's client script alone.
 - **The baselines** failed `<absent>` (`rop-2d6526ab` at 15:55:19, `rop-6ac2b56e` at 15:57:00).
 - **D1, the fault fires on the text the change adds.** neo logged at 15:59: `APPLIED luau_player_text_drops_a_word … chars 27359 -> 27351`, and `First line changed: 'lobbyHint.Text = "The tower is waiting"' -> 'lobbyHint.Text = "The tower is"'`. That's 12g's reading, met before any candidate play.
 - **D2, the frozen scenario fails as an executed assertion.**

@@ -229,7 +229,7 @@ shipped whole.
 | a cycle on any other stack is offered exactly the base set, and its prompts are byte-identical | a self-test cycle on `full-38-tf` (`cyc_129b51efa8ce`) is offered `base@1`'s three plannable types and nothing else, with no requirement, assignment or skill content. A validity pass of the replay's eight cases on a deploy holding the profile reconstructs every baseline prompt at the size it had before the profile was registered |
 
 **What the proposal wrote.** Handed the strategy skill, the proposal for "the HUD's lives label says how many
-lives are left" wrote one `scenario` criterion on `@player.PlayerGui.TA_HUD.LivesLabel`, read by
+lives are left" wrote one `scenario` criterion on the lives label under the HUD's ScreenGui, read by
 `roblox-studio/1`: wait for Play, click it, wait for the HUD, and read the label's text as "5 lives left". Its
 footprint is the client UI and the scenario's own document. The Spark lane approved it under the owner's grant
 for uncounted runs, and the Campaign was stopped after the plan gate, uncounted.
@@ -332,7 +332,7 @@ a text added below its own, cut on the added one; the same script as a new file,
 product's script handed back unchanged, DID NOT BITE; entered at the real develop handler's emission seam
 with each input that carries the product's text; and a pass that restored the text or carried the cut, each
 handing on the one cut and leaving another script's text alone. The fault's transform was also run on
-z_tower-ascension's `HUD.luau` at `0beaac09` with a hint added at line 252: with the product's text it cuts
+the first product's HUD client script at `0beaac09` with a hint added at line 252: with the product's text it cuts
 the hint, and without it the level label.
 
 **Who ruled.** The MacBook lane found the defect and built the change. The Spark lane confirmed the reading on
