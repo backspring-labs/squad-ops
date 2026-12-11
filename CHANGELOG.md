@@ -17,6 +17,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
 
 ### Fixed
+- **The analysis of a failed play is shown the candidate's source, and the console without its repeats** (#3521,
+  SIP-0117 R5.53). The repair of a failed play is aimed at the plan's implementation, and the analysis that steers it
+  was shown none of it, with the console's first 1500 characters. In three rehearsal rounds of the 2.10
+  certification it named no file nine times, and each repair kept its build's fault. The analysis of a failed
+  operation is now shown the implementation files as the candidate tree holds them, the ones the evidence names
+  first, up to 48,000 characters, with a file cut or not shown saying so; the console is shown with its repeated
+  lines collapsed, by its head and its tail; and a screenshot or other base64 evidence is named with its size.
+  `scripts/dev/replay_play_analysis.py` replays a stored round's analysis with the change.
 - **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP
   client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,
   and a call sent as the runtime closed it got no answer: twice in 16 hours on the Mac. A heartbeat survives that; a

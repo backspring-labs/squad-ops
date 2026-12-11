@@ -1,0 +1,15 @@
+# SIP-0117 R5.53 (#3521): the analysis of a failed play is shown the candidate's source, the files the
+# evidence names first, and an operation's console with its repeated lines collapsed.
+checks:
+  - id: "3521-the-analysis-reads-the-candidates-source"
+    what: the runtime shows the analysis of a failed operation the implementation files the evidence names first, and a console whose repeated lines are collapsed (SIP-0117 R5.53)
+    container: squadops-runtime-api
+    code: |
+      from squadops.cycles.failure_evidence import evidence_snippet, operation_candidate_sources
+      tree = {"src/a.luau": "a" * 50, "src/b.luau": "b" * 10}
+      inputs = {"implementation_artifacts": list(tree), "acceptance_workspace_files": tree}
+      sources = operation_candidate_sources("qa.run_remote_operation", inputs, "raised in src/a.luau")
+      console = "".join(f"asset {n} refused\n" for n in range(9))
+      art = {"type": "remote_operation_evidence", "media_type": "text/plain"}
+      print([s["path"] for s in sources], evidence_snippet(art, console).strip())
+    expect: "['src/a.luau', 'src/b.luau'] asset 0 refused  [and 8 more like it]"
