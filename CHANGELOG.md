@@ -29,6 +29,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,
   and a call sent as the runtime closed it got no answer: twice in 16 hours on the Mac. A heartbeat survives that; a
   claim's or a result's lost answer costs a play. The pool now drops an idle connection after 2 s.
+- **The doctor reads whether the memory watchdog runs beside TensorFold** (#3578). The watchdog's host unit is
+  installed by a deliberate step that needs sudo, and nothing read the result: the Spark served on TensorFold from
+  2026-10-13 with the unit never installed while the runbook said it was always on. `squadops doctor` now fails
+  the `memory` category for a profile whose engine is TensorFold when the unit isn't active, tells a unit that
+  isn't installed from one that is stopped, and names the install command.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
