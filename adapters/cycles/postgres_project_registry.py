@@ -11,6 +11,7 @@ import hashlib
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 import asyncpg
 
@@ -873,7 +874,7 @@ class PostgresProjectRegistry(ProjectRegistryPort):
         self,
         project_id: str,
         *,
-        changes: Mapping[str, object],
+        changes: Mapping[str, Any],
         expected_version: int,
         actor: str,
         idempotency_key: str,

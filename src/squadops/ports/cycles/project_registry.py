@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from squadops.cycles.models import Project
 from squadops.projects.baseline import InheritedBaseline
@@ -268,7 +268,7 @@ class ProjectRegistryPort(ABC):
         self,
         project_id: str,
         *,
-        changes: Mapping[str, object],
+        changes: Mapping[str, Any],
         expected_version: int,
         actor: str,
         idempotency_key: str,
