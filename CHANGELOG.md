@@ -49,6 +49,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
   whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
   and a fast-forward with no merge of main is scanned from its last push as before.
+- **A realm role's description says what its scopes allow** (#3525). The realm exports described the
+  `campaign-supervisor` role as one that can't create or abort a Campaign, after `campaigns:manage` let it do both;
+  the agent's and the triage role's descriptions also said less than their scopes. The description an operator
+  reads in the identity provider's console is now built from the code's scopes
+  (`squadops.auth.role_descriptions`), `test_realm_parity.py` holds the four exports to it, and the realm sync
+  brings a role that already exists to the export's text, which a partial import never did.
 - **The dispatched flow executor holds its size** (#3542, the 2.11 plan's D6; SIP-0097 §16). SIP-0097 ruled that
   the executor only shrinks, nothing guarded it, and 1,805 lines became 6,114. `test_executor_size_ratchet.py` now
   holds it at exactly 4,071 code lines (comments, docstrings and blank lines are free): a change that grows it
