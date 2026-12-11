@@ -28,6 +28,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   with the cause in the candidate's code each time. An operation's assertions are the approved change's criteria,
   so their repeat is now repaired again until the attempt cap. `scripts/dev/replay_plan_defect_rule.py` reads stored
   terminations through the rule as it is now.
+- **A scaffold's npm installs resolve to one date** (#3377). A scaffold's `package.json` named its direct
+  dependencies and nothing fixed the ones beneath them, so every install took each one's newest release. On
+  2026-11-30 a release published two minutes before CI's install turned main red, and a Campaign's baseline and
+  candidate could bundle different trees. Both stacks now emit a frozen `.npmrc` with `before=<date>` beside
+  their `package.json` (`squadops.stacks.npm_resolution`), it is in the tree every check installs, and the
+  rendered Dockerfile copies it before its install. A lockfile isn't used: the sandbox keeps `package-lock.json`
+  out of a pinned workspace because an install rewrites it. The date moves with the dependency refresh.
 - **The pre-push held-out scan read main's own content when a branch merged main** (#3528). A fast-forward was
   scanned from the branch's last push to its new head, and after a merge of main that range holds everything main
   added in between. On 2026-12-08 a branch that merged 81 of main's commits was refused for a marker whose stored

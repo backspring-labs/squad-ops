@@ -69,7 +69,7 @@ def _fullstack_fastapi_react() -> list[dict[str, str]]:
     dockerfile = f"""# {_OWNED}
 FROM node:{node}-slim AS frontend
 WORKDIR /app/frontend
-COPY frontend/package.json ./
+COPY frontend/package.json frontend/.npmrc ./
 RUN npm install --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
@@ -136,7 +136,7 @@ def _nextjs_ts() -> list[dict[str, str]]:
     dockerfile = f"""# {_OWNED}
 FROM node:{node}-slim AS build
 WORKDIR /app
-COPY package.json ./
+COPY package.json .npmrc ./
 RUN npm install --no-audit --no-fund
 COPY . .
 RUN npx next build
