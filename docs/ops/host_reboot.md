@@ -9,7 +9,7 @@ the page missed is corrected.
 
 ## 1. Before a planned reboot
 
-**A planned reboot is the owner's word.** An operator's crew asks for one and attaches what
+**A planned reboot is the owner's word.** An operator asks for one and attaches what
 section 4 reads; it doesn't reboot the box.
 
 - **No Campaign is running a cycle, and no gate is open on one.** `squadops campaigns show <id>`
@@ -52,7 +52,7 @@ which is what keeps the fallback engine down beside the serving one.
 ## 4. What is read to call the deploy healthy
 
 Read in this order. Each line names what a healthy box answers. The first three need no token, so
-an operator's crew reads them from its own host.
+an operator reads them from its own host.
 
 | # | read | healthy |
 |---|---|---|
