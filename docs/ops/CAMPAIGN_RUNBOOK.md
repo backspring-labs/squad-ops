@@ -128,8 +128,9 @@ squadops box lease release --reason "session over; models unloaded"
 
 While it's held, a CLI cycle create is refused (409 `operator_holds_the_box`). A campaign that is resumed
 or launches waits in `launch_blocked` without spending its attempts, and it resumes within one sweep of the
-release. Give the box back after the last request you sent has finished: an engine still serving it reads
-as not quiet.
+release. Give the box back once every model you loaded is unloaded: a model the deploy doesn't declare
+reads as not quiet. A request still being served doesn't (§24cu, 2026-11-01): the squad's run starts
+beside it and the two share the engine.
 
 **A run starts only when a launch could** (§24an, #1928). If the lease comes back, released or expired,
 with a model the deploy does not declare still resident, the next run keeps waiting, queued, until the

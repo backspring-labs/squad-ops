@@ -174,10 +174,13 @@ To remove a key, run the same program without its `lines.append` line.
 when the box is idle, with no cycle in flight (`engine_switch.py status`), through the switch, as the
 deploy key's rotation does: `engine_switch.py to-ollama`, then `engine_switch.py to-tensorfold`.
 
-**The launch gate reads an operator's request as busy, as intended** (SIP-0111 §5.5). A request on
-an operator key is still one the launch didn't start. So while the operator's client is generating,
-a Campaign's next run waits (`run_start_waiting_for_box … refusal=box_not_quiet`) and starts once
-the engine is free.
+**A request on an operator key doesn't hold a Campaign's run.** The launch gate reads the engine's
+requests in flight and reports them, and since the owner's ruling of 2026-11-01 (SIP-0109 §24cu) a
+busy engine is still a quiet box. So while the operator's client is generating, a Campaign's next
+run starts and the two share the engine. Until that ruling the run waited
+(`run_start_waiting_for_box … refusal=box_not_quiet`), and this page said so until 2026-12-10. The
+gate still refuses when the engine can't be read with the deploy's key, when it holds a model the
+deploy record doesn't declare, or when a supervisor or an operator holds the box's lease.
 
 A managed form of these keys, listed in `.env` and written by `rotate`, isn't built. Nothing on the
 box needed more than the hand path above.
