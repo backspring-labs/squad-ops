@@ -26,8 +26,17 @@ def error_body(code: str, message: str, details: dict | None = None) -> dict:
     return {"error": {"code": code, "message": message, "details": details}}
 
 
-def http_error(status: int, code: str, message: str, details: dict | None = None) -> HTTPException:
-    return HTTPException(status_code=status, detail=error_body(code, message, details))
+def http_error(
+    status: int,
+    code: str,
+    message: str,
+    details: dict | None = None,
+    *,
+    headers: dict[str, str] | None = None,
+) -> HTTPException:
+    return HTTPException(
+        status_code=status, detail=error_body(code, message, details), headers=headers
+    )
 
 
 def mapped_error(
