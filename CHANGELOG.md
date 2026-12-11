@@ -60,6 +60,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   holds it at exactly 4,071 code lines (comments, docstrings and blank lines are free): a change that grows it
   fails, and one that shrinks it lowers the bound in the same change. A fix that needs more code there moves a
   concern to a collaborator in `squadops.execution` first.
+- **The plan-review tier says why it couldn't read a plan** (#3513, the tier's half). An implementation plan that
+  didn't parse, a framing run that stored none and a plan with no file were one empty footprint, and the tier told
+  the supervisor "the plan names no file" of a plan that named files and had a task depending on a later one (the
+  2.10 certification's second rehearsal). The reading now carries the parser's own message, one line, capped at 600
+  characters: "the implementation plan doesn't parse: Task 0 depends on task_index 1, …, so its footprint can't be
+  read". It still escalates; a plan that parses and names no file keeps its reading.
 
 ## [2.10.0] — 2026-12-08
 
