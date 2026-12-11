@@ -6,6 +6,7 @@ ProjectRegistryPort — abstract interface for project lookup (SIP-0064 §7.1), 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from squadops.cycles.models import Project
@@ -260,4 +261,26 @@ class ProjectRegistryPort(ABC):
             RegistrationKeyConflictError: The key recorded different content.
             StaleProjectVersionError: The record is no longer at ``expected_version``.
             ProjectStateConflictError: The Project isn't ARCHIVED.
+        """
+
+    @abstractmethod
+    async def record_update(
+        self,
+        project_id: str,
+        *,
+        changes: Mapping[str, object],
+        expected_version: int,
+        actor: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        """Change the Project Record's descriptive fields (SIP-0112 E.4.5, §API's
+        version-preconditioned update): ``changes`` names any of ``name``, ``description`` and
+        ``tags``. A change that leaves every field as it is writes nothing. Returns the Project and
+        whether this replayed an earlier update under the same key.
+
+        Raises:
+            ProjectRegistryReadOnlyError: The registry refuses writes.
+            RegistrationKeyConflictError: The key recorded different content.
+            StaleProjectVersionError: The record is no longer at ``expected_version``.
         """

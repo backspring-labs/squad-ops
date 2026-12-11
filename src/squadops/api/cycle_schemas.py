@@ -319,6 +319,27 @@ class ProjectArchiveRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
 
 
+class ProjectUpdateRequest(BaseModel):
+    """Change a Project Record's descriptive fields (SIP-0112 E.4.5): at least one of ``name``,
+    ``description`` and ``tags``, at the record version the caller read."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    expected_version: int = Field(ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    tags: list[str] | None = Field(default=None, max_length=50)
+
+    def changes(self) -> dict[str, object]:
+        """The fields named, and nothing else."""
+        return {
+            f: getattr(self, f)
+            for f in ("name", "description", "tags")
+            if getattr(self, f) is not None
+        }
+
+
 class ProjectRestoreRequest(BaseModel):
     """Restore an archived Project to READY through validation (SIP-0112 FR-16, E.4.5)."""
 

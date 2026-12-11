@@ -73,6 +73,29 @@ def show_project(ctx: typer.Context, project_id: str = typer.Argument(...)):
         _print_gaps(project_id, profile, quiet=quiet)
 
 
+@app.command("update")
+def update_project(
+    ctx: typer.Context,
+    project_id: str = typer.Argument(...),
+    expected_version: int = typer.Option(
+        ..., "--expected-version", help="The record version you read (squadops projects show)"
+    ),
+    name: str | None = typer.Option(None, "--name"),
+    description: str | None = typer.Option(None, "--description"),
+    tags: list[str] | None = typer.Option(None, "--tag", help="Repeat for each; replaces all"),
+    idempotency_key: str | None = typer.Option(None, "--idempotency-key"),
+):
+    """Change a Project's name, description or tags at the version you read (SIP-0112 E.4.5)."""
+    fields: dict = {"expected_version": expected_version}
+    for key, value in (("name", name), ("description", description), ("tags", tags)):
+        if value is not None:
+            fields[key] = value
+    if len(fields) == 1:
+        print_error("name at least one of --name, --description and --tag")
+        raise typer.Exit(code=exit_codes.VALIDATION_ERROR)
+    _lifecycle_act(ctx, project_id, "", idempotency_key, fields, method="put")
+
+
 @app.command("archive")
 def archive_project(
     ctx: typer.Context,
@@ -105,15 +128,20 @@ def restore_project(
 
 
 def _lifecycle_act(
-    ctx: typer.Context, project_id: str, act: str, idempotency_key: str | None, fields: dict
+    ctx: typer.Context,
+    project_id: str,
+    act: str,
+    idempotency_key: str | None,
+    fields: dict,
+    *,
+    method: str = "post",
 ) -> None:
     fmt = ctx.obj.get("format", "table") if ctx.obj else "table"
     key = idempotency_key or f"cli-{uuid.uuid4().hex}"
+    path = f"/api/v1/projects/{project_id}" + (f"/{act}" if act else "")
     try:
         client = _get_client(ctx)
-        data = client.post(
-            f"/api/v1/projects/{project_id}/{act}", json={"idempotency_key": key, **fields}
-        )
+        data = getattr(client, method)(path, json={"idempotency_key": key, **fields})
         client.close()
     except CLIError as e:
         print_error(f"{e} (idempotency key {key})")

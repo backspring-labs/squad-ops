@@ -4219,8 +4219,13 @@ bumped on every write and compared by none.
 - **When it changes:** if archive is ever delegated to a principal that doesn't hold `admin:write`, the scope is
   added then, with the realm, in one PR.
 
-**What remains of E.4.5:** the version-preconditioned update of the Project Record's descriptive fields
-(`PUT /api/v1/projects/{id}`, `squadops projects update --expected-version`), placed under #2709.
+- **Update** (`PUT /api/v1/projects/{id}`, `squadops projects update --expected-version N`): the record's
+  descriptive fields (`name`, `description`, `tags`) at the version read, under a key. Only the fields named change,
+  the event records each one's from and to, and an update that changes nothing writes nothing. Its source, owner and
+  lifecycle keep their own acts, and its Development Configuration its own revisioned route (migration 1810).
+
+**With the update, E.4.5 is built:** history, archive/restore, and concurrency and conflict recovery. A live read on a
+deploy is the issue's remaining done-when.
 
 **The tests.**
 - `tests/unit/cycles/test_api_projects.py::TestArchiveAndRestore` covers:
@@ -4233,7 +4238,9 @@ bumped on every write and compared by none.
 - `tests/unit/api/test_campaign_routes.py::test_a_campaign_on_an_archived_project_is_refused_at_its_creation`.
 - `tests/integration/cycles/test_postgres_project_registry_integration.py::test_archive_and_restore_are_version_preconditioned_keyed_and_on_the_history`:
   the precondition, the replay, the state refusal, the restore's baseline and the history, on Postgres.
-- `tests/unit/cli/test_commands_projects.py::TestProjectsArchiveAndRestore`.
+- `tests/unit/cli/test_commands_projects.py::TestProjectsArchiveAndRestore` and `TestProjectsUpdate`.
+- `tests/unit/cycles/test_api_projects.py::TestUpdateProject`, and on Postgres
+  `test_an_update_changes_only_the_fields_named_and_records_each_from_and_to`.
 - `tests/unit/projects/test_project_registry_schema.py` holds the operation list to what the registry writes.
 
 **Who ruled:** the MacBook lane for the build, under the owner's word of 2026-12-10 for its 2.11 rows. The Spark

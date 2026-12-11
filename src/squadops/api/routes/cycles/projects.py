@@ -31,6 +31,7 @@ from squadops.api.cycle_schemas import (
     ProjectRegistrationResponse,
     ProjectResponse,
     ProjectRestoreRequest,
+    ProjectUpdateRequest,
     ProjectValidationRequest,
     SourceFileResponse,
     SourceSyncRequest,
@@ -55,7 +56,7 @@ from squadops.auth.models import Identity, Scope
 from squadops.campaigns.unintegrated import unintegrated_increments
 from squadops.cycles.models import DerivedProfileNotFoundError
 from squadops.ports.projects.review_request import ReviewRequestFailed
-from squadops.projects.archive import archive_project, restore_project
+from squadops.projects.archive import archive_project, request_hash, restore_project
 from squadops.projects.configuration import configure_project
 from squadops.projects.contribution import ContributionRefused, contribute
 from squadops.projects.development_configuration import (
@@ -146,6 +147,39 @@ async def validate_registered_project(
         )
     except SourceUnavailable as e:
         raise http_error(502, "SOURCE_UNAVAILABLE", f"{e.reason}: {e}") from e
+    return ProjectRegistrationResponse(
+        project=project_to_response(project),
+        idempotency_key=body.idempotency_key,
+        replayed=replayed,
+    )
+
+
+@router.put("/{project_id}")
+async def update_project(
+    request: Request,
+    project_id: str,
+    body: ProjectUpdateRequest,
+    identity: Identity | None = Depends(require_scopes(Scope.ADMIN_WRITE)),
+) -> ProjectRegistrationResponse:
+    """Change a Project Record's descriptive fields at the version the caller read (SIP-0112
+    E.4.5; §API's "Version-preconditioned Project Record ... update"). A version another change
+    moved past is 409 ``STALE_PROJECT_VERSION``. Its source, owner and lifecycle have their own
+    acts, and its Development Configuration its own revisioned route."""
+    changes = body.changes()
+    if not changes:
+        raise http_error(
+            422, "VALIDATION_ERROR", "an update names at least one of name, description and tags"
+        )
+    project, replayed = await get_project_registry(request).record_update(
+        project_id,
+        changes=changes,
+        expected_version=body.expected_version,
+        actor=identity.user_id if identity is not None else "anonymous",
+        idempotency_key=body.idempotency_key,
+        request_hash=request_hash(
+            "update", project_id, expected_version=body.expected_version, **changes
+        ),
+    )
     return ProjectRegistrationResponse(
         project=project_to_response(project),
         idempotency_key=body.idempotency_key,

@@ -796,7 +796,9 @@ async def test_archive_and_restore_are_version_preconditioned_keyed_and_on_the_h
         "prj-tally", commit="d" * 40, expected_version=3, actor="owner",
         idempotency_key="r-1", request_hash="hr",
     )  # fmt: skip
-    with pytest.raises(ProjectStateConflictError, match="restore applies only to a Project that is ARCHIVED"):
+    with pytest.raises(
+        ProjectStateConflictError, match="restore applies only to a Project that is ARCHIVED"
+    ):
         await registry.record_restore(
             "prj-tally", commit="d" * 40, expected_version=4, actor="owner",
             idempotency_key="r-2", request_hash="hr2",
@@ -823,3 +825,41 @@ async def test_archive_and_restore_are_version_preconditioned_keyed_and_on_the_h
     ]
     assert history[2].detail == {"reason": "retired"}
     assert history[3].detail == {"commit": "d" * 40, "previous": "c" * 40}
+
+
+async def test_an_update_changes_only_the_fields_named_and_records_each_from_and_to(pool):
+    """SIP-0112 E.4.5 (#2709). Bugs caught: a field not named overwritten; an update that changes
+    nothing bumping the version and writing an empty event; a stale update applied; or the event
+    not saying what each field was."""
+    from squadops.cycles.models import StaleProjectVersionError
+
+    registry = PostgresProjectRegistry(pool)
+    registered, _ = await registry.register_project(_registration(), actor="owner")
+
+    updated, _ = await registry.record_update(
+        "prj-tally", changes={"name": "Tally Two", "tags": ["ledger"]}, expected_version=1,
+        actor="owner", idempotency_key="u-1", request_hash="hu",
+    )  # fmt: skip
+    unchanged, _ = await registry.record_update(
+        "prj-tally", changes={"name": "Tally Two"}, expected_version=2,
+        actor="owner", idempotency_key="u-2", request_hash="hu2",
+    )  # fmt: skip
+    with pytest.raises(StaleProjectVersionError):
+        await registry.record_update(
+            "prj-tally", changes={"description": "x"}, expected_version=1,
+            actor="owner", idempotency_key="u-3", request_hash="hu3",
+        )  # fmt: skip
+
+    assert (updated.name, updated.tags, updated.description, updated.record_version) == (
+        "Tally Two",
+        ("ledger",),
+        registered.description,
+        2,
+    )
+    assert unchanged.record_version == 2
+    history = await registry.project_history("prj-tally")
+    assert [e.operation for e in history] == ["register", "update"]
+    assert history[1].detail == {
+        "name": {"from": registered.name, "to": "Tally Two"},
+        "tags": {"from": list(registered.tags), "to": ["ledger"]},
+    }

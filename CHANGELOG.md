@@ -16,6 +16,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   refused while a Cycle or a started Campaign is under way, naming it. Restoring reaches the source first and returns
   the Project to READY only if it validates. A stale version is refused with the current one
   (`STALE_PROJECT_VERSION`). Both require `admin:write`.
+- **A Project Record's descriptive fields can be updated at the version read** (#2709, SIP-0112 E.4.5): `PUT
+  /api/v1/projects/{id}` and `squadops projects update --expected-version N`, for its name, description and tags.
+  Only the fields named change, each recorded from and to in the history, and a stale version is refused.
 
 ### Fixed
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
