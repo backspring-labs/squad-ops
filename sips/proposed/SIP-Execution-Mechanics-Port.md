@@ -105,7 +105,7 @@ One row per part that ships separately. Statuses: *shipped*, *placed*, *unplaced
 | D. The Prefect adapter and the contract suite (§3.3) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D6 |
 | E. The dev/QA pipeline (§3.4) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D6 |
 | F. Independent build items concurrently (§3.4) | **deferred to 3.x** (ruled 2026-12-10) | the 2.11 plan's D6 |
-| G. The size ratchet on the executor (§3.6) | **placed** | 2.11, #3542 |
+| G. The size ratchet on the executor (§3.6) | **shipped**: a test that holds the executor's code lines exactly (SIP-0097 §16) | 2.11, PR #3587, closes #3542 |
 
 **What closes this SIP:** G shipped, and then A, C and E shipped. B shipped as a record (its verdict
 decides D). D shipped or dropped by an amendment that cites B. F shipped or dropped. A to F wait for a
