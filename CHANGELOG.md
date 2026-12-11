@@ -6,6 +6,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **A scaffold's npm installs resolve to one date** (#3377). A scaffold's `package.json` named its direct
+  dependencies and nothing fixed the ones beneath them, so every install took each one's newest release. On
+  2026-11-30 a release published two minutes before CI's install turned main red, and a Campaign's baseline and
+  candidate could bundle different trees. Both stacks now emit a frozen `.npmrc` with `before=<date>` beside
+  their `package.json` (`squadops.stacks.npm_resolution`), it is in the tree every check installs, and the
+  rendered Dockerfile copies it before its install. A lockfile isn't used: the sandbox keeps `package-lock.json`
+  out of a pinned workspace because an install rewrites it. The date moves with the dependency refresh.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
