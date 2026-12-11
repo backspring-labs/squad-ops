@@ -86,6 +86,9 @@ without a lane, and a change that fails can't be undone without one.
 - **The deploy's directory becomes the service's.** Today it is the main checkout on the box, which holds the
   deploy's environment file, its volumes and its records. From the route's first use nobody works in it: it sits
   detached at the revision in service, and a tree that differs from that revision refuses a deploy.
+- **That includes the lanes.** Today both lanes pull, branch and keep worktrees from that checkout. Before the
+  route's first use they move to a clone of their own, and it is a precondition of the rung where the route is
+  first used.
 - **It runs the target revision's own scripts.** The service checks, locks, checks out, backs up, invokes
   `rebuild_and_deploy.sh all` and `verify_loaded.py` as that revision has them, and records. It holds no second
   copy of how SquadOps is built.
@@ -101,10 +104,11 @@ It conforms to the route-lane standard, on its own host and port.
 
 | route | does | scope |
 |---|---|---|
-| `GET /api/v1/deploys/current` | What is in service: the revision, the record's id, its state, the known-good revision, and whether recovery is needed | `deploys:read` |
+| `GET /api/v1/deploys/current` | What is in service: the revision, the record's id, its state, the known-good revision, whether recovery is needed, and whether a failed deploy's recovery is overdue (§3.5) | `deploys:read` |
 | `GET /api/v1/deploys` and `/{id}` | The journal's records | `deploys:read` |
 | `GET /api/v1/deploys/procedure` | The written recovery procedure, served from the service's own checkout | `deploys:read` |
 | `POST /api/v1/deploy-authorizations` | Authorizes one revision | `deploys:authorize` |
+| `GET /api/v1/deploy-authorizations` | The live authorizations: each one's revision, who gave it, when, and when it lapses | `deploys:read` |
 | `POST /api/v1/deploys` | `{action, revision, idempotency_key}`. The action is `rehearse`, `deploy` or `rollback` | `deploys:execute` |
 | `POST /api/v1/deploys/{id}/verifications` | The independent reading of what is running (§3.6) | `deploys:verify` |
 
@@ -124,6 +128,9 @@ runtime's own account of what it is, for the worker (#3533) and for verification
 | `admin` | adds `deploys:authorize` | The owner |
 | the service's own client | `box:operate` | The service, to take the box lease. Nothing else |
 
+- **Separation is enforced per client.** The route refuses a verification from the client that deployed. It can't
+  see who stands behind a client: an operator's service may hold both keys and bind each to a different caller.
+  That distinct actors stand behind the two clients is the operator's to enforce and record.
 - **Tokens are the deploy's realm's.** The service validates them against the realm's signing keys, which it keeps
   on disk. The identity provider isn't rebuilt or restarted by a deploy.
 - **What that leaves:** while the identity provider is down no new token is issued, so nothing can be requested.
@@ -138,6 +145,8 @@ runtime's own account of what it is, for the worker (#3533) and for verification
   record: the revision, who gave it, when, and when it lapses. A deploy with no live authorization for exactly that
   revision is refused.
 - **A rollback to the known-good revision needs none.**
+- **The live authorizations can be read** by the deployer and the verifier. A crew waits for the owner's act and
+  records which authorization it relied on. It doesn't learn of one by asking for a deploy and being refused.
 - **A standing delegation is a second kind of authorization,** set by the owner at graduation and never wider than
   the merge delegation. The service asks one question either way: is this revision covered. It isn't built in this
   SIP's placed parts.
@@ -168,6 +177,14 @@ Each step is written to the journal before it starts.
   and the crew escalates.
 - **A failure at step 10 or 11 leaves the lease held** and the record at `failed`. The only actions accepted then
   are a rollback, or the same revision again.
+- **A failed deploy that nobody recovers is said to be overdue.** While the lease is held the squad launches
+  nothing, so the state can't be left to wait. `current` gives the time the record failed, and reports
+  `recovery_overdue` once a bound has passed. The refusal of a launch names it too.
+  - It is computed where it is read. No timer is added (the owner's ruling of 2026-11-08).
+  - The service does nothing by itself at the bound. A rollback nobody asked for would be the service acting
+    without a request.
+  - Whoever operates the box watches `current` and escalates to the owner. The route doesn't depend on that
+    watch: the state is on every read, and on every refused launch.
 
 ### 3.6 The record, and its verification
 
@@ -234,6 +251,7 @@ and every host port, and the box has one engine. That is the unplaced row.
    (`loaded_checks.d/`), so the revision's own check step fails on its own path. The record reads `failed`.
 3. The service is stopped and started in the middle of a deploy. The record reads `interrupted`, and `current` says
    recovery is needed.
+   - The failed record of step 2 is left past the bound first, and `current` reads `recovery_overdue`.
 4. A rollback returns the known-good revision, and it is verified.
 5. With the runtime stopped, `current` and `procedure` still answer.
 
@@ -241,7 +259,7 @@ and every host port, and the box has one engine. That is the unplaced row.
 
 | the plan's requirement | read from |
 |---|---|
-| An approved, immutable revision | Refusals `not_on_main` and `not_authorized`, each shown |
+| An approved, immutable revision | Refusals `not_on_main` and `not_authorized`, each shown. The authorization the deploy relied on is read before the request, by the deployer |
 | A durable record | Step 3 of the demonstration |
 | Independent verification | The deployer's own verification refused |
 | A known-good target and a written procedure | Step 5 |
@@ -266,7 +284,8 @@ Each is one recommendation.
 | 6 | What a deploy covers | Everything, every time |
 | 7 | How a rollback works | The kept images of the last verified revision, and a declared rule for each migration |
 | 8 | How a revision is tried first | A rehearsal against a copy of the data. A second deploy beside the first is left unplaced |
-| 9 | Whose the deploy's directory is | The service's. Nobody works in it |
+| 9 | Whose the deploy's directory is | The service's. Nobody works in it, and the lanes move to a clone of their own first |
+| 10 | How long a failed deploy may hold the lease before it reads overdue | 30 minutes, which is provisional: it is set from the rehearsal's own timing of a rollback before the route's first use |
 
 **It adds a host unit and a stored credential,** so it goes to the owner's outside review before it merges, as
 every such change does.

@@ -58,7 +58,7 @@ SCENARIO = {
             "id": "hud-enabled",
             "observe": {
                 "kind": "property",
-                "path": "@player.PlayerGui.TA_HUD",
+                "path": "@player.PlayerGui.StatusPanel",
                 "name": "Enabled",
                 "context": "client",
             },
