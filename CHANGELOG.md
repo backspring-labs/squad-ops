@@ -5,6 +5,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
+  lasts** (#3546). The API answered an expired token and an invalid one alike (`401 INVALID_TOKEN`, "Invalid or
+  expired token"), so a client couldn't tell a lapse from a token to stop on. An expired token is now
+  `401 TOKEN_EXPIRED` with a `WWW-Authenticate` header; every other refused token stays `INVALID_TOKEN`, "Invalid
+  token". The CLI read its token once, so a command that outlived it ended "authentication failed" with a refresh
+  token unused: it now renews once on a 401 and sends the request again, for the cached token only.
+  `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
+  clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
+  worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+
 ### Fixed
 - **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP
   client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,
@@ -23,6 +34,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
   whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
   and a fast-forward with no merge of main is scanned from its last push as before.
+- **The dispatched flow executor holds its size** (#3542, the 2.11 plan's D6; SIP-0097 §16). SIP-0097 ruled that
+  the executor only shrinks, nothing guarded it, and 1,805 lines became 6,114. `test_executor_size_ratchet.py` now
+  holds it at exactly 4,071 code lines (comments, docstrings and blank lines are free): a change that grows it
+  fails, and one that shrinks it lowers the bound in the same change. A fix that needs more code there moves a
+  concern to a collaborator in `squadops.execution` first.
 - **A dev repair's prompt is counted without the sections only a qa repair is shown** (#3489). One contract
   serves every repair, and the budget counted the failing-case frames and the code a suite calls for all of them:
   19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
