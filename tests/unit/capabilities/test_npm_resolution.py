@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 import pytest
 
 from squadops.capabilities.qa_prompt_contents import source_files
+from squadops.capabilities.qa_run_tree import suite_run_tree
 from squadops.sandbox.models import RevisionOrigin
 from squadops.sandbox.workspace import WorkspaceStore
 from squadops.stacks.development_profiles import get_development_profile
@@ -55,19 +56,20 @@ def test_each_stack_emits_the_file_beside_its_package_json_and_freezes_it(stack)
     assert not [name for name in tree if name.endswith("package-lock.json")]
 
 
-@pytest.mark.parametrize(
-    ("stack", "profile"),
-    [("fullstack_fastapi_react", "fullstack_fastapi_react"), ("nextjs_ts", "nextjs_ts")],
-)
-def test_the_qa_run_tree_keeps_the_file_so_its_install_is_pinned_too(stack, profile):
-    """``source_files`` chooses the tree a suite is installed and run in. Bug caught: the file
-    dropped as neither source nor build support, so the test runner's install floats while the
-    build check's doesn't."""
-    kept = source_files(_tree(stack), get_development_profile(profile))
+@pytest.mark.parametrize("stack", _STACKS)
+def test_the_qa_run_tree_keeps_the_file_so_its_install_is_pinned_too(stack):
+    """The wiring test. Enters at ``suite_run_tree``, which the qa handler calls for the tree a
+    suite is installed and run in, with the cycle's own config naming the stack. Bug caught: the
+    file dropped as neither source nor build support, so the test runner's install floats while
+    the build check's doesn't."""
+    tree = _tree(stack)
+
+    kept = suite_run_tree({"resolved_config": {"build_profile": stack}, "artifact_contents": tree})
 
     assert [name for name in kept if name.endswith(NPMRC)] == [
-        name for name in _tree(stack) if name.endswith(NPMRC)
+        name for name in tree if name.endswith(NPMRC)
     ]
+    assert kept[next(name for name in kept if name.endswith(NPMRC))] == npmrc_content()
 
 
 def test_a_products_own_npm_settings_are_not_build_support():
