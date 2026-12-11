@@ -5,7 +5,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
-### Fixed
+### Changed
 - **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
   lasts** (#3546). The API answered an expired token and an invalid one alike (`401 INVALID_TOKEN`, "Invalid or
   expired token"), so a client couldn't tell a lapse from a token to stop on. An expired token is now
@@ -15,6 +15,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
   clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
   worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+
+### Fixed
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
