@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any
 from squadops.capabilities.context_assembly import (
     retest_forwarded_inputs,
 )
-from squadops.capabilities.disputed_checks import contest_name, rule_contests
+from squadops.capabilities.disputed_checks import contest_name, dispute_readout, rule_contests
 from squadops.cycles.agent_config import resolve_agent_config
 from squadops.cycles.checkpoint import RunCheckpoint
 from squadops.cycles.contract_expectations import expectation_lines
@@ -1016,11 +1016,13 @@ class CorrectionRunner:
                 {str(e["contested"].get("by")) for e in (*confirmed, *rejected, *unruled)}
                 | {str(d.get("by")) for d in unmatched if isinstance(d, dict)}
             )
-            verdicts = [
-                *(f"{contest_name(e)}: confirmed" for e in confirmed),
-                *(f"{contest_name(e)}: rejected" for e in rejected),
-                *(f"{contest_name(e)}: unruled" for e in unruled),
-            ]
+            readout = dispute_readout(
+                confirmed,
+                rejected,
+                unruled,
+                unmatched,
+                (evidence.get("validation_result") or {}).get("checks"),
+            )
             logger.info(
                 "contested_rows task=%s round=%d confirmed=%d rejected=%d unruled=%d "
                 "unmatched=%d by=%s — %s",
@@ -1031,7 +1033,7 @@ class CorrectionRunner:
                 len(unruled),
                 len(unmatched),
                 ",".join(by) or "-",
-                "; ".join(verdicts) or "no failing row named",
+                readout,
             )
         if not confirmed:
             return
