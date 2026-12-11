@@ -14,7 +14,10 @@ A lockfile would be exact, and it isn't used: an offline expansion can't produce
 keeps ``package-lock.json`` out of a pinned workspace because an install rewrites it
 (``sandbox/workspace.py``), and a frozen file an install rewrites would fail frozen integrity.
 
-The date moves deliberately, with the dependency refresh, in a change that says so.
+The date moves deliberately, with the dependency refresh, in a change that says so. The file is
+frozen, so its bytes are in the reference contract and the verification scaffold's tree hash:
+moving the date is a new reference contract version (``test_contract_derivation_reference``), one
+regenerated tree hash and the context goldens, each by its own procedure.
 """
 
 from __future__ import annotations
