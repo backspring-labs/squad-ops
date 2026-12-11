@@ -5,6 +5,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
+  lasts** (#3546). The API answered an expired token and an invalid one alike (`401 INVALID_TOKEN`, "Invalid or
+  expired token"), so a client couldn't tell a lapse from a token to stop on. An expired token is now
+  `401 TOKEN_EXPIRED` with a `WWW-Authenticate` header; every other refused token stays `INVALID_TOKEN`, "Invalid
+  token". The CLI read its token once, so a command that outlived it ended "authentication failed" with a refresh
+  token unused: it now renews once on a 401 and sends the request again, for the cached token only.
+  `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
+  clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
+  worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+
 ### Fixed
 - **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP
   client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,

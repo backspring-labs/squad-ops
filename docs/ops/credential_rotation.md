@@ -20,6 +20,7 @@ restart, and the Keycloak admin password changes before the realm sync signs in 
 | `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 4) |
 | `KEYCLOAK_ADMIN_PASSWORD` | `kcadm.sh set-password`, signed in with the old one (step 5) |
 | `SQUADOPS_AGENT_CLIENT_SECRET`, `SQUADOPS_RUNTIME_CLIENT_SECRET` | the realm sync sets each client's secret from `.env` (step 6) |
+| `SQUADOPS_WORKER_CLIENT_SECRET` | the realm sync sets the `squadops-worker` client's secret from `.env` (step 6). **The worker runs on another host and isn't told:** the owner copies the new value to that host and restarts the worker (`credential_lifetimes.md` §4). Until then its grant is refused and it stops |
 | `SQUADOPS_ADMIN_PASSWORD` | the realm sync sets `squadops-admin`'s password from `.env` in every synced realm (step 6, #2079). **It is how the owner and the scripts sign in:** after rotating it, `squadops login` takes the new value |
 | `SQUADOPS_SUPERVISOR_PASSWORD` | the realm sync creates `squadops-supervisor` in a realm that lacks it, with only `campaign-supervisor`, and sets its password from `.env` (step 6, #2464). It is how the supervisor signs in to draft a held-out suite, which it can never approve |
 | `GRAFANA_ADMIN_PASSWORD` | `grafana cli admin reset-admin-password` (step 7) |
@@ -29,6 +30,11 @@ restart, and the Keycloak admin password changes before the realm sync signs in 
 | `SQUADOPS_TENSORFOLD_API_KEY` | while TensorFold serves, `engine_switch.py to-tensorfold` (after `to-ollama`) restarts it with the rewritten key file and recreates the model clients with the new value. While Ollama serves, nothing reads it until the next switch. Only the `squadops` line is rewritten: an operator's key on the same file is kept (see "Operator keys on TensorFold") |
 
 All commands run from the repository root.
+
+**How long each credential lasts, what renews it and what a client sees when it has lapsed** is
+`credential_lifetimes.md` (#3546). Two values in `.env` aren't in the table above because Langfuse
+mints them and the rotation's step 9 replaces them: `SQUADOPS__LANGFUSE__PUBLIC_KEY` and
+`SQUADOPS__LANGFUSE__SECRET_KEY`.
 
 ## 0. Preconditions
 
