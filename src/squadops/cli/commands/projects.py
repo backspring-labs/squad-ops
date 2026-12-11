@@ -73,6 +73,61 @@ def show_project(ctx: typer.Context, project_id: str = typer.Argument(...)):
         _print_gaps(project_id, profile, quiet=quiet)
 
 
+@app.command("archive")
+def archive_project(
+    ctx: typer.Context,
+    project_id: str = typer.Argument(...),
+    expected_version: int = typer.Option(
+        ..., "--expected-version", help="The record version you read (squadops projects show)"
+    ),
+    reason: str = typer.Option(..., "--reason"),
+    idempotency_key: str | None = typer.Option(None, "--idempotency-key"),
+):
+    """Archive a READY Project (SIP-0112 E.4.5): no new Cycle or Campaign starts on it, and
+    nothing of it is erased. Refused while work is under way on it."""
+    _lifecycle_act(ctx, project_id, "archive", idempotency_key,
+                   {"expected_version": expected_version, "reason": reason})  # fmt: skip
+
+
+@app.command("restore")
+def restore_project(
+    ctx: typer.Context,
+    project_id: str = typer.Argument(...),
+    expected_version: int = typer.Option(..., "--expected-version"),
+    token_from_gh: bool = typer.Option(False, "--token-from-gh"),
+    idempotency_key: str | None = typer.Option(None, "--idempotency-key"),
+):
+    """Restore an archived Project to READY through validation of its source (SIP-0112 FR-16)."""
+    body: dict = {"expected_version": expected_version}
+    if token_from_gh:
+        body["token"] = _gh_token()
+    _lifecycle_act(ctx, project_id, "restore", idempotency_key, body)
+
+
+def _lifecycle_act(
+    ctx: typer.Context, project_id: str, act: str, idempotency_key: str | None, fields: dict
+) -> None:
+    fmt = ctx.obj.get("format", "table") if ctx.obj else "table"
+    key = idempotency_key or f"cli-{uuid.uuid4().hex}"
+    try:
+        client = _get_client(ctx)
+        data = client.post(
+            f"/api/v1/projects/{project_id}/{act}", json={"idempotency_key": key, **fields}
+        )
+        client.close()
+    except CLIError as e:
+        print_error(f"{e} (idempotency key {key})")
+        raise typer.Exit(code=e.exit_code) from e
+    if fmt == "json":
+        print_json(data)
+        return
+    project = data["project"]
+    print_success(
+        f"{project['project_id']} {project['lifecycle_status']} at record version "
+        f"{project['record_version']} (key {data['idempotency_key']})"
+    )
+
+
 @app.command("history")
 def project_history(ctx: typer.Context, project_id: str = typer.Argument(...)):
     """Show every change a Project's record took, oldest first (SIP-0112 E.4.5)."""

@@ -4176,3 +4176,64 @@ about the product that nothing in its tree states and its owner declares.
 proposes and the owner approves at a gate is #3444.
 
 **Who ruled.** The owner, in the Spark session on 2026-12-05 (SIP-0117 R5.46).
+
+## H.41 Archive and restore, and a Project's history, as built; FR-13's archive/restore class is served by `admin:write` (2026-12-10; §B.6, FR-13, FR-14, FR-15, FR-16, E.4.5; #2709; the MacBook lane, and the Spark lane for the scope)
+
+**What E.4.5 asked.** Update history, archive/restore, and concurrency and conflict recovery, with any earlier
+mutation already meeting its authorization and idempotency requirements. Before this section the record's events
+had been written append-only since E.4.1 and never read back. No code wrote `ARCHIVED`. `record_version` was
+bumped on every write and compared by none.
+
+**What was built, in the 2.11 plan's order** (concurrency and conflict recovery first):
+- **History** (PR #3571): `GET /api/v1/projects/{id}/history` and `squadops projects history`, the record's events
+  oldest first, each with its operation, the version it left, its actor, time, key and detail.
+- **Archive** (`POST .../archive`, `squadops projects archive`):
+  - A READY Project becomes ARCHIVED at the record version its caller read (`expected_version`), under the
+    caller's idempotency key, with a reason.
+  - `prepare_cycle` already refuses a Cycle on it, which a Campaign's launch goes through too, and a Campaign's
+    creation is refused on it as well.
+  - It is refused while work is under way, naming that work (409 `PROJECT_HAS_ACTIVE_WORK`): a Cycle created,
+    active or paused, or a Campaign past draft and not completed. A Campaign between its Cycles counts, so an
+    archive can't land in the gap and refuse a running Campaign's next launch (the Spark lane's review).
+  - Nothing is aborted or erased (the SIP's §B.6 note).
+- **Restore** (`POST .../restore`, `squadops projects restore`):
+  - It returns an ARCHIVED Project to READY only through validation (FR-16): the source is reached at the base ref,
+    and the sandbox must be able to carry the tree.
+  - A source that can't be reached is a 502, and nothing is written: the Project stays archived.
+  - A commit the source moved to while archived becomes the development baseline, as a re-validation's does
+    (E.4.4), and the event records the previous one.
+- **Conflict recovery:** a version another change moved past is refused (409 `STALE_PROJECT_VERSION`) with the
+  current version. The writer reads what changed in the history and asks again. Both acts are events
+  (migration 1809 widens the operation list).
+
+**FR-13's archive/restore permission class is served by `admin:write`, and no new scope is added.**
+- **The reason** (the Spark lane, which holds the realm, ruling under the owner's grant on 2026-12-10):
+  - every Project administration act already requires `admin:write`;
+  - FR-13 asks that the classes be authorized at the API boundary and be distinguishable, which the route and
+    FR-14's event, with its actor, give;
+  - a `projects:archive` scope would be held by the admin alone, so it would separate nobody from anybody until a
+    Project membership model exists (Q27).
+- **What a new scope would cost now:** four realm files, SIP-0062's list, and every operator client's token in
+  the middle of commissioning, for no change in who can act.
+- **When it changes:** if archive is ever delegated to a principal that doesn't hold `admin:write`, the scope is
+  added then, with the realm, in one PR.
+
+**What remains of E.4.5:** the version-preconditioned update of the Project Record's descriptive fields
+(`PUT /api/v1/projects/{id}`, `squadops projects update --expected-version`), placed under #2709.
+
+**The tests.**
+- `tests/unit/cycles/test_api_projects.py::TestArchiveAndRestore` covers:
+  - the version, reason and key reaching the write;
+  - work under way refusing the archive and naming it: a running Cycle, a building Campaign, and a Campaign between
+    its Cycles;
+  - a stale version refused with the current one;
+  - a restore validated first, at the commit reached;
+  - a source that can't be reached leaving the Project archived.
+- `tests/unit/api/test_campaign_routes.py::test_a_campaign_on_an_archived_project_is_refused_at_its_creation`.
+- `tests/integration/cycles/test_postgres_project_registry_integration.py::test_archive_and_restore_are_version_preconditioned_keyed_and_on_the_history`:
+  the precondition, the replay, the state refusal, the restore's baseline and the history, on Postgres.
+- `tests/unit/cli/test_commands_projects.py::TestProjectsArchiveAndRestore`.
+- `tests/unit/projects/test_project_registry_schema.py` holds the operation list to what the registry writes.
+
+**Who ruled:** the MacBook lane for the build, under the owner's word of 2026-12-10 for its 2.11 rows. The Spark
+lane ruled the scope.

@@ -163,6 +163,7 @@ from squadops.cycles.models import (
     GoalSetNotFoundError,
     ProfileNotFoundError,
     ProjectNotFoundError,
+    ProjectNotReadyError,
 )
 from squadops.cycles.preflight import skillset_coverage_decision
 from squadops.execution.size_preflight import size_preflight
@@ -172,7 +173,7 @@ from squadops.ports.projects.review_request import ReviewRequestFailed
 from squadops.projects.contribution import ContributionRefused
 from squadops.projects.goal_set import surface_document
 from squadops.projects.goal_set_assessments import CampaignHasNoGoalSet, campaign_assessments
-from squadops.projects.models import SourceUnavailable
+from squadops.projects.models import ProjectLifecycleStatus, SourceUnavailable
 from squadops.remote_execution.leasing import owner_ended
 from squadops.remote_execution.workers import ORIGIN_CAMPAIGN
 from squadops.scenarios.suites import SuiteRefused, pin_campaign_suite, require_pinnable
@@ -494,6 +495,12 @@ async def _require_project_rules(request: Request, campaign: Campaign) -> None:
         project = await get_project_registry(request).get_project(campaign.project_id)
     except ProjectNotFoundError:
         return
+    if project.lifecycle_status == ProjectLifecycleStatus.ARCHIVED:
+        # SIP-0112 FR-16 (E.4.5, #2709): an archived Project takes no new work, and a Campaign is
+        # refused at its creation, not only at its first launch.
+        raise ProjectNotReadyError(
+            f"Project {campaign.project_id} is archived: restore it before a Campaign is created"
+        )
     refusal = creation_refusal(
         campaign,
         repository_backed=project.source is not None,

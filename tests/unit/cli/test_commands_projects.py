@@ -541,3 +541,51 @@ class TestProjectsHistory:
         result = runner.invoke(app, ["projects", "history", "nope"])
 
         assert result.exit_code == exit_codes.NOT_FOUND
+
+
+class TestProjectsArchiveAndRestore:
+    """SIP-0112 E.4.5 (#2709): ``squadops projects archive`` and ``restore``."""
+
+    @pytest.mark.parametrize(
+        ("args", "route", "body"),
+        [
+            (["archive", "prj-tally", "--expected-version", "4", "--reason", "retired",
+              "--idempotency-key", "a-1"],
+             "/api/v1/projects/prj-tally/archive",
+             {"idempotency_key": "a-1", "expected_version": 4, "reason": "retired"}),
+            (["restore", "prj-tally", "--expected-version", "5", "--idempotency-key", "r-1"],
+             "/api/v1/projects/prj-tally/restore",
+             {"idempotency_key": "r-1", "expected_version": 5}),
+        ],
+        ids=["archive", "restore"],
+    )  # fmt: skip
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_each_act_posts_its_version_and_key(self, mock_get_client, args, route, body):
+        """Bugs caught: the expected version or the key not reaching the route, so a retry
+        applies twice or a stale archive lands."""
+        mock = MagicMock()
+        mock.post.return_value = {
+            "project": {"project_id": "prj-tally", "lifecycle_status": "ARCHIVED",
+                        "record_version": 5},
+            "idempotency_key": body["idempotency_key"],
+        }  # fmt: skip
+        mock_get_client.return_value = mock
+
+        result = runner.invoke(app, ["projects", *args])
+
+        assert result.exit_code == 0, result.output
+        mock.post.assert_called_once_with(route, json=body)
+
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_a_refusal_exits_with_its_code_and_names_the_key(self, mock_get_client):
+        mock = MagicMock()
+        mock.post.side_effect = CLIError("STALE_PROJECT_VERSION", exit_codes.CONFLICT)
+        mock_get_client.return_value = mock
+
+        result = runner.invoke(
+            app, ["projects", "archive", "prj-tally", "--expected-version", "1", "--reason", "x",
+                  "--idempotency-key", "a-1"],
+        )  # fmt: skip
+
+        assert result.exit_code == exit_codes.CONFLICT
+        assert "a-1" in result.output

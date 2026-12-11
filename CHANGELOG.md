@@ -10,6 +10,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `squadops projects history` read every change the Project's record took, oldest first: the operation, the record
   version it left, the actor, the time and the key it was asked under. The events were written append-only since
   E.4.1 and never read back. A writer refused for a stale version reads what changed here before it retries.
+- **A Project can be archived and restored** (#2709, SIP-0112 E.4.5 and H.41): `POST /api/v1/projects/{id}/archive`
+  and `/restore`, and `squadops projects archive` and `restore`, each at the record version the caller read and under
+  its idempotency key. An archived Project takes no new Cycle or Campaign, and nothing of it is erased; archiving is
+  refused while a Cycle or a started Campaign is under way, naming it. Restoring reaches the source first and returns
+  the Project to READY only if it validates. A stale version is refused with the current one
+  (`STALE_PROJECT_VERSION`). Both require `admin:write`.
 
 ### Fixed
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The

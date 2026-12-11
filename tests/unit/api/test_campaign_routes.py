@@ -8,6 +8,7 @@ refusal not recorded, a resume to the wrong state, an abort that leaves a launch
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 from datetime import UTC, datetime
@@ -1067,3 +1068,26 @@ def test_a_campaigns_declared_work_class_reads_back(world):
     read = world.client.get("/api/v1/campaigns/cmp_api000000001").json()
 
     assert read["objective"]["work_class"] == {"prd_tier": "tier-1", "attendance": "unattended"}
+
+
+def test_a_campaign_on_an_archived_project_is_refused_at_its_creation(world):
+    """SIP-0112 FR-16 (E.4.5, #2709). Bug caught: an archived Project taking a Campaign that is
+    refused only at its first launch, after its creation is on the record as accepted."""
+    import dataclasses
+    from unittest.mock import AsyncMock
+
+    from squadops.projects.models import ProjectLifecycleStatus
+
+    registry = world.client.app.state.project_registry
+    held = asyncio.run(registry.get_project("group_run"))
+    archived = AsyncMock(wraps=registry)
+    archived.get_project.return_value = dataclasses.replace(
+        held, lifecycle_status=ProjectLifecycleStatus.ARCHIVED
+    )
+    world.client.app.state.project_registry = archived
+
+    resp = _create(world)
+
+    assert resp.status_code == 409, resp.json()
+    assert resp.json()["detail"]["error"]["code"] == "PROJECT_NOT_READY"
+    assert world.client.get("/api/v1/campaigns/cmp_api000000001").status_code == 404

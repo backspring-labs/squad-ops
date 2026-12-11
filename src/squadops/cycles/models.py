@@ -225,6 +225,24 @@ class ProjectBaselineMovedError(ProjectStateConflictError):
         self.held = held
 
 
+class ProjectHasActiveWorkError(ProjectStateConflictError):
+    """Raised when a Project is archived while it has work under way (SIP-0112 E.4.5, the SIP's
+    "it must not implicitly abort or erase an active Cycle"): a Cycle not yet ended, or a Campaign
+    started and not completed, between its Cycles included. The work is named; nothing is
+    written, and nothing is aborted."""
+
+
+class StaleProjectVersionError(CycleError):
+    """Raised when a version-preconditioned Project write names a record version that is no
+    longer the current one (SIP-0112 E.4.5; §API's "expected-version"): another change was
+    recorded first. Nothing is written. ``current`` is the version the record is at, and its
+    history says what changed (``GET /projects/{id}/history``)."""
+
+    def __init__(self, message: str, *, current: int) -> None:
+        super().__init__(message)
+        self.current = current
+
+
 class DevelopmentConfigurationNotFoundError(CycleError):
     """Raised when a Project has no Development Configuration, or not the revision asked for."""
 

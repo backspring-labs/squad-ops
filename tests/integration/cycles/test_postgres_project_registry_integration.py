@@ -759,3 +759,67 @@ async def test_a_projects_history_reads_back_every_change_in_the_order_applied(p
     assert history[0].actor == "owner"
     assert (await registry.get_project("prj-tally")).record_version == 2
     assert await ConfigProjectRegistry(CONFIG_YAML).project_history("x") == []
+
+
+async def test_archive_and_restore_are_version_preconditioned_keyed_and_on_the_history(pool):
+    """SIP-0112 E.4.5 (#2709). Bugs caught: an archive applied over a change its caller never
+    read; a retried archive applied twice; a restore of a Project that isn't archived; the
+    restore's commit not becoming the baseline when the source moved while it was archived; or
+    either act missing from the history, or written as an operation the table refuses."""
+    from squadops.cycles.models import ProjectStateConflictError, StaleProjectVersionError
+
+    registry = PostgresProjectRegistry(pool)
+    await registry.register_project(_registration(), actor="owner")
+    await registry.record_validation(
+        "prj-tally",
+        commit="c" * 40,
+        diagnostic=None,
+        actor="owner",
+        idempotency_key="v-1",
+        expected_baseline=None,
+    )
+
+    archived, replayed = await registry.record_archive(
+        "prj-tally", expected_version=2, actor="owner", reason="retired",
+        idempotency_key="a-1", request_hash="ha",
+    )  # fmt: skip
+    again, replayed_again = await registry.record_archive(
+        "prj-tally", expected_version=2, actor="owner", reason="retired",
+        idempotency_key="a-1", request_hash="ha",
+    )  # fmt: skip
+    with pytest.raises(StaleProjectVersionError) as stale:
+        await registry.record_restore(
+            "prj-tally", commit="d" * 40, expected_version=2, actor="owner",
+            idempotency_key="r-0", request_hash="hr0",
+        )  # fmt: skip
+    restored, _ = await registry.record_restore(
+        "prj-tally", commit="d" * 40, expected_version=3, actor="owner",
+        idempotency_key="r-1", request_hash="hr",
+    )  # fmt: skip
+    with pytest.raises(ProjectStateConflictError, match="restore applies only to a Project that is ARCHIVED"):
+        await registry.record_restore(
+            "prj-tally", commit="d" * 40, expected_version=4, actor="owner",
+            idempotency_key="r-2", request_hash="hr2",
+        )  # fmt: skip
+
+    assert (archived.lifecycle_status, archived.record_version, replayed) == (
+        ProjectLifecycleStatus.ARCHIVED,
+        3,
+        False,
+    )
+    assert (again.record_version, replayed_again) == (3, True)
+    assert stale.value.current == 3
+    assert (restored.lifecycle_status, restored.record_version) == (
+        ProjectLifecycleStatus.READY,
+        4,
+    )
+    assert restored.development_baseline_commit == "d" * 40
+    history = await registry.project_history("prj-tally")
+    assert [(e.operation, e.record_version) for e in history] == [
+        ("register", 1),
+        ("validate", 2),
+        ("archive", 3),
+        ("restore", 4),
+    ]
+    assert history[2].detail == {"reason": "retired"}
+    assert history[3].detail == {"commit": "d" * 40, "previous": "c" * 40}
