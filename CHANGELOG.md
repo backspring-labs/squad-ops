@@ -23,6 +23,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
   whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
   and a fast-forward with no merge of main is scanned from its last push as before.
+- **The seeded rule-number fault is wrong only where the engine runs it** (#3491, SIP-0109 §24ez). The 2.10
+  certification's seeded-defect rehearsal raised a rule's number outright; a headless criterion on the same number
+  failed first, the line was repaired there, and no play ever read the seeded value. The fault now writes the
+  number as one more where the engine runs the script and the stated number everywhere else, with the injection's
+  marker in a comment, so the headless suite passes and the play is the first check to fail. Not yet read on a
+  play: the provider is off until the owner names a window.
 
 ## [2.10.0] — 2026-12-08
 
