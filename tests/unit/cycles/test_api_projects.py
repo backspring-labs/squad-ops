@@ -831,3 +831,47 @@ class TestInitializationRoutes:
             "INITIALIZATION_REFUSED",
         )
         repository.initialize.assert_not_awaited()
+
+
+class TestProjectHistory:
+    """SIP-0112 E.4.5 (#2709): a Project's history, every change its record took."""
+
+    def test_the_history_is_the_registrys_events_in_order_with_the_current_version(
+        self, client, mock_project_registry
+    ):
+        """Bugs caught: the events reordered or an actor or key dropped between the registry and
+        the response, so a writer refused for a stale version can't read what changed; or the
+        current version left out, so it can't tell which change it missed."""
+        import dataclasses
+
+        from squadops.projects.models import ProjectEvent
+
+        mock_project_registry.get_project.return_value = dataclasses.replace(
+            mock_project_registry.get_project.return_value, record_version=2
+        )
+        mock_project_registry.project_history.return_value = [
+            ProjectEvent("register", 1, "owner", NOW, "import-1", {"origin": "import"}),
+            ProjectEvent("contribute", 2, "supervisor", NOW, "c-1", {}),
+        ]
+
+        resp = client.get("/api/v1/projects/hello_squad/history")
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["record_version"] == 2
+        assert [
+            (e["operation"], e["record_version"], e["actor"], e["idempotency_key"])
+            for e in body["events"]
+        ] == [("register", 1, "owner", "import-1"), ("contribute", 2, "supervisor", "c-1")]
+        assert body["events"][0]["detail"] == {"origin": "import"}
+        mock_project_registry.project_history.assert_awaited_once_with("hello_squad")
+
+    def test_an_unknown_projects_history_is_not_found(self, client, mock_project_registry):
+        """Bug caught: an unknown Project answered with an empty history, which reads as a
+        Project that never changed."""
+        mock_project_registry.get_project.side_effect = ProjectNotFoundError("Not found")
+
+        resp = client.get("/api/v1/projects/unknown/history")
+
+        assert resp.status_code == 404
+        mock_project_registry.project_history.assert_not_awaited()
