@@ -23,6 +23,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
   whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
   and a fast-forward with no merge of main is scanned from its last push as before.
+- **The dispatched flow executor holds its size** (#3542, the 2.11 plan's D6; SIP-0097 §16). SIP-0097 ruled that
+  the executor only shrinks, nothing guarded it, and 1,805 lines became 6,114. `test_executor_size_ratchet.py` now
+  holds it at exactly 4,071 code lines (comments, docstrings and blank lines are free): a change that grows it
+  fails, and one that shrinks it lowers the bound in the same change. A fix that needs more code there moves a
+  concern to a collaborator in `squadops.execution` first.
 
 ## [2.10.0] — 2026-12-08
 
