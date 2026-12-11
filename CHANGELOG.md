@@ -6,11 +6,6 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
-- **The doctor reads whether the memory watchdog runs beside TensorFold** (#3578). The watchdog's host unit is
-  installed by a deliberate step that needs sudo, and nothing read the result: the Spark served on TensorFold from
-  2026-10-13 with the unit never installed while the runbook said it was always on. `squadops doctor` now fails
-  the `memory` category for a profile whose engine is TensorFold when the unit isn't active, tells a unit that
-  isn't installed from one that is stopped, and names the install command.
 - **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP
   client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,
   and a call sent as the runtime closed it got no answer: twice in 16 hours on the Mac. A heartbeat survives that; a
@@ -22,6 +17,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   with the cause in the candidate's code each time. An operation's assertions are the approved change's criteria,
   so their repeat is now repaired again until the attempt cap. `scripts/dev/replay_plan_defect_rule.py` reads stored
   terminations through the rule as it is now.
+- **The doctor reads whether the memory watchdog runs beside TensorFold** (#3578). The watchdog's host unit is
+  installed by a deliberate step that needs sudo, and nothing read the result: the Spark served on TensorFold from
+  2026-10-13 with the unit never installed while the runbook said it was always on. `squadops doctor` now fails
+  the `memory` category for a profile whose engine is TensorFold when the unit isn't active, tells a unit that
+  isn't installed from one that is stopped, and names the install command.
 - **The pre-push held-out scan read main's own content when a branch merged main** (#3528). A fast-forward was
   scanned from the branch's last push to its new head, and after a merge of main that range holds everything main
   added in between. On 2026-12-08 a branch that merged 81 of main's commits was refused for a marker whose stored
