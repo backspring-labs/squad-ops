@@ -102,6 +102,11 @@ needs sudo once, as the backup timer does, so it is a deliberate step rather tha
 ./scripts/dev/ops/install_host_unit.sh squadops-memory-watchdog --status   # its state, and its log
 ```
 
+**`squadops doctor local-spark --check memory` reads whether it is running** (#3578), for a
+profile that serves on TensorFold, and names the install command when it isn't. The Spark served on
+TensorFold from 2026-10-13 to 2026-12-10 without the unit installed: the install is a step
+somebody takes, and until the doctor's check nothing read whether anybody had.
+
 The service restarts if it stops, and the OOM killer takes it last. One engine switch runs at a time
 on the host (`var/engine_switch/.switch.lock`), so its restoration waits for a switch in progress.
 
