@@ -360,6 +360,9 @@ accepted work stays on the campaign branch until the supervisor opens it:
 
 Reading is always allowed. The frontier models that triage do not load the Spark.
 
+**Every evidence source, and the route or command that serves it, is `evidence_sources.md`.** The
+table below is the four questions asked most.
+
 | question | where |
 |---|---|
 | how a cycle ended and why | `squadops cycles assess <project> <cycle>`: verdict, failed checks, attribution, correction movements, refunded rounds |
