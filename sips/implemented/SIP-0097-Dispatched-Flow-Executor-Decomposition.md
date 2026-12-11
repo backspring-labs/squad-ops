@@ -289,3 +289,29 @@ acceptance routing, scaffold and manifest binding, proposals, wrap-up evidence a
 **Ruled by** nobody yet. The ratchet is a guard on this SIP's own rule. The moves wait for the
 proposal's acceptance.
 
+
+## 16. Post-implementation amendment (2026-12-10): the ratchet shipped, and it holds code lines (#3542)
+
+**What changed.** §15's ratchet is built: `tests/unit/architecture/test_executor_size_ratchet.py`, which the
+regression runs on every pull request. It holds the executor at exactly its recorded size. A change that grows the
+file fails, and a change that shrinks it fails until the bound is lowered to the new size in the same change.
+
+**Two things differ from §15's words:**
+
+| §15 said | As built | Why |
+|---|---|---|
+| "in the manner of `scripts/dev/mypy_ratchet.py`" | a test with one recorded number, and no script or baseline file | The type ratchet needs a file because its baseline is hundreds of keyed errors. This one is a single number, and a test in the regression is already required on every pull request |
+| a size in lines, as §6.7 and §15's table count them | **code lines**: a blank line, a comment and a docstring count for nothing | A bound on `wc -l` refuses an explaining comment as it refuses a new concern, and the cheapest way under it is to delete comments. The rule is about what the executor does |
+
+**The reading when it landed** (main `54d908e6`): 4,071 code lines; 6,114 lines by `wc -l`; 97 methods on the
+executor class. §15's table continues from the second number.
+
+**What it means for a change to the executor.** A fix that needs more code there moves a concern out first, by §7's
+pattern: a collaborator in `squadops.execution`, called from the executor. The bound is not raised.
+
+**The evidence.** Run on the file as it stands, restored after each: a two-line function appended fails as growth
+(4,073 against 4,071); a comment appended passes; one import removed fails until the bound reads 4,070.
+
+**Who ruled.** The owner, 2026-12-10: the 2.11 plan's D6 takes "only the executor's size ratchet" from the
+Execution Mechanics Port and sends the moves to 3.x. Measuring code lines, and building it as a test, are the Spark
+lane's choices under that ruling.

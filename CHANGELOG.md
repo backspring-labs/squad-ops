@@ -5,7 +5,22 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
+  lasts** (#3546). The API answered an expired token and an invalid one alike (`401 INVALID_TOKEN`, "Invalid or
+  expired token"), so a client couldn't tell a lapse from a token to stop on. An expired token is now
+  `401 TOKEN_EXPIRED` with a `WWW-Authenticate` header; every other refused token stays `INVALID_TOKEN`, "Invalid
+  token". The CLI read its token once, so a command that outlived it ended "authentication failed" with a refresh
+  token unused: it now renews once on a 401 and sends the request again, for the cached token only.
+  `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
+  clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
+  worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+
 ### Fixed
+- **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP
+  client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,
+  and a call sent as the runtime closed it got no answer: twice in 16 hours on the Mac. A heartbeat survives that; a
+  claim's or a result's lost answer costs a play. The pool now drops an idle connection after 2 s.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
@@ -19,6 +34,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
   whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
   and a fast-forward with no merge of main is scanned from its last push as before.
+- **The dispatched flow executor holds its size** (#3542, the 2.11 plan's D6; SIP-0097 §16). SIP-0097 ruled that
+  the executor only shrinks, nothing guarded it, and 1,805 lines became 6,114. `test_executor_size_ratchet.py` now
+  holds it at exactly 4,071 code lines (comments, docstrings and blank lines are free): a change that grows it
+  fails, and one that shrinks it lowers the bound in the same change. A fix that needs more code there moves a
+  concern to a collaborator in `squadops.execution` first.
 - **The plan-review tier says why it couldn't read a plan** (#3513, the tier's half). An implementation plan that
   didn't parse, a framing run that stored none and a plan with no file were one empty footprint, and the tier told
   the supervisor "the plan names no file" of a plan that named files and had a task depending on a later one (the
