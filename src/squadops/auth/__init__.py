@@ -12,6 +12,7 @@ from squadops.auth.models import (
     Role,
     Scope,
     TokenClaims,
+    TokenExpiredError,
     TokenValidationError,
 )
 
@@ -23,5 +24,6 @@ __all__ = [
     "Role",
     "Scope",
     "TokenClaims",
+    "TokenExpiredError",
     "TokenValidationError",
 ]

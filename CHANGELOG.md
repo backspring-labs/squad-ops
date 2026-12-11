@@ -5,6 +5,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
+  lasts** (#3546). The API answered an expired token and an invalid one alike (`401 INVALID_TOKEN`, "Invalid or
+  expired token"), so a client couldn't tell a lapse from a token to stop on. An expired token is now
+  `401 TOKEN_EXPIRED` with a `WWW-Authenticate` header; every other refused token stays `INVALID_TOKEN`, "Invalid
+  token". The CLI read its token once, so a command that outlived it ended "authentication failed" with a refresh
+  token unused: it now renews once on a 401 and sends the request again, for the cached token only.
+  `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
+  clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
+  worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+
 ### Fixed
 - **The analysis of a failed play is shown the candidate's source, and the console without its repeats** (#3521,
   SIP-0117 R5.53). The repair of a failed play is aimed at the plan's implementation, and the analysis that steers it
@@ -25,12 +36,24 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   with the cause in the candidate's code each time. An operation's assertions are the approved change's criteria,
   so their repeat is now repaired again until the attempt cap. `scripts/dev/replay_plan_defect_rule.py` reads stored
   terminations through the rule as it is now.
+- **A scaffold's npm installs resolve to one date** (#3377). A scaffold's `package.json` named its direct
+  dependencies and nothing fixed the ones beneath them, so every install took each one's newest release. On
+  2026-11-30 a release published two minutes before CI's install turned main red, and a Campaign's baseline and
+  candidate could bundle different trees. Both stacks now emit a frozen `.npmrc` with `before=<date>` beside
+  their `package.json` (`squadops.stacks.npm_resolution`), it is in the tree every check installs, and the
+  rendered Dockerfile copies it before its install. A lockfile isn't used: the sandbox keeps `package-lock.json`
+  out of a pinned workspace because an install rewrites it. The date moves with the dependency refresh.
 - **The pre-push held-out scan read main's own content when a branch merged main** (#3528). A fast-forward was
   scanned from the branch's last push to its new head, and after a merge of main that range holds everything main
   added in between. On 2026-12-08 a branch that merged 81 of main's commits was refused for a marker whose stored
   form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
   whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
   and a fast-forward with no merge of main is scanned from its last push as before.
+- **The dispatched flow executor holds its size** (#3542, the 2.11 plan's D6; SIP-0097 §16). SIP-0097 ruled that
+  the executor only shrinks, nothing guarded it, and 1,805 lines became 6,114. `test_executor_size_ratchet.py` now
+  holds it at exactly 4,071 code lines (comments, docstrings and blank lines are free): a change that grows it
+  fails, and one that shrinks it lowers the bound in the same change. A fix that needs more code there moves a
+  concern to a collaborator in `squadops.execution` first.
 
 ## [2.10.0] — 2026-12-08
 

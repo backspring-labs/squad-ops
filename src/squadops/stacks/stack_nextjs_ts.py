@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 from squadops.stacks.app_invocation import JS_MODULE_LOAD, NETWORK_SEAM_FETCH_STUB, AppInvocation
 from squadops.stacks.baseline_stylesheet import BASELINE_CSS
 from squadops.stacks.client_surface import KIND_FUNCTION, ClientExport, ClientSurface
+from squadops.stacks.npm_resolution import NPMRC, npmrc_content
 from squadops.stacks.rendered_packaging import render_packaging
 from squadops.stacks.route_paths import path_segments
 from squadops.stacks.success_status import success_status_for
@@ -968,6 +969,8 @@ def expand_nextjs_ts(manifest: InterfaceManifest) -> list[dict[str, str]]:
     """Manifest → the Next.js walking skeleton, frozen files and fill slots together."""
     files: list[dict[str, str]] = [
         {"name": "package.json", "content": _package_json(manifest)},
+        # #3377: the installs of this tree resolve to one date (``npm_resolution``).
+        {"name": NPMRC, "content": npmrc_content()},
         {"name": "tsconfig.json", "content": _TSCONFIG},
         {"name": "next.config.mjs", "content": _NEXT_CONFIG},
         {"name": "vitest.config.ts", "content": _VITEST_CONFIG},
