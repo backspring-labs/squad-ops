@@ -34,6 +34,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
   whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
   and a fast-forward with no merge of main is scanned from its last push as before.
+- **A waiting merge takes a failed reading again** (`scripts/dev/safe_merge.sh`). With `--wait`, a fetch of main or
+  an API call that failed once ended the waiter as refused: on 2026-12-10 one of eleven waiters in one checkout
+  exited that way an hour into its queue, with nothing to re-arm it. A reading that couldn't be taken is now taken
+  again at the next poll, and named at the deadline if it never comes back. A failure that was read still refuses
+  at once. The usage says to set `SAFE_MERGE_WAIT_SECONDS` behind a queue longer than an hour.
 
 ## [2.10.0] — 2026-12-08
 

@@ -61,7 +61,10 @@ esac
 
 _FAKE_GIT = """#!/usr/bin/env bash
 case "$*" in
-  "fetch -q origin main") exit 0 ;;
+  "fetch -q origin main")
+    left=$(cat "$FAKE_FETCH_FAILS" 2>/dev/null || echo 0)
+    if [ "$left" -gt 0 ]; then echo $((left - 1)) > "$FAKE_FETCH_FAILS"; exit 1; fi
+    exit 0 ;;
   "rev-parse origin/main") cat "$FAKE_TIP_FILE" ;;
   *) exit 1 ;;
 esac
@@ -108,6 +111,7 @@ def _run(
         "FAKE_MAIN_RUNS": str(runs),
         "FAKE_MAIN_COUNT": str(tmp_path / "main_count"),
         "FAKE_TIP_FILE": str(tmp_path / "tip"),
+        "FAKE_FETCH_FAILS": str(tmp_path / "fetch_fails"),
         "FAKE_LOCK": str(tmp_path / "lock"),
         "FAKE_PR": f"OPEN\tfalse\t{HEAD}",
         "FAKE_HEAD_RUN": "completed\tsuccess",
@@ -205,6 +209,43 @@ def test_wait_doesnt_wait_on_a_failure(tmp_path):
 
     assert result.returncode == 1
     assert len([c for c in calls if "--commit" in c]) == 1
+    assert MERGE not in calls
+
+
+def test_wait_takes_a_failed_reading_again_and_merges_when_it_comes_back(tmp_path):
+    """2026-12-10: eleven waiters shared one checkout, one fetch of main failed once, and that
+    waiter exited "refused" an hour into its queue with nothing to re-arm it. Bug caught: a
+    reading that couldn't be taken read as a refusal."""
+    (tmp_path / "fetch_fails").write_text("2")
+
+    result, calls = _run(tmp_path, "3249", HEAD, "--wait")
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "fetch_fails").read_text().strip() == "0"
+    assert calls.count(MERGE) == 1
+
+
+@pytest.mark.parametrize(
+    ("args", "fetch_fails", "readings", "said"),
+    [
+        # Without --wait a failed reading is still a refusal: nobody is there to take it again.
+        (("3249", HEAD), "1", {}, "origin/main couldn't be fetched"),
+        # A reading that never comes back is named at the deadline, never merged past.
+        (("3249", HEAD, "--wait"), "99", {"SAFE_MERGE_WAIT_SECONDS": "0"}, "couldn't be fetched"),
+        # A failed check is a state, read fine: it refuses at once, waiting or not.
+        (("3249", HEAD, "--wait"), "0", {"FAKE_CHECKS": "1\tlint + regression"}, "lint"),
+    ],
+    ids=["no wait", "never comes back", "a failure that was read"],
+)
+def test_a_failed_reading_never_merges_and_a_read_failure_never_waits(
+    tmp_path, args, fetch_fails, readings, said
+):
+    (tmp_path / "fetch_fails").write_text(fetch_fails)
+
+    result, calls = _run(tmp_path, *args, **readings)
+
+    assert result.returncode == 1
+    assert said in result.stderr
     assert MERGE not in calls
 
 
