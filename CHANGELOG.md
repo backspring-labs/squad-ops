@@ -15,6 +15,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
   clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
   worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+- **A product's page is read live, so an anchor a stylesheet hides isn't read as rendered** (#2782, SIP-0109
+  §24fb). A product's routes were read from Chromium's dumped DOM, where an element hidden by a class's rule, a media
+  query or a parent's rule looks like a shown one, so its route read held. The evaluator's driver now opens the page,
+  gives it the same virtual time, and says which test ids are on an element the page shows; an id counts only when
+  the markup's rule and the live page both count it. A broken route whose anchor is there and hidden says so. The
+  evaluator's tag moves to `…-eslint10.12-12`; its page and lint readings are unchanged.
 
 ### Fixed
 - **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP

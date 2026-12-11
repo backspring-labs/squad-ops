@@ -51,15 +51,15 @@ from squadops.capabilities.delivered_lint import (
     tools_reading,
 )
 from squadops.capabilities.handlers.route_rendering import (
-    DUMP_DOM_FLAGS,
     DUMP_DOM_TIMEOUT_S,
+    PAGE_VIRTUAL_TIME_MS,
     literal_path,
     seeded_path,
     view_anchors,
 )
 from squadops.ports.scenarios import ScenarioRunnerPort
 from squadops.ports.tools.container import ContainerPort
-from squadops.sandbox.environment import EVALUATOR_BROWSER, get_environment_contract
+from squadops.sandbox.environment import get_environment_contract
 from squadops.sandbox.models import OperationName, content_bytes, declared_argv
 from squadops.sandbox.workspace import WorkspaceEscapeError, tree_path, working_directory
 from squadops.scenarios.evidence import ScenarioEvidence, kept
@@ -535,9 +535,9 @@ class ContainerScenarioRunner(ScenarioRunnerPort):
         client: httpx.AsyncClient,
         seed_base: str,
     ) -> tuple[RouteReading, ...]:
-        """Each client route's page read by the evaluator image's Chromium on the app network,
-        with the flags the qa role reads a sample application's with (SIP-0109 §24co, §8.3): its
-        test ids, or why it wasn't read. A page is read at the declared UI base (SIP-0113 §4.1: "a
+        """Each client route's page read live by the evaluator image's driver on the app network,
+        given the virtual time the qa role's reading of a sample application's gives it (SIP-0109
+        §24co, §24fb, §8.3): the test ids its shown elements carry, or why it wasn't read. A page is read at the declared UI base (SIP-0113 §4.1: "a
         path from its declared UI base"), a catch-all at a path no route serves (#2754), and a
         parameterized route once its seed's create has brought its page into being."""
         if not routes:
@@ -571,18 +571,22 @@ class ContainerScenarioRunner(ScenarioRunnerPort):
                     why = "its seed's create was refused or named no id"
                     read.append(RouteReading(request.route, None, None, why))
                     continue
-            read.append(await self._dump(spec, request.route, path, base + path))
+            read.append(await self._read_page(spec, request.route, path, base + path))
         return tuple(read)
 
-    async def _dump(self, spec: ContainerSpec, route: str, path: str, url: str) -> RouteReading:
-        """One page's DOM, dumped by Chromium in the evaluator's image beside the app, and the
-        test ids its elements carry (``route_rendering.view_anchors``)."""
+    async def _read_page(
+        self, spec: ContainerSpec, route: str, path: str, url: str
+    ) -> RouteReading:
+        """One page read live by the evaluator's driver beside the app (SIP-0109 §24fb, #2782):
+        the markup the page built, and which of its test ids are on an element it shows. An id
+        counts when the markup's own rule counts it (``route_rendering.view_anchors``) and the
+        live page shows it, so a page can only lose an id to the live reading, never gain one. A
+        dumped DOM can't say what a stylesheet hides, which is why the driver reads it."""
+        payload = {"route": {"url": url, "settle_ms": PAGE_VIRTUAL_TIME_MS}}
         try:
             run = await self._container.run(
                 ContainerSpec(
                     image=self._evaluator_image,
-                    entrypoint=EVALUATOR_BROWSER,
-                    command=[*DUMP_DOM_FLAGS, url],
                     network=spec.network,
                     timeout_seconds=DUMP_DOM_TIMEOUT_S + 30.0,
                     memory_limit=self._limits[0],
@@ -590,15 +594,34 @@ class ContainerScenarioRunner(ScenarioRunnerPort):
                     pids_limit=self._limits[2],
                     cap_drop_all=True,
                     no_new_privileges=True,
+                    stdin=json.dumps(payload).encode("utf-8"),
                 )
             )
         except ToolContainerError as e:
             return RouteReading(route, path, None, f"the browser's container didn't run: {e}")
         if run.exit_code != 0:
             return RouteReading(route, path, None, f"the browser exited {run.exit_code}")
-        if not run.stdout.strip():
+        try:
+            answer = json.loads(run.stdout)["route"]
+            if "error" in answer:
+                return RouteReading(
+                    route, path, None, f"the browser read no page: {answer['error']}"
+                )
+            dom, visible = str(answer["dom"]), {str(t) for t in answer["visible"]}
+        except (ValueError, KeyError, TypeError):
+            return RouteReading(route, path, None, "the browser's answer couldn't be read")
+        if not dom.strip():
             return RouteReading(route, path, None, "the browser read no page")
-        return RouteReading(route, path, tuple(sorted(view_anchors(run.stdout))))
+        in_markup = view_anchors(dom)
+        status = answer.get("status")
+        return RouteReading(
+            route,
+            path,
+            tuple(sorted(in_markup & visible)),
+            hidden=tuple(sorted(in_markup - visible)),
+            final_url=str(answer["final_url"]) if answer.get("final_url") else None,
+            status=status if isinstance(status, int) else None,
+        )
 
     def _browse(self, spec: ContainerSpec, start: _Start) -> Browse | None:
         """Each segment of a scenario's browser steps, run by the evaluator's image on the app
