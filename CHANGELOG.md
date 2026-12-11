@@ -23,6 +23,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
   whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
   and a fast-forward with no merge of main is scanned from its last push as before.
+- **A dev repair's prompt is counted without the sections only a qa repair is shown** (#3489). One contract
+  serves every repair, and the budget counted the failing-case frames and the code a suite calls for all of them:
+  19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
+  read memory's budget as nothing and hold the repair. The count and the handler's rendering now read one property,
+  `TaskType.repairs_qa_suite`.
 
 ## [2.10.0] — 2026-12-08
 
