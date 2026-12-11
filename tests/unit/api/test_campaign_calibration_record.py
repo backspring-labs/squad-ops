@@ -183,7 +183,18 @@ def _never_assessed(cycle_id: str):
     raise AssertionError(f"a calibration record is never assessed as a cycle ({cycle_id})")
 
 
+class _BranchThatMovesNoRef(CampaignBranch):
+    """The branch seam of a driver whose test is about the record's decision and not the branch.
+    The runtime always wires one for a repository-backed Project, and a proposal's launch reads
+    the other Campaigns' pages through it (SIP-0109 §24fa)."""
+
+    async def follow(self, campaign, *, previous) -> None:
+        return None
+
+
 def _progress(world: _World, vault_dir, branch: CampaignBranch | None = None) -> CampaignProgress:
+    if branch is None and isinstance(world.projects, _Projects):
+        branch = _BranchThatMovesNoRef(projects=world.projects, repository=None)
     return CampaignProgress(
         campaigns=world.campaigns,
         cycles=world.cycles,
