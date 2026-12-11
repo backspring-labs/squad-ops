@@ -93,9 +93,13 @@ class _Projects:
         self.baseline = None
         self.profile = None
         self.syncs: list[dict] = []
+        self.recorded_contributions: list = []
 
     async def list_projects(self):
         return [self.project]
+
+    async def contributions(self, project_id):
+        return list(self.recorded_contributions)
 
     async def get_project(self, project_id):
         assert project_id == self.project.project_id

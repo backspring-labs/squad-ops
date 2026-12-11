@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -41,9 +41,12 @@ from squadops.campaigns.launch_requests import start_transition
 from squadops.campaigns.models import (
     AcceptedTree,
     CampaignState,
+    ControlLogEntry,
     ControlOperation,
     ControlOutcome,
     CycleKind,
+    LaunchIntent,
+    LaunchIntentState,
     LaunchRequest,
 )
 from squadops.campaigns.progress import CampaignProgress, decision_key
@@ -392,6 +395,55 @@ async def test_the_pages_an_accepted_increment_added_reach_its_promotion_and_the
     [intent] = await world.campaigns.pending_launch_intents()
     block = intent.cycle_request["body"]["execution_overrides"]["campaign_proposal"]
     assert (block["basis"], block["accepted_pages"]) == ("campaign_branch", [page])
+
+
+async def test_the_pages_another_campaign_added_reach_this_campaigns_first_proposal(tmp_path):
+    """SIP-0109 §24fa (#2997), entered where a Campaign's first proposal is launched
+    (``calibration_recorded``, row 5), over the real managed clone. Another Campaign of the
+    product recorded three promotions: one whose commit the product's head holds, with ``/totals``;
+    one from before the inventory, also held; and one on a commit the clone never received, an
+    aborted Campaign's. Bugs caught: the new Campaign told nothing of ``/totals``, so its change
+    request may reuse ``totals-view`` (the issue); the row before the inventory read as an empty
+    one and not counted; or the commit the clone doesn't hold read as carried, or raising."""
+    world = _World(tmp_path)
+    other = "cmp_other0000001"
+    page = {"route": "/totals", "anchor": "totals-view", "testids": ["totals-view", "totals-row"]}
+    gone = {"route": "/gone", "anchor": "gone-view", "testids": ["gone-view"]}
+    await world.campaigns.create_campaign(
+        campaign(other, project_id=PROJECT, created_at=NOW - timedelta(days=30)),
+        actor="owner", actor_role="admin", reason="r", idempotency_key="create-other",
+    )  # fmt: skip
+    held, absent = world.repo.second_commit, "e" * 40
+    rows = [("cyc_a", held, [page]), ("cyc_b", held, None), ("cyc_c", absent, [gone])]
+    for seq, (cycle_id, commit, pages) in enumerate(rows, start=1):
+        # The other Campaign's stored rows, as a registry holds them once it has ended.
+        world.campaigns._log[other].append(
+            ControlLogEntry(
+                entry_id=f"ctl_other_{seq}", campaign_id=other, seq=100 + seq,
+                operation=ControlOperation.PROMOTE, actor="squadops", actor_role="completion",
+                reason="r", target=cycle_id, idempotency_key=f"promote:{cycle_id}",
+                request_hash="h", outcome=ControlOutcome.APPLIED, refusal=None,
+                prior_state="building", next_state="building", committed_at=NOW,
+                binding={
+                    "cycle_id": cycle_id, "identity": f"tree-{seq}", "commit": commit,
+                    **({"accepted_pages": pages} if pages is not None else {}),
+                },
+            )
+        )  # fmt: skip
+        world.campaigns._intents[f"lnc_other_{seq}"] = LaunchIntent(
+            launch_id=f"lnc_other_{seq}", campaign_id=other, decision_entry_id=f"ctl_d_{seq}",
+            cycle_kind=CycleKind.INCREMENT, cycle_request={}, state=LaunchIntentState.LAUNCHED,
+            created_at=NOW, cycle_id=cycle_id, launched_at=NOW,
+        )  # fmt: skip
+
+    await world.started(proposal_profile="campaign-increment")
+
+    [intent] = await world.campaigns.pending_launch_intents()
+    block = intent.cycle_request["body"]["execution_overrides"]["campaign_proposal"]
+    assert block["inherited_pages"] == [page]
+    assert block["inherited_pages_unrecorded"] == 1
+    # Its own inventory is its own: no increment of this Campaign has added a page.
+    assert block["accepted_pages"] == []
 
 
 async def test_a_campaign_whose_promotion_predates_the_inventory_escalates_and_proposes_nothing(

@@ -51,6 +51,12 @@ FROM_ACCEPTED_PAGE = "accepted_page"
 #: launch). §24dr item 4: both write it on every repository-backed increment, an empty list for
 #: none, so a row or a block without it is one written before §24dq, never an empty inventory.
 ACCEPTED_PAGES = "accepted_pages"
+#: §24fa (#2997): the keys naming, on a repository-backed increment's ``campaign_proposal`` block,
+#: the pages earlier Campaigns of the product added that its branch's base carries, and how many
+#: carried promotions were written before §24dq and record none. Both are written on every such
+#: block, so a block without them is one written before §24fa.
+INHERITED_PAGES = "inherited_pages"
+INHERITED_PAGES_UNRECORDED = "inherited_pages_unrecorded"
 #: §24dr item 4: why an inventory can't be read, the start of every ``AcceptedPagesUnreadable``.
 INVENTORY_UNREADABLE = "the accepted-page inventory can't be read"
 
@@ -215,6 +221,8 @@ def routes_blocked(
 
 __all__ = [
     "ACCEPTED_PAGES",
+    "INHERITED_PAGES",
+    "INHERITED_PAGES_UNRECORDED",
     "ANCHOR_NOT_UNIQUE",
     "INVENTORY_UNREADABLE",
     "FROM_ACCEPTED_PAGE",

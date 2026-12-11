@@ -44,6 +44,7 @@ from squadops.campaigns.models import (
 )
 
 if TYPE_CHECKING:
+    from squadops.campaigns.inherited_pages import InheritedPages
     from squadops.cycles.models import ArtifactRef
     from squadops.ports.cycles.campaign_registry import CampaignRegistryPort
     from squadops.ports.cycles.project_registry import ProjectRegistryPort
@@ -210,6 +211,73 @@ class CampaignBranch:
             parent=capture.parent,
             verification_ref=verifications[-1].artifact_id,
         )
+
+    async def inherited_pages(
+        self, campaign: Campaign, log: Iterable[ControlLogEntry], campaigns: CampaignRegistryPort
+    ) -> InheritedPages:
+        """§24fa (#2997): the pages other Campaigns of ``campaign``'s product added that its
+        branch's base carries, for its next proposal's launch block. None for a Campaign with no
+        branch yet. A commit the clone doesn't hold is in no history of it, so its page isn't
+        inherited.
+
+        Raises:
+            AcceptedPagesUnreadable: A carried promotion's inventory can't be read
+                (``inherited_pages.inherited_pages``).
+            SourceUnavailable: The clone can't read the branch's base. The launch's caller
+                raises, and the re-hearing retries it, as for its other inputs."""
+        # deferred (pair): inherited_pages reads close_contribution, which imports this module
+        from squadops.campaigns.inherited_pages import (
+            InheritedPages,
+            OtherCampaign,
+            inherited_pages,
+        )
+
+        # deferred (pair): squadops.projects imports this package at load
+        from squadops.projects.models import SourceUnavailable
+
+        base = branch_base(log)
+        if base is None:
+            return InheritedPages()
+        contributions = await self._projects.contributions(campaign.project_id)
+        by_cycle = tuple(
+            (c.cycle_id, c.integrated_commit)
+            for c in contributions
+            if not c.campaign_id and c.integrated_commit
+        )
+        others = []
+        listed = await campaigns.list_campaigns(campaign.project_id)
+        for other in sorted(listed, key=lambda c: c.created_at):
+            # Every other Campaign, not only the older ones: a rebase can move this branch onto
+            # a commit that holds a younger Campaign's merged work. The base's history decides.
+            if other.campaign_id == campaign.campaign_id:
+                continue
+            whole = tuple(
+                (None, c.integrated_commit)
+                for c in contributions
+                if c.campaign_id == other.campaign_id and c.integrated_commit
+            )
+            others.append(
+                OtherCampaign(
+                    other.campaign_id,
+                    tuple(await campaigns.control_log(other.campaign_id)),
+                    tuple(await campaigns.launch_intents(other.campaign_id)),
+                    (*by_cycle, *whole),
+                )
+            )
+
+        async def carried(commit: str) -> bool:
+            try:
+                return bool(
+                    await self._repository.is_ancestor(campaign.project_id, commit, base.commit)
+                )
+            except SourceUnavailable:
+                # Either the clone doesn't hold ``commit``, as with a Campaign that was aborted
+                # and whose branch is gone, and then no history of the clone's has it; or the
+                # clone can't be read at all. Reading the base against itself tells them apart.
+                await self._repository.is_ancestor(campaign.project_id, base.commit, base.commit)
+                return False
+
+        return await inherited_pages(others, carried)
 
     async def follow(self, campaign: Campaign, *, previous: str | None) -> None:
         """Move the branch's ref to the head ``campaign``'s row now records, after that row has

@@ -8324,3 +8324,64 @@ product keeps spec files directly under that folder.
 scopes already written; the second counted Campaign's preparation made the cost of leaving it concrete, and the
 owner is told in that day's report.
 
+
+### 24fa. A proposal is held against the pages other Campaigns of its product added (2026-12-10, §24dq, §24dr, §24cp, §24bv point 5; #2997)
+
+**What §24dq left open.** The accepted-page inventory is one Campaign's: it is folded from that Campaign's own
+control log. A second Campaign on the same product starts with none, and no manifest names a page an increment added.
+So its change request could reuse the anchor of a page an earlier Campaign added, and a page its build never made
+would read held where the app's fallback renders the earlier one. §24dq named it under "Not built here".
+
+**What changes.**
+- **A repository-backed proposal's launch reads the other Campaigns of its Project.** A page one of them recorded is
+  *inherited* when the commit this Campaign's branch is based on carries the increment that recorded it: the
+  increment's commit, the commit a rebase replayed it as, the base of a rebase that dropped it, or the merge commit a
+  sync recorded for its contribution. A squash merge is read by that last one. It is §24dc's reading of "carries",
+  against the Campaign's own base, since the Project's integrated commit may have moved after the branch was cut.
+- **Every other Campaign is read, not only the older ones.** A rebase can put a younger Campaign's merged work under
+  this branch.
+- **The launch block pins the result** as `inherited_pages`, beside `inherited_pages_unrecorded`, on every
+  repository-backed increment's block. A block without them was launched before this section, and the proposal
+  refuses it rather than read it as none, as §24dr item 4 does for the inventory.
+- **The rails hold an added page's anchor against the inherited pages' ids,** with the approved manifest's and the
+  Campaign's own inventory's. The proposer is shown them under their own heading.
+
+**An inherited page's ids are taken; its route is not judged.** A Campaign's own accepted pages are opened again at
+every acceptance. An inherited page is not:
+- the product's developers may have changed or retired it since, and nothing retires a page from a record (§24dq's
+  other unplaced row), so a stale record would fail every increment of every later Campaign;
+- its regression is the product's own suite's to catch, which holds the criterion test it was contributed with.
+
+So a criterion on an inherited page's route is one on a page acceptance doesn't pin: it names the anchor its view
+renders, and naming the page's own anchor on its own route is not a reuse.
+
+**A promotion from before §24dq.** The Campaign's own such row refuses its next proposal (§24dr item 4). Another
+Campaign's is counted and never refused, because refusing it would stop every later Campaign on that product. The
+count is on the launch block, so the record says the inherited list may be short. It isn't shown to the proposer.
+
+**A commit the clone doesn't hold** is in no history of the clone's, so its page isn't inherited: an aborted
+Campaign's branch that is gone. A clone that can't read the branch's own base raises, and the re-hearing retries the
+launch, as for its other inputs.
+
+**The evidence.** On the Spark's deploy, 2026-12-10: 100 applied promotions on a product's branch across 52 Campaigns
+and 5 Projects. One web product has had 12 Campaigns and 50 promotions, 29 of them from before the inventory. No
+promotion since the inventory began records an added page, so the failure has not been seen in a run; it was found
+by reading, while #2783 was built.
+
+**Not built here.**
+- A page of a promotion from before §24dq stays unknown. Nothing reads the product's tree for it.
+- Retiring a page, from this list or the inventory (§24dq's unplaced row).
+- An inherited page is not re-read at acceptance, as said above.
+
+**Tests.**
+- `tests/unit/campaigns/test_inherited_pages.py`: the fold. Carried by commit, by a Campaign's or a cycle's merge
+  commit, by a rebase's replay or its base; a row from before the inventory counted; a later Campaign's record
+  replacing an earlier one's; an unreadable record refused naming the other Campaign's row, and only when carried.
+- `tests/unit/campaigns/test_campaign_branch.py::test_the_pages_another_campaign_added_reach_this_campaigns_first_proposal`
+  enters at `calibration_recorded`, the completion path's first proposal, over the real managed clone.
+- `tests/unit/capabilities/test_strategy_propose_product_increment.py`: at the proposal handler, a reused anchor is
+  returned, a change to the inherited page itself is taken, and a block from before this section is refused.
+
+**Who ruled.** The Spark lane, under the 2.11 plan (§3, P1; D9, the owner, 2026-12-10, has it assessed at the gate as
+a prerequisite of the unattended brownfield exercise). It changes what a proposal is shown, so it merges after the
+outside review SIP-0112 H.12 requires.

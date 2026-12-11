@@ -6,6 +6,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Changed
+- **A proposal is held against the pages other Campaigns of its product added** (#2997, SIP-0109 §24fa). The
+  accepted-page inventory was one Campaign's, so a second Campaign on a product could reuse the anchor of a page an
+  earlier one added, and a page its build never made would read held where the app's fallback renders the earlier
+  page. A repository-backed proposal's launch now pins the pages of every other Campaign whose increment its
+  branch's base carries, the rails refuse an added page that names one of their ids, and the proposer is shown them.
+  Their routes are not judged at acceptance. A promotion written before the inventory records no pages: it is
+  counted on the launch block, never refused.
 - **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
   lasts** (#3546). The API answered an expired token and an invalid one alike (`401 INVALID_TOKEN`, "Invalid or
   expired token"), so a client couldn't tell a lapse from a token to stop on. An expired token is now

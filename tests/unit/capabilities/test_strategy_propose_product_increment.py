@@ -82,6 +82,8 @@ def _inputs(*, product: bool = True) -> dict:
                 "prior_criteria": [],
                 # §24dr item 4: every repository-backed launch pins one, empty for none.
                 "accepted_pages": [],
+                "inherited_pages": [],
+                "inherited_pages_unrecorded": 0,
             },
         },
         "source_repository": {
@@ -438,6 +440,55 @@ async def test_a_page_reusing_an_earlier_increments_anchor_is_returned_and_revis
     assert result.success, result.error
     artifact = _named(result, "change_request.yaml")
     assert yaml.safe_load(artifact["content"])["criteria"][0]["anchor"] == "summary-view"
+
+
+async def test_another_campaigns_page_is_taken_and_a_change_to_that_page_names_its_own_anchor():
+    """SIP-0109 §24fa (#2997), at ``handle()`` with the real assets: ``/totals`` was added by
+    another Campaign of the product, so this Campaign's own inventory is empty and no manifest
+    names it. The proposer is shown the page under its own heading, never as one acceptance
+    reads; the rails return ``/summary`` reusing ``totals-row``; and a change to ``/totals``
+    itself, naming the anchor that page already renders, is taken. Bugs caught: the launch's
+    list never read by the rails, which is the issue; the page listed as judged, so a criterion
+    on it is told to name no anchor and nothing reads it; or the page's own anchor refused on
+    its own route."""
+    page = {"route": "/totals", "anchor": "totals-view", "testids": ["totals-view", "totals-row"]}
+    reusing = yaml.safe_load(_ADDS_A_PAGE)
+    reusing["criteria"][0].update(surface="/summary", anchor="totals-row")
+    changing = yaml.safe_load(_ADDS_A_PAGE)
+    changing["criteria"][0].update(surface="/totals", anchor="totals-view")
+    ctx = _ctx(
+        _fenced(yaml.safe_dump(reusing, sort_keys=False)),
+        _fenced(yaml.safe_dump(changing, sort_keys=False)),
+    )
+    inputs = _after_totals([])
+    inputs["resolved_config"]["campaign_proposal"]["inherited_pages"] = [page]
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    first, second = _prompts(ctx)
+    assert "**Pages earlier Campaigns added to this product.**" in first
+    assert "\n- `/totals`: its page carries `totals-view`, `totals-row`\n" in first
+    assert "**The pages acceptance already reads.**" not in first
+    assert "[anchor_not_unique]" in second
+    assert "anchor 'totals-row' for /summary, a page this change adds, and /totals" in second
+    assert result.success, result.error
+    criterion = yaml.safe_load(_named(result, "change_request.yaml")["content"])["criteria"][0]
+    assert (criterion["surface"], criterion["anchor"]) == ("/totals", "totals-view")
+
+
+async def test_a_block_launched_before_other_campaigns_pages_were_pinned_fails_the_proposal():
+    """The skew a mixed deploy makes: a runtime-api from before §24fa launched the proposal, so
+    its block names no pages of other Campaigns. Bug caught: the new handler reading that as
+    none, so a page reusing another Campaign's anchor passes the rails, as before #2997."""
+    ctx = _ctx(_fenced(_ADDS_A_PAGE))
+    inputs = _after_totals([])
+    del inputs["resolved_config"]["campaign_proposal"]["inherited_pages"]
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert not result.success
+    assert "the launch pinned no pages of earlier Campaigns" in result.error
+    ctx.ports.llm.chat_stream_with_usage.assert_not_awaited()
 
 
 async def test_an_inventory_the_proposal_cant_read_fails_it_and_proposes_nothing():

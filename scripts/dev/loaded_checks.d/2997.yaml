@@ -1,0 +1,23 @@
+# SIP-0109 §24fa (#2997): a repository-backed increment's launch block pins the pages other
+# Campaigns of the product added, and the proposal's rails hold an added page's anchor against them.
+checks:
+  - id: "2997-launch-pins-other-campaigns-pages"
+    what: the runtime's increment launch writes the pages other Campaigns added, and the count of carried promotions that record none, on a repository-backed block (SIP-0109 §24fa)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.campaigns.launch_requests import increment_launch
+      from squadops.campaigns.product_routes import INHERITED_PAGES, INHERITED_PAGES_UNRECORDED
+      takes = "inherited" in inspect.signature(increment_launch).parameters
+      print(INHERITED_PAGES, INHERITED_PAGES_UNRECORDED, takes)
+    expect: "inherited_pages inherited_pages_unrecorded True"
+  - id: "2997-rails-hold-an-anchor-against-other-campaigns-pages"
+    what: the strategy agent's rails read another Campaign's page as taken for an added page, and not for a change to that page itself (SIP-0109 §24fa)
+    container: squadops-nat
+    code: |
+      import dataclasses
+      from squadops.campaigns.change_request import ProductContext, anchor_conflicts, pages_carrying
+      reads = "inherited_pages" in {f.name for f in dataclasses.fields(ProductContext)}
+      taken = pages_carrying({}, {}, {"/totals": ("totals-view", "totals-row")})
+      print(reads, anchor_conflicts({"/summary": "totals-row", "/totals": "totals-view"}, taken))
+    expect: "True {'/summary': ['/totals']}"

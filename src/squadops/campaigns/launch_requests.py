@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from squadops.campaigns.calibration_record import BINDING_KEY, CalibrationRecord
 from squadops.campaigns.change_request import IncrementBasis
+from squadops.campaigns.inherited_pages import InheritedPages
 from squadops.campaigns.models import (
     Campaign,
     CampaignState,
@@ -23,7 +24,11 @@ from squadops.campaigns.models import (
     CycleKind,
     LaunchRequest,
 )
-from squadops.campaigns.product_routes import ACCEPTED_PAGES
+from squadops.campaigns.product_routes import (
+    ACCEPTED_PAGES,
+    INHERITED_PAGES,
+    INHERITED_PAGES_UNRECORDED,
+)
 from squadops.capabilities.handlers.fault_injection import DECLARATION_KEY, bound_cycle_faults
 from squadops.contracts.cycle_request_profiles import cycle_request_body, load_profile
 from squadops.llm.script import LLM_SCRIPT_KEY
@@ -104,6 +109,7 @@ def increment_launch(
     unapproved: list[dict] | None = None,
     *,
     accepted_pages: tuple[dict, ...] = (),
+    inherited: InheritedPages = InheritedPages(),
 ) -> LaunchRequest:
     """An increment cycle (§7.3): the policy's proposal profile, run by its squad, proposing
     against the accepted tree. The ``campaign_proposal`` block carries what the proposal run
@@ -126,6 +132,10 @@ def increment_launch(
     launch as ``frozen`` is, so the proposal's rails and the increment's acceptance read the same
     pages. Written on every repository-backed increment's block, an empty list for none (§24dr
     item 4). A sample application's pages are its manifest's, so its block carries none.
+
+    ``inherited`` is what earlier Campaigns of the product added that the branch's base carries
+    (§24fa, ``inherited_pages``): pinned beside the inventory, and read by the proposal's rails
+    alone. Written on every repository-backed increment's block, as the inventory is.
 
     **A repository-backed increment's intent binds no tree** (§24cd point 1). Its accepted tree is
     the campaign branch's head, which a rebase can move between this decision and the drain
@@ -208,6 +218,16 @@ def increment_launch(
                         # proposal and acceptance refuse. A sample application's carries none.
                         **(
                             {ACCEPTED_PAGES: [dict(p) for p in accepted_pages]} if on_branch else {}
+                        ),
+                        # §24fa (#2997): the pages earlier Campaigns added, and how many carried
+                        # promotions record none. On every repository-backed increment's too.
+                        **(
+                            {
+                                INHERITED_PAGES: [dict(p) for p in inherited.pages],
+                                INHERITED_PAGES_UNRECORDED: inherited.unrecorded,
+                            }
+                            if on_branch
+                            else {}
                         ),
                         "max_revisions": policy.max_proposal_revisions,
                         # Row 13 (#1692): why the increment this one replaces was abandoned. Its

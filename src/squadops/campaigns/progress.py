@@ -2340,6 +2340,14 @@ class CampaignProgress:
             # §24dr item 5: read before the proposal runs, so an unreadable record escalates the
             # Campaign naming its row; the proposal's handler reading it again is the backstop.
             pages = accepted_pages(log)
+            # §24fa (#2997): and the pages earlier Campaigns of the product added, which this
+            # Campaign's own log never names. Read by the proposal's rails alone.
+            if self._campaign_branch is None:
+                return (
+                    "no managed clone is wired, so the pages earlier Campaigns added to the "
+                    "product can't be read for the proposal (SIP-0109 §24fa)"
+                )
+            inherited = await self._campaign_branch.inherited_pages(campaign, log, self._campaigns)
         except AcceptedPagesUnreadable as e:
             return str(e)
         built = [c for c in (accepted.cycle_id, abandoned_cycle_id) if c is not None]
@@ -2354,7 +2362,14 @@ class CampaignProgress:
         ]
         try:
             return increment_launch(
-                campaign, None, frozen, abandoned, proposed, unapproved, accepted_pages=pages
+                campaign,
+                None,
+                frozen,
+                abandoned,
+                proposed,
+                unapproved,
+                accepted_pages=pages,
+                inherited=inherited,
             )
         except FileNotFoundError as e:
             return f"the policy's proposal profile cannot be loaded: {e}"
