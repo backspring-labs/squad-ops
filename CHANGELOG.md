@@ -15,6 +15,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
   clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
   worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+- **The seeded rule-number fault is wrong only where the engine runs it** (#3491, SIP-0109 §24ez). The 2.10
+  certification's seeded-defect rehearsal raised a rule's number outright; a headless criterion on the same number
+  failed first, the line was repaired there, and no play ever read the seeded value. The fault now writes the
+  number as one more where the engine runs the script and the stated number everywhere else, with the injection's
+  marker in a comment, so the headless suite passes and the play is the first check to fail. Not yet read on a
+  play: the provider is off until the owner names a window.
 
 ### Fixed
 - **The analysis of a failed play is shown the candidate's source, and the console without its repeats** (#3521,
