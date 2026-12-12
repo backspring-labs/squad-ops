@@ -1572,13 +1572,13 @@ class _CycleTaskHandler(CapabilityHandler):
                 if retried
                 else await self._cap_exhausted_retry(context, response, content, chat_kwargs, label)
             )
-            retry_fact = exhausted[0] if exhausted is not None else None
+            retry_fact, retry_cap = exhausted if exhausted is not None else (None, None)
             # #2149: a call the budget stopped mid-block. The cut block is dropped here, before
             # any parser can take it as written (#431's close at EOF would), and the call is asked
             # again once, as an exhausted one is. ``cut`` is what was dropped, for the shape log.
             cut: str | None = None
             if retry_fact is None:
-                content, cut, retry_fact = await self._cap_truncated(
+                content, cut, retry_fact, retry_cap = await self._cap_truncated(
                     context, response, content, call_kwargs, label, retried
                 )
 
@@ -1663,8 +1663,8 @@ class _CycleTaskHandler(CapabilityHandler):
                 return response, content
             retried = True
             call_messages = [*first_messages, ChatMessage(role="user", content=retry_fact)]
-            if exhausted is not None and exhausted[1] is not None:
-                call_kwargs = {**chat_kwargs, "max_tokens": exhausted[1]}
+            if retry_cap is not None:
+                call_kwargs = {**chat_kwargs, "max_tokens": retry_cap}
 
     def _capture_authoring_envelope(
         self,
@@ -1755,22 +1755,29 @@ class _CycleTaskHandler(CapabilityHandler):
         chat_kwargs: dict[str, Any],
         label: str,
         retried: bool,
-    ) -> tuple[str, str | None, str | None]:
-        """A call the completion budget stopped mid-block (#2149): ``(content, cut, retry fact)``.
+    ) -> tuple[str, str | None, str | None, int | None]:
+        """A call the completion budget stopped mid-block (#2149): ``(content, cut, retry fact,
+        the retry's larger budget)``.
 
         At the cap with text, the response's final block may have no close. #431 closes such a
         block at EOF, since a model sometimes drops only its closing fence. Under the cap that
         reading stands. At the cap it does not: the block was cut, and taking it would hand on
         half a file as written. So the cut block is dropped (``cut`` names its opening line), the
         closed blocks before it are kept, and, once per call, the call is asked again with the
-        fact. A call at the cap whose blocks all closed was not cut, and is returned as it is."""
+        fact. A call at the cap whose blocks all closed was not cut, and is returned as it is.
+
+        The second ask has a larger budget where an exhausted call's would (``_regrown_budget``,
+        #3602). At the same budget it ended at the budget again in 7 of 29 builds on the served
+        model: a file that needs most of the budget fits only when the reasoning before it is
+        short, and the second ask's odds were the first's. None where it is asked again as it
+        was."""
 
         cap = chat_kwargs.get("max_tokens")
         if not content or not reached_cap(response.completion_tokens, cap, response.termination):
-            return content, None, None
+            return content, None, None, None
         start = cut_final_block(content)
         if start is None:
-            return content, None, None
+            return content, None, None, None
         cut = content[start:].split("\n", 1)[0]
         kept = content[:start]
         logger.warning(
@@ -1783,7 +1790,12 @@ class _CycleTaskHandler(CapabilityHandler):
         )
         renderer = getattr(context.ports, "request_renderer", None)
         if retried or renderer is None:
-            return kept, cut, None
+            return kept, cut, None, None
+        retry_cap = self._regrown_budget(
+            response,
+            # A call that names no model is answered by the provider's default one.
+            {"model": getattr(context.ports.llm, "default_model", None), **chat_kwargs},
+        )
         fact = await renderer.render(
             "request.cycle_cap_truncated_retry",
             {
@@ -1791,9 +1803,17 @@ class _CycleTaskHandler(CapabilityHandler):
                 "completion_tokens": str(response.completion_tokens),
                 "cut_block": cut,
                 "keep_reasoning_short": await self._keep_reasoning_short(renderer),
+                "retry_cap": str(cap if retry_cap is None else retry_cap),
             },
         )
-        return kept, cut, fact.content
+        logger.warning(
+            "cap_truncated_retry handler=%s cap=%s retry_cap=%s — asked again once with the fact "
+            "(#3602)",
+            label,
+            cap,
+            retry_cap,
+        )
+        return kept, cut, fact.content, retry_cap
 
     @staticmethod
     async def _keep_reasoning_short(renderer: Any) -> str:
@@ -1890,9 +1910,10 @@ class _CycleTaskHandler(CapabilityHandler):
 
     @staticmethod
     def _regrown_budget(response: ChatMessage, chat_kwargs: dict[str, Any]) -> int | None:
-        """The larger budget an exhausted call is asked again with (#3494): twice the one it
-        spent, within what the model's window leaves after the prompt it was sent. None where
-        it is asked again as it was.
+        """The larger budget a call the budget stopped is asked again with, whether it wrote
+        nothing (#3494) or was cut while writing (#3602): twice the one it spent, within what the
+        model's window leaves after the prompt it was sent. None where it is asked again as it
+        was.
 
         The same call with the same budget and a note to reason less wrote something 2 times in 10
         on the 2.10 certification's counted Campaign; replayed at twice the budget, both calls

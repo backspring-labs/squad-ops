@@ -1,0 +1,33 @@
+# #3602: a call the budget cut while it was writing is asked again with a larger budget, and told
+# the budget it has.
+checks:
+  - id: "3602-a-cut-call-is-asked-again-with-more"
+    what: the dev agent's loaded handler gives a call the served model's budget cut while writing twice that budget on its one second ask, and its fact names the budget (#3602)
+    container: squadops-neo
+    code: |
+      import asyncio
+      from pathlib import Path
+      from unittest.mock import MagicMock
+      import squadops.prompts as prompts
+      from adapters.prompts.filesystem_asset_adapter import FilesystemPromptAssetAdapter
+      from squadops.capabilities.handlers.cycle.base import _CycleTaskHandler
+      from squadops.llm.models import Termination
+      from squadops.prompts.renderer import RequestTemplateRenderer
+      root = Path(prompts.__file__).parent
+      ports = MagicMock()
+      ports.llm.default_model = "qwen3.8-27b-tf-nvfp4"
+      ports.request_renderer = RequestTemplateRenderer(
+          FilesystemPromptAssetAdapter(root / "fragments", root / "request_templates")
+      )
+      context = MagicMock(ports=ports)
+      response = MagicMock(completion_tokens=12288, prompt_tokens=21000, termination=Termination.LENGTH)
+      cut = "```python:a.py\nx = 1\n```\n```python:b.py\ny = "
+      kept, block, fact, budget = asyncio.run(
+          _CycleTaskHandler._cap_truncated(
+              MagicMock(_keep_reasoning_short=_CycleTaskHandler._keep_reasoning_short,
+                        _regrown_budget=_CycleTaskHandler._regrown_budget),
+              context, response, cut, {"max_tokens": 12288}, "check", False,
+          )
+      )
+      print(budget, "This time the budget is 24576 tokens." in fact, block)
+    expect: "24576 True ```python:b.py"
