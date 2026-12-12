@@ -23,6 +23,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   play: the provider is off until the owner names a window.
 
 ### Fixed
+- **A refused play repair's own play is stored and shown to the next round** (#3557, SIP-0117 R5.56). When a repaired
+  candidate's play didn't pass, the repair was refused and the next round's analysis read the play before the repair
+  again; the re-run's records and console were never stored. In both failed runs of the 2.10 certification's second
+  rehearsal the last analysis never read the repaired candidate's play. The re-run's evidence is now kept, the next
+  round is shown it as the refused repair's play beside its own, and the plan-defect terminal counts the round as a
+  repair never applied.
 - **The analysis of a failed play is shown the candidate's source, and the console without its repeats** (#3521,
   SIP-0117 R5.53). The repair of a failed play is aimed at the plan's implementation, and the analysis that steers it
   was shown none of it, with the console's first 1500 characters. In three rehearsal rounds of the 2.10
