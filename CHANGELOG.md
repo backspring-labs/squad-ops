@@ -82,6 +82,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
   read memory's budget as nothing and hold the repair. The count and the handler's rendering now read one property,
   `TaskType.repairs_qa_suite`.
+- **The doctor reads the box's disk floor** (#3581). `/health/host` reported the Spark under its 150 GB floor and
+  nothing read it. `squadops doctor local-spark --check disk` now fails under the floor and names the directories
+  that hold the space, largest first: the ones the weekly Docker reclaim never touches. A launch isn't refused
+  under the floor. `docs/ops/host_disk.md` says what restores it, who removes a checkpoint and how one comes back.
 
 ## [2.10.0] — 2026-12-08
 
