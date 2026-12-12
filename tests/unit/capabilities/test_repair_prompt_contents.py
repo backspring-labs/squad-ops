@@ -59,6 +59,8 @@ from tests.unit.cycles._product_increment import INSTRUCTION_TOKENS, LONG_LINE_F
 
 pytestmark = [pytest.mark.domain_capabilities]
 
+_QA_REPAIR = "qa.test_repair"
+_DEV_REPAIR = "development.correction_repair"
 _ROUTES = "def list_moons():\n    return []\n\n\ndef moon_period(name):\n    return 0\n"
 _SUITE = "".join(f"def test_moon_{i}():\n    assert moon_period('io') == {i}\n\n\n" for i in (1, 2))
 _EVIDENCE = {
@@ -97,7 +99,7 @@ def test_the_prompt_shows_the_named_files_their_edit_form_and_the_failing_frame(
     doesn't name. The composer counts the first and the last as shown, and the edit form by its
     bound. Bug caught: the base read without the overlay, or a named new file shown."""
     inputs = _inputs()
-    shown = repair_prompt_contents(inputs)
+    shown = repair_prompt_contents(inputs, _QA_REPAIR)
     lines, offered = edit_form(inputs)
 
     assert shown["current_files"] == (
@@ -364,7 +366,10 @@ def test_the_failed_tasks_own_copy_is_what_the_repair_is_shown():
         failed_task_artifacts=[{"name": "orbit/routes.py", "content": "X = 1\n"}],
     )
 
-    assert repair_prompt_contents(inputs)["current_files"] == "`orbit/routes.py`:\n```\nX = 1\n```"
+    assert (
+        repair_prompt_contents(inputs, _DEV_REPAIR)["current_files"]
+        == "`orbit/routes.py`:\n```\nX = 1\n```"
+    )
 
 
 def _rest(envelope) -> int:
@@ -374,6 +379,39 @@ def _rest(envelope) -> int:
             inputs={k: v for k, v in envelope.inputs.items() if k not in REPAIR_BASE_INPUTS},
         )
     )
+
+
+_IMPORTING_SUITE = "from orbit.store import ROWS\n\n\n" + _SUITE
+
+
+@pytest.mark.parametrize(
+    "task_type", [_DEV_REPAIR, "builder.assemble_repair", "development.repair", "no.such_task"]
+)
+def test_only_a_suites_repair_counts_the_frames_and_the_code_its_suite_calls(task_type):
+    """#3489. One contract serves every repair, and the frames and imported files are a qa
+    repair's alone. Entered at ``rendered_input_tokens`` for the count. Bugs caught: a dev or
+    builder repair counted for sections its prompt never shows (19,663 characters over on the 2.10
+    shakeout's stored round), which on a small window reads memory's budget as nothing; or the
+    files a repair may revise dropped from the count with them."""
+    inputs = _inputs(
+        failed_task_artifacts=[{"name": "tests/test_orbit.py", "content": _IMPORTING_SUITE}]
+    )
+    suites = repair_prompt_contents(inputs, _QA_REPAIR)
+    others = repair_prompt_contents(inputs, task_type)
+
+    assert suites["imported_files"] == "`orbit/store.py`:\n```\nROWS = []\n```"
+    assert suites["case_frames"].startswith("`tests/test_orbit.py:6` › test_moon_2\n```\n")
+    assert (others["case_frames"], others["imported_files"]) == ("", "")
+    assert {k: others[k] for k in ("current_files", "editable_files")} == {
+        k: suites[k] for k in ("current_files", "editable_files")
+    }
+
+    def counted(kind: str) -> int:
+        return rendered_input_tokens(SimpleNamespace(task_type=kind, inputs=inputs))
+
+    over = _tokens(json.dumps(suites, sort_keys=True)) - _tokens(json.dumps(others, sort_keys=True))
+    assert over > 0
+    assert counted(_QA_REPAIR) - counted(_DEV_REPAIR) == over
 
 
 @pytest.mark.parametrize("task_type", ["development.correction_repair", "qa.test_repair"])
@@ -387,7 +425,7 @@ def test_the_composer_counts_a_repairs_tree_as_its_prompt_shows_it(task_type):
     }
     inputs = _inputs(acceptance_workspace_files={**_inputs()["acceptance_workspace_files"], **big})
     envelope = SimpleNamespace(task_type=task_type, inputs=inputs)
-    shown = repair_prompt_contents(inputs)
+    shown = repair_prompt_contents(inputs, task_type)
 
     assert rendered_input_tokens(envelope) == _rest(envelope) + _tokens(
         json.dumps(shown, sort_keys=True)
@@ -404,7 +442,7 @@ def test_a_repair_with_no_tree_counts_nothing_for_it():
     inputs = {k: v for k, v in _inputs().items() if k not in REPAIR_BASE_INPUTS}
     envelope = SimpleNamespace(task_type="development.correction_repair", inputs=inputs)
 
-    assert repair_prompt_contents(inputs) == {
+    assert repair_prompt_contents(inputs, _DEV_REPAIR) == {
         "current_files": "",
         "editable_files": "",
         "case_frames": "",
@@ -528,4 +566,4 @@ def test_a_suite_no_parser_reads_imports_nothing_and_never_raises_in_the_compose
         "acceptance_workspace_files": {"tests/test_big.py": module},
     }
 
-    assert repair_prompt_contents(inputs)["imported_files"] == ""
+    assert repair_prompt_contents(inputs, _QA_REPAIR)["imported_files"] == ""

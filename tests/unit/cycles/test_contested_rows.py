@@ -22,7 +22,7 @@ from adapters.cycles.postgres_cycle_registry import (
 from adapters.prompts.filesystem_asset_adapter import FilesystemPromptAssetAdapter
 from squadops.agents.base import PortsBundle
 from squadops.bootstrap.handlers import create_handler_registry
-from squadops.capabilities.disputed_checks import mark_contested
+from squadops.capabilities.disputed_checks import dispute_readout, mark_contested
 from squadops.cycles.failure_evidence import build_failure_evidence
 from squadops.cycles.run_ledger import RunLedger
 from squadops.cycles.verification_integrity import Contest, RunVerdict, aggregate_verification
@@ -168,6 +168,82 @@ def test_the_failure_evidence_carries_contested_rows_and_unmatched_disputes_in_t
     assert evidence["contested_rows"] == [{**_LIST, "contested": _CONTEST}]
     assert evidence["unmatched_disputes"] == [stray]
     assert evidence["validation_result"]["checks"][1] == _DETAIL
+
+
+_SUITE_ROW = {
+    "check": "tests_pass",
+    "executed": True,
+    "exit_code": 1,
+    "passed": False,
+    "runner": "lune",
+    "failing_tests": ["tests/Lantern.spec.luau::trims the wick"],
+}
+
+
+@pytest.mark.parametrize(
+    ("dispute", "readout"),
+    [
+        # #3488's candidate: the suite's row carries no file, so the spec's path names no row.
+        (
+            {"check": "tests_pass", "file": "tests/Lantern.spec.luau"},
+            "tests_pass on tests/Lantern.spec.luau: named no failing row; failing rows: tests_pass",
+        ),
+        (
+            {"check": "the lantern spec"},
+            "the lantern spec: named no failing row; failing rows: tests_pass",
+        ),
+        # Named as listed, it contests the row and is left to the analyzer's ruling.
+        ({"check": "tests_pass"}, "tests_pass: unruled"),
+    ],
+    ids=["a file the row doesn't carry", "a name no check has", "the row as listed"],
+)
+async def test_the_rounds_readout_names_what_an_unmatched_dispute_named(caplog, dispute, readout):
+    """#3488, the wiring test: enters at ``CorrectionRunner._terminate_on_confirmed_dispute``,
+    the round's own call, with evidence built as the round builds it. On the 2.10 shakeout a dev
+    repair's dispute of a failed suite was unmatched on every round and the line read "no
+    failing row named", so nobody could say what it had named. Bug caught: the readout dropping
+    the stray dispute's own words, or the rows beside it."""
+    from types import SimpleNamespace
+
+    from squadops.execution.correction_runner import CorrectionRunner, _Diagnosis
+
+    envelope = MagicMock(task_id="task-run_x-m002-qa.test", task_type=TaskType.QA_TEST)
+    outputs = _outputs(_SUITE_ROW, disputes=[{**dispute, "reason": _REASON, "by": "dev"}])
+    evidence = build_failure_evidence(
+        envelope,
+        TaskResult(task_id=envelope.task_id, status="FAILED", outputs=outputs),
+        prior_plan_deltas_count=0,
+    )
+    diagnosis = _Diagnosis(
+        failure_evidence=evidence, analysis_outputs={}, decision_outputs={}, correlation_id="c"
+    )
+
+    with caplog.at_level("INFO"):
+        await CorrectionRunner._terminate_on_confirmed_dispute(
+            SimpleNamespace(), diagnosis, envelope, MagicMock(), "run_x", 1,
+            all_artifact_refs=[], ledger=None,
+        )  # fmt: skip
+
+    [line] = [r.getMessage() for r in caplog.records if "contested_rows task=" in r.getMessage()]
+    assert line.endswith(f"by=dev — {readout}")
+
+
+def test_a_round_with_only_ruled_contests_reads_as_it_did_and_one_with_no_rows_says_none():
+    """The readout's edges. Bugs caught: a ruled round's line changed (records are read by
+    it), or an unmatched dispute on evidence with no failing row at all raising."""
+    ruled = {"check": "acceptance:declared_imports", "file": "a.jsx", "criterion_id": "vc-a"}
+
+    assert dispute_readout([ruled], [{"check": "frontend_build"}], [], [], [_LIST]) == (
+        "acceptance:declared_imports on a.jsx (vc-a): confirmed; frontend_build: rejected"
+    )
+    assert dispute_readout([], [], [], [{"check": "x"}], None) == (
+        "x: named no failing row; failing rows: none"
+    )
+    # A passed row and an advisory failure are nothing a dispute could have named.
+    advisory = _row("b.jsx", severity="warning")
+    assert dispute_readout(
+        [], [], [], [{"check": "x"}], [_row("a.jsx", passed=True), advisory]
+    ) == ("x: named no failing row; failing rows: none")
 
 
 async def test_a_dispute_by_the_identity_its_prompt_listed_contests_the_real_row():

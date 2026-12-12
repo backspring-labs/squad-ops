@@ -256,3 +256,62 @@ package is an import line once the module path is normalized), the direction gua
 unchanged, and the composition-roots guard (no module in `src/` imports `adapters` outside the roots).
 
 **Ruled by** the owner, 2026-10-15 (#1992, comment 6188687208).
+
+## 15. Post-implementation amendment (2026-11-30): the residual regrew, and a ratchet holds it
+
+**What changed.** §6.7 sets the executor's residual at "≤ ~1,100 lines" and says it "must shrink
+monotonically, never grow". It grew:
+
+| date | lines of the executor |
+|---|---|
+| this SIP promoted, 2026-07-07 | 1,805 |
+| 2026-08-15 | 4,106 |
+| 2026-09-15 | 4,875 |
+| 2026-11-15 | 5,813 |
+| 2026-11-30 | 6,047, with 96 methods on the executor class |
+
+Nothing guarded the rule, so nothing refused a line. Most of the growth is domain concerns that were
+added to the executor rather than given a collaborator: source delivery and verification, patch
+acceptance routing, scaffold and manifest binding, proposals, wrap-up evidence and correction routing.
+
+**What follows:**
+- **A size ratchet on the file, in CI** (in the manner of `scripts/dev/mypy_ratchet.py`). It refuses
+  growth past the size at which it lands and tightens as code leaves. It ships in its own PR, ahead of
+  any move.
+- **The run mechanics leave through a port,** by `sips/proposed/SIP-Execution-Mechanics-Port.md`
+  (2026-11-30), when it's accepted.
+- **The domain concerns leave by this SIP's own pattern:** one collaborator per concern, one
+  behaviour-preserving PR each, under §7.
+
+**Evidence.** `git show <commit>:<path> | wc -l` at the last commit before each date. The path was
+`adapters/cycles/dispatched_flow_executor.py` until #1992 (§14).
+
+**Ruled by** nobody yet. The ratchet is a guard on this SIP's own rule. The moves wait for the
+proposal's acceptance.
+
+
+## 16. Post-implementation amendment (2026-12-10): the ratchet shipped, and it holds code lines (#3542)
+
+**What changed.** §15's ratchet is built: `tests/unit/architecture/test_executor_size_ratchet.py`, which the
+regression runs on every pull request. It holds the executor at exactly its recorded size. A change that grows the
+file fails, and a change that shrinks it fails until the bound is lowered to the new size in the same change.
+
+**Two things differ from §15's words:**
+
+| §15 said | As built | Why |
+|---|---|---|
+| "in the manner of `scripts/dev/mypy_ratchet.py`" | a test with one recorded number, and no script or baseline file | The type ratchet needs a file because its baseline is hundreds of keyed errors. This one is a single number, and a test in the regression is already required on every pull request |
+| a size in lines, as §6.7 and §15's table count them | **code lines**: a blank line, a comment and a docstring count for nothing | A bound on `wc -l` refuses an explaining comment as it refuses a new concern, and the cheapest way under it is to delete comments. The rule is about what the executor does |
+
+**The reading when it landed** (main `54d908e6`): 4,071 code lines; 6,114 lines by `wc -l`; 97 methods on the
+executor class. §15's table continues from the second number.
+
+**What it means for a change to the executor.** A fix that needs more code there moves a concern out first, by §7's
+pattern: a collaborator in `squadops.execution`, called from the executor. The bound is not raised.
+
+**The evidence.** Run on the file as it stands, restored after each: a two-line function appended fails as growth
+(4,073 against 4,071); a comment appended passes; one import removed fails until the bound reads 4,070.
+
+**Who ruled.** The owner, 2026-12-10: the 2.11 plan's D6 takes "only the executor's size ratchet" from the
+Execution Mechanics Port and sends the moves to 3.x. Measuring code lines, and building it as a test, are the Spark
+lane's choices under that ruling.

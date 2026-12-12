@@ -39,6 +39,7 @@ from squadops.cycles.check_registry import (
     compose_owed_framework_rows,
 )
 from squadops.cycles.correction_signature import (
+    OPERATION_REPAIR_REFUSED_MARKER,
     REPAIR_REFUSED_MARKER,
     REPAIR_SUITE_PASSES_ON_HEAD_MARKER,
     RetestReduction,
@@ -1108,10 +1109,26 @@ class PatchAcceptance:
                 envelope.task_id,
             )
             return None
+        if enriched_envelope is None:
+            # #3519: what the operation runs on is laid in at dispatch, on the enriched envelope
+            # only (the candidate tree, the staged scenario, the place the cycle pins). Re-run on
+            # the base envelope, it would run without them, and a worker holding a place refuses
+            # a request that pins none (#3511). Refused by name, never re-run on less.
+            why = (
+                "the operation can't be re-run: the dispatched envelope it ran with wasn't handed "
+                "to the repair's acceptance"
+            )
+            logger.error("patch_operation_rerun task=%s refused: %s", envelope.task_id, why)
+            _record_repair_rejection(
+                repair_rejection_carry,
+                envelope.task_id,
+                f"correction attempt {correction_attempts}: {why}",
+            )
+            return None
         rerun = await self._reexecute_operation(
             run_id,
             cycle,
-            enriched_envelope if enriched_envelope is not None else envelope,
+            enriched_envelope,
             subject.patched_artifacts,
             correction_attempts,
             round_seq=round_seq,
@@ -1198,7 +1215,7 @@ class PatchAcceptance:
             _record_repair_rejection(
                 repair_rejection_carry,
                 envelope.task_id,
-                f"correction attempt {correction_attempts}: {why}",
+                f"correction attempt {correction_attempts}: {OPERATION_REPAIR_REFUSED_MARKER}: {why}",
             )
             return None
         corrected_outputs = dict(result.outputs or {})
