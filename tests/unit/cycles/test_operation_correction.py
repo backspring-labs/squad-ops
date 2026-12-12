@@ -8,6 +8,8 @@ here, and the executor's outcome classification and patch acceptance in
 
 from __future__ import annotations
 
+import dataclasses
+import json
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
@@ -351,3 +353,328 @@ def test_source_accepted_from_an_operations_failure_is_delivered_and_its_evidenc
 
     assert changes == {"src/map.py": b"def open_map():\n    return True\n"}
     assert list(left_out) == []
+
+
+# --- the analysis: what it is shown (#3521) ---------------------------------------------------
+
+_DIAGNOSING = SquadProfile(
+    profile_id="full",
+    name="F",
+    description="",
+    version=1,
+    agents=(
+        AgentProfileEntry("eve", "qa", "m", True, {}, ("qa",)),
+        AgentProfileEntry("data", "data", "m", True, {}, ("data",)),
+        AgentProfileEntry("max", "lead", "m", True, {}, ("lead",)),
+    ),
+    created_at=NOW,
+)
+
+
+async def _step(task_type: str, role: str, envelope: TaskEnvelope) -> TaskEnvelope:
+    """One declared correction step, dispatched as the runner's round dispatches it."""
+    runner, dispatcher = _runner(lambda env: TaskResult(task_id=env.task_id, status="SUCCEEDED"))
+    await runner._dispatch_declared_step(
+        "run_001",
+        _CYCLE,
+        envelope,
+        1,
+        step_idx=0,
+        task_type=task_type,
+        role=role,
+        round_seq=0,
+        corr_correlation_id="corr",
+        failure_evidence={"error": "scenario:open-the-map:opens: observed"},
+        analysis_outputs={},
+        profile=_DIAGNOSING,
+        flow_run_id=None,
+        budget_guard=None,
+        bound_record=None,
+        **_STATE,
+    )
+    (dispatched,) = dispatcher.dispatched
+    return dispatched
+
+
+async def test_the_analysis_of_a_failed_operation_is_shown_the_candidates_implementation():
+    """Entered at the step dispatch the live round calls. Bugs caught: the analysis of a failed
+    play shown nothing of the code the repair will be aimed at, so it can name no file (three
+    rounds of the 2.10 certification, nine failures, no file named); the files read from the
+    tree before the repair rather than the candidate's; or the source handed to the decision
+    too, which reads the analysis and would carry the whole implementation for nothing."""
+    analysis = await _step("data.analyze_failure", "data", _envelope())
+    decision = await _step("governance.correction_decision", "lead", _envelope())
+
+    # Neither file is named by the evidence, so the smaller comes first.
+    assert analysis.inputs["candidate_sources"] == [
+        {"path": "src/menu.py", "content": TREE["src/menu.py"]},
+        {"path": "src/map.py", "content": TREE["src/map.py"]},
+    ]
+    assert "candidate_sources" not in decision.inputs
+
+
+async def test_the_analysis_of_a_task_that_authors_its_files_is_shown_no_candidate_source():
+    """Bug caught: a web build's qa failure, whose own emission is already in its evidence,
+    handed the whole implementation as well."""
+    envelope = dataclasses.replace(_envelope(), task_type="qa.test")
+
+    analysis = await _step("data.analyze_failure", "data", envelope)
+
+    assert "candidate_sources" not in analysis.inputs
+
+
+@pytest.mark.parametrize(
+    ("evidence", "expected"),
+    [
+        (
+            "",
+            [
+                {"path": "src/map.py", "content": "x" * 30_000},
+                {"path": "src/menu.py", "content": "y" * 18_000, "chars": 30_000},
+                {"path": "src/rules.py", "chars": 40_000, "shown": False},
+            ],
+        ),
+        (
+            "attempt to index nil in src/rules.py line 3",
+            [
+                {"path": "src/rules.py", "content": "z" * 40_000},
+                {"path": "src/map.py", "content": "x" * 8_000, "chars": 30_000},
+                {"path": "src/menu.py", "chars": 30_000, "shown": False},
+            ],
+        ),
+        (
+            "src/rules.py and src/menu.py both raised",
+            [
+                {"path": "src/menu.py", "content": "y" * 30_000},
+                {"path": "src/rules.py", "content": "z" * 18_000, "chars": 40_000},
+                {"path": "src/map.py", "chars": 30_000, "shown": False},
+            ],
+        ),
+        (
+            "Script 'Server.menu', Line 9",
+            [
+                {"path": "src/menu.py", "content": "y" * 30_000},
+                {"path": "src/map.py", "content": "x" * 18_000, "chars": 30_000},
+                {"path": "src/rules.py", "chars": 40_000, "shown": False},
+            ],
+        ),
+    ],
+    ids=[
+        "none named: smallest first",
+        "named by its path",
+        "two named: the smaller first",
+        "named by its stem",
+    ],
+)
+def test_the_files_the_evidence_names_are_shown_first_and_a_file_that_doesnt_fit_is_cut_or_named(
+    evidence, expected
+):
+    """#3521's replay, round B: four files filled in path order showed two, and the analysis named
+    one it hadn't been shown. Bugs caught: a file the evidence names left unshown behind larger
+    unnamed ones; a file that half fits dropped whole instead of shown cut under its size; or a
+    stem matched inside another word."""
+    from squadops.cycles.failure_evidence import operation_candidate_sources
+
+    tree = {"src/map.py": "x" * 30_000, "src/menu.py": "y" * 30_000, "src/rules.py": "z" * 40_000}
+    inputs = {
+        "implementation_artifacts": ["src/map.py", "src/menu.py", "src/rules.py"],
+        "acceptance_workspace_files": tree,
+    }
+
+    assert operation_candidate_sources("qa.run_remote_operation", inputs, evidence) == expected
+
+
+def test_a_file_the_tree_lacks_is_named_as_missing():
+    """Bug caught: a file the plan names and the tree lacks dropped silently, when its absence
+    may be the failure."""
+    from squadops.cycles.failure_evidence import operation_candidate_sources
+
+    inputs = {
+        "implementation_artifacts": SURFACE,
+        "acceptance_workspace_files": {"src/map.py": "m"},
+    }
+
+    assert operation_candidate_sources("qa.run_remote_operation", inputs) == [
+        {"path": "src/map.py", "content": "m"},
+        {"path": "src/menu.py", "in_tree": False},
+    ]
+
+
+def test_an_operations_console_is_shown_collapsed_its_json_by_its_head_and_an_image_not_at_all():
+    """Entered at ``build_failure_evidence``. Bugs caught: a console whose window is filled by one
+    line repeated with different ids, so the line the candidate wrote that names the cause is
+    never read (#3521's replay: 1,500 of the last 1,500 characters were asset fetch refusals);
+    or a screenshot's base64 shown as text."""
+    from squadops.cycles.failure_evidence import SNIPPET_CHARS, build_failure_evidence
+
+    console = "".join(f"Asset {n} failed to load\n" for n in range(1, 401))
+    console += "Map: prompt never created\n"
+    play_log = json.dumps({"steps": ["opened"], "padding": "z" * 3000})
+    result = TaskResult(
+        task_id="t",
+        status="FAILED",
+        outputs={
+            "artifacts": [
+                {
+                    "name": "console.txt",
+                    "content": console,
+                    "media_type": "text/plain",
+                    "type": "remote_operation_evidence",
+                },
+                {
+                    "name": "play_log.json",
+                    "content": play_log,
+                    "media_type": "application/json",
+                    "type": "remote_operation_evidence",
+                },
+                {
+                    "name": "screenshot-1.jpg",
+                    "content": "/9j/" + "A" * 4000,
+                    "media_type": "image/jpeg",
+                    "type": "remote_operation_evidence",
+                },
+            ]
+        },
+    )
+
+    shown = build_failure_evidence(_envelope(), result, prior_plan_deltas_count=0)
+
+    console_row, log_row, screenshot_row = shown["rejected_artifacts"]
+    # #3557: a screenshot's base64 was 1500 characters of every analysis's prompt per screenshot.
+    assert screenshot_row["content_snippet"] == "[image/jpeg, 4004 characters: not shown]"
+    assert screenshot_row["size"] == 4004
+    assert console_row["content_snippet"] == (
+        "Asset 1 failed to load  [and 399 more like it]\nMap: prompt never created\n"
+    )
+    assert console_row["size"] == len(console)
+    assert log_row["content_snippet"] == play_log[:SNIPPET_CHARS]
+
+
+def test_a_console_still_too_long_after_collapsing_is_shown_by_its_head_and_its_tail():
+    """Bug caught: a console of distinct lines shown by one end only, so either the operation's
+    first lines or its last ones are never read."""
+    from squadops.cycles.failure_evidence import SNIPPET_CHARS, evidence_snippet
+
+    console = "".join(
+        f"line {chr(65 + n % 26)}{chr(65 + n // 26 % 26)} written\n" for n in range(600)
+    )
+    art = {"type": "remote_operation_evidence", "media_type": "text/plain"}
+
+    shown = evidence_snippet(art, console)
+
+    assert shown.startswith(console[:SNIPPET_CHARS])
+    assert shown.endswith(console[-SNIPPET_CHARS:])
+    assert f"[… {len(console) - 2 * SNIPPET_CHARS} characters not shown …]" in shown
+
+
+def test_two_frames_of_one_script_are_kept_and_a_line_repeated_three_times_is_collapsed():
+    """Bug caught: the collapse merging a stack's frames that differ only in their line, so the
+    analysis loses where the candidate's code called from."""
+    from squadops.cycles.failure_evidence import collapse_repeated_lines
+
+    text = "Script 'Main', Line 3\nScript 'Main', Line 9\nwait 1\nwait 2\nwait 3\n"
+
+    assert collapse_repeated_lines(text) == (
+        "Script 'Main', Line 3\nScript 'Main', Line 9\nwait 1  [and 2 more like it]\n"
+    )
+
+
+# --- a refused repair's own play (#3557) -------------------------------------------------------
+
+_REFUSED_RERUN = TaskResult(
+    task_id="retest-run_001-01-s00-qa.run_remote_operation",
+    status="FAILED",
+    outputs={
+        "validation_result": {
+            "checks": [
+                _row("opens", "failed", "observed 'nil', expected 'True'"),
+                _row("closes", "passed"),
+            ]
+        },
+        "artifacts": [
+            _records(content='{"status": "completed", "run": "the repaired tree"}'),
+            {
+                "name": "console.txt",
+                "content": "map: opened before it was built\n",
+                "media_type": "text/plain",
+                "type": "remote_operation_evidence",
+            },
+        ],
+        "outcome_class": TaskOutcome.SEMANTIC_FAILURE,
+    },
+    error="scenario:open-the-map:opens: observed 'nil'",
+)
+
+
+def _analysing_runner():
+    """A runner whose dispatcher answers the re-run with ``_REFUSED_RERUN`` and every protocol
+    step with a success, recording what each step was handed."""
+
+    def answer(env):
+        if env.task_type == "qa.run_remote_operation":
+            return _REFUSED_RERUN
+        outputs = (
+            {"classification": "work_product", "analysis_summary": "s"}
+            if env.task_type == "data.analyze_failure"
+            else {"correction_path": "abort", "decision_rationale": "r"}
+        )
+        return TaskResult(task_id=env.task_id, status="SUCCEEDED", outputs=outputs)
+
+    return _runner(answer)
+
+
+@pytest.mark.parametrize(
+    ("carry", "shown"),
+    [
+        (
+            ["correction attempt 1: the operation's repair was refused on its re-run: still fails"],
+            True,
+        ),
+        (["correction attempt 1: the setup-failure repair established the setup …"], False),
+    ],
+    ids=["a refused repair", "a repair kept as progress"],
+)
+async def test_the_round_after_a_refused_repair_is_shown_that_repairs_own_play(carry, shown):
+    """#3557, entered at the two calls the live loop makes: the re-run on the repaired tree, then
+    the next round's protocol, handed the play in hand (the one before the repair) as the route
+    loop hands it. Bugs caught: the next analysis read the earlier play's evidence again and
+    never the repaired candidate's (both failed runs of the 2.10 certification's second
+    rehearsal); the re-run's records and console dropped from the vault; or a kept re-run, which
+    is the round's own result already, shown twice."""
+    runner, dispatcher = _analysing_runner()
+
+    await runner.reexecute_operation(
+        "run_001", _CYCLE, _envelope(), REPAIR, 1, profile=_DIAGNOSING, **_STATE
+    )
+    stored = [call.args[0]["type"] for call in runner._store_artifact.call_args_list]
+    await runner.run_correction_protocol(
+        run_id="run_001",
+        cycle=dataclasses.replace(
+            _CYCLE, applied_defaults={"correction_steps": ["analyze", "decide", "repair"]}
+        ),
+        envelope=_envelope(),
+        result=FAILED,
+        correction_attempts=2,
+        correction_budget=3,
+        profile=_DIAGNOSING,
+        signature_state={},
+        repair_rejections=carry,
+        **_STATE,
+    )
+
+    assert stored == ["remote_operation_assertions", "remote_operation_evidence"]
+    analysis = next(e for e in dispatcher.dispatched if e.task_type == "data.analyze_failure")
+    evidence = analysis.inputs["failure_evidence"]
+    # The round's own play is the one before the repair: the tree the repair never reached.
+    assert '"first"' in evidence["rejected_artifacts"][0]["content_snippet"]
+    if not shown:
+        assert "refused_repair_play" not in evidence
+        return
+    refused = evidence["refused_repair_play"]
+    assert (refused["correction_attempt"], refused["repaired_files"]) == (1, ["src/map.py"])
+    assert refused["error"] == "scenario:open-the-map:opens: observed 'nil'"
+    assert [r["name"] for r in refused["rejected_artifacts"]] == [
+        "operation_assertions.json",
+        "console.txt",
+    ]
+    assert "map: opened before it was built" in refused["rejected_artifacts"][1]["content_snippet"]

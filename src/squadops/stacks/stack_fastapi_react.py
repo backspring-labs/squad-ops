@@ -38,6 +38,7 @@ from squadops.stacks.client_surface import (
     ClientExport,
     ClientSurface,
 )
+from squadops.stacks.npm_resolution import NPMRC, npmrc_content
 from squadops.stacks.rendered_packaging import render_packaging
 from squadops.stacks.route_paths import path_segments
 from squadops.stacks.success_status import derived_success_status
@@ -882,6 +883,8 @@ def expand_fullstack_fastapi_react(manifest: InterfaceManifest) -> list[dict[str
             "content": _PACKAGE_JSON.format(project_id=manifest.project_id),
         }
     )
+    # #3377: the installs of this tree resolve to one date (``npm_resolution``).
+    files.append({"name": f"frontend/{NPMRC}", "content": npmrc_content()})
     files.append({"name": "frontend/vite.config.js", "content": _VITE_CONFIG})
     files.append({"name": "frontend/src/test-setup.js", "content": _TEST_SETUP_JS})
     files.append({"name": "frontend/src/__tests__/harness.test.jsx", "content": _HARNESS_TEST_JSX})

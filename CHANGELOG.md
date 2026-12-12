@@ -5,12 +5,64 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
+  lasts** (#3546). The API answered an expired token and an invalid one alike (`401 INVALID_TOKEN`, "Invalid or
+  expired token"), so a client couldn't tell a lapse from a token to stop on. An expired token is now
+  `401 TOKEN_EXPIRED` with a `WWW-Authenticate` header; every other refused token stays `INVALID_TOKEN`, "Invalid
+  token". The CLI read its token once, so a command that outlived it ended "authentication failed" with a refresh
+  token unused: it now renews once on a 401 and sends the request again, for the cached token only.
+  `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
+  clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
+  worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+- **The seeded rule-number fault is wrong only where the engine runs it** (#3491, SIP-0109 §24ez). The 2.10
+  certification's seeded-defect rehearsal raised a rule's number outright; a headless criterion on the same number
+  failed first, the line was repaired there, and no play ever read the seeded value. The fault now writes the
+  number as one more where the engine runs the script and the stated number everywhere else, with the injection's
+  marker in a comment, so the headless suite passes and the play is the first check to fail. Not yet read on a
+  play: the provider is off until the owner names a window.
+
 ### Fixed
 - **A cycle cancelled between workloads records its ending** (#3265, SIP-0109 §24ey). A cycle cancelled while none of
   its runs ran, such as a Campaign's abort at a gate, ended no run, so it read `cancelled` with no recorded ending,
   ledger entry or control-log row: 17 cycles on the Spark's deploy. The cancel path now records `cycle_cancelled` when
   no run is queued or running and no ending covers the cancel (migration 2204). A Campaign isn't told it, as it wasn't
   told anything before.
+- **A framing re-roll is shown every refusal of the framing so far** (#3514). Each re-roll after a plan-validation
+  refusal was shown that refusal alone, so a fault an earlier one named came back two runs later: one increment's
+  plan took four framing runs (54 minutes) in the 2.10 certification's second rehearsal. The re-roll's context now
+  carries every refusal, each named by its framing attempt, with the latest rejected plan.
+- **The remote-execution worker's log names why it didn't run an operation** (#3518). A result that didn't complete
+  was logged as `not_executed, accepted`, with its reason only at the runtime, so a refusal on the Mac could be read
+  only through the other lane. The log line now carries the reason as the result does.
+- **A played repair is never re-run without the envelope its play was dispatched with** (#3519). The repair's
+  acceptance re-ran a failed operation on the dispatched (enriched) envelope when it was handed one, and on the base
+  envelope otherwise, which lacks what dispatch laid in: the candidate tree, the staged scenario and the place the
+  cycle pins. A worker that holds a place refuses a request that pins none (#3511). Without the dispatched envelope
+  the re-run is now refused by name, and the next round is told why.
+- **A refused play repair's own play is stored and shown to the next round** (#3557, SIP-0117 R5.56). When a repaired
+  candidate's play didn't pass, the repair was refused and the next round's analysis read the play before the repair
+  again; the re-run's records and console were never stored. In both failed runs of the 2.10 certification's second
+  rehearsal the last analysis never read the repaired candidate's play. The re-run's evidence is now kept, the next
+  round is shown it as the refused repair's play beside its own, and the plan-defect terminal counts the round as a
+  repair never applied.
+- **The analysis of a failed play is shown the candidate's source, and the console without its repeats** (#3521,
+  SIP-0117 R5.53). The repair of a failed play is aimed at the plan's implementation, and the analysis that steers it
+  was shown none of it, with the console's first 1500 characters. In three rehearsal rounds of the 2.10
+  certification it named no file nine times, and each repair kept its build's fault. The analysis of a failed
+  operation is now shown the implementation files as the candidate tree holds them, the ones the evidence names
+  first, up to 48,000 characters, with a file cut or not shown saying so; the console is shown with its repeated
+  lines collapsed, by its head and its tail; and a screenshot or other base64 evidence is named with its size.
+  `scripts/dev/replay_play_analysis.py` replays a stored round's analysis with the change.
+- **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP
+  client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,
+  and a call sent as the runtime closed it got no answer: twice in 16 hours on the Mac. A heartbeat survives that; a
+  claim's or a result's lost answer costs a play. The pool now drops an idle connection after 2 s.
+- **The doctor reads whether the memory watchdog runs beside TensorFold** (#3578). The watchdog's host unit is
+  installed by a deliberate step that needs sudo, and nothing read the result: the Spark served on TensorFold from
+  2026-10-13 with the unit never installed while the runbook said it was always on. `squadops doctor` now fails
+  the `memory` category for a profile whose engine is TensorFold when the unit isn't active, tells a unit that
+  isn't installed from one that is stopped, and names the install command.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
@@ -18,12 +70,41 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   with the cause in the candidate's code each time. An operation's assertions are the approved change's criteria,
   so their repeat is now repaired again until the attempt cap. `scripts/dev/replay_plan_defect_rule.py` reads stored
   terminations through the rule as it is now.
+- **A scaffold's npm installs resolve to one date** (#3377). A scaffold's `package.json` named its direct
+  dependencies and nothing fixed the ones beneath them, so every install took each one's newest release. On
+  2026-11-30 a release published two minutes before CI's install turned main red, and a Campaign's baseline and
+  candidate could bundle different trees. Both stacks now emit a frozen `.npmrc` with `before=<date>` beside
+  their `package.json` (`squadops.stacks.npm_resolution`), it is in the tree every check installs, and the
+  rendered Dockerfile copies it before its install. A lockfile isn't used: the sandbox keeps `package-lock.json`
+  out of a pinned workspace because an install rewrites it. The date moves with the dependency refresh.
 - **The pre-push held-out scan read main's own content when a branch merged main** (#3528). A fast-forward was
   scanned from the branch's last push to its new head, and after a merge of main that range holds everything main
   added in between. On 2026-12-08 a branch that merged 81 of main's commits was refused for a marker whose stored
   form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
   whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
   and a fast-forward with no merge of main is scanned from its last push as before.
+- **A realm role's description says what its scopes allow** (#3525). The realm exports described the
+  `campaign-supervisor` role as one that can't create or abort a Campaign, after `campaigns:manage` let it do both;
+  the agent's and the triage role's descriptions also said less than their scopes. The description an operator
+  reads in the identity provider's console is now built from the code's scopes
+  (`squadops.auth.role_descriptions`), `test_realm_parity.py` holds the four exports to it, and the realm sync
+  brings a role that already exists to the export's text, which a partial import never did.
+- **The dispatched flow executor holds its size** (#3542, the 2.11 plan's D6; SIP-0097 §16). SIP-0097 ruled that
+  the executor only shrinks, nothing guarded it, and 1,805 lines became 6,114. `test_executor_size_ratchet.py` now
+  holds it at exactly 4,071 code lines (comments, docstrings and blank lines are free): a change that grows it
+  fails, and one that shrinks it lowers the bound in the same change. A fix that needs more code there moves a
+  concern to a collaborator in `squadops.execution` first.
+- **The plan-review tier says why it couldn't read a plan** (#3513, the tier's half). An implementation plan that
+  didn't parse, a framing run that stored none and a plan with no file were one empty footprint, and the tier told
+  the supervisor "the plan names no file" of a plan that named files and had a task depending on a later one (the
+  2.10 certification's second rehearsal). The reading now carries the parser's own message, one line, capped at 600
+  characters: "the implementation plan doesn't parse: Task 0 depends on task_index 1, …, so its footprint can't be
+  read". It still escalates; a plan that parses and names no file keeps its reading.
+- **A dev repair's prompt is counted without the sections only a qa repair is shown** (#3489). One contract
+  serves every repair, and the budget counted the failing-case frames and the code a suite calls for all of them:
+  19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
+  read memory's budget as nothing and hold the repair. The count and the handler's rendering now read one property,
+  `TaskType.repairs_qa_suite`.
 
 ## [2.10.0] — 2026-12-08
 

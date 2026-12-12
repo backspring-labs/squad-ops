@@ -25,6 +25,7 @@ from squadops.auth.models import (
     IdentityResolutionError,
     IdentityType,
     TokenClaims,
+    TokenExpiredError,
     TokenValidationError,
     scopes_for_roles,
 )
@@ -132,12 +133,15 @@ class KeycloakAuthAdapter(AuthPort):
         try:
             payload = self._decode(token, await self._fetch_jwks())
         except ExpiredSignatureError as e:
-            raise TokenValidationError("Token has expired") from e
+            raise TokenExpiredError("Token has expired") from e
         except InvalidSignatureError:
             # On signature failure, try a forced JWKS refresh once (key rotation)
             logger.info("JWT signature failed, attempting JWKS refresh for key rotation")
             try:
                 payload = self._decode(token, await self._fetch_jwks(force=True))
+            except ExpiredSignatureError as e:
+                # Signed by a key the cache didn't hold yet, and past its lifetime (#3546).
+                raise TokenExpiredError("Token has expired") from e
             except PyJWTError as retry_e:
                 raise TokenValidationError(
                     f"Token validation failed after JWKS refresh: {retry_e}"

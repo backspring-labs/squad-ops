@@ -1244,6 +1244,9 @@ def _collect_gpu_checks(profile: BootstrapProfile) -> list[CheckResult]:
 #: spells a CycleStatus/FlowState value, and the #380 enum-shadow guard is right to refuse
 #: a bare comparison — these are two unrelated vocabularies that happen to share a string.
 _SYSTEMD_ACTIVE = "active"
+#: ``systemctl is-active``'s exit status for a unit that isn't installed (read on the Spark,
+#: systemd 255, 2026-12-10); an installed unit that isn't running answers 3.
+_SYSTEMD_NO_SUCH_UNIT = 4
 
 
 def _systemctl(*args: str) -> tuple[int, str]:
@@ -1421,12 +1424,60 @@ def check_memory_containment(containment: MemoryContainment) -> list[CheckResult
     return results
 
 
+#: The memory watchdog's host unit (``infra/systemd/``), installed by ``install_host_unit.sh``.
+MEMORY_WATCHDOG_UNIT = "squadops-memory-watchdog"
+
+
+def check_memory_watchdog() -> CheckResult:
+    """Is the memory watchdog running beside TensorFold? (#3578)
+
+    It kills TensorFold under memory pressure and then restores Ollama and the model clients
+    (SIP-0111 §5.6). Its install needs sudo once, so it is a deliberate step and not bootstrap's,
+    and nothing read the result: the Spark served on TensorFold from 2026-10-13 to 2026-12-10
+    with the unit never installed, while the runbook said it was always on.
+    """
+    unit = f"{MEMORY_WATCHDOG_UNIT}.service"
+    name = f"memory:{MEMORY_WATCHDOG_UNIT}"
+    rc, state = _systemctl("is-active", unit)
+    if rc == 127:
+        return CheckResult(
+            name=name,
+            category="memory",
+            passed=False,
+            heuristic=True,
+            message="systemctl unavailable — the memory watchdog cannot be verified here",
+        )
+    active = rc == 0 and state == _SYSTEMD_ACTIVE
+    # systemctl answers a unit it has never heard of "inactive" too, with its own exit status.
+    found = "not installed" if rc == _SYSTEMD_NO_SUCH_UNIT else (state or "in an unknown state")
+    return CheckResult(
+        name=name,
+        category="memory",
+        passed=active,
+        message=(
+            "the memory watchdog is active — TensorFold is killed under memory pressure and "
+            "Ollama restored"
+            if active
+            else f"the memory watchdog is {found} while the deploy serves on TensorFold: "
+            "after a memory kill nothing restores Ollama or moves the model clients"
+        ),
+        fix_command=(
+            None if active else f"./scripts/dev/ops/install_host_unit.sh {MEMORY_WATCHDOG_UNIT}"
+        ),
+    )
+
+
 def _collect_memory_checks(profile: BootstrapProfile) -> list[CheckResult]:
     """Only for a profile that declares containment — mirrors how the GPU checks gate on
-    an nvidia dependency. A laptop profile makes no claim and is asked nothing."""
-    if profile.memory_containment is None:
-        return []
-    return check_memory_containment(profile.memory_containment)
+    an nvidia dependency. A laptop profile makes no claim and is asked nothing. The watchdog
+    is asked of a profile that serves on TensorFold, the one engine it acts on (#3578)."""
+    results: list[CheckResult] = []
+    if profile.memory_containment is not None:
+        results.extend(check_memory_containment(profile.memory_containment))
+    engine = profile.inference_engine
+    if engine is not None and engine.engine == "tensorfold":
+        results.append(check_memory_watchdog())
+    return results
 
 
 def _collect_auth_checks(profile: BootstrapProfile) -> list[CheckResult]:

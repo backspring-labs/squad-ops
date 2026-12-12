@@ -540,7 +540,7 @@ checks:
       verdict = plan_review_tier(
           kind=CycleKind.CALIBRATION, open_questions=(), footprint=("assembly_notes.md",),
           allowed_scope=("backend/**",), stack="fullstack_fastapi_react", refused_framing_runs=(),
-          answered_on_record={}, merge_decisions=None,
+          answered_on_record={}, merge_decisions=None, plan_unread=None,
       )
       # The scope's own check: the row reads its condition, and §24ee's has a row of its own.
       print([c.held for c in verdict.checks if c.condition == "inside_scope"])
@@ -584,7 +584,7 @@ checks:
           kind=CycleKind.INCREMENT, open_questions=(),
           footprint=("backend/routes.py", "backend/tests/criteria/test_c1.py"),
           allowed_scope=("backend/routes.py",), stack="fullstack_fastapi_react",
-          refused_framing_runs=(), answered_on_record={}, merge_decisions=None,
+          refused_framing_runs=(), answered_on_record={}, merge_decisions=None, plan_unread=None,
       )
       print([c.held for c in verdict.checks if c.condition == "inside_scope"])
     expect: "[True]"
@@ -2754,10 +2754,10 @@ checks:
     container: squadops-neo
     code: |
       from squadops.capabilities.handlers.fault_injection import FAULTS
-      held = "level.Text = 'LV 1'"
+      held = "level.Text = 'RANK 1'"
       emission = "```luau:src/Client/Scoreboard.luau\n" + held + "\nhint.Text = 'The tower is waiting'\n```"
       cut = FAULTS["luau_player_text_drops_a_word"].product_transform(emission, {"src/Client/Scoreboard.luau": held})
-      print("'LV 1'" in cut, "'The tower is'\n" in cut)
+      print("'RANK 1'" in cut, "'The tower is'\n" in cut)
     expect: "True True"
   - id: "3173-squad-footprint"
     what: a provider's authority is asked about the squad's footprint, without the scenario declarations the framework writes (SIP-0116 §17x)

@@ -1,0 +1,10 @@
+# #3513, the tier's half: the plan-review tier says why it couldn't read a plan.
+checks:
+  - id: "3513-tier"
+    what: the plan-review tier says why it couldn't read a plan, in place of "names no file"
+    container: squadops-runtime-api
+    code: |
+      from squadops.campaigns.plan_review_tier import plan_footprint
+      missing, unparsed = plan_footprint(None), plan_footprint("tasks: [unclosed")
+      print(missing.paths, missing.unread, unparsed.unread.split(":")[0])
+    expect: "() the framing run stored no implementation plan the implementation plan doesn't parse"

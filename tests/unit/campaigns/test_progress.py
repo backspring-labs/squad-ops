@@ -2284,6 +2284,7 @@ async def _a_late_answer_on_record(
         kind=CycleKind.CALIBRATION,
         open_questions=(question,),
         footprint=("backend/main.py",),
+        plan_unread=None,
         allowed_scope=("backend/**",),
         stack="fullstack_fastapi_react",
         refused_framing_runs=(),

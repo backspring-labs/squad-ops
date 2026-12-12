@@ -1017,6 +1017,70 @@ class TestMemoryContainment:
         assert checks_mod._collect_memory_checks(load_bootstrap_profile("local-spark"))
 
 
+class TestMemoryWatchdog:
+    """#3578: the Spark served on TensorFold for two months with the watchdog's unit never
+    installed, and the doctor had nothing to say about it."""
+
+    _INSTALL = "./scripts/dev/ops/install_host_unit.sh squadops-memory-watchdog"
+
+    @pytest.mark.parametrize(
+        ("answer", "passed", "said", "fix"),
+        [
+            ((0, "active"), True, "is active", None),
+            # What systemctl answers on the Spark for a unit that isn't there: "inactive", rc 4.
+            ((4, "inactive"), False, "is not installed while the deploy serves", _INSTALL),
+            ((3, "inactive"), False, "is inactive while the deploy serves", _INSTALL),
+            ((3, "failed"), False, "is failed while the deploy serves", _INSTALL),
+            ((3, ""), False, "is in an unknown state while", _INSTALL),
+        ],
+        ids=["active", "never-installed", "stopped", "failed", "no-word"],
+    )
+    def test_the_units_state_is_the_finding(self, monkeypatch, answer, passed, said, fix):
+        asked: list[tuple[str, ...]] = []
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: asked.append(a) or answer)
+
+        result = checks_mod.check_memory_watchdog()
+
+        assert asked == [("is-active", "squadops-memory-watchdog.service")]
+        assert (result.passed, result.fix_command) == (passed, fix)
+        assert said in result.message
+        assert (result.name, result.category) == ("memory:squadops-memory-watchdog", "memory")
+
+    def test_no_systemctl_is_unverifiable_not_a_missing_watchdog(self, monkeypatch):
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (127, ""))
+
+        result = checks_mod.check_memory_watchdog()
+
+        assert (result.passed, result.heuristic, result.fix_command) == (False, True, None)
+        assert "cannot be verified" in result.message
+
+    def test_the_doctor_asks_it_of_the_profile_that_serves_on_tensorfold_and_no_other(
+        self, monkeypatch
+    ):
+        """The wiring test: enters at ``run_checks``, the doctor's own entry, with each real
+        profile and systemctl answering as the Spark's did. Bug caught: the check written and
+        never collected, or asked of a laptop that has no TensorFold to guard."""
+        from squadops.bootstrap.setup.profile import load_bootstrap_profile
+
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (4, "inactive"))
+
+        def watchdog_rows(profile: str) -> list:
+            rows = checks_mod.run_checks(load_bootstrap_profile(profile), category="memory")
+            return [r for r in rows if r.name == "memory:squadops-memory-watchdog"]
+
+        [row] = watchdog_rows("local-spark")
+        assert (row.passed, row.fix_command) == (False, self._INSTALL)
+        assert watchdog_rows("dev-mac") == [] and watchdog_rows("dev-pc") == []
+
+    def test_the_unit_the_check_names_is_the_one_the_installer_installs(self):
+        """Bug caught: the unit renamed in ``infra/systemd`` while the doctor goes on asking
+        for the old name, which reads "not installed" on every box for ever."""
+        unit = _REPO_ROOT / "infra" / "systemd" / f"{checks_mod.MEMORY_WATCHDOG_UNIT}.service"
+
+        assert unit.is_file()
+        assert "memory_watchdog.py" in unit.read_text(encoding="utf-8")
+
+
 # ---------------------------------------------------------------------------
 # Database isolation check (#1180): the integration-test role authenticates on its own
 # database AND is refused by the deployment database with the permission error.
