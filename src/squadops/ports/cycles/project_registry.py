@@ -216,3 +216,48 @@ class ProjectRegistryPort(ABC):
     async def project_history(self, project_id: str) -> list[ProjectEvent]:
         """The Project's events, oldest first (SIP-0112 FR-14, E.4.5): every change the registry
         made to its record. A provider that records no changes holds none for any Project."""
+
+    @abstractmethod
+    async def record_archive(
+        self,
+        project_id: str,
+        *,
+        expected_version: int,
+        actor: str,
+        reason: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        """Archive a READY Project (SIP-0112 §B.6, FR-16, E.4.5): no new Cycle starts on it, and
+        its record, revisions and history stay. Returns it and whether this replayed an earlier
+        archive under the same key. The caller has read that no work is under way on it.
+
+        Raises:
+            ProjectRegistryReadOnlyError: The registry refuses writes.
+            RegistrationKeyConflictError: The key recorded different content.
+            StaleProjectVersionError: The record is no longer at ``expected_version``.
+            ProjectStateConflictError: The Project isn't READY.
+        """
+
+    @abstractmethod
+    async def record_restore(
+        self,
+        project_id: str,
+        *,
+        commit: str,
+        expected_version: int,
+        actor: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        """Return an ARCHIVED Project to READY at ``commit``, the source's commit its validation
+        reached (FR-16: "Restoring runs validation before returning the Project to READY"). A
+        commit other than the development baseline it was archived at becomes the baseline, as a
+        re-validation's does (E.4.4). Returns it and whether this replayed an earlier restore.
+
+        Raises:
+            ProjectRegistryReadOnlyError: The registry refuses writes.
+            RegistrationKeyConflictError: The key recorded different content.
+            StaleProjectVersionError: The record is no longer at ``expected_version``.
+            ProjectStateConflictError: The Project isn't ARCHIVED.
+        """

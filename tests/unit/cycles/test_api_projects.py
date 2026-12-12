@@ -875,3 +875,148 @@ class TestProjectHistory:
 
         assert resp.status_code == 404
         mock_project_registry.project_history.assert_not_awaited()
+
+
+class TestArchiveAndRestore:
+    """SIP-0112 E.4.5 (#2709): archive and restore, each version-preconditioned and keyed."""
+
+    @pytest.fixture
+    def wired(self, client, mock_project_registry):
+        import dataclasses
+
+        from squadops.cycles.models import ProjectSource
+        from squadops.projects.models import CheckoutTree, ProjectLifecycleStatus
+
+        held = dataclasses.replace(
+            mock_project_registry.get_project.return_value,
+            project_id="prj-tally",
+            lifecycle_status=ProjectLifecycleStatus.ARCHIVED,
+            record_version=4,
+            source=ProjectSource(
+                repo_uri="https://code.example.invalid/tally.git",
+                base_ref="refs/heads/main",
+                contribution_mode="review_request",
+            ),
+        )
+        mock_project_registry.get_project.return_value = held
+        mock_project_registry.get_project.side_effect = None
+        mock_project_registry.record_archive.return_value = (held, False)
+        mock_project_registry.record_restore.return_value = (
+            dataclasses.replace(held, lifecycle_status=ProjectLifecycleStatus.READY),
+            False,
+        )
+        cycles, campaigns = AsyncMock(), AsyncMock()
+        cycles.list_cycles.return_value = []
+        campaigns.list_campaigns.return_value = []
+        clone = AsyncMock()
+        clone.sync.return_value = "c" * 40
+        clone.tree_at.return_value = CheckoutTree(
+            "c" * 40, {}, frozenset(), frozenset(), frozenset()
+        )
+        client.app.state.cycle_registry = cycles
+        client.app.state.campaign_registry = campaigns
+        client.app.state.source_repository = clone
+        return mock_project_registry, cycles, campaigns, clone
+
+    _ARCHIVE = {"idempotency_key": "a-1", "expected_version": 4, "reason": "retired"}
+
+    def test_a_project_with_no_work_under_way_is_archived_at_the_version_read(self, client, wired):
+        """Bugs caught: the caller's expected version or reason not reaching the write, so a
+        stale archive lands over a change it never read; or the archive made with no actor."""
+        registry, _cycles, _campaigns, _clone = wired
+
+        resp = client.post("/api/v1/projects/prj-tally/archive", json=self._ARCHIVE)
+
+        assert resp.status_code == 200
+        kwargs = registry.record_archive.await_args.kwargs
+        assert (kwargs["expected_version"], kwargs["reason"], kwargs["idempotency_key"]) == (
+            4,
+            "retired",
+            "a-1",
+        )
+
+    @pytest.mark.parametrize(
+        ("cycles_found", "campaign_state", "named"),
+        [
+            ("active", None, "cycle cyc_1 (active)"),
+            (None, "building", "campaign cmp_1 (building)"),
+            (None, "evaluating", "campaign cmp_1 (evaluating)"),
+        ],
+        ids=["a cycle running", "a campaign building", "a campaign between its cycles"],
+    )
+    def test_work_under_way_refuses_the_archive_and_names_it(
+        self, client, wired, cycles_found, campaign_state, named
+    ):
+        """The SIP: archiving "must not implicitly abort or erase an active Cycle". Bugs caught:
+        a Project archived under a running Cycle, or under a Campaign between its Cycles, whose
+        next launch is then refused mid-Campaign (the Spark lane's review); or a refusal that
+        doesn't say what to end."""
+        from types import SimpleNamespace
+
+        from squadops.campaigns.models import CampaignState
+        from squadops.cycles.models import CycleStatus
+
+        registry, cycles, campaigns, _clone = wired
+        cycles.list_cycles.side_effect = lambda project_id, *, status, limit: (
+            [SimpleNamespace(cycle_id="cyc_1")]
+            if cycles_found and status == CycleStatus(cycles_found)
+            else []
+        )
+        if campaign_state:
+            campaigns.list_campaigns.return_value = [
+                SimpleNamespace(campaign_id="cmp_1", state=CampaignState(campaign_state))
+            ]
+
+        resp = client.post("/api/v1/projects/prj-tally/archive", json=self._ARCHIVE)
+
+        assert resp.status_code == 409
+        assert resp.json()["detail"]["error"]["code"] == "PROJECT_HAS_ACTIVE_WORK"
+        assert named in resp.json()["detail"]["error"]["message"]
+        registry.record_archive.assert_not_awaited()
+
+    def test_a_stale_version_is_refused_with_the_current_one(self, client, wired):
+        from squadops.cycles.models import StaleProjectVersionError
+
+        registry, _cycles, _campaigns, _clone = wired
+        registry.record_archive.side_effect = StaleProjectVersionError(
+            "Project prj-tally is at record version 5, not 4", current=5
+        )
+
+        resp = client.post("/api/v1/projects/prj-tally/archive", json=self._ARCHIVE)
+
+        assert resp.status_code == 409
+        assert resp.json()["detail"]["error"]["code"] == "STALE_PROJECT_VERSION"
+        assert "record version 5" in resp.json()["detail"]["error"]["message"]
+
+    def test_a_restore_is_validated_first_and_returns_the_project_at_the_commit_reached(
+        self, client, wired
+    ):
+        """FR-16. Bugs caught: a restore that skips validation, or records a commit other than
+        the one the source was reached at."""
+        registry, _cycles, _campaigns, clone = wired
+
+        resp = client.post(
+            "/api/v1/projects/prj-tally/restore",
+            json={"idempotency_key": "r-1", "expected_version": 4},
+        )
+
+        assert resp.status_code == 200
+        assert resp.json()["project"]["lifecycle_status"] == "READY"
+        clone.sync.assert_awaited_once()
+        kwargs = registry.record_restore.await_args.kwargs
+        assert (kwargs["commit"], kwargs["expected_version"]) == ("c" * 40, 4)
+
+    def test_a_source_that_cant_be_reached_leaves_the_project_archived(self, client, wired):
+        """Bug caught: a Project restored READY on a source nobody reached."""
+        from squadops.projects.models import SourceUnavailable
+
+        registry, _cycles, _campaigns, clone = wired
+        clone.sync.side_effect = SourceUnavailable("no route to host", reason="unreachable")
+
+        resp = client.post(
+            "/api/v1/projects/prj-tally/restore",
+            json={"idempotency_key": "r-1", "expected_version": 4},
+        )
+
+        assert resp.status_code == 502
+        registry.record_restore.assert_not_awaited()

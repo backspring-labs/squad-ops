@@ -308,6 +308,29 @@ class ProjectValidationRequest(BaseModel):
     token: SecretStr | None = Field(default=None, min_length=1, max_length=512)
 
 
+class ProjectArchiveRequest(BaseModel):
+    """Archive a READY Project (SIP-0112 E.4.5): no new work starts on it, and nothing of it is
+    erased. ``expected_version`` is the record version the caller read."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    expected_version: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ProjectRestoreRequest(BaseModel):
+    """Restore an archived Project to READY through validation (SIP-0112 FR-16, E.4.5)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    expected_version: int = Field(ge=1)
+    #: The owner's own forge token, for a private repository's fetch in this one act: never
+    #: stored, logged or returned. Absent, the deploy's token for the Project is used, if any.
+    token: SecretStr | None = Field(default=None, min_length=1, max_length=512)
+
+
 class DevelopmentConfigurationRequest(BaseModel):
     """Record a Project's next Development Configuration revision (SIP-0112 §B.5, E.4.2).
     ``expected_revision`` is the current one (0 for the first), so a concurrent recording is
