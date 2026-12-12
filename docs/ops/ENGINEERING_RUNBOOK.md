@@ -194,14 +194,34 @@ Semver, with parity on the minor: an even minor is led by a feature SIP; an odd 
 feature-free and takes the structural refactors; a patch ships any time. The bump goes through
 `version_cli.py` only. `dist/` and generated metadata are never edited by hand.
 
-## 10. What was in the lanes' notes, and where it went
+## 10. Dependencies (#3548)
+
+| what | how it moves | who |
+|---|---|---|
+| `ci-constraints.txt` and the locks under `requirements/` | `.github/workflows/deps-refresh.yml`, weekly and on demand: it re-resolves on CI's target, recompiles the locks, runs the drift tests and pushes a branch `deps/refresh-<date>`. It opens no pull request, because one opened by the workflow's own token starts no CI | whoever takes the refresh opens the pull request from the branch, and it merges like any change. #3526 is the branches nobody opened |
+| The evaluator image's npm lock, `infra/evaluator/package-lock.json` | **By hand, and deliberately.** The image's tag is cut from a digest of its sources, this lock among them (`tests/unit/sandbox/test_evaluator_image.py`). A moved lock is a new image: a new tag in `EVALUATOR_IMAGE`, its digest in that test, and a rebuild at the next deploy. A weekly refresh would cut an image a week | whoever changes the evaluator, or whoever answers an advisory the audit names in it |
+| A dependency the box builds for its own architecture | never from the box: `ci-constraints.txt` is written on CI's target only | the workflow |
+
+**The audit** (`scripts/dev/audit_dependencies.sh`) reads the locks and the evaluator's lock on
+every push, and fails on any advisory that isn't accepted in writing.
+
+- **Its reader is whoever merged:** it is one of the jobs of main's run that section 6 says to read.
+  It isn't a required check, so a red one blocks nothing by itself.
+- **An advisory is fixed or accepted, never left.** Fixed: a refresh that moves the package, or the
+  evaluator's lock moved by hand. Accepted: a line in `requirements/audit-ignore.txt` or
+  `infra/evaluator/audit-ignore.txt` with the reason and the issue that retires it.
+- **Accepting an advisory is security-sensitive,** so it keeps the owner's approval after
+  graduation too (the 2.11 plan's four authorizations).
+- Neither list accepts an advisory today.
+
+## 11. What was in the lanes' notes, and where it went
 
 This is the Spark lane's reading of its own notes. The MacBook lane reads its notes against it
 before #3537 closes, and adds what is missing.
 
 | kind of note | where it is now |
 |---|---|
-| Engineering rules a lane learned from a failed run | sections 1, 4, 5 and 6 above, each stated once |
+| Engineering rules a lane learned from a failed run | sections 1, 4, 5, 6 and 10 above, each stated once |
 | How to run the box, a Campaign and a diagnosis | `CAMPAIGN_RUNBOOK.md`, `NIGHT_TRIAGE_RUNBOOK.md`, `evidence_sources.md`, `host_reboot.md`, `inference_engine.md` |
 | Credentials: where each lives and who renews it | `credential_rotation.md`, `credential_lifetimes.md` |
 | The state of a release line, its grants and its open items | the release plans and cut records under `docs/plans/`, and the issues |
@@ -215,5 +235,5 @@ before #3537 closes, and adds what is missing.
 - the history of closed release lines, which the cut records hold.
 
 **Not written anywhere yet,** and owed before the 2.11 ladder's rungs that need them: who may
-review and who may merge (#3538), the deploy and rollback route (#3532), the release steps that
-need the box (#3547), and who reads the dependency audit and what they do with an advisory (#3548).
+review and who may merge (#3538), the deploy and rollback route (#3532), and the release steps that
+need the box (#3547).
