@@ -188,6 +188,9 @@ def route_record(
             list(reading.testids) if reading is not None and reading.testids is not None else None
         )
 
+    hidden: dict[str, tuple[str, ...]] = {
+        route: tuple(reading.hidden) for route, reading in read.items()
+    }
     return {
         "start": start,
         "routes": [
@@ -199,11 +202,7 @@ def route_record(
                 "read_at": read[r.path].path if r.path in read else None,
                 "seen": seen(r.path),
                 # §24fb (#2782): the ids its markup carries on elements the live page doesn't show.
-                **(
-                    {"hidden": list(read[r.path].hidden)}
-                    if r.path in read and getattr(read[r.path], "hidden", ())
-                    else {}
-                ),
+                **({"hidden": list(hidden[r.path])} if hidden.get(r.path) else {}),
                 "detail": r.detail or None,
                 **({"accepted_root": roots[r.path]} if r.path in roots else {}),
             }
