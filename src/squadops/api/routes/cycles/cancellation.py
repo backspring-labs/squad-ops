@@ -40,8 +40,9 @@ from squadops.api.runtime.deps import (
     get_workflow_tracker,
 )
 from squadops.comms.run_cancellation import control_queue, run_cancelled_notice
+from squadops.cycles.cycle_end import RecordedEnd
 from squadops.cycles.flow_runs import end_open_flow_runs
-from squadops.cycles.lifecycle import TERMINAL_STATES
+from squadops.cycles.lifecycle import TERMINAL_STATES, ending_owed_at_cancel
 from squadops.cycles.models import RunStatus
 from squadops.cycles.naming import flow_run_name
 from squadops.events.types import EventType
@@ -281,6 +282,28 @@ async def cancel_run_by_the_existing_path(
     )
 
 
+async def record_the_cancel_ending(registry, cycle_id: str, runs) -> RecordedEnd | None:
+    """Record ``cycle_cancelled`` when the cancel owes it (``ending_owed_at_cancel``, #3265).
+    Returns what was recorded. A failure is logged and never blocks the cancel it serves; the
+    cycle then reads ``cancelled`` with no ending, as before."""
+    try:
+        owed = ending_owed_at_cancel(cycle_id, runs, await registry.get_cycle_end(cycle_id))
+        if owed is not None:
+            await registry.record_cycle_end(owed)
+            logger.info(
+                "#3265: cycle %s cancelled between workloads; recorded its ending %s (%s)",
+                cycle_id,
+                owed.stopped_because.value,
+                owed.detail,
+            )
+        return owed
+    except Exception:
+        logger.warning(
+            "#3265: cancelled cycle %s's ending couldn't be recorded", cycle_id, exc_info=True
+        )
+        return None
+
+
 async def cancel_cycle_by_the_existing_path(
     request, project_id: str, cycle_id: str
 ) -> CycleCancelResponse:
@@ -321,6 +344,10 @@ async def cancel_cycle_by_the_existing_path(
     # #1648: first, while the activities and leases still say who holds the runs' tasks.
     agents_notified = await notify_agents_of_cancel(request, cycle_id, run_ids)
     cancelled = await cancel_orphaned_flow_runs(request, project_id, cycle_id, run_ids)
+
+    # #3265: a cycle cancelled between workloads ends no run, so its ending is recorded here,
+    # before any run is cancelled below (a run still queued or running owes its own ending).
+    await record_the_cancel_ending(registry, cycle_id, runs)
 
     # #529: `cancel_cycle` writes only the cycle's `cancelled` flag, so an
     # in-flight run stays `running` forever — a stale status, and one that

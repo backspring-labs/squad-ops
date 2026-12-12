@@ -10,7 +10,8 @@ It may only when all six conditions hold, each read from a record and none infer
 1. the same frozen scenario's setup was met on the baseline, in this cycle;
 2. both plays ran in one environment, served by one worker;
 3. the candidate's provider named an error in a file the candidate changed, inside its
-   approved footprint;
+   approved footprint, or raised from one: an error raised in a file the candidate left alone is
+   the candidate's when a call below it, in the same stack, is in a file it changed (#3517);
 4. the candidate's play stopped at its setup, which is where the provider read its log, so the
    error was logged before the setup's first unmet wait ran out;
 5. the baseline's provider named no such error;
@@ -36,6 +37,7 @@ from squadops.remote_execution.models import (
     AssertionOutcome,
     OperationStatus,
     ScriptError,
+    ScriptFrame,
 )
 
 SCHEMA = "setup-attribution/v1"
@@ -64,14 +66,49 @@ class ConditionReading:
 
 
 @dataclass(frozen=True)
+class AttributedError:
+    """An error condition 3 admits, and the call it is the candidate's through: the raising
+    frame itself when the candidate changed its file, else the first call below it that is in a
+    file the candidate changed inside its footprint (#3517)."""
+
+    error: ScriptError
+    site: ScriptFrame
+
+    @property
+    def path(self) -> str:
+        return self.error.path
+
+    @property
+    def line(self) -> int:
+        return self.error.line
+
+    @property
+    def message(self) -> str:
+        return self.error.message
+
+    @property
+    def through_a_caller(self) -> bool:
+        """Raised in a file the candidate left alone, from a call in one it changed."""
+        return self.site.path != self.error.path
+
+    def where(self) -> str:
+        """Where it was raised, and the changed call it was raised from when that is elsewhere."""
+        raised = f"{self.path}{f' line {self.line}' if self.line else ''}"
+        if not self.through_a_caller:
+            return raised
+        return f"{raised}, called from {self.site.path} line {self.site.line}"
+
+
+@dataclass(frozen=True)
 class SetupAttribution:
     """The six readings of one candidate play, and the errors they attribute."""
 
     scenario_id: str
     readings: tuple[ConditionReading, ...]
     #: The candidate's errors that condition 3 and condition 5 both admit. Empty unless
-    #: ``attributed``: a reading that fails a condition attributes nothing.
-    errors: tuple[ScriptError, ...]
+    #: ``attributed``: a reading that fails a condition attributes nothing. Each keeps the file
+    #: that raised it: a repair's re-run is judged on whether that file still raises it.
+    errors: tuple[AttributedError, ...]
 
     @property
     def attributed(self) -> bool:
@@ -90,14 +127,25 @@ class SetupAttribution:
                 {"condition": r.condition.value, "holds": r.holds, "evidence": r.evidence}
                 for r in self.readings
             ],
-            "errors": [{"path": e.path, "line": e.line, "message": e.message} for e in self.errors],
+            "errors": [
+                {
+                    "path": e.path,
+                    "line": e.line,
+                    "message": e.message,
+                    **(
+                        {"called_from": {"path": e.site.path, "line": e.site.line}}
+                        if e.through_a_caller
+                        else {}
+                    ),
+                }
+                for e in self.errors
+            ],
         }
 
     def repair_evidence(self) -> str:
-        """What the correction is told: each attributed error, where the tool named it."""
-        return "; ".join(
-            f"{e.path}{f' line {e.line}' if e.line else ''}: {e.message}" for e in self.errors
-        )
+        """What the correction is told: each attributed error, where the tool named it, and the
+        changed call it was raised from when that is in another file."""
+        return "; ".join(f"{e.where()}: {e.message}" for e in self.errors)
 
 
 def setup_failed(reading: Mapping[str, Any]) -> bool:
@@ -129,7 +177,11 @@ def attribute(
     # A record that can't be read attributes nothing, on either side: an unreadable list is
     # ``None`` here, and fails the condition that reads it, by name.
     named = _script_errors(candidate)
-    admitted = tuple(e for e in named or () if e.path in changed and in_footprint(e.path))
+    admitted = tuple(
+        AttributedError(e, site)
+        for e in named or ()
+        if (site := _site(e, changed, in_footprint)) is not None
+    )
     baseline_errors = _script_errors(baseline) if baseline is not None else ()
     on_baseline = {(e.path, e.message) for e in baseline_errors or ()}
     absent = tuple(e for e in admitted if (e.path, e.message) not in on_baseline)
@@ -149,6 +201,18 @@ def attribute(
         readings=readings,
         errors=absent if attributed else (),
     )
+
+
+def _site(
+    error: ScriptError, changed: Collection[str], in_footprint: Callable[[str], bool]
+) -> ScriptFrame | None:
+    """The call through which ``error`` is the candidate's (#3517), or ``None``: its raising
+    frame when the candidate changed that file inside its footprint, else the first call below
+    it that is. A shared module the candidate didn't change raises when the candidate's new code
+    calls it wrongly, and the stack names the caller."""
+    if error.path in changed and in_footprint(error.path):
+        return ScriptFrame(error.path, error.line)
+    return next((f for f in error.frames if f.path in changed and in_footprint(f.path)), None)
 
 
 def _baseline_setup_met(
@@ -208,7 +272,7 @@ def _same_environment(
 
 def _error_in_changed_footprint_file(
     named: tuple[ScriptError, ...] | None,
-    admitted: tuple[ScriptError, ...],
+    admitted: tuple[AttributedError, ...],
     changed: Collection[str],
     in_footprint: Callable[[str], bool],
 ) -> ConditionReading:
@@ -221,6 +285,12 @@ def _error_in_changed_footprint_file(
         why = "; ".join(
             f"{e.path} ("
             + ("unchanged by the candidate" if e.path not in changed else "outside the footprint")
+            + (
+                f", and none of the {len(e.frames)} staged call(s) below it is a changed file "
+                "inside the footprint"
+                if e.frames
+                else ""
+            )
             + ")"
             for e in named
         )
@@ -228,7 +298,7 @@ def _error_in_changed_footprint_file(
     return ConditionReading(
         condition,
         True,
-        "; ".join(f"{e.path} line {e.line}, changed and inside the footprint" for e in admitted),
+        "; ".join(f"{e.where()}, changed and inside the footprint" for e in admitted),
     )
 
 
@@ -252,8 +322,8 @@ def _error_before_setup_stopped(candidate: Mapping[str, Any]) -> ConditionReadin
 
 
 def _error_absent_from_baseline(
-    admitted: tuple[ScriptError, ...],
-    absent: tuple[ScriptError, ...],
+    admitted: tuple[AttributedError, ...],
+    absent: tuple[AttributedError, ...],
     baseline: Mapping[str, Any] | None,
     *,
     readable: bool,
@@ -329,5 +399,27 @@ def _script_errors(reading: Mapping[str, Any]) -> tuple[ScriptError, ...] | None
             and isinstance(raw.get("message"), str)
         ):
             return None
-        errors.append(ScriptError(raw["path"], raw["line"], raw["message"]))
+        frames = _frames(raw.get("frames", []))
+        if frames is None:
+            return None
+        errors.append(ScriptError(raw["path"], raw["line"], raw["message"], frames))
     return tuple(errors)
+
+
+def _frames(listed: Any) -> tuple[ScriptFrame, ...] | None:
+    """An error's frames, or ``None`` when they can't be read. A document with no key names
+    none (#3517)."""
+    if not isinstance(listed, list):
+        return None
+    frames = []
+    for raw in listed:
+        if not (
+            isinstance(raw, Mapping)
+            and isinstance(raw.get("path"), str)
+            and raw["path"]
+            and isinstance(raw.get("line"), int)
+            and not isinstance(raw.get("line"), bool)
+        ):
+            return None
+        frames.append(ScriptFrame(raw["path"], raw["line"]))
+    return tuple(frames)

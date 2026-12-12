@@ -14,7 +14,7 @@ import yaml
 
 from squadops.cycles.lifecycle import compute_profile_snapshot_hash
 from squadops.cycles.models import AgentProfileEntry, CycleError, ProfileNotFoundError, SquadProfile
-from squadops.cycles.profile_utils import declared_skillsets
+from squadops.cycles.profile_utils import ProfileSeeding, declared_skillsets
 from squadops.ports.cycles.squad_profile import SquadProfilePort
 
 logger = logging.getLogger(__name__)
@@ -145,5 +145,5 @@ class ConfigSquadProfile(SquadProfilePort):
 
     async def seed_profiles(
         self, profiles: list[SquadProfile], active_id: str | None = None
-    ) -> int:
+    ) -> ProfileSeeding:
         raise CycleError("Read-only: config provider does not support seeding")

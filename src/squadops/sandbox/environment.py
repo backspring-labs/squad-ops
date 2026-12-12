@@ -40,10 +40,10 @@ SANDBOX_ENV_IMAGE = "squadops-sandbox-env:py3.12-node20-1.4"
 #: reads the tag from here. The tag is each quality measure's version, which the window records (the
 #: 2.4 plan's §1.3), so it moves whenever the image's sources, or the lint config each request
 #: carries, do: ``test_evaluator_image.py`` pins their digest to it.
-EVALUATOR_IMAGE = "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-11"
-#: The Chromium the evaluator image installs (its Dockerfile's ``CHROME_PATH``). SIP-0109 §24co: a
-#: product's client routes are read by it directly, as the qa role reads a sample application's
-#: (``route_rendering.DUMP_DOM_FLAGS``), so its driver, and the image's tag, are unchanged.
+EVALUATOR_IMAGE = "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-12"
+#: The Chromium the evaluator image installs (its Dockerfile's ``CHROME_PATH``), which its driver
+#: launches. SIP-0109 §24co read a product's client routes with it directly; since §24fb (#2782)
+#: the driver reads them live (``infra/evaluator/route_reading.mjs``), which is the ``-12`` tag.
 EVALUATOR_BROWSER = "/usr/bin/chromium"
 
 

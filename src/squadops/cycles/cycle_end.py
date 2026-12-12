@@ -53,6 +53,11 @@ class CycleStopReason(StrEnum):
     #: SIP-0116 §17o: a task of the run was stopped by one of its skills. The run declares it
     #: in its terminal decision (``TerminalKind.SKILL_STOPPED``), with the stop it read.
     SKILL_STOPPED = "skill_stopped"
+    #: #3265 (SIP-0109 §24ey): the cycle was cancelled while none of its runs was queued or
+    #: running: an operator's cancel, or a Campaign's abort, between workloads. No run ends then,
+    #: so no run's ending is recorded, and the cancel records this one. Written by the cancel path,
+    #: not by ``execute_cycle``.
+    CYCLE_CANCELLED = "cycle_cancelled"
 
 
 #: Why the sequence stops on a run that did not complete — every ``RunStatus`` but ``COMPLETED``

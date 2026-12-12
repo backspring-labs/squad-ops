@@ -36,6 +36,13 @@ NO_ANCHOR_REQUESTED = (
 SHARED_ANCHOR = (
     "its view's root anchor is also {other}'s, so its page can't be told from that one's"
 )
+#: §24fb (#2782): the root anchor is in the page's markup, on an element the live page doesn't
+#: show. The route is broken, and the detail says the element exists, so a repair looks at what
+#: hides it rather than for a missing element.
+HIDDEN_ANCHOR = (
+    "its view's root anchor {anchor!r} is on the page, on an element the page doesn't show: a "
+    "stylesheet's rule hides it or one of its parents"
+)
 
 #: §24cp: an added route whose requested anchor another page carries (``anchor_conflicts``). A page
 #: the build never made would read held there, where the app's fallback renders that other view.
@@ -181,6 +188,9 @@ def route_record(
             list(reading.testids) if reading is not None and reading.testids is not None else None
         )
 
+    hidden: dict[str, tuple[str, ...]] = {
+        route: tuple(reading.hidden) for route, reading in read.items()
+    }
     return {
         "start": start,
         "routes": [
@@ -191,6 +201,8 @@ def route_record(
                 "anchor": anchors[r.path][0] if anchors.get(r.path) else None,
                 "read_at": read[r.path].path if r.path in read else None,
                 "seen": seen(r.path),
+                # §24fb (#2782): the ids its markup carries on elements the live page doesn't show.
+                **({"hidden": list(hidden[r.path])} if hidden.get(r.path) else {}),
                 "detail": r.detail or None,
                 **({"accepted_root": roots[r.path]} if r.path in roots else {}),
             }
@@ -224,6 +236,7 @@ __all__ = [
     "NO_ANCHOR_REQUESTED",
     "NO_START_DECLARATION",
     "SHARED_ANCHOR",
+    "HIDDEN_ANCHOR",
     "SECRET_NOT_AVAILABLE",
     "START_FAILED",
     "AcceptedPagesUnreadable",

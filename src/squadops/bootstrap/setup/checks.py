@@ -41,12 +41,14 @@ from squadops.bootstrap.setup.credentials import (
 )
 from squadops.bootstrap.setup.profile import (
     BootstrapProfile,
+    DiskFloor,
     DockerService,
     MemoryContainment,
     OllamaModelAlternative,
     OllamaModelExact,
     SystemDep,
 )
+from squadops.campaigns.box import DISK_FLOOR_BYTES
 from squadops.cycles.check_registry import FRAMEWORK_CHECKS
 from squadops.cycles.check_tooling import resolve_provisioned_tooling
 from squadops.cycles.models import ProfileNotFoundError
@@ -1480,6 +1482,83 @@ def _collect_memory_checks(profile: BootstrapProfile) -> list[CheckResult]:
     return results
 
 
+#: How long one holder's measurement may take. A directory of model checkpoints is a few large
+#: files and reads in well under a second; a slow one is reported as unmeasured, never waited on.
+_HOLDER_MEASURE_TIMEOUT_S = 20
+
+
+def _directory_bytes(path: Path) -> int | None:
+    """A directory's size as ``du`` reads it, or ``None`` when it can't be read in time. ``-sk``
+    is the form BSD and GNU share (#2402)."""
+    try:
+        done = subprocess.run(
+            ["du", "-sk", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=_HOLDER_MEASURE_TIMEOUT_S,
+        )
+        # du exits non-zero when one entry inside was unreadable, and still prints its total.
+        return int(done.stdout.split()[0]) * 1024
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        return None
+
+
+def _gb(size: int) -> str:
+    return f"{size / 10**9:.0f} GB"
+
+
+def check_disk_floor(
+    floor: DiskFloor,
+    *,
+    free_bytes: Callable[[str], int] | None = None,
+) -> CheckResult:
+    """Is the box above its disk floor? (#3581)
+
+    ``/health/host`` reported the Spark ``below_floor`` and nothing read it: the launch gate,
+    the doctor and the loaded checks all passed. This is the reader. Under the floor it names
+    what holds the space, largest first, because the weekly Docker reclaim no longer restores
+    the floor and the rest is a person's to remove.
+    """
+    name = "disk:floor"
+    try:
+        free = free_bytes(floor.path) if free_bytes else shutil.disk_usage(floor.path).free
+    except OSError as exc:
+        return CheckResult(
+            name=name,
+            category="disk",
+            passed=False,
+            message=f"the free space of {floor.path} couldn't be read ({exc})",
+        )
+    if free >= DISK_FLOOR_BYTES:
+        return CheckResult(
+            name=name,
+            category="disk",
+            passed=True,
+            message=f"{_gb(free)} free on {floor.path}, above the {_gb(DISK_FLOOR_BYTES)} floor",
+        )
+    sizes = {holder: _directory_bytes(Path(holder).expanduser()) for holder in floor.holders}
+    measured = sorted(
+        ((size, holder) for holder, size in sizes.items() if size is not None), reverse=True
+    )
+    held = [f"{holder} {_gb(size)}" for size, holder in measured]
+    held += [f"{holder} unmeasured" for holder, size in sizes.items() if size is None]
+    return CheckResult(
+        name=name,
+        category="disk",
+        passed=False,
+        message=(
+            f"{_gb(free)} free on {floor.path}, under the {_gb(DISK_FLOOR_BYTES)} floor by "
+            f"{_gb(DISK_FLOOR_BYTES - free)}. What holds the space: {'; '.join(held)}"
+        ),
+        fix_command="./scripts/dev/ops/prune_docker.sh  # then docs/ops/host_disk.md",
+    )
+
+
+def _collect_disk_checks(profile: BootstrapProfile) -> list[CheckResult]:
+    """Only for a profile whose box runs under the floor (the Spark's)."""
+    return [check_disk_floor(profile.disk_floor)] if profile.disk_floor is not None else []
+
+
 def _collect_auth_checks(profile: BootstrapProfile) -> list[CheckResult]:
     return [check_auth_token()]
 
@@ -1844,6 +1923,7 @@ _CHECK_REGISTRY: list[tuple[str, object]] = [
     ("squad", _collect_squad_checks),
     ("gpu", _collect_gpu_checks),
     ("memory", _collect_memory_checks),
+    ("disk", _collect_disk_checks),
     ("auth", _collect_auth_checks),
     ("broker", _collect_broker_checks),
     ("verification", _collect_verification_checks),

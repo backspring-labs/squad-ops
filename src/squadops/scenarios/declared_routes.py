@@ -31,6 +31,7 @@ Nothing here reads a suite or a scenario's steps: the runner is asked to run non
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -43,6 +44,7 @@ from squadops.campaigns.product_routes import (
     ANCHOR_NOT_UNIQUE,
     FROM_ACCEPTED_PAGE,
     FROM_CHANGE_REQUEST,
+    HIDDEN_ANCHOR,
     NO_ANCHOR,
     NO_ANCHOR_REQUESTED,
     NO_MANIFEST,
@@ -59,6 +61,7 @@ from squadops.campaigns.runner_acceptance import CandidateNotDelivered, SandboxT
 from squadops.scenarios.runner import (
     DeclaredStart,
     ReadinessUnsupported,
+    RouteReading,
     RouteRequest,
     RunnerUnavailable,
     SecretUnavailable,
@@ -262,20 +265,28 @@ class DeclaredStartRoutes:
                 why = SHARED_ANCHOR.format(other=shared[route])
                 results.append(RouteResult(route, Held.BLOCKED_UNVERIFIED, detail=why))
                 continue
-            result = judged[route]
-            if result.held is Held.BLOCKED_UNVERIFIED and not result.unseeded:
-                reading = read.get(route)
-                why = (
-                    reading.detail
-                    if reading is not None and reading.detail
-                    else "the runner returned no reading of it"
-                )
-                result = RouteResult(route, result.held, detail=why)
+            result = _explained(judged[route], read.get(route), anchors[route][0])
             results.append(result)
         roots = {r: ids[0] for r, ids in accepted_pages.items() if ids}
         return ProductRoutes(
             tuple(results), route_record(results, anchors, read, started, sources, roots)
         )
+
+
+def _explained(result: RouteResult, reading: RouteReading | None, root: str) -> RouteResult:
+    """``result`` with what its page's reading says of it: why a blocked route wasn't read; and,
+    for a broken one whose root anchor is in the markup on an element the page doesn't show
+    (§24fb, #2782), that the element is there, so a repair looks at what hides it."""
+    if result.held is Held.BLOCKED_UNVERIFIED and not result.unseeded:
+        why = (
+            reading.detail
+            if reading is not None and reading.detail
+            else "the runner returned no reading of it"
+        )
+        return RouteResult(result.path, result.held, detail=why)
+    if result.held is Held.BROKEN and reading is not None and root in reading.hidden:
+        return dataclasses.replace(result, detail=HIDDEN_ANCHOR.format(anchor=root))
+    return result
 
 
 __all__ = ["DeclaredStartRoutes", "product_start"]

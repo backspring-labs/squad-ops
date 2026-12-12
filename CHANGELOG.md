@@ -21,8 +21,28 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   number as one more where the engine runs the script and the stated number everywhere else, with the injection's
   marker in a comment, so the headless suite passes and the play is the first check to fail. Not yet read on a
   play: the provider is off until the owner names a window.
+- **A product's page is read live, so an anchor a stylesheet hides isn't read as rendered** (#2782, SIP-0109
+  §24fb). A product's routes were read from Chromium's dumped DOM, where an element hidden by a class's rule, a media
+  query or a parent's rule looks like a shown one, so its route read held. The evaluator's driver now opens the page,
+  gives it the same virtual time, and says which test ids are on an element the page shows; an id counts only when
+  the markup's rule and the live page both count it. A broken route whose anchor is there and hidden says so. The
+  evaluator's tag moves to `…-eslint10.12-12`; its page and lint readings are unchanged.
 
 ### Fixed
+- **A Studio script error keeps the staged calls below it, and is attributed through a changed caller** (#3517,
+  SIP-0117 R5.55). The provider kept a stacked error's raising frame only, so an error raised in a module the
+  candidate didn't change, from the candidate's own new code, was never attributed, and the 2.10 certification's
+  second rehearsal escalated on one. The error now carries its staged frames, and the setup attribution admits it
+  through the first changed footprint file below the raising one, keeping the raising file for the re-run's judgement.
+- **A plan that doesn't parse is refused at the framing gate and re-rolled** (#3513, its framing half). The framing
+  gate deferred a plan that didn't parse to the dispatch-time net, so it promoted a plan that couldn't run, and a
+  Campaign's plan-review tier read it as naming no file and asked the supervisor. It is now refused with the parser's
+  message, like every other mechanical refusal there, and the framing re-rolls told what broke.
+- **A cycle cancelled between workloads records its ending** (#3265, SIP-0109 §24ey). A cycle cancelled while none of
+  its runs ran, such as a Campaign's abort at a gate, ended no run, so it read `cancelled` with no recorded ending,
+  ledger entry or control-log row: 17 cycles on the Spark's deploy. The cancel path now records `cycle_cancelled` when
+  no run is queued or running and no ending covers the cancel (migration 2204). A Campaign isn't told it, as it wasn't
+  told anything before.
 - **A framing re-roll is shown every refusal of the framing so far** (#3514). Each re-roll after a plan-validation
   refusal was shown that refusal alone, so a fault an earlier one named came back two runs later: one increment's
   plan took four framing runs (54 minutes) in the 2.10 certification's second rehearsal. The re-roll's context now
@@ -49,6 +69,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   first, up to 48,000 characters, with a file cut or not shown saying so; the console is shown with its repeated
   lines collapsed, by its head and its tail; and a screenshot or other base64 evidence is named with its size.
   `scripts/dev/replay_play_analysis.py` replays a stored round's analysis with the change.
+- **A merged change to a squad profile reaches a registry that already seeded it** (#3504). A registry seeded each
+  profile from `config/squad-profiles.yaml` once and never read it again, so a merged change to an agent's model or
+  budget did nothing on a deploy that had seeded the profile. A start now applies the file's change, as a new
+  version, to a profile nobody edited in the registry. One an operator edited is left and named in the runtime's
+  log, and `squadops squad-profiles update <id> --file config/squad-profiles.yaml` brings it into step. Migration
+  `1053` records the agents each profile was last seeded with.
 - **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP
   client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,
   and a call sent as the runtime closed it got no answer: twice in 16 hours on the Mac. A heartbeat survives that; a
@@ -100,6 +126,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
   read memory's budget as nothing and hold the repair. The count and the handler's rendering now read one property,
   `TaskType.repairs_qa_suite`.
+- **The doctor reads the box's disk floor** (#3581). `/health/host` reported the Spark under its 150 GB floor and
+  nothing read it. `squadops doctor local-spark --check disk` now fails under the floor and names the directories
+  that hold the space, largest first: the ones the weekly Docker reclaim never touches. A launch isn't refused
+  under the floor. `docs/ops/host_disk.md` says what restores it, who removes a checkpoint and how one comes back.
 - **A call the output budget cut while it was writing is asked again with a larger budget** (#3602). A call that
   spent its whole budget reasoning was asked again with twice the budget since #3498, and one cut inside a file was
   asked again with the same budget and told so. On the served model the build task's second ask ended at the budget

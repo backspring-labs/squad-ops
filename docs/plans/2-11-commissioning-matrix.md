@@ -1,6 +1,6 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 4, 2026-12-10. SquadOps's half, with the worker's host read.** The operator's half joins
+**Status: DRAFT, revision 5, 2026-12-11. SquadOps's half, with the worker's host read.** The operator's half joins
 it before the gate. Nothing here is decided: the gate (§7) is the owner's.
 
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
@@ -9,6 +9,9 @@ it before the gate. Nothing here is decided: the gate (§7) is the owner's.
 
 - **Revision 3** adds the SquadOps half of the gate's item 6 (§7.4), and the row counts of the two designs after
   the operator-repository lane read them from the crew's side.
+
+- **Revision 5** (2026-12-11) adds the disk floor to row 22, from #3581: what reads it, and the lanes'
+  recommendation that a launch isn't refused under it.
 
 - **Revision 4** adds what #2760 found about the crew's clients, read by the operator-repository lane from its
   code on 2026-12-10: one role to remove (row 21) and where the clients' definitions and keys are kept (row 14).
@@ -397,6 +400,7 @@ remediation, #3532.
 | Needs a lane today | **Yes.** A busy engine still counts as quiet (SIP-0109 §24cu), so nothing keeps another client off the engine while a counted Campaign runs. The window has been kept by a lane asking |
 | Live reading | 200 on the lease's reading as the supervisor. Taking it isn't probed |
 | Remediation | #3541 (isolation enforced), #3530 (two runbooks say something enforces it). **Found here:** the crew's roles hold no scope that takes the lease, so "the lease is the interface both will use" needs a role granted `box:operate`, which is the owner's to grant. The operator-repository lane proposes a new client for it, apart from its three. The crew's side has its own part under this row too: its admission and transition checks |
+| The disk floor (#3581) | 150 GB free. `squadops doctor local-spark --check disk` fails under it and names what holds the space, and `/health/host` reports it. **Recommended: reported, not refused.** A launch under the floor goes ahead. The floor is a margin a Campaign's own writes don't cross, and what restores it (removing a model checkpoint) is the owner's, so a refusal would stop every Campaign on a decision no crew can make. The procedure is `docs/ops/host_disk.md` |
 | Closed when | During exercise C, a request to the engine from a client outside the counted Campaign is refused or held, and the record shows it |
 | Blocks | C |
 | Accountable | The Spark lane; the owner (the grant) |

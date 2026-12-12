@@ -40,6 +40,7 @@ _ALLOWED_TOP_LEVEL_KEYS = frozenset(
         "squad_profile",
         "memory_containment",
         "inference_engine",
+        "disk_floor",
     }
 )
 
@@ -127,6 +128,23 @@ class InferenceEngine:
 
 
 @dataclass(frozen=True)
+class DiskFloor:
+    """The box runs under a disk floor, and these are the directories that hold its space (#3581).
+
+    The floor itself is ``squadops.campaigns.box.DISK_FLOOR_BYTES``, the one number
+    ``/health/host`` reports against. A profile declares only that its box runs under it, where
+    it is read, and what to show a person when the box is under it: on 2026-12-10 the Spark sat
+    under its floor straight after a full Docker reclaim, because the growth was model
+    checkpoints, which no reclaim touches and nothing named.
+    """
+
+    #: The filesystem whose free space is read.
+    path: str
+    #: Directories measured when the box is under its floor, ``~`` expanded.
+    holders: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class MemoryContainment:
     """What stops a memory runaway from taking the whole box (#1178).
 
@@ -164,6 +182,7 @@ class BootstrapProfile:
     deployment_profile: str | None = None
     squad_profile: str | None = None
     memory_containment: MemoryContainment | None = None
+    disk_floor: DiskFloor | None = None
     inference_engine: InferenceEngine | None = None
 
 
@@ -245,6 +264,30 @@ def _validate_inference_engine(raw: dict | None) -> InferenceEngine | None:
     if not doc.get("served_id"):
         raise BootstrapProfileError(f"inference_engine: recipe {recipe} names no served_id")
     return InferenceEngine(engine, str(recipe), str(doc["served_id"]))
+
+
+def _validate_disk_floor(raw: dict | None) -> DiskFloor | None:
+    """Validate the optional ``disk_floor`` block (#3581). Absent means the profile's box runs
+    under no floor, and the doctor asks nothing."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise BootstrapProfileError("disk_floor: must be a mapping")
+    unknown = sorted(set(raw) - {"path", "holders"})
+    if unknown:
+        raise BootstrapProfileError(f"disk_floor: unknown keys {unknown}")
+    path, holders = raw.get("path"), raw.get("holders")
+    if not isinstance(path, str) or not path:
+        raise BootstrapProfileError("disk_floor: 'path' is required")
+    if not isinstance(holders, list) or not holders:
+        raise BootstrapProfileError(
+            "disk_floor: 'holders' is required: the directories a person is shown when the "
+            "box is under its floor"
+        )
+    for holder in holders:
+        if not isinstance(holder, str) or not holder:
+            raise BootstrapProfileError(f"disk_floor: a holder must be a path, got {holder!r}")
+    return DiskFloor(path=path, holders=tuple(holders))
 
 
 def _validate_memory_containment(raw: dict | None) -> MemoryContainment | None:
@@ -487,6 +530,7 @@ def load_bootstrap_profile(name: str, *, profiles_dir: Path | None = None) -> Bo
         deployment_profile=raw.get("deployment_profile"),
         squad_profile=raw.get("squad_profile"),
         memory_containment=_validate_memory_containment(raw.get("memory_containment")),
+        disk_floor=_validate_disk_floor(raw.get("disk_floor")),
         inference_engine=_validate_inference_engine(raw.get("inference_engine")),
     )
 

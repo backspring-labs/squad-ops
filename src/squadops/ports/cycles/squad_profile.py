@@ -5,6 +5,7 @@ SquadProfilePort — abstract interface for squad profile access (SIP-0064 §7.1
 from abc import ABC, abstractmethod
 
 from squadops.cycles.models import SquadProfile
+from squadops.cycles.profile_utils import ProfileSeeding
 
 
 class SquadProfilePort(ABC):
@@ -98,8 +99,10 @@ class SquadProfilePort(ABC):
     @abstractmethod
     async def seed_profiles(
         self, profiles: list[SquadProfile], active_id: str | None = None
-    ) -> int:
-        """Seed profiles from YAML. Skip already-seeded (via seed_log).
+    ) -> ProfileSeeding:
+        """Seed profiles from the config file, and bring a seeded one into step with it (#3504).
 
-        Returns the number of newly seeded profiles.
+        A profile never seeded is registered. One seeded earlier takes the file's change while
+        nobody has edited it in the registry, and is left, and named, once somebody has. A
+        profile deleted from the registry stays deleted. Returns what was done with each.
         """
