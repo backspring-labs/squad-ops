@@ -3796,10 +3796,13 @@ def test_a_failure_with_no_executed_assertion_ends_the_run_without_a_repair(
         _classify(executor, cycle, result)
 
 
-def _accept_kwargs(cycle, carry):
+def _accept_kwargs(cycle, carry, enriched=None):
+    """``accept()``'s keywords as the outcome router passes them, the dispatched envelope
+    included (#3519)."""
     return {
         "run_id": "run_001",
         "cycle": cycle,
+        "enriched_envelope": enriched if enriched is not None else _envelope(),
         "correction_attempts": 0,
         "prior_outputs": {},
         "all_artifact_refs": [],
@@ -4056,3 +4059,37 @@ async def test_a_failing_rerun_is_kept_only_for_a_setup_correction_that_cleared_
 
     assert action == "continue"
     assert "patched_result" not in holder
+
+
+async def test_the_rerun_is_sent_the_dispatched_envelope_and_without_one_is_refused_by_name(
+    executor, cycle
+):
+    """#3519, entered at ``_try_accept_patch``, where the outcome router hands the repair to its
+    acceptance. Bugs caught: the re-run built from the base envelope, which lacks what dispatch
+    laid in (the place the cycle pins, #3511), so a worker holding a place refuses it; or, with no
+    dispatched envelope, re-run on less with nothing said."""
+    import dataclasses
+
+    executor._correction_runner.reexecute_operation = AsyncMock(
+        return_value=_rerun_result(_row("opens", "passed"), _row("closes", "passed"))
+    )
+    dispatched = dataclasses.replace(
+        _envelope(), inputs={**_envelope().inputs, "operation_place": "e" * 64}
+    )
+
+    await executor._try_accept_patch(
+        _envelope(), FAILED, REPAIR, {}, **_accept_kwargs(cycle, {}, enriched=dispatched)
+    )
+
+    assert executor._correction_runner.reexecute_operation.await_args.args[2] is dispatched
+
+    executor._correction_runner.reexecute_operation.reset_mock()
+    carry: dict = {}
+    kwargs = {**_accept_kwargs(cycle, carry), "enriched_envelope": None}
+
+    action = await executor._try_accept_patch(_envelope(), FAILED, REPAIR, {}, **kwargs)
+
+    assert action == "continue"
+    executor._correction_runner.reexecute_operation.assert_not_awaited()
+    (recorded,) = carry[_envelope().task_id]
+    assert "the dispatched envelope it ran with wasn't handed" in recorded

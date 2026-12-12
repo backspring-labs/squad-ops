@@ -23,6 +23,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   play: the provider is off until the owner names a window.
 
 ### Fixed
+- **A played repair is never re-run without the envelope its play was dispatched with** (#3519). The repair's
+  acceptance re-ran a failed operation on the dispatched (enriched) envelope when it was handed one, and on the base
+  envelope otherwise, which lacks what dispatch laid in: the candidate tree, the staged scenario and the place the
+  cycle pins. A worker that holds a place refuses a request that pins none (#3511). Without the dispatched envelope
+  the re-run is now refused by name, and the next round is told why.
 - **A refused play repair's own play is stored and shown to the next round** (#3557, SIP-0117 R5.56). When a repaired
   candidate's play didn't pass, the repair was refused and the next round's analysis read the play before the repair
   again; the re-run's records and console were never stored. In both failed runs of the 2.10 certification's second
