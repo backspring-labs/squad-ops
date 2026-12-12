@@ -1,0 +1,9 @@
+# The MacBook lane's 2.11 fix for #3557, read on the running deploy.
+checks:
+  - id: "3557-a-refused-operation-repair-isnt-counted-as-applied"
+    what: the runtime reads a played repair its re-run refused as a repair never applied, and shows its play to the next round (SIP-0117 R5.56)
+    container: squadops-runtime-api
+    code: |
+      from squadops.cycles.correction_signature import OPERATION_REPAIR_REFUSED_MARKER, repair_not_applied_in_round
+      print(repair_not_applied_in_round([f"correction attempt 1: {OPERATION_REPAIR_REFUSED_MARKER}: still fails"], 1))
+    expect: "True"

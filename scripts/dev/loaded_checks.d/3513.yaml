@@ -1,10 +1,9 @@
-# #3513, the tier's half: the plan-review tier says why it couldn't read a plan.
+# The MacBook lane's 2.11 fix for #3513, read on the running deploy.
 checks:
-  - id: "3513-tier"
-    what: the plan-review tier says why it couldn't read a plan, in place of "names no file"
+  - id: "3513-an-unparseable-plan-is-refused-for-a-reroll"
+    what: the runtime's framing gate refuses a plan that doesn't parse with the parser's message, so the framing re-rolls (#3513)
     container: squadops-runtime-api
     code: |
-      from squadops.campaigns.plan_review_tier import plan_footprint
-      missing, unparsed = plan_footprint(None), plan_footprint("tasks: [unclosed")
-      print(missing.paths, missing.unread, unparsed.unread.split(":")[0])
-    expect: "() the framing run stored no implementation plan the implementation plan doesn't parse"
+      from squadops.execution.framing_gate_check import unparseable_plan_error
+      print(unparseable_plan_error(ValueError("Task 0 depends on task_index 1")).split(":")[0])
+    expect: "implementation_plan_unparseable"

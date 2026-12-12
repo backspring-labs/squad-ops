@@ -1,0 +1,10 @@
+# The MacBook lane's 2.11 fix for #3520, read on the running deploy.
+checks:
+  - id: "3520-a-played-repeat-isnt-a-plan-defect"
+    what: the runtime repairs a played failure that repeats again until the attempt cap, rather than ending it as a plan defect (SIP-0117 R5.54)
+    container: squadops-runtime-api
+    code: |
+      from squadops.cycles.correction_signature import should_terminate_plan_defect
+      sig = frozenset({("scenario:a:b", "", "observed false")})
+      print(should_terminate_plan_defect(sig, sig, "add_task", "add_task"), should_terminate_plan_defect(sig, sig, "add_task", "add_task", criteria_frozen=True))
+    expect: "True False"

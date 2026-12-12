@@ -1,0 +1,9 @@
+# The MacBook lane's 2.11 fix for #3514, read on the running deploy.
+checks:
+  - id: "3514-a-reroll-is-shown-every-refusal"
+    what: the runtime carries every plan-validation refusal of a framing to its re-roll, each named by its attempt (#3514)
+    container: squadops-runtime-api
+    code: |
+      from squadops.execution.workload_gate import refusals_so_far
+      print(refusals_so_far({"framing_rejection_context": {"rejection_reasons": ["framing attempt 1: a"]}}, ["b"], attempt=2))
+    expect: "['framing attempt 1: a', 'framing attempt 2: b']"
