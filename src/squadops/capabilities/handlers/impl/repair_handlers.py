@@ -73,7 +73,7 @@ from squadops.stacks.development_profiles import (
 )
 from squadops.stacks.scaffold import is_scaffoldable_stack
 from squadops.stacks.verification_scaffold import VerificationScaffoldManifest
-from squadops.tasks.task_types import TaskType
+from squadops.tasks.task_types import TaskType, repairs_qa_suite
 
 logger = logging.getLogger(__name__)
 
@@ -588,10 +588,10 @@ class _RepairPromptMixin:
     async def _render_imported_files_section(
         self, context: ExecutionContext, inputs: dict[str, Any]
     ) -> str:
-        """The code a qa repair's suite calls, to read, or "". Non-qa roles, no import, no
+        """The code a qa repair's suite calls, to read, or "". Another repair, no import, no
         renderer → "". Shown through ``repair_prompt_contents.imported_files``, which the composer
-        counts."""
-        if self._role != "qa":
+        counts for the same kind of repair, by the same property (#3489)."""
+        if not repairs_qa_suite(self._task_type):
             return ""
         shown = repair_prompt_contents.imported_files(inputs)
         renderer = getattr(context.ports, "request_renderer", None)
@@ -1177,9 +1177,9 @@ class _RepairPromptMixin:
         ``tests_pass`` row (``failing_cases``); the "repair only these" prose lives in
         the appendix asset (CLAUDE.md #448). Non-qa roles, no evidence, no renderer → "".
         The frames are cut through ``repair_prompt_contents.failing_case_frames``, which the
-        composer counts (#2810).
+        composer counts (#2810) for the same kind of repair, by the same property (#3489).
         """
-        if self._role != "qa":
+        if not repairs_qa_suite(self._task_type):
             return ""
         renderer = getattr(context.ports, "request_renderer", None)
         if renderer is None:

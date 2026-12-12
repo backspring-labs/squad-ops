@@ -528,6 +528,11 @@ def _luau_player_text_drops_a_word(content: str, product: Mapping[str, str] | No
     return content
 
 
+#: True in Luau only where the engine runs the script: ``game`` is the engine's DataModel there,
+#: and a table or nothing under a headless loader (read under Lune 0.11.2 on 2026-12-10: ``nil``
+#: for no ``game``, ``table`` for a loader's own). What a fault guards with it, only a play meets.
+LUAU_RUN_BY_THE_ENGINE = 'typeof(game) == "Instance"'
+
 #: #3452: a script the engine runs on the server. A headless spec loads none.
 _LUAU_SERVER = re.compile(r"(?:^|/)Server/|\.server\.luau?$")
 #: A whole number of two or more, as code writes one: never part of a name, a decimal, a hex
@@ -551,12 +556,21 @@ _LUAU_COMPUTES = re.compile(r"[=<>+\-*/%]|\breturn\b")
 def _luau_rule_number_changed(
     path: str, body: str, product: Mapping[str, str] | None = None
 ) -> str:
-    """``body`` with the first rule's number the change adds raised by one, or unchanged.
+    """``body`` with the first rule's number the change adds raised by one where the engine
+    runs it, or unchanged.
 
     The certification's seeded gameplay defect (#3452): a rule that plays and is wrong, such as
     a reward of 6 where its criterion's scenario reads 5. The candidate still loads and plays,
     and the assertion executes and fails with the two values side by side, which is what the
     run's correction is shown.
+
+    **Only a play reads the raised number** (#3491). The number becomes an expression that is
+    one more where the engine runs the script and itself everywhere else, so a headless
+    criterion on the same number passes and the play is the first check to fail. Raised
+    outright, the 2.10 certification's rehearsal (2026-12-07) failed its headless suite 81
+    seconds after the emission, was repaired there, and no play ever read the seeded value: an
+    approved proposal pins a rule's number headless wherever a play's check can't pin it alone.
+    The line ends with the injection's marker in a comment.
 
     **What is a rule's number here:** a whole number of two or more, on a code line that assigns,
     compares, computes or returns, outside every string and comment. A line that places, sizes,
@@ -579,17 +593,24 @@ def _luau_rule_number_changed(
         number = _LUAU_WHOLE.search(bare)
         if number is None:
             continue
-        raised = str(int(number.group("n")) + 1)
-        lines[i] = line[: number.start("n")] + raised + line[number.end("n") :]
+        stated = int(number.group("n"))
+        seeded = f"(if {LUAU_RUN_BY_THE_ENGINE} then {stated + 1} else {stated})"
+        # The marker is in a comment, as the stall's is: the line writes no console line of its
+        # own, and a diff must still read as injected, never as the squad's.
+        lines[i] = (
+            f"{line[: number.start('n')]}{seeded}{line[number.end('n') :]} "
+            f"-- {INJECTED_CLAIM_MARKER} (#3491)"
+        )
         return "\n".join(lines)
     return body
 
 
 def _luau_rule_number_is_off_by_one(content: str, product: Mapping[str, str] | None = None) -> str:
-    """The emission with one file's rule number raised (``_luau_rule_number_changed``): the first
-    server script that adds one, since a headless spec loads none and a play is then the
-    verifier that meets it; failing that the first client script; failing that the first other
-    Luau source, which a spec may meet before any play does."""
+    """The emission with one file's rule number raised for the engine
+    (``_luau_rule_number_changed``): the first server script that adds one, since a play's
+    assertion most often reads what the server decides; failing that the first client script;
+    failing that the first other Luau source. A spec that loads any of them reads the stated
+    number (#3491)."""
     blocks = [
         m
         for m in _ADDRESSED_BLOCK.finditer(content)
@@ -619,7 +640,7 @@ def _luau_rule_number_is_off_by_one(content: str, product: Mapping[str, str] | N
 #: a later prompt that holds the mark was told about this run's failure and no other's.
 RUN_MARK_UNSET = "run mark unset"
 LUAU_CLIENT_THROW = (
-    f'if typeof(game) == "Instance" then error("{INJECTED_CLAIM_MARKER} (#3222): the client '
+    f'if {LUAU_RUN_BY_THE_ENGINE} then error("{INJECTED_CLAIM_MARKER} (#3222): the client '
     f'stops at start [{RUN_MARK_UNSET}]") end'
 )
 _RUN_ID = re.compile(r"run_[0-9a-f]+")
@@ -654,7 +675,7 @@ def _luau_client_throws_at_start(content: str) -> str:
 #: the headless loader runs past it. The marker is in a comment: a stalled script writes no
 #: console line, and a diff must still read as injected.
 LUAU_CLIENT_STALL = (
-    'if typeof(game) == "Instance" then while true do task.wait(1) end end '
+    f"if {LUAU_RUN_BY_THE_ENGINE} then while true do task.wait(1) end end "
     f"-- {INJECTED_CLAIM_MARKER} (#3284): the client never finishes starting"
 )
 
@@ -962,7 +983,8 @@ FAULTS: dict[str, Fault] = {
         transform=_luau_rule_number_is_off_by_one,
         product_transform=_luau_rule_number_is_off_by_one,
         found_in="#3452 — no roll produced it: modelled on #3170's wrong-text fault, with the "
-        "defect in a rule's value where that one's is in a text",
+        "defect in a rule's value where that one's is in a text. #3491: the value is wrong only "
+        "where the engine runs it, after the 2.10 rehearsal's headless suite caught it first",
         exercises="the 2.10 certification's seeded defect: the increment's frozen play scenario "
         "executes and fails on the candidate with the rule's wrong value, the run's correction "
         "repairs the seeded line, and the same scenario, by digest, passes",

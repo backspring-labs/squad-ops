@@ -6,10 +6,10 @@ Studio said. Core attributes it (``remote_execution.setup_attribution``).
 The console, as Studio's ``get_console_output`` answers it, writes an error with a stack as a
 block of bare lines (read on 2026-11-26 from six stored consoles; none carries a level prefix):
 
-    Visible is not a valid member of ScreenGui "TA_HUD"
+    Visible is not a valid member of ScreenGui "StatusPanel"
     Stack Begin
-    Script 'Players.<player>.PlayerScripts.Client.UI.Screens.HUD', Line 311 - function new
-    Script 'Players.<player>.PlayerScripts.Client.Controllers.UIController', Line 444 - function Init
+    Script 'Players.<player>.PlayerScripts.Client.Views.StatusPanel', Line 311 - function new
+    Script 'Players.<player>.PlayerScripts.Client.Controllers.ViewController', Line 444 - function Init
     Stack End
 
 The first frame is the one that raised. What is reported (R5.32's "What a provider reports"):

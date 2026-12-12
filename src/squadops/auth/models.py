@@ -15,6 +15,11 @@ class TokenValidationError(Exception):
     """Raised when a JWT token fails validation."""
 
 
+class TokenExpiredError(TokenValidationError):
+    """The token was signed by the identity provider and its lifetime has passed (#3546). The one
+    failure a client recovers from by itself: it takes a new token and sends the request again."""
+
+
 class IdentityResolutionError(Exception):
     """Raised when token claims cannot be mapped to a domain Identity."""
 
