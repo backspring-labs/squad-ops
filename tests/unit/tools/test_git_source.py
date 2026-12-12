@@ -15,7 +15,13 @@ import pytest
 
 from adapters.tools.git_source import GitSourceRepository
 from squadops.campaigns.evaluator_trees import FileTree
-from squadops.projects.models import RebaseConflict, Rebased, RefMoved, SourceUnavailable
+from squadops.projects.models import (
+    UNKNOWN_COMMIT,
+    RebaseConflict,
+    Rebased,
+    RefMoved,
+    SourceUnavailable,
+)
 from squadops.projects.registration import LocatorPolicy
 from tests.fixtures.shared_contract.repository import build_repository, recorded
 
@@ -301,6 +307,56 @@ async def test_a_clone_moved_aside_is_named_never_read_as_git_missing(
         "not_cloned",
         f"the managed clone is missing: {clone} does not exist",
     )
+
+
+async def test_an_ancestry_question_is_answered_yes_or_no_and_a_commit_not_held_is_named(
+    product, clones
+):
+    """SIP-0109 §24fa. The clone holds both of the fixture's commits and none by the third id.
+    Bugs caught: git's "no" (exit 1) raised as a failure, or its "yes" read as "no"; and a commit
+    the clone doesn't hold reported with the reason a failed read carries, so a caller can't
+    tell "this never landed here" from "I couldn't look"."""
+    await clones.sync("prj-tally", str(product.path), "refs/heads/main")
+    first, second, never = product.first_commit, product.second_commit, "e" * 40
+
+    assert await clones.is_ancestor("prj-tally", first, second) is True
+    assert await clones.is_ancestor("prj-tally", second, first) is False
+    with pytest.raises(SourceUnavailable) as not_held:
+        await clones.is_ancestor("prj-tally", never, second)
+
+    assert (not_held.value.reason, str(not_held.value)) == (
+        UNKNOWN_COMMIT,
+        f"the managed clone holds no commit {never}",
+    )
+
+
+@pytest.mark.parametrize(
+    ("step", "reason"),
+    [("rev-parse", "read"), ("merge-base", "ancestry")],
+    ids=["looking a commit up", "asking the ancestry"],
+)
+async def test_an_ancestry_read_that_failed_is_raised_and_never_answered_no(
+    product, clones, monkeypatch, step, reason
+):
+    """The outside review of #3591, point 5. Git exits 128 with nothing on stderr at ``step``,
+    as a process cut off mid-read does. Bugs caught: the failure read as "not an ancestor"
+    (the message "exit 128" holds "exit 1", which is how the ancestry step read git's "no"),
+    or as "the clone holds no such commit": either drops a carried commit from a reader that
+    believes it was answered."""
+    await clones.sync("prj-tally", str(product.path), "refs/heads/main")
+    real = clones._run
+
+    def cut_off(cwd, *args, **kwargs):
+        if args[0] == step:
+            return subprocess.CompletedProcess(args, 128, b"", b"")
+        return real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(clones, "_run", cut_off)
+
+    with pytest.raises(SourceUnavailable) as failed:
+        await clones.is_ancestor("prj-tally", product.first_commit, product.second_commit)
+
+    assert (failed.value.reason, str(failed.value)) == (reason, f"git {reason} failed: exit 128")
 
 
 async def test_git_missing_from_the_path_is_still_named_as_git(

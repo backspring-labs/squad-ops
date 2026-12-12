@@ -92,6 +92,14 @@ class DelegatedAction(StrEnum):
     INTEGRATION = "integration"
 
 
+#: ``SourceUnavailable.reason`` for a commit the managed clone doesn't hold: the clone answered,
+#: and the answer is no. Any other reason is a read that failed, which says nothing about the
+#: commit (SIP-0109 §24fa).
+UNKNOWN_COMMIT = "unknown_commit"
+#: ``SourceUnavailable.reason`` for a value that isn't a commit id at all.
+NOT_A_COMMIT = "not_a_commit"
+
+
 class SourceUnavailable(RuntimeError):
     """A product's source could not be reached or read: the reason, never a partial tree."""
 

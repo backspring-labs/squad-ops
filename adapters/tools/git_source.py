@@ -37,6 +37,8 @@ from urllib.parse import urlsplit
 
 from squadops.ports.projects.source_repository import SourceRepositoryPort
 from squadops.projects.models import (
+    NOT_A_COMMIT,
+    UNKNOWN_COMMIT,
     CheckoutTree,
     RebaseConflict,
     Rebased,
@@ -157,7 +159,7 @@ class GitSourceRepository(SourceRepositoryPort):
 
     async def tree_at(self, project_id: str, commit: str) -> CheckoutTree:
         if not _COMMIT.match(commit):
-            raise SourceUnavailable(f"{commit!r} is not a commit", reason="not_a_commit")
+            raise SourceUnavailable(f"{commit!r} is not a commit", reason=NOT_A_COMMIT)
         return await asyncio.to_thread(self._tree_at, self._clone_dir(project_id), commit)
 
     async def commit_tree(
@@ -171,7 +173,7 @@ class GitSourceRepository(SourceRepositoryPort):
         message: str,
     ) -> str:
         if not _COMMIT.match(parent):
-            raise SourceUnavailable(f"{parent!r} is not a commit", reason="not_a_commit")
+            raise SourceUnavailable(f"{parent!r} is not a commit", reason=NOT_A_COMMIT)
         if not _SQUADOPS_REF.match(ref):
             raise SourceUnavailable(f"{ref!r} is not a capture ref", reason="ref_refused")
         return await asyncio.to_thread(
@@ -183,7 +185,7 @@ class GitSourceRepository(SourceRepositoryPort):
     ) -> None:
         for commit in (new_commit, expected_commit or _NO_REF):
             if not _COMMIT.match(commit):
-                raise SourceUnavailable(f"{commit!r} is not a commit", reason="not_a_commit")
+                raise SourceUnavailable(f"{commit!r} is not a commit", reason=NOT_A_COMMIT)
         if not _SQUADOPS_REF.match(ref):
             raise SourceUnavailable(f"{ref!r} is not one of our refs", reason="ref_refused")
         await asyncio.to_thread(
@@ -193,7 +195,7 @@ class GitSourceRepository(SourceRepositoryPort):
     async def rebase(self, project_id: str, *, base: str, head: str, onto: str) -> Rebased:
         for commit in (base, head, onto):
             if not _COMMIT.match(commit):
-                raise SourceUnavailable(f"{commit!r} is not a commit", reason="not_a_commit")
+                raise SourceUnavailable(f"{commit!r} is not a commit", reason=NOT_A_COMMIT)
         return await asyncio.to_thread(self._rebase, self._clone_dir(project_id), base, head, onto)
 
     async def ref_commit(self, project_id: str, ref: str) -> str | None:
@@ -206,7 +208,7 @@ class GitSourceRepository(SourceRepositoryPort):
 
     async def export_patch(self, project_id: str, commit: str) -> bytes:
         if not _COMMIT.match(commit):
-            raise SourceUnavailable(f"{commit!r} is not a commit", reason="not_a_commit")
+            raise SourceUnavailable(f"{commit!r} is not a commit", reason=NOT_A_COMMIT)
         clone = self._clone_dir(project_id)
         return await asyncio.to_thread(
             self._git, clone, "format-patch", "--stdout", "--binary", "--full-index",
@@ -215,7 +217,7 @@ class GitSourceRepository(SourceRepositoryPort):
 
     async def file_at(self, project_id: str, commit: str, path: str) -> bytes:
         if not _COMMIT.match(commit):
-            raise SourceUnavailable(f"{commit!r} is not a commit", reason="not_a_commit")
+            raise SourceUnavailable(f"{commit!r} is not a commit", reason=NOT_A_COMMIT)
         parts = PurePosixPath(path).parts
         if not path or path.startswith(("/", "-")) or ".." in parts or ":" in path:
             raise SourceUnavailable(f"{path!r} is not a repository path", reason="path_refused")
@@ -227,26 +229,45 @@ class GitSourceRepository(SourceRepositoryPort):
     async def is_ancestor(self, project_id: str, ancestor: str, descendant: str) -> bool:
         for commit in (ancestor, descendant):
             if not _COMMIT.match(commit):
-                raise SourceUnavailable(f"{commit!r} is not a commit", reason="not_a_commit")
+                raise SourceUnavailable(f"{commit!r} is not a commit", reason=NOT_A_COMMIT)
         return await asyncio.to_thread(
             self._is_ancestor, self._clone_dir(project_id), ancestor, descendant
         )
 
     def _is_ancestor(self, clone: Path, ancestor: str, descendant: str) -> bool:
         for commit in (ancestor, descendant):
-            self._git(clone, "cat-file", "-e", f"{commit}^{{commit}}", step="read")
-        try:
-            self._git(clone, "merge-base", "--is-ancestor", ancestor, descendant, step="ancestry")
-        except SourceUnavailable as e:
-            # exit 1 is git's "no", an answer rather than a failure
-            if "exit 1" in str(e):
-                return False
-            raise
-        return True
+            # ``--quiet`` exits 1 with nothing written for an id the clone holds no commit by,
+            # and any other failure (no repository, a damaged one) exits otherwise with its
+            # reason. Only the first is an answer about the commit (SIP-0109 §24fa).
+            held = self._run(
+                clone, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}", step="read"
+            )
+            if held.returncode == 1 and not held.stderr.strip():
+                raise SourceUnavailable(
+                    f"the managed clone holds no commit {commit}", reason=UNKNOWN_COMMIT
+                )
+            if held.returncode != 0:
+                detail = held.stderr.decode(errors="replace").strip().splitlines()
+                raise SourceUnavailable(
+                    f"git read failed: {detail[-1] if detail else f'exit {held.returncode}'}",
+                    reason="read",
+                )
+        asked = self._run(
+            clone, "merge-base", "--is-ancestor", ancestor, descendant, step="ancestry"
+        )
+        # Exit 0 is git's "yes" and exit 1 its "no". Every other exit is a read that failed, and
+        # is raised: read from the message, "exit 128" answered "no" as "exit 1" does.
+        if asked.returncode not in (0, 1):
+            detail = asked.stderr.decode(errors="replace").strip().splitlines()
+            raise SourceUnavailable(
+                f"git ancestry failed: {detail[-1] if detail else f'exit {asked.returncode}'}",
+                reason="ancestry",
+            )
+        return asked.returncode == 0
 
     async def commit_message(self, project_id: str, commit: str) -> str:
         if not _COMMIT.match(commit):
-            raise SourceUnavailable(f"{commit!r} is not a commit", reason="not_a_commit")
+            raise SourceUnavailable(f"{commit!r} is not a commit", reason=NOT_A_COMMIT)
         out = await asyncio.to_thread(
             self._git, self._clone_dir(project_id), "log", "-1", "--format=%B", commit,
             step="read",
@@ -285,7 +306,7 @@ class GitSourceRepository(SourceRepositoryPort):
                 reason="ref_refused",
             )
         if lease is not None and not _COMMIT.match(lease):
-            raise SourceUnavailable(f"{lease!r} is not a commit", reason="not_a_commit")
+            raise SourceUnavailable(f"{lease!r} is not a commit", reason=NOT_A_COMMIT)
         https = self._push_target(locator, "a campaign's review branch")
         await asyncio.to_thread(self._refuse_internal_resolution, locator)
         await asyncio.to_thread(

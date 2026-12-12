@@ -196,7 +196,10 @@ class SourceRepositoryPort(ABC):
         its own ancestor). E.4.4 reads a contribution as integrated when its commit is.
 
         Raises:
-            SourceUnavailable: The clone doesn't hold one of them.
+            SourceUnavailable: The clone doesn't hold one of them (``reason`` is
+                ``UNKNOWN_COMMIT``, naming which), one isn't a commit id (``NOT_A_COMMIT``), or
+                the clone couldn't be read (any other reason). Only the first two are an answer
+                about the commit.
         """
 
     @abstractmethod
