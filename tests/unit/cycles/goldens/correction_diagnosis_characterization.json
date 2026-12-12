@@ -1105,6 +1105,7 @@
             "- `conftest.py` \u2014 functions client(); its own imports `backend.main`, `backend.store`, `fastapi.testclient`, `os`, `pytest`, `sys`",
             "- `frontend/index.html`",
             "- `frontend/package.json` \u2014 dependencies react, react-dom, react-router-dom; devDependencies @testing-library/dom, @testing-library/jest-dom, @testing-library/react, @vitejs/plugin-react, jsdom, vite, vitest",
+            "- `frontend/.npmrc`",
             "- `frontend/vite.config.js` \u2014 its own imports `@vitejs/plugin-react`, `vite`",
             "- `frontend/src/test-setup.js` \u2014 its own imports `@testing-library/react`, `vitest`",
             "- `frontend/src/__tests__/harness.test.jsx` \u2014 its own imports `../App.jsx`, `@testing-library/react`, `react-router-dom`, `vitest`",

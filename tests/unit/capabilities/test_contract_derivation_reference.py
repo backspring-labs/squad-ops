@@ -39,6 +39,7 @@ from pathlib import Path
 
 import yaml
 
+from squadops.stacks.npm_resolution import npmrc_content
 from squadops.stacks.scaffold import InterfaceManifest, expand
 from squadops.stacks.scaffold_contract import emit_contract_dict, emit_contract_yaml
 
@@ -129,15 +130,25 @@ _MANIFEST = _REPO / "examples" / "03_group_run" / "interface_manifest.yaml"
 #   pre-scaffold era, the other reads a document. So the 1.4 FAY figure (6/6) carries no
 #   qualification, and every other section here is byte-identical to v15. v15 stays in the
 #   fixtures directory as that form's record.
+# * v17 (2026-12-10, #3377) differs from v16 in exactly two ``frozen`` entries: ``frontend/.npmrc``
+#   is ADDED, and the sha256 of ``Dockerfile`` moved because its frontend stage now copies that
+#   file before it installs. The file holds npm's ``before`` setting, so every install of the
+#   skeleton resolves to the versions published on or before one date
+#   (``squadops.stacks.npm_resolution``); until it, each install took every transitive
+#   dependency's newest release, and a release published two minutes before CI's install turned
+#   main red on 2026-11-30. Classified **reference_defect**, the v15 shape (a deliberate scaffold
+#   change, not a deriver one). The retrospective obligation is met by statement: the file adds
+#   no check and changes no criterion (every other entry and every other section is
+#   byte-identical to v16), and it changes no line of the application, only which published
+#   versions an install may take, so the 1.4 FAY figure (6/6) carries no qualification. No
+#   verification set or comparison window was open when the pin moved. v16 stays in the fixtures
+#   directory as that form's record. **Moving the date moves this pin again:** the file's bytes
+#   hold the date, so a later date is a new version here, by the same classification.
 _EVIDENCE_CONTRACT = (
     _REPO / "tests" / "fixtures" / "reference_contract" / "contract_v9_art_4f368ea08799.yaml"
 )
 _CONTRACT = (
-    _REPO
-    / "tests"
-    / "fixtures"
-    / "reference_contract"
-    / "contract_v16_conftest_isolation_1598.yaml"
+    _REPO / "tests" / "fixtures" / "reference_contract" / "contract_v17_install_date_3377.yaml"
 )
 
 # The ingested artifacts, by content hash. Measured 2026-08-07 against the vault:
@@ -147,7 +158,7 @@ _CONTRACT = (
 # run against. A change here is a change to the evidence base, not a refactor.
 _MANIFEST_SHA256 = "52d8ea7e204e0ceca9c94a60a7b10f18a24519e594ce5c51654674b82a15a826"
 _EVIDENCE_CONTRACT_SHA256 = "7622f570c949fe9504bfebdcd0562e77e78b4d8bff54d9d670001b7f6482e6fe"
-_CONTRACT_SHA256 = "9077219f9885e106983b6b4a5b1663bbf492eb7be68d5caa1752d0184ee44691"
+_CONTRACT_SHA256 = "d6b053ce317e3bd570a4e1e1858a994ba3c01403346e66bde376ab8410b93f23"
 
 
 def _sha256(path: Path) -> str:
@@ -241,9 +252,12 @@ def test_the_current_form_differs_from_the_evidence_contract_only_as_classified(
       ``.dockerignore`` are ADDED — the rendered container packaging, re-derived the same way;
     * #1598 (``reference_defect``): the frozen ``conftest.py`` moved, because its autouse
       fixture now clears every scaffold-owned store before each test — ``reset()`` had shipped
-      in ``backend/store.py`` since the beginning with no caller.
+      in ``backend/store.py`` since the beginning with no caller;
+    * #3377 (``reference_defect``): ``frontend/.npmrc`` is ADDED, the date every install of the
+      skeleton resolves to, and the added ``Dockerfile``'s sha is v17's because it copies that
+      file before it installs. Both are re-derived from the expander below.
 
-    Four moved ``frozen`` entries and five added, no other, and nothing outside ``frozen``.
+    Four moved ``frozen`` entries and six added, no other, and nothing outside ``frozen``.
     """
     v9 = yaml.safe_load(_EVIDENCE_CONTRACT.read_text(encoding="utf-8"))
     current = yaml.safe_load(_CONTRACT.read_text(encoding="utf-8"))
@@ -262,7 +276,14 @@ def test_the_current_form_differs_from_the_evidence_contract_only_as_classified(
     v9_frozen = {e["path"]: e["sha256"] for e in v9["frozen"]}
     current_frozen = {e["path"]: e["sha256"] for e in current["frozen"]}
 
-    added = [".dockerignore", "Dockerfile", "frontend/src/index.css", "nginx.conf", "start.sh"]
+    added = [
+        ".dockerignore",
+        "Dockerfile",
+        "frontend/.npmrc",
+        "frontend/src/index.css",
+        "nginx.conf",
+        "start.sh",
+    ]
     assert sorted(set(current_frozen) - set(v9_frozen)) == added
     assert not set(v9_frozen) - set(current_frozen), "a frozen file was dropped, not classified"
 
@@ -314,5 +335,8 @@ def test_the_current_form_differs_from_the_evidence_contract_only_as_classified(
     assert expanded["Dockerfile"].startswith("# Rendered by the scaffold")
     assert "proxy_pass http://127.0.0.1:8000/;" in expanded["nginx.conf"]
     assert "import './index.css'\n" in expanded["frontend/src/main.jsx"]
+    # #3377: the install date is the one setting in the file, and the image's install reads it.
+    assert expanded["frontend/.npmrc"] == npmrc_content()
+    assert "COPY frontend/package.json frontend/.npmrc ./\n" in expanded["Dockerfile"]
     current["frozen"] = v9["frozen"]
     assert current == v9

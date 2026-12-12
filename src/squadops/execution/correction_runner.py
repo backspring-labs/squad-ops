@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any
 from squadops.capabilities.context_assembly import (
     retest_forwarded_inputs,
 )
-from squadops.capabilities.disputed_checks import contest_name, rule_contests
+from squadops.capabilities.disputed_checks import contest_name, dispute_readout, rule_contests
 from squadops.cycles.agent_config import resolve_agent_config
 from squadops.cycles.checkpoint import RunCheckpoint
 from squadops.cycles.contract_expectations import expectation_lines
@@ -66,6 +66,7 @@ from squadops.cycles.failure_evidence import (
     build_failure_evidence,
     compose_failure_trigger,
     mark_contested_rows,
+    operation_candidate_sources,
     prior_emission_history,
 )
 from squadops.cycles.interface_conformance import detect_interface_drift
@@ -1024,11 +1025,13 @@ class CorrectionRunner:
                 {str(e["contested"].get("by")) for e in (*confirmed, *rejected, *unruled)}
                 | {str(d.get("by")) for d in unmatched if isinstance(d, dict)}
             )
-            verdicts = [
-                *(f"{contest_name(e)}: confirmed" for e in confirmed),
-                *(f"{contest_name(e)}: rejected" for e in rejected),
-                *(f"{contest_name(e)}: unruled" for e in unruled),
-            ]
+            readout = dispute_readout(
+                confirmed,
+                rejected,
+                unruled,
+                unmatched,
+                (evidence.get("validation_result") or {}).get("checks"),
+            )
             logger.info(
                 "contested_rows task=%s round=%d confirmed=%d rejected=%d unruled=%d "
                 "unmatched=%d by=%s — %s",
@@ -1039,7 +1042,7 @@ class CorrectionRunner:
                 len(unruled),
                 len(unmatched),
                 ",".join(by) or "-",
-                "; ".join(verdicts) or "no failing row named",
+                readout,
             )
         if not confirmed:
             return
@@ -1564,6 +1567,17 @@ class CorrectionRunner:
             # overrides arrive on their own keys above (#110).
             "resolved_config": cycle.resolved_config(),
         }
+        # #3521: the analysis of a failed operation is shown the candidate's implementation, the
+        # files the repair it steers is aimed at. Only the analysis: the decision reads the
+        # analysis, and the repair is handed the files by its own route.
+        if _CORRECTION_STEP_OUTPUT_BUCKET.get(task_type) == "analysis":
+            sources = operation_candidate_sources(
+                envelope.task_type,
+                envelope.inputs or {},
+                json.dumps(failure_evidence, default=str),
+            )
+            if sources:
+                corr_inputs["candidate_sources"] = sources
         if analysis_outputs:
             corr_inputs["failure_analysis"] = analysis_outputs
             _attach_refuted_claims(

@@ -1,0 +1,105 @@
+# Where a diagnosis's evidence lives, and what serves it (#3536)
+
+Every source a diagnosis of a cycle or a Campaign has read, and the route or command that serves
+it. Read at `54d908e6` on 2026-12-10. The scopes are `squadops.auth.models`'; the read-only triage
+role holds `cycles:read`, `campaigns:read`, `memory:read`, `scenarios:read` and `workers:read`.
+
+**How to use it.** Find the question in section 1. If its source is in section 2, a route serves
+it and a client with the scope reads it from any host. If it is in section 3, it needs a shell on
+the box or on the worker's host today, and section 4 says what would close that.
+
+## 1. The questions a diagnosis asks
+
+| question | source | section |
+|---|---|---|
+| How did the cycle end, and why? | the cycle's assessment and its runs | 2 |
+| What did a gate decide, and who decided? | the run, and the Campaign's ledger | 2 |
+| What did each task produce, and what did its typed checks read? | the run's artifacts | 2 |
+| What did the Campaign do, in order? | the control log | 2 |
+| What was asked of the owner or the supervisor, and what was answered? | escalations, the ledger, the intervention ledger | 2 |
+| Who held the box? | the box lease | 2 |
+| Is a worker attached, and to which place? | the worker readings | 2 |
+| What was the squad shown from memory? | exposures, lessons, snapshots | 2 |
+| What did an agent emit, parse and decide, line by line? | the agent's container log | 3 |
+| What did the runtime decide between tasks? | the runtime API's container log | 3 |
+| What did a play return? | the remote operation | 3 |
+| What happened on the worker's host? | the worker's own log | 3 |
+| What prompt did a model get? | the LLM observability service | 3 |
+| What did a task log as it ran? | the workflow server's task logs | 3 |
+| What did a verification set, an engine switch or a recovery diagnostic record? | the records under `var/` | 3 |
+
+## 2. Served by a route
+
+Each needs only the scope named. The triage role reads every row but the last two.
+
+| evidence | route | scope |
+|---|---|---|
+| A project's cycles, one cycle with its runs and derived outcome | `GET /api/v1/projects/{project}/cycles`, `…/cycles/{cycle}` | `cycles:read` |
+| A cycle's assessment: verdict, failed checks, attribution, correction movements | `GET /api/v1/projects/{project}/cycles/{cycle}/assessment` (`squadops cycles assess`) | `cycles:read` |
+| A run: status, failure reason, gate decisions, binding holds, halt | `GET …/cycles/{cycle}/runs`, `…/runs/{run}` | `cycles:read` |
+| A run's checkpoints | `GET …/runs/{run}/checkpoints` | `cycles:read` |
+| A run's artifacts and their bytes, each task's typed-check evaluation among them | `GET …/runs/{run}/artifacts`, `GET /api/v1/artifacts/{id}`, `…/{id}/download` | `cycles:read` |
+| A file of the product at the integrated commit | `GET /api/v1/projects/{project}/source-file?path=` | `cycles:read` |
+| The Project's Development Configuration, baseline, derived profile, syncs and contributions | `GET /api/v1/projects/{project}/…` | `cycles:read` |
+| The squad profile and request profile a cycle ran under, and the model registry | `GET /api/v1/squad-profiles`, `/cycle-request-profiles`, `/models` | `cycles:read` |
+| A Campaign and its control log | `GET /api/v1/campaigns/{campaign}`, `…/control-log` | `campaigns:read` |
+| A Campaign's proposal ledger, escalations, backlog and assessments | `GET /api/v1/campaigns/{campaign}/ledger`, `/escalations`, `/backlog`, `/assessments` | `campaigns:read` |
+| A Campaign's evidence package: its identity and digest | `GET /api/v1/campaigns/{campaign}/package` | `campaigns:read` |
+| The intervention ledger | `GET /api/v1/intervention-ledgers/{campaign}` | `campaigns:read` |
+| The box lease and its last handovers | `GET /api/v1/box/lease` | `campaigns:read` |
+| Lessons, observations, a run's exposures, a unit's snapshot | `GET /api/v1/projects/{project}/lessons`, `/observations`, `/exposures?run_id=`, `/snapshots/…` | `memory:read` |
+| Scenario suites, by summary: counts and digests | `GET /api/v1/scenario-suites`, `…/{digest}` | `scenarios:read` |
+| Live worker sessions | `GET /api/v1/workers`, `…/{worker}` | `workers:read` |
+| The machine: memory, disk, temperature, the engine's loaded models, whether the box is quiet | `GET /health/host` | none |
+| Each agent: health, posture, revision against the deploy's | `GET /health/agents`, `…/{agent}/runtime-state`, `…/activity` | none |
+| The infrastructure components | `GET /health/infra` | none |
+| A suite's full content, held-out steps included | `GET /api/v1/scenario-suites/{digest}/content` | `scenarios:approve` |
+| A failed page scenario's evidence: screenshot, nodes, errors | `GET /api/v1/scenario-evaluations/{id}/evidence` | `scenarios:approve` |
+
+**The last two are held out on purpose.** The admin role alone holds `scenarios:approve`:
+neither the supervisor's seat, the triage role nor an agent does. Nothing on this page should be read as a
+gap there.
+
+## 3. Not served by a route
+
+| evidence | where it is | how it is read today |
+|---|---|---|
+| An agent's container log: emission shape and parse, typed checks, self-evaluation, the suite line, an applied fault | the container, until the next rebuild | `docker logs squadops-<role>` on the box |
+| The runtime API's container log: repair targets, refunds, patch verification, retries | the container, until the next rebuild | `docker logs squadops-runtime-api` on the box |
+| Each container's log for one cycle's window, kept past a rebuild | `var/campaigns/<campaign>/logs/<cycle>/` | `scripts/dev/campaign_log_archive.py` writes it; a shell reads it |
+| A play's state and result | the remote operation's row | `GET /api/v1/remote-operations/{id}` serves it, to `operations:request`, which only an agent holds; a diagnosis has read the table from a shell |
+| The worker's own log | the worker's host | `STUDIO_WORKER_RUNBOOK.md` |
+| The prompt a model was given | the LLM observability service, on the box | its own API and keys; the stored prompt is capped at 10,000 characters |
+| A task's log lines as it ran | the workflow server, on the box | its own UI and API (SIP-0087) |
+| Verification-set rolls, shakeouts, windows and chains | `var/verification_sets/` | the driver writes them; a shell reads them |
+| Engine switches, and a memory kill's restoration | `var/engine_switch/` | `engine_switch.py` writes them; a shell reads them |
+| Recovery diagnostics and lease proofs for a Campaign | `var/campaigns/<campaign>/diagnostics/`, `…/proofs/` | their scripts write them; a shell reads them |
+| Authoring replays | `var/replays/<experiment>/` | `run_authoring_replay.py` writes them; a shell reads them |
+| Rows no route returns: open focus leases, a cycle's remote operations as a list | Postgres | SQL from a shell on the box |
+
+**Seven scripts write under `var/`:** `verification_set_driver.py`, `engine_switch.py`,
+`run_authoring_replay.py`, `campaign_recovery_diagnostics.py`, `campaign_log_archive.py`,
+`campaign_lease_proof.py`, and `worktree_hygiene.py`, which moves a worktree's records into the
+main checkout's `var/` before the worktree goes. Two more write where they are told, by
+convention under `var/`: `convergence_replay/cli.py` and `engine_replay.py`.
+
+**At a release cut the records leave the box:** `attach_release_records.py` puts the line's
+verification sets, Campaign records and engine records on the Release, after scanning them.
+
+## 4. What would close each gap
+
+Nothing here is built. A log, a play's result and a prompt can each carry held-out detail, so
+which identity may read them is part of the design the owner approves at the 2.11 gap-assessment
+gate, and is decided there before a route is added.
+
+| gap | what closes it | waits for |
+|---|---|---|
+| Container and agent logs | a route that serves a cycle's archived log window, to a scope no implementing identity holds | the gate |
+| A play's state and result | a read under a read scope, by operation and by cycle, with a held-out scenario's detail withheld from every role but admin | the gate |
+| The records under `var/` | a route that lists and serves a Campaign's diagnostics and proofs; verification-set and engine records stay the release tarball's | the gate |
+| The rows read by SQL | a cycle's remote operations as a list, with the play's reading above; open focus leases on the box lease's reading | the gate, for the first |
+| Prompts and task logs | no route: each service has its own interface on the box. The page a diagnosis cites names the service and the observation or task-run id | nothing |
+| The worker's log | the worker's host is its operator's: `STUDIO_WORKER_RUNBOOK.md` says what it holds | #3533 |
+
+**Until then a diagnosis that needs section 3 needs a shell on the box,** and says so in its
+record: which source it read, from where, and that no route served it.

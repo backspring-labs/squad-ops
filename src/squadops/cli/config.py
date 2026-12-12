@@ -111,9 +111,26 @@ def resolve_token(config: CLIConfig, token_flag: str | None = None) -> str | Non
         if not is_expired(cached):
             return cached.access_token
         # Expired — try refresh
-        refreshed = refresh_access_token(cached)
-        if refreshed is not None:
-            save_token(refreshed)
-            return refreshed.access_token
+        return renewed_cached_token()
     # 4. No token found
     return None
+
+
+def token_is_the_cached_one(config: CLIConfig, token_flag: str | None = None) -> bool:
+    """Whether ``resolve_token`` answers from the cached file: no flag and no env var names a
+    token. Only that token has a refresh token beside it, so only it can be renewed."""
+    return not token_flag and not os.environ.get(config.token_env)
+
+
+def renewed_cached_token() -> str | None:
+    """A new access token from the cached refresh token, whatever the cached token's own expiry
+    reads, and persisted. ``None`` when there is no cache, it holds no refresh token, or the
+    identity provider refuses the refresh (the session has reached its idle or maximum limit)."""
+    cached = load_cached_token()
+    if cached is None:
+        return None
+    refreshed = refresh_access_token(cached)
+    if refreshed is None:
+        return None
+    save_token(refreshed)
+    return refreshed.access_token

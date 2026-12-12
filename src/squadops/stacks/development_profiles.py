@@ -16,6 +16,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from squadops.stacks.npm_resolution import NPMRC
 from squadops.stacks.requirements import (
     ContractNeed,
     PlatformTarget,
@@ -314,6 +315,8 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
         ),
         build_support_files=(
             "package.json",
+            # #3377: the scaffold's install date; without it the run tree's install floats.
+            NPMRC,
             "vite.config.js",
             "vite.config.ts",
             "index.html",
@@ -433,6 +436,8 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
         collected_test_patterns=("test_*.py", "*_test.py", *VITEST_DEFAULT_TEST_FILE_PATTERNS),
         build_support_files=(
             "package.json",
+            # #3377: the scaffold's install date; without it the run tree's install floats.
+            NPMRC,
             "vite.config.js",
             "vite.config.ts",
             "index.html",
@@ -583,6 +588,8 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
         ),
         build_support_files=(
             "package.json",
+            # #3377: the scaffold's install date; without it the run tree's install floats.
+            NPMRC,
             "tsconfig.json",
             "next.config.mjs",
             "vitest.config.ts",
