@@ -29,6 +29,10 @@ from squadops.campaigns.models import (
 #: it was created under (SIP-0115 §5.5a; written by ``gate.submission`` from the change request).
 BACKLOG_ITEM_KEY = "backlog_item"
 GOALS_REVISION_KEY = "goals_revision"
+#: On a decision's row (§24fc, #3496): the backlog item a proposal run was written for when a
+#: skill stopped it before it submitted a proposal. A stopped run names no item, so this is the
+#: only record of which one it was.
+STOPPED_FOR_ITEM_KEY = "stopped_for_item"
 
 
 @dataclass(frozen=True)

@@ -165,6 +165,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a cycle a skill stopped (SIP-0116 §17o), a proposal run's included, abandoned at row 20, counted toward no unaccepted limit, for a proposal shown the skill's line from the run's terminal decision (§24dz) | **shipped** | 2.8.0, PR #3133, refs #3041 |
 | cycles a skill stopped in a row hold the launch at the second, paused by `skill_stops_in_row`, so an item a skill's rule refuses isn't proposed until the cycles run out (§24ev) | **shipped** | 2.10 (PR #3506; refs #3496) |
 | a `skill_stopped` ending records the skill and the line it stopped on, carried on the decision row and quoted in the pause's question (§24ew) | **shipped** | 2.10 (PR #3507; refs #3496) |
+| a stopped proposal run's decision row names the backlog item it was written for, and the backlog's view says so on that item while it is pending (§24fc) | **shipped** | 2.11, PR #3596, closes #3496 |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
 | a cycle cancelled between workloads records `cycle_cancelled`, and a Campaign isn't told it (§24ey) | **shipped** | 2.11 (PR #3567, closing #3265) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
@@ -8500,3 +8501,50 @@ Nothing is counted live that the dump didn't count. The live read took about one
 **Who ruled.** The Spark lane, under the 2.11 plan (§3, P1; D9, the owner, 2026-12-10, has it assessed at the gate as
 a prerequisite of the unattended brownfield exercise). The fix is the one the outside review of #2777 and §24co item
 13 named.
+
+### 24fc. A stopped proposal run names its backlog item, and the backlog says so (2026-12-11, §24ev, §24ew, §24cy; SIP-0115 §4; #3496)
+
+**What §24ew left.** A proposal run a skill stops submits no proposal, so it names no backlog item. The backlog's view
+showed that item `pending` with nothing said: an item two runs had refused read the same as one no run had reached.
+The pause's question (§24ew) says the stop was for "the backlog's next item", which is true only while the goal set's
+order is unchanged.
+
+**What changes.**
+- **The decision's row names the item.** Where a cycle ends `skill_stopped` on a Campaign that works from a goal
+  set, and the cycle submitted no proposal, its row carries `stopped_for_item`: the backlog's next item as the
+  decision reads it. A stopped run submits nothing, so that is the item the run was shown.
+- **A cycle that did submit its proposal carries no such key.** Its item was named by the proposal, and the stop is
+  that proposal's own ending (row 20 abandons it, as before).
+- **The backlog's view reads it back.** An item carries `stops` (the runs in a row a skill stopped, up to the log's
+  last decision), `stop_detail` (the skill and line the last one stopped on, §24ew's) and `stop_cycle_id`. A cycle
+  that ended any other way ends the row, which is how the Campaign's own count reads it (§24ev). The owner's resume
+  doesn't.
+- **The route and the CLI show it.** `GET /api/v1/campaigns/{id}/backlog` carries the three fields, and
+  `squadops campaigns backlog` prints "a skill stopped its last 2 proposal runs (cycle): skill: line" in the item's
+  `Why` column.
+
+**What doesn't change.**
+- **The item stays `pending`.** A stop abandons nothing: §24ev's pause holds the next proposal for the owner, who
+  changes or drops the item in the goal set, or resumes. The view now says why the item has no proposal.
+- **What a proposal is shown.** The proposer's input carries each item's `label` and `reason`, and neither changes.
+  The stop reaches the next proposal by the prior cycle's brief, as §24dz has it.
+- **A row written before this section** names no item, and its stop is given to no item: the next item now may not
+  be the one it was written for.
+
+**The other two parts #3496 left open, and how each stands.**
+- *A proposal that isn't stopped has no valid move on such an item* (the rail `gap_on_main_outcome` and the gate's
+  bar). The skill's stop is the valid move, by design (SIP-0116 §17ae): nothing else is added.
+- *An item is proved reachable before it is registered.* This is the rule of preparation in the 2.11 plan (§2): each
+  item's route to its main outcome is played on the baseline before the goal set is registered. It is a rule for
+  whoever prepares the goal set, not a check in code, and it is deliberately not built.
+
+**Tests.**
+- `tests/unit/campaigns/test_progress.py::test_a_stopped_proposal_runs_decision_names_the_item_it_was_written_for`
+  enters at `CycleCompletion.end`, as the live loop calls it, and reads the view the route shares.
+  `test_a_cycle_that_submitted_its_proposal_is_not_a_stopped_proposal_run` is the edge.
+- `tests/unit/campaigns/test_backlog.py`: the stops stand only while they are the latest endings and the item is
+  pending, and a row from before this section gives none.
+- `tests/unit/api/test_campaign_backlog_route.py` and `tests/unit/cli/test_commands_campaigns.py`: the fields reach
+  the body and the table.
+
+**Who ruled.** The Spark lane, under the 2.11 plan (§2: #3496 is complete before exercise C is pre-registered).
