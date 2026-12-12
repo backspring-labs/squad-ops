@@ -23,6 +23,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   play: the provider is off until the owner names a window.
 
 ### Fixed
+- **A plan that doesn't parse is refused at the framing gate and re-rolled** (#3513, its framing half). The framing
+  gate deferred a plan that didn't parse to the dispatch-time net, so it promoted a plan that couldn't run, and a
+  Campaign's plan-review tier read it as naming no file and asked the supervisor. It is now refused with the parser's
+  message, like every other mechanical refusal there, and the framing re-rolls told what broke.
 - **A cycle cancelled between workloads records its ending** (#3265, SIP-0109 §24ey). A cycle cancelled while none of
   its runs ran, such as a Campaign's abort at a gate, ended no run, so it read `cancelled` with no recorded ending,
   ledger entry or control-log row: 17 cycles on the Spark's deploy. The cancel path now records `cycle_cancelled` when
