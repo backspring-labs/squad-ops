@@ -476,6 +476,7 @@ def should_terminate_plan_defect(
     current_candidate: str | None,
     *,
     decision_declared: bool = True,
+    criteria_frozen: bool = False,
 ) -> bool:
     """The A4.3 default rule — the ONLY termination this lever authorizes.
 
@@ -491,7 +492,17 @@ def should_terminate_plan_defect(
     Keeping the conjunct there would read every absent candidate as "not a plan defect" and
     let a repeating failure spend the whole budget; dropping it is what §10i specifies, and
     the window's pre-registration states both forms.
+
+    ``criteria_frozen`` is True when the failed task's checks are criteria fixed before
+    development: a played assertion of the approved change's criterion, which the operation
+    runs and authors nothing of (SIP-0117 R4.4, R5.54). A repeat of such a failure is never
+    read as a plan defect, and the attempt cap bounds the repairs. The decision's structural
+    candidate is a diagnostic its prompt presses for. On a played failure it named one in every
+    run of the 2.10 certification's rehearsal (five runs), each time with a cause in the
+    candidate's own code, and so ended every run after one repair (#3520).
     """
+    if criteria_frozen:
+        return False
     if not carried_failures(previous, current):
         return False
     if not decision_declared:
@@ -509,6 +520,15 @@ def should_terminate_plan_defect(
 #: rejection carry (#870), and the terminal below reads it to know that the previous
 #: round's failure signature was measured against an UNREPAIRED tree (#1129).
 REPAIR_REFUSED_MARKER = "repair REJECTED by patch verification"
+
+
+#: The executor's wording for a repair of a remote operation whose re-run on the repaired tree didn't
+#: pass, so the repair was refused and never applied (SIP-0117 R4.4, #3557). The task authors
+#: nothing and isn't re-dispatched: the next round routes the play in hand, the one before the
+#: repair, so its signature repeats by construction. One constant, three readers: the executor
+#: writes it, the terminal below reads it, and the next round's evidence reads it to show the
+#: refused repair's own play.
+OPERATION_REPAIR_REFUSED_MARKER = "the operation's repair was refused on its re-run"
 
 
 #: The executor's wording for a repair that emitted NOTHING (#1053/#1589): the round is
@@ -573,7 +593,9 @@ def repair_not_applied_in_round(repair_rejections: list[str] | None, round_no: i
       and nothing of the repair reached the tree;
     - **refused for removing a file inside the plan** (#2612) — the same;
     - **refused for a rewritten suite that passes on the head** (#2933) — the same;
-    - **a repair step that failed** (#3020) — refunded or spent, nothing of it was applied.
+    - **a repair step that failed** (#3020) — refunded or spent, nothing of it was applied;
+    - **a remote operation's repair whose re-run didn't pass** (#3557) — refused, and the next
+      round routes the play before the repair again, since the task authors nothing.
 
     The carry entries are the executor's own ``"correction attempt N: <marker> …"`` lines; a
     retest that ran and FAILED is a different entry and stays informative.
@@ -588,6 +610,7 @@ def repair_not_applied_in_round(repair_rejections: list[str] | None, round_no: i
             REPAIR_REMOVAL_REFUSED_MARKER,
             REPAIR_SUITE_PASSES_ON_HEAD_MARKER,
             REPAIR_STEP_FAILED_MARKER,
+            OPERATION_REPAIR_REFUSED_MARKER,
         )
     )
     return any(str(entry).startswith(prefixes) for entry in repair_rejections or [])

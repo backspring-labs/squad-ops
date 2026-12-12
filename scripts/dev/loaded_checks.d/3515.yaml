@@ -6,8 +6,8 @@ checks:
     container: squadops-runtime-api
     code: |
       import json
-      from squadops.cycles.failure_evidence import _SHOWN_AS
+      from squadops.cycles.failure_evidence import evidence_snippet
       from squadops.remote_execution.models import ASSERTION_RECORDS_ARTIFACT_TYPE
       stored = json.dumps({"assertions": [], "ran_with": {"k": "v"}, "script_errors": [], "status": "completed"}, sort_keys=True)
-      print(list(json.loads(_SHOWN_AS[ASSERTION_RECORDS_ARTIFACT_TYPE](stored))))
+      print(list(json.loads(evidence_snippet({"type": ASSERTION_RECORDS_ARTIFACT_TYPE}, stored))))
     expect: "['status', 'script_errors', 'assertions']"

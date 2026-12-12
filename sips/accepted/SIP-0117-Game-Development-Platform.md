@@ -229,6 +229,9 @@ phases are in its own ledger.
 | A play re-run inside a run carries the place its first dispatch pinned (R5.51) | **shipped** | 2.10 (PR #3512, closing #3511) |
 | The failure analysis is shown a failed play's reading with its outcome first and without its provenance (R5.52) | **shipped** | 2.10 (PR #3516, closing #3515) |
 | A script error keeps the staged calls below it, and is attributed through a changed caller (R5.55) | **shipped** | 2.11 (PR #3559, closing #3517) |
+| The analysis of a failed play is shown the candidate's source, the files the evidence names first, and an operation's console without its repeats (R5.53) | **shipped** | 2.11 (PR #3555, closing #3521) |
+| A played failure that repeats is repaired again until the attempt cap, not ended as a plan defect (R5.54) | **shipped** | 2.11 (PR #3556, closing #3520) |
+| A refused play repair's own play is stored, and shown to the next round (R5.56) | **shipped** | 2.11 (PR #3561, closing #3557) |
 | The Studio worker runs under its service definition and follows a deploy, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; its R5 amendment is written where it is built) | **placed** | 2.11, #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
@@ -1393,7 +1396,7 @@ the MacBook lane's proposal to close #3046 on that ruling.
 harness read `gui_state` of a GUI object alone and refused a screen as unsupported.
 
 **The evidence.** The 2.8 demonstration's full-path gate, second attempt (`cmp_1afaeaaacd46`): both baseline
-plays ran in Studio and stopped at the scenario's third setup action, "…TA_HUD can't be observed (…is a
+plays ran in Studio and stopped at the scenario's third setup action, "…[the HUD's ScreenGui] can't be observed (…is a
 ScreenGui, not a GUI object)". The setup stopped, no assertion executed, and the baseline read was blocked. The
 strategy skill's worked example observes the HUD with `property` `Enabled`, which works. The proposals wrote
 `gui_state visible` on the screen in three of three (#3041's part 5 and both attempts of this gate).
@@ -4234,6 +4237,118 @@ the evidence reports is the record's.
 that the record's fields stay as they are and the fix belongs on this side.
 
 
+## R5.53 The analysis of a failed play is shown the candidate's source, and the console without its repeats (#3521, 2026-12-10; R4.4, R5.52)
+
+**What was wrong.** When a play fails its assertion, the repair is aimed at the plan's implementation (R4.4): a
+play authors nothing, so the cause is in the application. The failure analysis that steers that repair was shown
+the play's reading (R5.52), the play log, and the console, and nothing of the application's code.
+- **No file.** A played assertion that reads `false` with no script error leaves the analysis nothing to reason
+  from but the code, and it wasn't given the code. It named no file, and described the failure in general terms.
+- **The wrong end of the console.** Each artifact was shown by its first 1500 characters. A play's console is the
+  tool's whole log, kept by its end, and its first 1500 characters are the tool's start-up lines. The lines the
+  candidate's own code wrote are at the end.
+
+**The evidence.** The 2.10 certification's second attempt, all three rehearsal rounds (2026-12-08; the
+certification record's §10). A change that adds an interaction to a game failed its played criterion nine times,
+for three different causes in the candidate's own code. `implicated_files` was empty every time, and each repair
+rewrote around the fault and kept it. In round 3 the candidate's own console line named the cause, and the
+analysis wrote that the console held no related warning.
+
+**What changed.**
+- **The analysis of a failed operation is shown the candidate's implementation:** the plan's implementation files,
+  read from the candidate tree the operation ran on, the same files the repair is aimed at, in their own block after
+  the Failure Evidence, up to 48,000 characters in all.
+  - **The files the evidence names come first,** by path or by the file's stem as a whole word, and then the
+    rest, each group smallest first. A budget filled in path order showed two files of four on the replay of round B, and the analysis
+    named one of the two it hadn't been shown.
+  - **A file that doesn't fit whole is shown cut,** under how much of it is shown, when at least 4,000 characters
+    are left; otherwise it is named, and its block says it wasn't read and isn't to be described or named as the
+    cause unless the evidence names it. A file the plan names that the tree doesn't hold is named as missing.
+- **Only the analysis is shown them.** The decision reads the analysis, and the repair is handed the files by
+  its own route, so neither prompt grows.
+- **An operation's plain-text evidence (its console) is shown with its repeated lines collapsed:** a line whose
+  form, its numbers and long hex runs masked, occurs three times or more is kept once with how many more there were.
+  What is left is shown whole within 3,000 characters, or as its head and its tail of 1,500 each with how much
+  between them isn't shown. On the replay's two rounds the last 1,500 characters of the console were the tool's
+  asset-fetch refusals, one line repeated with different ids, and the candidate's own lines sat between them. Its
+  JSON evidence (the play log, the stage timings, the setup attribution) is shown by its head, as before.
+- **Encoded evidence is named, not shown:** a screenshot (an image) or anything stored as base64 reaches the
+  analysis as its media type and size. Every analysis of a failed play in the 2.10 certification was shown 1500
+  characters of base64 per screenshot, one to five of them (#3557's second finding).
+- **Which play and which tree a later round reads.** The analysis reads the play from the result the executor
+  routes and the source from the envelope it routes with it. After a repair the operation's re-run refused, that is
+  the play before the repair and the tree without it. After a repair kept as progress (#1522), it is the re-run and
+  the kept tree. The refused re-run's own play isn't shown to the next round: that is #3557.
+- **The prompt asks for the line:** find the line that makes the assertion come out as the evidence shows, name
+  its file, quote it, and quote a console line the candidate wrote where it decides the cause.
+
+**What didn't.** No stored record changes, and the worker doesn't change. A task that authors its own files (a
+qa suite, a build) is shown nothing new: its emission is already in its evidence.
+
+**The proof before a Campaign is spent on it** (the 2.11 plan's §2): `scripts/dev/replay_play_analysis.py`
+rebuilds a stored round's analysis as this section gives it and sends it once through the real handler. It runs
+on the box that holds the rounds and prints what the analysis names now beside what it named then, how many files it
+was shown whole, cut and not at all, and any file it named that it wasn't shown (`named_unread`). Its output is
+recorded on #3521 before the issue closes. Its first run, on the head before this section's file order and console
+rule, didn't pass: those two rules are what it found.
+
+**The tests.**
+- `tests/unit/cycles/test_operation_correction.py::test_the_analysis_of_a_failed_operation_is_shown_the_candidates_implementation`
+  enters at the step dispatch the live round calls, and checks that the decision isn't shown the source.
+- `tests/unit/capabilities/test_analysis_sees_candidate_source.py` enters at the analysis handler on the real
+  templates.
+- `tests/unit/cycles/test_operation_correction.py`: the files the evidence names come first, by path and by stem,
+  each group smallest first; a file that doesn't fit is cut under its size, or named as unread; a missing file is
+  named; the console's repeated lines collapse while two frames of one script stay, a long console is shown by its
+  head and its tail, its JSON by its head, and an image not at all; a task that authors its files is shown nothing
+  new.
+- `tests/unit/scripts/test_replay_play_analysis.py`: the replay rebuilds a round's inputs as the change does.
+
+**Who ruled:** the MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows. The issue and its
+proof by replay are the adopted 2.11 plan's (§2).
+
+## R5.54 A played failure that repeats is repaired again, not ended as a plan defect (#3520, 2026-12-10; R4.4)
+
+**What was wrong.** The correction loop ends a chain as `plan_defect` when a failure is carried from one round to the
+next and both rounds' decisions name a structural plan-change candidate (SIP-0108's A4.3 rule). The decision prompt
+asks for that candidate as a diagnostic, and tells the model to name the change it would make if plan changes were
+available. For a played failure the model named one every time (`tighten_acceptance` or `add_task`), and the
+same assertion failing after one repair is a carried failure, so in-run repair of a played failure was in effect one
+attempt.
+
+**The evidence.** The 2.10 certification's second attempt, rehearsal rounds 2 and 3 (2026-12-08; the certification
+record's §10). A candidate's play met its setup and failed its named assertion. The run repaired it once, the
+re-run failed the same assertion, and the run ended `plan_defect`. That happened in every implementation run of both
+rounds (five runs), and in each the cause was in the candidate's own code while the plan was sound. Each attempt
+then cost a whole repair cycle, about 20 minutes, instead of a second in-run repair.
+
+**What changed.** The rule takes `criteria_frozen`. It is True when the failed task runs an operation: an operation's
+assertions are the approved change's criteria, fixed before development, and the operation authors nothing of them
+(R4.4). A repeat of such a failure is never read as a plan defect, with or without a declared decision, and the
+attempt cap bounds the repairs. The runner logs each round where the rule would otherwise have been asked.
+
+**What didn't.** The decision prompt is unchanged, and its candidate is still recorded on the plan delta. A task that
+authors its own files (a suite, a build) is held to the rule as before. A repair patch verification refused still
+isn't counted as a round (#1129).
+
+**The proof before a Campaign is spent on it** (the 2.11 plan's §2): `scripts/dev/replay_plan_defect_rule.py`
+reads each stored `correction_termination.json` through the rule as it is now and prints whether it fires. Run on the
+rounds' records on the box that holds them, it is recorded on #3520 before the issue closes.
+
+**The tests.**
+- `tests/unit/cycles/test_correction_runner.py::TestProgressAwareTermination::test_a_played_failure_that_repeats_is_repaired_again_whatever_its_candidate`
+  enters at `run_correction_protocol` with three rounds of the same played failure and both candidates named. On
+  main's code it ends at round 1 with the issue's own message. Its control is the test before it: the same repeat on a
+  suite still terminates.
+- `tests/unit/cycles/test_correction_signature.py::TestTerminationRule::test_a_frozen_criteria_repeat_never_fires`,
+  with and without a declared decision.
+- `tests/unit/scripts/test_replay_plan_defect_rule.py`: the replay reads a record's type and carried failures as the
+  executor wrote them.
+
+**Who ruled:** the MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows. Of the issue's two options it
+takes the rule's, which is deterministic and touches no other stack. The prompt's option would change what every
+stack's decision is asked.
+
 ## R5.55 A script error keeps the staged calls below it, and is attributed through a changed caller (#3517, 2026-12-10; R5.32)
 
 **What was wrong.** R5.32's provider fact is a script error: the staged file that raised it, its line, and what the
@@ -4277,3 +4392,43 @@ requalification is needed.
   refused by name.
 
 **Who ruled:** the MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows.
+## R5.56 A refused play repair's own play is stored, and shown to the next round (#3557, 2026-12-10; R4.4, R5.54)
+
+**What was wrong.** A repair of a failed play is accepted only when the operation, re-run on the repaired tree, passes
+(R4.4). When the re-run didn't pass, the repair was refused, and the next round was routed the play in hand: the one
+before the repair (#3309, since the task authors nothing and a replay would read the same tree). Three things
+followed:
+- **The next analysis read the earlier play again,** and never the repaired candidate's play. Its only word of the
+  refused repair was a one-line carry.
+- **The re-run's records and console weren't stored.** A failed protocol step kept only `test_report` artifacts
+  (#1017), and a play's evidence is of other types.
+- **The plan-defect terminal counted the round.** Its signature repeated by construction, as the evidence was the
+  same play's, and `repair_not_applied_in_round` (#1129) didn't recognise a refused operation repair.
+
+**The evidence.** The Spark lane's reading of the 2.10 certification's second rehearsal, from the stored artifacts'
+sizes (#3557). In the second run, the repaired candidate's play at 18:53:39 was stored, and the analysis at 18:54:11
+was shown the 18:49:04 play's three artifacts by their sizes; the run then ended as a plan defect. The first run had
+the same shape, and one of its plays (about 17:06) left no evidence in the vault.
+
+**What changed.**
+- **A failed protocol step keeps every evidence type** (`EVIDENCE_ARTIFACT_TYPES`): a test report, a typed check's
+  evaluation, a play's records and evidence. Workspace files still aren't kept.
+- **The runner keeps each operation's last re-run.** When the next round's carry says that round's repair was
+  refused, its evidence carries `refused_repair_play`: the round, the files the repair changed, the re-run's error,
+  its rows, and its artifacts as the analysis is shown any. The round's own play and the tree its source is read from
+  stay the ones without the repair, since the repair was refused. A re-run kept as progress (#1522, #3312) is the
+  round's own result already, and isn't shown twice.
+- **The refusal's carry line carries `OPERATION_REPAIR_REFUSED_MARKER`,** and the plan-defect terminal counts such a
+  round as a repair never applied. Since R5.54 an operation's repeat doesn't end a run as a plan defect anyway; the
+  movement record no longer reads a repeat that wasn't one, either.
+
+**The tests.**
+- `tests/unit/cycles/test_operation_correction.py::test_the_round_after_a_refused_repair_is_shown_that_repairs_own_play`
+  enters at the two calls the live loop makes: `reexecute_operation` on the repaired tree, then the next round's
+  `run_correction_protocol` with the play before the repair, as the route loop hands it. On main's code nothing of the
+  re-run is stored. Its control is a kept re-run, which isn't shown again.
+- `tests/unit/cycles/test_outcome_routing.py::test_a_repair_is_refused_unless_the_rerun_passes_whole_and_the_next_round_is_told_why`:
+  each refusal's carry line is one the terminal counts as not applied.
+
+**Who ruled:** the MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows. The Spark lane found and
+filed it, and agreed it is the MacBook lane's file.

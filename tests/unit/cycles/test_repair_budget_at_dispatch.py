@@ -146,7 +146,7 @@ async def test_a_repair_on_a_product_larger_than_its_window_binds_its_project_in
     # What its prompt shows is the one file the failed task wrote, and the budget is the window
     # less that and the rest of the prompt.
     assert anchorable_files(repair.inputs) == [NAMED]
-    shown = repair_prompt_contents(repair.inputs)
+    shown = repair_prompt_contents(repair.inputs, _REPAIR)
     assert shown["current_files"].startswith(f"`{NAMED}`:\n```\ndef total_line(ledger):")
     room = spec.context_window - system_prompt_tokens(_REPAIR) - template_prose_tokens(_REPAIR)
     room -= completion_reserve(_REPAIR, model_name=MODEL, agent_model=MODEL, agent_overrides={})

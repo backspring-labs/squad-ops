@@ -22,22 +22,18 @@ from tests.unit.capabilities._stack_fixtures import manifest_for_stack
 _REPO = Path(__file__).resolve().parents[3]
 _MANIFEST = _REPO / "examples" / "03_group_run" / "interface_manifest.yaml"
 _CONTRACT = (
-    _REPO
-    / "tests"
-    / "fixtures"
-    / "reference_contract"
-    / "contract_v16_conftest_isolation_1598.yaml"
+    _REPO / "tests" / "fixtures" / "reference_contract" / "contract_v17_install_date_3377.yaml"
 )
 
 
 def test_the_stored_contracts_frozen_digests_are_reproduced():
-    """The committed v16 contract names a digest for each of its 20 frozen files, some of them
+    """The committed v17 contract names a digest for each of its 21 frozen files, some of them
     holding non-ASCII text, so the stored record pins the encoding as well as the hash."""
     manifest = InterfaceManifest.from_yaml(_MANIFEST.read_text(encoding="utf-8"))
     files = {f["name"]: f["content"] for f in expand(manifest)}
     frozen = yaml.safe_load(_CONTRACT.read_text(encoding="utf-8"))["frozen"]
 
-    assert len(frozen) == 20
+    assert len(frozen) == 21
     assert any(not files[e["path"]].isascii() for e in frozen)
     assert {e["path"]: text_sha256(files[e["path"]]) for e in frozen} == {
         e["path"]: e["sha256"] for e in frozen
@@ -53,8 +49,10 @@ def test_the_bound_record_and_the_verification_scaffold_keep_their_identities():
     )
     scaffold = emit_verification_scaffold(manifest_for_stack("nextjs_ts")).manifest
 
+    # #3377 (2026-12-10): the reference skeleton gained the frozen `frontend/.npmrc` and its
+    # Dockerfile copies it, so the contract's hash moved with the reference contract (v17).
     assert record.contract_hash == (
-        "486ab73fb8cbc22c83841c2d577426a90c29f99bbe328c0236f245cf2ef262bd"
+        "c19a324185d0b1fa388e46d982792cc5372b8a9387caa43ad6c332faa8442e31"
     )
     assert (
         scaffold.aggregate_spine_hash(),
@@ -73,7 +71,8 @@ def test_the_bound_record_and_the_verification_scaffold_keep_their_identities():
         # a fifth. 2026-10-20: each route handler states its response entity's fields, a sixth.
         # #2577 (2026-10-21): the frozen route caller, `vitest.routes.ts`, a seventh. #2602
         # (2026-10-27): the frozen page loader, `vitest.pages.ts`, an eighth; the caller unmoved.
-        "39fc4dbd74387ced2ae006f067df981a18d7646a6f4b821a379d4e9b5c94c033",
+        # #3377 (2026-12-10): the frozen `.npmrc`, a ninth; it moves again when its date does.
+        "0f4d81d54e5819e6b324fc8c4df3041e1af8a6caa942cbdfa89e9831f80885a0",
     )
 
 
