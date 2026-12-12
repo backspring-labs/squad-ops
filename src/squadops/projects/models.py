@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 
 class ProjectLifecycleStatus(StrEnum):
@@ -19,6 +21,20 @@ class ProjectLifecycleStatus(StrEnum):
     def accepts_cycles(self) -> bool:
         """Whether a new Cycle may be prepared for a Project in this state (contract 1)."""
         return self in (ProjectLifecycleStatus.READY, ProjectLifecycleStatus.ACTIVE)
+
+
+@dataclass(frozen=True)
+class ProjectEvent:
+    """One change to a Project Record, as the registry appended it (SIP-0112 FR-14, E.4.5): what
+    was done, the record version it left, who did it and when, and the key it was asked under.
+    A Project's history is its events, oldest first."""
+
+    operation: str
+    record_version: int
+    actor: str
+    recorded_at: datetime
+    idempotency_key: str | None = None
+    detail: dict[str, Any] = field(default_factory=dict)
 
 
 class ProjectProvenance(StrEnum):

@@ -73,6 +73,34 @@ def show_project(ctx: typer.Context, project_id: str = typer.Argument(...)):
         _print_gaps(project_id, profile, quiet=quiet)
 
 
+@app.command("history")
+def project_history(ctx: typer.Context, project_id: str = typer.Argument(...)):
+    """Show every change a Project's record took, oldest first (SIP-0112 E.4.5)."""
+    fmt = ctx.obj.get("format", "table") if ctx.obj else "table"
+    quiet = ctx.obj.get("quiet", False) if ctx.obj else False
+    try:
+        client = _get_client(ctx)
+        data = client.get(f"/api/v1/projects/{project_id}/history")
+        client.close()
+    except CLIError as e:
+        print_error(str(e))
+        raise typer.Exit(code=e.exit_code) from e
+
+    if fmt == "json":
+        print_json(data)
+        return
+    rows = [
+        [str(e["record_version"]), e["operation"], e["actor"], e["recorded_at"]]
+        for e in data["events"]
+    ]
+    print_table(
+        ["Version", "Operation", "Actor", "Recorded at"],
+        rows,
+        quiet=quiet,
+        title=f"{project_id} at record version {data['record_version']}",
+    )
+
+
 @app.command("cat", hidden=True)
 def show_project_alias(ctx: typer.Context, project_id: str = typer.Argument(...)):
     """Alias for show."""

@@ -118,6 +118,41 @@ async def test_a_split_parent_reaches_the_body_removed_with_its_parts(world):
     ]
 
 
+async def test_a_stopped_proposal_runs_item_reaches_the_body_with_what_stopped_it(world):
+    """SIP-0109 §24fc (#3496) at the route. Bug caught: the stops derived but not mapped into
+    the response, so the CLI and an operator still read the item as plainly pending."""
+    _campaign(world)
+    registry = world.campaigns
+    await registry.transition(
+        CID, move(CampaignState.CALIBRATING, "s", operation=ControlOperation.START)
+    )
+    await registry.transition(CID, move(CampaignState.AT_PROPOSAL, "d"))
+    await registry.transition(
+        CID,
+        CampaignTransition(
+            operation=ControlOperation.DECIDE, actor="squadops", actor_role="completion",
+            reason="a skill stopped the proposal run", idempotency_key="decide:cyc_1",
+            next_state=CampaignState.AT_PROPOSAL, target="cyc_1",
+            binding={
+                "cycle_id": "cyc_1", "row": 20, "ending": "skill_stopped",
+                "ending_detail": "garden/pruning: no cut: the branch is bare",
+                "stopped_for_item": "B-2",
+            },
+        ),
+    )  # fmt: skip
+
+    body = world.client.get(f"/api/v1/campaigns/{CID}/backlog").json()
+
+    stops = {i["item_id"]: (i["status"], i["stops"], i["stop_detail"], i["stop_cycle_id"])
+             for i in body["items"]}  # fmt: skip
+    assert stops == {
+        "B-2": ("pending", 1, "garden/pruning: no cut: the branch is bare", "cyc_1"),
+        "B-1": ("pending", 0, None, None),
+        "B-3": ("pending", 0, None, None),
+    }
+    assert body["next_item"] == "B-2"
+
+
 def test_a_pinned_campaign_reads_its_revision_not_the_latest(world):
     """§5.5: ``revision: N`` pins one revision for the Campaign's life. Bug caught: a pinned
     Campaign reading an edit the owner made since."""

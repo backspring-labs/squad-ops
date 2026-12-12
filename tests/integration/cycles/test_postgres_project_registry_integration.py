@@ -716,3 +716,46 @@ async def test_two_validations_racing_from_one_baseline_adopt_once(pool):
     assert (len(adopted), len(refused)) == (1, 1)
     assert held.development_baseline_commit == held.integrated_upstream_commit == adopted[0]
     assert refused[0].held == adopted[0]
+
+
+async def test_a_projects_history_reads_back_every_change_in_the_order_applied(pool):
+    """SIP-0112 E.4.5 (#2709). Bugs caught: the events read in another order than the versions
+    they left, so a writer refused for a stale version reads the changes out of order; an event's
+    actor or key lost; another Project's events mixed in; or a sample application's history
+    raising instead of reading empty."""
+    from squadops.projects.contribution import Contribution
+
+    registry = PostgresProjectRegistry(pool)
+    await registry.seed_from_config(await _config_projects(), source="config/projects.yaml")
+    await registry.register_project(_registration(), actor="owner")
+    await registry.register_project(
+        _registration(key="import-2", name="Other", repo_uri="https://code.example.invalid/o.git"),
+        actor="owner",
+    )
+    await registry.record_contribution(
+        Contribution(
+            project_id="prj-tally",
+            cycle_id="cyc_1",
+            run_id="run_1",
+            commit="a" * 40,
+            parent_commit="b" * 40,
+            mode="review_request",
+            state="pending",
+            branch="squadops/cyc_1",
+            review_url="https://github.com/owner/tally/pull/7",
+            contributed_by="supervisor",
+            contributed_at=datetime(2026, 12, 10, tzinfo=UTC),
+        ),
+        idempotency_key="c-1",
+        request_hash="h",
+    )
+
+    history = await registry.project_history("prj-tally")
+
+    assert [(e.operation, e.record_version, e.idempotency_key) for e in history] == [
+        ("register", 1, "import-1"),
+        ("contribute", 2, "c-1"),
+    ]
+    assert history[0].actor == "owner"
+    assert (await registry.get_project("prj-tally")).record_version == 2
+    assert await ConfigProjectRegistry(CONFIG_YAML).project_history("x") == []

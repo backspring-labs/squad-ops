@@ -541,3 +541,62 @@ def test_the_proposal_under_ruling_is_left_out_of_the_view_it_is_judged_by():
     view = backlog_view([_revision(1), _revision(2, doc)], 2, log.rows, leaving_out=("prop_c1", 1))
 
     assert view.next_item is not None and view.next_item.item_id == "B-1"
+
+
+# --- SIP-0109 §24fc (#3496): a pending item says when a skill stopped the runs written for it ---
+
+
+def _stop(log: _Log, cycle: str, item: str, line: str) -> _Log:
+    return log.decide(cycle, 20, ending="skill_stopped", ending_detail=line, stopped_for_item=item)
+
+
+def test_a_pending_item_names_the_stops_in_a_row_of_the_runs_written_for_it():
+    """Bugs caught: the item read ``pending`` with nothing said, so a person can't tell an item
+    no run has reached from one two runs refused (the issue); the stops put on the label, which
+    a proposal is shown; or another item given them."""
+    log = _stop(_stop(_Log(), "cyc_1", "B-1", "garden/pruning: no cut: the branch is bare"),
+                "cyc_2", "B-1", "garden/pruning: no cut: nothing to cut")  # fmt: skip
+
+    view = backlog_view([_revision(1)], 1, log.rows)
+
+    b1, b2, _b3 = view.items
+    assert (b1.status, b1.label) == (ItemStatus.PENDING, "pending")
+    assert (b1.stops, b1.stop_detail, b1.stop_cycle_id) == (
+        2,
+        "garden/pruning: no cut: nothing to cut",
+        "cyc_2",
+    )
+    assert (b2.stops, b2.stop_detail, b2.stop_cycle_id) == (0, None, None)
+    assert view.next_item.item_id == "B-1"
+
+
+@pytest.mark.parametrize(
+    ("after", "stops"),
+    [
+        # A cycle that ended another way ends the row, as the Campaign's own count reads it.
+        (lambda log: log.decide("cyc_3", 21, ending="proposal_failed"), 0),
+        # The owner's resume isn't a cycle's ending: the stops still stand.
+        (lambda log: log.resume("abandon_and_propose"), 1),
+        # A proposal for the item was then submitted: it is no longer pending, and says so itself.
+        (lambda log: log.submit("B-1", "cyc_3"), 0),
+    ],
+    ids=["another-ending-since", "the-owners-resume-since", "a-proposal-submitted-since"],
+)
+def test_the_stops_stand_only_while_they_are_the_latest_endings_and_the_item_is_pending(
+    after, stops
+):
+    """Bugs caught: stops of an old run shown for good, after the Campaign moved on; or the
+    owner's resume clearing them, so the resumed proposal's reader loses why it was paused."""
+    log = after(_stop(_Log(), "cyc_1", "B-1", "garden/pruning: no cut: the branch is bare"))
+
+    [b1] = [i for i in backlog_view([_revision(1)], 1, log.rows).items if i.item_id == "B-1"]
+
+    assert b1.stops == stops
+
+
+def test_a_stop_recorded_before_the_key_existed_is_read_as_none():
+    """A ``skill_stopped`` row written before §24fc names no item. Bug caught: its stop given to
+    whichever item is next now, which a goal-set revision since may have changed."""
+    log = _Log().decide("cyc_1", 20, ending="skill_stopped", ending_detail="garden/pruning: x")
+
+    assert [i.stops for i in backlog_view([_revision(1)], 1, log.rows).items] == [0, 0, 0]

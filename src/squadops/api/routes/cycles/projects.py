@@ -24,6 +24,8 @@ from squadops.api.cycle_schemas import (
     IntegrationCheckRequest,
     IntegrationCheckResponse,
     IntegrationCheckRowResponse,
+    ProjectEventResponse,
+    ProjectHistoryResponse,
     ProjectRegistrationRequest,
     ProjectRegistrationResponse,
     ProjectResponse,
@@ -517,6 +519,30 @@ async def list_syncs(request: Request, project_id: str) -> list[SourceSyncRespon
     """A Project's syncs, oldest first: the drift findings since each baseline (FR-09)."""
     syncs = await get_project_registry(request).source_syncs(project_id)
     return [SourceSyncResponse(document=d) for d in syncs]
+
+
+@router.get("/{project_id}/history", dependencies=[Depends(require_scopes(Scope.CYCLES_READ))])
+async def get_project_history(request: Request, project_id: str) -> ProjectHistoryResponse:
+    """A Project's history (SIP-0112 E.4.5): every change its record took, oldest first, with
+    who made it and under which key. A Project that doesn't exist is a 404."""
+    registry = get_project_registry(request)
+    project = await registry.get_project(project_id)
+    events = await registry.project_history(project_id)
+    return ProjectHistoryResponse(
+        project_id=project_id,
+        record_version=project.record_version,
+        events=[
+            ProjectEventResponse(
+                operation=e.operation,
+                record_version=e.record_version,
+                actor=e.actor,
+                recorded_at=e.recorded_at,
+                idempotency_key=e.idempotency_key,
+                detail=dict(e.detail),
+            )
+            for e in events
+        ],
+    )
 
 
 @router.get("/{project_id}", dependencies=[Depends(require_scopes(Scope.CYCLES_READ))])

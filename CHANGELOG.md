@@ -5,6 +5,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- **A Project's history** (#2709, SIP-0112 E.4.5, its first part): `GET /api/v1/projects/{id}/history` and
+  `squadops projects history` read every change the Project's record took, oldest first: the operation, the record
+  version it left, the actor, the time and the key it was asked under. The events were written append-only since
+  E.4.1 and never read back. A writer refused for a stale version reads what changed here before it retries.
 ### Changed
 - **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
   lasts** (#3546). The API answered an expired token and an invalid one alike (`401 INVALID_TOKEN`, "Invalid or
@@ -15,6 +20,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
   clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
   worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+- **The backlog says when a skill stopped the proposal runs written for an item** (#3496, SIP-0109 §24fc). A proposal
+  run a skill stops names no backlog item, so the item read `pending` with nothing said. The decision's row now
+  names the item the run was written for, and `squadops campaigns backlog` and its route show how many runs in a
+  row were stopped and on what line. The item stays pending, and what a proposal is shown doesn't change.
 - **The seeded rule-number fault is wrong only where the engine runs it** (#3491, SIP-0109 §24ez). The 2.10
   certification's seeded-defect rehearsal raised a rule's number outright; a headless criterion on the same number
   failed first, the line was repaired there, and no play ever read the seeded value. The fault now writes the
@@ -34,6 +43,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A Studio script error keeps the staged calls below it, and is attributed through a changed caller** (#3517,
+  SIP-0117 R5.55). The provider kept a stacked error's raising frame only, so an error raised in a module the
+  candidate didn't change, from the candidate's own new code, was never attributed, and the 2.10 certification's
+  second rehearsal escalated on one. The error now carries its staged frames, and the setup attribution admits it
+  through the first changed footprint file below the raising one, keeping the raising file for the re-run's judgement.
 - **A plan that doesn't parse is refused at the framing gate and re-rolled** (#3513, its framing half). The framing
   gate deferred a plan that didn't parse to the dispatch-time net, so it promoted a plan that couldn't run, and a
   Campaign's plan-review tier read it as naming no file and asked the supervisor. It is now refused with the parser's
@@ -126,6 +140,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
   read memory's budget as nothing and hold the repair. The count and the handler's rendering now read one property,
   `TaskType.repairs_qa_suite`.
+- **The doctor reads the box's disk floor** (#3581). `/health/host` reported the Spark under its 150 GB floor and
+  nothing read it. `squadops doctor local-spark --check disk` now fails under the floor and names the directories
+  that hold the space, largest first: the ones the weekly Docker reclaim never touches. A launch isn't refused
+  under the floor. `docs/ops/host_disk.md` says what restores it, who removes a checkpoint and how one comes back.
 
 ## [2.10.0] — 2026-12-08
 

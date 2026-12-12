@@ -16,6 +16,7 @@ from squadops.remote_execution.models import (
     ReadingSide,
     RemoteOperationResult,
     ScriptError,
+    ScriptFrame,
     records_document,
 )
 from squadops.remote_execution.setup_attribution import Condition, attribute, setup_failed
@@ -79,7 +80,7 @@ def test_an_error_in_a_changed_file_the_baseline_never_raised_is_the_candidates(
     attribution = _attribute()
 
     assert attribution.attributed is True
-    assert attribution.errors == (ERROR,)
+    assert [e.error for e in attribution.errors] == [ERROR]
     assert [r.condition for r in attribution.readings] == list(Condition)
     assert attribution.repair_evidence() == (
         "src/client/screen.luau line 12: Shown is not a valid member of Panel"
@@ -297,3 +298,74 @@ def test_only_a_play_whose_setup_failed_is_attributed_at_all(outcomes, status, e
     reading = {"status": status, "assertions": [{"outcome": o} for o in outcomes]}
 
     assert setup_failed(reading) is expected
+
+
+#: #3517: a module outside the footprint raises, from the candidate's changed client file.
+SHARED = "src/shared/signal.luau"
+RAISED_BELOW = ScriptError(
+    SHARED,
+    40,
+    "attempt to call a nil value",
+    (ScriptFrame("src/other.luau", 3), ScriptFrame(SCREEN, 12)),
+)
+
+
+def _raised_below(*errors: ScriptError) -> dict:
+    asked = request()
+    asked = dataclasses.replace(
+        asked,
+        source_files={
+            **asked.source_files,
+            SCREEN: "return {}\n",
+            SHARED: "return {}\n",
+            "src/other.luau": "return {}\n",
+        },
+    )
+    return records_document(
+        asked, _result(AssertionOutcome.SETUP_FAILED, *errors), ReadingSide.CANDIDATE, not_staged=()
+    )
+
+
+def test_an_error_raised_in_an_unchanged_module_is_the_candidates_through_its_changed_caller():
+    """#3517. Bugs caught: the raising frame alone read, so the shared module the candidate didn't
+    change declines the attribution; the first frame taken whatever it is, so an unchanged caller
+    is named; or the error re-keyed to the caller, so a re-run that still raises it in the module
+    reads as a repair that fixed it (``setup_failure_correction`` compares the raising file)."""
+    attribution = _attribute(_raised_below(RAISED_BELOW))
+
+    assert attribution.attributed is True
+    (attributed,) = attribution.errors
+    assert (attributed.path, attributed.site) == (SHARED, ScriptFrame(SCREEN, 12))
+    assert attribution.repair_evidence() == (
+        "src/shared/signal.luau line 40, called from src/client/screen.luau line 12: "
+        "attempt to call a nil value"
+    )
+    (kept,) = attribution.document(baseline_reading="b", candidate_revision="r")["errors"]
+    assert kept["path"] == SHARED and kept["called_from"] == {"path": SCREEN, "line": 12}
+
+
+@pytest.mark.parametrize(
+    ("changed", "baseline_errors", "failing"),
+    [
+        ((), (), Condition.ERROR_IN_CHANGED_FOOTPRINT_FILE),
+        (("src/other.luau",), (), Condition.ERROR_IN_CHANGED_FOOTPRINT_FILE),
+        ((SCREEN,), (ScriptError(SHARED, 40, "attempt to call a nil value"),), Condition.ERROR_ABSENT_FROM_BASELINE),
+    ],
+    ids=[
+        "no caller is a changed file",
+        "the changed caller is outside the footprint",
+        "the baseline raised the same error in the module",
+    ],
+)  # fmt: skip
+def test_an_error_raised_below_is_not_attributed_when_no_changed_caller_or_the_baseline_owns_it(
+    changed, baseline_errors, failing
+):
+    """#3517's edges. Bugs caught: any changed file anywhere admitting the error; a caller outside
+    the footprint admitted; or the baseline's own error in the module read as absent because the
+    comparison moved to the caller's file."""
+    attribution = _attribute(
+        _raised_below(RAISED_BELOW), _baseline(*baseline_errors), changed=changed
+    )
+
+    assert attribution.attributed is False
+    assert failing in _failing(attribution)
