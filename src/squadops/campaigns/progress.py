@@ -178,6 +178,12 @@ _REPAIR_CHAIN_LIMIT = 8
 #: Stops after which the cycle can still continue: a paused run resumes, and a run still
 #: queued or running was not an ending at all (#1754).
 _NOT_ENDED = frozenset({CycleStopReason.RUN_PAUSED, CycleStopReason.RUN_NOT_TERMINAL})
+#: Endings a campaign isn't told (§24ey, #3265). ``cycle_cancelled`` is recorded by the cancel
+#: path, not reached by the cycle: a campaign's own abort, which ended the campaign before it
+#: cancelled the cycle, or an operator's cancel of the cycle, which is the operator's act and is
+#: on the record as theirs. Before it was recorded the campaign heard nothing of either, and it
+#: hears nothing still: a decision would read the cycle's last completed run as assessed.
+_NOT_HEARD = frozenset({CycleStopReason.CYCLE_CANCELLED})
 
 #: Stops at an inter-workload gate. After a framing run, each one stops the cycle before its build
 #: (§24cb, #2704).
@@ -786,7 +792,11 @@ class CampaignProgress:
         """Decide the campaign's next step for an ended cycle. ``None`` when the cycle did not
         end, the campaign has completed, the decision was already recorded, or the cycle is being
         heard already (#1972: the hook and the sweep, at once)."""
-        if stopped_because in _NOT_ENDED or cycle.cycle_id in self._hearing:
+        if (
+            stopped_because in _NOT_ENDED
+            or stopped_because in _NOT_HEARD
+            or cycle.cycle_id in self._hearing
+        ):
             return None
         self._hearing.add(cycle.cycle_id)
         try:

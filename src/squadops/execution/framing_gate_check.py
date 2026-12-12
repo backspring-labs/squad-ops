@@ -54,6 +54,20 @@ from squadops.stacks.scaffold import InterfaceManifest, scaffold_stack_for
 logger = logging.getLogger(__name__)
 
 
+#: How much of a parser's message a refusal carries: enough to name the task and what it broke.
+_PARSE_MESSAGE_CHARS = 600
+
+
+def unparseable_plan_error(error: Exception) -> str:
+    """The refusal of a plan that doesn't parse (#3513), with the parser's own message: it names
+    the task and the rule, which is what the re-roll needs to revise."""
+    message = " ".join(str(error).split())[:_PARSE_MESSAGE_CHARS] or type(error).__name__
+    return (
+        f"implementation_plan_unparseable: the implementation plan doesn't parse: {message}. "
+        "Re-author it so it parses; keep the tasks that were sound."
+    )
+
+
 class FramingGateCheck:
     """Validates the plan a completed framing run authored, before the gate promotes it."""
 
@@ -146,10 +160,14 @@ class FramingGateCheck:
                     parsed_plan = ImplementationPlan.from_yaml(
                         content_bytes.decode(errors="replace")
                     )
-                except Exception:
+                except Exception as e:  # noqa: BLE001 - every parse failure is the refusal
+                    # #3513: a plan that doesn't parse is a mechanical refusal like every other
+                    # here, and re-rolls framing with the parser's message as the re-roll's
+                    # context. It deferred to the dispatch net, so a Campaign's plan-review tier
+                    # read it as naming no file and asked the supervisor to restate the parser.
+                    errors.append(unparseable_plan_error(e))
                     logger.warning(
-                        "Plan artifact %s unreadable before gate %r — deferring to the "
-                        "dispatch-time validation net",
+                        "Plan artifact %s doesn't parse before gate %r: refused for a re-roll",
                         ref_id,
                         gate_name,
                         exc_info=True,
@@ -260,8 +278,7 @@ class FramingGateCheck:
         # spends a full implementation run to be caught by the SIP-0096
         # throttle at the very end. Reject here, where a re-roll costs
         # minutes; generate_task_plan's dispatch net is the raising backstop.
-        # An unreadable plan (parse failure above) still defers — that
-        # artifact exists and the dispatch net gives it a full diagnosis.
+        # A plan that doesn't parse is refused above, with the parser's message (#3513).
         if not plan_artifact_seen:
             errors.append(
                 "plan_authoring_collapsed: this framing run produced no "
