@@ -1109,10 +1109,26 @@ class PatchAcceptance:
                 envelope.task_id,
             )
             return None
+        if enriched_envelope is None:
+            # #3519: what the operation runs on is laid in at dispatch, on the enriched envelope
+            # only (the candidate tree, the staged scenario, the place the cycle pins). Re-run on
+            # the base envelope, it would run without them, and a worker holding a place refuses
+            # a request that pins none (#3511). Refused by name, never re-run on less.
+            why = (
+                "the operation can't be re-run: the dispatched envelope it ran with wasn't handed "
+                "to the repair's acceptance"
+            )
+            logger.error("patch_operation_rerun task=%s refused: %s", envelope.task_id, why)
+            _record_repair_rejection(
+                repair_rejection_carry,
+                envelope.task_id,
+                f"correction attempt {correction_attempts}: {why}",
+            )
+            return None
         rerun = await self._reexecute_operation(
             run_id,
             cycle,
-            enriched_envelope if enriched_envelope is not None else envelope,
+            enriched_envelope,
             subject.patched_artifacts,
             correction_attempts,
             round_seq=round_seq,
