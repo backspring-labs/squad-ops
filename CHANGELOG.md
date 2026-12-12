@@ -23,6 +23,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   play: the provider is off until the owner names a window.
 
 ### Fixed
+- **An answer with nothing in it no longer costs a proposal author a revision** (#3494, #3499, SIP-0109 §24fd).
+  A call that spends its whole output budget reasoning is asked again with the prompt it had, in place of a
+  correction about a missing block, and a task takes as many blank answers as it has attempts before it fails saying
+  so. Each call that used its whole output budget, or wrote nothing, is counted by task type on the run, named in the
+  cycle's assessment and summed in the Campaign's digest under "Output budgets".
 - **A refused play repair's own play is stored and shown to the next round** (#3557, SIP-0117 R5.56). When a repaired
   candidate's play didn't pass, the repair was refused and the next round's analysis read the play before the repair
   again; the re-run's records and console were never stored. In both failed runs of the 2.10 certification's second
