@@ -1,0 +1,11 @@
+# The MacBook lane's 2.11 fix for #3265, read on the running deploy.
+checks:
+  - id: "3265-a-cancel-between-workloads-records-its-ending"
+    what: the runtime records cycle_cancelled when a cycle is cancelled with no run queued or running and no ending (SIP-0109 §24ey)
+    container: squadops-runtime-api
+    code: |
+      from squadops.cycles.lifecycle import ending_owed_at_cancel
+      from squadops.cycles.models import Run
+      r = Run(run_id="run_1", cycle_id="c", run_number=1, status="completed", initiated_by="x", resolved_config_hash="h")
+      print(ending_owed_at_cancel("c", [r], None).stopped_because.value)
+    expect: "cycle_cancelled"

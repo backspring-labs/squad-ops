@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 import asyncpg
 
@@ -26,6 +27,7 @@ from squadops.cycles.models import (
     ProjectStateConflictError,
     RegistrationKeyConflictError,
     StaleConfigurationRevisionError,
+    StaleProjectVersionError,
 )
 from squadops.ports.cycles.project_registry import ProjectRegistryPort
 from squadops.projects.baseline import InheritedBaseline, parse_baseline
@@ -37,6 +39,8 @@ from squadops.projects.development_configuration import (
 )
 from squadops.projects.initialization import ProjectInitialization
 from squadops.projects.models import (
+    UPDATABLE_FIELDS,
+    ProjectEvent,
     ProjectLifecycleStatus,
     ProjectOwnership,
     ProjectProvenance,
@@ -819,6 +823,229 @@ class PostgresProjectRegistry(ProjectRegistryPort):
                 now,
             )
         return document, False
+
+    async def record_archive(
+        self,
+        project_id: str,
+        *,
+        expected_version: int,
+        actor: str,
+        reason: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        return await self._transition(
+            project_id,
+            operation="archive",
+            from_status=ProjectLifecycleStatus.READY,
+            to_status=ProjectLifecycleStatus.ARCHIVED,
+            commit=None,
+            expected_version=expected_version,
+            actor=actor,
+            detail={"reason": reason},
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+        )
+
+    async def record_restore(
+        self,
+        project_id: str,
+        *,
+        commit: str,
+        expected_version: int,
+        actor: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        return await self._transition(
+            project_id,
+            operation="restore",
+            from_status=ProjectLifecycleStatus.ARCHIVED,
+            to_status=ProjectLifecycleStatus.READY,
+            commit=commit,
+            expected_version=expected_version,
+            actor=actor,
+            detail={"commit": commit},
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+        )
+
+    async def record_update(
+        self,
+        project_id: str,
+        *,
+        changes: Mapping[str, Any],
+        expected_version: int,
+        actor: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        """The record's descriptive fields, version-preconditioned under its row lock (E.4.5).
+        The event's detail names each field changed, from and to."""
+        unknown = sorted(set(changes) - set(UPDATABLE_FIELDS))
+        if unknown:
+            raise ValueError(f"not a Project Record field an update changes: {', '.join(unknown)}")
+        if not self._writable:
+            raise ProjectRegistryReadOnlyError(
+                "the project registry's writes are gated off (postgres_read_only)"
+            )
+        async with self._pool.acquire() as conn, conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT record_version, name, description, tags FROM project_records "
+                "WHERE project_id = $1 FOR UPDATE",
+                project_id,
+            )
+            if row is None:
+                raise ProjectNotFoundError(f"Project not found: {project_id}")
+            prior = await conn.fetchrow(
+                "SELECT project_id, request_hash FROM project_record_events "
+                "WHERE idempotency_key = $1",
+                idempotency_key,
+            )
+            if prior is not None:
+                if prior["request_hash"] != request_hash or prior["project_id"] != project_id:
+                    raise RegistrationKeyConflictError(
+                        f"idempotency key {idempotency_key!r} recorded different content"
+                    )
+                return await self._read(conn, project_id), True
+            if row["record_version"] != expected_version:
+                raise StaleProjectVersionError(
+                    f"Project {project_id} is at record version {row['record_version']}, not "
+                    f"{expected_version}: read what changed in its history, and ask again",
+                    current=row["record_version"],
+                )
+            held = {"name": row["name"], "description": row["description"],
+                    "tags": list(row["tags"])}  # fmt: skip
+            changed = {
+                f: {"from": held[f], "to": list(v) if f == "tags" else v}
+                for f, v in changes.items()
+                if (list(v) if f == "tags" else v) != held[f]
+            }
+            if not changed:
+                return await self._read(conn, project_id), False  # nothing to change: no event
+            after = {**held, **{f: c["to"] for f, c in changed.items()}}
+            version = row["record_version"] + 1
+            now = datetime.now(UTC)
+            await conn.execute(
+                "UPDATE project_records SET name = $2, description = $3, tags = $4, "
+                "record_version = $5, updated_at = $6 WHERE project_id = $1",
+                project_id, after["name"], after["description"], after["tags"], version, now,
+            )  # fmt: skip
+            await conn.execute(
+                "INSERT INTO project_record_events (event_id, project_id, operation, "
+                "record_version, actor, idempotency_key, request_hash, detail, recorded_at) "
+                "VALUES ($1, $2, 'update', $3, $4, $5, $6, $7, $8)",
+                _event_id(), project_id, version, actor, idempotency_key, request_hash,
+                changed, now,
+            )  # fmt: skip
+            return await self._read(conn, project_id), False
+
+    async def _transition(
+        self,
+        project_id: str,
+        *,
+        operation: str,
+        from_status: ProjectLifecycleStatus,
+        to_status: ProjectLifecycleStatus,
+        commit: str | None,
+        expected_version: int,
+        actor: str,
+        detail: dict,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        """One version-preconditioned lifecycle transition (E.4.5), under the record's row lock:
+        a key already applied replays, a version another change moved past refuses with the
+        current one, and a Project in another state refuses. A restore's ``commit`` becomes the
+        development baseline when it differs, as a re-validation's does (E.4.4)."""
+        if not self._writable:
+            raise ProjectRegistryReadOnlyError(
+                "the project registry's writes are gated off (postgres_read_only)"
+            )
+        async with self._pool.acquire() as conn, conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT lifecycle_status, record_version, development_baseline_commit "
+                "FROM project_records WHERE project_id = $1 FOR UPDATE",
+                project_id,
+            )
+            if row is None:
+                raise ProjectNotFoundError(f"Project not found: {project_id}")
+            prior = await conn.fetchrow(
+                "SELECT project_id, request_hash FROM project_record_events "
+                "WHERE idempotency_key = $1",
+                idempotency_key,
+            )
+            if prior is not None:
+                if prior["request_hash"] != request_hash or prior["project_id"] != project_id:
+                    raise RegistrationKeyConflictError(
+                        f"idempotency key {idempotency_key!r} recorded different content"
+                    )
+                return await self._read(conn, project_id), True
+            if row["record_version"] != expected_version:
+                raise StaleProjectVersionError(
+                    f"Project {project_id} is at record version {row['record_version']}, not "
+                    f"{expected_version}: read what changed in its history, and ask again",
+                    current=row["record_version"],
+                )
+            status = ProjectLifecycleStatus(row["lifecycle_status"])
+            if status != from_status:
+                raise ProjectStateConflictError(
+                    f"Project {project_id} is {status.value}: {operation} applies only to a "
+                    f"Project that is {from_status.value}"
+                )
+            if commit is not None and commit != row["development_baseline_commit"]:
+                detail = {**detail, "previous": row["development_baseline_commit"]}
+            version = row["record_version"] + 1
+            now = datetime.now(UTC)
+            await conn.execute(
+                "UPDATE project_records SET lifecycle_status = $2, record_version = $3, "
+                "development_baseline_commit = COALESCE($4, development_baseline_commit), "
+                "updated_at = $5 WHERE project_id = $1",
+                project_id,
+                to_status.value,
+                version,
+                commit,
+                now,
+            )
+            if operation == "archive":
+                await conn.execute(
+                    "INSERT INTO project_record_events (event_id, project_id, operation, "
+                    "record_version, actor, idempotency_key, request_hash, detail, recorded_at) "
+                    "VALUES ($1, $2, 'archive', $3, $4, $5, $6, $7, $8)",
+                    _event_id(), project_id, version, actor, idempotency_key, request_hash,
+                    detail, now,
+                )  # fmt: skip
+            else:
+                await conn.execute(
+                    "INSERT INTO project_record_events (event_id, project_id, operation, "
+                    "record_version, actor, idempotency_key, request_hash, detail, recorded_at) "
+                    "VALUES ($1, $2, 'restore', $3, $4, $5, $6, $7, $8)",
+                    _event_id(), project_id, version, actor, idempotency_key, request_hash,
+                    detail, now,
+                )  # fmt: skip
+            return await self._read(conn, project_id), False
+
+    async def project_history(self, project_id: str) -> list[ProjectEvent]:
+        """The record's events in the order they were applied: by the version each left, then by
+        time, since every write bumps the version under the record's row lock."""
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT operation, record_version, actor, idempotency_key, detail, recorded_at "
+                "FROM project_record_events WHERE project_id = $1 "
+                "ORDER BY record_version, recorded_at, event_id",
+                project_id,
+            )
+        return [
+            ProjectEvent(
+                operation=r["operation"],
+                record_version=r["record_version"],
+                actor=r["actor"],
+                recorded_at=r["recorded_at"],
+                idempotency_key=r["idempotency_key"],
+                detail=dict(r["detail"]),
+            )
+            for r in rows
+        ]
 
     async def source_syncs(self, project_id: str) -> list[dict]:
         async with self._pool.acquire() as conn:

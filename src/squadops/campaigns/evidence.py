@@ -25,7 +25,7 @@ from squadops.campaigns.continuation import CampaignLimit
 from squadops.campaigns.escalation import ANSWERABLE, EscalationState, escalations
 from squadops.campaigns.models import CampaignState, ControlOperation, ControlOutcome
 from squadops.campaigns.safety_guarantees import GuaranteeStatus, all_intact, safety_guarantees
-from squadops.campaigns.scorecard import scorecard_lines
+from squadops.campaigns.scorecard import output_budget_lines, scorecard_lines
 
 #: Bumped when the package's shape changes; a reader checks it before reading further.
 #: 2: each cycle carries its runs' revision forms (#1710).
@@ -175,6 +175,7 @@ def digest(doc: dict) -> str:
     # #1960: what each increment cost, from the package alone.
 
     lines += ["", "## Per increment", ""] + scorecard_lines(doc)
+    lines += ["", "## Output budgets", ""] + output_budget_lines(doc)
     lines += ["", "## Cycles", "", "| cycle | kind | ending | verdict | decided | attribution |"]
     lines.append("|---|---|---|---|---|---|")
     for cyc in doc["cycles"]:

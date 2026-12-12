@@ -6,7 +6,8 @@ ProjectRegistryPort — abstract interface for project lookup (SIP-0064 §7.1), 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from squadops.cycles.models import Project
 from squadops.projects.baseline import InheritedBaseline
@@ -17,6 +18,7 @@ from squadops.projects.registration import ProjectRegistration
 if TYPE_CHECKING:
     from squadops.projects.contribution import Contribution
     from squadops.projects.initialization import ProjectInitialization
+    from squadops.projects.models import ProjectEvent
     from squadops.projects.workspaces import SourceMapping
 
 
@@ -210,3 +212,75 @@ class ProjectRegistryPort(ABC):
     async def get_initialization(self, project_id: str) -> ProjectInitialization | None:
         """The Project's initialization, or ``None`` for a Project that wasn't initialized here: an
         existing product, or a sample application."""
+
+    @abstractmethod
+    async def project_history(self, project_id: str) -> list[ProjectEvent]:
+        """The Project's events, oldest first (SIP-0112 FR-14, E.4.5): every change the registry
+        made to its record. A provider that records no changes holds none for any Project."""
+
+    @abstractmethod
+    async def record_archive(
+        self,
+        project_id: str,
+        *,
+        expected_version: int,
+        actor: str,
+        reason: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        """Archive a READY Project (SIP-0112 §B.6, FR-16, E.4.5): no new Cycle starts on it, and
+        its record, revisions and history stay. Returns it and whether this replayed an earlier
+        archive under the same key. The caller has read that no work is under way on it.
+
+        Raises:
+            ProjectRegistryReadOnlyError: The registry refuses writes.
+            RegistrationKeyConflictError: The key recorded different content.
+            StaleProjectVersionError: The record is no longer at ``expected_version``.
+            ProjectStateConflictError: The Project isn't READY.
+        """
+
+    @abstractmethod
+    async def record_restore(
+        self,
+        project_id: str,
+        *,
+        commit: str,
+        expected_version: int,
+        actor: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        """Return an ARCHIVED Project to READY at ``commit``, the source's commit its validation
+        reached (FR-16: "Restoring runs validation before returning the Project to READY"). A
+        commit other than the development baseline it was archived at becomes the baseline, as a
+        re-validation's does (E.4.4). Returns it and whether this replayed an earlier restore.
+
+        Raises:
+            ProjectRegistryReadOnlyError: The registry refuses writes.
+            RegistrationKeyConflictError: The key recorded different content.
+            StaleProjectVersionError: The record is no longer at ``expected_version``.
+            ProjectStateConflictError: The Project isn't ARCHIVED.
+        """
+
+    @abstractmethod
+    async def record_update(
+        self,
+        project_id: str,
+        *,
+        changes: Mapping[str, Any],
+        expected_version: int,
+        actor: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        """Change the Project Record's descriptive fields (SIP-0112 E.4.5, §API's
+        version-preconditioned update): ``changes`` names any of ``name``, ``description`` and
+        ``tags``. A change that leaves every field as it is writes nothing. Returns the Project and
+        whether this replayed an earlier update under the same key.
+
+        Raises:
+            ProjectRegistryReadOnlyError: The registry refuses writes.
+            RegistrationKeyConflictError: The key recorded different content.
+            StaleProjectVersionError: The record is no longer at ``expected_version``.
+        """

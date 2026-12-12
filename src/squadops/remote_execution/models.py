@@ -227,6 +227,15 @@ class EvidenceItem:
 
 
 @dataclass(frozen=True)
+class ScriptFrame:
+    """One call below a script error's raising frame, in a file of the request's staged tree
+    (#3517, R5.55): the staged file and the line the tool named."""
+
+    path: str
+    line: int
+
+
+@dataclass(frozen=True)
 class ScriptError:
     """An error the provider read in its tool's own log, raised in a file of the request's
     staged tree (#3200, R5.32).
@@ -242,6 +251,10 @@ class ScriptError:
     line: int
     #: What the tool said, as it said it.
     message: str
+    #: The calls below the raising frame that are files of the staged tree, in the stack's
+    #: order, the caller of the raising frame first (#3517, R5.55). Empty for an error with no
+    #: stack (a compile error), or one whose callers are all outside the tree.
+    frames: tuple[ScriptFrame, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -386,11 +399,7 @@ def result_defects(request: RemoteOperationRequest, result: RemoteOperationResul
         defects.append(f"the operation is {result.status.value} and still returned records")
     if result.status is not OperationStatus.COMPLETED and result.script_errors:
         defects.append(f"the operation is {result.status.value} and still named script errors")
-    for error in result.script_errors:
-        if error.path not in request.source_files:
-            defects.append(
-                f"a script error in {error.path!r}, which the request's staged tree doesn't hold"
-            )
+    defects.extend(_script_error_defects(request, result))
     declared = set(request.scenario.assertions)
     # A scenario that declares none names no criterion's assertion (SIP-0117 R5.47, #3442): only
     # a caller that says so can freeze one, and its provider refuses it for a play.
@@ -424,9 +433,34 @@ def outcomes_by_assertion(
     }
 
 
+def _script_error_defects(
+    request: RemoteOperationRequest, result: RemoteOperationResult
+) -> list[str]:
+    """Each script error, and each call below one (#3517), in a file the staged tree doesn't
+    hold."""
+    defects = []
+    for error in result.script_errors:
+        if error.path not in request.source_files:
+            defects.append(
+                f"a script error in {error.path!r}, which the request's staged tree doesn't hold"
+            )
+        defects.extend(
+            f"a script error's frame in {frame.path!r}, which the request's staged tree "
+            "doesn't hold"
+            for frame in error.frames
+            if frame.path not in request.source_files
+        )
+    return defects
+
+
 def script_error_document(error: ScriptError) -> dict[str, object]:
-    """One script error as a reading's document and the wire carry it."""
-    return {"path": error.path, "line": error.line, "message": error.message}
+    """One script error as a reading's document and the wire carry it. ``frames`` is written
+    only when the error has any, so an error with none reads as it did before #3517, and a
+    document without the key reads as naming none."""
+    document: dict[str, object] = {"path": error.path, "line": error.line, "message": error.message}
+    if error.frames:
+        document["frames"] = [{"path": f.path, "line": f.line} for f in error.frames]
+    return document
 
 
 def reading_unavailable(reading: Mapping | None) -> bool:

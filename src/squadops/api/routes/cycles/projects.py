@@ -24,9 +24,14 @@ from squadops.api.cycle_schemas import (
     IntegrationCheckRequest,
     IntegrationCheckResponse,
     IntegrationCheckRowResponse,
+    ProjectArchiveRequest,
+    ProjectEventResponse,
+    ProjectHistoryResponse,
     ProjectRegistrationRequest,
     ProjectRegistrationResponse,
     ProjectResponse,
+    ProjectRestoreRequest,
+    ProjectUpdateRequest,
     ProjectValidationRequest,
     SourceFileResponse,
     SourceSyncRequest,
@@ -38,6 +43,7 @@ from squadops.api.middleware.auth import require_scopes
 from squadops.api.routes.cycles.mapping import project_to_response
 from squadops.api.runtime.deps import (
     get_campaign_registry,
+    get_cycle_registry,
     get_goal_set_registry,
     get_project_locator_policy,
     get_project_registry,
@@ -50,6 +56,7 @@ from squadops.auth.models import Identity, Scope
 from squadops.campaigns.unintegrated import unintegrated_increments
 from squadops.cycles.models import DerivedProfileNotFoundError
 from squadops.ports.projects.review_request import ReviewRequestFailed
+from squadops.projects.archive import archive_project, request_hash, restore_project
 from squadops.projects.configuration import configure_project
 from squadops.projects.contribution import ContributionRefused, contribute
 from squadops.projects.development_configuration import (
@@ -130,6 +137,99 @@ async def validate_registered_project(
             project_id,
             registry=get_project_registry(request),
             repository=get_source_repository(request),
+            actor=identity.user_id if identity is not None else "anonymous",
+            idempotency_key=body.idempotency_key,
+            tokens=(
+                {project_id: body.token.get_secret_value()}
+                if body.token is not None
+                else get_review_request_tokens(request)
+            ),
+        )
+    except SourceUnavailable as e:
+        raise http_error(502, "SOURCE_UNAVAILABLE", f"{e.reason}: {e}") from e
+    return ProjectRegistrationResponse(
+        project=project_to_response(project),
+        idempotency_key=body.idempotency_key,
+        replayed=replayed,
+    )
+
+
+@router.put("/{project_id}")
+async def update_project(
+    request: Request,
+    project_id: str,
+    body: ProjectUpdateRequest,
+    identity: Identity | None = Depends(require_scopes(Scope.ADMIN_WRITE)),
+) -> ProjectRegistrationResponse:
+    """Change a Project Record's descriptive fields at the version the caller read (SIP-0112
+    E.4.5; §API's "Version-preconditioned Project Record ... update"). A version another change
+    moved past is 409 ``STALE_PROJECT_VERSION``. Its source, owner and lifecycle have their own
+    acts, and its Development Configuration its own revisioned route."""
+    changes = body.changes()
+    if not changes:
+        raise http_error(
+            422, "VALIDATION_ERROR", "an update names at least one of name, description and tags"
+        )
+    project, replayed = await get_project_registry(request).record_update(
+        project_id,
+        changes=changes,
+        expected_version=body.expected_version,
+        actor=identity.user_id if identity is not None else "anonymous",
+        idempotency_key=body.idempotency_key,
+        request_hash=request_hash(
+            "update", project_id, expected_version=body.expected_version, **changes
+        ),
+    )
+    return ProjectRegistrationResponse(
+        project=project_to_response(project),
+        idempotency_key=body.idempotency_key,
+        replayed=replayed,
+    )
+
+
+@router.post("/{project_id}/archive")
+async def archive(
+    request: Request,
+    project_id: str,
+    body: ProjectArchiveRequest,
+    identity: Identity | None = Depends(require_scopes(Scope.ADMIN_WRITE)),
+) -> ProjectRegistrationResponse:
+    """Archive a READY Project (SIP-0112 E.4.5): no new Cycle or Campaign starts on it, and
+    nothing of it is erased. Refused while work is under way on it (409
+    ``PROJECT_HAS_ACTIVE_WORK``, naming the work), or when its record moved past
+    ``expected_version`` (409 ``STALE_PROJECT_VERSION``: read its history, and ask again)."""
+    project, replayed = await archive_project(
+        project_id,
+        registry=get_project_registry(request),
+        cycles=get_cycle_registry(request),
+        campaigns=get_campaign_registry(request),
+        expected_version=body.expected_version,
+        actor=identity.user_id if identity is not None else "anonymous",
+        reason=body.reason,
+        idempotency_key=body.idempotency_key,
+    )
+    return ProjectRegistrationResponse(
+        project=project_to_response(project),
+        idempotency_key=body.idempotency_key,
+        replayed=replayed,
+    )
+
+
+@router.post("/{project_id}/restore")
+async def restore(
+    request: Request,
+    project_id: str,
+    body: ProjectRestoreRequest,
+    identity: Identity | None = Depends(require_scopes(Scope.ADMIN_WRITE)),
+) -> ProjectRegistrationResponse:
+    """Restore an archived Project to READY through validation (SIP-0112 FR-16, E.4.5). A source
+    that can't be reached is a 502, and the Project stays archived."""
+    try:
+        project, replayed = await restore_project(
+            project_id,
+            registry=get_project_registry(request),
+            repository=get_source_repository(request),
+            expected_version=body.expected_version,
             actor=identity.user_id if identity is not None else "anonymous",
             idempotency_key=body.idempotency_key,
             tokens=(
@@ -517,6 +617,30 @@ async def list_syncs(request: Request, project_id: str) -> list[SourceSyncRespon
     """A Project's syncs, oldest first: the drift findings since each baseline (FR-09)."""
     syncs = await get_project_registry(request).source_syncs(project_id)
     return [SourceSyncResponse(document=d) for d in syncs]
+
+
+@router.get("/{project_id}/history", dependencies=[Depends(require_scopes(Scope.CYCLES_READ))])
+async def get_project_history(request: Request, project_id: str) -> ProjectHistoryResponse:
+    """A Project's history (SIP-0112 E.4.5): every change its record took, oldest first, with
+    who made it and under which key. A Project that doesn't exist is a 404."""
+    registry = get_project_registry(request)
+    project = await registry.get_project(project_id)
+    events = await registry.project_history(project_id)
+    return ProjectHistoryResponse(
+        project_id=project_id,
+        record_version=project.record_version,
+        events=[
+            ProjectEventResponse(
+                operation=e.operation,
+                record_version=e.record_version,
+                actor=e.actor,
+                recorded_at=e.recorded_at,
+                idempotency_key=e.idempotency_key,
+                detail=dict(e.detail),
+            )
+            for e in events
+        ],
+    )
 
 
 @router.get("/{project_id}", dependencies=[Depends(require_scopes(Scope.CYCLES_READ))])

@@ -577,3 +577,104 @@ def test_two_frames_of_one_script_are_kept_and_a_line_repeated_three_times_is_co
     assert collapse_repeated_lines(text) == (
         "Script 'Main', Line 3\nScript 'Main', Line 9\nwait 1  [and 2 more like it]\n"
     )
+
+
+# --- a refused repair's own play (#3557) -------------------------------------------------------
+
+_REFUSED_RERUN = TaskResult(
+    task_id="retest-run_001-01-s00-qa.run_remote_operation",
+    status="FAILED",
+    outputs={
+        "validation_result": {
+            "checks": [
+                _row("opens", "failed", "observed 'nil', expected 'True'"),
+                _row("closes", "passed"),
+            ]
+        },
+        "artifacts": [
+            _records(content='{"status": "completed", "run": "the repaired tree"}'),
+            {
+                "name": "console.txt",
+                "content": "map: opened before it was built\n",
+                "media_type": "text/plain",
+                "type": "remote_operation_evidence",
+            },
+        ],
+        "outcome_class": TaskOutcome.SEMANTIC_FAILURE,
+    },
+    error="scenario:open-the-map:opens: observed 'nil'",
+)
+
+
+def _analysing_runner():
+    """A runner whose dispatcher answers the re-run with ``_REFUSED_RERUN`` and every protocol
+    step with a success, recording what each step was handed."""
+
+    def answer(env):
+        if env.task_type == "qa.run_remote_operation":
+            return _REFUSED_RERUN
+        outputs = (
+            {"classification": "work_product", "analysis_summary": "s"}
+            if env.task_type == "data.analyze_failure"
+            else {"correction_path": "abort", "decision_rationale": "r"}
+        )
+        return TaskResult(task_id=env.task_id, status="SUCCEEDED", outputs=outputs)
+
+    return _runner(answer)
+
+
+@pytest.mark.parametrize(
+    ("carry", "shown"),
+    [
+        (
+            ["correction attempt 1: the operation's repair was refused on its re-run: still fails"],
+            True,
+        ),
+        (["correction attempt 1: the setup-failure repair established the setup …"], False),
+    ],
+    ids=["a refused repair", "a repair kept as progress"],
+)
+async def test_the_round_after_a_refused_repair_is_shown_that_repairs_own_play(carry, shown):
+    """#3557, entered at the two calls the live loop makes: the re-run on the repaired tree, then
+    the next round's protocol, handed the play in hand (the one before the repair) as the route
+    loop hands it. Bugs caught: the next analysis read the earlier play's evidence again and
+    never the repaired candidate's (both failed runs of the 2.10 certification's second
+    rehearsal); the re-run's records and console dropped from the vault; or a kept re-run, which
+    is the round's own result already, shown twice."""
+    runner, dispatcher = _analysing_runner()
+
+    await runner.reexecute_operation(
+        "run_001", _CYCLE, _envelope(), REPAIR, 1, profile=_DIAGNOSING, **_STATE
+    )
+    stored = [call.args[0]["type"] for call in runner._store_artifact.call_args_list]
+    await runner.run_correction_protocol(
+        run_id="run_001",
+        cycle=dataclasses.replace(
+            _CYCLE, applied_defaults={"correction_steps": ["analyze", "decide", "repair"]}
+        ),
+        envelope=_envelope(),
+        result=FAILED,
+        correction_attempts=2,
+        correction_budget=3,
+        profile=_DIAGNOSING,
+        signature_state={},
+        repair_rejections=carry,
+        **_STATE,
+    )
+
+    assert stored == ["remote_operation_assertions", "remote_operation_evidence"]
+    analysis = next(e for e in dispatcher.dispatched if e.task_type == "data.analyze_failure")
+    evidence = analysis.inputs["failure_evidence"]
+    # The round's own play is the one before the repair: the tree the repair never reached.
+    assert '"first"' in evidence["rejected_artifacts"][0]["content_snippet"]
+    if not shown:
+        assert "refused_repair_play" not in evidence
+        return
+    refused = evidence["refused_repair_play"]
+    assert (refused["correction_attempt"], refused["repaired_files"]) == (1, ["src/map.py"])
+    assert refused["error"] == "scenario:open-the-map:opens: observed 'nil'"
+    assert [r["name"] for r in refused["rejected_artifacts"]] == [
+        "operation_assertions.json",
+        "console.txt",
+    ]
+    assert "map: opened before it was built" in refused["rejected_artifacts"][1]["content_snippet"]

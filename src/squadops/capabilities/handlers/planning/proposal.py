@@ -49,7 +49,7 @@ from squadops.campaigns.product_routes import (
 )
 from squadops.campaigns.proposed_behaviours import proposal_lines
 from squadops.campaigns.unapproved_proposals import unapproved_lines
-from squadops.capabilities.handlers._plan_authoring import retry_yaml_call
+from squadops.capabilities.handlers._plan_authoring import NothingWritten, retry_yaml_call
 from squadops.capabilities.handlers.base import HandlerEvidence, HandlerResult
 from squadops.capabilities.handlers.context_sections import instruction_sections
 from squadops.capabilities.handlers.planning.base import _PlanningTaskHandler
@@ -482,6 +482,10 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
             handler_name=self._handler_name,
         )
         if accepted is None:
+            if isinstance(last_error, NothingWritten):
+                # #3494: the run ended on answers with nothing in them, whatever an earlier
+                # attempt was refused for.
+                return self._failure(start_time, inputs, f"no proposal was written: {last_error}")
             refused = verdicts[-1].refusals if verdicts else ()
             reasons = "; ".join(f"[{r.kind}] {r.detail}" for r in refused) or last_error
             return self._failure(

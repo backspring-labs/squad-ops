@@ -39,14 +39,18 @@ _NPM_INSTALL_TIMEOUT_S = 600
 #: How long one page's reading may take. A product's page, read in the sandbox, has the same bound
 #: (SIP-0109 §24co).
 DUMP_DOM_TIMEOUT_S = 60
-#: How a page is read (§8.3): headless, its virtual time run for 8 s so the client router has
-#: rendered the view, and the DOM it built written out. The qa role reads a sample application's
-#: pages with these flags, and the sandbox reads a product's with them (SIP-0109 §24co).
+#: The virtual time a page is given before it is read, so its client router has rendered the view.
+#: Virtual time stops while a fetch is pending. One number for both readers below.
+PAGE_VIRTUAL_TIME_MS = 8000
+#: How the qa role reads a sample application's page (§8.3): headless, its virtual time run, and
+#: the DOM it built written out. The sandbox read a product's pages with these flags too (SIP-0109
+#: §24co) until §24fb (#2782): a dumped DOM can't say what a stylesheet hides, so a product's page
+#: is read live by the evaluator's driver, with the same virtual time.
 DUMP_DOM_FLAGS = (
     "--headless",
     "--disable-gpu",
     "--no-sandbox",
-    "--virtual-time-budget=8000",
+    f"--virtual-time-budget={PAGE_VIRTUAL_TIME_MS}",
     "--dump-dom",
 )
 

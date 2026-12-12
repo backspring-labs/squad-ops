@@ -141,7 +141,7 @@ update history and archive/restore are features. Dependencies are in E.4. Game-s
 | a product's package roots declared in its Development Configuration where its tree names none (a Luau product under Script Sync), read by the derivation as package surfaces, with `package_root_missing` for one the tree lacks (H.33) | **shipped** | 2.8 (PR #3135, closing #3134) |
 | a product's reserved paths declared in its Development Configuration, carried on its derived profile, and refused by path at a proposal's rails, both plan gates, an operator's plan at create and delivery (H.35) | **shipped** | 2.8 (PR #3168, closes #3155) |
 | the repository map past its limit folds binary and generated files first and lists every other path, and a task is told which files it names the product doesn't hold (H.36) | **shipped** | 2.8 (PR #3180, closes #3178) |
-| E.4.5 lifecycle completeness: update history, archive/restore, concurrency and conflict recovery (before close; not required in 2.4) | **placed** (the owner, 2026-10-23; then re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): its additional lifecycle operations are new capabilities. The authorization, idempotency and conflict protections already required of existing operations are kept, and concurrency hardening comes into 2.7 only on a concrete defect; then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11): the MacBook lane holds the 2.8 headline, and its files are that lane's; then re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run) | 2.11.0, #2709 |
+| E.4.5 lifecycle completeness: update history, archive/restore, concurrency and conflict recovery (before close; not required in 2.4) | **shipped** (built in 2.11 as history, archive and restore, and the record's update, H.41; before that the owner, 2026-10-23; then re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): its additional lifecycle operations are new capabilities. The authorization, idempotency and conflict protections already required of existing operations are kept, and concurrency hardening comes into 2.7 only on a concrete defect; then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11): the MacBook lane holds the 2.8 headline, and its files are that lane's; then re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run) | 2.11 (PRs #3571, #3577, #3580, closing #2709) |
 | E.4.6 greenfield Project creation at an owner-approved external destination (required, Q34; shipped by the 2.4 cut, G6) | **shipped** | 2.4.0, PR #2584, closes #2412: the greenfield proof ran on the Spark's deploy (`cyc_7bf35ffb4cc5`; `backspring-labs/z_shelfnote#1`, merged as `9bcdc7c0`) and is read in `docs/plans/2-4-0-demonstrations-readout.md`. IR-7, a greenfield Project's first Campaign, waits on H.4 (#2619, 2.5.0), as the integration record says |
 | a Project's declared contribution identity: the request's token checked against it at the forge before anything is pushed, another's refused, and the forge identity recorded beside the caller (H.34, ruled 2026-11-17, not yet built) | **unplaced**, deliberately: the owner ruled the text as drafted (2026-11-17) and placed its build after the 2.8 cut (2026-11-16), for the next line's plan | #3137 |
 | a test-id reader validated on vitest 4, which the first real product's Campaign needs (H.10 reads vitest 2 alone; H.34) | **unplaced**, deliberately: the owner placed it after the 2.8 cut (2026-11-16), for the next line's plan | #3138 |
@@ -4175,3 +4175,71 @@ about the product that nothing in its tree states and its owner declares.
 proposes and the owner approves at a gate is #3444.
 
 **Who ruled.** The owner, in the Spark session on 2026-12-05 (SIP-0117 R5.46).
+
+## H.41 Archive and restore, and a Project's history, as built; FR-13's archive/restore class is served by `admin:write` (2026-12-10; §B.6, FR-13, FR-14, FR-15, FR-16, E.4.5; #2709; the MacBook lane, and the Spark lane for the scope)
+
+**What E.4.5 asked.** Update history, archive/restore, and concurrency and conflict recovery, with any earlier
+mutation already meeting its authorization and idempotency requirements. Before this section the record's events
+had been written append-only since E.4.1 and never read back. No code wrote `ARCHIVED`. `record_version` was
+bumped on every write and compared by none.
+
+**What was built, in the 2.11 plan's order** (concurrency and conflict recovery first):
+- **History** (PR #3571): `GET /api/v1/projects/{id}/history` and `squadops projects history`, the record's events
+  oldest first, each with its operation, the version it left, its actor, time, key and detail.
+- **Archive** (`POST .../archive`, `squadops projects archive`):
+  - A READY Project becomes ARCHIVED at the record version its caller read (`expected_version`), under the
+    caller's idempotency key, with a reason.
+  - `prepare_cycle` already refuses a Cycle on it, which a Campaign's launch goes through too, and a Campaign's
+    creation is refused on it as well.
+  - It is refused while work is under way, naming that work (409 `PROJECT_HAS_ACTIVE_WORK`): a Cycle created,
+    active or paused, or a Campaign past draft and not completed. A Campaign between its Cycles counts, so an
+    archive can't land in the gap and refuse a running Campaign's next launch (the Spark lane's review).
+  - Nothing is aborted or erased (the SIP's §B.6 note).
+- **Restore** (`POST .../restore`, `squadops projects restore`):
+  - It returns an ARCHIVED Project to READY only through validation (FR-16): the source is reached at the base ref,
+    and the sandbox must be able to carry the tree.
+  - A source that can't be reached is a 502, and nothing is written: the Project stays archived.
+  - A commit the source moved to while archived becomes the development baseline, as a re-validation's does
+    (E.4.4), and the event records the previous one.
+- **Conflict recovery:** a version another change moved past is refused (409 `STALE_PROJECT_VERSION`) with the
+  current version. The writer reads what changed in the history and asks again. Both acts are events
+  (migration 1809 widens the operation list).
+
+**FR-13's archive/restore permission class is served by `admin:write`, and no new scope is added.**
+- **The reason** (the Spark lane, which holds the realm, ruling under the owner's grant on 2026-12-10):
+  - every Project administration act already requires `admin:write`;
+  - FR-13 asks that the classes be authorized at the API boundary and be distinguishable, which the route and
+    FR-14's event, with its actor, give;
+  - a `projects:archive` scope would be held by the admin alone, so it would separate nobody from anybody until a
+    Project membership model exists (Q27).
+- **What a new scope would cost now:** four realm files, SIP-0062's list, and every operator client's token in
+  the middle of commissioning, for no change in who can act.
+- **When it changes:** if archive is ever delegated to a principal that doesn't hold `admin:write`, the scope is
+  added then, with the realm, in one PR.
+
+- **Update** (`PUT /api/v1/projects/{id}`, `squadops projects update --expected-version N`): the record's
+  descriptive fields (`name`, `description`, `tags`) at the version read, under a key. Only the fields named change,
+  the event records each one's from and to, and an update that changes nothing writes nothing. Its source, owner and
+  lifecycle keep their own acts, and its Development Configuration its own revisioned route (migration 1810).
+
+**With the update, E.4.5 is built:** history, archive/restore, and concurrency and conflict recovery. A live read on a
+deploy is the issue's remaining done-when.
+
+**The tests.**
+- `tests/unit/cycles/test_api_projects.py::TestArchiveAndRestore` covers:
+  - the version, reason and key reaching the write;
+  - work under way refusing the archive and naming it: a running Cycle, a building Campaign, and a Campaign between
+    its Cycles;
+  - a stale version refused with the current one;
+  - a restore validated first, at the commit reached;
+  - a source that can't be reached leaving the Project archived.
+- `tests/unit/api/test_campaign_routes.py::test_a_campaign_on_an_archived_project_is_refused_at_its_creation`.
+- `tests/integration/cycles/test_postgres_project_registry_integration.py::test_archive_and_restore_are_version_preconditioned_keyed_and_on_the_history`:
+  the precondition, the replay, the state refusal, the restore's baseline and the history, on Postgres.
+- `tests/unit/cli/test_commands_projects.py::TestProjectsArchiveAndRestore` and `TestProjectsUpdate`.
+- `tests/unit/cycles/test_api_projects.py::TestUpdateProject`, and on Postgres
+  `test_an_update_changes_only_the_fields_named_and_records_each_from_and_to`.
+- `tests/unit/projects/test_project_registry_schema.py` holds the operation list to what the registry writes.
+
+**Who ruled:** the MacBook lane for the build, under the owner's word of 2026-12-10 for its 2.11 rows. The Spark
+lane ruled the scope.

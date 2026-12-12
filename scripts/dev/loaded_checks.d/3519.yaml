@@ -1,0 +1,10 @@
+# The MacBook lane's 2.11 fix for #3519, read on the running deploy.
+checks:
+  - id: "3519-a-rerun-needs-the-dispatched-envelope"
+    what: the runtime refuses a played repair's re-run by name when the dispatched envelope is missing, rather than re-running on the base envelope (#3519)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.execution.patch_acceptance import PatchAcceptance
+      print("the dispatched envelope it ran with wasn't handed" in inspect.getsource(PatchAcceptance))
+    expect: "True"

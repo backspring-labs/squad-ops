@@ -577,9 +577,23 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
             yaml_source = ConfigSquadProfile()
             yaml_profiles = await yaml_source.list_profiles()
             yaml_active_id = yaml_source._active_profile_id
-            seeded = await squad_profile.seed_profiles(yaml_profiles, yaml_active_id)
-            if seeded:
-                logger.info("Seeded %d squad profiles from YAML", seeded)
+            seeding = await squad_profile.seed_profiles(yaml_profiles, yaml_active_id)
+            if seeding.seeded or seeding.applied:
+                logger.info(
+                    "Squad profiles from the config file: seeded %s; change applied to %s",
+                    list(seeding.seeded),
+                    list(seeding.applied),
+                )
+            for profile_id, differences in seeding.left.items():
+                # #3504: edited in the registry, so the file's change waits for a person
+                # (`squadops squad-profiles update`). The loaded check names it too.
+                logger.warning(
+                    "Squad profile %s differs from the config file and was left as registered "
+                    "(%s): it was edited in the registry, or seeded before the file's agents "
+                    "were recorded",
+                    profile_id,
+                    ", ".join(differences),
+                )
         except Exception as seed_err:
             logger.warning("YAML seed failed (non-fatal): %s", seed_err)
     else:

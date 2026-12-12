@@ -1,0 +1,25 @@
+# SIP-0109 §24fd (#3494, #3499): a blank answer spends no revision, and calls that used their whole
+# output budget are counted.
+checks:
+  - id: "3494-a-blank-answer-spends-no-revision"
+    what: with two attempts, the strategy agent's authoring loop takes a blank answer, a refused one and then an accepted one, so the blank spent no attempt (SIP-0109 §24fd)
+    container: squadops-nat
+    code: |
+      import asyncio
+      from squadops.capabilities.handlers._plan_authoring import retry_yaml_call
+      replies = iter(["", "```yaml\nok: 0\n```", "```yaml\nok: 1\n```"])
+      async def call(messages, kwargs, **_):
+          return None, next(replies)
+      def read(block):
+          return (block, None) if block == "ok: 1" else (None, "refused")
+      out = asyncio.run(retry_yaml_call(call, {}, "s", "u", read, 2, "check"))
+      print(out[0], out[2])
+    expect: "ok: 1 None"
+  - id: "3494-runtime-counts-calls-at-their-budget"
+    what: the runtime reads a task's count of calls that used their whole output budget, and stores a record with none as it was stored before the count (SIP-0109 §24fd)
+    container: squadops-runtime-api
+    code: |
+      from squadops.cycles.llm_usage import UsageTotals
+      read = UsageTotals.from_dict({"calls": 2, "ended_at_budget": 1, "wrote_nothing": 1})
+      print(read.ended_at_budget, read.wrote_nothing, sorted(UsageTotals(calls=1).to_dict())[:2], "ended_at_budget" in UsageTotals(calls=1).to_dict())
+    expect: "1 1 ['calls', 'completion_tokens'] False"

@@ -6,6 +6,7 @@ import hashlib
 import json
 from unittest.mock import MagicMock, patch
 
+import pytest
 from typer.testing import CliRunner
 
 from squadops.cli import exit_codes
@@ -630,6 +631,35 @@ def test_backlog_prints_each_item_its_label_and_the_next_item(get_client):
         ["—", "B-1", "Record", "accepted (removed in r3)", "prop_a v2 (r2)", "—"],
         ["1", "B-2", "Total", "pending", "—", "—"],
     ]
+
+
+@pytest.mark.parametrize(
+    ("stops", "detail", "why"),
+    [
+        (1, "garden/pruning: no cut: the branch is bare",
+         "a skill stopped its last proposal run (cyc_9): garden/pruning: no cut: the branch is bare"),
+        (2, None,
+         "a skill stopped its last 2 proposal runs (cyc_9): the stop's line wasn't recorded"),
+    ],
+    ids=["one-stop-with-its-line", "two-stops-with-no-line-recorded"],
+)  # fmt: skip
+@patch("squadops.cli.commands.campaigns._get_client")
+def test_backlog_says_why_a_pending_item_has_no_proposal_when_a_skill_stopped_it(
+    get_client, stops, detail, why
+):
+    """SIP-0109 §24fc (#3496). Bug caught: the stops in the body and not on the table, so the
+    command an operator runs still shows a refused item as one nothing has reached."""
+    data = _backlog()
+    data["items"][1] |= {"stops": stops, "stop_detail": detail, "stop_cycle_id": "cyc_9"}
+    get_client.return_value = _client(get=data)
+
+    with patch("squadops.cli.commands.campaigns.print_table") as table:
+        result = runner.invoke(app, ["campaigns", "backlog", "cmp_1"])
+
+    assert result.exit_code == 0, result.output
+    _headers, rows = table.call_args.args
+    assert rows[1] == ["1", "B-2", "Total", "pending", "—", why]
+    assert rows[0][-1] == "—"
 
 
 @patch("squadops.cli.commands.campaigns._get_client")

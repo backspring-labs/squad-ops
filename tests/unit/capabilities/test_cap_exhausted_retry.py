@@ -248,6 +248,55 @@ async def test_a_call_cut_at_the_cap_drops_the_cut_block_and_is_asked_again_with
     assert "cap_truncated handler=" in caplog.text
 
 
+async def test_a_call_cut_while_writing_is_asked_again_with_twice_the_budget(caplog):
+    """Wiring, entered at ``handle`` (#3602). Bug this catches: the second ask given the budget
+    that just cut the file. On the served model that second ask ended at the budget again in 7 of
+    29 builds, since a file that needs most of the budget fits only when the reasoning before it
+    is short."""
+    ctx, calls = _context(_AtCap(_CUT, Termination.LENGTH), _EDIT)
+    with caplog.at_level(logging.WARNING):
+        result = await DevelopmentCorrectionRepairHandler().handle(
+            ctx, {**_inputs(), "agent_model": _SERVED}
+        )
+
+    first, second = (kwargs["max_tokens"] for _messages, kwargs in calls)
+    assert second == 2 * first
+    assert f"This time the budget is {second} tokens." in calls[1][0][-1].content
+    assert {k: v for k, v in calls[1][1].items() if k != "max_tokens"} == {
+        k: v for k, v in calls[0][1].items() if k != "max_tokens"
+    }
+    assert result.success, result.error
+    assert f"cap_truncated_retry handler=development_correction_repair_handler cap={first} " in (
+        caplog.text
+    )
+    assert f"retry_cap={second}" in caplog.text
+
+
+async def test_a_cut_call_that_is_not_given_more_says_the_budget_it_has():
+    """A provider that reports no ending: the token count against the budget asked for is how a
+    cap is read, so the second ask keeps the budget. Bug caught: the fact naming a larger budget
+    the call was not sent with."""
+    ctx, calls = _context(_AtCap(_CUT), _EDIT)
+    await DevelopmentCorrectionRepairHandler().handle(ctx, _inputs())
+
+    first, second = (kwargs["max_tokens"] for _messages, kwargs in calls)
+    assert second == first
+    assert f"This time the budget is {first} tokens." in calls[1][0][-1].content
+
+
+async def test_a_second_ask_cut_at_its_larger_budget_is_not_asked_a_third_time():
+    """Once per call, at either budget. Bugs caught: a budget that doubles again on each cut
+    until the window refuses the call, and the larger ask's cut file taken as written."""
+    ctx, calls = _context(_AtCap(_CUT, Termination.LENGTH), _AtCap(_CUT, Termination.LENGTH))
+    result = await DevelopmentCorrectionRepairHandler().handle(
+        ctx, {**_inputs(), "agent_model": _SERVED}
+    )
+
+    assert [kwargs["max_tokens"] for _messages, kwargs in calls] == [12288, 24576]
+    assert result.success, result.error
+    assert _artifact_names(result) == ["backend/routes.py"]
+
+
 async def test_a_second_cut_is_returned_with_its_closed_blocks_and_never_the_cut_one():
     """Once per call: a second cut is not asked again, and what it wrote before the cut is kept.
     Bug caught: the cut file taken on the last attempt because nothing is left to retry."""

@@ -308,6 +308,50 @@ class ProjectValidationRequest(BaseModel):
     token: SecretStr | None = Field(default=None, min_length=1, max_length=512)
 
 
+class ProjectArchiveRequest(BaseModel):
+    """Archive a READY Project (SIP-0112 E.4.5): no new work starts on it, and nothing of it is
+    erased. ``expected_version`` is the record version the caller read."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    expected_version: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ProjectUpdateRequest(BaseModel):
+    """Change a Project Record's descriptive fields (SIP-0112 E.4.5): at least one of ``name``,
+    ``description`` and ``tags``, at the record version the caller read."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    expected_version: int = Field(ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    tags: list[str] | None = Field(default=None, max_length=50)
+
+    def changes(self) -> dict[str, object]:
+        """The fields named, and nothing else."""
+        return {
+            f: getattr(self, f)
+            for f in ("name", "description", "tags")
+            if getattr(self, f) is not None
+        }
+
+
+class ProjectRestoreRequest(BaseModel):
+    """Restore an archived Project to READY through validation (SIP-0112 FR-16, E.4.5)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    expected_version: int = Field(ge=1)
+    #: The owner's own forge token, for a private repository's fetch in this one act: never
+    #: stored, logged or returned. Absent, the deploy's token for the Project is used, if any.
+    token: SecretStr | None = Field(default=None, min_length=1, max_length=512)
+
+
 class DevelopmentConfigurationRequest(BaseModel):
     """Record a Project's next Development Configuration revision (SIP-0112 §B.5, E.4.2).
     ``expected_revision`` is the current one (0 for the first), so a concurrent recording is
@@ -608,6 +652,27 @@ class SourceSyncResponse(BaseModel):
 
     document: dict[str, Any]
     replayed: bool = False
+
+
+class ProjectEventResponse(BaseModel):
+    """One change to a Project Record (SIP-0112 FR-14, E.4.5)."""
+
+    operation: str
+    record_version: int
+    actor: str
+    recorded_at: datetime
+    idempotency_key: str | None = None
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProjectHistoryResponse(BaseModel):
+    """A Project's history: its record's current version and every change that led to it,
+    oldest first (SIP-0112 E.4.5). A writer refused for a stale version reads what changed
+    here before it tries again."""
+
+    project_id: str
+    record_version: int
+    events: list[ProjectEventResponse]
 
 
 class IntegrationCheckRequest(BaseModel):

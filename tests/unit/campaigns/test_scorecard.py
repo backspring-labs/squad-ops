@@ -94,6 +94,46 @@ def test_the_digest_carries_the_table_from_the_package_alone():
     assert "| 1 | `cyc_359d44170982` | accepted |" in text
 
 
+def _with_spent_budgets(doc: dict, *by_cycle: dict) -> dict:
+    """``doc`` with each given cycle's ``llm_calls`` naming the calls that spent their budget."""
+    doc = copy.deepcopy(doc)
+    for cyc, spent in zip(doc["cycles"], by_cycle, strict=False):
+        [calls] = [i for i in cyc["assessment"]["efficiency"] if i["name"] == "llm_calls"]
+        calls["value"]["output_budget_by_task_type"] = spent
+    return doc
+
+
+def test_the_digest_counts_the_calls_that_spent_their_output_budget_over_every_cycle():
+    """#3494, #3499, at the caller the Campaign's close uses. Bugs caught: only the first cycle
+    read; a task type's counts over two cycles not summed; or the section left out, so the count
+    is taken and nobody is shown it."""
+    author = {"calls": 12, "ended_at_budget": 9, "wrote_nothing": 9}
+    doc = _with_spent_budgets(
+        _PACKAGE,
+        {"strategy.propose_increment": author},
+        {
+            "strategy.propose_increment": author,
+            "qa.test": {"calls": 4, "ended_at_budget": 1, "wrote_nothing": 0},
+        },
+    )
+
+    section = digest(doc).split("## Output budgets")[1].split("\n## ")[0].strip().splitlines()
+
+    assert section == [
+        "- `qa.test`: 1 of 4 calls used their whole output budget; 0 wrote nothing",
+        "- `strategy.propose_increment`: 18 of 24 calls used their whole output budget; "
+        "18 wrote nothing",
+    ]
+
+
+def test_a_campaign_with_no_such_call_says_none_is_recorded():
+    """The edge: a package from before the count, which this stored one is. Bug caught: an empty
+    section, or "none" said of cycles nobody counted."""
+    section = digest(_PACKAGE).split("## Output budgets")[1].split("\n## ")[0].strip()
+
+    assert section == "- no call is recorded as using its whole output budget or writing nothing"
+
+
 def _recovery_doc(shown, own):
     """One increment, and the retry it launched with a brief listing ``shown`` as failed."""
     from squadops.cycles.cycle_assessment import IndicatorState

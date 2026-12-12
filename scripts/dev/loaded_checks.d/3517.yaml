@@ -1,0 +1,11 @@
+# The MacBook lane's 2.11 fix for #3517, read on the running deploy.
+checks:
+  - id: "3517-a-script-error-is-attributed-through-its-changed-caller"
+    what: the runtime attributes a script error raised in an unchanged file through the first changed footprint frame below it (SIP-0117 R5.55)
+    container: squadops-runtime-api
+    code: |
+      from squadops.remote_execution.models import ScriptError, ScriptFrame
+      from squadops.remote_execution.setup_attribution import _site
+      e = ScriptError("src/shared.luau", 4, "m", (ScriptFrame("src/main.luau", 9),))
+      print(_site(e, {"src/main.luau"}, lambda p: True))
+    expect: "ScriptFrame(path='src/main.luau', line=9)"

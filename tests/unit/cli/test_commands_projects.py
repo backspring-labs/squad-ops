@@ -500,3 +500,123 @@ class TestProjectsCheckIntegration:
 
         assert result.exit_code == 1
         assert "every accepted increment" not in result.output
+
+
+class TestProjectsHistory:
+    """SIP-0112 E.4.5 (#2709): ``squadops projects history``."""
+
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_each_change_is_a_row_in_order_under_the_current_version(self, mock_get_client):
+        """Bugs caught: the command reading another route than the history's, or a row dropping
+        the version or the actor an operator reads a conflict by."""
+        mock_get_client.return_value = _mock_client(
+            {
+                "project_id": "prj-tally",
+                "record_version": 2,
+                "events": [
+                    {"operation": "register", "record_version": 1, "actor": "owner",
+                     "recorded_at": "2026-12-10T10:00:00Z"},
+                    {"operation": "contribute", "record_version": 2, "actor": "supervisor",
+                     "recorded_at": "2026-12-10T11:00:00Z"},
+                ],
+            }
+        )  # fmt: skip
+
+        result = runner.invoke(app, ["projects", "history", "prj-tally"])
+
+        assert result.exit_code == 0
+        mock_get_client.return_value.get.assert_called_once_with(
+            "/api/v1/projects/prj-tally/history"
+        )
+        assert "prj-tally at record version 2" in result.output
+        assert result.output.index("register") < result.output.index("contribute")
+        assert "supervisor" in result.output
+
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_an_unknown_project_exits_not_found(self, mock_get_client):
+        mock = MagicMock()
+        mock.get.side_effect = CLIError("not found", exit_codes.NOT_FOUND)
+        mock_get_client.return_value = mock
+
+        result = runner.invoke(app, ["projects", "history", "nope"])
+
+        assert result.exit_code == exit_codes.NOT_FOUND
+
+
+class TestProjectsArchiveAndRestore:
+    """SIP-0112 E.4.5 (#2709): ``squadops projects archive`` and ``restore``."""
+
+    @pytest.mark.parametrize(
+        ("args", "route", "body"),
+        [
+            (["archive", "prj-tally", "--expected-version", "4", "--reason", "retired",
+              "--idempotency-key", "a-1"],
+             "/api/v1/projects/prj-tally/archive",
+             {"idempotency_key": "a-1", "expected_version": 4, "reason": "retired"}),
+            (["restore", "prj-tally", "--expected-version", "5", "--idempotency-key", "r-1"],
+             "/api/v1/projects/prj-tally/restore",
+             {"idempotency_key": "r-1", "expected_version": 5}),
+        ],
+        ids=["archive", "restore"],
+    )  # fmt: skip
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_each_act_posts_its_version_and_key(self, mock_get_client, args, route, body):
+        """Bugs caught: the expected version or the key not reaching the route, so a retry
+        applies twice or a stale archive lands."""
+        mock = MagicMock()
+        mock.post.return_value = {
+            "project": {"project_id": "prj-tally", "lifecycle_status": "ARCHIVED",
+                        "record_version": 5},
+            "idempotency_key": body["idempotency_key"],
+        }  # fmt: skip
+        mock_get_client.return_value = mock
+
+        result = runner.invoke(app, ["projects", *args])
+
+        assert result.exit_code == 0, result.output
+        mock.post.assert_called_once_with(route, json=body)
+
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_a_refusal_exits_with_its_code_and_names_the_key(self, mock_get_client):
+        mock = MagicMock()
+        mock.post.side_effect = CLIError("STALE_PROJECT_VERSION", exit_codes.CONFLICT)
+        mock_get_client.return_value = mock
+
+        result = runner.invoke(
+            app, ["projects", "archive", "prj-tally", "--expected-version", "1", "--reason", "x",
+                  "--idempotency-key", "a-1"],
+        )  # fmt: skip
+
+        assert result.exit_code == exit_codes.CONFLICT
+        assert "a-1" in result.output
+
+
+class TestProjectsUpdate:
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_only_the_fields_given_are_sent_with_the_version(self, mock_get_client):
+        """SIP-0112 E.4.5. Bug caught: an unset field sent as empty, erasing it."""
+        mock = MagicMock()
+        mock.put.return_value = {
+            "project": {"project_id": "prj-tally", "lifecycle_status": "READY",
+                        "record_version": 4},
+            "idempotency_key": "u-1",
+        }  # fmt: skip
+        mock_get_client.return_value = mock
+
+        result = runner.invoke(
+            app, ["projects", "update", "prj-tally", "--expected-version", "3", "--tag", "a",
+                  "--tag", "b", "--idempotency-key", "u-1"],
+        )  # fmt: skip
+
+        assert result.exit_code == 0, result.output
+        mock.put.assert_called_once_with(
+            "/api/v1/projects/prj-tally",
+            json={"idempotency_key": "u-1", "expected_version": 3, "tags": ["a", "b"]},
+        )
+
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_an_update_naming_no_field_is_refused_before_it_is_sent(self, mock_get_client):
+        result = runner.invoke(app, ["projects", "update", "prj-tally", "--expected-version", "3"])
+
+        assert result.exit_code == exit_codes.VALIDATION_ERROR
+        mock_get_client.assert_not_called()

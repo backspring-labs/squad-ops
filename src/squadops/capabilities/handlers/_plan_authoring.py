@@ -198,6 +198,12 @@ async def contract_surface_sections(renderer: Any, inputs: dict[str, Any]) -> st
     )
 
 
+class NothingWritten(str):
+    """``retry_yaml_call``'s ``last_error`` when the loop ended because the model wrote nothing,
+    apart from one that ended on a refused answer (#3494). A caller that words its failure by
+    the last refusal reads the type, so the failure doesn't name a refusal that wasn't the end."""
+
+
 async def retry_yaml_call(
     call: Callable[..., Awaitable[tuple[Any, str]]],
     chat_kwargs: dict[str, Any],
@@ -226,6 +232,14 @@ async def retry_yaml_call(
     in a module-level function rather than on a handler, so it takes the sequence
     as a callable instead of reaching for the port itself — which is what left it
     recording nothing at all until #1206.
+
+    **An answer with nothing in it spends no attempt (#3494).** There is nothing to revise, and
+    a correction about a missing block tells the model nothing it can act on: in the 2.10
+    certification's counted Campaign 18 of the proposal author's 24 calls spent their whole
+    output budget reasoning, and each pair cost one of its three revisions that way. Such an
+    answer is asked again as it was asked. ``call`` has already asked once more with a larger
+    budget where the budget ran out, so each is two calls. The loop takes ``max_attempts`` of
+    them at most, then ends with a ``NothingWritten`` error.
     """
     messages: list[ChatMessage] = [
         ChatMessage(role="system", content=system_prompt),
@@ -234,7 +248,10 @@ async def retry_yaml_call(
     last_yaml: str | None = None
     last_error: str | None = None
 
-    for attempt in range(1, max_attempts + 1):
+    attempt = 0
+    blank = 0
+    while attempt < max_attempts:
+        attempt += 1
         try:
             _, content = await call(
                 messages, chat_kwargs, shape_label=handler_name, attempt=attempt
@@ -251,6 +268,27 @@ async def retry_yaml_call(
             if attempt >= max_attempts:
                 return None, last_yaml, last_error
             messages = messages[:2]
+            continue
+
+        if not (content or "").strip():
+            blank += 1
+            logger.warning(
+                "%s: answer %d of attempt %d/%d wrote nothing; it spends no attempt (#3494)",
+                handler_name,
+                blank,
+                attempt,
+                max_attempts,
+            )
+            if blank >= max_attempts:
+                return (
+                    None,
+                    last_yaml,
+                    NothingWritten(
+                        f"the model wrote nothing in {blank} answers, each asked again as it was "
+                        f"asked; {attempt - 1} of {max_attempts} attempts were spent"
+                    ),
+                )
+            attempt -= 1
             continue
 
         # Each handler tells us which filename to expect via the

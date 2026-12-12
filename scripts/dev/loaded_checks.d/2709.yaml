@@ -1,0 +1,10 @@
+# The MacBook lane's 2.11 fix for #2709, read on the running deploy.
+checks:
+  - id: "2709-a-projects-history-archive-restore-and-update"
+    what: the runtime serves a Project's history, archive, restore and version-preconditioned update (SIP-0112 E.4.5, H.41)
+    container: squadops-runtime-api
+    code: |
+      from squadops.projects.archive import archive_project, restore_project
+      from squadops.ports.cycles.project_registry import ProjectRegistryPort
+      print(sorted(m for m in ("project_history", "record_archive", "record_restore", "record_update") if hasattr(ProjectRegistryPort, m)))
+    expect: "['project_history', 'record_archive', 'record_restore', 'record_update']"

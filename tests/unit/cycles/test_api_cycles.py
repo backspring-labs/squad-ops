@@ -661,6 +661,65 @@ class TestCancelCycle:
         # would rewrite what happened (the #522 edge is for the orchestrator).
         mock_cycle_registry.cancel_run.assert_awaited_once_with("run_001")
 
+    @pytest.mark.parametrize(
+        ("statuses", "end", "recorded"),
+        [
+            (["completed"], None, True),
+            (["completed", "paused"], "run_paused", True),
+            (["completed"], "run_not_terminal", True),
+            (["completed", "running"], None, False),
+            (["completed"], "gate_rejected", False),
+            ([], None, False),
+        ],
+        ids=[
+            "between workloads",
+            "a paused run, its loop ended",
+            "an ending that wasn't one",
+            "a run still running owes its own",
+            "an ending recorded before the cancel stands",
+            "never started",
+        ],
+    )
+    def test_a_cycle_cancelled_between_workloads_records_its_ending(
+        self, client, mock_cycle_registry, statuses, end, recorded
+    ):
+        """#3265, entered at the cancel route (a Campaign's abort calls the same path). Bugs
+        caught: a cycle cancelled while no run ran left with no ending (17 such cycles on the
+        Spark's deploy, 2026-11-26), or one recorded over a running run's own ending or over an
+        ending the cycle reached before the cancel (#3201)."""
+        from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
+        from squadops.cycles.models import Run
+
+        mock_cycle_registry.list_runs.return_value = [
+            Run(
+                run_id=f"run_00{n}",
+                cycle_id="cyc_001",
+                run_number=n,
+                status=status,
+                initiated_by="api",
+                resolved_config_hash="x",
+            )
+            for n, status in enumerate(statuses)
+        ]
+        mock_cycle_registry.get_cycle_end.return_value = (
+            RecordedEnd("cyc_001", "run_000", CycleStopReason(end)) if end else None
+        )
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles/cyc_001/cancel")
+
+        assert resp.status_code == 200
+        if not recorded:
+            mock_cycle_registry.record_cycle_end.assert_not_awaited()
+            return
+        (written,), _ = mock_cycle_registry.record_cycle_end.await_args
+        last = f"run_00{len(statuses) - 1}"
+        assert written == RecordedEnd(
+            "cyc_001",
+            last,
+            CycleStopReason.CYCLE_CANCELLED,
+            f"cancelled after run {last} ended {statuses[-1]}",
+        )
+
     def test_cancel_releases_leases_across_every_run(
         self, client, mock_cycle_registry, monkeypatch
     ):

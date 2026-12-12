@@ -22,7 +22,15 @@ from adapters.llm.script_positions import InProcessScriptPositions
 from squadops.api.runtime import record_deploy as recorder
 from squadops.campaigns.box import EngineReading, Model, box_quietness
 from squadops.campaigns.box_reading import declared_models
-from squadops.cycles.deploy_record import DeployFactsError, DeployRecord, ModelWeights, ServiceImage
+from squadops.cycles.deploy_record import (
+    DeployFactsError,
+    DeployRecord,
+    ModelWeights,
+    ProfileVersion,
+    ServiceImage,
+)
+from squadops.cycles.lifecycle import compute_profile_snapshot_hash
+from squadops.cycles.models import AgentProfileEntry, SquadProfile
 from squadops.llm.models import ModelInfo
 
 NOW = datetime(2026, 9, 29, 23, 0, tzinfo=UTC)
@@ -39,11 +47,25 @@ FACTS = {
 }
 
 
+def _profile(profile_id: str, version: int, agents: list[tuple[str, bool]]) -> SquadProfile:
+    return SquadProfile(
+        profile_id=profile_id,
+        name=profile_id,
+        description="",
+        version=version,
+        agents=tuple(
+            AgentProfileEntry(f"agent-{i}", "dev", model, on, {}, ("dev",))
+            for i, (model, on) in enumerate(agents)
+        ),
+        created_at=NOW,
+    )
+
+
 def _profiles(*models_by_profile: list[tuple[str, bool]]):
+    """A registry holding one profile per list, ``squad-0`` (version 1) onwards."""
     port = AsyncMock()
     port.list_profiles.return_value = [
-        SimpleNamespace(agents=[SimpleNamespace(model=m, enabled=on) for m, on in agents])
-        for agents in models_by_profile
+        _profile(f"squad-{i}", i + 1, agents) for i, agents in enumerate(models_by_profile)
     ]
     return port
 
@@ -91,6 +113,57 @@ async def test_the_record_holds_each_service_and_each_named_models_weights():
         ModelWeights("qwen3.6:27b", None, served=True),  # served, with no digest reported
         ModelWeights("qwen3.8:27b", "22130167c4c2", served=True),
     )
+
+
+async def test_the_record_names_each_registered_profiles_version_and_the_ref_a_cycle_stores(capsys):
+    """#3504: the file a deploy was built from doesn't say which version of a profile ran, since
+    a profile is edited in the registry and a start applies the file's changes. Bugs caught: the
+    file's version recorded in place of the registry's; a ref a cycle's own can't be matched to;
+    the profiles in the registry's order, so two records of one state differ."""
+    edited = _profile("roblox", 3, [("qwen3.8:27b", True)])
+    seeded = _profile("lite", 1, [("qwen2.5:7b", True)])
+    profiles = AsyncMock()
+    profiles.list_profiles.return_value = [edited, seeded]
+    registry = MemoryDeployRegistry()
+
+    record = await recorder.record_deploy(
+        FACTS, registry=registry, profiles=profiles, llm=_llm([]), instances=[], now=NOW
+    )
+
+    assert record.squad_profiles == (
+        ProfileVersion("lite", 1, compute_profile_snapshot_hash(seeded)),
+        ProfileVersion("roblox", 3, compute_profile_snapshot_hash(edited)),
+    )
+    assert (await registry.latest()).squad_profiles == record.squad_profiles
+
+
+@pytest.mark.parametrize(
+    ("registered", "said"),
+    [
+        ([("lite", 1), ("roblox", 3)], "squad profiles: lite v1, roblox v3"),
+        ([], "squad profiles: none registered"),
+    ],
+    ids=["two-profiles", "an-empty-registry"],
+)
+def test_the_command_prints_each_profiles_version_for_the_deploys_log(
+    monkeypatch, capsys, registered, said
+):
+    """The deploy script's log is where a person reads a deploy. Bug caught: the versions held
+    only in the row, so the difference between two deploys is a database query."""
+    record = DeployRecord(
+        "dep_0123456789ab", NOW, "rebuild_and_deploy.sh all", None,
+        (ServiceImage("runtime-api", "sha256:api", "7acc2bc1"),), (),
+        squad_profiles=tuple(ProfileVersion(p, v, "0" * 64) for p, v in registered),
+    )  # fmt: skip
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(FACTS)))
+
+    async def _recorded(facts):
+        return record
+
+    monkeypatch.setattr(recorder, "_compose_and_record", _recorded)
+
+    assert recorder.main() == 0
+    assert said in capsys.readouterr().out
 
 
 async def test_a_tensorfold_deploy_records_its_served_weights_and_what_it_does_not_serve():

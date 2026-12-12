@@ -140,6 +140,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a Campaign on a repository-backed Project, point 4: upstream moving. The branch is rebased onto the commit and revision its Project reconciled, its head verified by the product's checks, a pending repair or retry superseded as `upstream_moved` (D10), the conflict and regression escalations, and the ref's follow (§24bv point 4, §24cd points 2–5, §24cm) | **shipped**, with §24cd point 5's frozen bundles at the rebase run by #2774's `frozen_on_runner` (§24cm item 11) | 2.5.0, PR #2770 |
 | a Campaign on a repository-backed Project, the supervisor's review-request push: the campaign branch pushed as `squadops/<campaign>` with the supervisor's own token, leased on the last push and refused over a branch someone else moved (§24ci (b), §24cn) | **shipped** | 2.5.0, PR #2772 |
 | a Campaign on a repository-backed Project, point 3's route rendering on a product: the profile's client routes rendered on the candidate, started in the sandbox from contract 7's start, read by the evaluator image's Chromium and judged by their views' root anchors (§24bv point 3, §24cl item 6, §24co; SIP-0102 §11k) | **shipped** | 2.5.0, PR #2777 |
+| a product's page is read live, so a test id on an element a stylesheet hides isn't counted as rendered: §24co item 13's unjudged case (§24fb) | **shipped** | 2.11, PR #3592, closes #2782 |
 | a page criterion on a repository-backed change request names its view's anchor (required on a page the change adds, refused on one the profile judges), and a route the request adds is judged by it, so it can hold; an added page whose path needs a seed is refused, and a dev repair keeps the anchors (§24co item 11's remainder, §24cp items 1–5) | **shipped** | 2.5.0, PR #2780, closes #2779 |
 | a seed for a page a repository-backed change request adds whose path has a parameter, so it can be read instead of refused (§24cp item 5) | **placed** (re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): a design change to §7.2's change request, which needs its own design and an outside review; until then the refusal stands. Then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11), for the same reason. Then re-placed from 2.10 by the owner's ruling of 2026-12-06, in the Spark session ("Agree on all", to the Spark lane's recommendation to move it to 2.11): 2.10 is a game-development line, what is left of it goes to the certification, and the item still needs its own design and an outside review) | 2.11.0, #2781 |
 | a Campaign's contribution carries no SquadOps scenario file into the product: the files the framework places under its scenario directory (#3044) are left out of the review request, and the Campaign's replay of earlier criteria reads them from its own record (the owner's ruling of 2026-12-06, which applies SIP-0117 R5.46's rule to these files) | **shipped** | 2.10 (PR #3476; closed #3468, by the readings §24es records) |
@@ -164,7 +165,10 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a cycle a skill stopped (SIP-0116 §17o), a proposal run's included, abandoned at row 20, counted toward no unaccepted limit, for a proposal shown the skill's line from the run's terminal decision (§24dz) | **shipped** | 2.8.0, PR #3133, refs #3041 |
 | cycles a skill stopped in a row hold the launch at the second, paused by `skill_stops_in_row`, so an item a skill's rule refuses isn't proposed until the cycles run out (§24ev) | **shipped** | 2.10 (PR #3506; refs #3496) |
 | a `skill_stopped` ending records the skill and the line it stopped on, carried on the decision row and quoted in the pause's question (§24ew) | **shipped** | 2.10 (PR #3507; refs #3496) |
+| a stopped proposal run's decision row names the backlog item it was written for, and the backlog's view says so on that item while it is pending (§24fc) | **shipped** | 2.11, PR #3596, closes #3496 |
+| an answer with nothing in it spends none of the proposal run's revisions, and a Campaign's digest counts the calls that used their whole output budget (§24fd) | **shipped** | 2.11 (PR #3597; refs #3494, #3499) |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
+| a cycle cancelled between workloads records `cycle_cancelled`, and a Campaign isn't told it (§24ey) | **shipped** | 2.11 (PR #3567, closing #3265) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -8325,6 +8329,54 @@ scopes already written; the second counted Campaign's preparation made the cost 
 owner is told in that day's report.
 
 
+### 24ey. A cycle cancelled between workloads records its ending, and a Campaign isn't told it (2026-12-10, §12a; #3265)
+
+**What §12a reads.** Every way a cycle ends is on record, before its Campaign is told. A cycle cancelled while a run is
+running ends that run cancelled, and `execute_cycle` records `run_cancelled`.
+
+**What main did.** A cycle cancelled while none of its runs was queued or running ends no run, so nothing was
+recorded. The usual way there is a Campaign's abort while its cycle waits at a gate between workloads. The cycle read
+`cancelled` with `recorded_ending: null`, the ledger gave it no ending, and the control log had no ending row: 17 cycles
+on the Spark's deploy on 2026-11-26 (`read_cycle_views.py`, #3264). The same held for a cycle whose last record was
+`run_paused` or `run_not_terminal`, which aren't endings.
+
+**What changed.**
+- **A new ending, `cycle_cancelled`,** recorded by the one cancel path (`cancel_cycle_by_the_existing_path`, which the
+  cycle route and a Campaign's abort both call). Its status is `cancelled`, and its `detail` names the last run and how
+  it ended. Migration 2204 replaces the stop-reason CHECK list with it added.
+- **It is recorded only when no ending covers the cancel** (`lifecycle.ending_owed_at_cancel`):
+  - no run is queued or running. A paused run's loop has already ended, so it counts as none;
+  - the cycle has no ending that is one: none recorded, or only `run_paused` or `run_not_terminal`. A cycle that ended
+    before the cancel keeps its ending (#3201);
+  - the cycle has a run, which the ending names as its last. A cycle with none was never started.
+- **It is written before the cancel cancels any run,** from the runs as they stood. A failure to write it is logged and
+  never blocks the cancel; the cycle then reads as it did before.
+- **A Campaign isn't told it** (`progress._NOT_HEARD`). The ending is the cancel's, not one the cycle reached:
+  - after a Campaign's own abort, the Campaign has already ended;
+  - after an operator's cancel of the cycle, the act is the operator's, and it is on the record as theirs.
+
+  Before this the Campaign heard nothing of either, and it hears nothing still. A decision would read the cycle's last
+  completed run as assessed, and the Campaign would move on from a cycle an operator cancelled. The re-hearing at
+  startup (`rehear_ended`) reads the same rule.
+
+**What doesn't change.** No earlier cycle is rewritten: the 17 keep their reading. A cycle cancelled while a run runs
+records `run_cancelled` as before. The two `group_run` cycles #3265 also names (an ending `run_not_terminal` then a
+cancel, and a completed cycle with no end record) are read the same way now: the first records `cycle_cancelled` at
+its next cancel, and the second isn't a cancel's to record.
+
+**Tests.**
+- `tests/unit/cycles/test_api_cycles.py::TestCancelCycle::test_a_cycle_cancelled_between_workloads_records_its_ending`
+  enters at the cancel route with six shapes: between workloads, a paused run, an ending that wasn't one, a run still
+  running, an ending recorded before the cancel, and a cycle never started. On main's code the three that should
+  record fail.
+- `tests/unit/cycles/test_cycle_status_reading.py::test_a_cycle_cancelled_between_workloads_reads_cancelled_by_its_recorded_ending`:
+  the reading is `cancelled`, with no conflict against the cycle's own cancel flag.
+- `tests/unit/campaigns/test_progress.py::test_a_cycle_that_can_still_continue_is_not_decided`: a `cycle_cancelled`
+  ending isn't decided.
+- `tests/unit/cycles/test_cycle_ends.py` holds the migration's CHECK list to the stop reasons.
+
+**Who ruled.** The MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows (the 2.11 plan's §3, P0). The
+ending's name is new vocabulary; the Spark lane reads this section on the PR.
 ### 24ez. The seeded rule number is wrong only where the engine runs it (2026-12-10, §24ep; #3452, #3491)
 
 **What changed.** §24ep's fault raised the rule's number by one outright. It now writes the number as an expression:
@@ -8438,3 +8490,167 @@ by reading, while #2783 was built.
 **Who ruled.** The Spark lane, under the 2.11 plan (§3, P1; D9, the owner, 2026-12-10, has it assessed at the gate as
 a prerequisite of the unattended brownfield exercise). It changes what a proposal is shown, so it merges after the
 outside review SIP-0112 H.12 requires.
+
+### 24fb. A product's page is read live, so an anchor a stylesheet hides isn't read as rendered (2026-12-10, §24co items 5, 12 and 13, §8.3; #2782)
+
+**What §24co item 13 left unjudged.** A product's client routes were read from Chromium's `--dump-dom`. The dump is
+the markup the page built, and in it an element a stylesheet hides can't be told from a shown one: a class whose rule
+says `display: none`, a media query, a hiding rule on a parent. So a route whose root anchor sat on such an element
+read held. Item 13 named it as not judged, and filed it for the next evaluator tag.
+
+**What changes.** The evaluator's driver reads the page live (`infra/evaluator/route_reading.mjs`):
+- it opens the route's URL and gives the page the same 8 s of virtual time the dump gave it, which stops while a
+  fetch is pending (`Emulation.setVirtualTimePolicy`, what `--virtual-time-budget` sets);
+- it asks the page which test ids are on an element it shows: one with a box that isn't `visibility: hidden` or
+  `collapse` (`checkVisibility`), an element with `display: contents` showing what its parent shows;
+- it writes out the markup too, with the URL the navigation ended at and the document's status.
+
+**An id counts when both readings count it.** The runner reads the markup by its one rule, unchanged
+(`route_rendering.view_anchors`: not in a `<template>` or a `<noscript>`, no `hidden`, no `aria-hidden="true"`, no
+inline hiding style), and keeps an id only when the live page shows it as well. So a page can only lose an id to the
+live reading, never gain one. An id the markup carries on an element the page doesn't show is recorded as `hidden`
+on the route's reading and its record.
+
+**A broken route says the element is there.** Where a route's root anchor is in the markup and hidden, its detail
+reads "its view's root anchor … is on the page, on an element the page doesn't show: a stylesheet's rule hides it or
+one of its parents", so a repair looks at what hides it and not for a missing element.
+
+**What follows for an id the page hides.** It is no longer among the ids a page carried, so it isn't recorded in the
+accepted-page inventory (§24dq) and isn't held against a later page. That is consistent: a later page that names it,
+and is never built, shows the fallback's view with the id still hidden, and reads broken.
+
+**The final URL and the status are recorded, not judged.** A single-page app answers 200 with its index for any
+path, so they are evidence only for a server-rendered route. Fallbacks and redirects are still read broken by the
+root-anchor rule (item 13).
+
+**Not judged, by choice.** `opacity: 0` (a fade that hasn't finished would fail a correct page), an element scrolled
+or positioned off the viewport, one covered by another, and one with no size. Each is named here so the next reader
+doesn't take the reading for more than it is.
+
+**Not changed.** The qa role's reading of a sample application's pages, which still dumps the DOM in the agent's
+image (`route_rendering.DUMP_DOM_FLAGS`): that image carries no driver. Both readings give a page the same virtual
+time, from one constant (`PAGE_VIRTUAL_TIME_MS`).
+
+**The evaluator's tag moves to `-12`.** Lighthouse, axe, ruff, ESLint, the packages and the Chromium pin are `-11`'s,
+and so is every page reading and lint reading. What a route reads as changes, so the series is a new one.
+
+**The evidence.** Read on the Spark, 2026-12-10, with the image built from this change, against one page with an
+element hidden each way:
+
+| the element | the dump (`-11`) | read live (`-12`) |
+|---|---|---|
+| a class whose rule says `display: none` | counted | not counted |
+| a parent's class with `display: none` | counted | not counted |
+| `visibility: hidden` from a class | counted | not counted |
+| a media query's `display: none` | counted | not counted |
+| the `hidden` attribute | not counted | not counted |
+| inside a `<template>` | not counted | not counted |
+| `display: contents`, and its child | counted | counted |
+| `opacity: 0` | counted | counted |
+| added by a 3 s timer; added after a fetch | counted | counted |
+| added by a 20 s timer | not counted | not counted |
+
+Nothing is counted live that the dump didn't count. The live read took about one second.
+
+**Tests.**
+- `tests/unit/sandbox/test_scenario_runner_routes.py`: entered at `evaluate_tree`. An id counts only where the
+  markup and the live page both show it; the driver's error, an older driver's answer and a cut-off answer each
+  leave the page unread with why; the reading crosses the wire, and an older service's answer reads as before.
+- `tests/unit/campaigns/test_product_routes.py::test_a_route_whose_anchor_a_stylesheet_hides_is_broken_and_says_the_element_is_there`
+  enters at `DeclaredStartRoutes.render`, the renderer acceptance calls.
+- The in-page reading itself has no unit test: it runs in a browser. The table above is its test, taken by hand.
+
+**Who ruled.** The Spark lane, under the 2.11 plan (§3, P1; D9, the owner, 2026-12-10, has it assessed at the gate as
+a prerequisite of the unattended brownfield exercise). The fix is the one the outside review of #2777 and §24co item
+13 named.
+
+### 24fc. A stopped proposal run names its backlog item, and the backlog says so (2026-12-11, §24ev, §24ew, §24cy; SIP-0115 §4; #3496)
+
+**What §24ew left.** A proposal run a skill stops submits no proposal, so it names no backlog item. The backlog's view
+showed that item `pending` with nothing said: an item two runs had refused read the same as one no run had reached.
+The pause's question (§24ew) says the stop was for "the backlog's next item", which is true only while the goal set's
+order is unchanged.
+
+**What changes.**
+- **The decision's row names the item.** Where a cycle ends `skill_stopped` on a Campaign that works from a goal
+  set, and the cycle submitted no proposal, its row carries `stopped_for_item`: the backlog's next item as the
+  decision reads it. A stopped run submits nothing, so that is the item the run was shown.
+- **A cycle that did submit its proposal carries no such key.** Its item was named by the proposal, and the stop is
+  that proposal's own ending (row 20 abandons it, as before).
+- **The backlog's view reads it back.** An item carries `stops` (the runs in a row a skill stopped, up to the log's
+  last decision), `stop_detail` (the skill and line the last one stopped on, §24ew's) and `stop_cycle_id`. A cycle
+  that ended any other way ends the row, which is how the Campaign's own count reads it (§24ev). The owner's resume
+  doesn't.
+- **The route and the CLI show it.** `GET /api/v1/campaigns/{id}/backlog` carries the three fields, and
+  `squadops campaigns backlog` prints "a skill stopped its last 2 proposal runs (cycle): skill: line" in the item's
+  `Why` column.
+
+**What doesn't change.**
+- **The item stays `pending`.** A stop abandons nothing: §24ev's pause holds the next proposal for the owner, who
+  changes or drops the item in the goal set, or resumes. The view now says why the item has no proposal.
+- **What a proposal is shown.** The proposer's input carries each item's `label` and `reason`, and neither changes.
+  The stop reaches the next proposal by the prior cycle's brief, as §24dz has it.
+- **A row written before this section** names no item, and its stop is given to no item: the next item now may not
+  be the one it was written for.
+
+**The other two parts #3496 left open, and how each stands.**
+- *A proposal that isn't stopped has no valid move on such an item* (the rail `gap_on_main_outcome` and the gate's
+  bar). The skill's stop is the valid move, by design (SIP-0116 §17ae): nothing else is added.
+- *An item is proved reachable before it is registered.* This is the rule of preparation in the 2.11 plan (§2): each
+  item's route to its main outcome is played on the baseline before the goal set is registered. It is a rule for
+  whoever prepares the goal set, not a check in code, and it is deliberately not built.
+
+**Tests.**
+- `tests/unit/campaigns/test_progress.py::test_a_stopped_proposal_runs_decision_names_the_item_it_was_written_for`
+  enters at `CycleCompletion.end`, as the live loop calls it, and reads the view the route shares.
+  `test_a_cycle_that_submitted_its_proposal_is_not_a_stopped_proposal_run` is the edge.
+- `tests/unit/campaigns/test_backlog.py`: the stops stand only while they are the latest endings and the item is
+  pending, and a row from before this section gives none.
+- `tests/unit/api/test_campaign_backlog_route.py` and `tests/unit/cli/test_commands_campaigns.py`: the fields reach
+  the body and the table.
+
+**Who ruled.** The Spark lane, under the 2.11 plan (§2: #3496 is complete before exercise C is pre-registered).
+
+### 24fd. An answer with nothing in it spends no revision, and the calls that spent their output budget are counted (2026-12-11, §9.1; SIP-0108 §4.1, §4.4; #3494, #3499)
+
+**What was found.** In the 2.10 certification's counted Campaign the proposal author made 24 calls on one backlog
+item, and 18 used their whole output budget reasoning and wrote nothing (#3494). A call like that is asked again
+once (1.8.2 item 2), since 2.10 with twice the budget (#3498). Where the second call wrote nothing either, the pair
+cost the author one of §9.1's revisions, with the correction "No `change_request.yaml` block was found", which
+tells it nothing it can act on. And the 18 of 24 was read from a container's log, by hand.
+
+**What changes.**
+- **A blank answer spends no revision.** In the loop the proposal run shares with the plan's authoring tasks
+  (`retry_yaml_call`), an answer with no text is asked again as it was asked: the same messages, with no
+  correction. A revision is spent only on an answer that was read.
+- **It is bounded by the same number.** A task takes as many blank answers as it has attempts
+  (`proposal_max_attempts`), then fails. The failure says "no proposal was written: the model wrote nothing in N
+  answers", whatever an earlier attempt was refused for. The cycle still ends `proposal_failed` (§10), as before.
+- **Each call is counted.** A task's usage (SIP-0108 §4.1) carries `ended_at_budget`, the calls that used their
+  whole output budget, and `wrote_nothing`, the calls whose answer had no text. Both sum by task type on the run.
+- **A cycle's assessment names them.** The `llm_calls` indicator carries `output_budget_by_task_type` for each task
+  type with such a call.
+- **A Campaign's digest counts them** over every cycle, in a section "Output budgets". A proposal run that never
+  reaches the gate has no row in the increments' table, and that is where the counted Campaign spent its calls.
+
+**What doesn't change.**
+- **What the author is shown.** A blank answer is asked again with the prompt it already had.
+- **A stored record.** The two counts are left out of a usage record when they are zero, so a record from before
+  them stores again unchanged and no assessment's evidence identity moves. A reader therefore says "none is
+  recorded", never "none", of a Campaign whose cycles ran before this section.
+
+**Deliberately not built here.**
+- *A budget per task type from measured calls* (#3499's first part). The count above is by task type and is a sum.
+  A budget from a high percentile needs each call's own size, which no record holds yet. #3499 stays open for it.
+- *A second call that can't spend its budget the same way* (reasoning off or bounded). The replay in #3494 found
+  that with reasoning off the author's requests were written and none was approvable.
+
+**Tests.**
+- `tests/unit/capabilities/test_strategy_propose_increment.py`, entered at `handle()`: a blank answer between a
+  refusal and an accepted revision costs nothing and is asked again with the same prompt; an author that writes
+  nothing stops and says so; and with the real ledger, four calls at their budget are four counted.
+- `tests/unit/cycles/test_llm_usage.py`, `test_cycle_assessment.py` and `tests/unit/campaigns/test_scorecard.py`:
+  the counts, the stored shape, the indicator and the digest's section.
+
+**Who ruled.** The Spark lane, under the 2.11 plan (§3: #3494 and #3499, P1). #3494 named both as what to decide
+after the counted run's window.

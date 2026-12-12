@@ -14,6 +14,7 @@ from squadops.cycles.models import (
     ProfileValidationError,
     SquadProfile,
 )
+from squadops.cycles.profile_utils import ProfileSeeding
 
 pytestmark = [pytest.mark.domain_orchestration]
 
@@ -244,31 +245,47 @@ class TestGetActiveProfileId:
 
 
 class TestSeedProfiles:
+    """The seed's branches on a faked connection. What it does to real rows (a file's change
+    applied, an operator's edit left) is in
+    ``tests/integration/cycles/test_postgres_squad_profile_seed_integration.py`` (#3504)."""
+
     async def test_seeds_new_profile(self, adapter, mock_pool):
         conn = _setup_conn(mock_pool)
-        conn.fetchval = AsyncMock(side_effect=[None, None, None])
+        conn.fetchrow = AsyncMock(return_value=None)  # not in the seed log
         conn.execute = AsyncMock()
 
-        profiles = [_make_profile()]
-        seeded = await adapter.seed_profiles(profiles)
-        assert seeded == 1
+        result = await adapter.seed_profiles([_make_profile()])
 
-    async def test_skips_already_seeded(self, adapter, mock_pool):
+        assert result == ProfileSeeding(seeded=("full",))
+        log_insert, profile_insert = (call.args for call in conn.execute.await_args_list)
+        # The seed log records the agents the file declared, which a later start compares with.
+        assert log_insert[1:] == ("full", adapter._agents_to_dicts(_AGENTS))
+        assert profile_insert[1] == "full"
+
+    async def test_a_seeded_profile_deleted_from_the_registry_is_not_seeded_again(
+        self, adapter, mock_pool
+    ):
         conn = _setup_conn(mock_pool)
-        conn.fetchval = AsyncMock(return_value=1)  # already in seed_log
+        # In the seed log, and no row: deleted on purpose.
+        conn.fetchrow = AsyncMock(side_effect=[{"seeded_agents": None}, None])
+        conn.execute = AsyncMock()
 
-        profiles = [_make_profile()]
-        seeded = await adapter.seed_profiles(profiles)
-        assert seeded == 0
+        result = await adapter.seed_profiles([_make_profile()])
+
+        assert result == ProfileSeeding()
+        conn.execute.assert_not_awaited()
 
     async def test_sets_active_on_seed(self, adapter, mock_pool):
         conn = _setup_conn(mock_pool)
-        # First fetchval: seed_log check (None = not seeded)
-        # Then fetchval: profile exists check (1 = yes)
-        # Then fetchval: current active check (None = no active)
-        conn.fetchval = AsyncMock(side_effect=[None, 1, None])
+        conn.fetchrow = AsyncMock(return_value=None)  # not in the seed log
+        # fetchval: the active profile exists (1), and none is active yet (None).
+        conn.fetchval = AsyncMock(side_effect=[1, None])
         conn.execute = AsyncMock()
 
-        profiles = [_make_profile()]
-        seeded = await adapter.seed_profiles(profiles, active_id="full")
-        assert seeded == 1
+        result = await adapter.seed_profiles([_make_profile()], active_id="full")
+
+        assert result.seeded == ("full",)
+        assert conn.execute.await_args_list[-1].args == (
+            "UPDATE squad_profiles SET is_active = TRUE WHERE profile_id = $1",
+            "full",
+        )
