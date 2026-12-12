@@ -565,3 +565,28 @@ async def test_a_worker_whose_tool_wont_reset_at_start_registers_and_says_why(w)
     assert result.status is OperationStatus.NOT_EXECUTED
     assert "its tool's state is unknown" in result.reason
     assert w.runner.runs == []
+
+
+async def test_a_refused_operations_log_line_names_the_reason_its_result_carries(w, caplog):
+    """#3518, entered at the worker's serving loop. Bug caught: the worker's log saying only
+    ``not_executed, accepted`` for a request it refused, so a refusal on the Mac (a place it
+    doesn't hold, the machine in use) could be read only at the runtime."""
+    import logging
+
+    from squadops.remote_execution.models import RemoteOperationResult
+
+    queued = await w.enqueue()
+    w.runner.result = RemoteOperationResult(
+        status=OperationStatus.NOT_EXECUTED,
+        reason="the request pins place aaaa, and this worker holds place bbbb",
+        dispatch_id="dispatch-1",
+    )
+
+    with caplog.at_level(logging.INFO, logger="squadops.remote_execution.serving"):
+        async with Serving(w.worker) as serving:
+            await serving.until(w.settled(queued.operation_id))
+
+    assert (
+        f"operation {queued.operation_id} attempt 1: not_executed (the request pins place aaaa, "
+        "and this worker holds place bbbb), accepted"
+    ) in caplog.messages
