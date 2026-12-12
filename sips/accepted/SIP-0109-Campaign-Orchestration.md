@@ -8326,6 +8326,59 @@ scopes already written; the second counted Campaign's preparation made the cost 
 owner is told in that day's report.
 
 
+### 24ez. The seeded rule number is wrong only where the engine runs it (2026-12-10, §24ep; #3452, #3491)
+
+**What changed.** §24ep's fault raised the rule's number by one outright. It now writes the number as an expression:
+one more where the engine runs the script, and the stated number everywhere else. The line ends with the injection's
+marker in a comment, as the stalled client's line does (#3284).
+
+| | §24ep, as built on 2026-12-06 | Now |
+|---|---|---|
+| **The seeded line** | `local PAY = 6` where the change stated 5 | `local PAY = (if typeof(game) == "Instance" then 6 else 5)`, with the marker |
+| **What a headless criterion on the number reads** | 6: it fails first | 5: it passes |
+| **What a play reads** | 6, when anything was left to play | 6: the play is the first check to fail |
+| **"Where it looks first"** | A server script first, because a headless spec loads none | The same order, for another reason: a play's assertion most often reads what the server decides. A spec that loads the seeded file reads the stated number |
+
+Everything else in §24ep stands: what is a rule's number, what is passed over, a line the product already holds, the
+first attempt only, the profile and its correction to spend.
+
+**The evidence.** The 2.10 certification's seeded-defect rehearsal (2026-12-07, uncounted, a diagnostic) closed in
+success, and the seeded number never reached a play (#3491):
+- The approved proposal carried two criteria on the same number, a play scenario and a headless one. The ruling bar
+  asks for the headless one wherever a play's check can't pin a number alone.
+- The implementation runs the headless suite before any play. It failed 81 seconds after the emission, with the two
+  values side by side. One development repair changed the line back, and the retest passed.
+- Three plays reached the worker: the baseline's, which failed as it should, and the candidate's and the acceptance's,
+  which both passed on the repaired tree.
+
+So the path the fault's entry names (a played failure on the seeded value, a repair, the same scenario passing by
+digest) was not exercised, and §24ep's own table said why it could happen: "a shared module may be met by a spec
+first".
+
+**Why this form.** The engine test is the one the two client faults already use (#3222, #3284): `typeof(game)` is
+`"Instance"` only where `game` is the engine's own. Read under Lune 0.11.2 on 2026-12-10, a seeded module answers the
+stated number with no `game`, with a table for `game`, and with a table that carries one of the engine's methods.
+The fault stays one transform over one emission, on the run's own path (#1251). A fault applied to the candidate
+after the headless suite had passed would have needed a new seam that no emission reaches.
+
+**What it costs.** The seeded line no longer looks like a mistake a squad makes. The diagnostic reads the path (a
+played failure, a routed repair, a passing retest play), and it never measured how hard the defect is to find.
+
+**Not built.** The other reading #3491 offered, which left the fault alone and reworded its entry to "the first
+executed check the number breaks, headless or played". That path is what the 2.10 rehearsal already showed.
+
+**Tests.** `tests/unit/capabilities/test_fault_injection.py`:
+- `TestTheSeededNumberIsWrongOnlyWhereTheEngineRunsIt::test_a_headless_loader_reads_the_number_the_rule_stated` runs
+  the seeded module under Lune with each of the three stand-ins for `game`;
+- `test_the_injector_seeds_the_first_development_emission_and_no_later_one` enters at `inject`, the emission seam's
+  own call, with the fault declared as the request profile declares it.
+
+**Not yet read live.** No play has run on the new line: the remote-execution provider is off until the owner names a
+window. The first is the rehearsal before the third certification attempt.
+
+**Who ruled.** The Spark lane, under the 2.11 plan's adoption (D9: #3491 before the third certification attempt), on
+2026-12-10. #3491 left the choice "to be decided when it is placed".
+
 ### 24fb. A product's page is read live, so an anchor a stylesheet hides isn't read as rendered (2026-12-10, §24co items 5, 12 and 13, §8.3; #2782)
 
 **What §24co item 13 left unjudged.** A product's client routes were read from Chromium's `--dump-dom`. The dump is

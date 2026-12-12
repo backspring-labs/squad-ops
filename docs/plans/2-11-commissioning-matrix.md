@@ -1,6 +1,6 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 3, 2026-12-10. SquadOps's half, with the worker's host read.** The operator's half joins
+**Status: DRAFT, revision 4, 2026-12-10. SquadOps's half, with the worker's host read.** The operator's half joins
 it before the gate. Nothing here is decided: the gate (§7) is the owner's.
 
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
@@ -9,6 +9,10 @@ it before the gate. Nothing here is decided: the gate (§7) is the owner's.
 
 - **Revision 3** adds the SquadOps half of the gate's item 6 (§7.4), and the row counts of the two designs after
   the operator-repository lane read them from the crew's side.
+
+- **Revision 4** adds what #2760 found about the crew's clients, read by the operator-repository lane from its
+  code on 2026-12-10: one role to remove (row 21) and where the clients' definitions and keys are kept (row 14).
+  It also adds one repository setting to the gate's item 3 (§7.1), for #3526.
 
 - **What it is:** the 2.11 plan's first deliverable (`docs/plans/2-11-0-plan.md` §1; #3531). One row per operation
   an operator's crew must run without a lane, with what serves it today, what is missing, and what is read to call
@@ -279,7 +283,7 @@ need a lane today for at least part of the operation.
 | Repository | SquadOps |
 | Identity | A shell on the host, today |
 | Needs a lane today | **Yes.** After a reboot of the deploy's box, a privileged step for the GPU's device file has been needed, and it is the owner's to run. What else returns by itself is in a lane's notes |
-| Live reading | Not taken on the box: a reboot isn't made for a reading. #3545 asks for one planned reboot followed from the runbook alone. **The worker's host** (the MacBook lane's reading): it last booted on 2026-11-16, and the worker has never run across a reboot there. A reboot holds at the disk's unlock until the owner logs in |
+| Live reading | Not taken on the box: a reboot isn't made for a reading. #3545 asks for one planned reboot followed from the runbook alone. **The worker's host** (the MacBook lane's reading): it last booted on 2026-11-16, and the worker has never run across a reboot there. A reboot holds at the disk's unlock until the owner logs in. **The crew's clients in the identity provider** (#2760): the four realm exports hold none of them, so a realm rebuilt from the exports has none. Their ids, roles and settings are in the operator's repository's provisioning script. Their signing keys are on the crew's box only, with no copy off it. A rebuilt realm gets the clients back by running that provisioning again with the same keys. If the box is lost, new keys are made and the clients registered again, and nothing outside the box depends on the old ones |
 | Remediation | #3545 (the runbook, read live once); #3533 (the worker under its service definition) |
 | Closed when | A planned reboot of each host is followed from the runbook by the crew, with the owner's step escalated and nothing else needing a person |
 | Blocks | Graduation, except what is a person's by name |
@@ -377,7 +381,7 @@ remediation, #3532.
 | Identity | Each rotation is the owner's to run or approve |
 | Needs a lane today | **Yes.** No credential has a written lifetime. A CLI token lapsed in the middle of a task on 2026-12-08 and a lane read the database from a shell to go on |
 | Live reading | The deploy holds 18 secret-named values; the document's table has 12 rows. The worker's client secret is in the registry and absent from the document. An access token issued in this reading lasts 600 seconds |
-| Remediation | #3546: lifetimes, renewers, and what a client sees. #2760 for the least privilege of the crew's clients. The crew's side has its own part under this row: naming an expired credential as one, and its own credentials' lifetimes |
+| Remediation | #3546: lifetimes, renewers, and what a client sees. #2760 for the least privilege of the crew's clients. The crew's side has its own part under this row: naming an expired credential as one, and its own credentials' lifetimes. **Found by #2760:** the crew's three clients take each token by the client-credentials grant and keep it in memory, so the realm's session limits, which expired the supervisor's password sign-in twice in the 2.7 soak, don't bind them. The client that sends rulings also holds the `operator` role. It was granted before #2837, when a plan gate needed `cycles:write`; since then every call that client makes passes on `campaigns:supervise` alone (`api/routes/cycles/runs.py`, `_gate_scopes`). Removing the role from that client in the realm is the owner's act, and the crew's provisioning record changes with it |
 | Closed when | A token is let lapse during a guided run and the crew's client recovers by itself, or stops with an answer its record names |
 | Blocks | Graduation |
 | Accountable | The Spark lane (the document and the client's answer); the owner (rotations) |
@@ -531,6 +535,7 @@ restricts nobody from merging. The lanes work under the owner's account.
 | Who updates main | The owner's account alone, through the ladder and exercise D | The plan's D10: the owner approves each merge until graduation |
 | The lanes' own pull requests | Unchanged until the handover: the owner's account merges on green | The lanes can't review each other on the record, and the plan doesn't ask them to |
 | Changes to the checks, the workflows, the auth code and the deploy route | The owner's approval always, by a code-owners entry | These are what the other settings stand on |
+| Workflows may open pull requests ("Allow GitHub Actions to create and approve pull requests") | On. Read off on 2026-12-10 | #3526: the weekly dependency refresh pushes a branch and waits for someone to open it, and 13 went unopened in three months. With the setting on, the workflow opens the pull request and starts CI on it. It gives a workflow no way to merge: main's checks and the rows above still hold |
 
 - **It is read live at rung 1:** a push after the review is shown to void it, and the implementing identity is
   shown unable to merge. Nobody probes it before then.
@@ -613,4 +618,6 @@ Each is set from §5's baseline, or it is named as having none.
 - **The worker has never run across a reboot of its host, and its service definition isn't loaded.**
 - **The 2.10 rehearsal's stored rounds show the last analysis reading the play before it** (#3557, not yet traced
   in the code). It bears on the plan's §2: two of the repair fixes assume the repeat was real.
+- **One of the crew's clients holds a role it no longer needs** (row 21, #2760). Removing it is the owner's act in
+  the realm.
 - **Eight gaps had no issue and now do:** #3545 to #3549, #3552, #3554 and #3557.

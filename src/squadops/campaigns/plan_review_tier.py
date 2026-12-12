@@ -80,17 +80,40 @@ class TierVerdict:
         return "\n".join(lines)
 
 
-def plan_footprint(plan_yaml: str | None) -> tuple[str, ...]:
-    """The plan's footprint: the union of its tasks' ``expected_artifacts``, in first-seen order.
-    An absent or unreadable plan has none, so the tier escalates rather than read scope from
-    nothing."""
+#: The most of a parser's message the tier's reading carries. A YAML error quotes the lines
+#: around it, and the reading goes to a supervisor's gate and its control-log row.
+UNREAD_REASON_CHARS = 600
+
+
+@dataclass(frozen=True)
+class PlanFootprint:
+    """What the tier could read of a framing run's implementation plan (#3513).
+
+    ``paths`` is the union of the plan's tasks' ``expected_artifacts``, in first-seen order.
+    ``unread`` says why there is none to read, when the run stored no plan or the plan doesn't
+    parse, in the parser's own words. The three cases were one empty tuple, and the tier told a
+    supervisor that a plan naming five files "names no file" when one of its tasks depended on a
+    later one (the 2.10 certification's second rehearsal, 2026-12-08)."""
+
+    paths: tuple[str, ...]
+    unread: str | None = None
+
+
+def plan_footprint(plan_yaml: str | None) -> PlanFootprint:
+    """The plan's footprint, or why it can't be read. Either way the tier escalates rather than
+    read scope from nothing; what differs is what the supervisor is told."""
     if not plan_yaml:
-        return ()
+        return PlanFootprint((), "the framing run stored no implementation plan")
     try:
         plan = ImplementationPlan.from_yaml(plan_yaml)
-    except ValueError:
-        return ()
-    return tuple(dict.fromkeys(path for task in plan.tasks for path in task.expected_artifacts))
+    except ValueError as e:
+        reason = " ".join(str(e).split())
+        if len(reason) > UNREAD_REASON_CHARS:
+            reason = reason[:UNREAD_REASON_CHARS].rstrip() + " …"
+        return PlanFootprint((), f"the implementation plan doesn't parse: {reason}")
+    return PlanFootprint(
+        tuple(dict.fromkeys(path for task in plan.tasks for path in task.expected_artifacts))
+    )
 
 
 #: The disposition the plan's merge gives a brief conflict it doesn't settle (SIP-0093 §5.7).
@@ -138,6 +161,7 @@ def plan_review_tier(
     kind: CycleKind,
     open_questions: Sequence[str] | None,
     footprint: Sequence[str],
+    plan_unread: str | None,
     allowed_scope: Sequence[str],
     stack: str,
     refused_framing_runs: Sequence[str],
@@ -154,7 +178,8 @@ def plan_review_tier(
     against (§24bm): carried into the manifest at the proposal launch, and still its choice.
     ``refused_framing_runs`` are this cycle's earlier framing runs that plan validation refused,
     each one a re-roll. ``stack`` is the manifest's: the files the plan names in its qa test
-    namespace are the framework's, and the scope does not read them (#2743). On a
+    namespace are the framework's, and the scope does not read them (#2743). ``plan_unread`` is
+    ``PlanFootprint.unread``: why the plan gave no footprint, or ``None`` when it was read. On a
     repository-backed increment, ``placed`` are its criterion test files the framework placed,
     the only ones of a product's tests that are the framework's (SIP-0109 §24cj).
 
@@ -200,6 +225,12 @@ def plan_review_tier(
             TierCondition.INSIDE_SCOPE,
             True,
             "a calibration builds the baseline the scope is read against, and is not held to it",
+        )
+    elif plan_unread is not None:
+        scope = TierCheck(
+            TierCondition.INSIDE_SCOPE,
+            False,
+            f"{plan_unread}, so its footprint can't be read",
         )
     elif not footprint:
         scope = TierCheck(

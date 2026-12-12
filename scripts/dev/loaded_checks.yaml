@@ -540,7 +540,7 @@ checks:
       verdict = plan_review_tier(
           kind=CycleKind.CALIBRATION, open_questions=(), footprint=("assembly_notes.md",),
           allowed_scope=("backend/**",), stack="fullstack_fastapi_react", refused_framing_runs=(),
-          answered_on_record={}, merge_decisions=None,
+          answered_on_record={}, merge_decisions=None, plan_unread=None,
       )
       # The scope's own check: the row reads its condition, and §24ee's has a row of its own.
       print([c.held for c in verdict.checks if c.condition == "inside_scope"])
@@ -584,7 +584,7 @@ checks:
           kind=CycleKind.INCREMENT, open_questions=(),
           footprint=("backend/routes.py", "backend/tests/criteria/test_c1.py"),
           allowed_scope=("backend/routes.py",), stack="fullstack_fastapi_react",
-          refused_framing_runs=(), answered_on_record={}, merge_decisions=None,
+          refused_framing_runs=(), answered_on_record={}, merge_decisions=None, plan_unread=None,
       )
       print([c.held for c in verdict.checks if c.condition == "inside_scope"])
     expect: "[True]"

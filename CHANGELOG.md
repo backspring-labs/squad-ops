@@ -15,6 +15,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
   clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
   worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+- **The seeded rule-number fault is wrong only where the engine runs it** (#3491, SIP-0109 §24ez). The 2.10
+  certification's seeded-defect rehearsal raised a rule's number outright; a headless criterion on the same number
+  failed first, the line was repaired there, and no play ever read the seeded value. The fault now writes the
+  number as one more where the engine runs the script and the stated number everywhere else, with the injection's
+  marker in a comment, so the headless suite passes and the play is the first check to fail. Not yet read on a
+  play: the provider is off until the owner names a window.
 - **A product's page is read live, so an anchor a stylesheet hides isn't read as rendered** (#2782, SIP-0109
   §24fb). A product's routes were read from Chromium's dumped DOM, where an element hidden by a class's rule, a media
   query or a parent's rule looks like a shown one, so its route read held. The evaluator's driver now opens the page,
@@ -23,10 +29,23 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   evaluator's tag moves to `…-eslint10.12-12`; its page and lint readings are unchanged.
 
 ### Fixed
+- **The analysis of a failed play is shown the candidate's source, and the console without its repeats** (#3521,
+  SIP-0117 R5.53). The repair of a failed play is aimed at the plan's implementation, and the analysis that steers it
+  was shown none of it, with the console's first 1500 characters. In three rehearsal rounds of the 2.10
+  certification it named no file nine times, and each repair kept its build's fault. The analysis of a failed
+  operation is now shown the implementation files as the candidate tree holds them, the ones the evidence names
+  first, up to 48,000 characters, with a file cut or not shown saying so; the console is shown with its repeated
+  lines collapsed, by its head and its tail; and a screenshot or other base64 evidence is named with its size.
+  `scripts/dev/replay_play_analysis.py` replays a stored round's analysis with the change.
 - **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP
   client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,
   and a call sent as the runtime closed it got no answer: twice in 16 hours on the Mac. A heartbeat survives that; a
   claim's or a result's lost answer costs a play. The pool now drops an idle connection after 2 s.
+- **The doctor reads whether the memory watchdog runs beside TensorFold** (#3578). The watchdog's host unit is
+  installed by a deliberate step that needs sudo, and nothing read the result: the Spark served on TensorFold from
+  2026-10-13 with the unit never installed while the runbook said it was always on. `squadops doctor` now fails
+  the `memory` category for a profile whose engine is TensorFold when the unit isn't active, tells a unit that
+  isn't installed from one that is stopped, and names the install command.
 - **A played failure that repeats is repaired again, not ended as a plan defect** (#3520, SIP-0117 R5.54). The
   correction loop ended a chain as `plan_defect` when a failure repeated and both decisions named a structural
   plan-change candidate, a diagnostic the decision prompt presses for. On a played failure it named one every time,
@@ -47,11 +66,23 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   form is a common word, in a file main had carried for four days; the branch's own additions scanned clean. A push
   whose new commits merge main is now scanned from where the branch leaves main, as a new or a rebased branch is,
   and a fast-forward with no merge of main is scanned from its last push as before.
+- **A realm role's description says what its scopes allow** (#3525). The realm exports described the
+  `campaign-supervisor` role as one that can't create or abort a Campaign, after `campaigns:manage` let it do both;
+  the agent's and the triage role's descriptions also said less than their scopes. The description an operator
+  reads in the identity provider's console is now built from the code's scopes
+  (`squadops.auth.role_descriptions`), `test_realm_parity.py` holds the four exports to it, and the realm sync
+  brings a role that already exists to the export's text, which a partial import never did.
 - **The dispatched flow executor holds its size** (#3542, the 2.11 plan's D6; SIP-0097 §16). SIP-0097 ruled that
   the executor only shrinks, nothing guarded it, and 1,805 lines became 6,114. `test_executor_size_ratchet.py` now
   holds it at exactly 4,071 code lines (comments, docstrings and blank lines are free): a change that grows it
   fails, and one that shrinks it lowers the bound in the same change. A fix that needs more code there moves a
   concern to a collaborator in `squadops.execution` first.
+- **The plan-review tier says why it couldn't read a plan** (#3513, the tier's half). An implementation plan that
+  didn't parse, a framing run that stored none and a plan with no file were one empty footprint, and the tier told
+  the supervisor "the plan names no file" of a plan that named files and had a task depending on a later one (the
+  2.10 certification's second rehearsal). The reading now carries the parser's own message, one line, capped at 600
+  characters: "the implementation plan doesn't parse: Task 0 depends on task_index 1, …, so its footprint can't be
+  read". It still escalates; a plan that parses and names no file keeps its reading.
 
 ## [2.10.0] — 2026-12-08
 
