@@ -45,6 +45,8 @@ CONTAINER_ONLY = {
     "registry, which only the container reaches",
     "3504-seed-records-what-the-file-said": "the deploy's configuration (`SQUADOPS__*`) and its "
     "registry, which only the container reaches",
+    "3504-deploy-record-names-profile-versions": "the deploy's configuration (`SQUADOPS__*`) and "
+    "its registry, which only the container reaches",
     "2324-agent": "the agent image's pinned aio-pika, whose version it prints",
     "2416": "docker, to inspect the evaluator's image",
     "2451-apps": "the sandbox service's environment, which names its apps network",

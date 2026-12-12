@@ -89,6 +89,26 @@ async def test_a_deploy_id_is_written_once(registry):
     assert (await registry.latest()).recorded_at == _NOW
 
 
+async def test_the_profile_versions_read_back_whole_and_an_older_record_reads_none(registry):
+    """#3504, through migration 1054's column. Bugs caught: the versions stored as a JSON string;
+    a record that names no profile reading back as one written before the column (``None``), or
+    the reverse, so "the registry was empty" and "nobody recorded it" can't be told apart."""
+    import dataclasses
+
+    from squadops.cycles.deploy_record import ProfileVersion
+
+    versions = (ProfileVersion("lite", 1, "a" * 64), ProfileVersion("roblox", 3, "b" * 64))
+    named = dataclasses.replace(_record("dep_profiles0000", 0), squad_profiles=versions)
+    empty = dataclasses.replace(_record("dep_noprofiles00", 1), squad_profiles=())
+    await registry.record(named)
+    await registry.record(empty)
+    await registry.record(_record("dep_before000000", 2))
+
+    assert (await registry.get("dep_profiles0000")).squad_profiles == versions
+    assert (await registry.get("dep_noprofiles00")).squad_profiles == ()
+    assert (await registry.get("dep_before000000")).squad_profiles is None
+
+
 async def test_the_engine_reads_back_whole_and_a_record_without_one_reads_none(registry):
     """#3340, through the pool's JSONB codec. Bug caught: the engine stored as a JSON string (the
     #3346 shape) or read back as a list where the record holds a tuple."""
