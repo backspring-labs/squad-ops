@@ -62,6 +62,7 @@ class _World:
         project_registry=None,
         squad_profiles=None,
         artifact_vault=None,
+        source_repository=None,
     ) -> None:
         self.campaigns = campaigns or MemoryCampaignRegistry()
         self.cycles = MemoryCycleRegistry()
@@ -77,6 +78,9 @@ class _World:
                 cycle_registry=self.cycles,
                 deploy_registry=_Deploys(),
                 artifact_vault=artifact_vault,
+                # The managed clone, as the runtime wires it: a repository-backed increment's
+                # launch reads what other Campaigns added from it (SIP-0109 §24fa).
+                source_repository=source_repository,
             ),
             flow_executor=self.executor,
             event_bus=MagicMock(),

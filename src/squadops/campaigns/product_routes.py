@@ -59,9 +59,10 @@ FROM_ACCEPTED_PAGE = "accepted_page"
 #: none, so a row or a block without it is one written before §24dq, never an empty inventory.
 ACCEPTED_PAGES = "accepted_pages"
 #: §24fa (#2997): the keys naming, on a repository-backed increment's ``campaign_proposal`` block,
-#: the pages earlier Campaigns of the product added that its branch's base carries, and how many
-#: carried promotions were written before §24dq and record none. Both are written on every such
-#: block, so a block without them is one written before §24fa.
+#: the pages other Campaigns of the product added that its branch's base carries, and how many
+#: carried promotions were written before §24dq and record none. The launch binds both at drain,
+#: beside the head (``launch_requests.with_inherited_pages``), on every such block, so a block
+#: without either is one a runtime-api from before §24fa launched (``inherited_inventory``).
 INHERITED_PAGES = "inherited_pages"
 INHERITED_PAGES_UNRECORDED = "inherited_pages_unrecorded"
 #: §24dr item 4: why an inventory can't be read, the start of every ``AcceptedPagesUnreadable``.
@@ -131,6 +132,37 @@ def page_inventory(records: Any, *, required: bool = False) -> dict[str, tuple[s
         others = [str(t) for t in record.get("testids") or () if str(t) != anchor]
         pages[str(record["route"])] = (anchor, *dict.fromkeys(others))
     return pages
+
+
+def inherited_inventory(block: Mapping[str, Any]) -> tuple[dict[str, tuple[str, ...]], int]:
+    """§24fa (#2997): what a repository-backed increment's launch block says other Campaigns of
+    the product added: each inherited page's route and the test ids it was accepted with, its
+    anchor first, and how many carried promotions record no pages. Both keys are required, and
+    each is read as what it is.
+
+    Raises:
+        AcceptedPagesUnreadable: Either key is absent (the block was launched by a runtime-api
+            from before §24fa), the pages are not a list, a page names no route or no anchor, or
+            the count is not a whole number of promotions. Never read as an empty inventory:
+            read so, a page this change adds could reuse another Campaign's anchor unseen."""
+    absent = [k for k in (INHERITED_PAGES, INHERITED_PAGES_UNRECORDED) if k not in block]
+    if absent:
+        raise AcceptedPagesUnreadable(
+            "the launch pinned no " + " and no ".join(f"`{k}`" for k in absent) + ", so it was "
+            "written by a runtime-api from before SIP-0109 §24fa: launch the increment again on "
+            "a runtime-api that pins them"
+        )
+    records, unrecorded = block[INHERITED_PAGES], block[INHERITED_PAGES_UNRECORDED]
+    if not isinstance(records, list):
+        raise AcceptedPagesUnreadable(
+            f"the launch's `{INHERITED_PAGES}` is {records!r}, not a list of pages"
+        )
+    if isinstance(unrecorded, bool) or not isinstance(unrecorded, int) or unrecorded < 0:
+        raise AcceptedPagesUnreadable(
+            f"the launch's `{INHERITED_PAGES_UNRECORDED}` is {unrecorded!r}, not a count of "
+            "promotions"
+        )
+    return page_inventory(records), unrecorded
 
 
 def requested_routes(change_request: str) -> dict[str, str]:
@@ -250,6 +282,7 @@ __all__ = [
     "AcceptedPagesUnreadable",
     "ProductRoutes",
     "RouteRenderer",
+    "inherited_inventory",
     "page_inventory",
     "pages_held",
     "route_record",

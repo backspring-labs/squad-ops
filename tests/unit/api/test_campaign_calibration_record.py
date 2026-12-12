@@ -95,11 +95,11 @@ class _Projects:
         self.syncs: list[dict] = []
         self.recorded_contributions: list = []
 
-    async def list_projects(self):
-        return [self.project]
-
     async def contributions(self, project_id):
         return list(self.recorded_contributions)
+
+    async def list_projects(self):
+        return [self.project]
 
     async def get_project(self, project_id):
         assert project_id == self.project.project_id
@@ -183,18 +183,7 @@ def _never_assessed(cycle_id: str):
     raise AssertionError(f"a calibration record is never assessed as a cycle ({cycle_id})")
 
 
-class _BranchThatMovesNoRef(CampaignBranch):
-    """The branch seam of a driver whose test is about the record's decision and not the branch.
-    The runtime always wires one for a repository-backed Project, and a proposal's launch reads
-    the other Campaigns' pages through it (SIP-0109 §24fa)."""
-
-    async def follow(self, campaign, *, previous) -> None:
-        return None
-
-
 def _progress(world: _World, vault_dir, branch: CampaignBranch | None = None) -> CampaignProgress:
-    if branch is None and isinstance(world.projects, _Projects):
-        branch = _BranchThatMovesNoRef(projects=world.projects, repository=None)
     return CampaignProgress(
         campaigns=world.campaigns,
         cycles=world.cycles,
@@ -225,16 +214,21 @@ async def _world(
     preflight for it would fail."""
     squad_profiles = squad_profiles or create_squad_profile_port("config")
     vault = FilesystemArtifactVault(tmp_path / "vault")
+    repository_backed = isinstance(projects, _Projects)
+    clone = (repository or _Clone(product_files())) if repository_backed else None
     world = _World(
-        campaigns, project_registry=projects, squad_profiles=squad_profiles, artifact_vault=vault
+        campaigns,
+        project_registry=projects,
+        squad_profiles=squad_profiles,
+        artifact_vault=vault,
+        source_repository=clone,
     )
     world.progress = _progress(world, tmp_path / "vault", branch)
     world.client.app.state.campaign_progress = world.progress
     world.client.app.state.artifact_vault = vault
     world.client.app.state.squad_profile = squad_profiles
-    repository_backed = isinstance(world.projects, _Projects)
     if repository_backed:
-        world.client.app.state.source_repository = repository or _Clone(product_files())
+        world.client.app.state.source_repository = clone
     await world.campaigns.create_campaign(
         campaign(
             CID,

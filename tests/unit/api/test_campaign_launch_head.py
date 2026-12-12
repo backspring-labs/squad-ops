@@ -27,10 +27,12 @@ from squadops.api import campaign_launch
 from squadops.api.campaign_launch import CampaignLaunchService
 from squadops.api.routes.cycles.cycles import CreationPorts
 from squadops.campaigns.campaign_branch import CampaignHead
+from squadops.campaigns.inherited_pages import InheritedPages
 from squadops.campaigns.launch_requests import (
     bound_at_head,
     bound_launch,
     increment_launch,
+    with_inherited_pages,
 )
 from squadops.campaigns.models import (
     AcceptedTree,
@@ -372,6 +374,29 @@ def test_a_launch_is_bound_at_the_head_or_refused(kind, block, head, bound):
     assert block.get("baseline_tree") in (None, bound)  # the written intent isn't mutated
 
 
+def test_what_other_campaigns_added_replaces_whatever_the_intent_wrote_and_mutates_nothing():
+    """SIP-0109 §24fa: ``with_inherited_pages``, the drain's binding. An intent written by a
+    runtime-api that bound these at the decision carries a list read against an older base.
+    Bugs caught: the stale list kept, or merged with the drain's; the written intent changed in
+    place, so a drain that faults and repeats starts from what the first wrote; or a request
+    with no proposal block given one."""
+    page = {"route": "/totals", "anchor": "totals-view", "testids": ["totals-view"]}
+    stale = {"route": "/old", "anchor": "old-view", "testids": ["old-view"]}
+    block = {"proposal_id": "p", "inherited_pages": [stale], "inherited_pages_unrecorded": 4}
+    request, no_block = _request(block), _request(None)
+
+    bound = with_inherited_pages(request, InheritedPages((page,), 1))
+
+    assert _block(bound) == {
+        "proposal_id": "p",
+        "inherited_pages": [page],
+        "inherited_pages_unrecorded": 1,
+    }
+    assert bound["body"]["squad_profile_id"] == "full"
+    assert block["inherited_pages"] == [stale] and block["inherited_pages_unrecorded"] == 4
+    assert with_inherited_pages(no_block, InheritedPages((page,), 1)) is no_block
+
+
 def test_a_branch_trees_increment_intent_binds_no_tree_and_a_sample_applications_does():
     """``increment_launch`` (§24cd point 1). Bug caught: a repository-backed intent fixing the tree
     at its decision, which a rebase before the drain makes stale; or a sample application's tree
@@ -392,11 +417,6 @@ def test_a_branch_trees_increment_intent_binds_no_tree_and_a_sample_applications
     }
     # SIP-0109 §24dr item 4: and the accepted-page inventory, empty for none, so a block without
     # it is one written before §24dq. A sample application's pages are its manifest's.
-    assert set(branch_block) - set(vault_block) == {
-        "basis",
-        "accepted_pages",
-        "inherited_pages",
-        "inherited_pages_unrecorded",
-    }
+    assert set(branch_block) - set(vault_block) == {"basis", "accepted_pages"}
     assert branch_block["basis"] == "campaign_branch"
     assert branch_block["accepted_pages"] == []

@@ -3525,12 +3525,7 @@ async def test_a_rebase_that_supersedes_the_items_repair_proposes_the_item_again
     goal_sets = GoalSetStore()
     goal_sets.write("group_run", backlog_document("B-1"))
     w, run = await calibrating(
-        RunVerdict.ACCEPTED,
-        objective=_goal_set_objective(None),
-        goal_sets=goal_sets,
-        # §24fa: a proposal on a branch reads what other Campaigns added through the branch
-        # seam. This Campaign's log records no branch base, so the seam reads no clone.
-        branch=CampaignBranch(projects=_NoClone(), repository=_NoClone()),
+        RunVerdict.ACCEPTED, objective=_goal_set_objective(None), goal_sets=goal_sets
     )
     await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
     await _approve_item(w, "B-1", 1, "cyc_inc")

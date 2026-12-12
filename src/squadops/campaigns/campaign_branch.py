@@ -216,15 +216,20 @@ class CampaignBranch:
         self, campaign: Campaign, log: Iterable[ControlLogEntry], campaigns: CampaignRegistryPort
     ) -> InheritedPages:
         """§24fa (#2997): the pages other Campaigns of ``campaign``'s product added that its
-        branch's base carries, for its next proposal's launch block. None for a Campaign with no
-        branch yet. A commit the clone doesn't hold is in no history of it, so its page isn't
-        inherited.
+        branch's base carries, for the proposal a launch is about to bind (``log`` is the log the
+        launch read its head from, so the base is the one that head is on). None for a Campaign
+        with no branch yet.
+
+        **A read that fails is never "not carried".** The base is read first, so it is known to
+        be held. After that a commit isn't carried only on the clone's own answer: it holds no
+        such commit, as with a Campaign that was aborted and whose branch is gone, or the
+        recorded value isn't a commit id. Anything else raises, and the launch is repeated.
 
         Raises:
             AcceptedPagesUnreadable: A carried promotion's inventory can't be read
                 (``inherited_pages.inherited_pages``).
-            SourceUnavailable: The clone can't read the branch's base. The launch's caller
-                raises, and the re-hearing retries it, as for its other inputs."""
+            SourceUnavailable: The clone can't read the base or a commit's history. Nothing is
+                bound, and the next drain repeats the launch."""
         # deferred (pair): inherited_pages reads close_contribution, which imports this module
         from squadops.campaigns.inherited_pages import (
             InheritedPages,
@@ -233,7 +238,7 @@ class CampaignBranch:
         )
 
         # deferred (pair): squadops.projects imports this package at load
-        from squadops.projects.models import SourceUnavailable
+        from squadops.projects.models import NOT_A_COMMIT, UNKNOWN_COMMIT, SourceUnavailable
 
         base = branch_base(log)
         if base is None:
@@ -264,17 +269,22 @@ class CampaignBranch:
                     (*by_cycle, *whole),
                 )
             )
+        base_read = False
 
         async def carried(commit: str) -> bool:
+            nonlocal base_read
+            if not base_read:
+                # The base against itself, once: held and readable, or this raises. After it,
+                # the clone naming a commit it doesn't hold is naming the candidate.
+                await self._repository.is_ancestor(campaign.project_id, base.commit, base.commit)
+                base_read = True
             try:
                 return bool(
                     await self._repository.is_ancestor(campaign.project_id, commit, base.commit)
                 )
-            except SourceUnavailable:
-                # Either the clone doesn't hold ``commit``, as with a Campaign that was aborted
-                # and whose branch is gone, and then no history of the clone's has it; or the
-                # clone can't be read at all. Reading the base against itself tells them apart.
-                await self._repository.is_ancestor(campaign.project_id, base.commit, base.commit)
+            except SourceUnavailable as e:
+                if e.reason not in (UNKNOWN_COMMIT, NOT_A_COMMIT):
+                    raise
                 return False
 
         return await inherited_pages(others, carried)

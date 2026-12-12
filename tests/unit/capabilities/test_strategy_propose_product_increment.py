@@ -466,8 +466,12 @@ async def test_another_campaigns_page_is_taken_and_a_change_to_that_page_names_i
     result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
 
     first, second = _prompts(ctx)
-    assert "**Pages earlier Campaigns added to this product.**" in first
+    assert "**Pages other Campaigns added to this product.**" in first
     assert "\n- `/totals`: its page carries `totals-view`, `totals-row`\n" in first
+    # The outside review of #3591, point 4: the list is context, and says so before the pages.
+    scope = first.index("It adds nothing to what this increment must do, and no criterion")
+    assert first.index("**Pages other Campaigns added") < scope < first.index("- `/totals`:")
+    assert "**The list above is incomplete.**" not in first  # every carried row records pages
     assert "**The pages acceptance already reads.**" not in first
     assert "[anchor_not_unique]" in second
     assert "anchor 'totals-row' for /summary, a page this change adds, and /totals" in second
@@ -476,19 +480,113 @@ async def test_another_campaigns_page_is_taken_and_a_change_to_that_page_names_i
     assert (criterion["surface"], criterion["anchor"]) == ("/totals", "totals-view")
 
 
-async def test_a_block_launched_before_other_campaigns_pages_were_pinned_fails_the_proposal():
-    """The skew a mixed deploy makes: a runtime-api from before §24fa launched the proposal, so
-    its block names no pages of other Campaigns. Bug caught: the new handler reading that as
-    none, so a page reusing another Campaign's anchor passes the rails, as before #2997."""
+_ABSENT = object()
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "why"),
+    [
+        ("inherited_pages", _ABSENT, "the launch pinned no `inherited_pages`, so it was written"),
+        (
+            "inherited_pages_unrecorded",
+            _ABSENT,
+            "the launch pinned no `inherited_pages_unrecorded`, so it was written",
+        ),
+        ("inherited_pages", None, "the launch's `inherited_pages` is None, not a list of pages"),
+        ("inherited_pages", {}, "the launch's `inherited_pages` is {}, not a list of pages"),
+        ("inherited_pages", "", "the launch's `inherited_pages` is '', not a list of pages"),
+        ("inherited_pages", [{"route": "/totals"}], "names no route or no anchor"),
+        ("inherited_pages_unrecorded", None, "`inherited_pages_unrecorded` is None, not a count"),
+        ("inherited_pages_unrecorded", "1", "`inherited_pages_unrecorded` is '1', not a count"),
+        ("inherited_pages_unrecorded", True, "`inherited_pages_unrecorded` is True, not a count"),
+        ("inherited_pages_unrecorded", -1, "`inherited_pages_unrecorded` is -1, not a count"),
+    ],
+    ids=[
+        "no pages key",
+        "no count key",
+        "pages null",
+        "pages a mapping",
+        "pages a string",
+        "a page with no anchor",
+        "count null",
+        "count a string",
+        "count a boolean",
+        "count negative",
+    ],
+)
+async def test_a_block_whose_inherited_pages_cant_be_read_as_written_fails_the_proposal(
+    key, value, why
+):
+    """SIP-0109 §24fa, and the outside review of #3591, point 3: both keys are required and each
+    is read as what it is. A missing key is the skew a mixed deploy makes, where a runtime-api
+    from before §24fa launched the proposal. Bug caught: null, a wrong type or a missing key read
+    as "no page" or "none unrecorded", so a page reusing another Campaign's anchor passes the
+    rails, as before #2997, or an incomplete list is shown as whole."""
     ctx = _ctx(_fenced(_ADDS_A_PAGE))
     inputs = _after_totals([])
-    del inputs["resolved_config"]["campaign_proposal"]["inherited_pages"]
+    block = inputs["resolved_config"]["campaign_proposal"]
+    if value is _ABSENT:
+        del block[key]
+    else:
+        block[key] = value
 
     result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
 
     assert not result.success
-    assert "the launch pinned no pages of earlier Campaigns" in result.error
+    assert "the accepted-page inventory can't be read" in result.error
+    assert why in result.error
     ctx.ports.llm.chat_stream_with_usage.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("pages", "listed"),
+    [
+        ([], "\n- none recorded\n"),
+        (
+            [{"route": "/totals", "anchor": "totals-view", "testids": ["totals-view"]}],
+            "\n- `/totals`: its page carries `totals-view`\n",
+        ),
+    ],
+    ids=["no page recorded", "one page recorded"],
+)
+async def test_carried_increments_with_no_page_record_are_shown_and_never_stop_the_proposal(
+    pages, listed
+):
+    """The outside review of #3591, point 2. Two accepted increments of other Campaigns are in
+    the product from before pages were recorded. The proposer is told the list is short, by how
+    many, and to read the product's tree before naming an anchor, and the proposal goes ahead.
+    Bugs caught: the count carried on the block and shown to nobody, so a list missing a page
+    reads as whole (what the first form of this change did when no page was recorded: no
+    section at all); or a product with such history refused every proposal."""
+    ctx = _ctx(_fenced(_REQUEST))
+    inputs = _after_totals([])
+    inputs["resolved_config"]["campaign_proposal"].update(
+        inherited_pages=pages, inherited_pages_unrecorded=2
+    )
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    [prompt] = _prompts(ctx)
+    assert result.success, result.error
+    assert "**Pages other Campaigns added to this product.**" in prompt
+    assert listed in prompt
+    assert "**The list above is incomplete.**" in prompt
+    assert "before pages were recorded: 2." in prompt
+    assert "look through the product's tree, listed in this request" in prompt
+    assert "### The product's tree at commit" in prompt  # the tree it is told to look through
+    assert "{{" not in prompt
+
+
+async def test_a_product_no_other_campaign_added_a_page_to_is_shown_no_section_for_them():
+    """The edge beside it: nothing inherited and nothing unrecorded. Bug caught: an empty
+    section, or the incomplete notice, shown to every proposal on a product with one Campaign."""
+    ctx = _ctx(_fenced(_REQUEST))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _after_totals([]))
+
+    [prompt] = _prompts(ctx)
+    assert result.success, result.error
+    assert "other Campaigns" not in prompt and "none recorded" not in prompt
 
 
 async def test_an_inventory_the_proposal_cant_read_fails_it_and_proposes_nothing():

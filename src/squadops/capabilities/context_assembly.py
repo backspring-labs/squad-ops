@@ -674,8 +674,10 @@ CONTEXT_CONTRACTS: dict[str, ContextAssemblyContract] = {
             # SIP-0109 §24cp: the pages acceptance already reads, which a criterion names no
             # anchor on.
             "request.proposal_judged_routes",
-            # SIP-0109 §24fa (#2997): the pages earlier Campaigns added, whose ids are taken.
+            # SIP-0109 §24fa (#2997): the pages other Campaigns added, whose ids are taken.
             "request.proposal_inherited_pages",
+            # and that the list is short, where promotions from before the inventory are carried.
+            "request.proposal_inherited_pages_incomplete",
             "request.proposal_previous_verification",
             "request.proposal_requirements_source",
             # SIP-0115 §5.2: a goal-set Campaign's goal set and its next item, in place of it.

@@ -1389,7 +1389,7 @@ class ProductContext:
     #: pinned. Each is judged at acceptance by that anchor, as a judged route is by its manifest's,
     #: and an added page names an anchor none of them carries. Empty before any page was accepted.
     accepted_pages: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    #: §24fa (#2997): each page an earlier Campaign of the product added that this Campaign's
+    #: §24fa (#2997): each page another Campaign of the product added that this Campaign's
     #: branch is based on, with the test ids it was accepted with, its anchor first. An added page
     #: names an anchor none of them carries. Their routes are not judged: a criterion on one adds
     #: nothing, and names the anchor its view renders, as on any page acceptance doesn't pin.
