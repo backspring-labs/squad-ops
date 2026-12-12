@@ -47,7 +47,7 @@ a deploy and a public release, the repository's settings, and every privileged c
 
 | label | rule | who applies it |
 |---|---|---|
-| `track:spark`, `track:macbook` | **By the files the fix changes.** The executor, the handlers and the framing surfaces are `track:macbook`. The test runner, the build check, the agent image, and the deploy and its infrastructure are `track:spark`; the 2.11 plan's table places Campaign orchestration and the sandbox there too. An issue across both carries both. The names are the two lanes' hosts and are kept as file-ownership labels | whoever files |
+| `track:spark`, `track:macbook` | **By the files the fix changes.** The executor, the handlers and the framing surfaces are `track:macbook`. The test runner, the build check, the agent image, and the deploy and its infrastructure are `track:spark`; the 2.11 plan's table places Campaign orchestration and the sandbox there too. The correction runner, patch acceptance and the workload gate, the Studio provider and the remote-execution worker, and the Project lifecycle are `track:macbook`, and so is the worker's host until #3533 lands. An issue across both carries both. The names are the two lanes' hosts and are kept as file-ownership labels | whoever files |
 | `sip:NNNN` | Every open issue a SIP's delivery ledger places carries it. The guard matches labels to ledger rows both ways | `scripts/maintainer/sync_sip_labels.py` |
 | `commissioning-blocker` | 2.11 only: the issue blocks a commissioning exercise or graduation, by the plan's §3 or the matrix | whoever places it, and the gate re-reads it |
 | `moderation: hidden comment` | An outside account's comment was hidden by the moderation workflow. Tell the owner | the workflow |
@@ -90,6 +90,12 @@ Each rule names its guard, or says that nothing but review holds it.
 | A shared script runs on every bootstrap profile, on bash 3.2 and the flags BSD and GNU share | `CLAUDE.md`, Structure | `test_shell_portability.py` |
 | A provider or a tunable is required where it is read. No default hides a missing value | `CLAUDE.md`, Ownership before extension | review |
 | Shared code names no stack, no product and no persona: roles, and what a profile declares | a lane's rule, written here; the owner's ruling of 2026-11-07 for an operator's names | `test_no_named_supervisor.py` for the names it lists; review for the rest |
+| No silent fallback in a read, a parse, a lookup or a serializer: an absent or unreadable value is named, never defaulted | the owner, 2026-11-10. Wider than the row above: it covers every read | review |
+| A rename of something a loaded check imports changes the check in the same pull request. Loaded checks import internals | #3555's rename failed CI on another issue's check, 2026-12-10 | `tests/unit/scripts/test_loaded_checks_answer_on_the_source.py` |
+| No SquadOps file is stored with a product: runners stay on the framework's side, and place states go in the Project's record | the owner, 2026-12-05 (SIP-0117 R5.46) | review |
+| A repository made only to test SquadOps is named `z_<name>`. A real product keeps its name | the owner, 2026-10-20 | review |
+| A changelog entry goes under `## [Unreleased]`: read the heading above the insertion point | after the 2.9.0 cut an entry placed "before an existing entry" landed in the released section | review |
+| Public text names what was measured, in full words: no coined acronym, and a fact in place of what something isn't | the owner's rulings | review |
 | A refactor has one path. No flag keeps the old one alive beside it | a lane's rule, written here | review |
 | A renamed persisted value gets no migration for tidiness. Readers accept both | a lane's rule, written here | review |
 | A gate that polices a restated fact marks a missing derivation: derive the fact | a lane's rule, written here | review |
@@ -109,10 +115,16 @@ Each rule names its guard, or says that nothing but review holds it.
 | The pull request's body | `scripts/dev/check_pr_closure.sh`, run from the branch | it reads the working directory's diff |
 | A loaded check | a file under `scripts/dev/loaded_checks.d/`, named for the issue | read by `verify_loaded.py` after the deploy. Add to an issue's file when it exists |
 
+**A pipe hides a failing exit code.** A verification command whose exit is acted on runs bare, or
+under `set -o pipefail`. On 2026-12-10 the type ratchet piped through `tail` let a new type error
+into a commit.
+
 **What a second checkout gets wrong,** each found by a failed run:
 - A plain `python` there imports the first checkout's `squadops`, through the editable install. Run
   with `PYTHONPATH=$PWD/src:$PWD`, and keep the first checkout current: a test that starts a
   subprocess reads it.
+  Or give the second checkout its own virtual environment (`pip install -e .` and the test
+  requirements against `ci-constraints.txt`), whose editable install points at itself.
 - It has no `.env`, so the integration suite needs its own Postgres: a throwaway container on a
   loopback port, removed after.
 - A secret scan mounted from a linked worktree scans nothing and passes. Run it from the first
@@ -136,6 +148,13 @@ Each rule names its guard, or says that nothing but review holds it.
   main's CI cancels a run in progress when a newer commit lands. `--wait` polls until both settle.
 - **One waiter at a time for each author, and it yields to another author's.** Twelve waiters of
   one lane held the other's queue for two hours on 2026-12-10.
+- **A partial pull request's body carries no closing keyword before an issue number anywhere,**
+  its prose included. GitHub closed an issue from a sentence in a partial one's body (2026-10-18).
+- **A held pull request's CI is still read.** A hold delays the merge and not the check: one sat
+  red and unread for a day (2026-12-07).
+- **Queued pull requests conflict in the files each one appends to:** the changelog, a SIP's
+  ledger and its last section. Merge main into the branch and keep both sides, in order. Any other
+  conflict is resolved by hand and its tests run again.
 - **Nothing is amended or force-pushed,** and the pre-push hook is never bypassed.
 - **After the merge, read every job of main's run.** `fresh-venv install`, `release packages
   captured` and `dependency audit` aren't required, and a red there is a new regression.
@@ -156,6 +175,12 @@ Each rule names its guard, or says that nothing but review holds it.
 - **The script writes a backup before it rebuilds,** and deploys anyway when the backup fails. The
   backup to restore from is one that was verified (`host_reboot.md` §1).
 - **A rollback, and a deploy that isn't a shell, are #3532.** Until it lands this row needs a lane.
+
+**On a local stack** (a development machine's compose):
+- **The build runs in a worktree, and `up` runs from the main checkout with `--no-deps`.** An `up`
+  from a worktree recreated Postgres and took it down (2026-10-18).
+- **A local deploy includes the console, and syncs the prompts to the LLM observability service
+  before the agents start.** Skipping the sync left every agent restarting (2026-11-11).
 
 ## 8. The release cut
 
@@ -216,12 +241,12 @@ every push, and fails on any advisory that isn't accepted in writing.
 
 ## 11. What was in the lanes' notes, and where it went
 
-This is the Spark lane's reading of its own notes. The MacBook lane reads its notes against it
-before #3537 closes, and adds what is missing.
+Both lanes read their own notes against this page on 2026-12-11. The MacBook lane's missing rules
+were folded into sections 2 and 4 to 7 from its list on #3537.
 
 | kind of note | where it is now |
 |---|---|
-| Engineering rules a lane learned from a failed run | sections 1, 4, 5, 6 and 10 above, each stated once |
+| Engineering rules a lane learned from a failed run | sections 1, 4, 5, 6, 7 and 10 above, each stated once |
 | How to run the box, a Campaign and a diagnosis | `CAMPAIGN_RUNBOOK.md`, `NIGHT_TRIAGE_RUNBOOK.md`, `evidence_sources.md`, `host_reboot.md`, `inference_engine.md` |
 | Credentials: where each lives and who renews it | `credential_rotation.md`, `credential_lifetimes.md` |
 | The state of a release line, its grants and its open items | the release plans and cut records under `docs/plans/`, and the issues |
@@ -232,6 +257,8 @@ before #3537 closes, and adds what is missing.
 - one tool's permission settings, its memory's upkeep, and how it starts and watches a background
   process;
 - one host's workarounds that a bootstrap profile and `squadops doctor` now cover;
+- the worker's host: when a session may take it over, and its power settings, which belong to
+  `STUDIO_WORKER_RUNBOOK.md`, #3533 and the owner;
 - the history of closed release lines, which the cut records hold.
 
 **Not written anywhere yet,** and owed before the 2.11 ladder's rungs that need them: who may
