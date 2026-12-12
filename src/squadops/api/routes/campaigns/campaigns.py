@@ -983,6 +983,9 @@ async def read_backlog(
                 removed_in=i.removed_in,
                 results_changed_in=i.results_changed_in,
                 split_into=list(i.split_into),
+                stops=i.stops,
+                stop_detail=i.stop_detail,
+                stop_cycle_id=i.stop_cycle_id,
             )
             for i in view.items
         ],

@@ -913,6 +913,8 @@ async def test_the_pause_on_skill_stops_names_the_skill_and_its_line(calibrating
     decided = [r for r in await w.campaigns.control_log(CID) if (r.binding or {}).get("row") == 20]
     proposed_again, paused = decided
     assert proposed_again.binding["ending_detail"] == "garden/pruning: no cut: the branch is bare"
+    # §24fc: a Campaign with no goal set has no backlog item for the stop to be about.
+    assert "stopped_for_item" not in proposed_again.binding
     assert (paused.binding["paused_by"], paused.binding["ending_detail"]) == (
         "skill_stops_in_row",
         "garden/pruning: no cut: the branch is bare",
@@ -2703,6 +2705,84 @@ async def test_a_goal_set_campaign_with_nothing_pending_escalates_rather_than_pr
     assert (decision.binding["row"], final.state) == (7, CampaignState.ESCALATED)
     assert "has no pending backlog item" in decision.binding["unbuilt"]
     assert "goals_revision" not in decision.binding
+
+
+_STOP = {"skillset": "garden", "skill": "pruning", "opening": "no cut:",
+         "line": "no cut: the branch is bare"}  # fmt: skip
+
+
+async def _skill_stopped(w, cycle_id: str, workload: str) -> None:
+    """An increment cycle whose ``workload`` run a skill stopped, ended as the executor ends it:
+    the sequence reads a failed run, and the run's own loop summary declares the stop."""
+    from squadops.cycles.failure_attribution import TerminalKind
+    from squadops.cycles.llm_usage import RunUsage
+    from squadops.cycles.run_loop_summary import RunLoopSummary, RunTerminalDecision
+
+    ended = await w.launched_cycle("increment", cycle_id, workload, "failed")
+    await w.cycles.record_run_loop_summary(
+        ended.run_id,
+        RunLoopSummary(
+            run_id=ended.run_id,
+            usage=RunUsage(by_task_type={}, tasks_reported=0, tasks_unreported=()),
+            terminal=RunTerminalDecision(kind=TerminalKind.SKILL_STOPPED, skill_stop=_STOP),
+        ),
+    )
+    await w.end(cycle_id, ended, CycleStopReason.RUN_FAILED)
+
+
+async def _goal_set_campaign(calibrating, *items: str):
+    from tests.fixtures.goal_set import GoalSetStore, backlog_document
+
+    goal_sets = GoalSetStore()
+    goal_sets.write("group_run", backlog_document(*items))
+    w, run = await calibrating(
+        RunVerdict.ACCEPTED,
+        objective=_goal_set_objective(None),
+        goal_sets=goal_sets,
+        max_proposal_run_retries=1,
+    )
+    await w.end("cyc_cal", run, CycleStopReason.SEQUENCE_COMPLETED)
+    w.verdict = None
+    return w, goal_sets
+
+
+async def test_a_stopped_proposal_runs_decision_names_the_item_it_was_written_for(calibrating):
+    """SIP-0109 §24fc (#3496), entered at ``CycleCompletion.end`` with each proposal run failed
+    and its loop summary carrying the stop, as the executor leaves it, on a Campaign that works
+    from a goal set. Bugs caught: the row naming no item, so the backlog shows the item pending
+    with nothing said about two refusals (the issue); or the stops not reaching the view the
+    route and the proposal's input share."""
+    from squadops.campaigns.backlog import campaign_backlog
+
+    w, goal_sets = await _goal_set_campaign(calibrating, "B-1", "B-2")
+
+    await _skill_stopped(w, "cyc_inc1", "proposal")
+    first = (await w.campaigns.control_log(CID))[-1]
+    assert (first.binding["ending"], first.binding["stopped_for_item"]) == ("skill_stopped", "B-1")
+
+    await _skill_stopped(w, "cyc_inc2", "proposal")
+
+    campaign = await w.campaigns.get_campaign(CID)
+    view, _revisions = await campaign_backlog(campaign, goal_sets=goal_sets, campaigns=w.campaigns)
+    b1, b2 = view.items
+    assert campaign.state is CampaignState.PAUSED
+    assert (b1.status.value, b1.stops, b1.stop_cycle_id) == ("pending", 2, "cyc_inc2")
+    assert b1.stop_detail == "garden/pruning: no cut: the branch is bare"
+    assert b2.stops == 0
+
+
+async def test_a_cycle_that_submitted_its_proposal_is_not_a_stopped_proposal_run(calibrating):
+    """The edge: a skill stops a later run of a cycle whose proposal was approved. Its item was
+    named by the proposal, and the stop is that proposal's own ending. Bug caught: the row
+    naming the backlog's next item, another one, as stopped."""
+    w, _goal_sets = await _goal_set_campaign(calibrating, "B-1", "B-2")
+    await _approve_item(w, "B-1", 1, "cyc_inc")
+
+    await _skill_stopped(w, "cyc_inc", "implementation")
+
+    decision = (await w.campaigns.control_log(CID))[-1]
+    assert decision.binding["ending"] == "skill_stopped"
+    assert "stopped_for_item" not in decision.binding
 
 
 def test_the_accepted_increments_count_each_increment_family_cycle_once():

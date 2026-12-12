@@ -15,6 +15,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `docs/ops/credential_lifetimes.md` lists every credential's lifetime, renewer and lapsed answer, an operator's
   clients by role, and how the worker's client secret reaches its host; `credential_rotation.md` gains the
   worker's row. `test_credential_documents.py` holds both pages to the registry and the realm exports.
+- **The backlog says when a skill stopped the proposal runs written for an item** (#3496, SIP-0109 §24fc). A proposal
+  run a skill stops names no backlog item, so the item read `pending` with nothing said. The decision's row now
+  names the item the run was written for, and `squadops campaigns backlog` and its route show how many runs in a
+  row were stopped and on what line. The item stays pending, and what a proposal is shown doesn't change.
 - **The seeded rule-number fault is wrong only where the engine runs it** (#3491, SIP-0109 §24ez). The 2.10
   certification's seeded-defect rehearsal raised a rule's number outright; a headless criterion on the same number
   failed first, the line was repaired there, and no play ever read the seeded value. The fault now writes the

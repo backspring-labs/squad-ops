@@ -247,6 +247,17 @@ def ledger(ctx: typer.Context, campaign_id: str = typer.Argument(...)):
     print_table(["Proposal", "Ruling", "Decided (row)", "Cycles", "Classified"], rows, quiet=quiet)
 
 
+def _stopped(item: dict) -> str | None:
+    """Why a pending item has no proposal, when a skill stopped the runs written for it
+    (SIP-0109 §24fc): how many in a row, and what the last stopped on."""
+    stops = item.get("stops") or 0
+    if not stops:
+        return None
+    runs = "its last proposal run" if stops == 1 else f"its last {stops} proposal runs"
+    said = item.get("stop_detail") or "the stop's line wasn't recorded"
+    return f"a skill stopped {runs} ({item.get('stop_cycle_id')}): {said}"
+
+
 @app.command("backlog")
 def backlog(ctx: typer.Context, campaign_id: str = typer.Argument(...)):
     """A goal-set Campaign's backlog (SIP-0115 §4): each item's status, derived from its control
@@ -268,7 +279,7 @@ def backlog(ctx: typer.Context, campaign_id: str = typer.Argument(...)):
             i["title"],
             i["label"],
             f"{i['proposal_id']} v{i['version']} (r{i['revision']})" if i["proposal_id"] else "—",
-            i.get("reason") or "—",
+            i.get("reason") or _stopped(i) or "—",
         ]
         for i in data["items"]
     ]
