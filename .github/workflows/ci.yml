@@ -291,11 +291,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e .
-          # #3428: opentelemetry-api 1.46.0 made get_logger's arguments keyword-only, and FastAPI's
-          # telemetry (0.165.1 and before) calls it by position, so every request fails on it. The cap
-          # is on that one package, as the locks hold it; FastAPI stays unpinned. Lift it when a
-          # FastAPI release makes the call by keyword.
-          pip install "fastapi>=0.136" "opentelemetry-api<1.46" pytest pytest-asyncio httpx itsdangerous python-multipart pyyaml
+          # #3428: opentelemetry-api was held under 1.46 here from 2026-12-04, while FastAPI's telemetry
+          # called get_logger by position. FastAPI 0.165.2 calls it by keyword, and the locks took it
+          # with opentelemetry-api 1.46.1 on 2026-12-07 (#3527), so nothing is capped now.
+          pip install "fastapi>=0.136" pytest pytest-asyncio httpx itsdangerous python-multipart pyyaml
 
       - name: The console suite is green on the newest fastapi
         run: |
