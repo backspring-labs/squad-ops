@@ -13,6 +13,7 @@ from squadops.remote_execution.models import (
     OperationStatus,
     RemoteOperationResult,
     ScriptError,
+    ScriptFrame,
 )
 from squadops.remote_execution.wire import (
     request_from_wire,
@@ -83,6 +84,33 @@ def test_a_script_error_crosses_the_wire_and_a_worker_built_before_the_key_names
     assert result_from_wire(before_the_key).script_errors == ()
 
 
+def test_a_script_errors_frames_cross_the_wire_and_an_error_with_none_is_the_document_it_was():
+    """#3517. Bugs caught: the calls below the raising frame dropped between the worker and the
+    store, so an error raised in a module the candidate didn't change is never attributed to the
+    caller it did; or an error with no frames written with an empty key, so every stored reading
+    of one changes shape."""
+    with_frames = dataclasses.replace(
+        passing(),
+        script_errors=(
+            ScriptError(
+                "src/Shared/Log.luau",
+                2,
+                "attempt to concatenate nil",
+                (ScriptFrame("src/Client/Screen.luau", 9), ScriptFrame("src/Client/Main.luau", 3)),
+            ),
+        ),
+    )
+    sent = json.loads(json.dumps(result_to_wire(with_frames)))
+    assert sent["script_errors"][0]["frames"] == [
+        {"path": "src/Client/Screen.luau", "line": 9},
+        {"path": "src/Client/Main.luau", "line": 3},
+    ]
+    assert result_from_wire(sent) == with_frames
+
+    without = dataclasses.replace(passing(), script_errors=(ScriptError("a.luau", 1, "m"),))
+    assert "frames" not in result_to_wire(without)["script_errors"][0]
+
+
 def test_a_pinned_place_crosses_the_wire_and_a_request_that_pins_none_is_the_document_it_was():
     """#3475. Bugs caught: the place dropped between the runtime and the worker, so every play
     reads as pinning none and is refused; a request that pins none sent with an empty key, which
@@ -144,6 +172,14 @@ _ABSENT = object()
         ),
         (
             _result(
+                script_errors=[
+                    {"path": "a.luau", "line": 1, "message": "m", "frames": [{"path": "b.luau"}]}
+                ]
+            ),
+            r"result.script_errors\[0\].frames\[0\] lacks line",
+        ),
+        (
+            _result(
                 status="not_executed",
                 reason="nothing ran",
                 records=[],
@@ -167,6 +203,7 @@ _ABSENT = object()
         "a tool not ready that ran",
         "a line that isn't a number",
         "a script error missing a field",
+        "a script error's frame missing its line",
         "a script error on a play that didn't run",
         "not an object",
     ],

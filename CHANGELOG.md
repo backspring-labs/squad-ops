@@ -29,6 +29,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   evaluator's tag moves to `…-eslint10.12-12`; its page and lint readings are unchanged.
 
 ### Fixed
+- **A Studio script error keeps the staged calls below it, and is attributed through a changed caller** (#3517,
+  SIP-0117 R5.55). The provider kept a stacked error's raising frame only, so an error raised in a module the
+  candidate didn't change, from the candidate's own new code, was never attributed, and the 2.10 certification's
+  second rehearsal escalated on one. The error now carries its staged frames, and the setup attribution admits it
+  through the first changed footprint file below the raising one, keeping the raising file for the re-run's judgement.
 - **A plan that doesn't parse is refused at the framing gate and re-rolled** (#3513, its framing half). The framing
   gate deferred a plan that didn't parse to the dispatch-time net, so it promoted a plan that couldn't run, and a
   Campaign's plan-review tier read it as naming no file and asked the supervisor. It is now refused with the parser's
