@@ -796,7 +796,9 @@ async def test_archive_and_restore_are_version_preconditioned_keyed_and_on_the_h
         "prj-tally", commit="d" * 40, expected_version=3, actor="owner",
         idempotency_key="r-1", request_hash="hr",
     )  # fmt: skip
-    with pytest.raises(ProjectStateConflictError, match="restore applies only to a Project that is ARCHIVED"):
+    with pytest.raises(
+        ProjectStateConflictError, match="restore applies only to a Project that is ARCHIVED"
+    ):
         await registry.record_restore(
             "prj-tally", commit="d" * 40, expected_version=4, actor="owner",
             idempotency_key="r-2", request_hash="hr2",
