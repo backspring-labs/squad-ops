@@ -1,11 +1,12 @@
 ---
 template_id: request.proposal_product_profile
-version: "3"
+version: "4"
 required_variables:
   - surface_lines
   - placement_lines
 optional_variables:
   - judged_routes_section
+  - inherited_pages_section
   - gaps_section
   - reserved_paths_section
 ---
@@ -17,6 +18,8 @@ name a package exports. A criterion on anything else is refused.
 {{surface_lines}}
 
 {{judged_routes_section}}
+
+{{inherited_pages_section}}
 
 **Its test runners, and where a criterion's test goes under each.** The runner is the first one
 listed whose tested paths hold every path the criterion exercises: its `paths`, or your footprint's

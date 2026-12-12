@@ -18,6 +18,7 @@ import dataclasses
 import json
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -55,14 +56,17 @@ from squadops.campaigns.continuation import (
     campaign_continuation_decision,
 )
 from squadops.campaigns.evaluator_trees import FileTree
+from squadops.campaigns.inherited_pages import InheritedPages
 from squadops.campaigns.models import (
     AcceptedTree,
     CampaignOutcome,
     CampaignState,
+    ControlLogEntry,
     ControlOperation,
     ControlOperationRefused,
     ControlOutcome,
     CycleKind,
+    LaunchIntent,
     LaunchIntentState,
     LaunchRequest,
     RefusalReason,
@@ -166,14 +170,15 @@ class _World(_BranchWorld):
         """The launch service and its rebase, as ``main`` wires them."""
         squads = AsyncMock()
         squads.resolve_snapshot.return_value = (_squad(), "sha256:abc")
+        clones = repository or self.clones
         creation = CreationPorts(
             project_registry=self.projects,
             squad_profile=squads,
             cycle_registry=self.cycles,
             deploy_registry=_Deploys(),
             artifact_vault=self.vault,
+            source_repository=clones,
         )
-        clones = repository or self.clones
         rebase = BranchRebase(
             campaigns=self.campaigns,
             projects=self.projects,
@@ -1237,7 +1242,7 @@ async def test_the_runtime_rebases_with_the_products_runner_wired(tmp_path):
     squads.resolve_snapshot.return_value = (_squad(), "sha256:abc")
     creation = CreationPorts(
         project_registry=world.projects, squad_profile=squads, cycle_registry=world.cycles,
-        deploy_registry=_Deploys(), artifact_vault=world.vault,
+        deploy_registry=_Deploys(), artifact_vault=world.vault, source_repository=world.clones,
     )  # fmt: skip
     rebase = main._branch_rebase(
         state, campaigns=world.campaigns, projects=world.projects, vault=world.vault,
@@ -1253,3 +1258,217 @@ async def test_the_runtime_rebases_with_the_products_runner_wired(tmp_path):
     refusal = (await world.campaigns.control_log(CID))[-1].binding["refusal"]
     assert refusal.startswith("REBASED_HEAD_REGRESSED: "), refusal
     assert "crit_readme (broken" in refusal
+
+
+# --- SIP-0109 §24fa (#2997): what other Campaigns added, bound at the drain ----------------------
+
+_OTHER = "cmp_other0000001"
+_NOW = datetime(2026, 10, 24, tzinfo=UTC)
+_TOTALS = {"route": "/totals", "anchor": "totals-view", "testids": ["totals-view", "totals-row"]}
+
+
+async def _another_campaign(world: _World, *promotions: tuple[str, str, list | None]) -> None:
+    """Another Campaign of the product, as a registry holds one that has ended: each of
+    ``promotions`` is an accepted increment's cycle, the commit it was promoted as, and the
+    pages its row records (``None`` for a row from before the inventory)."""
+    await world.campaigns.create_campaign(
+        campaign(_OTHER, project_id=PROJECT, created_at=_NOW - timedelta(days=30)),
+        actor="owner", actor_role="admin", reason="r", idempotency_key="create-other",
+    )  # fmt: skip
+    world.campaigns._campaigns[_OTHER] = dataclasses.replace(
+        world.campaigns._campaigns[_OTHER],
+        state=CampaignState.COMPLETED,
+        outcome=CampaignOutcome.SUCCESS,
+    )
+    for seq, (cycle_id, commit, pages) in enumerate(promotions, start=1):
+        world.campaigns._log[_OTHER].append(
+            ControlLogEntry(
+                entry_id=f"ctl_other_{seq}", campaign_id=_OTHER, seq=100 + seq,
+                operation=ControlOperation.PROMOTE, actor="squadops", actor_role="completion",
+                reason="r", target=cycle_id, idempotency_key=f"promote:{cycle_id}",
+                request_hash="h", outcome=ControlOutcome.APPLIED, refusal=None,
+                prior_state="building", next_state="building", committed_at=_NOW,
+                binding={
+                    "cycle_id": cycle_id, "identity": f"tree-{seq}", "commit": commit,
+                    **({"accepted_pages": pages} if pages is not None else {}),
+                },
+            )
+        )  # fmt: skip
+        world.campaigns._intents[f"lnc_other_{seq}"] = LaunchIntent(
+            launch_id=f"lnc_other_{seq}", campaign_id=_OTHER, decision_entry_id=f"ctl_d_{seq}",
+            cycle_kind=CycleKind.INCREMENT, cycle_request={}, state=LaunchIntentState.LAUNCHED,
+            created_at=_NOW, cycle_id=cycle_id, launched_at=_NOW,
+        )  # fmt: skip
+
+
+async def _launched_block(world: _World, launch_id: str) -> dict:
+    """The proposal block of the cycle ``launch_id`` launched, as its tasks are handed it."""
+    intent = await world.campaigns.get_launch_intent(launch_id)
+    assert intent.state is LaunchIntentState.LAUNCHED, intent.state
+    return (await world.cycles.get_cycle(intent.cycle_id)).resolved_config()["campaign_proposal"]
+
+
+async def test_the_pages_another_campaign_added_are_bound_into_the_proposal_at_the_drain(tmp_path):
+    """SIP-0109 §24fa (#2997), entered at ``CampaignLaunchService.drain()`` over the real managed
+    clone. Another Campaign of the product recorded three promotions: one whose commit the
+    branch's base holds, with ``/totals``; one from before the inventory, also held; and one on
+    a commit the clone never received, an aborted Campaign's. Bugs caught: the new Campaign told
+    nothing of ``/totals``, so its change request may reuse ``totals-view`` (the issue); the row
+    before the inventory read as an empty one and not counted; the commit the clone doesn't hold
+    read as carried, or stopping the launch; or the keys left off a block the handler now
+    refuses without them."""
+    world = _World(tmp_path)
+    await world.started()
+    await world.accepted()
+    gone = {"route": "/gone", "anchor": "gone-view", "testids": ["gone-view"]}
+    held = world.repo.second_commit
+    await _another_campaign(
+        world, ("cyc_a", held, [_TOTALS]), ("cyc_b", held, None), ("cyc_c", "e" * 40, [gone])
+    )
+    launch_id = await world.proposing()
+
+    await world.service().drain()
+
+    block = await _launched_block(world, launch_id)
+    assert (block["inherited_pages"], block["inherited_pages_unrecorded"]) == ([_TOTALS], 1)
+    # The intent is as it was written: what the base carries is read when the head is.
+    written = (await world.campaigns.get_launch_intent(launch_id)).cycle_request
+    assert "inherited_pages" not in written["body"]["execution_overrides"]["campaign_proposal"]
+
+
+async def test_a_rebase_between_the_intent_and_the_drain_binds_what_the_new_base_carries(tmp_path):
+    """The outside review of #3591, point 5. The intent was written while the branch stood on
+    the product's second commit. Then the other Campaign's contribution was merged upstream as a
+    squash commit, the Project was reconciled there, and the drain rebased the branch onto it
+    before launching. Bug caught: the pages read when the intent was written, against the old
+    base, which carries none, and launched beside a tree that holds ``/totals``: the proposal is
+    built on the rebased head and told the page isn't there."""
+    world = _World(tmp_path)
+    await world.started()
+    await world.accepted()
+    await _another_campaign(world, ("cyc_a", "e" * 40, [_TOTALS]))
+    launch_id = await world.proposing()
+    merged = world.upstream({"README.md": b"Tally, with the totals page merged\n"}, "totals")
+    world.projects.recorded_contributions = [
+        SimpleNamespace(campaign_id=_OTHER, cycle_id=None, integrated_commit=merged)
+    ]
+    await world.reconciled(merged)
+    branch = CampaignBranch(projects=world.projects, repository=world.clones)
+    stored = await world.campaigns.get_campaign(CID)
+    before = await branch.inherited_pages(
+        stored, await world.campaigns.control_log(CID), world.campaigns
+    )
+
+    await world.service().drain()
+
+    [rebased] = await world.rows(ControlOperation.BRANCH_REBASED)
+    block = await _launched_block(world, launch_id)
+    cycle = await world.cycles.get_cycle(
+        (await world.campaigns.get_launch_intent(launch_id)).cycle_id
+    )
+    assert before == InheritedPages()  # the base the intent was written on carries none
+    assert rebased.binding["base"] == merged
+    assert cycle.source_context.pinned_commit == rebased.binding["commit"]
+    assert (block["inherited_pages"], block["inherited_pages_unrecorded"]) == ([_TOTALS], 0)
+    assert block["baseline_tree"] == rebased.binding["identity"]
+
+
+class _AncestryUnreadable:
+    """The managed clone, whose ancestry read fails ``times`` times as the Git adapter raises a
+    read that timed out: for the base's own read (``of_base``), or for a candidate's."""
+
+    def __init__(self, clones, *, of_base: bool, times: int = 1) -> None:
+        self._clones, self._of_base, self._left = clones, of_base, times
+
+    def __getattr__(self, name):
+        return getattr(self._clones, name)
+
+    async def is_ancestor(self, project_id, ancestor, descendant):
+        from squadops.projects.models import SourceUnavailable
+
+        if self._left and (ancestor == descendant) is self._of_base:
+            self._left -= 1
+            raise SourceUnavailable("git ancestry timed out", reason="timeout")
+        return await self._clones.is_ancestor(project_id, ancestor, descendant)
+
+
+@pytest.mark.parametrize("of_base", [True, False], ids=["the base's", "a candidate commit's"])
+async def test_an_ancestry_read_that_fails_launches_nothing_and_the_next_drain_repeats_it(
+    tmp_path, of_base
+):
+    """The outside review of #3591, point 5: a read that failed is never "the base doesn't carry
+    it". The clone times out once reading the history. Nothing is launched and nothing written,
+    and the sweep's next drain launches the proposal with the page. Bugs caught: the failure
+    read as "not carried", so the proposal is launched told of no page while the tree holds
+    ``/totals`` (what the first form of this change did); or the fault escalated to the owner,
+    who has nothing to resolve."""
+    world = _World(tmp_path)
+    await world.started()
+    await world.accepted()
+    # The product's first commit: in the base's history, and not the base itself.
+    await _another_campaign(world, ("cyc_a", world.repo.first_commit, [_TOTALS]))
+    launch_id = await world.proposing()
+    rows_before = len(await world.campaigns.control_log(CID))
+    cycles_before = len(await world.cycles.list_cycles(PROJECT))
+    service = world.service(repository=_AncestryUnreadable(world.clones, of_base=of_base))
+
+    await service.drain()
+    after_fault = await world.campaigns.get_launch_intent(launch_id)
+    rows_after_fault = len(await world.campaigns.control_log(CID))
+    cycles_after_fault = len(await world.cycles.list_cycles(PROJECT))
+    await _one_sweep(world, service)
+
+    assert (after_fault.state, rows_after_fault, cycles_after_fault) == (
+        LaunchIntentState.PENDING,
+        rows_before,
+        cycles_before,
+    )
+    block = await _launched_block(world, launch_id)
+    assert (block["inherited_pages"], block["inherited_pages_unrecorded"]) == ([_TOTALS], 0)
+
+
+async def test_a_carried_record_that_cant_be_read_escalates_the_launch_naming_the_row(tmp_path):
+    """The edge a retry can't pass: the other Campaign's carried row names a page with no
+    anchor. Bug caught: it repeated every drain as a fault, or launched with the page left out,
+    its anchor free to reuse."""
+    world = _World(tmp_path)
+    await world.started()
+    await world.accepted()
+    await _another_campaign(world, ("cyc_a", world.repo.second_commit, [{"route": "/totals"}]))
+    launch_id = await world.proposing()
+
+    await world.service().drain()
+
+    refusal = (await world.campaigns.control_log(CID))[-1].binding["refusal"]
+    assert refusal.startswith(
+        "INHERITED_PAGES_UNREADABLE: the accepted-page inventory can't be read: campaign "
+        f"{_OTHER}'s promotion of cyc_a (control-log row 101, ctl_other_1)"
+    ), refusal
+    assert (await world.campaigns.get_launch_intent(launch_id)).state is not (
+        LaunchIntentState.LAUNCHED
+    )
+
+
+async def test_a_launch_service_wired_no_clone_escalates_a_branch_increment_unlaunched(tmp_path):
+    """The edge: a runtime with no managed clone can't read what the base carries. Bug caught:
+    the increment launched with an empty list, which the proposal reads as "no other Campaign
+    added a page"; or the missing wiring repeated every drain as a fault."""
+    world = _World(tmp_path)
+    await world.started()
+    await world.accepted()
+    launch_id = await world.proposing()
+    service = CampaignLaunchService(
+        campaigns=world.campaigns,
+        creation=dataclasses.replace(world.service()._creation, source_repository=None),
+        flow_executor=_Executor(),
+        event_bus=MagicMock(),
+        box_verdict=quiet_box,
+    )
+
+    await service.drain()
+
+    refusal = (await world.campaigns.control_log(CID))[-1].binding["refusal"]
+    assert refusal.startswith("SOURCE_REPOSITORY_UNAVAILABLE: no managed clone is wired"), refusal
+    assert (await world.campaigns.get_launch_intent(launch_id)).state is not (
+        LaunchIntentState.LAUNCHED
+    )

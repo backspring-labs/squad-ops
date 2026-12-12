@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from squadops.campaigns.calibration_record import BINDING_KEY, CalibrationRecord
 from squadops.campaigns.change_request import IncrementBasis
+from squadops.campaigns.inherited_pages import InheritedPages
 from squadops.campaigns.models import (
     Campaign,
     CampaignState,
@@ -23,7 +24,11 @@ from squadops.campaigns.models import (
     CycleKind,
     LaunchRequest,
 )
-from squadops.campaigns.product_routes import ACCEPTED_PAGES
+from squadops.campaigns.product_routes import (
+    ACCEPTED_PAGES,
+    INHERITED_PAGES,
+    INHERITED_PAGES_UNRECORDED,
+)
 from squadops.capabilities.handlers.fault_injection import DECLARATION_KEY, bound_cycle_faults
 from squadops.contracts.cycle_request_profiles import cycle_request_body, load_profile
 from squadops.llm.script import LLM_SCRIPT_KEY
@@ -126,6 +131,10 @@ def increment_launch(
     launch as ``frozen`` is, so the proposal's rails and the increment's acceptance read the same
     pages. Written on every repository-backed increment's block, an empty list for none (§24dr
     item 4). A sample application's pages are its manifest's, so its block carries none.
+
+    What other Campaigns of the product added is not written here (§24fa): it is read against
+    the branch's base, which a rebase moves with the head, so the launcher binds it at drain too
+    (``with_inherited_pages``).
 
     **A repository-backed increment's intent binds no tree** (§24cd point 1). Its accepted tree is
     the campaign branch's head, which a rebase can move between this decision and the drain
@@ -301,6 +310,30 @@ def bound_at_head(kind: CycleKind, cycle_request: dict, head: CampaignHead | Non
             f"{head.commit[:12]}, tree {head.tree_identity[:12]}: a launch is built on the head "
             "(SIP-0109 §24cd point 1)"
         )
+    return {
+        **cycle_request,
+        "body": {**body, "execution_overrides": {**overrides, "campaign_proposal": block}},
+    }
+
+
+def with_inherited_pages(cycle_request: dict, inherited: InheritedPages) -> dict:
+    """§24fa (#2997): the cycle request of a repository-backed increment, with what other
+    Campaigns of its product added bound into its ``campaign_proposal`` block: each page, and how
+    many carried promotions record none. Bound at drain, from the log the head was read from, so
+    the pages are the ones the tree the proposal is built on carries: a rebase between the
+    decision and the drain moves the branch's base, and what the old base carried says nothing
+    of the new one. Whatever the intent wrote under these keys is replaced. A request with no
+    block is returned as it was written."""
+    body = cycle_request.get("body") or {}
+    overrides = body.get("execution_overrides") or {}
+    block = overrides.get("campaign_proposal")
+    if not isinstance(block, dict):
+        return cycle_request
+    block = {
+        **block,
+        INHERITED_PAGES: [dict(p) for p in inherited.pages],
+        INHERITED_PAGES_UNRECORDED: inherited.unrecorded,
+    }
     return {
         **cycle_request,
         "body": {**body, "execution_overrides": {**overrides, "campaign_proposal": block}},

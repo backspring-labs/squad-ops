@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -40,7 +41,11 @@ from squadops.campaigns.change_request import (
 )
 from squadops.campaigns.criterion_placement import RunnerPlacement
 from squadops.campaigns.prior_cycle import brief_lines
-from squadops.campaigns.product_routes import ACCEPTED_PAGES, page_inventory
+from squadops.campaigns.product_routes import (
+    ACCEPTED_PAGES,
+    inherited_inventory,
+    page_inventory,
+)
 from squadops.campaigns.proposed_behaviours import proposal_lines
 from squadops.campaigns.unapproved_proposals import unapproved_lines
 from squadops.capabilities.handlers._plan_authoring import NothingWritten, retry_yaml_call
@@ -140,7 +145,14 @@ def proposal_context_from(
             shown_goal_statements=shown_goal_statements,
             product=None
             if basis.has_manifest
-            else product_context(product or {}, block.get(ACCEPTED_PAGES), required=True),
+            else product_context(
+                product or {},
+                block.get(ACCEPTED_PAGES),
+                required=True,
+                # §24fa: both keys required and read as what they are, so a block launched
+                # before it, or one whose pages are null, is refused and never read as empty.
+                inherited_pages=inherited_inventory(block)[0],
+            ),
             backlog=backlog_rail((product or {}).get("goals")),
         )
     except (KeyError, TypeError, ValueError) as e:
@@ -166,7 +178,11 @@ def _backlog_item(inputs: dict[str, Any], request: Any) -> dict[str, Any] | None
 
 
 def product_context(
-    product: dict, accepted_pages: Any = None, *, required: bool = False
+    product: dict,
+    accepted_pages: Any = None,
+    *,
+    required: bool = False,
+    inherited_pages: Mapping[str, tuple[str, ...]] | None = None,
 ) -> ProductContext:
     """The rails' reading of a ``product_proposal`` input: each public surface as ``(kind,
     value)``, each runner's placement, and the client routes acceptance already judges (§24cp).
@@ -201,6 +217,7 @@ def product_context(
         judged_routes=tuple(str(r) for r in profile.get("client_routes") or ()),
         route_anchors=_route_anchors(product.get("approved_manifest")),
         accepted_pages=tuple(page_inventory(accepted_pages, required=required).items()),
+        inherited_pages=tuple((inherited_pages or {}).items()),
         scenario_vocabulary=vocabulary,
         place_map=_place_map(product, vocabulary),
     )
@@ -596,6 +613,27 @@ async def product_sections(
             "request.proposal_judged_routes", {"route_lines": "\n".join(judged)}
         )
         profile_variables["judged_routes_section"] = rendered.content
+    # SIP-0109 §24fa (#2997): and each page another Campaign added, whose ids are taken and whose
+    # route acceptance doesn't pin. One the Campaign's own inventory names is listed above.
+    inherited, unrecorded = inherited_inventory(
+        (inputs.get("resolved_config") or {}).get("campaign_proposal") or {}
+    )
+    inherited_lines = [
+        f"- `{r}`: its page carries " + ", ".join(f"`{t}`" for t in ids)
+        for r, ids in inherited.items()
+        if r not in earlier and r not in (profile.get("client_routes") or [])
+    ]
+    if inherited_lines or unrecorded:
+        variables = {"page_lines": "\n".join(inherited_lines) or "- none recorded"}
+        if unrecorded:
+            # Promotions from before pages were recorded: the list may be short, and says so.
+            incomplete = await renderer.render(
+                "request.proposal_inherited_pages_incomplete",
+                {"unrecorded_count": str(unrecorded)},
+            )
+            variables["incomplete_section"] = incomplete.content
+        rendered = await renderer.render("request.proposal_inherited_pages", variables)
+        profile_variables["inherited_pages_section"] = rendered.content
     gaps = profile.get("gaps") or []
     if gaps:
         lines = "\n".join(

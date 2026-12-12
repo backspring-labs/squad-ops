@@ -1389,6 +1389,11 @@ class ProductContext:
     #: pinned. Each is judged at acceptance by that anchor, as a judged route is by its manifest's,
     #: and an added page names an anchor none of them carries. Empty before any page was accepted.
     accepted_pages: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    #: §24fa (#2997): each page another Campaign of the product added that this Campaign's
+    #: branch is based on, with the test ids it was accepted with, its anchor first. An added page
+    #: names an anchor none of them carries. Their routes are not judged: a criterion on one adds
+    #: nothing, and names the anchor its view renders, as on any page acceptance doesn't pin.
+    inherited_pages: tuple[tuple[str, tuple[str, ...]], ...] = ()
     #: #3044: the vocabulary of the reader that runs this cycle's scenarios, read from the kept
     #: copy of the skillset its record names as the operation's supplier (SIP-0116 §17g). ``None``
     #: when no supplier holds one, and then a scenario criterion is refused as unverifiable.
@@ -1851,7 +1856,9 @@ def _anchor_refusals(request: ChangeRequest, product: ProductContext) -> list[Pr
                 )
             )
     single = {route: next(iter(anchors)) for route, anchors in named.items() if len(anchors) == 1}
-    taken = pages_carrying(dict(product.route_anchors), dict(product.accepted_pages))
+    taken = pages_carrying(
+        dict(product.route_anchors), dict(product.accepted_pages), dict(product.inherited_pages)
+    )
     for route, others in sorted(anchor_conflicts(single, taken).items()):
         anchor, ids = single[route], named[route][single[route]]
         refusals.append(

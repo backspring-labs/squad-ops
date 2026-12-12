@@ -362,6 +362,7 @@ class Machinery:
             "objective": {"statement": "s", "allowed_scope": list(allowed_scope),
                           "measurement": "m"},
             "prior_criteria": [], "frozen_criteria": [], "accepted_pages": [],
+            "inherited_pages": [], "inherited_pages_unrecorded": 0,
             "max_revisions": 2,
         }  # fmt: skip
         cycle = Cycle(

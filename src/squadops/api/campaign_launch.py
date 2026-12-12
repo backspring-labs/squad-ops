@@ -38,7 +38,13 @@ from squadops.api.routes.cycles.cycles import (
 )
 from squadops.api.routes.cycles.errors import cycle_error_envelope
 from squadops.api.routes.cycles.mapping import read_status_of
-from squadops.campaigns.campaign_branch import CampaignHead, NoCampaignHead, head
+from squadops.campaigns.campaign_branch import (
+    CampaignBranch,
+    CampaignHead,
+    NoCampaignHead,
+    branch_base,
+    head,
+)
 from squadops.campaigns.equipment import (
     EQUIPMENT_CHANGED_CODE,
     EquipmentUnreadable,
@@ -47,7 +53,13 @@ from squadops.campaigns.equipment import (
     equipment,
     equipment_digest,
 )
-from squadops.campaigns.launch_requests import bound_at_head, increment_id_of, scripted_launch
+from squadops.campaigns.inherited_pages import InheritedPages
+from squadops.campaigns.launch_requests import (
+    bound_at_head,
+    increment_id_of,
+    scripted_launch,
+    with_inherited_pages,
+)
 from squadops.campaigns.launcher import (
     BeforeLaunch,
     BoxVerdict,
@@ -66,6 +78,7 @@ from squadops.campaigns.models import (
     LaunchIntent,
     LaunchIntentState,
 )
+from squadops.campaigns.product_routes import AcceptedPagesUnreadable
 from squadops.cycles.development_pin import derived_profile_at_pin
 from squadops.cycles.models import (
     Cycle,
@@ -175,11 +188,15 @@ class CampaignLaunchService:
         # head, read now from the row and its log, and bound into the request. A campaign with
         # no head passes none, and ``prepare_cycle`` refuses a repository-backed increment
         # without one: never a default.
-        at = await self._head(campaign)
+        log = await self._campaigns.control_log(campaign.campaign_id)
+        at = self._head(campaign, log)
         try:
             cycle_request = bound_at_head(intent.cycle_kind, intent.cycle_request, at)
         except ValueError as e:
             raise LaunchRefused(f"VALIDATION_ERROR: {e}") from e
+        # SIP-0109 §24fa (#2997): and what other Campaigns of the product added, read against
+        # the base that head is on, from the same log. A rebase before this launch moved both.
+        cycle_request = await self._with_inherited_pages(campaign, intent, cycle_request, log, at)
         # §24dt (#2892): a scripted campaign's cycle names the script for its place in the launch
         # order, counted from the launches the control log already marked.
         if campaign.policy.llm_scripts:
@@ -323,14 +340,50 @@ class CampaignLaunchService:
             ),
         )
 
-    async def _head(self, campaign: Campaign) -> CampaignHead | None:
+    def _head(self, campaign: Campaign, log: list) -> CampaignHead | None:
         """The campaign branch's head (§24cd point 1), from the campaign's row and its control
         log, never the clone's ref. ``None`` when its accepted tree names no commit: a sample
         application's, or a campaign with nothing promoted yet."""
         try:
-            return head(campaign, await self._campaigns.control_log(campaign.campaign_id))
+            return head(campaign, log)
         except NoCampaignHead:
             return None
+
+    async def _with_inherited_pages(
+        self,
+        campaign: Campaign,
+        intent: LaunchIntent,
+        cycle_request: dict,
+        log: list,
+        at: CampaignHead | None,
+    ) -> dict:
+        """``cycle_request`` with what other Campaigns of ``campaign``'s product added that its
+        branch's base carries (SIP-0109 §24fa), read from the Project's managed clone and bound
+        into a repository-backed increment's block. Any other launch's request is returned as it
+        was: a sample application has no branch, and a repair or a retry proposes nothing.
+
+        Raises:
+            LaunchRefused: No managed clone is wired, or a carried promotion's page record can't
+                be read: neither is passed by a retry, so the campaign escalates naming why.
+            SourceUnavailable: The clone couldn't be read. A fault: the next drain repeats it."""
+        if at is None or intent.cycle_kind is not CycleKind.INCREMENT:
+            return cycle_request
+        return with_inherited_pages(cycle_request, await self._inherited_pages(campaign, log))
+
+    async def _inherited_pages(self, campaign: Campaign, log: list) -> InheritedPages:
+        if branch_base(log) is None:
+            return InheritedPages()
+        repository = self._creation.source_repository
+        if repository is None:
+            raise LaunchRefused(
+                "SOURCE_REPOSITORY_UNAVAILABLE: no managed clone is wired, so the pages other "
+                "Campaigns added to the product can't be read for the proposal (SIP-0109 §24fa)"
+            )
+        branch = CampaignBranch(projects=self._creation.project_registry, repository=repository)
+        try:
+            return await branch.inherited_pages(campaign, log, self._campaigns)
+        except AcceptedPagesUnreadable as e:
+            raise LaunchRefused(f"INHERITED_PAGES_UNREADABLE: {e}") from e
 
     async def _bind_for_cycle(self, campaign: Campaign, cycle: Cycle) -> None:
         """SIP-0110 §5ad (the owner's ruling of 2026-10-20): the campaign's snapshot fixes which

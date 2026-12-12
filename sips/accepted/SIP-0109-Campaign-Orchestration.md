@@ -145,7 +145,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a seed for a page a repository-backed change request adds whose path has a parameter, so it can be read instead of refused (§24cp item 5) | **placed** (re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): a design change to §7.2's change request, which needs its own design and an outside review; until then the refusal stands. Then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11), for the same reason. Then re-placed from 2.10 by the owner's ruling of 2026-12-06, in the Spark session ("Agree on all", to the Spark lane's recommendation to move it to 2.11): 2.10 is a game-development line, what is left of it goes to the certification, and the item still needs its own design and an outside review) | 2.11.0, #2781 |
 | a Campaign's contribution carries no SquadOps scenario file into the product: the files the framework places under its scenario directory (#3044) are left out of the review request, and the Campaign's replay of earlier criteria reads them from its own record (the owner's ruling of 2026-12-06, which applies SIP-0117 R5.46's rule to these files) | **shipped** | 2.10 (PR #3476; closed #3468, by the readings §24es records) |
 | the anchors of pages earlier increments added, carried into a repository-backed proposal's input, so the rails and the renderer check an added page's anchor against them (§24cp; §24dq: the accepted-page inventory, recorded at promotion, read by the rails, the proposer and acceptance; §24dr: held against the candidate's own pages, refreshed at each promotion, and refused rather than read empty across a deploy) | **shipped** | 2.7.0, PR #2998, closes #2783 |
-| the accepted-page inventory across Campaigns on one product: a second Campaign shown the pages an earlier one's increments added (§24dq, not built) | **placed** (the 2.11 plan's §3, P1; assessed at the gap assessment's gate as a prerequisite of the unattended brownfield exercise: D9, the owner, 2026-12-10) | 2.11, #2997 |
+| the accepted-page inventory across Campaigns on one product: a proposal held against the pages other Campaigns' increments added, where its branch's base carries them (§24fa) | **shipped** | 2.11, PR #3591, closes #2997 |
 | retiring a page from the accepted-page inventory, and re-rendering the accepted pages at a rebase onto a moved upstream (§24dq, not built) | **unplaced, deliberately**: a removed accepted page is rejected, as a removed pinned route is, until a change request can say it retires one | §24dq |
 | a Campaign on a repository-backed Project, read live, on a product made from a blueprint (`z_shelfnote`, IR-7) and one with its own layout (`z_continuum`), as the 2.5 plan's Track A demonstrations (§24bv, §24cl, §24co): the calibration record and its baseline reading, the proposal from the product's tree, the instruction binding at each cycle's own commit, the launch, the refusal at a moved upstream and the rebase onto the reconciled commit, increments judged at delivery on the product's runners, and the anchored page | **shipped**, read on the 2.5 cut's final deploy (the cut's pre-registration §14b): IR-2, IR-3 (a)–(e), IR-4, IR-6's calibration half, IR-7 and IR-8 hold. Narrowed by the owner (2026-10-29: "Narrow the claim, go to cut"): no product increment was accepted, so the row below carries the rest | 2.5.0, PRs #2820 and #2825 with the release PR, closes #2619 |
 | a Campaign on a repository-backed Project, an accepted product increment end to end: promoted onto its campaign branch and its review request pushed, read live (IR-5, IR-6's increment half, IR-9's increment reading). The 2.7 plan (§4.5) reads it on one counted increment on `prj-z-continuum`, the product that meets all three readings' preconditions, with BT-11's records (battle-trainer PR #11) as the historical promotion and push; `z_continuum`'s page surface is not applicable, so it doesn't wait on #2799. §24dp (#2799) ships the page loader in 2.7, so a page criterion for a page the change adds on a vitest product (`prj-shelfnote`'s T3 to T5) can discriminate too, though no counted reading has read it. #2818 shipped in 2.5.1, and the 2.6 plan's spikes accepted product increments onto `prj-shelfnote`'s campaign branches and pushed two review requests (z_shelfnote PRs #2 and #3), uncounted: the counted reading remains | **shipped**: read on the 2.7 counted increment `cmp_ec6f1c5b709a` on `prj-z-continuum` (`cyc_3654c547f70c`, promoted onto its campaign branch; IR-5, IR-6's increment half and IR-9's increment reading hold, `docs/plans/verification-sets/2-7-0-cut-record.md` §3). Its review-request push stands on BT-11's live evidence (2.6, battle-trainer PR #11): the counted increment pushed none | 2.7.0, #3021, closes #2827 |
@@ -8429,6 +8429,131 @@ window. The first is the rehearsal before the third certification attempt.
 
 **Who ruled.** The Spark lane, under the 2.11 plan's adoption (D9: #3491 before the third certification attempt), on
 2026-12-10. #3491 left the choice "to be decided when it is placed".
+
+### 24fa. A proposal is held against the pages other Campaigns of its product added (2026-12-10, corrected 2026-12-12 after the outside review; §24dq, §24dr, §24cp, §24bv point 5; #2997)
+
+**What §24dq left open.** The accepted-page inventory is one Campaign's: it is folded from that Campaign's own
+control log. A second Campaign on the same product starts with none, and no manifest names a page an increment added.
+So its change request could reuse the anchor of a page an earlier Campaign added, and a page its build never made
+would read held where the app's fallback renders the earlier one. §24dq named it under "Not built here".
+
+**What changes.**
+- **A repository-backed increment's launch reads the other Campaigns of its Project.** A page one of them recorded is
+  *inherited* when the commit this Campaign's branch is based on carries the increment that recorded it. It is §24dc's
+  reading of "carries", against the Campaign's own base, since the Project's integrated commit may have moved after
+  the branch was cut.
+- **Every commit that ever held the increment is asked about.** The other Campaign's branch may have been rebased
+  since it promoted the increment, and this Campaign's base may have been cut from any form the increment took. The
+  candidates are:
+  - the commit it was promoted as;
+  - each commit a later rebase replayed it as, the intermediate ones with the latest;
+  - the base of a rebase that dropped it, which already held its change;
+  - the merge commit a sync recorded for its contribution, which is how a squash merge is read.
+
+  A rebase's base is no candidate for an increment that rebase replayed: the base lacked the change. Only rebases
+  recorded after the promotion are read.
+- **Every other Campaign is read, not only the older ones.** A rebase can put a younger Campaign's merged work under
+  this branch.
+- **The launch binds the result at drain,** beside the head's tree (§24cd point 1), as `inherited_pages` and
+  `inherited_pages_unrecorded` on the increment's block. It is read from the same control log the head is read from,
+  after the launcher's rebase step. So the list is the one the tree the proposal is built on carries: a rebase between
+  the decision that wrote the intent and the drain moves the base, and what the old base carried says nothing of the
+  new one. The decision writes neither key, and the drain replaces whatever an intent carries under them.
+- **The rails hold an added page's anchor against the inherited pages' ids,** with the approved manifest's and the
+  Campaign's own inventory's. The proposer is shown them under their own heading.
+
+**The block's contract.** Both keys are required on a repository-backed increment's block, and each is read as what
+it is: `inherited_pages` a list of page records, `inherited_pages_unrecorded` a whole number that isn't negative. A
+missing key, null, another type, or a record with no route or no anchor fails the proposal, naming which. A missing
+key is a block a runtime-api from before this section launched. None of these is read as an empty inventory, as
+§24dr item 4 has it for the Campaign's own.
+
+**An inherited page's ids are taken; its route is not judged.** A Campaign's own accepted pages are opened again at
+every acceptance. An inherited page is not:
+- the product's developers may have changed or retired it since, and nothing retires a page from a record (§24dq's
+  other unplaced row), so a stale record would fail every increment of every later Campaign;
+- its regression is the product's own suite's to catch, which holds the criterion test it was contributed with.
+
+So a criterion on an inherited page's route is one on a page acceptance doesn't pin: it names the anchor its view
+renders, and naming the page's own anchor on its own route is not a reuse.
+
+**What the proposer is told the list is.** Context: what the product already holds. The request says so before the
+pages: the list adds nothing to what the increment must do and no criterion to the proposal, and the objective, with
+the backlog item or requirements given, is still what the increment is for.
+
+**A promotion from before §24dq.** The Campaign's own such row refuses its next proposal (§24dr item 4). Another
+Campaign's is counted and never refused, because refusing it would stop every later Campaign on that product. The
+count is on the launch block, and **the proposer is shown it**: where it is above zero the request says the list is
+incomplete, by how many accepted increments, and tells the proposer to look through the product's tree, which the
+request lists, for a view or page that already does what its change needs before it names an anchor. The section is
+shown for a count above zero even when no page is listed.
+
+**A read that fails is never "not carried".**
+- The managed clone answers an ancestry question three ways: yes, no, or a refusal with a reason. A commit the clone
+  holds none by has its own reason (`unknown_commit`), apart from a read that failed (a timeout, a clone that can't
+  be read, git exiting with anything but its yes or its no).
+- The branch's own base is read first. After that a candidate isn't carried only on the clone's own answer: no, or
+  no such commit, as with an aborted Campaign whose branch is gone, or a recorded value that isn't a commit id.
+- Any other refusal stops the launch as a fault. Nothing is written, the intent stays pending, and the next drain
+  repeats it.
+- A carried record that can't be read, or a runtime with no managed clone wired, is not passed by a retry: the launch
+  is refused and the Campaign escalates, naming the other Campaign's row.
+
+**The evidence.** On the Spark's deploy, 2026-12-10: 100 applied promotions on a product's branch across 52 Campaigns
+and 5 Projects. One web product has had 12 Campaigns and 50 promotions, 29 of them from before the inventory. No
+promotion since the inventory began records an added page, so the failure has not been seen in a run; it was found
+by reading, while #2783 was built.
+
+**What the outside review changed (2026-12-12).** The owner's outside review of PR #3591 approved the direction and
+requested five changes. Its text is on the PR. This section is written as corrected, and what it said before is:
+1. *Lineage (P1).* The fold asked the base about an increment's latest commit only: the latest replay, or the base of
+   the rebase that dropped it. A base cut from an earlier form read as not carrying it, and a test expected exactly
+   that for a dropped increment. Every form is now a candidate, and that test expects the page inherited.
+2. *Unrecorded promotions (P2).* The count was on the block and shown to nobody, and with no page listed the
+   proposer was shown no section. It is now shown, with what to do about it. Nothing is refused for it.
+3. *The contract (P2).* A missing `inherited_pages` was refused, and null or a wrong type was read as no page. The
+   count was never read. Both are now required and read strictly.
+4. *Scope (P3).* The heading listed the pages with no statement of what the list is for. It now says it is context.
+5. *Ancestry reads and the rebase window.* Any refusal reading a candidate's history was read as "not carried". The
+   ancestry step also read git's "no" from its message, where "exit 128" holds "exit 1". And the pages were read at
+   the decision that wrote the intent, so a rebase at the drain launched a proposal on the new base with the old
+   base's list. Each is as described above.
+
+The review's decisions stand as built: the Campaign's branch base is the ancestry reference; an inherited route is
+not judged at acceptance; a block from an older runtime is refused; and nothing here reconstructs a historical
+inventory, retires a page or adds a product-level registry.
+
+**Not built here.**
+- A page of a promotion from before §24dq stays unknown to the record. Nothing reads the product's tree for it; the
+  proposer is told to.
+- Retiring a page, from this list or the inventory (§24dq's unplaced row).
+- An inherited page is not re-read at acceptance, as said above.
+- **The live demonstration the review requires for 2.11's certification** (#3605): two Campaigns on one product,
+  showing the second told of the first's page, a reused anchor returned, and a valid later increment accepted. It is
+  a condition of the certification, not of this section's merge.
+
+**Tests.**
+- `tests/unit/campaigns/test_inherited_pages.py`: the fold. Carried by the commit it was promoted as, by each replay
+  of two rebases, by a dropping rebase's base, and by a Campaign's or a cycle's merge commit; not carried by a
+  replaying rebase's base, nor by a rebase recorded before the promotion; three Campaigns on divergent bases; a read
+  that raises stops the fold; a row from before the inventory counted; a later Campaign's record replacing an earlier
+  one's; an unreadable record refused naming the other Campaign's row, and only when carried.
+- `tests/unit/campaigns/test_branch_rebase.py` enters at `CampaignLaunchService.drain()`, as the runtime's sweep
+  calls it, over the real managed clone: the pages bound into the launched cycle's block; a rebase between the intent
+  and the drain, where the old base carries none and the block names the page the new base carries; an ancestry read
+  that fails once, for the base or for a candidate, launching nothing until the next drain; an unreadable carried
+  record and a runtime with no clone, each refused.
+- `tests/unit/tools/test_git_source.py`: the clone's yes and no, a commit it doesn't hold, and a read cut off at
+  either step raised and never answered no.
+- `tests/unit/capabilities/test_strategy_propose_product_increment.py`: at the proposal handler, a reused anchor is
+  returned and a change to the inherited page itself is taken; ten ways the two keys can be absent or malformed, each
+  refused before the model is asked; the incomplete notice shown with and without a listed page, and the proposal
+  going ahead; no section where there is nothing to say.
+
+**Who ruled.** The Spark lane built it under the 2.11 plan (§3, P1; D9, the owner, 2026-12-10, has it assessed at the
+gate as a prerequisite of the unattended brownfield exercise). It changes what a proposal is shown, so it went to the
+outside review SIP-0112 H.12 requires. The owner's outside review, 2026-12-12, ruled the five corrections and the
+decisions above, and that #2997 stays in 2.11.
 
 ### 24fb. A product's page is read live, so an anchor a stylesheet hides isn't read as rendered (2026-12-10, §24co items 5, 12 and 13, §8.3; #2782)
 
