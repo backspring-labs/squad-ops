@@ -16,7 +16,7 @@ from starlette.responses import JSONResponse
 
 from squadops.api.errors import error_body, http_error
 from squadops.api.runtime.deps import get_audit_port, get_auth_port, get_authz_port
-from squadops.auth.models import AuditEvent, Identity
+from squadops.auth.models import AuditEvent, Identity, TokenExpiredError
 from squadops.ports.auth.authentication import AuthPort
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,27 @@ _ALLOWLISTED_METHODS = ("GET", "HEAD")
 
 # Conditionally allowlisted paths (only when expose_docs=True)
 _DOCS_PATHS = {"/docs", "/openapi.json", "/redoc"}
+
+
+#: What the API answers a token it won't take: the code, the message, and RFC 6750 §3.1's
+#: challenge. An expired token has its own answer (#3546), because it is the one refusal a client
+#: recovers from by itself: it takes a new token and sends the request again. Before it, both
+#: read ``INVALID_TOKEN``, "Invalid or expired token", and a client couldn't tell a lapse from a
+#: token that will never be taken.
+_EXPIRED_TOKEN = (
+    "TOKEN_EXPIRED",
+    "The access token has expired: take a new one and send the request again",
+    'Bearer error="invalid_token", error_description="The access token expired"',
+)
+_INVALID_TOKEN = ("INVALID_TOKEN", "Invalid token", 'Bearer error="invalid_token"')
+
+
+def token_refusal(exc: Exception) -> tuple[str, str, dict[str, str]]:
+    """The 401's code, message and headers for the failure a token's validation raised."""
+    code, message, challenge = (
+        _EXPIRED_TOKEN if isinstance(exc, TokenExpiredError) else _INVALID_TOKEN
+    )
+    return code, message, {"WWW-Authenticate": challenge}
 
 
 async def validate_and_resolve_identity(token: str, auth_port: AuthPort) -> Identity:
@@ -221,11 +242,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 result="denied",
                 denial_reason=str(e),
             )
+            code, message, challenge = token_refusal(e)
             return JSONResponse(
-                content={"detail": error_body("INVALID_TOKEN", "Invalid or expired token")},
+                content={"detail": error_body(code, message)},
                 status_code=401,
                 media_type="application/json",
-                headers={"X-Request-ID": request_id},
+                headers={"X-Request-ID": request_id, **challenge},
             )
 
         return await call_next(request)
@@ -252,8 +274,9 @@ def require_auth(auth_port_getter=None):
             identity = await validate_and_resolve_identity(token, auth_port)
             request.state.identity = identity
             return identity
-        except Exception:
-            raise http_error(401, "INVALID_TOKEN", "Invalid or expired token") from None
+        except Exception as e:
+            code, message, challenge = token_refusal(e)
+            raise http_error(401, code, message, headers=challenge) from None
 
     return dependency
 

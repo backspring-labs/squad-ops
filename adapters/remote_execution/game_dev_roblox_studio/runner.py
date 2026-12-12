@@ -89,6 +89,7 @@ from squadops.remote_execution.models import (
     RemoteOperationRequest,
     RemoteOperationResult,
     ScriptError,
+    ScriptFrame,
 )
 from squadops.remote_execution.place_map import (
     STATE_EVIDENCE_MEDIA_TYPE,
@@ -1126,14 +1127,16 @@ def _script_errors(
     window: console_errors.Window, request: RemoteOperationRequest, redact: Callable[[str], str]
 ) -> tuple[ScriptError, ...]:
     """R5.32's provider fact: the first error this play's console names in a staged script, as
-    the request's file, or nothing. A console whose window can't be read names none."""
+    the request's file, with the staged calls below it (#3517), or nothing. A console whose
+    window can't be read names none."""
     if window.lines is None:
         return ()
     staged = place.script_files(request.source_files)
     found = console_errors.first_script_error("\n".join(window.lines), staged)
     if found is None:
         return ()
-    return (ScriptError(staged[found.script], found.line, redact(found.message)),)
+    frames = tuple(ScriptFrame(staged[script], line) for script, line in found.frames)
+    return (ScriptError(staged[found.script], found.line, redact(found.message), frames),)
 
 
 def _environment(files: PlaceFiles, proved: ProvedOn) -> str:

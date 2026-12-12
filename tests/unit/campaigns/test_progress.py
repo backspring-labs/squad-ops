@@ -619,10 +619,18 @@ async def test_a_cycle_ending_after_an_abort_decides_and_launches_nothing(calibr
     w.launches.assert_not_awaited()
 
 
-@pytest.mark.parametrize("stopped", [CycleStopReason.RUN_PAUSED, CycleStopReason.RUN_NOT_TERMINAL])
+@pytest.mark.parametrize(
+    "stopped",
+    [
+        CycleStopReason.RUN_PAUSED,
+        CycleStopReason.RUN_NOT_TERMINAL,
+        CycleStopReason.CYCLE_CANCELLED,
+    ],
+)
 async def test_a_cycle_that_can_still_continue_is_not_decided(calibrating, stopped):
     """Bug caught: a deferred run (#1754) read as an ending, and the campaign moving on while
-    its cycle resumes."""
+    its cycle resumes; or a cycle the cancel path ended (§24ey, #3265) heard as its last
+    completed run's assessment, so the campaign moves on from a cycle an operator cancelled."""
     w, run = await calibrating(RunVerdict.ACCEPTED)
 
     await w.end("cyc_cal", run, stopped)
@@ -2276,6 +2284,7 @@ async def _a_late_answer_on_record(
         kind=CycleKind.CALIBRATION,
         open_questions=(question,),
         footprint=("backend/main.py",),
+        plan_unread=None,
         allowed_scope=("backend/**",),
         stack="fullstack_fastapi_react",
         refused_framing_runs=(),

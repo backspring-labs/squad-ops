@@ -47,7 +47,7 @@ from squadops.scenarios.declared_routes import DeclaredStartRoutes, product_star
 from squadops.scenarios.runner import RunnerUnavailable
 from tests.unit.campaigns.test_runner_acceptance_sandbox import HEAD, _profile
 from tests.unit.sandbox.test_scenario_runner import EVALUATOR
-from tests.unit.sandbox.test_scenario_runner_routes import _app, _Browser, _dom, _ip
+from tests.unit.sandbox.test_scenario_runner_routes import _app, _Browser, _dom, _ip, _live
 
 APP_IP = "10.89.0.7"
 ROUTES = ["/", "/add", "/shelves/:shelf_id", "*", "/about", "/tags/:tag"]
@@ -259,6 +259,32 @@ async def test_a_route_whose_page_lacks_its_views_root_anchor_is_broken(tmp_path
 
     [add] = [r for r in routes.results if r.path == "/add"]
     assert (add.held, add.missing) == (Held.BROKEN, ("add-shelf-view",))
+
+
+async def test_a_route_whose_anchor_a_stylesheet_hides_is_broken_and_says_the_element_is_there(
+    tmp_path,
+):
+    """SIP-0109 §24fb (#2782), entered at the renderer acceptance calls
+    (``DeclaredStartRoutes.render``), over the sandbox's runner. The page's markup carries
+    ``/add``'s root anchor, and the live page hides it: a class whose rule says ``display: none``,
+    which a dumped DOM can't tell from a shown element. Bugs caught: the route held, crediting a
+    view nobody can see (the issue); the route broken with nothing said, so a repair looks for a
+    missing element that is there; or the hidden ids lost from the route's record."""
+    hidden = _live(_dom("add-shelf-view", "shelf-title-input"), hidden=("add-shelf-view",))
+
+    routes = await _render(tmp_path, pages={**PAGES, f"http://{APP_IP}:5173/add": hidden})
+
+    [add] = [r for r in routes.results if r.path == "/add"]
+    assert (add.held, add.missing) == (Held.BROKEN, ("add-shelf-view",))
+    assert add.detail == (
+        "its view's root anchor 'add-shelf-view' is on the page, on an element the page doesn't "
+        "show: a stylesheet's rule hides it or one of its parents"
+    )
+    [record] = [r for r in routes.record["routes"] if r["route"] == "/add"]
+    assert (record["seen"], record["hidden"]) == (["shelf-title-input"], ["add-shelf-view"])
+    # A page that hides nothing records no such key, as before.
+    [home] = [r for r in routes.record["routes"] if r["route"] == "/"]
+    assert "hidden" not in home
 
 
 async def test_a_page_the_browser_never_read_is_blocked_with_the_runners_reason(tmp_path):

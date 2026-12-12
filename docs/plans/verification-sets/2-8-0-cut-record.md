@@ -63,7 +63,7 @@ On `dep_5eb206d5f646` (`1a135f01`), `group_run`, `full-38-tf` on TensorFold, `va
 
 The plan's §6 list and the pre-registration's §10:
 - **Not covered at all:** feel and visuals; multiplayer; parts, models or UI built in Studio.
-- **Effects outside the scenario vocabulary:** here, B-1's floor half and B-2's duration format, both proved headless only. Nothing proves `HUD.luau` hides the hint on a floor.
+- **Effects outside the scenario vocabulary:** here, B-1's floor half and B-2's duration format, both proved headless only. Nothing proves the HUD's client script hides the hint on a floor.
 - **Studio versions:** none other than `0.748.0.7481526`, which is qualified on the `production` channel (counted run) and on `zluauordereddensehashmapcontrol` (diagnostic and requalification).
 - **A rate:** two increments are one run, not a rate.
 - **The Campaign-level repair (§10 row 8) on a played product:** never exercised. The elapsed-time guard paused both rehearsals that reached it, and the diagnostic's repair was the run's in-run correction.

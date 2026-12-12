@@ -170,6 +170,13 @@ class TaskType(StrEnum):
         return self is TaskType.QA_RUN_REMOTE_OPERATION
 
     @property
+    def repairs_qa_suite(self) -> bool:
+        """The repair that revises a qa suite. Its prompt alone is shown the failing cases with
+        their frames and the code the suite calls, so the handler renders those sections for
+        this kind and the prompt budget counts them for it and for no other repair (#3489)."""
+        return self is TaskType.QA_TEST_REPAIR
+
+    @property
     def shown_outcome_evidence(self) -> bool:
         """The one step shown its campaign's outcome evidence: the increment's proposal, which
         chooses the gap the next increment closes (SIP-0113 §4.5). No other role is shown a goal
@@ -297,6 +304,12 @@ def fails_without_correction(task_type: object) -> bool:
     """``TaskType.fails_without_correction`` for a value that may be a raw string."""
     member = _member_or_none(task_type)
     return bool(member and member.fails_without_correction)
+
+
+def repairs_qa_suite(task_type: object) -> bool:
+    """``TaskType.repairs_qa_suite`` for a value that may be a raw string."""
+    member = _member_or_none(task_type)
+    return bool(member and member.repairs_qa_suite)
 
 
 def shown_outcome_evidence(task_type: object) -> bool:

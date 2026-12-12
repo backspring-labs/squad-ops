@@ -5,6 +5,8 @@ Each test answers: "What bug would this catch?"
 
 from __future__ import annotations
 
+import re
+
 import pytest
 import yaml
 
@@ -499,6 +501,47 @@ class TestEdgeCases:
         profile = load_bootstrap_profile("dev-mac")
         with pytest.raises(AttributeError):
             profile.name = "changed"
+
+
+class TestDiskFloorDeclaration:
+    """#3581: the profile says its box runs under the disk floor and what to measure under it."""
+
+    def test_the_sparks_own_profile_declares_the_floor_and_its_holders(self):
+        """The committed profile through the real loader. Bug caught: the block misspelt or
+        dropped, so the doctor asks the Spark nothing and reports no disk check at all."""
+        floor = load_bootstrap_profile("local-spark").disk_floor
+
+        assert floor is not None and floor.path == "/"
+        assert "~/tensorfold/hf" in floor.holders
+
+    def test_absent_means_the_profile_runs_under_no_floor(
+        self, tmp_profile_dir, write_profile, minimal_profile_data
+    ):
+        write_profile("no-floor", minimal_profile_data)
+
+        assert load_bootstrap_profile("no-floor", profiles_dir=tmp_profile_dir).disk_floor is None
+
+    @pytest.mark.parametrize(
+        ("block", "refusal"),
+        [
+            ("not a mapping", "must be a mapping"),
+            ({"holders": ["~/a"]}, "'path' is required"),
+            ({"path": "/"}, "'holders' is required"),
+            ({"path": "/", "holders": []}, "'holders' is required"),
+            ({"path": "/", "holders": ["~/a", 7]}, "a holder must be a path"),
+            ({"path": "/", "holders": ["~/a"], "floor_gb": 10}, "unknown keys ['floor_gb']"),
+        ],
+        ids=["a-string", "no-path", "no-holders", "empty-holders", "a-number", "its-own-floor"],
+    )
+    def test_a_partial_or_mistaken_declaration_fails_at_load(
+        self, tmp_profile_dir, write_profile, minimal_profile_data, block, refusal
+    ):
+        """The last case is the one that matters: a profile may not carry its own floor, since
+        the number ``/health/host`` reports against is the only one."""
+        write_profile("bad-floor", {**minimal_profile_data, "disk_floor": block})
+
+        with pytest.raises(BootstrapProfileError, match=re.escape(refusal)):
+            load_bootstrap_profile("bad-floor", profiles_dir=tmp_profile_dir)
 
 
 class TestMemoryContainmentDeclaration:

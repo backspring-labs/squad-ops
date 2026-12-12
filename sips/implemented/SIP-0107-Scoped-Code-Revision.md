@@ -2156,7 +2156,6 @@ live model precedes deploy C and any pre-registration (the owner's re-sequence, 
 
 **Ruled by.** The owner's go on the re-sequence, 2026-09-15; the implementer on the wording.
 
-<<<<<<< HEAD
 ## 46m. 2026-09-15 — the repair prompt shows the files it asks the model to revise (§9.2; #1576)
 
 **What changed.**

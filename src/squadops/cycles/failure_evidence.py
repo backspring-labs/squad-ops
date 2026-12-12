@@ -8,7 +8,7 @@ have no adapter dependencies.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from squadops.capabilities.disputed_checks import mark_contested
@@ -35,8 +35,10 @@ from squadops.cycles.verification_normalize import row_is_blocking_failure
 from squadops.cycles.write_authorization import normalize_ws_path
 from squadops.remote_execution.models import (
     ASSERTION_RECORDS_ARTIFACT_TYPE,
+    OPERATION_EVIDENCE_ARTIFACT_TYPE,
     reading_for_diagnosis,
 )
+from squadops.tasks.task_types import runs_an_operation
 
 #: Check rows whose failure means the suite contradicts a declaration (the contract's
 #: pinned statuses, the manifest's field kinds, the manifest's DOM anchors — #668) — the
@@ -121,14 +123,176 @@ def prior_emission_history(
     return history
 
 
-def _as_it_is(content: str) -> str:
-    return content
+#: How much of each rejected artifact the analysis is shown.
+SNIPPET_CHARS = 1500
+#: How much of an operation's plain-text evidence (its console) is shown, as a head and a tail of
+#: ``SNIPPET_CHARS`` each, after its repeated lines are collapsed (#3521).
+TEXT_EVIDENCE_CHARS = 2 * SNIPPET_CHARS
+#: A line's varying parts, masked to tell whether two lines say the same thing: a number, or a run
+#: of eight or more hex digits (an id, a hash).
+_VARYING = re.compile(r"\b[0-9a-fA-F]{8,}\b|\d+")
+#: How often a line's form must occur to be collapsed. Two frames of one script at two lines differ
+#: only in a number, and are kept.
+_COLLAPSE_AT = 3
 
 
-#: How an artifact's content is shown to the analysis, by its type, where that isn't the stored
-#: text's head. A play's assertion records lead with what a diagnosis reads and leave the
-#: play's provenance out (#3515); the size the evidence reports is still the stored text's.
-_SHOWN_AS = {ASSERTION_RECORDS_ARTIFACT_TYPE: reading_for_diagnosis}
+def collapse_repeated_lines(text: str) -> str:
+    """``text`` with each line whose form (its numbers and long hex runs masked) occurs
+    ``_COLLAPSE_AT`` times or more kept once, at its first place, with how many more there were.
+
+    A tool's log repeats one line with a different id hundreds of times (an asset it couldn't
+    fetch, say), and those runs filled the window the analysis read. In both first-round consoles
+    of the 2.10 certification's second rehearsal they were most of the text and all of its last
+    1500 characters, and the candidate's own lines sat between them (#3521's replay)."""
+    lines = text.splitlines()
+    forms = [_VARYING.sub("#", line.strip()) for line in lines]
+    counts: dict[str, int] = {}
+    for form in forms:
+        counts[form] = counts.get(form, 0) + 1
+    kept = []
+    seen: set[str] = set()
+    for line, form in zip(lines, forms, strict=True):
+        if counts[form] < _COLLAPSE_AT or not form:
+            kept.append(line)
+        elif form not in seen:
+            seen.add(form)
+            kept.append(f"{line}  [and {counts[form] - 1} more like it]")
+    return "\n".join(kept) + ("\n" if text.endswith("\n") else "")
+
+
+def evidence_snippet(art: Mapping[str, Any], content: str) -> str:
+    """The part of an artifact's text the analysis is shown.
+
+    - **A play's assertion records** lead with what a diagnosis reads and leave the play's
+      provenance out (#3515), within ``SNIPPET_CHARS``.
+    - **An operation's plain-text evidence** (its console, a log) is shown with its repeated lines
+      collapsed (``collapse_repeated_lines``), and then whole within ``TEXT_EVIDENCE_CHARS``, or
+      as its head and its tail with how much between them isn't shown (#3521). Its head holds a
+      tool's start-up and the operation's first lines, and its tail what was written last.
+    - **Encoded bytes** (an image, or anything stored as base64) aren't shown, only named with
+      their media type and size. Every analysis of a failed play in the 2.10 certification was
+      shown 1500 characters of a screenshot's base64 per screenshot, one to five of them (#3557).
+    - **Anything else** is shown by its head, within ``SNIPPET_CHARS``.
+
+    The size the evidence reports is still the stored text's.
+    """
+    kind = art.get("type", "")
+    media_type = str(art.get("media_type") or "")
+    if media_type.startswith("image/") or media_type.endswith("+base64"):
+        return f"[{media_type}, {len(content)} characters: not shown]"
+    if kind == ASSERTION_RECORDS_ARTIFACT_TYPE:
+        return reading_for_diagnosis(content)[:SNIPPET_CHARS]
+    if kind == OPERATION_EVIDENCE_ARTIFACT_TYPE and media_type == "text/plain":
+        text = collapse_repeated_lines(content)
+        if len(text) <= TEXT_EVIDENCE_CHARS:
+            return text
+        hidden = len(text) - 2 * SNIPPET_CHARS
+        return (
+            f"{text[:SNIPPET_CHARS]}\n[… {hidden} characters not shown …]\n{text[-SNIPPET_CHARS:]}"
+        )
+    return content[:SNIPPET_CHARS]
+
+
+#: The most of the candidate's own source the analysis of a failed operation is shown (#3521).
+CANDIDATE_SOURCE_CHARS = 48_000
+#: The least room worth showing a file cut into: below it the file is named only.
+CANDIDATE_CUT_MIN_CHARS = 4_000
+
+
+def _named_by(path: str, evidence_text: str) -> bool:
+    """Whether the evidence names a file: its path, or its stem (the name before its first dot)
+    as a whole word, as a tool's log or a stack names a script."""
+    if path in evidence_text:
+        return True
+    stem = path.rsplit("/", 1)[-1].split(".", 1)[0]
+    return (
+        bool(stem)
+        and re.search(rf"(?<![\w-]){re.escape(stem)}(?![\w-])", evidence_text) is not None
+    )
+
+
+def operation_candidate_sources(
+    failed_task_type: str, failed_inputs: Mapping[str, Any], evidence_text: str = ""
+) -> list[dict[str, Any]]:
+    """The plan's implementation files as the candidate tree the failed operation ran on holds
+    them (#3521): the ones ``evidence_text`` names first, then the rest, each group smallest first. Empty for a
+    task that doesn't run an operation, or one whose envelope carries no tree or no
+    implementation.
+
+    An operation authors nothing, so the cause of its failed assertion is in the application, and
+    the repair is aimed at the plan's implementation for that reason
+    (``correction_repair._locus_and_repair_target``). The analysis that steers the repair is
+    shown the same files, within ``CANDIDATE_SOURCE_CHARS``. The order decides which files fit: a
+    budget filled in path order showed two files of four in the replay, and the analysis named one
+    it hadn't been shown.
+
+    Each entry is one of:
+    - ``{"path", "content"}``: shown whole;
+    - ``{"path", "content", "chars"}``: shown cut, its first ``len(content)`` of ``chars``, when at
+      least ``CANDIDATE_CUT_MIN_CHARS`` were left;
+    - ``{"path", "chars", "shown": False}``: named, and not shown;
+    - ``{"path", "in_tree": False}``: the plan names it and the candidate tree doesn't hold it,
+      which is itself a fact about the failure.
+    """
+    if not runs_an_operation(failed_task_type):
+        return []
+    tree = failed_inputs.get("acceptance_workspace_files")
+    surface = [str(p) for p in (failed_inputs.get("implementation_artifacts") or ()) if p]
+    if not isinstance(tree, Mapping) or not surface:
+        return []
+    paths = list(dict.fromkeys(surface))
+    held = [p for p in paths if isinstance(tree.get(p), str)]
+    # Smallest first within each group, so a small named file isn't left unshown by the cut of
+    # a large one (the replay's round B: a 785-character named file lost its place so).
+    named = sorted(
+        (p for p in held if _named_by(p, evidence_text)), key=lambda p: (len(tree[p]), p)
+    )
+    rest = sorted((p for p in held if p not in named), key=lambda p: (len(tree[p]), p))
+    sources: list[dict[str, Any]] = []
+    left = CANDIDATE_SOURCE_CHARS
+    for path in [*named, *rest]:
+        content = tree[path]
+        if len(content) <= left:
+            sources.append({"path": path, "content": content})
+            left -= len(content)
+        elif left >= CANDIDATE_CUT_MIN_CHARS:
+            sources.append({"path": path, "content": content[:left], "chars": len(content)})
+            left = 0
+        else:
+            sources.append({"path": path, "chars": len(content), "shown": False})
+    sources.extend({"path": p, "in_tree": False} for p in paths if p not in held)
+    return sources
+
+
+def unread_sources(sources: Iterable[Mapping[str, Any]]) -> set[str]:
+    """The paths of the candidate's files the analysis wasn't shown any of."""
+    return {str(s.get("path")) for s in sources if "content" not in s}
+
+
+def candidate_source_blocks(sources: Iterable[Mapping[str, Any]]) -> str:
+    """The candidate's source as the analysis prompt shows it: a heading per file, and the file
+    in a fence, cut with how much is shown, or why it isn't shown."""
+    blocks = []
+    for source in sources:
+        path = source.get("path", "")
+        if "content" in source and "chars" in source:
+            blocks.append(
+                f"### {path} [the first {len(source['content'])} of {source['chars']} "
+                f"characters]\n\n```\n{source['content']}\n```"
+            )
+        elif "content" in source:
+            blocks.append(f"### {path}\n\n```\n{source['content']}\n```")
+        elif source.get("in_tree") is False:
+            blocks.append(
+                f"### {path}\n\n(The plan names this file. The candidate tree doesn't hold it.)"
+            )
+        else:
+            blocks.append(
+                f"### {path}\n\n({source.get('chars', 0)} characters, not shown. You haven't "
+                "read this file: don't describe its code, and don't name it as the cause unless "
+                "the evidence names it.)"
+            )
+    return "\n\n".join(blocks)
 
 
 def build_failure_evidence(
@@ -148,7 +312,8 @@ def build_failure_evidence(
     `failure_classification` + rejected artifact summaries so the
     analyzer reasons about concrete checks instead of free-text
     error strings. Each rejected-artifact content snippet is capped
-    at 1500 chars so a multi-file failure doesn't bloat the prompt.
+    at ``SNIPPET_CHARS`` so a multi-file failure doesn't bloat the prompt (``evidence_snippet`` says
+    which part is shown).
     """
     result_outputs = result.outputs or {}
     validation_result = result_outputs.get("validation_result") or {}
@@ -162,7 +327,7 @@ def build_failure_evidence(
         content = art.get("content", "")
         if isinstance(content, str):
             size = len(content)
-            snippet = _SHOWN_AS.get(art.get("type", ""), _as_it_is)(content)[:1500]
+            snippet = evidence_snippet(art, content)
         else:
             size = 0
             snippet = ""

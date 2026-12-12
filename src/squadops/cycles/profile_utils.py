@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Mapping
+from enum import StrEnum
 from typing import Any
 
 from squadops.cycles.models import (
@@ -200,3 +201,48 @@ def profile_differences(registered: SquadProfile, declared: SquadProfile) -> tup
             != _comparable(getattr(agent, field.name))
         ]
     return tuple(differences)
+
+
+class FileChange(StrEnum):
+    """What a start does with a seeded profile whose config file may have changed (#3504)."""
+
+    #: The registry and the file agree: nothing to apply, and the file's agents are the record.
+    IN_STEP = "in_step"
+    #: Nobody edited the profile in the registry since it last took the file's agents, and the
+    #: file now says otherwise: the file's agents are applied.
+    APPLIED = "applied"
+    #: A person edited the profile in the registry, so the file's change is left for a person.
+    LEFT_EDITED = "left_edited"
+    #: Seeded before the registry recorded what the file said, and the two differ: nothing says
+    #: whether a person edited it, so it is left.
+    LEFT_UNRECORDED = "left_unrecorded"
+
+
+@dataclasses.dataclass(frozen=True)
+class ProfileSeeding:
+    """What one start's seeding did: the profiles it seeded for the first time, those it applied
+    the file's change to, and those it left, each with where its agents differ from the file's
+    (``profile_differences``). A left profile is the one a person reads."""
+
+    seeded: tuple[str, ...] = ()
+    applied: tuple[str, ...] = ()
+    left: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
+
+
+def file_change(
+    registered: SquadProfile, declared: SquadProfile, as_seeded: SquadProfile | None
+) -> FileChange:
+    """What to do with a seeded profile: ``registered`` is the registry's, ``declared`` the config
+    file's, and ``as_seeded`` the file's agents when the registry last took them (``None`` for a
+    profile seeded before they were recorded).
+
+    The file is where a squad's change is made, and the registry is what an operator may edit on
+    purpose. So the file's change is applied only while the registry still holds exactly what the
+    file last gave it. An operator's edit is never overwritten by a start."""
+    if not profile_differences(registered, declared):
+        return FileChange.IN_STEP
+    if as_seeded is None:
+        return FileChange.LEFT_UNRECORDED
+    if profile_differences(registered, as_seeded):
+        return FileChange.LEFT_EDITED
+    return FileChange.APPLIED

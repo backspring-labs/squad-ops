@@ -1,6 +1,6 @@
 # 2.11 design: held-out evaluation kept apart, and a reviewer's held-out play
 
-**Status: PROPOSED, revision 1, 2026-12-10. For the owner's approval at the gap assessment's gate.** Nothing in it
+**Status: PROPOSED, revision 2, 2026-12-10. For the owner's approval at the gap assessment's gate.** Nothing in it
 is built before that.
 
 - **What it answers:** the owner's D8 and R1 on the 2.11 plan (`docs/plans/2-11-0-plan.md` §7; SIP-0113 §10ag; #3534,
@@ -8,6 +8,9 @@ is built before that.
 - **Where it is recorded when approved:** as a numbered amendment to SIP-0113, with SIP-0062's and SIP-0117's in the
   pull requests that build it. This document is the gate's copy, and it is superseded at the cut.
 - **Read at:** `de6189c8`, and on the running deploy on 2026-12-10.
+- **Revision 2** takes the operator-repository lane's reading from the crew's side: a custodian holds the material
+  and no model reads it (§3), and the runtime's separation check judges clients and can't judge roles (§2). It adds
+  rows 10 and 11 to §6.
 
 ## 1. What stands today
 
@@ -67,15 +70,34 @@ Read live as the supervisor's account: 200 on the suite list, 403 on an evaluati
 
 A refusal is a 403 with a code that says which rule refused it, and it is written to the evaluation's audit.
 
+**What the runtime can't check.** It judges by client. It can't see which of an operator's roles stands behind a
+client, or that a role which acted on a Campaign through one client also triggers plays through another.
+- **That separation is the operator's to enforce and record,** and the handover record says how it is read.
+- **A case the owner is asked about (§6, row 10):** the operator-repository lane reports that its crew's reviewing
+  role also challenges the planning role's gate rulings, exercise C's included.
+
 ## 3. Where held-out material rests
 
-**The rule:** at rest, held-out steps and expected values are in two places only: with the reviewing identity, and
-in the runtime's stores behind `scenarios:review`.
+**The rule:** at rest, held-out steps and expected values are in two places only: with the reviewing identity's
+custodian, and in the runtime's stores behind `scenarios:review`.
+
+**Recommended: the custodian is a program, and no model reads held-out content.** The operator-repository lane's
+reading, 2026-12-10:
+- A reviewing role that is a model also reviews the implementing roles' pull requests and writes in threads they
+  read. Whatever is in its context can leave in a comment.
+- **A custodian** is a deterministic program on the operator's side, under its own account. It holds the scenario
+  files and the `outcome-reviewer` credential.
+- **The reviewing role asks, by digest.** The custodian registers a set, requests a play and passes on the
+  outcomes. The role never reads a step or an expected value.
+- **The outcomes read holds no step and no value** (§4.3): a scenario's opaque id and whether it passed, failed or
+  didn't run. It can be passed to a model whole. The evidence read holds values, and stays with the custodian and
+  the owner.
+- SquadOps builds nothing for this: it is how the operator holds the client this design already gives it.
 
 | material | today | proposed |
 |---|---|---|
 | Web suites' steps | The runtime's store, and files on the box that the lanes read | The store. The files stay for the lanes' push hook until the handover, and are removed then. No account of the crew's can read them: the directory is mode 700 under the deploy's own account |
-| The played product's held-out drafts | A private directory on the box and a copy on the worker's host, both readable by a lane | Moved to the reviewing identity's custody. The two copies are removed by the owner's hand, and the handover record says so |
+| The played product's held-out drafts | A private directory on the box and a copy on the worker's host, both readable by a lane | Moved to the custodian. The two copies are removed by the owner's hand, and the handover record says so |
 | A held-out play's request, which carries the scenario | Not applicable: no such request goes through the runtime | Served under `scenarios:review` only. When the play settles, the stored request's scenario is replaced by its digest |
 | A held-out play's result: each assertion's expected and observed value | A lane's terminal, and a private record | The evidence store, behind `scenarios:review`, and purged at each release as page evidence is |
 | A held-out scenario's id | Appears in the worker's log | Kept opaque: an id says nothing of its steps |
@@ -160,6 +182,8 @@ a cycle or an evaluation, so that an evaluation's cancel reaches its plays the w
 
 `GET /api/v1/scenario-evaluations/{id}` gives the state and outcomes, and the evidence route gives the rest, both
 under `scenarios:review`.
+- **The first holds no step and no expected or observed value:** each scenario's opaque id and its outcome.
+- **The second holds them.** The split is what lets a custodian pass outcomes on and keep the evidence (§3).
 
 ### 4.4 How #3477 extends it
 
@@ -187,6 +211,7 @@ Nothing here is replaced.
 | The supervisor | The same four |
 | The triage role | The same four |
 | The reviewer, on a Campaign it created or ruled on | To request an evaluation |
+| The reviewer | To find a step or a value in the outcomes read: it holds none |
 | A token holding both the reviewer's role and an implementing one | Any reviewing route |
 | Anyone | To send a scenario that isn't in the approved set; to name a commit the repository doesn't hold |
 
@@ -203,18 +228,20 @@ Each is one recommendation.
 |---|---|---|
 | 1 | The reviewing identity | A new role and a new scope. Approving stays the owner's, and reading moves to the reviewer |
 | 2 | How separation is enforced | By the runtime: a token holding both sides is refused, and so is a reviewer who acted in the Campaign |
-| 3 | Where held-out scenarios rest | With the reviewing identity. The runtime stores digests and evidence |
-| 4 | The lane-readable copies | The played product's two copies are removed by the owner once the reviewer holds them. The web suites' files stay for the lanes' hook until the handover |
+| 3 | Where held-out scenarios rest | With the reviewing identity's custodian. The runtime stores digests and evidence |
+| 4 | The lane-readable copies | The played product's two copies are removed by the owner once the custodian holds them. The web suites' files stay for the lanes' hook until the handover |
 | 4a | The three stored requests that hold a declaration (§7) | Redacted to their digests when the route ships |
 | 5 | The text scan | At review and at a release, under the reviewing identity. No scan is offered to an implementing identity |
 | 6 | The reviewer's play | A new create on the evaluations resource, which builds the request a Campaign builds and uses the port a Campaign uses |
 | 7 | Pre-registration | A set registered by digest, approved by the owner from the files, unchangeable |
 | 8 | The evidence purge | The reviewer's, at each release, with its count on the record |
-| 9 | Which of the crew's roles holds the reviewing client | The owner's ruling. The operator-repository lane proposes its reviewing role's own identity, on its own account and credential |
+| 9 | Who holds the reviewing client | The owner's ruling. Recommended: a custodian account and credential on the operator's side, triggered by the crew's reviewing role. No model reads held-out content |
+| 10 | Whether a role that challenges a Campaign's gate rulings may also trigger that Campaign's held-out plays | Yes, with the custodian of row 9: the verdict is the plays' assertions and never that role's judgment. The operator records each act by role, since the runtime sees clients only (§2) |
+| 11 | Who authors exercise C's set | The owner, or an author the owner names who neither implements nor reviews the product. It goes straight to the custodian. No lane and no model that reviews the implementers' code reads it |
 
 **One thing the lanes can't undo:** both lanes have read the played product's held-out drafts, because they ran
-the 2.10 plays. The squad's agents and the crew's implementing roles haven't. If the owner wants exercise C's set
-unseen by a lane as well, it is a new set, authored without one.
+the 2.10 plays. The squad's agents and the crew's implementing roles haven't. Row 11 is why a new set is
+recommended for exercise C: the existing drafts can't be made unseen.
 
 ## 7. The baseline sweep of the box, 2026-12-10
 

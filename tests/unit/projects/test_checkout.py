@@ -77,7 +77,7 @@ def _game(*, art: int, shots: int) -> dict[str, bytes]:
         | {"docs/DESIGN_NOTES.md": b"ctx", "README.md": b"r", "cover.png": b"\xff"}
         | {f"art/icons/i{n}.png": b"\xff" for n in range(art)}
         | {f"docs/shots/s{n}.png": b"\xff" for n in range(shots)}
-        | {"docs/diagram.png": b"\xff", "src/Client/UI/Screens/hud_frame.png": b"\xff"}
+        | {"docs/diagram.png": b"\xff", "src/Client/UI/Screens/panel_frame.png": b"\xff"}
     )
 
 

@@ -3962,7 +3962,7 @@ on z_tower-ascension at `0beaac09c606`:
   the HUD's file one folder above where it is, and a third's plan named it under a glob. The game's HUD is
   one level deeper.
 - **The developer was shown nothing.** `existing_files` is keyed by the files a task names, so it was empty, and
-  the prompt gave no reason. The task wrote a new 42-line module that builds its own `TA_HUD`. Nothing requires
+  the prompt gave no reason. The task wrote a new 42-line module that builds its own ScreenGui of the HUD's name. Nothing requires
   it, so no candidate play could have passed.
 - **The approver didn't read the path against the tree** (the Spark lane, under the owner's grant for uncounted
   runs, attempts 1 and 3).

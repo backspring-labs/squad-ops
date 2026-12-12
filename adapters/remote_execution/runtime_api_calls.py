@@ -28,6 +28,12 @@ from squadops.remote_execution.workers import RuntimeAnswerUnreadable, RuntimeUn
 #: A call that takes longer than this got no answer. Well inside a lease, so a renewal that
 #: hangs is tried again before the lease runs out.
 TIMEOUT_SECONDS = 10.0
+#: How long an idle pooled connection is kept for reuse (#3492): well below the runtime's own idle
+#: timeout (uvicorn's ``timeout_keep_alive``, 5 s), so a call is never sent on a connection the
+#: runtime is closing. At httpx's default, also 5 s, a call sent as the runtime closed the
+#: connection got no answer, twice in 16 hours: a heartbeat survives that, and a claim's or a
+#: result's lost answer costs a play.
+KEEPALIVE_SECONDS = 2.0
 
 
 class RuntimeApiCalls:
@@ -47,7 +53,10 @@ class RuntimeApiCalls:
         self._caller = caller
         self._refused = refused
         self._client = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"), timeout=TIMEOUT_SECONDS, transport=transport
+            base_url=base_url.rstrip("/"),
+            timeout=TIMEOUT_SECONDS,
+            limits=httpx.Limits(keepalive_expiry=KEEPALIVE_SECONDS),
+            transport=transport,
         )
 
     async def post(self, path: str, body: Mapping[str, Any] | None) -> tuple[int, Any]:

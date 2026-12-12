@@ -1,0 +1,36 @@
+# The box's disk floor
+
+The Spark runs under a disk floor of 150 GB free (`squadops.campaigns.box.DISK_FLOOR_BYTES`). This page says what
+reads the floor, what restores it, and who removes what (#3581).
+
+## What reads the floor
+
+| reader | what it says |
+|---|---|
+| `squadops doctor local-spark --check disk` | Fails under the floor, with the free space, the shortfall, and the size of each directory the profile names (`disk_floor.holders` in `config/profiles/bootstrap/local-spark.yaml`), largest first |
+| `GET /health/host` | `disk.state`: `ok` or `below_floor` |
+
+A Campaign's launch isn't refused under the floor. The floor is a margin, and a Campaign's own writes are small
+beside it. Run the doctor before a counted window and after a line's last deploy.
+
+## What restores it
+
+1. **The Docker reclaim:** `./scripts/dev/ops/prune_docker.sh` (`--dry-run` first). It removes dangling images and
+   build cache above its cap, and nothing else. A weekly timer runs it. Any operator may run it at any time, a
+   counted window included.
+2. **If the box is still under the floor,** the reclaim has nothing left to take, and the space is held by what the
+   doctor names. Removing any of it is the owner's decision. Nobody else removes a checkpoint, an image with a tag,
+   a log directory or a backup.
+
+## What holds the space, and how each comes back
+
+| what | where | comes back by |
+|---|---|---|
+| Model checkpoints | `~/tensorfold/hf` | `python scripts/dev/ops/tensorfold_install.py <recipe>` fetches a recipe's checkpoint and drafter again at the recipe's pinned revisions. It is idempotent, and `--dry-run` says what is missing. A checkpoint no committed recipe names doesn't come back this way |
+| Images with a tag | Docker (`docker system df -v`) | `./scripts/dev/ops/rebuild_and_deploy.sh all` rebuilds the deploy's own. An engine's image is rebuilt by its install script |
+| Deploy logs and pre-deploy backups | `~/squadops-deploy-logs` | They don't. A removed log or backup is gone |
+| The Atlas engine's directory | `~/atlas` | Its own install, if the engine returns |
+
+**Before a checkpoint goes,** check that no recipe the deploy serves on names it. The profile's
+`inference_engine.recipe` is production's, and the comment above it in the profile names the control recipe kept
+beside it. A candidate recipe's checkpoint can go and come back. Production's can't go while the deploy serves on it.

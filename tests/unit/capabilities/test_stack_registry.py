@@ -140,7 +140,8 @@ def test_the_reference_stack_still_answers_exactly_what_it_did():
     # 20 since #1463: the tree gained the frozen frontend/src/index.css.
     # 20 before #598, plus the four rendered packaging files (Dockerfile, nginx.conf,
     # start.sh, .dockerignore).
-    assert len(expand(manifest)) == 24
+    # 25 since #3377: the frozen frontend/.npmrc, the date the tree's installs resolve to.
+    assert len(expand(manifest)) == 25
     assert fill_slot_paths(manifest) == (
         "backend/routes.py",
         "frontend/src/views/RunsListView.jsx",

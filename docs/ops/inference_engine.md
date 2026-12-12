@@ -102,6 +102,11 @@ needs sudo once, as the backup timer does, so it is a deliberate step rather tha
 ./scripts/dev/ops/install_host_unit.sh squadops-memory-watchdog --status   # its state, and its log
 ```
 
+**`squadops doctor local-spark --check memory` reads whether it is running** (#3578), for a
+profile that serves on TensorFold, and names the install command when it isn't. The Spark served on
+TensorFold from 2026-10-13 to 2026-12-10 without the unit installed: the install is a step
+somebody takes, and until the doctor's check nothing read whether anybody had.
+
 The service restarts if it stops, and the OOM killer takes it last. One engine switch runs at a time
 on the host (`var/engine_switch/.switch.lock`), so its restoration waits for a switch in progress.
 
@@ -112,7 +117,14 @@ on the host (`var/engine_switch/.switch.lock`), so its restoration waits for a s
   Ollama serves and the clients move back. Cycles running at the kill fail, because their engine is
   gone. Its record is `var/engine_switch/<utc>-watchdog.jsonl`, and the restoration's is
   `<utc>-restore.jsonl`.
-- **The launch gate** refuses a launch while TensorFold is serving requests the launch did not start,
-  or while its authenticated endpoints can't be read (SIP-0111 §5.5).
+- **The launch gate** refuses a launch in three cases (`campaigns/box.py`):
+  - an engine's authenticated endpoints can't be read (SIP-0111 §5.5);
+  - an engine holds a model the active deploy record doesn't declare;
+  - a supervisor or an operator holds the box's lease.
+- **A busy engine doesn't refuse a launch.** The requests in flight are read and reported, and since
+  the owner's ruling of 2026-11-01 (SIP-0109 §24cu) they aren't a reason: a shared engine serves the
+  operator and the squad at once. Until then the gate did refuse on them, and this page said so
+  until 2026-12-10. So nothing in SquadOps keeps another client off the engine during a run. A run
+  that needs the engine to itself has it only if every other client is stopped first (#3541).
 - **A task whose prompt is larger than the served window** is held (`BLOCKED`), not retried. The
   registry's window and the server's disagree, which is a deploy defect (§5.2).
