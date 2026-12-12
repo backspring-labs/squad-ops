@@ -31,6 +31,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   first, up to 48,000 characters, with a file cut or not shown saying so; the console is shown with its repeated
   lines collapsed, by its head and its tail; and a screenshot or other base64 evidence is named with its size.
   `scripts/dev/replay_play_analysis.py` replays a stored round's analysis with the change.
+- **A merged change to a squad profile reaches a registry that already seeded it** (#3504). A registry seeded each
+  profile from `config/squad-profiles.yaml` once and never read it again, so a merged change to an agent's model or
+  budget did nothing on a deploy that had seeded the profile. A start now applies the file's change, as a new
+  version, to a profile nobody edited in the registry. One an operator edited is left and named in the runtime's
+  log, and `squadops squad-profiles update <id> --file config/squad-profiles.yaml` brings it into step. Migration
+  `1053` records the agents each profile was last seeded with.
 - **The remote-execution worker drops an idle connection before the runtime closes it** (#3492). The worker's HTTP
   client kept an idle pooled connection for httpx's default 5 s, the runtime's server closes one after uvicorn's 5 s,
   and a call sent as the runtime closed it got no answer: twice in 16 hours on the Mac. A heartbeat survives that; a
