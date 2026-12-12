@@ -100,6 +100,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
   read memory's budget as nothing and hold the repair. The count and the handler's rendering now read one property,
   `TaskType.repairs_qa_suite`.
+- **A call the output budget cut while it was writing is asked again with a larger budget** (#3602). A call that
+  spent its whole budget reasoning was asked again with twice the budget since #3498, and one cut inside a file was
+  asked again with the same budget and told so. On the served model the build task's second ask ended at the budget
+  again in 7 of 29 calls, and in the one dev agent log kept from the 2.10 certification's second rehearsal all 7 build calls
+  that ended at the budget were of this kind. The second ask now gets the budget an exhausted call gets, under the
+  same two bounds (the provider said the generation ended at its limit, and the window holds the prompt and the
+  larger budget), its fact names the budget it has, and it is still asked once.
 
 ## [2.10.0] — 2026-12-08
 
