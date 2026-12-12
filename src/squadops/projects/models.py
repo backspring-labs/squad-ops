@@ -23,6 +23,11 @@ class ProjectLifecycleStatus(StrEnum):
         return self in (ProjectLifecycleStatus.READY, ProjectLifecycleStatus.ACTIVE)
 
 
+#: The Project Record's fields an update changes (SIP-0112 E.4.5): what describes it. Its source,
+#: its owner and its lifecycle each have their own acts.
+UPDATABLE_FIELDS = ("name", "description", "tags")
+
+
 @dataclass(frozen=True)
 class ProjectEvent:
     """One change to a Project Record, as the registry appended it (SIP-0112 FR-14, E.4.5): what
