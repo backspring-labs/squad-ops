@@ -95,11 +95,8 @@ Class: **live** (wanted, not built), **partly absorbed** (some built or owned el
 | Duty Continuity and Handoff Ledger | **deferred to 3.x** | 3.x | ruled |
 | Continuum Runtime Console | partly absorbed; duty view **deferred to 3.x** | 3.x | ruled |
 | Edge Deployment Profile | **deferred to 3.x** | 3.x | ruled |
-<<<<<<< HEAD
 | Execution Mechanics Port (`SIP-Execution-Mechanics-Port`; drafted 2026-11-30 at the owner's request: the dev/QA pipeline, a pluggable Prefect, the dependency graph) | live | its size ratchet placed in 2.11 (#3542); every other part deferred to 3.x (the owner, 2026-12-10, the 2.11 plan's D6) | merged as proposed, kept as context for 3.x's planning; no conflict (cluster 20) |
-=======
 | Deploy Route (`SIP-Deploy-Route`; the Spark lane's draft, filed 2026-12-10 for the 2.11 gap assessment's gate) | **proposed**: the design the owner's D7 asks for, not approved | 2.11: its ledger (#3532) | the owner's approval at the gate, then acceptance |
->>>>>>> origin/main
 | Post-Retest Governance Acceptance Review | live | #557, after Outcome Evaluation: not in 2.4 (the 2.4 plan's D10, 2026-10-17), re-read at its cut | ruled |
 | Design Decision Register | live; targets stale | rungs in 1.6.x/1.8; rung 1 is #1031 (2.1) | Q12 |
 | Fine-Grained Issue Enumeration | partly absorbed (vision) | none | keep as vision; fix its stale SIP names |
