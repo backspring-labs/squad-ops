@@ -29,6 +29,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   evaluator's tag moves to `…-eslint10.12-12`; its page and lint readings are unchanged.
 
 ### Fixed
+- **A refused play repair's own play is stored and shown to the next round** (#3557, SIP-0117 R5.56). When a repaired
+  candidate's play didn't pass, the repair was refused and the next round's analysis read the play before the repair
+  again; the re-run's records and console were never stored. In both failed runs of the 2.10 certification's second
+  rehearsal the last analysis never read the repaired candidate's play. The re-run's evidence is now kept, the next
+  round is shown it as the refused repair's play beside its own, and the plan-defect terminal counts the round as a
+  repair never applied.
 - **The analysis of a failed play is shown the candidate's source, and the console without its repeats** (#3521,
   SIP-0117 R5.53). The repair of a failed play is aimed at the plan's implementation, and the analysis that steers it
   was shown none of it, with the console's first 1500 characters. In three rehearsal rounds of the 2.10
@@ -83,6 +89,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   2.10 certification's second rehearsal). The reading now carries the parser's own message, one line, capped at 600
   characters: "the implementation plan doesn't parse: Task 0 depends on task_index 1, …, so its footprint can't be
   read". It still escalates; a plan that parses and names no file keeps its reading.
+- **A dev repair's prompt is counted without the sections only a qa repair is shown** (#3489). One contract
+  serves every repair, and the budget counted the failing-case frames and the code a suite calls for all of them:
+  19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
+  read memory's budget as nothing and hold the repair. The count and the handler's rendering now read one property,
+  `TaskType.repairs_qa_suite`.
 
 ## [2.10.0] — 2026-12-08
 

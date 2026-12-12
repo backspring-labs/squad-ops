@@ -230,6 +230,7 @@ phases are in its own ledger.
 | The failure analysis is shown a failed play's reading with its outcome first and without its provenance (R5.52) | **shipped** | 2.10 (PR #3516, closing #3515) |
 | The analysis of a failed play is shown the candidate's source, the files the evidence names first, and an operation's console without its repeats (R5.53) | **shipped** | 2.11 (PR #3555, closing #3521) |
 | A played failure that repeats is repaired again until the attempt cap, not ended as a plan defect (R5.54) | **shipped** | 2.11 (PR #3556, closing #3520) |
+| A refused play repair's own play is stored, and shown to the next round (R5.56) | **shipped** | 2.11 (PR #3561, closing #3557) |
 | The Studio worker runs under its service definition and follows a deploy, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; its R5 amendment is written where it is built) | **placed** | 2.11, #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
@@ -4346,3 +4347,44 @@ rounds' records on the box that holds them, it is recorded on #3520 before the i
 **Who ruled:** the MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows. Of the issue's two options it
 takes the rule's, which is deterministic and touches no other stack. The prompt's option would change what every
 stack's decision is asked.
+
+## R5.56 A refused play repair's own play is stored, and shown to the next round (#3557, 2026-12-10; R4.4, R5.54)
+
+**What was wrong.** A repair of a failed play is accepted only when the operation, re-run on the repaired tree, passes
+(R4.4). When the re-run didn't pass, the repair was refused, and the next round was routed the play in hand: the one
+before the repair (#3309, since the task authors nothing and a replay would read the same tree). Three things
+followed:
+- **The next analysis read the earlier play again,** and never the repaired candidate's play. Its only word of the
+  refused repair was a one-line carry.
+- **The re-run's records and console weren't stored.** A failed protocol step kept only `test_report` artifacts
+  (#1017), and a play's evidence is of other types.
+- **The plan-defect terminal counted the round.** Its signature repeated by construction, as the evidence was the
+  same play's, and `repair_not_applied_in_round` (#1129) didn't recognise a refused operation repair.
+
+**The evidence.** The Spark lane's reading of the 2.10 certification's second rehearsal, from the stored artifacts'
+sizes (#3557). In the second run, the repaired candidate's play at 18:53:39 was stored, and the analysis at 18:54:11
+was shown the 18:49:04 play's three artifacts by their sizes; the run then ended as a plan defect. The first run had
+the same shape, and one of its plays (about 17:06) left no evidence in the vault.
+
+**What changed.**
+- **A failed protocol step keeps every evidence type** (`EVIDENCE_ARTIFACT_TYPES`): a test report, a typed check's
+  evaluation, a play's records and evidence. Workspace files still aren't kept.
+- **The runner keeps each operation's last re-run.** When the next round's carry says that round's repair was
+  refused, its evidence carries `refused_repair_play`: the round, the files the repair changed, the re-run's error,
+  its rows, and its artifacts as the analysis is shown any. The round's own play and the tree its source is read from
+  stay the ones without the repair, since the repair was refused. A re-run kept as progress (#1522, #3312) is the
+  round's own result already, and isn't shown twice.
+- **The refusal's carry line carries `OPERATION_REPAIR_REFUSED_MARKER`,** and the plan-defect terminal counts such a
+  round as a repair never applied. Since R5.54 an operation's repeat doesn't end a run as a plan defect anyway; the
+  movement record no longer reads a repeat that wasn't one, either.
+
+**The tests.**
+- `tests/unit/cycles/test_operation_correction.py::test_the_round_after_a_refused_repair_is_shown_that_repairs_own_play`
+  enters at the two calls the live loop makes: `reexecute_operation` on the repaired tree, then the next round's
+  `run_correction_protocol` with the play before the repair, as the route loop hands it. On main's code nothing of the
+  re-run is stored. Its control is a kept re-run, which isn't shown again.
+- `tests/unit/cycles/test_outcome_routing.py::test_a_repair_is_refused_unless_the_rerun_passes_whole_and_the_next_round_is_told_why`:
+  each refusal's carry line is one the terminal counts as not applied.
+
+**Who ruled:** the MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows. The Spark lane found and
+filed it, and agreed it is the MacBook lane's file.
