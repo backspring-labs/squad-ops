@@ -873,6 +873,33 @@ removing it, they chose removal.
 
 ---
 
+## 19. Post-implementation amendment (2026-11-30): §4.2's Prefect boundary was never built
+
+**What changed.** §4.2 says that **Prefect** "manages execution topology, retries, timeouts,
+cancellation, and durable flow state". That doesn't describe main, and never has:
+- **What Prefect does:** `adapters/cycles/prefect_workflow_tracker.py` talks to a Prefect 2.14 server
+  over REST. It creates a flow run and task runs and sets their states after SquadOps has decided them.
+  There's no Prefect SDK under `src/` or `adapters/`.
+- **What SquadOps does itself:** the topology (the executor's sequential and fan-out paths), the
+  per-task timeout (`src/squadops/execution/task_dispatcher.py:163`, `:573`), cancellation (`:498`,
+  `:618`), redelivery bounded in Redis (#1977), and restart checkpoints.
+
+The rest of §4.2 holds: SquadOps owns the meaning of an outcome, and the correction protocol is
+SquadOps orchestration logic.
+
+**What is proposed in its place.** `sips/proposed/SIP-Execution-Mechanics-Port.md` (2026-11-30) builds
+§4.2's split with one narrowing. A port owns the mechanics, and Prefect is one adapter behind it, beside
+an in-process one, so SquadOps doesn't depend on Prefect. Until that SIP is accepted and shipped, the
+as-built above is the design.
+
+**Evidence.** The paths above, read on main at 05f072a3. `docs/ideas/IDEA-prefect-cycle-event-bus-boundary.md`
+foresaw this ("Prefect could be reduced to a glorified execution log").
+
+**Ruled by** nobody. This records the as-built; it changes nothing. The proposal it points to waits for
+the owner's review.
+
+---
+
 ## Revision History
 
 | Rev | Date | Changes |

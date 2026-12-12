@@ -191,7 +191,7 @@ class TestInvalidToken:
         resp = client.get("/api/v1/tasks", headers={"Authorization": "Bearer bad-token"})
         assert resp.status_code == 401
         assert resp.json()["detail"]["error"]["code"] == "INVALID_TOKEN"
-        assert "Invalid or expired" in resp.json()["detail"]["error"]["message"]
+        assert resp.json()["detail"]["error"]["message"] == "Invalid token"
 
 
 class TestValidToken:

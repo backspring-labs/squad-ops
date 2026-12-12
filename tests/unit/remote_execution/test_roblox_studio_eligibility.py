@@ -20,12 +20,12 @@ TOOL = ToolRequest("play_scenario", "roblox-studio", "worker")
 
 LAYOUT = (
     "src/Server/Game.server.luau",
-    "src/Server/EnemyService/init.luau",
-    "src/Server/EnemyService/Spawner.luau",
-    "src/Shared/LivesRules.luau",
+    "src/Server/PatrolService/init.luau",
+    "src/Server/PatrolService/Spawner.luau",
+    "src/Shared/ScoreRules.luau",
     "src/Client/Hud.local.luau",
     "tests/run.luau",
-    "tests/LivesRules.spec.luau",
+    "tests/ScoreRules.spec.luau",
     "README.md",
 )
 
@@ -45,7 +45,7 @@ async def _broken(product: ProductView | None) -> list[tuple[str, str]]:
 
 
 async def test_a_script_sync_product_with_a_scripts_and_specs_footprint_is_eligible():
-    footprint = ("src/Server/**", "src/Shared/LivesRules.luau", "tests/LivesRules.spec.luau")
+    footprint = ("src/Server/**", "src/Shared/ScoreRules.luau", "tests/ScoreRules.spec.luau")
 
     assert await _broken(_view(*LAYOUT, footprint=footprint)) == []
     assert await _broken(_view(*LAYOUT, footprint=None)) == []
@@ -56,8 +56,8 @@ async def test_a_script_sync_product_with_a_scripts_and_specs_footprint_is_eligi
     [
         ("src/Shared/Lives.model.luau", None),  # a dot inside the name
         ("src/Server/init.luau", None),  # an init at a folder's root names no script
-        # Beside EnemyService/init.luau: two scripts, one name. The second of the pair is named.
-        ("src/Server/EnemyService.luau", "src/Server/EnemyService/init.luau"),
+        # Beside PatrolService/init.luau: two scripts, one name. The second of the pair is named.
+        ("src/Server/PatrolService.luau", "src/Server/PatrolService/init.luau"),
         ("src/Client/Hud.rbxm", None),  # a model, which a change can't build
     ],
     ids=["dotted-name", "init-at-the-root", "x-beside-x-init", "a-model"],
@@ -85,7 +85,7 @@ async def test_a_product_with_no_script_in_the_synced_folders_is_refused():
 async def test_a_footprint_naming_what_needs_studio_built_instances_is_refused_by_path(entry):
     """Bug caught: an increment allowed to touch a model, a UI asset or a project file, which the
     worker's sync can't carry: the change would land in the repository and never in the place."""
-    [(rule, why)] = await _broken(_view(*LAYOUT, footprint=("src/Shared/LivesRules.luau", entry)))
+    [(rule, why)] = await _broken(_view(*LAYOUT, footprint=("src/Shared/ScoreRules.luau", entry)))
 
     assert rule == "footprint_scripts_only"
     assert why.startswith(f"{entry} is outside what a change may carry")
@@ -95,7 +95,7 @@ async def test_a_footprint_naming_what_needs_studio_built_instances_is_refused_b
     "entry",
     [
         "tests/run.luau",
-        "tests/loader.luau",
+        "tests/support.luau",
         "tests/**",
         "tests/*.luau",
         "tests/fixtures/rules.json",
@@ -106,7 +106,7 @@ async def test_a_footprint_naming_the_products_test_runner_is_refused_by_path(en
     its loader, which print the ``PASS`` lines acceptance credits a test by (SIP-0117 R5.13,
     SIP-0109 §24dy), so a repair could pass any criterion by printing it passed. A bare
     ``tests/**`` names them too."""
-    footprint = ("src/Shared/LivesRules.luau", "tests/**/*.spec.luau", entry)
+    footprint = ("src/Shared/ScoreRules.luau", "tests/**/*.spec.luau", entry)
 
     [(rule, why)] = await _broken(_view(*LAYOUT, footprint=footprint))
 
