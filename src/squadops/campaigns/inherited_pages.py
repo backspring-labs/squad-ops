@@ -1,4 +1,4 @@
-"""The pages earlier Campaigns' accepted increments added to a product (SIP-0109 §24fa, #2997).
+"""The pages other Campaigns' accepted increments added to a product (SIP-0109 §24fa, #2997).
 
 The accepted-page inventory (§24dq) is one Campaign's: it is folded from that Campaign's own
 control log. A second Campaign on the same product starts with none, and no manifest names a page
@@ -9,10 +9,19 @@ fallback renders the earlier page: #2783's failure, across Campaigns.
 So a repository-backed proposal's launch reads the other Campaigns of its Project too: most are
 earlier ones, and a rebase can put a younger one's merged work under the branch. A page is
 inherited when the commit the Campaign's branch is based on carries the increment that recorded
-it: the increment's commit, or the merge commit a sync recorded for its contribution (a squash
-merge makes a new one), is in the base's history. That is ``unintegrated``'s reading of "carries",
-against the Campaign's own base rather than the Project's integrated commit, which may have moved
-since the branch was cut.
+it: one of the commits that held the increment is in the base's history. That is
+``unintegrated``'s reading of "carries", against the Campaign's own base rather than the
+Project's integrated commit, which may have moved since the branch was cut.
+
+**Every commit that ever held the increment is a candidate** (the outside review of #3591,
+2026-12-12). The other Campaign's branch may have been rebased since it promoted the increment,
+and this Campaign's base may have been cut from, or merged with, any of the forms it took:
+- the commit it was promoted as;
+- each commit a later rebase replayed it as;
+- the base of a rebase that dropped it, which already held its change;
+- the merge commit a sync recorded for its contribution (a squash merge makes a new one).
+
+A base that holds an early form and not the latest still holds the page.
 
 **An inherited page's ids are taken; its route is not judged.** A Campaign's own accepted pages
 are opened again at every acceptance (§24dq). An inherited page isn't: the product's developers
@@ -21,9 +30,12 @@ increment. Its regression is the product's own suite's to catch, which carries t
 it was contributed with.
 
 **A promotion written before §24dq records no pages.** The Campaign's own such row refuses its
-next proposal (§24dr item 4). An earlier Campaign's can't: it would stop every later Campaign on
-the product. It is counted, and the count is pinned on the launch block beside the pages, so the
-record says the inherited list may be short.
+next proposal (§24dr item 4). Another Campaign's can't: it would stop every later Campaign on
+the product. It is counted, the count is bound on the launch block beside the pages, and the
+proposer is shown it: the list may be short, and the request says by how many.
+
+**The launch binds these at drain** (``launch_requests.with_inherited_pages``), from the log its
+head is read from, so the pages are the ones the tree the proposal is built on carries.
 """
 
 from __future__ import annotations
@@ -45,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class InheritedPages:
-    """What a launch pins of the earlier Campaigns' pages: each page as an inventory record
+    """What a launch binds of the other Campaigns' pages: each page as an inventory record
     (``route``, ``anchor``, ``testids``), in route order, and how many carried promotions were
     written before §24dq and so record none."""
 
@@ -71,8 +83,9 @@ async def inherited_pages(
     """The pages ``others`` added that the Campaign's base carries. ``others`` come oldest first,
     so a later Campaign's record of a route replaces an earlier one's.
 
-    ``carried`` says whether the base's history holds a commit. An increment a rebase dropped,
-    because the commit it rebased onto already held its change, is read by that rebase's base.
+    ``carried`` says whether the base's history holds a commit, and raises when it can't tell:
+    a read that failed is never a "no". A promotion is carried when the base holds any commit of
+    its lineage (``_lineage``) or a merge commit recorded for it.
 
     Raises:
         AcceptedPagesUnreadable: A carried promotion's inventory names no route or no anchor,
@@ -81,22 +94,25 @@ async def inherited_pages(
     pages: dict[str, dict] = {}
     unrecorded = 0
     for campaign in others:
-        commits = dict(accepted_on_branch(campaign.log, campaign.intents))
+        increments = {cycle for cycle, _ in accepted_on_branch(campaign.log, campaign.intents)}
         whole = [m for cycle, m in campaign.merges if cycle is None]
-        for entry in campaign.log:
+        for at, entry in enumerate(campaign.log):
             cycle_id = entry.binding.get("cycle_id")
             if (
                 entry.operation is not ControlOperation.PROMOTE
                 or entry.outcome is not ControlOutcome.APPLIED
-                or cycle_id not in commits
+                or cycle_id not in increments
+                or not entry.binding.get("commit")
             ):
                 continue
-            held = [
-                commits[cycle_id] or _rebased_onto(campaign.log, entry.binding["commit"]),
-                *(m for cycle, m in campaign.merges if cycle == cycle_id),
-                *whole,
-            ]
-            if not any([await carried(c) for c in held if c]):
+            held = dict.fromkeys(
+                [
+                    *_lineage(campaign.log[at + 1 :], entry.binding["commit"]),
+                    *(m for cycle, m in campaign.merges if cycle == cycle_id),
+                    *whole,
+                ]
+            )
+            if not await _any_carried(held, carried):
                 continue
             if ACCEPTED_PAGES not in entry.binding:
                 unrecorded += 1
@@ -106,24 +122,36 @@ async def inherited_pages(
             except AcceptedPagesUnreadable as e:
                 raise AcceptedPagesUnreadable(
                     f"campaign {entry.campaign_id}'s promotion of {entry.target} (control-log row "
-                    f"{entry.seq}, {entry.entry_id}), an earlier Campaign of this product: {e}"
+                    f"{entry.seq}, {entry.entry_id}), another Campaign of this product: {e}"
                 ) from e
             for route, ids in records.items():
                 pages[route] = {"route": route, "anchor": ids[0], "testids": list(ids)}
     return InheritedPages(tuple(pages[r] for r in sorted(pages)), unrecorded)
 
 
-def _rebased_onto(log: Iterable[ControlLogEntry], commit: str) -> str | None:
-    """The base of the rebase that dropped ``commit``: the commit that already held its change."""
-    current = commit
-    for entry in log:
+async def _any_carried(commits: Iterable[str], carried: Callable[[str], Awaitable[bool]]) -> bool:
+    for commit in commits:
+        if commit and await carried(commit):
+            return True
+    return False
+
+
+def _lineage(later: Iterable[ControlLogEntry], commit: str) -> tuple[str, ...]:
+    """Every commit that held the increment promoted as ``commit``, in order, read from the rows
+    ``later`` than its promotion: ``commit`` itself, each commit a rebase replayed it as, and,
+    where a rebase dropped it, that rebase's base, which already held its change. Nothing follows
+    a drop: the branch holds no commit of the increment's own after it."""
+    held = [commit]
+    for entry in later:
         if (
             entry.operation is not ControlOperation.BRANCH_REBASED
             or entry.outcome is not ControlOutcome.APPLIED
         ):
             continue
-        replayed = dict(entry.binding.get("replayed") or ())
-        if current in set(entry.binding.get("dropped") or ()):
-            return entry.binding.get("base")
-        current = replayed.get(current, current)
-    return None
+        if held[-1] in set(entry.binding.get("dropped") or ()):
+            base = entry.binding.get("base")
+            return (*held, base) if base else tuple(held)
+        replayed = dict(entry.binding.get("replayed") or ()).get(held[-1])
+        if replayed:
+            held.append(replayed)
+    return tuple(held)
