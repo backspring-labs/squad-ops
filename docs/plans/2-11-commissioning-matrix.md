@@ -503,10 +503,10 @@ supervision for the most part. None is a bound: the gate sets those.
 |---|---|
 | The operator's half of every row, with live readings under each role's own client | **The crew itself,** as the first step of its guided stage under the operator's own plan. That step waits for the owner's word on that side. A lane checks it and doesn't take the readings for it |
 | The crew's ruling latency and its Campaigns' count from its own store, to set beside §5 | The same step |
-| The model traces searched for held-out text | The Spark lane, with the acceptance sweep's structured check |
 | The commissioning's size and cost against the owner's ceiling | Both sides, once the exercises' scopes are ruled |
 
-**No longer owed:** the worker's host (read by the MacBook lane, in rows 4, 8, 10, 14 and 20); the deploy route's
+**No longer owed:** the model traces' baseline reading for held-out text (2026-12-11, the held-out design's §7: no
+identifying string; the acceptance sweep reads them again); the worker's host (read by the MacBook lane, in rows 4, 8, 10, 14 and 20); the deploy route's
 design (`sips/proposed/SIP-Deploy-Route.md`); the held-out design and the box's baseline sweep
 (`docs/plans/2-11-held-out-evaluation-design.md`).
 
