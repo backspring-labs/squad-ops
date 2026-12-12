@@ -6,10 +6,10 @@ Studio said. Core attributes it (``remote_execution.setup_attribution``).
 The console, as Studio's ``get_console_output`` answers it, writes an error with a stack as a
 block of bare lines (read on 2026-11-26 from six stored consoles; none carries a level prefix):
 
-    Visible is not a valid member of ScreenGui "TA_HUD"
+    Visible is not a valid member of ScreenGui "StatusPanel"
     Stack Begin
-    Script 'Players.<player>.PlayerScripts.Client.UI.Screens.HUD', Line 311 - function new
-    Script 'Players.<player>.PlayerScripts.Client.Controllers.UIController', Line 444 - function Init
+    Script 'Players.<player>.PlayerScripts.Client.Views.StatusPanel', Line 311 - function new
+    Script 'Players.<player>.PlayerScripts.Client.Controllers.ViewController', Line 444 - function Init
     Stack End
 
 The first frame is the one that raised. What is reported (R5.32's "What a provider reports"):
@@ -65,6 +65,10 @@ class ConsoleError:
     script: str
     line: int
     message: str
+    #: The block's frames below the raising one that are scripts the place holds, by place path
+    #: and line, in the stack's order (#3517). A frame in Studio's own code, or the probe's, isn't
+    #: kept. Empty for a compile error, which has no stack.
+    frames: tuple[tuple[str, int], ...] = ()
 
 
 def reader_digest() -> str:
@@ -91,17 +95,26 @@ def first_script_error(console: str, staged: Mapping[str, str]) -> ConsoleError 
         if line.strip() != STACK_BEGIN or index == 0:
             continue
         message = lines[index - 1].strip()
-        frame = _first_frame(lines, index + 1)
-        if frame is None or not message or MODULE_LOAD_FOLLOW_ON in message:
+        frames = _frames(lines, index + 1)
+        if not frames or not message or MODULE_LOAD_FOLLOW_ON in message:
             continue
         if message.startswith(INFINITE_YIELD):
             continue
-        script, at = frame
-        if script == PROBE_SCRIPT or script.startswith(f"{PROBE_SCRIPT}."):
+        (script, at), below = frames[0], frames[1:]
+        if _is_probe(script):
             continue
         if place_path(script) in staged:
-            return ConsoleError(place_path(script), at, message)
+            callers = tuple(
+                (place_path(name), line)
+                for name, line in below
+                if not _is_probe(name) and place_path(name) in staged
+            )
+            return ConsoleError(place_path(script), at, message, callers)
     return None
+
+
+def _is_probe(script: str) -> bool:
+    return script == PROBE_SCRIPT or script.startswith(f"{PROBE_SCRIPT}.")
 
 
 def _compile_error(lines: list[str], index: int, staged: Mapping[str, str]) -> ConsoleError | None:
@@ -121,16 +134,18 @@ def _compile_error(lines: list[str], index: int, staged: Mapping[str, str]) -> C
     return ConsoleError(script, int(matched["line"]), text)
 
 
-def _first_frame(lines: list[str], start: int) -> tuple[str, int] | None:
-    """The block's raising frame, or ``None`` for a block with none before its end."""
+def _frames(lines: list[str], start: int) -> list[tuple[str, int]]:
+    """The block's frames, the raising one first, up to its ``Stack End`` or the console's end
+    (#3517). Empty for a block with none."""
+    frames = []
     for line in lines[start:]:
         text = line.strip()
         if text == STACK_END:
-            return None
+            break
         matched = _FRAME.match(text)
         if matched:
-            return matched["script"], int(matched["line"])
-    return None
+            frames.append((matched["script"], int(matched["line"])))
+    return frames
 
 
 @dataclass(frozen=True)

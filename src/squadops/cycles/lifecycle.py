@@ -207,6 +207,7 @@ STATUS_OF_ENDING: dict[CycleStopReason, CycleStatus | None] = {
     CycleStopReason.GATE_INPUT_UNAVAILABLE: CycleStatus.FAILED,
     CycleStopReason.CRITERIA_NOT_CHECKABLE: CycleStatus.FAILED,
     CycleStopReason.SKILL_STOPPED: CycleStatus.FAILED,
+    CycleStopReason.CYCLE_CANCELLED: CycleStatus.CANCELLED,
 }
 
 _LIVE_RUN = frozenset({RunStatus.QUEUED.value, RunStatus.RUNNING.value, RunStatus.PAUSED.value})
@@ -222,6 +223,40 @@ _STATUS_OF_ENDED_RUN: dict[str, CycleStatus] = {
     RunStatus.FAILED.value: CycleStatus.FAILED,
     RunStatus.CANCELLED.value: CycleStatus.CANCELLED,
 }
+
+
+def ending_owed_at_cancel(
+    cycle_id: str, runs: Sequence[Run], end: RecordedEnd | None
+) -> RecordedEnd | None:
+    """The ending a cycle's cancel records (#3265, SIP-0109 §24ey), or ``None`` when it owes none.
+
+    A cycle cancelled while a run is queued or running ends that run cancelled, and the run's
+    ending is recorded where ``execute_cycle`` ends (``run_cancelled``). One cancelled between
+    workloads ends no run, so nothing was recorded: the cycle read ``cancelled`` with no ending,
+    and no ledger or control log row said what ended it or when (17 cycles on the Spark's deploy
+    on 2026-11-26). The cancel records ``cycle_cancelled`` when:
+    - **no run is queued or running.** A paused run's loop has already ended, so it counts as
+      none;
+    - **the cycle has no ending that is one:** none recorded, or only ``run_paused`` or
+      ``run_not_terminal``, which aren't endings (``STATUS_OF_ENDING``). A cycle that ended
+      before the cancel keeps its ending (#3201);
+    - **the cycle has a run,** which the ending names as its last. A cycle with none was never
+      started.
+    """
+    if not runs or any(r.status in (RunStatus.QUEUED.value, RunStatus.RUNNING.value) for r in runs):
+        return None
+    if end is not None and (
+        STATUS_OF_ENDING[end.stopped_because] is not None
+        or end.stopped_because in _ENDINGS_READ_FROM_THEIR_RUN
+    ):
+        return None
+    last = max(runs, key=lambda r: r.run_number)
+    return RecordedEnd(
+        cycle_id,
+        last.run_id,
+        CycleStopReason.CYCLE_CANCELLED,
+        f"cancelled after run {last.run_id} ended {last.status}",
+    )
 
 
 class StatusConflict(StrEnum):

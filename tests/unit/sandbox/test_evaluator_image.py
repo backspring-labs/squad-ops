@@ -20,6 +20,7 @@ _SOURCES = (
     _EVALUATOR / "browser.mjs",
     _EVALUATOR / "page_reading.mjs",
     _EVALUATOR / "puppeteer_page.mjs",
+    _EVALUATOR / "route_reading.mjs",
     _EVALUATOR / "package.json",
     _EVALUATOR / "package-lock.json",
     _REPO / "src" / "squadops" / "capabilities" / "delivered_lint_eslint.cjs",
@@ -58,6 +59,10 @@ _CUT = {
     # the minimatch override 11.0.1 to 11.0.10. Lighthouse, axe, ruff, ESLint, the driver and the
     # Chromium pin are -10's.
     "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-11": "26910dfc161f333f",
+    # SIP-0109 §24fb (#2782): the driver reads a product's route live (route_reading.mjs), so an
+    # anchor a stylesheet hides no longer reads as rendered. Lighthouse, axe, ruff, ESLint, the
+    # packages and the Chromium pin are -11's, and so is every page reading and lint reading.
+    "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-12": "876ce6c341cbb587",
 }
 
 

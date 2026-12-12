@@ -145,3 +145,47 @@ class TestAgentRoleScopes:
             role for role, scopes in ROLE_SCOPES.items() if Scope.OPERATIONS_REQUEST in scopes
         }
         assert holders == {Role.AGENT}
+
+
+@pytest.mark.parametrize("fname", _REALM_FILES)
+def test_every_roles_description_is_built_from_its_scopes(fname):
+    """#3525: the supervisor's description said it "Cannot create, resume after a limit, or abort"
+    while ``campaigns:manage`` let it create and abort. The description is what an operator reads
+    in the identity provider's console, so it is built from ``ROLE_SCOPES`` and held here: a scope
+    given to a role, or taken from one, fails this until the four exports say so."""
+    from squadops.auth.role_descriptions import role_description
+
+    held = {r["name"]: r.get("description") for r in _load(fname)["roles"]["realm"]}
+    wrong = {
+        role: (held.get(role), role_description(role))
+        for role in ROLE_SCOPES
+        if held.get(role) != role_description(role)
+    }
+    assert not wrong, f"{fname}: a role's description isn't its scopes (held, built): {wrong}"
+
+
+def test_a_description_names_a_roles_scopes_or_the_ones_it_lacks():
+    from squadops.auth.role_descriptions import compact_scopes, role_description
+
+    assert compact_scopes(frozenset({"cycles:read", "campaigns:read", "campaigns:manage"})) == (
+        "campaigns: manage, read; cycles: read"
+    )
+    # A role holding few scopes names them; the admin, holding nearly all, names what it lacks,
+    # which are the two service-only scopes.
+    assert role_description(Role.WORKER).endswith("Scopes: workers: serve")
+    assert role_description(Role.ADMIN).endswith(
+        "Scopes: all but operations: request; workers: serve"
+    )
+    assert "campaigns: manage, read, supervise" in role_description(Role.CAMPAIGN_SUPERVISOR)
+
+
+def test_a_description_too_long_for_the_provider_is_refused_not_cut(monkeypatch):
+    """The identity provider's column is 255 characters. A description cut to fit would list some
+    of a role's scopes as if they were all of them."""
+    from squadops.auth import role_descriptions
+
+    monkeypatch.setitem(role_descriptions.ROLE_PURPOSE, Role.OPERATOR, "An operator. " * 20)
+    with pytest.raises(ValueError, match="over the identity provider's 255"):
+        role_descriptions.role_description(Role.OPERATOR)
+    with pytest.raises(KeyError):
+        role_descriptions.role_description("a-role-the-code-lacks")

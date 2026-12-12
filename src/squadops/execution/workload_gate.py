@@ -18,7 +18,7 @@ It borrows late (defended-bespoke-decisions §38), by an explicit list of the ex
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -89,6 +89,22 @@ from squadops.events.types import EventType
 
 # The executor's logger name: the gate's lines are read by where they have always come from.
 logger = logging.getLogger("squadops.execution.dispatched_flow_executor")
+
+
+def refusals_so_far(
+    forwarding_overrides: Mapping[str, Any] | None, plan_errors: Sequence[str], *, attempt: int
+) -> list[str]:
+    """Every plan-validation refusal of a framing's attempts so far, in order, each named by its
+    attempt (#3514): the earlier re-roll's carried list, then ``plan_errors`` as framing attempt
+    ``attempt``. A re-roll's context was its latest refusal alone, and a fault an earlier one
+    named came back two runs later."""
+    earlier = ((forwarding_overrides or {}).get("framing_rejection_context") or {}).get(
+        "rejection_reasons"
+    ) or []
+    return [
+        *(str(r) for r in earlier),
+        *(f"framing attempt {attempt}: {str(e).strip()}" for e in plan_errors if str(e).strip()),
+    ]
 
 
 #: The decider of a plan-validation refusal: a re-rolled framing's earlier run carries it (§24bj).
@@ -267,10 +283,18 @@ class WorkloadGate:
                     # what died and why into the new framing's authoring
                     # prompts on the §6.6 forwarding rail. The rail is
                     # rebuilt at the next workload advance, so the context
-                    # never leaks past framing; a second re-roll replaces
-                    # the first's context with the latest rejection.
+                    # never leaks past framing. #3514: every refusal of this
+                    # framing so far is carried, each named by its attempt; only
+                    # the rejected plan is the latest's. A re-plan shown the last
+                    # refusal alone brought an earlier one's fault back two runs
+                    # later (the 2.10 certification's second rehearsal: four
+                    # framing runs, 54 minutes, for one increment's plan).
                     rejected_plan_yaml = await self._load_run_plan_yaml(run)
-                    rejection_context: dict[str, Any] = {"rejection_reasons": list(plan_errors)}
+                    rejection_context: dict[str, Any] = {
+                        "rejection_reasons": refusals_so_far(
+                            forwarding_overrides, plan_errors, attempt=framing_rerolls
+                        )
+                    }
                     if rejected_plan_yaml:
                         rejection_context["rejected_plan_yaml"] = rejected_plan_yaml
                     forwarding_overrides = {
@@ -614,10 +638,12 @@ class WorkloadGate:
                 failed = {d for d, _why in broken}
                 carried = {d: e for d, (_c, e) in cited.items() if d not in failed}
             questions = tuple(q for _d, q in decisions)
+        plan = plan_footprint(await self._load_run_plan_yaml(run))
         verdict = plan_review_tier(
             kind=CycleKind(cycle.kind),
             open_questions=questions,
-            footprint=plan_footprint(await self._load_run_plan_yaml(run)),
+            footprint=plan.paths,
+            plan_unread=plan.unread,
             allowed_scope=campaign.objective.allowed_scope,
             stack=manifest_stack(manifest),
             refused_framing_runs=refused,

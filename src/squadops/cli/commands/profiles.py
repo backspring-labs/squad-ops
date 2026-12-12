@@ -170,6 +170,64 @@ def create_profile(
         print_success(f"Created profile: {data['profile_id']}")
 
 
+def _profile_fields(spec: object, profile_id: str) -> dict:
+    """The fields an update sends, from a profile's own YAML (``create``'s shape) or from the
+    registry's seed file (``profiles:``, where the entry with this id is the one meant)."""
+    if isinstance(spec, dict) and isinstance(spec.get("profiles"), list):
+        named = [
+            p for p in spec["profiles"] if isinstance(p, dict) and p.get("profile_id") == profile_id
+        ]
+        if len(named) != 1:
+            raise ValueError(f"the file's `profiles` name {profile_id!r} {len(named)} times")
+        spec = named[0]
+    if not isinstance(spec, dict):
+        raise ValueError("YAML must be a profile, or a file of `profiles`")
+    fields = {k: spec[k] for k in ("name", "description", "agents") if k in spec}
+    if not fields:
+        raise ValueError("YAML names none of 'name', 'description' and 'agents'")
+    return fields
+
+
+@app.command("update")
+def update_profile(
+    ctx: typer.Context,
+    profile_id: str = typer.Argument(...),
+    file: Path = typer.Option(
+        ...,
+        "--file",
+        "-f",
+        help="YAML with the profile's new name, description or agents, or the seed file "
+        "(config/squad-profiles.yaml), whose entry for this profile is sent",
+    ),
+):
+    """Update a squad profile from a YAML file, as a new version (#3504)."""
+    fmt = ctx.obj.get("format", "table") if ctx.obj else "table"
+
+    if not file.exists():
+        print_error(f"File not found: {file}")
+        raise typer.Exit(code=1)
+    try:
+        with open(file) as f:
+            payload = _profile_fields(yaml.safe_load(f), profile_id)
+    except (ValueError, yaml.YAMLError) as e:
+        print_error(str(e))
+        raise typer.Exit(code=1) from e
+
+    try:
+        client = _get_client(ctx)
+        data = client.put(f"/api/v1/squad-profiles/{profile_id}", json=payload)
+        client.close()
+    except CLIError as e:
+        print_error(str(e))
+        raise typer.Exit(code=e.exit_code) from e
+
+    _print_warnings(data)
+    if fmt == "json":
+        print_json(data)
+    else:
+        print_success(f"Updated profile: {data['profile_id']} (version {data['version']})")
+
+
 @app.command("clone")
 def clone_profile(
     ctx: typer.Context,

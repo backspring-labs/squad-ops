@@ -22,6 +22,7 @@ from squadops.remote_execution.models import (
     RemoteOperationResult,
     Scenario,
     ScriptError,
+    ScriptFrame,
     script_error_document,
 )
 
@@ -71,6 +72,10 @@ _RESULT_KEYS = frozenset(
 #: that reads as naming none.
 _RESULT_OPTIONAL_KEYS = frozenset({"tool_unready", "script_errors"})
 _SCRIPT_ERROR_KEYS = frozenset({"path", "line", "message"})
+#: ``frames`` (#3517) is absent from an error with none, and from one sent by a worker built before
+#: it: either reads as naming none.
+_SCRIPT_ERROR_OPTIONAL_KEYS = frozenset({"frames"})
+_SCRIPT_FRAME_KEYS = frozenset({"path", "line"})
 _RECORD_KEYS = frozenset({"assertion_id", "outcome", "observed", "expected", "context"})
 _EVIDENCE_KEYS = frozenset({"name", "content", "media_type"})
 
@@ -162,13 +167,22 @@ def result_from_wire(document: Any) -> RemoteOperationResult:
     script_errors = []
     for index, raw in enumerate(_list(body.get("script_errors", []), "result.script_errors")):
         where = f"result.script_errors[{index}]"
-        error = _object(raw, where, _SCRIPT_ERROR_KEYS)
-        line = error["line"]
-        if isinstance(line, bool) or not isinstance(line, int) or line < 0:
-            raise ValueError(f"{where}.line is {line!r}, and a line number, or 0, is needed")
+        error = _object(raw, where, _SCRIPT_ERROR_KEYS, optional=_SCRIPT_ERROR_OPTIONAL_KEYS)
+        frames = []
+        for at, raw_frame in enumerate(_list(error.get("frames", []), f"{where}.frames")):
+            frame_where = f"{where}.frames[{at}]"
+            frame = _object(raw_frame, frame_where, _SCRIPT_FRAME_KEYS)
+            frames.append(
+                ScriptFrame(
+                    path=_named(frame, "path", frame_where), line=_line(frame["line"], frame_where)
+                )
+            )
         script_errors.append(
             ScriptError(
-                path=_named(error, "path", where), line=line, message=_text(error, "message", where)
+                path=_named(error, "path", where),
+                line=_line(error["line"], where),
+                message=_text(error, "message", where),
+                frames=tuple(frames),
             )
         )
     if script_errors and status is not OperationStatus.COMPLETED:
@@ -209,6 +223,13 @@ def result_from_wire(document: Any) -> RemoteOperationResult:
         tool_unready=tool_unready,
         script_errors=tuple(script_errors),
     )
+
+
+def _line(line: Any, where: str) -> int:
+    """A line number a tool named, or ``0`` for none."""
+    if isinstance(line, bool) or not isinstance(line, int) or line < 0:
+        raise ValueError(f"{where}.line is {line!r}, and a line number, or 0, is needed")
+    return line
 
 
 def _object(

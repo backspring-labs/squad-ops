@@ -1,0 +1,12 @@
+# SIP-0109 §24fb (#2782): a product's page is read live by the evaluator's driver, and an id counts
+# only when the markup's rule and the live page both count it.
+checks:
+  - id: "2782-evaluator-tag-reads-routes-live"
+    what: the sandbox service runs the evaluator tag whose driver reads a route live, and its reading carries the ids a page hides (SIP-0109 §24fb)
+    container: squadops-sandbox-service
+    code: |
+      import dataclasses
+      from squadops.sandbox.environment import EVALUATOR_IMAGE
+      from squadops.scenarios.runner import RouteReading
+      print(EVALUATOR_IMAGE.rsplit("-", 1)[1], "hidden" in {f.name for f in dataclasses.fields(RouteReading)})
+    expect: "12 True"

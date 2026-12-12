@@ -183,11 +183,10 @@ def rendered_input_tokens(envelope: TaskEnvelope) -> int:
     JSON, whose quoting and escapes cover the fences and headings a file is shown in), except
     memory's sections and the inputs the seam never renders. The inputs the handler shows a part
     of are counted as what it shows of them (#2805, #2810)."""
+    task_type = str(envelope.task_type)
     return sum(
         _tokens(value if isinstance(value, str) else json.dumps(value, sort_keys=True, default=str))
-        for value in _shown_inputs(
-            envelope.inputs or {}, prompt_contract_of(str(envelope.task_type))
-        )
+        for value in _shown_inputs(envelope.inputs or {}, prompt_contract_of(task_type), task_type)
     )
 
 
@@ -195,24 +194,30 @@ def rendered_input_tokens(envelope: TaskEnvelope) -> int:
 class _Rendering:
     """A handler's rendering of a part of some of its inputs (#2805, #2810): ``of``, the inputs it
     shows a part of, each counted only through it, and ``shows``, what the prompt shows of them,
-    through the function the handler renders it with."""
+    through the function the handler renders it with. ``shows`` is given the task type too: one
+    contract serves every repair, and a qa repair is shown sections the others aren't (#3489)."""
 
     of: frozenset[str]
-    shows: Callable[[Mapping[str, Any]], Mapping[str, str]]
+    shows: Callable[[Mapping[str, Any], str], Mapping[str, str]]
 
 
 #: Each rendering a contract names (``ContextAssemblyContract.scoped_rendering``), with the inputs
 #: it covers. A name with no rendering here fails, never counting the inputs as shown whole.
 _RENDERINGS: dict[str, _Rendering] = {
-    CONTENTS_QA_TEST_PROMPT: _Rendering(frozenset({"artifact_contents"}), qa_test_prompt_contents),
+    CONTENTS_QA_TEST_PROMPT: _Rendering(
+        frozenset({"artifact_contents"}), lambda inputs, _task_type: qa_test_prompt_contents(inputs)
+    ),
     CONTENTS_REPAIR_PROMPT: _Rendering(REPAIR_BASE_INPUTS, repair_prompt_contents),
 }
 
 
-def _shown_inputs(inputs: Mapping[str, Any], contract: ContextAssemblyContract) -> Iterator[Any]:
+def _shown_inputs(
+    inputs: Mapping[str, Any], contract: ContextAssemblyContract, task_type: str
+) -> Iterator[Any]:
     """What the prompt shows of each input it carries: memory's sections and the inputs the seam
     never renders left out, the inputs the contract's rendering covers counted once through it
-    when the task carries any of them, and every other input as it is."""
+    when the task carries any of them, as that task type is shown them, and every other input as
+    it is."""
     rendering = _RENDERINGS[contract.scoped_rendering] if contract.scoped_rendering else None
     scoped = rendering.of if rendering is not None else frozenset()
     for key, value in inputs.items():
@@ -220,7 +225,7 @@ def _shown_inputs(inputs: Mapping[str, Any], contract: ContextAssemblyContract) 
             continue
         yield value
     if rendering is not None and not scoped.isdisjoint(inputs):
-        yield rendering.shows(inputs)
+        yield rendering.shows(inputs, task_type)
 
 
 def template_prose_tokens(task_type: str) -> int:
