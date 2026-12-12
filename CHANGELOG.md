@@ -23,6 +23,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   play: the provider is off until the owner names a window.
 
 ### Fixed
+- **A cycle cancelled between workloads records its ending** (#3265, SIP-0109 §24ey). A cycle cancelled while none of
+  its runs ran, such as a Campaign's abort at a gate, ended no run, so it read `cancelled` with no recorded ending,
+  ledger entry or control-log row: 17 cycles on the Spark's deploy. The cancel path now records `cycle_cancelled` when
+  no run is queued or running and no ending covers the cancel (migration 2204). A Campaign isn't told it, as it wasn't
+  told anything before.
 - **A framing re-roll is shown every refusal of the framing so far** (#3514). Each re-roll after a plan-validation
   refusal was shown that refusal alone, so a fault an earlier one named came back two runs later: one increment's
   plan took four framing runs (54 minutes) in the 2.10 certification's second rehearsal. The re-roll's context now
