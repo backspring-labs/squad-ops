@@ -23,6 +23,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   play: the provider is off until the owner names a window.
 
 ### Fixed
+- **The remote-execution worker's log names why it didn't run an operation** (#3518). A result that didn't complete
+  was logged as `not_executed, accepted`, with its reason only at the runtime, so a refusal on the Mac could be read
+  only through the other lane. The log line now carries the reason as the result does.
 - **A played repair is never re-run without the envelope its play was dispatched with** (#3519). The repair's
   acceptance re-ran a failed operation on the dispatched (enriched) envelope when it was handed one, and on the base
   envelope otherwise, which lacks what dispatch laid in: the candidate tree, the staged scenario and the place the
