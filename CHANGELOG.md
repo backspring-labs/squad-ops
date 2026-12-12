@@ -77,6 +77,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   2.10 certification's second rehearsal). The reading now carries the parser's own message, one line, capped at 600
   characters: "the implementation plan doesn't parse: Task 0 depends on task_index 1, …, so its footprint can't be
   read". It still escalates; a plan that parses and names no file keeps its reading.
+- **A dev repair's prompt is counted without the sections only a qa repair is shown** (#3489). One contract
+  serves every repair, and the budget counted the failing-case frames and the code a suite calls for all of them:
+  19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
+  read memory's budget as nothing and hold the repair. The count and the handler's rendering now read one property,
+  `TaskType.repairs_qa_suite`.
 
 ## [2.10.0] — 2026-12-08
 
