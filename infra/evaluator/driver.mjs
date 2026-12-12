@@ -16,6 +16,11 @@
 //   out: {"browse": {"browser": "HeadlessChrome/...", "steps": [{"step": 2, "outcome": "done", ...}],
 //                    "checks": [{"index": 0, "holds": true, ...}], "evidence": null|{...},
 //                    "timings": {"launch_s": 0.9, "total_s": 4.2}}}
+// One route's page, read live (SIP-0109 §24fb, #2782; route_reading.mjs):
+//   in:  {"route": {"url": "http://10.0.0.2:4173/runs", "settle_ms": 8000}}
+//   out: {"route": {"dom": "<html>…", "visible": ["runs-view"], "hidden": ["promo"],
+//                   "final_url": "http://10.0.0.2:4173/runs", "status": 200}}
+//        or {"route": {"error": "…"}} for a page that couldn't be read.
 // One container per segment, so each starts in a fresh browser, pinned to UTC, en-US and a
 // 1280x800 viewport (Lighthouse's desktop setting).
 // The app is addressed by its IP: Vite's preview server refuses a Host it doesn't know (read live on
@@ -33,6 +38,7 @@ import { AxePuppeteer } from "@axe-core/puppeteer";
 import { runSegment } from "./browser.mjs";
 import { CATEGORIES, pageReading } from "./page_reading.mjs";
 import { PuppeteerPage } from "./puppeteer_page.mjs";
+import { readRoute } from "./route_reading.mjs";
 
 async function readStdin() {
   const chunks = [];
@@ -141,10 +147,31 @@ async function browse(request) {
   }
 }
 
+async function route(request) {
+  const url = new URL(request.url);
+  url.hostname = (await lookup(url.hostname, { family: 4 })).address;
+  const browser = await puppeteer.launch({
+    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH,
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--lang=en-US"],
+    env: { ...process.env, TZ: "UTC", LANG: "en_US.UTF-8" },
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 800 });
+    return await readRoute(page, url.toString(), request.settle_ms ?? 8000);
+  } catch (err) {
+    return { error: String(err?.message ?? err).slice(0, 500) };
+  } finally {
+    await browser.close();
+  }
+}
+
 const request = await readStdin();
 const result = request.lint
   ? { lint: await lint(request.lint) }
   : request.browse
     ? { browse: await browse(request.browse) }
-    : { pages: await pages(request) };
+    : request.route
+      ? { route: await route(request.route) }
+      : { pages: await pages(request) };
 process.stdout.write(JSON.stringify(result) + "\n");

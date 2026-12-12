@@ -140,6 +140,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a Campaign on a repository-backed Project, point 4: upstream moving. The branch is rebased onto the commit and revision its Project reconciled, its head verified by the product's checks, a pending repair or retry superseded as `upstream_moved` (D10), the conflict and regression escalations, and the ref's follow (§24bv point 4, §24cd points 2–5, §24cm) | **shipped**, with §24cd point 5's frozen bundles at the rebase run by #2774's `frozen_on_runner` (§24cm item 11) | 2.5.0, PR #2770 |
 | a Campaign on a repository-backed Project, the supervisor's review-request push: the campaign branch pushed as `squadops/<campaign>` with the supervisor's own token, leased on the last push and refused over a branch someone else moved (§24ci (b), §24cn) | **shipped** | 2.5.0, PR #2772 |
 | a Campaign on a repository-backed Project, point 3's route rendering on a product: the profile's client routes rendered on the candidate, started in the sandbox from contract 7's start, read by the evaluator image's Chromium and judged by their views' root anchors (§24bv point 3, §24cl item 6, §24co; SIP-0102 §11k) | **shipped** | 2.5.0, PR #2777 |
+| a product's page is read live, so a test id on an element a stylesheet hides isn't counted as rendered: §24co item 13's unjudged case (§24fb) | **shipped** | 2.11, PR #3592, closes #2782 |
 | a page criterion on a repository-backed change request names its view's anchor (required on a page the change adds, refused on one the profile judges), and a route the request adds is judged by it, so it can hold; an added page whose path needs a seed is refused, and a dev repair keeps the anchors (§24co item 11's remainder, §24cp items 1–5) | **shipped** | 2.5.0, PR #2780, closes #2779 |
 | a seed for a page a repository-backed change request adds whose path has a parameter, so it can be read instead of refused (§24cp item 5) | **placed** (re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): a design change to §7.2's change request, which needs its own design and an outside review; until then the refusal stands. Then re-placed from 2.8 by the 2.8 plan's decision 9 (the owner, 2026-11-11), for the same reason. Then re-placed from 2.10 by the owner's ruling of 2026-12-06, in the Spark session ("Agree on all", to the Spark lane's recommendation to move it to 2.11): 2.10 is a game-development line, what is left of it goes to the certification, and the item still needs its own design and an outside review) | 2.11.0, #2781 |
 | a Campaign's contribution carries no SquadOps scenario file into the product: the files the framework places under its scenario directory (#3044) are left out of the review request, and the Campaign's replay of earlier criteria reads them from its own record (the owner's ruling of 2026-12-06, which applies SIP-0117 R5.46's rule to these files) | **shipped** | 2.10 (PR #3476; closed #3468, by the readings §24es records) |
@@ -8426,3 +8427,76 @@ window. The first is the rehearsal before the third certification attempt.
 
 **Who ruled.** The Spark lane, under the 2.11 plan's adoption (D9: #3491 before the third certification attempt), on
 2026-12-10. #3491 left the choice "to be decided when it is placed".
+
+### 24fb. A product's page is read live, so an anchor a stylesheet hides isn't read as rendered (2026-12-10, §24co items 5, 12 and 13, §8.3; #2782)
+
+**What §24co item 13 left unjudged.** A product's client routes were read from Chromium's `--dump-dom`. The dump is
+the markup the page built, and in it an element a stylesheet hides can't be told from a shown one: a class whose rule
+says `display: none`, a media query, a hiding rule on a parent. So a route whose root anchor sat on such an element
+read held. Item 13 named it as not judged, and filed it for the next evaluator tag.
+
+**What changes.** The evaluator's driver reads the page live (`infra/evaluator/route_reading.mjs`):
+- it opens the route's URL and gives the page the same 8 s of virtual time the dump gave it, which stops while a
+  fetch is pending (`Emulation.setVirtualTimePolicy`, what `--virtual-time-budget` sets);
+- it asks the page which test ids are on an element it shows: one with a box that isn't `visibility: hidden` or
+  `collapse` (`checkVisibility`), an element with `display: contents` showing what its parent shows;
+- it writes out the markup too, with the URL the navigation ended at and the document's status.
+
+**An id counts when both readings count it.** The runner reads the markup by its one rule, unchanged
+(`route_rendering.view_anchors`: not in a `<template>` or a `<noscript>`, no `hidden`, no `aria-hidden="true"`, no
+inline hiding style), and keeps an id only when the live page shows it as well. So a page can only lose an id to the
+live reading, never gain one. An id the markup carries on an element the page doesn't show is recorded as `hidden`
+on the route's reading and its record.
+
+**A broken route says the element is there.** Where a route's root anchor is in the markup and hidden, its detail
+reads "its view's root anchor … is on the page, on an element the page doesn't show: a stylesheet's rule hides it or
+one of its parents", so a repair looks at what hides it and not for a missing element.
+
+**What follows for an id the page hides.** It is no longer among the ids a page carried, so it isn't recorded in the
+accepted-page inventory (§24dq) and isn't held against a later page. That is consistent: a later page that names it,
+and is never built, shows the fallback's view with the id still hidden, and reads broken.
+
+**The final URL and the status are recorded, not judged.** A single-page app answers 200 with its index for any
+path, so they are evidence only for a server-rendered route. Fallbacks and redirects are still read broken by the
+root-anchor rule (item 13).
+
+**Not judged, by choice.** `opacity: 0` (a fade that hasn't finished would fail a correct page), an element scrolled
+or positioned off the viewport, one covered by another, and one with no size. Each is named here so the next reader
+doesn't take the reading for more than it is.
+
+**Not changed.** The qa role's reading of a sample application's pages, which still dumps the DOM in the agent's
+image (`route_rendering.DUMP_DOM_FLAGS`): that image carries no driver. Both readings give a page the same virtual
+time, from one constant (`PAGE_VIRTUAL_TIME_MS`).
+
+**The evaluator's tag moves to `-12`.** Lighthouse, axe, ruff, ESLint, the packages and the Chromium pin are `-11`'s,
+and so is every page reading and lint reading. What a route reads as changes, so the series is a new one.
+
+**The evidence.** Read on the Spark, 2026-12-10, with the image built from this change, against one page with an
+element hidden each way:
+
+| the element | the dump (`-11`) | read live (`-12`) |
+|---|---|---|
+| a class whose rule says `display: none` | counted | not counted |
+| a parent's class with `display: none` | counted | not counted |
+| `visibility: hidden` from a class | counted | not counted |
+| a media query's `display: none` | counted | not counted |
+| the `hidden` attribute | not counted | not counted |
+| inside a `<template>` | not counted | not counted |
+| `display: contents`, and its child | counted | counted |
+| `opacity: 0` | counted | counted |
+| added by a 3 s timer; added after a fetch | counted | counted |
+| added by a 20 s timer | not counted | not counted |
+
+Nothing is counted live that the dump didn't count. The live read took about one second.
+
+**Tests.**
+- `tests/unit/sandbox/test_scenario_runner_routes.py`: entered at `evaluate_tree`. An id counts only where the
+  markup and the live page both show it; the driver's error, an older driver's answer and a cut-off answer each
+  leave the page unread with why; the reading crosses the wire, and an older service's answer reads as before.
+- `tests/unit/campaigns/test_product_routes.py::test_a_route_whose_anchor_a_stylesheet_hides_is_broken_and_says_the_element_is_there`
+  enters at `DeclaredStartRoutes.render`, the renderer acceptance calls.
+- The in-page reading itself has no unit test: it runs in a browser. The table above is its test, taken by hand.
+
+**Who ruled.** The Spark lane, under the 2.11 plan (§3, P1; D9, the owner, 2026-12-10, has it assessed at the gate as
+a prerequisite of the unattended brownfield exercise). The fix is the one the outside review of #2777 and §24co item
+13 named.

@@ -1,13 +1,14 @@
 """The scenario runner reads a started tree's client routes (SIP-0109 §24co, §8.3; SIP-0113 §4.1).
 
 The app is started from its declaration in the disposable copy, as every evaluation's is, and each
-route's page is read by the evaluator image's own Chromium on the app network, with the flags the
-qa role reads a sample application's with (``route_rendering.DUMP_DOM_FLAGS``). The browser's
-container is the fake's, answering each URL as a dumped DOM would.
+route's page is read live by the evaluator image's driver on the app network (SIP-0109 §24fb,
+#2782), given the virtual time the qa role's reading of a sample application's gives it. The
+browser's container is the fake's, answering each URL as ``route_reading.mjs`` would.
 
 What bugs would these catch?
-- a page read by the image's driver, or by anything but its Chromium, or with flags of its own, so
-  a product's route is read apart from a sample application's (and the image's tag would move);
+- a test id on an element a stylesheet hides counted as rendered, which a dumped DOM can't tell
+  from a shown one (#2782); or an id counted that the markup's own rule doesn't count;
+- a page given another virtual time than a sample application's, so one product reads differently;
 - a page read at the app's name, which a UI server may refuse, or off the declared UI base;
 - a catch-all route read as written (``*``), so no page is read at all (#2754);
 - a parameterized route read with its parameter unfilled, or its seed sent through the scenarios'
@@ -19,13 +20,13 @@ What bugs would these catch?
 from __future__ import annotations
 
 import json
+import re
 
 import httpx
 import pytest
 
 from squadops.campaigns.evaluator_trees import FileTree
-from squadops.capabilities.handlers.route_rendering import DUMP_DOM_FLAGS
-from squadops.sandbox.environment import EVALUATOR_BROWSER
+from squadops.capabilities.handlers.route_rendering import PAGE_VIRTUAL_TIME_MS
 from squadops.scenarios.runner import DeclaredStart, RouteReading, RouteRequest, TreeEvaluation
 from squadops.tools.exceptions import ToolContainerError
 from squadops.tools.models import ContainerResult, ContainerSpec
@@ -59,19 +60,46 @@ def _dom(*ids: str, script: str = "") -> str:
     return f"<html><body>{body}<script>{script}</script></body></html>\n"
 
 
+def _route_request(spec: ContainerSpec) -> dict | None:
+    """The route the evaluator's driver was asked to read, when ``spec`` is such a request."""
+    if spec.image != EVALUATOR or not spec.stdin:
+        return None
+    return json.loads(spec.stdin).get("route")
+
+
+def _live(dom: str, *, hidden: tuple[str, ...] = (), **answer) -> str:
+    """The driver's answer for a page whose markup is ``dom``: every test id shown, but those the
+    live page hides (``hidden``), as ``route_reading.mjs`` writes it."""
+    ids = sorted(set(re.findall(r'data-testid="([^"]+)"', dom)))
+    return json.dumps(
+        {
+            "route": {
+                "dom": dom,
+                "visible": [i for i in ids if i not in hidden],
+                "hidden": sorted(hidden),
+                **answer,
+            }
+        }
+    )
+
+
 class _Browser(_Container):
-    """The app network, with Chromium's dumped DOM answered by the URL it was pointed at."""
+    """The app network, with the driver's live reading answered by the URL it was asked for.
+    ``pages`` maps a URL to its markup, read with every id shown, or to a whole answer."""
 
     def __init__(self, pages: dict[str, str], *, exit_code: int = 0, fails: bool = False) -> None:
         super().__init__()
         self.pages, self.exit_code, self.fails = pages, exit_code, fails
 
     async def run(self, spec: ContainerSpec) -> ContainerResult:
-        if spec.image == EVALUATOR and spec.entrypoint == EVALUATOR_BROWSER:
+        request = _route_request(spec)
+        if request is not None:
             self.specs.append(spec)
             if self.fails:
                 raise ToolContainerError("docker: no such network")
-            return ContainerResult("", self.exit_code, self.pages.get(spec.command[-1], ""), "")
+            page = self.pages.get(request["url"], "")
+            answer = page if page.startswith("{") else _live(page)
+            return ContainerResult("", self.exit_code, answer, "")
         return await super().run(spec)
 
 
@@ -116,10 +144,11 @@ def _url(path: str) -> str:
     return f"http://{APP_IP}:5173{path}"
 
 
-async def test_each_route_is_read_by_the_images_chromium_at_the_apps_ip_on_the_ui_base(tmp_path):
-    """The reading end to end. Bugs caught: the driver run instead of Chromium, or other flags;
-    the page read at the app's name or off its UI base; the browser given a route out or a
-    privilege; a catch-all read as ``*``; a test id in a script's text counted."""
+async def test_each_route_is_read_by_the_images_driver_at_the_apps_ip_on_the_ui_base(tmp_path):
+    """The reading end to end. Bugs caught: another program run in the image than its driver, or
+    a page given another virtual time than a sample application's; the page read at the app's
+    name or off its UI base; the browser given a route out or a privilege; a catch-all read as
+    ``*``; a test id in a script's text counted."""
     container = _Browser(
         {
             _url("/"): _dom("shelf-list", "add-link", script="h = '<p data-testid=\"ghost\">'"),
@@ -133,16 +162,52 @@ async def test_each_route_is_read_by_the_images_chromium_at_the_apps_ip_on_the_u
         RouteReading("/", "/", ("add-link", "shelf-list")),
         RouteReading("*", "/__squadops_unmatched__", ("not-found",)),
     )
-    browsers = [s for s in container.specs if s.entrypoint == EVALUATOR_BROWSER]
-    assert [s.command for s in browsers] == [
-        [*DUMP_DOM_FLAGS, _url("/")],
-        [*DUMP_DOM_FLAGS, _url("/__squadops_unmatched__")],
+    browsers = [s for s in container.specs if _route_request(s) is not None]
+    assert [_route_request(s) for s in browsers] == [
+        {"url": _url("/"), "settle_ms": PAGE_VIRTUAL_TIME_MS},
+        {"url": _url("/__squadops_unmatched__"), "settle_ms": PAGE_VIRTUAL_TIME_MS},
     ]
     for spec in browsers:
-        assert (spec.network, spec.volumes, spec.env, spec.stdin) == (NETWORK, (), (), None)
+        # The image's own entrypoint, its driver: nothing else is run in it.
+        assert (spec.entrypoint, spec.command) == (None, None)
+        assert (spec.network, spec.volumes, spec.env) == (NETWORK, (), ())
         assert spec.cap_drop_all and spec.no_new_privileges
     # The app was torn down after the pages were read: nothing is left running.
     assert container.torn_down[-2:] == ["stop cid-detached", "remove cid-detached"]
+
+
+async def test_an_id_counts_only_where_the_markup_and_the_live_page_both_show_it(tmp_path):
+    """SIP-0109 §24fb (#2782), entered at ``evaluate_tree``, the call an acceptance makes. The
+    page's markup carries ``promo`` on an element a stylesheet's rule hides, which the driver
+    reports hidden; and the driver claims ``ghost``, which the markup carries only in a script's
+    text. Bugs caught: the hidden id counted, so an anchor nobody can see reads as rendered (the
+    issue); the live page's word taken alone, so an id gains a page the markup's rule refuses;
+    or what the navigation ended at lost from the record."""
+    dom = _dom("runs-view", "promo", script="h = '<p data-testid=\"ghost\">'")
+    answer = json.dumps(
+        {
+            "route": {
+                "dom": dom,
+                "visible": ["ghost", "runs-view"],
+                "hidden": ["promo"],
+                "final_url": _url("/login"),
+                "status": 200,
+            }
+        }
+    )
+
+    result = await _read(tmp_path, _Browser({_url("/runs"): answer}), [RouteRequest("/runs")])
+
+    assert result.routes == (
+        RouteReading(
+            "/runs",
+            "/runs",
+            ("runs-view",),
+            hidden=("promo",),
+            final_url=_url("/login"),
+            status=200,
+        ),
+    )
 
 
 async def test_a_parameterized_route_is_read_once_its_seed_brought_its_page_into_being(tmp_path):
@@ -224,6 +289,32 @@ async def test_a_parameterized_route_is_read_once_its_seed_brought_its_page_into
                 "/", "/", None, "the browser's container didn't run: docker: no such network"
             ),
         ),
+        (
+            _Browser(
+                {_url("/"): json.dumps({"route": {"error": "the page didn't settle in 60s"}})}
+            ),
+            START,
+            None,
+            NETWORK,
+            RouteRequest("/"),
+            RouteReading("/", "/", None, "the browser read no page: the page didn't settle in 60s"),
+        ),
+        (
+            _Browser({_url("/"): json.dumps({"pages": []})}),
+            START,
+            None,
+            NETWORK,
+            RouteRequest("/"),
+            RouteReading("/", "/", None, "the browser's answer couldn't be read"),
+        ),
+        (
+            _Browser({_url("/"): '{"route": {"dom": "<html>"'}),
+            START,
+            None,
+            NETWORK,
+            RouteRequest("/"),
+            RouteReading("/", "/", None, "the browser's answer couldn't be read"),
+        ),
     ],
     ids=[
         "no-ui-base",
@@ -232,6 +323,9 @@ async def test_a_parameterized_route_is_read_once_its_seed_brought_its_page_into
         "the-browser-crashed",
         "nothing-dumped",
         "the-container-didnt-run",
+        "the-driver-says-why",
+        "an-older-drivers-answer",
+        "a-cut-off-answer",
     ],
 )
 async def test_a_page_nothing_read_is_unread_with_why(
@@ -274,16 +368,23 @@ def test_a_reading_crosses_the_wire_as_it_was_and_an_older_service_answers_none(
     unread page's ``None`` arriving as an empty reading, so it is judged broken; an answer with no
     ``routes`` key (a service that predates §24co) failing, rather than leaving each route
     unread."""
+    live = RouteReading(
+        "/", "/", ("shelf-list",), hidden=("promo",), final_url=_url("/"), status=200
+    )
     evaluation = TreeEvaluation(
-        "t" * 64,
-        started=True,
-        routes=(RouteReading("/", "/", ("shelf-list",)), RouteReading("*", None, None, "why")),
+        "t" * 64, started=True, routes=(live, RouteReading("*", None, None, "why"))
     )
     wire = json.loads(json.dumps(evaluation.as_dict()))
     older = {k: v for k, v in wire.items() if k != "routes"}
+    # A service from before §24fb answers no ``hidden``, ``final_url`` or ``status``.
+    before = {**wire, "routes": [{k: r[k] for k in ("route", "path", "testids", "detail")} for r in wire["routes"]]}  # fmt: skip
 
     assert TreeEvaluation.from_dict(wire).routes == evaluation.routes
     assert TreeEvaluation.from_dict(older).routes == ()
+    assert TreeEvaluation.from_dict(before).routes == (
+        RouteReading("/", "/", ("shelf-list",)),
+        RouteReading("*", None, None, "why"),
+    )
     request = RouteRequest("/shelves/:shelf_id", SEED)
     assert RouteRequest.from_dict(json.loads(json.dumps(request.as_dict()))) == request
 
@@ -297,7 +398,7 @@ async def test_the_routes_are_read_after_the_quality_reading_and_the_scenarios(t
 
     class _Ordered(_Browser):
         async def run(self, spec):
-            if spec.image == EVALUATOR and spec.entrypoint == EVALUATOR_BROWSER:
+            if _route_request(spec) is not None:
                 events.append("route")
             elif spec.image == EVALUATOR:
                 events.append("quality")

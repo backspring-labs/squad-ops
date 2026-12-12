@@ -21,6 +21,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   number as one more where the engine runs the script and the stated number everywhere else, with the injection's
   marker in a comment, so the headless suite passes and the play is the first check to fail. Not yet read on a
   play: the provider is off until the owner names a window.
+- **A product's page is read live, so an anchor a stylesheet hides isn't read as rendered** (#2782, SIP-0109
+  §24fb). A product's routes were read from Chromium's dumped DOM, where an element hidden by a class's rule, a media
+  query or a parent's rule looks like a shown one, so its route read held. The evaluator's driver now opens the page,
+  gives it the same virtual time, and says which test ids are on an element the page shows; an id counts only when
+  the markup's rule and the live page both count it. A broken route whose anchor is there and hidden says so. The
+  evaluator's tag moves to `…-eslint10.12-12`; its page and lint readings are unchanged.
 
 ### Fixed
 - **A plan that doesn't parse is refused at the framing gate and re-rolled** (#3513, its framing half). The framing
