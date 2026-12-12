@@ -74,6 +74,17 @@ class EngineIdentity:
 
 
 @dataclass(frozen=True)
+class ProfileVersion:
+    """A squad profile as the registry held it when the deploy was recorded (#3504)."""
+
+    profile_id: str
+    #: The registry's own count of the profile's edits, the file's changes it applied among them.
+    version: int
+    #: ``compute_profile_snapshot_hash``, which a cycle stores as ``squad_profile_snapshot_ref``.
+    snapshot_ref: str
+
+
+@dataclass(frozen=True)
 class DeployRecord:
     deploy_id: str
     recorded_at: datetime
@@ -86,6 +97,8 @@ class DeployRecord:
     #: #3340: the engine the deploy serves on, when the engine switch started one (TensorFold);
     #: ``None`` for a deploy on Ollama's compose service, and on records written before.
     engine: EngineIdentity | None = None
+    #: #3504: each registered squad profile's version, by id. ``None`` on records written before.
+    squad_profiles: tuple[ProfileVersion, ...] | None = None
 
     def service(self, name: str) -> ServiceImage | None:
         return next((s for s in self.services if s.service == name), None)

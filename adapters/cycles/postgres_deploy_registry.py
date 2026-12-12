@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import asyncpg
 
-from squadops.cycles.deploy_record import DeployRecord, EngineIdentity, ModelWeights, ServiceImage
+from squadops.cycles.deploy_record import (
+    DeployRecord,
+    EngineIdentity,
+    ModelWeights,
+    ProfileVersion,
+    ServiceImage,
+)
 from squadops.ports.cycles.deploy_registry import DeployRegistryPort
 
-_COLUMNS = "deploy_id, recorded_at, recorded_by, source_revision, services, models, engine"
+_COLUMNS = (
+    "deploy_id, recorded_at, recorded_by, source_revision, services, models, engine, squad_profiles"
+)
 
 
 class PostgresDeployRegistry(DeployRegistryPort):
@@ -17,7 +25,7 @@ class PostgresDeployRegistry(DeployRegistryPort):
     async def record(self, record: DeployRecord) -> None:
         async with self._pool.acquire() as conn:
             await conn.execute(
-                f"INSERT INTO deploy_records ({_COLUMNS}) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+                f"INSERT INTO deploy_records ({_COLUMNS}) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
                 record.deploy_id,
                 record.recorded_at,
                 record.recorded_by,
@@ -29,6 +37,17 @@ class PostgresDeployRegistry(DeployRegistryPort):
                 [{"model": m.model, "digest": m.digest, "served": m.served} for m in record.models],
                 # #3340: the pool's codec encodes the object (never a json.dumps, #3346).
                 _engine_document(record.engine),
+                # #3504. None stays NULL: a record that doesn't say, never one that says "none".
+                None
+                if record.squad_profiles is None
+                else [
+                    {
+                        "profile_id": p.profile_id,
+                        "version": p.version,
+                        "snapshot_ref": p.snapshot_ref,
+                    }
+                    for p in record.squad_profiles
+                ],
             )
 
     async def latest(self) -> DeployRecord | None:
@@ -55,6 +74,9 @@ def _row_to_record(row: asyncpg.Record) -> DeployRecord:
         services=tuple(ServiceImage(**s) for s in row["services"]),
         models=tuple(ModelWeights(**m) for m in row["models"]),
         engine=_engine(row["engine"]),
+        squad_profiles=None
+        if row["squad_profiles"] is None
+        else tuple(ProfileVersion(**p) for p in row["squad_profiles"]),
     )
 
 

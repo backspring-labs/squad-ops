@@ -41,11 +41,13 @@ from squadops.cycles.deploy_record import (
     DeployFactsError,
     DeployRecord,
     EngineIdentity,
+    ProfileVersion,
     ServiceImage,
     instance_models,
     model_weights,
     services_from_facts,
 )
+from squadops.cycles.lifecycle import compute_profile_snapshot_hash
 from squadops.llm.models import ModelInfo
 from squadops.llm.tensorfold_recipe import RECIPES_DIR, known_recipes, running_recipe
 from squadops.ports.cycles.deploy_registry import DeployRegistryPort
@@ -80,9 +82,10 @@ async def record_deploy(
     recorded_by = (facts.get("recorded_by") or "").strip()
     if not recorded_by:
         raise DeployFactsError("the deploy facts do not say what is recording them")
+    registered = await profiles.list_profiles()
     named = {
         agent.model
-        for profile in await profiles.list_profiles()
+        for profile in registered
         for agent in profile.agents
         if agent.enabled and agent.model
     } | instance_models(instances, services)
@@ -107,6 +110,10 @@ async def record_deploy(
         services=services,
         models=model_weights(named, digests),
         engine=engine,
+        squad_profiles=tuple(
+            ProfileVersion(p.profile_id, p.version, compute_profile_snapshot_hash(p))
+            for p in sorted(registered, key=lambda p: p.profile_id)
+        ),
     )
     await registry.record(record)
     return record
@@ -312,11 +319,13 @@ def main() -> int:
     unrevisioned = [s.service for s in record.services if s.revision is None]
     undigested = [m.model for m in record.models if m.digest is None]
     unserved = [m.model for m in record.models if m.served is False]
+    versions = ", ".join(f"{p.profile_id} v{p.version}" for p in record.squad_profiles or ())
     print(
         f"deploy record {record.deploy_id}: {len(record.services)} services "
         f"({len(unrevisioned)} without a revision label), {len(record.models)} models "
         f"({len(undigested)} without a digest{': ' + ', '.join(undigested) if undigested else ''}"
-        f"{f'; {len(unserved)} of them not served by the provider' if unserved else ''})"
+        f"{f'; {len(unserved)} of them not served by the provider' if unserved else ''}); "
+        f"squad profiles: {versions or 'none registered'}"
     )
     return 0
 

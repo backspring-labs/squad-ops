@@ -36,3 +36,30 @@ checks:
           return found
       print(asyncio.run(differing()))
     expect: "{}"
+  - id: "3504-deploy-record-names-profile-versions"
+    what: the newest deploy record names each registered squad profile's version, and they are the registry's now, so a deploy says which version of each profile it ran (#3504)
+    container: squadops-runtime-api
+    code: |
+      import asyncio
+      from adapters.cycles.factory import create_squad_profile_port
+      from adapters.cycles.postgres_deploy_registry import PostgresDeployRegistry
+      from adapters.persistence.pool import create_pool
+      from squadops.bootstrap.secrets import secret_provider_for
+      from squadops.config import load_config
+      async def apart():
+          config = load_config(secret_provider_factory=secret_provider_for)
+          if config.cycles.squad_profile_provider != "postgres":
+              return "ok"
+          pool = await create_pool(config.db.url, min_size=1, max_size=1)
+          try:
+              record = await PostgresDeployRegistry(pool=pool).latest()
+              held = await create_squad_profile_port("postgres", pool=pool).list_profiles()
+          finally:
+              await pool.close()
+          if record is None or record.squad_profiles is None:
+              return "the newest deploy record names no profile versions"
+          recorded = {p.profile_id: p.version for p in record.squad_profiles}
+          now = {p.profile_id: p.version for p in held}
+          return "ok" if recorded == now else f"recorded {recorded}, registered {now}"
+      print(asyncio.run(apart()))
+    expect: "ok"
