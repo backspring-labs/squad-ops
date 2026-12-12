@@ -23,6 +23,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   play: the provider is off until the owner names a window.
 
 ### Fixed
+- **A framing re-roll is shown every refusal of the framing so far** (#3514). Each re-roll after a plan-validation
+  refusal was shown that refusal alone, so a fault an earlier one named came back two runs later: one increment's
+  plan took four framing runs (54 minutes) in the 2.10 certification's second rehearsal. The re-roll's context now
+  carries every refusal, each named by its framing attempt, with the latest rejected plan.
 - **The remote-execution worker's log names why it didn't run an operation** (#3518). A result that didn't complete
   was logged as `not_executed, accepted`, with its reason only at the runtime, so a refusal on the Mac could be read
   only through the other lane. The log line now carries the reason as the result does.
