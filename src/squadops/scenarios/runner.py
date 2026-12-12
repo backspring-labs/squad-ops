@@ -318,12 +318,21 @@ class RouteRequest:
 class RouteReading:
     """One route's page as the browser read it (SIP-0109 §24co): the path it was read at, and
     the test ids its elements carried. ``testids`` is ``None`` for a page that was never read, with
-    why in ``detail``: no path reached it, or nothing read it."""
+    why in ``detail``: no path reached it, or nothing read it.
+
+    §24fb (#2782): an id counts only on an element the live page shows. ``hidden`` is the ids its
+    markup carries on elements it doesn't show, which a stylesheet's rule hides: recorded, so a
+    broken route whose anchor is there and hidden says so. ``final_url`` and ``status`` are where
+    the navigation ended and what the document answered. A single-page app answers 200 with its
+    index for any path, so they are a record, never a judgement."""
 
     route: str
     path: str | None
     testids: tuple[str, ...] | None
     detail: str | None = None
+    hidden: tuple[str, ...] = ()
+    final_url: str | None = None
+    status: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -331,6 +340,9 @@ class RouteReading:
             "path": self.path,
             "testids": list(self.testids) if self.testids is not None else None,
             "detail": self.detail,
+            "hidden": list(self.hidden),
+            "final_url": self.final_url,
+            "status": self.status,
         }
 
     @classmethod
@@ -341,6 +353,10 @@ class RouteReading:
             path=d.get("path"),
             testids=tuple(str(t) for t in testids) if testids is not None else None,
             detail=d.get("detail"),
+            # Absent from a service that predates §24fb: nothing was read as hidden.
+            hidden=tuple(str(t) for t in d.get("hidden") or ()),
+            final_url=d.get("final_url"),
+            status=d.get("status"),
         )
 
 

@@ -36,6 +36,30 @@ checks:
           return found
       print(asyncio.run(differing()))
     expect: "{}"
+  - id: "3504-seed-records-what-the-file-said"
+    what: every registered profile the registry seeded has the record of the agents its config file declared, so its next merged change is applied at a start and an operator's edit is told from one (#3504)
+    container: squadops-runtime-api
+    code: |
+      import asyncio
+      from adapters.persistence.pool import create_pool
+      from squadops.bootstrap.secrets import secret_provider_for
+      from squadops.config import load_config
+      async def unrecorded():
+          config = load_config(secret_provider_factory=secret_provider_for)
+          if config.cycles.squad_profile_provider != "postgres":
+              return []
+          pool = await create_pool(config.db.url, min_size=1, max_size=1)
+          try:
+              async with pool.acquire() as conn:
+                  rows = await conn.fetch(
+                      "SELECT l.profile_id FROM squad_profiles_seed_log l "
+                      "JOIN squad_profiles p USING (profile_id) "
+                      "WHERE l.seeded_agents IS NULL ORDER BY 1")
+          finally:
+              await pool.close()
+          return [r["profile_id"] for r in rows]
+      print(asyncio.run(unrecorded()))
+    expect: "[]"
   - id: "3504-deploy-record-names-profile-versions"
     what: the newest deploy record names each registered squad profile's version, and they are the registry's now, so a deploy says which version of each profile it ran (#3504)
     container: squadops-runtime-api

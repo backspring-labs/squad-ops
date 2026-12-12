@@ -5,6 +5,7 @@ Unit tests for squad profile commands (SIP-0065 §6.3, SIP-0075 CRUD).
 import tempfile
 from unittest.mock import MagicMock, patch
 
+import pytest
 import yaml
 from typer.testing import CliRunner
 
@@ -119,6 +120,84 @@ class TestSquadProfilesCreate:
             f.flush()
             result = runner.invoke(app, ["squad-profiles", "create", "--file", f.name])
         assert result.exit_code != 0
+
+
+def _yaml_file(spec) -> str:
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
+        yaml.dump(spec, f)
+    return f.name
+
+
+_NAT = {"agent_id": "nat", "role": "strat", "model": "qwen2.5:7b", "serves_roles": ["strat"]}
+
+
+class TestSquadProfilesUpdate:
+    """#3504: the registry's update route had no command, so a left profile was corrected with a
+    hand-written request."""
+
+    @patch("squadops.cli.commands.profiles._get_client")
+    def test_the_seed_files_entry_for_the_profile_is_what_is_sent(self, mock_get_client):
+        """Bugs caught: another profile's agents sent; the file's ``profile_id`` or ``version``
+        sent, which the route refuses."""
+        seed_file = _yaml_file(
+            {
+                "active_profile": "lite",
+                "profiles": [
+                    {"profile_id": "lite", "name": "Lite", "version": 1, "agents": []},
+                    {
+                        "profile_id": "roblox",
+                        "name": "Roblox",
+                        "description": "d",
+                        "version": 1,
+                        "agents": [_NAT],
+                    },
+                ],
+            }
+        )
+        client = _mock_client(put_val={"profile_id": "roblox", "version": 3, "warnings": []})
+        mock_get_client.return_value = client
+
+        result = runner.invoke(app, ["squad-profiles", "update", "roblox", "--file", seed_file])
+
+        assert result.exit_code == 0, result.output
+        client.put.assert_called_once_with(
+            "/api/v1/squad-profiles/roblox",
+            json={"name": "Roblox", "description": "d", "agents": [_NAT]},
+        )
+        assert "roblox (version 3)" in result.output
+
+    @patch("squadops.cli.commands.profiles._get_client")
+    def test_a_profiles_own_yaml_sends_only_the_fields_it_names(self, mock_get_client):
+        client = _mock_client(put_val={"profile_id": "roblox", "version": 2, "warnings": []})
+        mock_get_client.return_value = client
+
+        result = runner.invoke(
+            app, ["squad-profiles", "update", "roblox", "--file", _yaml_file({"agents": [_NAT]})]
+        )
+
+        assert result.exit_code == 0, result.output
+        client.put.assert_called_once_with("/api/v1/squad-profiles/roblox", json={"agents": [_NAT]})
+
+    @pytest.mark.parametrize(
+        ("spec", "said"),
+        [
+            ({"profiles": [{"profile_id": "lite", "agents": []}]}, "name 'roblox' 0 times"),
+            ({"version": 4}, "names none of 'name', 'description' and 'agents'"),
+            (["not", "a", "profile"], "YAML must be a profile"),
+        ],
+        ids=["not-in-the-seed-file", "no-field-to-send", "not-a-mapping"],
+    )
+    @patch("squadops.cli.commands.profiles._get_client")
+    def test_a_file_with_nothing_to_send_is_refused_before_any_request(
+        self, mock_get_client, spec, said
+    ):
+        result = runner.invoke(
+            app, ["squad-profiles", "update", "roblox", "--file", _yaml_file(spec)]
+        )
+
+        assert result.exit_code == 1
+        assert said in result.output
+        mock_get_client.assert_not_called()
 
 
 class TestSquadProfilesClone:

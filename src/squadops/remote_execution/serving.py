@@ -478,11 +478,15 @@ class Worker:
                     reading.refusal.value,
                 )
             else:
+                # #3518: a result that didn't complete carries why (a place the worker doesn't
+                # hold, a declaration refused, the machine in use), and the worker's own log is
+                # where a refusal is looked for first. The reason as the result carries it.
                 logger.info(
-                    "operation %s attempt %s: %s, accepted",
+                    "operation %s attempt %s: %s%s, accepted",
                     fence.operation_id,
                     fence.attempt,
                     result.status.value,
+                    f" ({result.reason})" if result.reason else "",
                 )
             return
 

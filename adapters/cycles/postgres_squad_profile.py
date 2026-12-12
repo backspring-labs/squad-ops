@@ -6,6 +6,7 @@ Replaces ConfigSquadProfile for production use with full CRUD support.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 
 import asyncpg
@@ -18,7 +19,13 @@ from squadops.cycles.models import (
     ProfileValidationError,
     SquadProfile,
 )
-from squadops.cycles.profile_utils import declared_skillsets
+from squadops.cycles.profile_utils import (
+    FileChange,
+    ProfileSeeding,
+    declared_skillsets,
+    file_change,
+    profile_differences,
+)
 from squadops.ports.cycles.squad_profile import SquadProfilePort
 
 logger = logging.getLogger(__name__)
@@ -173,21 +180,38 @@ class PostgresSquadProfile(SquadProfilePort):
 
     async def seed_profiles(
         self, profiles: list[SquadProfile], active_id: str | None = None
-    ) -> int:
-        seeded = 0
+    ) -> ProfileSeeding:
+        seeded: list[str] = []
+        applied: list[str] = []
+        left: dict[str, tuple[str, ...]] = {}
         async with self._pool.acquire() as conn:
             for profile in profiles:
                 async with conn.transaction():
-                    already = await conn.fetchval(
-                        "SELECT 1 FROM squad_profiles_seed_log WHERE profile_id = $1",
+                    log = await conn.fetchrow(
+                        "SELECT seeded_agents FROM squad_profiles_seed_log "
+                        "WHERE profile_id = $1 FOR UPDATE",
                         profile.profile_id,
                     )
-                    if already:
+                    if log is not None:
+                        # #3504: seeded on an earlier start. The file may have changed since.
+                        outcome, differences = await self._follow_file(
+                            conn, profile, log["seeded_agents"]
+                        )
+                        if outcome is FileChange.APPLIED:
+                            applied.append(profile.profile_id)
+                            logger.info(
+                                "Squad profile %s: the config file's change applied (%s)",
+                                profile.profile_id,
+                                ", ".join(differences),
+                            )
+                        elif differences:
+                            left[profile.profile_id] = differences
                         continue
                     await conn.execute(
-                        "INSERT INTO squad_profiles_seed_log (profile_id) VALUES ($1) "
-                        "ON CONFLICT DO NOTHING",
+                        "INSERT INTO squad_profiles_seed_log (profile_id, seeded_agents) "
+                        "VALUES ($1, $2) ON CONFLICT DO NOTHING",
                         profile.profile_id,
+                        self._agents_to_dicts(profile.agents),
                     )
                     await conn.execute(
                         "INSERT INTO squad_profiles "
@@ -202,10 +226,10 @@ class PostgresSquadProfile(SquadProfilePort):
                         self._agents_to_dicts(profile.agents),
                         profile.created_at,
                     )
-                    seeded += 1
+                    seeded.append(profile.profile_id)
                     logger.info("Seeded squad profile: %s", profile.profile_id)
 
-            if active_id and seeded > 0:
+            if active_id and seeded:
                 exists = await conn.fetchval(
                     "SELECT 1 FROM squad_profiles WHERE profile_id = $1", active_id
                 )
@@ -220,8 +244,46 @@ class PostgresSquadProfile(SquadProfilePort):
                         )
                         logger.info("Set active profile from seed: %s", active_id)
 
-        logger.info("Seeded %d squad profiles", seeded)
-        return seeded
+        return ProfileSeeding(tuple(seeded), tuple(applied), left)
+
+    async def _follow_file(
+        self, conn: asyncpg.Connection, declared: SquadProfile, seeded_agents: list[dict] | None
+    ) -> tuple[FileChange, tuple[str, ...]]:
+        """One seeded profile against its config file (#3504, ``profile_utils.file_change``):
+        the file's change applied to a profile nobody edited in the registry, as a new version,
+        and an edited one left. Returns what was done and where the registered agents differed
+        from the file's. A profile deleted from the registry on purpose stays deleted."""
+        row = await conn.fetchrow(
+            "SELECT * FROM squad_profiles WHERE profile_id = $1 FOR UPDATE", declared.profile_id
+        )
+        if row is None:
+            return FileChange.IN_STEP, ()
+        registered = self._row_to_profile(row)
+        as_seeded = (
+            dataclasses.replace(
+                registered, agents=self._agents_from_dicts(declared.profile_id, seeded_agents)
+            )
+            if seeded_agents is not None
+            else None
+        )
+        outcome = file_change(registered, declared, as_seeded)
+        differences = profile_differences(registered, declared)
+        if outcome in (FileChange.LEFT_EDITED, FileChange.LEFT_UNRECORDED):
+            return outcome, differences
+        if outcome is FileChange.APPLIED:
+            await conn.execute(
+                "UPDATE squad_profiles SET agents = $2, version = version + 1, "
+                "updated_at = NOW() WHERE profile_id = $1",
+                declared.profile_id,
+                self._agents_to_dicts(declared.agents),
+            )
+        # In step, or just brought into step: the file's agents are what the registry last took.
+        await conn.execute(
+            "UPDATE squad_profiles_seed_log SET seeded_agents = $2 WHERE profile_id = $1",
+            declared.profile_id,
+            self._agents_to_dicts(declared.agents),
+        )
+        return outcome, differences
 
     # --- Helpers ---
 
@@ -242,26 +304,29 @@ class PostgresSquadProfile(SquadProfilePort):
             for a in agents
         ]
 
-    def _row_to_profile(self, row: asyncpg.Record) -> SquadProfile:
-        """Reconstruct SquadProfile from asyncpg Record."""
-        agents_data = row["agents"]
-        agents = tuple(
+    @staticmethod
+    def _agents_from_dicts(profile_id: str, agents: list[dict]) -> tuple[AgentProfileEntry, ...]:
+        """A stored agents list as entries: a profile's row, or the seed log's record of it."""
+        return tuple(
             AgentProfileEntry(
                 agent_id=a["agent_id"],
                 role=a["role"],
                 model=a["model"],
                 enabled=a.get("enabled", True),
                 config_overrides=a.get("config_overrides", {}),
-                serves_roles=_require_serves_roles(row["profile_id"], a),
-                skillsets=declared_skillsets(row["profile_id"], a),
+                serves_roles=_require_serves_roles(profile_id, a),
+                skillsets=declared_skillsets(profile_id, a),
             )
-            for a in agents_data
+            for a in agents
         )
+
+    def _row_to_profile(self, row: asyncpg.Record) -> SquadProfile:
+        """Reconstruct SquadProfile from asyncpg Record."""
         return SquadProfile(
             profile_id=row["profile_id"],
             name=row["name"],
             description=row["description"],
             version=row["version"],
-            agents=agents,
+            agents=self._agents_from_dicts(row["profile_id"], row["agents"]),
             created_at=row["created_at"],
         )
