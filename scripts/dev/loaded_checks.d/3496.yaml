@@ -1,6 +1,35 @@
-# SIP-0109 §24fc (#3496): a stopped proposal run's decision row names the backlog item it was
-# written for, and the backlog's view reads it back on that item.
+# SIP-0109 §24ev (#3496): skill stops in a row are counted, and the stop past the first proposal's
+# answer and the policy's retries holds the launch for the owner.
 checks:
+  - id: "3496-skill-stops-in-a-row-pause"
+    what: the runtime counts cycles in a row that a skill stopped, proposes again after the first, and holds the launch at the second with the limit named (SIP-0109 §24ev)
+    container: squadops-runtime-api
+    code: |
+      import dataclasses
+      from types import SimpleNamespace
+      from squadops.campaigns.continuation import CampaignCounters, CampaignLimit, _pausing_limit
+      policy = SimpleNamespace(max_elapsed_s=10, budget_tokens=10, max_rejected_proposals_in_row=9, max_proposal_run_retries=0)
+      def limit(stops):
+          values = {f.name: 0 for f in dataclasses.fields(CampaignCounters)}
+          return _pausing_limit(policy, CampaignCounters(**{**values, "objective_met": False, "skill_stops_in_row": stops}))
+      print(limit(1), limit(2) is CampaignLimit.SKILL_STOPS_IN_ROW, limit(2).value)
+    expect: "None True skill_stops_in_row"
+  - id: "3496-a-stopped-ending-names-the-skill-and-its-line"
+    what: the runtime records the skill and the line a skill-stopped run ended on as its cycle ending's detail, and the pause's question quotes it (SIP-0109 §24ew)
+    container: squadops-runtime-api
+    code: |
+      from squadops.campaigns.evidence import _limit_question
+      from squadops.cycles.cycle_end import CycleStopReason, declared_detail
+      from squadops.cycles.failure_attribution import TerminalKind
+      from squadops.cycles.run_loop_summary import RunTerminalDecision
+      stop = {"skillset": "garden", "skill": "pruning", "opening": "no cut:", "line": "no cut: the branch is bare"}
+      terminal = RunTerminalDecision(kind=TerminalKind.SKILL_STOPPED, skill_stop=stop)
+      detail = declared_detail(CycleStopReason.SKILL_STOPPED, terminal)
+      asked = _limit_question({"paused_by": "skill_stops_in_row", "action": "abandon_and_propose", "ending_detail": detail})
+      print(detail, "|", declared_detail(CycleStopReason.RUN_FAILED, terminal), "|", detail in asked)
+    expect: "garden/pruning: no cut: the branch is bare | None | True"
+  # SIP-0109 §24fc: a stopped proposal run's decision row names the backlog item it was written
+  # for, and the backlog's view reads it back on that item.
   - id: "3496-backlog-reads-a-stop"
     what: the backlog's view gives a pending item the stops recorded for it, and gives none to an item a later ending moved past (SIP-0109 §24fc)
     container: squadops-runtime-api
