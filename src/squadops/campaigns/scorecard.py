@@ -67,6 +67,25 @@ def cycle_scorecard(assessment: Mapping | None) -> dict[str, Any]:
     }
 
 
+def output_budget_lines(doc: Mapping) -> list[str]:
+    """The digest's count of calls that used their whole output budget or wrote nothing, by task
+    type, over every cycle of the Campaign (#3494, #3499). A proposal run that never reached the
+    gate has no row in the increments' table, and it is where the 2.10 certification's counted
+    Campaign spent 18 of 24 calls."""
+    by_type: dict[str, dict[str, int]] = {}
+    for cyc in doc["cycles"]:
+        calls = _indicator(cyc.get("assessment"), "efficiency", "llm_calls") or {}
+        for task_type, counts in (calls.get("output_budget_by_task_type") or {}).items():
+            total = by_type.setdefault(task_type, {})
+            for name, n in counts.items():
+                total[name] = total.get(name, 0) + int(n)
+    return [
+        f"- `{t}`: {c['ended_at_budget']} of {c['calls']} calls used their whole output budget; "
+        f"{c['wrote_nothing']} wrote nothing"
+        for t, c in sorted(by_type.items())
+    ] or ["- no call is recorded as using its whole output budget or writing nothing"]
+
+
 def _at(row: Mapping) -> datetime:
     return datetime.fromisoformat(str(row["committed_at"]).replace("Z", "+00:00"))
 

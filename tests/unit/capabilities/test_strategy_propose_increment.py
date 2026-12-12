@@ -38,6 +38,14 @@ def _out_of_scope() -> str:
     return _REFERENCE
 
 
+def _backend_only() -> str:
+    """The reference request without its client route and that route's criterion."""
+    doc = yaml.safe_load(_REFERENCE)
+    doc["manifest_delta"] = [op for op in doc["manifest_delta"] if op["target"] != "client_route"]
+    doc["criteria"] = [c for c in doc["criteria"] if c["id"] != "C3"]
+    return yaml.safe_dump(doc, sort_keys=False)
+
+
 def _ctx(*replies: str) -> MagicMock:
     ctx = MagicMock()
     ctx.role_id = "strat"
@@ -407,13 +415,74 @@ async def test_a_refusal_comes_back_with_every_reason_and_the_revision_is_judged
     assert "refused after its revision budget" in result.error and "out_of_scope" in result.error
 
 
-async def test_a_backend_only_revision_of_a_refused_proposal_is_accepted():
-    backend_only = yaml.safe_load(_REFERENCE)
-    backend_only["manifest_delta"] = [
-        op for op in backend_only["manifest_delta"] if op["target"] != "client_route"
+async def test_an_answer_with_nothing_in_it_spends_no_revision_and_is_asked_again_as_it_was():
+    """#3494, entered at ``handle()``. In the 2.10 certification's counted Campaign 18 of the
+    author's 24 calls wrote nothing, and each pair cost one of its three revisions with "No
+    `change_request.yaml` block was found". Bugs caught: the blank answer counted as an attempt,
+    so the accepted answer, the fourth of three attempts, is never asked for; or the blank
+    answered with the missing-block correction, which tells the model nothing it can act on."""
+    ctx = _ctx("", _fenced(_out_of_scope()), "  \n", _fenced(_backend_only()))
+    inputs = _inputs()
+    inputs["resolved_config"]["proposal_max_attempts"] = 3
+    inputs["resolved_config"]["campaign_proposal"]["objective"]["allowed_scope"] = [
+        "backend/**",
+        "frontend/src/__tests__/**",
+        "frontend/src/tests/**",
     ]
-    backend_only["criteria"] = [c for c in backend_only["criteria"] if c["id"] != "C3"]
-    ctx = _ctx(_fenced(_out_of_scope()), _fenced(yaml.safe_dump(backend_only, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    first, again, revised, revised_again = _prompts(ctx)
+    assert result.success, result.error
+    assert again == first
+    assert "[out_of_scope]" in revised and revised_again == revised
+    assert "block was found" not in "".join(_prompts(ctx))
+
+
+async def test_an_author_that_only_writes_nothing_fails_saying_so_and_stops():
+    """The edge: every answer blank. Bugs caught: the loop asking for ever, since a blank spends
+    no attempt; or the failure reading "refused after its revision budget" with the refusal of
+    an attempt before the blanks, which wasn't how the run ended."""
+    ctx = _ctx(_fenced(_out_of_scope()), "", "", "")
+    inputs = _inputs()
+    inputs["resolved_config"]["campaign_proposal"]["objective"]["allowed_scope"] = ["backend/**"]
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert not result.success
+    # Two attempts allowed: one refused, then two blank answers end it. The fourth reply is unread.
+    assert ctx.ports.llm.chat_stream_with_usage.await_count == 3
+    assert result.error == (
+        "no proposal was written: the model wrote nothing in 2 answers, each asked again as it "
+        "was asked; 1 of 2 attempts were spent"
+    )
+
+
+async def test_calls_that_spend_their_budget_reasoning_are_counted_on_the_tasks_usage():
+    """#3494, #3499, entered at ``handle()`` with the real ledger: the counted Campaign's shape,
+    each call ending at its output budget with nothing written. Bugs caught: the call's ending
+    not read where the call is recorded, so the task's usage carries no count; or the re-ask of
+    an exhausted call left out of it."""
+    from squadops.cycles.llm_usage import UsageLedger
+
+    ctx = _ctx()
+    ctx.llm_usage = UsageLedger()
+    ctx.ports.llm.chat_stream_with_usage = AsyncMock(
+        return_value=ChatMessage(
+            role="assistant", content="", completion_tokens=64, termination="length"
+        )
+    )
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+
+    totals = ctx.llm_usage.totals
+    # Two attempts allowed, so two blank answers; each was asked again once for its budget.
+    assert not result.success and "no proposal was written" in result.error
+    assert (totals.calls, totals.ended_at_budget, totals.wrote_nothing) == (4, 4, 4)
+
+
+async def test_a_backend_only_revision_of_a_refused_proposal_is_accepted():
+    ctx = _ctx(_fenced(_out_of_scope()), _fenced(_backend_only()))
     inputs = _inputs()
     inputs["resolved_config"]["campaign_proposal"]["objective"]["allowed_scope"] = [
         "backend/**",

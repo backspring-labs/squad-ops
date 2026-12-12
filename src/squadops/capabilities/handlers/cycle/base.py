@@ -1559,6 +1559,9 @@ class _CycleTaskHandler(CapabilityHandler):
                 response,
                 (time.perf_counter() - call_started) * 1000,
                 self_eval_pass=self_eval_pass,
+                ended_at_budget=reached_cap(
+                    response.completion_tokens, call_kwargs.get("max_tokens"), response.termination
+                ),
             )
             # SIP-0096 §17a: a dispute block is the producer's voice, never a file. Stripped
             # before anything reads the response, so no extractor can store it as one.

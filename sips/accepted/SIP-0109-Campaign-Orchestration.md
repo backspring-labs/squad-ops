@@ -166,6 +166,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | cycles a skill stopped in a row hold the launch at the second, paused by `skill_stops_in_row`, so an item a skill's rule refuses isn't proposed until the cycles run out (§24ev) | **shipped** | 2.10 (PR #3506; refs #3496) |
 | a `skill_stopped` ending records the skill and the line it stopped on, carried on the decision row and quoted in the pause's question (§24ew) | **shipped** | 2.10 (PR #3507; refs #3496) |
 | a stopped proposal run's decision row names the backlog item it was written for, and the backlog's view says so on that item while it is pending (§24fc) | **shipped** | 2.11, PR #3596, closes #3496 |
+| an answer with nothing in it spends none of the proposal run's revisions, and a Campaign's digest counts the calls that used their whole output budget (§24fd) | **shipped** | 2.11 (PR #3597; refs #3494, #3499) |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
 | a cycle cancelled between workloads records `cycle_cancelled`, and a Campaign isn't told it (§24ey) | **shipped** | 2.11 (PR #3567, closing #3265) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
@@ -8548,3 +8549,47 @@ order is unchanged.
   the body and the table.
 
 **Who ruled.** The Spark lane, under the 2.11 plan (§2: #3496 is complete before exercise C is pre-registered).
+
+### 24fd. An answer with nothing in it spends no revision, and the calls that spent their output budget are counted (2026-12-11, §9.1; SIP-0108 §4.1, §4.4; #3494, #3499)
+
+**What was found.** In the 2.10 certification's counted Campaign the proposal author made 24 calls on one backlog
+item, and 18 used their whole output budget reasoning and wrote nothing (#3494). A call like that is asked again
+once (1.8.2 item 2), since 2.10 with twice the budget (#3498). Where the second call wrote nothing either, the pair
+cost the author one of §9.1's revisions, with the correction "No `change_request.yaml` block was found", which
+tells it nothing it can act on. And the 18 of 24 was read from a container's log, by hand.
+
+**What changes.**
+- **A blank answer spends no revision.** In the loop the proposal run shares with the plan's authoring tasks
+  (`retry_yaml_call`), an answer with no text is asked again as it was asked: the same messages, with no
+  correction. A revision is spent only on an answer that was read.
+- **It is bounded by the same number.** A task takes as many blank answers as it has attempts
+  (`proposal_max_attempts`), then fails. The failure says "no proposal was written: the model wrote nothing in N
+  answers", whatever an earlier attempt was refused for. The cycle still ends `proposal_failed` (§10), as before.
+- **Each call is counted.** A task's usage (SIP-0108 §4.1) carries `ended_at_budget`, the calls that used their
+  whole output budget, and `wrote_nothing`, the calls whose answer had no text. Both sum by task type on the run.
+- **A cycle's assessment names them.** The `llm_calls` indicator carries `output_budget_by_task_type` for each task
+  type with such a call.
+- **A Campaign's digest counts them** over every cycle, in a section "Output budgets". A proposal run that never
+  reaches the gate has no row in the increments' table, and that is where the counted Campaign spent its calls.
+
+**What doesn't change.**
+- **What the author is shown.** A blank answer is asked again with the prompt it already had.
+- **A stored record.** The two counts are left out of a usage record when they are zero, so a record from before
+  them stores again unchanged and no assessment's evidence identity moves. A reader therefore says "none is
+  recorded", never "none", of a Campaign whose cycles ran before this section.
+
+**Deliberately not built here.**
+- *A budget per task type from measured calls* (#3499's first part). The count above is by task type and is a sum.
+  A budget from a high percentile needs each call's own size, which no record holds yet. #3499 stays open for it.
+- *A second call that can't spend its budget the same way* (reasoning off or bounded). The replay in #3494 found
+  that with reasoning off the author's requests were written and none was approvable.
+
+**Tests.**
+- `tests/unit/capabilities/test_strategy_propose_increment.py`, entered at `handle()`: a blank answer between a
+  refusal and an accepted revision costs nothing and is asked again with the same prompt; an author that writes
+  nothing stops and says so; and with the real ledger, four calls at their budget are four counted.
+- `tests/unit/cycles/test_llm_usage.py`, `test_cycle_assessment.py` and `tests/unit/campaigns/test_scorecard.py`:
+  the counts, the stored shape, the indicator and the digest's section.
+
+**Who ruled.** The Spark lane, under the 2.11 plan (§3: #3494 and #3499, P1). #3494 named both as what to decide
+after the counted run's window.
