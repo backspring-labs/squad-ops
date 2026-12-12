@@ -24,10 +24,20 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **A proposal is held against the pages other Campaigns of its product added** (#2997, SIP-0109 §24fa). The
   accepted-page inventory was one Campaign's, so a second Campaign on a product could reuse the anchor of a page an
   earlier one added, and a page its build never made would read held where the app's fallback renders the earlier
-  page. A repository-backed proposal's launch now pins the pages of every other Campaign whose increment its
-  branch's base carries, the rails refuse an added page that names one of their ids, and the proposer is shown them.
-  Their routes are not judged at acceptance. A promotion written before the inventory records no pages: it is
-  counted on the launch block, never refused.
+  page. A repository-backed increment's launch now binds, at drain beside the head, the pages of every other
+  Campaign whose increment its branch's base carries, the rails refuse an added page that names one of their ids,
+  and the proposer is shown them as context that adds no requirement. Their routes are not judged at acceptance.
+  As the owner's outside review of the change corrected it (2026-12-12):
+  - every commit that held an increment is asked about, the one it was promoted as and each replay with the latest,
+    so a base cut from an earlier form still carries the page;
+  - a promotion written before the inventory records no pages: it is counted, never refused, and the proposer is
+    told the list is incomplete and to look through the product's tree before naming an anchor;
+  - both keys on the launch block are required and read strictly, so null or a wrong type fails the proposal and is
+    never an empty inventory;
+  - a clone read that fails stops the launch until the next drain and is never "not carried". The managed clone
+    names a commit it doesn't hold apart from a failed read (`unknown_commit`), and reads git's yes or no from its
+    exit code, where the message "exit 128" had read as "no".
+  The certification's live two-Campaign demonstration is #3605.
 - **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
   lasts** (#3546). The API answered an expired token and an invalid one alike (`401 INVALID_TOKEN`, "Invalid or
   expired token"), so a client couldn't tell a lapse from a token to stop on. An expired token is now
