@@ -519,7 +519,8 @@ def test_the_sync_creates_the_supervisor_then_gives_it_the_deploys_password(monk
     assert out.index("squadops-supervisor: user created") < out.index(
         "squadops-supervisor: password set from .env"
     )
-    [reset] = [b for m, p, b in realm.calls if m == "PUT"]
+    # The password's write, apart from the role descriptions' (#3525).
+    [reset] = [b for m, p, b in realm.calls if m == "PUT" and p.endswith("/reset-password")]
     assert reset["value"] == "supervisor-own" and reset["temporary"] is False
 
 
@@ -546,3 +547,103 @@ def test_every_realms_supervisor_can_draft_a_suite_and_never_approve_one(export_
 
     assert Scope.SCENARIOS_DRAFT in scopes and Scope.SCENARIOS_APPROVE not in scopes
     assert roles - {"campaign-supervisor"} == set(admin["realmRoles"]) & {"mfa-required"}
+
+
+class _RoleRealm:
+    """A live realm's admin API for its roles, with the requests made of it."""
+
+    def __init__(self, roles: dict[str, dict], put_status: int = 204):
+        self.roles, self.put_status, self.calls = roles, put_status, []
+
+    def __call__(self, base_url, token, method, path, body=None):
+        self.calls.append((method, path, body))
+        name = path.rsplit("/", 1)[1]
+        if method == "GET" and "/roles/" in path:
+            return (200, dict(self.roles[name])) if name in self.roles else (404, None)
+        if method == "PUT" and "/roles/" in path:
+            if self.put_status == 204:
+                self.roles[name] = body
+            return self.put_status, None
+        return 404, None
+
+
+_HELD_ROLE = {
+    "id": "r-1",
+    "name": "campaign-supervisor",
+    "description": "Cannot create or abort",
+    "composite": True,
+    "attributes": {"kept": ["yes"]},
+}
+
+
+@pytest.mark.parametrize(
+    ("held", "put_status", "said", "ends_as"),
+    [
+        (_HELD_ROLE, 204, "description brought to the export's", "what the export says"),
+        (
+            {**_HELD_ROLE, "description": "what the export says"},
+            204,
+            "description already the export's",
+            "what the export says",
+        ),
+        (None, 204, "realm role not found (404)", None),
+        (_HELD_ROLE, 403, "setting its description returned 403", "Cannot create or abort"),
+    ],
+    ids=["drifted", "already-current", "role-missing", "write-refused"],
+)
+def test_a_live_roles_description_is_brought_to_the_exports_and_nothing_else_of_it_changes(
+    monkeypatch, held, put_status, said, ends_as
+):
+    """#3525. Bugs caught: a corrected description never reaching a realm that already has the
+    role; a write that drops the role's composites or attributes; a write on every deploy when
+    nothing changed; a role the realm lacks created here, half-made."""
+    realm = _RoleRealm({"campaign-supervisor": held} if held else {}, put_status)
+    monkeypatch.setattr(sync, "_request", realm)
+
+    line = sync.set_role_description(
+        "http://kc", "t", "squadops-dev", "campaign-supervisor", "what the export says"
+    )
+
+    assert line == f"squadops-dev/campaign-supervisor: {said}"
+    # One write at most, and only for a role whose text differs: the whole role, description changed.
+    whole_role = (
+        "PUT",
+        "/admin/realms/squadops-dev/roles/campaign-supervisor",
+        {**_HELD_ROLE, "description": "what the export says"},
+    )
+    assert [c for c in realm.calls if c[0] == "PUT"] == ([whole_role] if held is _HELD_ROLE else [])
+    assert realm.roles.get("campaign-supervisor", {}).get("description") == ends_as
+
+
+def test_the_sync_brings_a_live_realms_role_descriptions_to_the_shipped_exports(
+    monkeypatch, capsys
+):
+    """#3525's wiring, entered at the sync's ``main`` with the shipped export and a realm made
+    before the correction. Bug caught: the step written and never called by the sync the deploy
+    runs, so the console keeps saying the supervisor can't create or abort."""
+    export = json.loads((_ROOT / "infra" / "auth" / "squadops-realm.json").read_text())
+    declared = sync.declared_role_descriptions(export)
+    realm = _RoleRealm({name: {"name": name, "description": "an older text"} for name in declared})
+
+    def answering(base_url, token, method, path, body=None):
+        if method == "GET" and path == "/admin/realms/squadops-dev":
+            return 200, {"realm": "squadops-dev"}
+        if path.endswith("/partialImport"):
+            return 200, {"added": 0, "skipped": 9, "overwritten": 0}
+        if "/roles/" in path:
+            return realm(base_url, token, method, path, body)
+        return 404, None
+
+    monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "x")
+    monkeypatch.setattr(sync, "admin_token", lambda *a: "t")
+    monkeypatch.setattr(sync, "_request", answering)
+    monkeypatch.setattr(sync, "client_secrets", lambda registry, env: {})
+    monkeypatch.setattr(sync, "user_passwords", lambda registry, env: {})
+    monkeypatch.setattr(sync, "declared_service_account_roles", lambda document: {})
+
+    assert sync.main([str(_ROOT / "infra" / "auth" / "squadops-realm.json")]) == 0
+
+    out = capsys.readouterr().out
+    assert "squadops-dev/campaign-supervisor: description brought to the export's" in out
+    assert {name: role["description"] for name, role in realm.roles.items()} == declared
+    assert "campaigns: manage, read, supervise" in realm.roles["campaign-supervisor"]["description"]

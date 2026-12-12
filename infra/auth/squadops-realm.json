@@ -15,43 +15,43 @@
     "realm": [
       {
         "name": "admin",
-        "description": "Full administrative access to SquadOps",
+        "description": "The administrator's role. Scopes: all but operations: request; workers: serve",
         "composite": false,
         "clientRole": false
       },
       {
         "name": "operator",
-        "description": "Operational access — start/stop cycles, manage tasks",
+        "description": "An operator who runs cycles. Scopes: agents: read; campaigns: read; cycles: read, write; memory: read; tasks: read, write; workers: read",
         "composite": false,
         "clientRole": false
       },
       {
         "name": "viewer",
-        "description": "Read-only access to dashboards and status",
+        "description": "A reader of dashboards and status. Scopes: agents: read; campaigns: read; cycles: read; memory: read; tasks: read; workers: read",
         "composite": false,
         "clientRole": false
       },
       {
         "name": "agent",
-        "description": "Agent service identity — status writes via /api/v1/agents/status only",
+        "description": "The squad agents' service identity. Scopes: agents: write; operations: request",
         "composite": false,
         "clientRole": false
       },
       {
         "name": "worker",
-        "description": "Remote-execution worker identity — registers, claims and reports operations via /api/v1/workers only",
+        "description": "A remote-execution worker's service identity. Scopes: workers: serve",
         "composite": false,
         "clientRole": false
       },
       {
         "name": "campaign-supervisor",
-        "description": "Campaign supervisor (SIP-0109 \u00a713): reads campaigns and cycles, rules at the increment gate, takes and releases the box lease, pauses. Cannot create, resume after a limit, or abort",
+        "description": "A Campaign's supervisor (SIP-0109 §13). Scopes: campaigns: manage, read, supervise; cycles: read; memory: read, replay; scenarios: draft, read; workers: read",
         "composite": false,
         "clientRole": false
       },
       {
         "name": "campaign-triage",
-        "description": "Campaign triage (#1719): reads campaigns and cycles, nothing else",
+        "description": "A Campaign's triage reader (#1719). Scopes: campaigns: read; cycles: read; memory: read; scenarios: read; workers: read",
         "composite": false,
         "clientRole": false
       }

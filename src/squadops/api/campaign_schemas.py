@@ -375,6 +375,11 @@ class BacklogItemResponse(BaseModel):
     results_changed_in: int | None = None
     #: Dropped by a split (SIP-0115 §5.5a): the items that took its place; empty otherwise.
     split_into: list[str] = []
+    #: SIP-0109 §24fc: the proposal runs in a row a skill stopped before any proposal for this
+    #: item was submitted, what the last one stopped on, and its cycle. The item stays pending.
+    stops: int = 0
+    stop_detail: str | None = None
+    stop_cycle_id: str | None = None
 
 
 class BacklogResponse(BaseModel):

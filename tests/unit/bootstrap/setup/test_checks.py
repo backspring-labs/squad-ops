@@ -27,6 +27,7 @@ from squadops.bootstrap.setup.checks import (
     CheckResult,
     ConnectionProbe,
     check_auth_token,
+    check_disk_floor,
     check_docker_service,
     check_nvidia_gpu,
     check_ollama_model_alternative,
@@ -40,6 +41,7 @@ from squadops.bootstrap.setup.checks import (
 )
 from squadops.bootstrap.setup.profile import (
     BootstrapProfile,
+    DiskFloor,
     DockerService,
     InferenceEngine,
     OllamaModelAlternative,
@@ -66,6 +68,7 @@ def _profile(
     system_deps: list | None = None,
     docker_services: list | None = None,
     ollama_models: list | None = None,
+    disk_floor: DiskFloor | None = None,
 ) -> BootstrapProfile:
     return BootstrapProfile(
         schema_version=1,
@@ -81,6 +84,7 @@ def _profile(
         system_deps=system_deps or [],
         docker_services=docker_services or [],
         ollama_models=ollama_models or [],
+        disk_floor=disk_floor,
     )
 
 
@@ -1017,6 +1021,70 @@ class TestMemoryContainment:
         assert checks_mod._collect_memory_checks(load_bootstrap_profile("local-spark"))
 
 
+class TestMemoryWatchdog:
+    """#3578: the Spark served on TensorFold for two months with the watchdog's unit never
+    installed, and the doctor had nothing to say about it."""
+
+    _INSTALL = "./scripts/dev/ops/install_host_unit.sh squadops-memory-watchdog"
+
+    @pytest.mark.parametrize(
+        ("answer", "passed", "said", "fix"),
+        [
+            ((0, "active"), True, "is active", None),
+            # What systemctl answers on the Spark for a unit that isn't there: "inactive", rc 4.
+            ((4, "inactive"), False, "is not installed while the deploy serves", _INSTALL),
+            ((3, "inactive"), False, "is inactive while the deploy serves", _INSTALL),
+            ((3, "failed"), False, "is failed while the deploy serves", _INSTALL),
+            ((3, ""), False, "is in an unknown state while", _INSTALL),
+        ],
+        ids=["active", "never-installed", "stopped", "failed", "no-word"],
+    )
+    def test_the_units_state_is_the_finding(self, monkeypatch, answer, passed, said, fix):
+        asked: list[tuple[str, ...]] = []
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: asked.append(a) or answer)
+
+        result = checks_mod.check_memory_watchdog()
+
+        assert asked == [("is-active", "squadops-memory-watchdog.service")]
+        assert (result.passed, result.fix_command) == (passed, fix)
+        assert said in result.message
+        assert (result.name, result.category) == ("memory:squadops-memory-watchdog", "memory")
+
+    def test_no_systemctl_is_unverifiable_not_a_missing_watchdog(self, monkeypatch):
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (127, ""))
+
+        result = checks_mod.check_memory_watchdog()
+
+        assert (result.passed, result.heuristic, result.fix_command) == (False, True, None)
+        assert "cannot be verified" in result.message
+
+    def test_the_doctor_asks_it_of_the_profile_that_serves_on_tensorfold_and_no_other(
+        self, monkeypatch
+    ):
+        """The wiring test: enters at ``run_checks``, the doctor's own entry, with each real
+        profile and systemctl answering as the Spark's did. Bug caught: the check written and
+        never collected, or asked of a laptop that has no TensorFold to guard."""
+        from squadops.bootstrap.setup.profile import load_bootstrap_profile
+
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (4, "inactive"))
+
+        def watchdog_rows(profile: str) -> list:
+            rows = checks_mod.run_checks(load_bootstrap_profile(profile), category="memory")
+            return [r for r in rows if r.name == "memory:squadops-memory-watchdog"]
+
+        [row] = watchdog_rows("local-spark")
+        assert (row.passed, row.fix_command) == (False, self._INSTALL)
+        assert watchdog_rows("dev-mac") == [] and watchdog_rows("dev-pc") == []
+
+    def test_the_unit_the_check_names_is_the_one_the_installer_installs(self):
+        """Bug caught: the unit renamed in ``infra/systemd`` while the doctor goes on asking
+        for the old name, which reads "not installed" on every box for ever."""
+        unit = _REPO_ROOT / "infra" / "systemd" / f"{checks_mod.MEMORY_WATCHDOG_UNIT}.service"
+
+        assert unit.is_file()
+        assert "memory_watchdog.py" in unit.read_text(encoding="utf-8")
+
+
 # ---------------------------------------------------------------------------
 # Database isolation check (#1180): the integration-test role authenticates on its own
 # database AND is refused by the deployment database with the permission error.
@@ -1415,3 +1483,74 @@ def test_the_bootstrap_installs_the_refresh_where_it_writes_the_spec():
         "sudo systemctl daemon-reload",
     ]
     assert "ensure_gpu_cdi_spec" in (REPO / "scripts/bootstrap/profiles/local-spark.sh").read_text()
+
+
+class TestDiskFloor:
+    """#3581: ``/health/host`` said ``below_floor`` and nothing read it. Entered at ``run_checks``,
+    which ``squadops doctor`` calls, with the free space and the directory sizes given."""
+
+    FLOOR = checks_mod.DISK_FLOOR_BYTES
+    DECLARED = DiskFloor(path="/", holders=("~/checkpoints", "/srv/logs", "/srv/gone"))
+
+    def _run(self, monkeypatch, free, sizes=None):
+        measured: list[Path] = []
+
+        def measure(path: Path):
+            measured.append(path)
+            return (sizes or {}).get(path.name)
+
+        monkeypatch.setattr(checks_mod.shutil, "disk_usage", lambda p: SimpleNamespace(free=free))
+        monkeypatch.setattr(checks_mod, "_directory_bytes", measure)
+        results = run_checks(_profile(disk_floor=self.DECLARED), category="disk")
+        return results, measured
+
+    def test_under_the_floor_fails_and_names_what_holds_the_space_largest_first(self, monkeypatch):
+        """Bugs caught: a box under its floor passing; the holders in the profile's order, so
+        the largest isn't the first a person reads; an unreadable directory dropped from the
+        list, as if it held nothing; ``~`` measured as a literal directory."""
+        results, measured = self._run(
+            monkeypatch,
+            self.FLOOR - 11 * 10**9,
+            {"checkpoints": 265 * 10**9, "logs": 31 * 10**9},
+        )
+
+        [floor] = results
+        assert (floor.name, floor.category, floor.passed) == ("disk:floor", "disk", False)
+        assert floor.message == (
+            "139 GB free on /, under the 150 GB floor by 11 GB. What holds the space: "
+            "~/checkpoints 265 GB; /srv/logs 31 GB; /srv/gone unmeasured"
+        )
+        assert floor.fix_command.startswith("./scripts/dev/ops/prune_docker.sh")
+        assert measured[0] == Path.home() / "checkpoints"
+
+    @pytest.mark.parametrize("over", [0, 10**9], ids=["exactly-at-the-floor", "above-it"])
+    def test_at_or_above_the_floor_passes_and_measures_nothing(self, monkeypatch, over):
+        """Bug caught: every doctor run walking hundreds of gigabytes to report a healthy box."""
+        results, measured = self._run(monkeypatch, self.FLOOR + over)
+
+        [floor] = results
+        assert floor.passed
+        assert floor.message.endswith("above the 150 GB floor")
+        assert measured == []
+
+    def test_free_space_that_cant_be_read_fails_rather_than_passing(self, monkeypatch):
+        def unreadable(path):
+            raise FileNotFoundError(path)
+
+        result = check_disk_floor(self.DECLARED, free_bytes=unreadable)
+
+        assert not result.passed
+        assert "couldn't be read" in result.message
+
+    def test_a_profile_that_declares_no_floor_is_asked_nothing(self):
+        assert run_checks(_profile(), category="disk") == []
+
+    def test_a_directorys_size_is_read_from_du_and_a_failed_read_is_none(self, tmp_path):
+        """The real ``du -sk``, the form BSD and GNU share. Bugs caught: kilobytes returned as
+        bytes; a missing directory read as empty (0) where it is unmeasured."""
+        (tmp_path / "blob").write_bytes(b"x" * 300_000)
+
+        size = checks_mod._directory_bytes(tmp_path)
+
+        assert size is not None and 300_000 <= size < 2_000_000
+        assert checks_mod._directory_bytes(tmp_path / "absent") is None

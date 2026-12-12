@@ -28,4 +28,17 @@ checks:
       asked = _limit_question({"paused_by": "skill_stops_in_row", "action": "abandon_and_propose", "ending_detail": detail})
       print(detail, "|", declared_detail(CycleStopReason.RUN_FAILED, terminal), "|", detail in asked)
     expect: "garden/pruning: no cut: the branch is bare | None | True"
-
+  # SIP-0109 §24fc: a stopped proposal run's decision row names the backlog item it was written
+  # for, and the backlog's view reads it back on that item.
+  - id: "3496-backlog-reads-a-stop"
+    what: the backlog's view gives a pending item the stops recorded for it, and gives none to an item a later ending moved past (SIP-0109 §24fc)
+    container: squadops-runtime-api
+    code: |
+      from types import SimpleNamespace
+      from squadops.campaigns.backlog import _stopped_in_row
+      from squadops.campaigns.models import ControlOperation, ControlOutcome
+      def row(**binding):
+          return SimpleNamespace(outcome=ControlOutcome.APPLIED, operation=ControlOperation.DECIDE, binding=binding)
+      stop = row(cycle_id="cyc_1", ending_detail="s/k: no: x", stopped_for_item="B-1")
+      print(_stopped_in_row([stop]), _stopped_in_row([stop, row(cycle_id="cyc_2", ending="proposal_failed")]))
+    expect: "{'B-1': [('cyc_1', 's/k: no: x')]} {}"

@@ -40,7 +40,12 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from squadops.campaigns.continuation import PendingAction
-from squadops.campaigns.ledger import BACKLOG_ITEM_KEY, GOALS_REVISION_KEY, ledger
+from squadops.campaigns.ledger import (
+    BACKLOG_ITEM_KEY,
+    GOALS_REVISION_KEY,
+    STOPPED_FOR_ITEM_KEY,
+    ledger,
+)
 from squadops.campaigns.models import (
     Campaign,
     ControlLogEntry,
@@ -93,6 +98,13 @@ class ItemView:
     #: Dropped by a split (§5.5a): the items that took its place, read from that revision's
     #: ``change``; empty for an item the owner removed.
     split_into: tuple[str, ...] = ()
+    #: SIP-0109 §24fc (#3496): the proposal runs in a row, the latest last, that a skill stopped
+    #: before any proposal for this item was submitted; the skill and line the last one stopped
+    #: on; and its cycle. The item stays ``pending``, since a stop abandons nothing, and this is
+    #: what says why no proposal names it. Not part of ``label``, which a proposal is shown.
+    stops: int = 0
+    stop_detail: str | None = None
+    stop_cycle_id: str | None = None
 
     @property
     def label(self) -> str:
@@ -167,7 +179,8 @@ def backlog_view(
         raise ValueError(f"the goal set holds no revision {at}")
     read = by_number[at].goal_set
     latest_named = _latest_named(log, list(launches), leaving_out, pending_word, superseding)
-    items = [_in_revision(item, n, latest_named.get(item.id), by_number, at)
+    stopped = _stopped_in_row(log)
+    items = [_stopped_on(_in_revision(item, n, latest_named.get(item.id), by_number, at), stopped)
              for n, item in enumerate(read.backlog, start=1)]  # fmt: skip
     present = {item.id for item in read.backlog}
     for item_id, named in latest_named.items():
@@ -256,6 +269,33 @@ def acceptances(
 
 
 # --- reading the control log ---
+
+
+def _stopped_in_row(log: Sequence[ControlLogEntry]) -> dict[str, list[tuple[str, str | None]]]:
+    """Each item's proposal runs a skill stopped, in a row up to the log's last decision (§24fc):
+    ``(cycle_id, the stop's detail)``, oldest first. A cycle that ended any other way ends the
+    row for every item, as the Campaign's own count of stops in a row reads it (§24ev)."""
+    stops: dict[str, list[tuple[str, str | None]]] = {}
+    for e in log:
+        if e.outcome is not ControlOutcome.APPLIED or e.operation is not ControlOperation.DECIDE:
+            continue
+        item_id = e.binding.get(STOPPED_FOR_ITEM_KEY)
+        if not item_id:
+            stops = {}
+            continue
+        stops.setdefault(str(item_id), []).append(
+            (str(e.binding.get("cycle_id")), e.binding.get("ending_detail"))
+        )
+    return stops
+
+
+def _stopped_on(view: ItemView, stopped: Mapping[str, list[tuple[str, str | None]]]) -> ItemView:
+    """``view`` with the stops recorded for its item, while it is still ``pending``."""
+    runs = stopped.get(view.item_id)
+    if not runs or view.status is not ItemStatus.PENDING:
+        return view
+    cycle_id, detail = runs[-1]
+    return replace(view, stops=len(runs), stop_detail=detail, stop_cycle_id=cycle_id)
 
 
 def _latest_named(

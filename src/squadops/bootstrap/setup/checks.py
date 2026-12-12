@@ -41,12 +41,14 @@ from squadops.bootstrap.setup.credentials import (
 )
 from squadops.bootstrap.setup.profile import (
     BootstrapProfile,
+    DiskFloor,
     DockerService,
     MemoryContainment,
     OllamaModelAlternative,
     OllamaModelExact,
     SystemDep,
 )
+from squadops.campaigns.box import DISK_FLOOR_BYTES
 from squadops.cycles.check_registry import FRAMEWORK_CHECKS
 from squadops.cycles.check_tooling import resolve_provisioned_tooling
 from squadops.cycles.models import ProfileNotFoundError
@@ -1244,6 +1246,9 @@ def _collect_gpu_checks(profile: BootstrapProfile) -> list[CheckResult]:
 #: spells a CycleStatus/FlowState value, and the #380 enum-shadow guard is right to refuse
 #: a bare comparison — these are two unrelated vocabularies that happen to share a string.
 _SYSTEMD_ACTIVE = "active"
+#: ``systemctl is-active``'s exit status for a unit that isn't installed (read on the Spark,
+#: systemd 255, 2026-12-10); an installed unit that isn't running answers 3.
+_SYSTEMD_NO_SUCH_UNIT = 4
 
 
 def _systemctl(*args: str) -> tuple[int, str]:
@@ -1421,12 +1426,137 @@ def check_memory_containment(containment: MemoryContainment) -> list[CheckResult
     return results
 
 
+#: The memory watchdog's host unit (``infra/systemd/``), installed by ``install_host_unit.sh``.
+MEMORY_WATCHDOG_UNIT = "squadops-memory-watchdog"
+
+
+def check_memory_watchdog() -> CheckResult:
+    """Is the memory watchdog running beside TensorFold? (#3578)
+
+    It kills TensorFold under memory pressure and then restores Ollama and the model clients
+    (SIP-0111 §5.6). Its install needs sudo once, so it is a deliberate step and not bootstrap's,
+    and nothing read the result: the Spark served on TensorFold from 2026-10-13 to 2026-12-10
+    with the unit never installed, while the runbook said it was always on.
+    """
+    unit = f"{MEMORY_WATCHDOG_UNIT}.service"
+    name = f"memory:{MEMORY_WATCHDOG_UNIT}"
+    rc, state = _systemctl("is-active", unit)
+    if rc == 127:
+        return CheckResult(
+            name=name,
+            category="memory",
+            passed=False,
+            heuristic=True,
+            message="systemctl unavailable — the memory watchdog cannot be verified here",
+        )
+    active = rc == 0 and state == _SYSTEMD_ACTIVE
+    # systemctl answers a unit it has never heard of "inactive" too, with its own exit status.
+    found = "not installed" if rc == _SYSTEMD_NO_SUCH_UNIT else (state or "in an unknown state")
+    return CheckResult(
+        name=name,
+        category="memory",
+        passed=active,
+        message=(
+            "the memory watchdog is active — TensorFold is killed under memory pressure and "
+            "Ollama restored"
+            if active
+            else f"the memory watchdog is {found} while the deploy serves on TensorFold: "
+            "after a memory kill nothing restores Ollama or moves the model clients"
+        ),
+        fix_command=(
+            None if active else f"./scripts/dev/ops/install_host_unit.sh {MEMORY_WATCHDOG_UNIT}"
+        ),
+    )
+
+
 def _collect_memory_checks(profile: BootstrapProfile) -> list[CheckResult]:
     """Only for a profile that declares containment — mirrors how the GPU checks gate on
-    an nvidia dependency. A laptop profile makes no claim and is asked nothing."""
-    if profile.memory_containment is None:
-        return []
-    return check_memory_containment(profile.memory_containment)
+    an nvidia dependency. A laptop profile makes no claim and is asked nothing. The watchdog
+    is asked of a profile that serves on TensorFold, the one engine it acts on (#3578)."""
+    results: list[CheckResult] = []
+    if profile.memory_containment is not None:
+        results.extend(check_memory_containment(profile.memory_containment))
+    engine = profile.inference_engine
+    if engine is not None and engine.engine == "tensorfold":
+        results.append(check_memory_watchdog())
+    return results
+
+
+#: How long one holder's measurement may take. A directory of model checkpoints is a few large
+#: files and reads in well under a second; a slow one is reported as unmeasured, never waited on.
+_HOLDER_MEASURE_TIMEOUT_S = 20
+
+
+def _directory_bytes(path: Path) -> int | None:
+    """A directory's size as ``du`` reads it, or ``None`` when it can't be read in time. ``-sk``
+    is the form BSD and GNU share (#2402)."""
+    try:
+        done = subprocess.run(
+            ["du", "-sk", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=_HOLDER_MEASURE_TIMEOUT_S,
+        )
+        # du exits non-zero when one entry inside was unreadable, and still prints its total.
+        return int(done.stdout.split()[0]) * 1024
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        return None
+
+
+def _gb(size: int) -> str:
+    return f"{size / 10**9:.0f} GB"
+
+
+def check_disk_floor(
+    floor: DiskFloor,
+    *,
+    free_bytes: Callable[[str], int] | None = None,
+) -> CheckResult:
+    """Is the box above its disk floor? (#3581)
+
+    ``/health/host`` reported the Spark ``below_floor`` and nothing read it: the launch gate,
+    the doctor and the loaded checks all passed. This is the reader. Under the floor it names
+    what holds the space, largest first, because the weekly Docker reclaim no longer restores
+    the floor and the rest is a person's to remove.
+    """
+    name = "disk:floor"
+    try:
+        free = free_bytes(floor.path) if free_bytes else shutil.disk_usage(floor.path).free
+    except OSError as exc:
+        return CheckResult(
+            name=name,
+            category="disk",
+            passed=False,
+            message=f"the free space of {floor.path} couldn't be read ({exc})",
+        )
+    if free >= DISK_FLOOR_BYTES:
+        return CheckResult(
+            name=name,
+            category="disk",
+            passed=True,
+            message=f"{_gb(free)} free on {floor.path}, above the {_gb(DISK_FLOOR_BYTES)} floor",
+        )
+    sizes = {holder: _directory_bytes(Path(holder).expanduser()) for holder in floor.holders}
+    measured = sorted(
+        ((size, holder) for holder, size in sizes.items() if size is not None), reverse=True
+    )
+    held = [f"{holder} {_gb(size)}" for size, holder in measured]
+    held += [f"{holder} unmeasured" for holder, size in sizes.items() if size is None]
+    return CheckResult(
+        name=name,
+        category="disk",
+        passed=False,
+        message=(
+            f"{_gb(free)} free on {floor.path}, under the {_gb(DISK_FLOOR_BYTES)} floor by "
+            f"{_gb(DISK_FLOOR_BYTES - free)}. What holds the space: {'; '.join(held)}"
+        ),
+        fix_command="./scripts/dev/ops/prune_docker.sh  # then docs/ops/host_disk.md",
+    )
+
+
+def _collect_disk_checks(profile: BootstrapProfile) -> list[CheckResult]:
+    """Only for a profile whose box runs under the floor (the Spark's)."""
+    return [check_disk_floor(profile.disk_floor)] if profile.disk_floor is not None else []
 
 
 def _collect_auth_checks(profile: BootstrapProfile) -> list[CheckResult]:
@@ -1793,6 +1923,7 @@ _CHECK_REGISTRY: list[tuple[str, object]] = [
     ("squad", _collect_squad_checks),
     ("gpu", _collect_gpu_checks),
     ("memory", _collect_memory_checks),
+    ("disk", _collect_disk_checks),
     ("auth", _collect_auth_checks),
     ("broker", _collect_broker_checks),
     ("verification", _collect_verification_checks),

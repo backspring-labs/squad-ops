@@ -58,6 +58,7 @@ from squadops.cycles.structural_resolution import (
     reads_structure,
 )
 from squadops.cycles.write_authorization import normalize_ws_path
+from squadops.tasks.task_types import repairs_qa_suite
 
 #: The inputs a repair's prompt shows a part of, through :func:`repair_prompt_contents`: the tree
 #: it repairs and the failed task's own files over it. Neither is shown otherwise.
@@ -68,23 +69,26 @@ REPAIR_BASE_INPUTS = frozenset({"acceptance_workspace_files", REPAIR_FAILED_ARTI
 FAILING_LINE_CONTEXT = 6
 
 
-def repair_prompt_contents(inputs: Mapping[str, Any]) -> dict[str, str]:
+def repair_prompt_contents(inputs: Mapping[str, Any], task_type: str) -> dict[str, str]:
     """What the composer counts of a repair's prompt, by the template variable that shows it, each
     ``""`` when the prompt shows none: the current files and the failing-case frames as the prompt
     shows them, and, for the edit form's file list, as many characters as :func:`edit_form_bound`
     says it can take, since listing a JavaScript file's entities takes a parser the runtime doesn't
     carry. Reads no file, starts no process, and parses only Python, with ``ast`` in process.
 
-    Two parts can be upper bounds: a JavaScript or TypeScript file's line in the edit form, and the
-    frames and imported files, which are a qa repair's alone, so a dev or builder repair's count is
-    over by them. Since #3486 the imported files hold what the task names too, so that over-count
-    can reach ``NAMED_UNDER_TEST_MAX_CHARS`` beyond the imports (#3489: count them for the role
-    that is shown them)."""
+    **The frames and the imported files are counted for the repair that is shown them** (#3489):
+    the one whose task type ``repairs_qa_suite``, which is the test the handler renders them by.
+    Counted for every repair, a dev repair's prompt read 19,663 characters over on the 2.10
+    shakeout's stored round, and since #3486 that could reach ``NAMED_UNDER_TEST_MAX_CHARS``: on a
+    32,768-token model enough to read memory's budget as nothing and hold the repair.
+
+    One part is still an upper bound: a JavaScript or TypeScript file's line in the edit form."""
+    suite_repair = repairs_qa_suite(task_type)
     return {
         "current_files": current_files(inputs),
         "editable_files": " " * edit_form_bound(inputs),
-        "case_frames": failing_case_frames(inputs),
-        "imported_files": imported_files(inputs),
+        "case_frames": failing_case_frames(inputs) if suite_repair else "",
+        "imported_files": imported_files(inputs) if suite_repair else "",
     }
 
 

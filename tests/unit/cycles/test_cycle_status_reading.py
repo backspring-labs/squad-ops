@@ -225,3 +225,21 @@ def test_an_end_record_naming_a_run_the_registry_doesnt_hold_is_named_and_decide
         _ONE,
         None,
     )
+
+
+def test_a_cycle_cancelled_between_workloads_reads_cancelled_by_its_recorded_ending():
+    """#3265. Bug caught: the cancel path's ending read with a conflict against the cycle's own
+    cancel flag, or read as anything but cancelled, so the views disagree on a cycle every one of
+    them used to read silently."""
+    reading = read_cycle_status(
+        _ENDED_AT_GATE_RUNS,
+        True,
+        _ENDED_AT_GATE_WORKLOADS,
+        _end(CycleStopReason.CYCLE_CANCELLED),
+    )
+
+    assert (reading.status, reading.recorded_ending, reading.conflict) == (
+        CycleStatus.CANCELLED,
+        CycleStopReason.CYCLE_CANCELLED,
+        None,
+    )

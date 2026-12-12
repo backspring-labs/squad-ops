@@ -153,6 +153,45 @@ def contest_name(contest: Mapping[str, Any]) -> str:
     return name
 
 
+def dispute_readout(
+    confirmed: Iterable[Mapping[str, Any]],
+    rejected: Iterable[Mapping[str, Any]],
+    unruled: Iterable[Mapping[str, Any]],
+    unmatched: Iterable[Any],
+    rows: Iterable[Any] | None,
+) -> str:
+    """What a round's disputes came to, for its one log line (SIP-0096 §17a change 5): each
+    ruled contest by name, and each dispute that named no failing row with what it did name and
+    the failing rows it could have named (#3488).
+
+    Before #3488 an unmatched dispute read "no failing row named" and nothing else. On the 2.10
+    shakeout a dev repair disputed a failed suite on every round, each was unmatched, and the
+    line could not say whether the dispute gave a file the suite's row doesn't carry, another
+    check's name, or nothing. A ``tests_pass`` row has no file: a dispute that adds the spec's
+    path names no row."""
+    parts = [
+        *(f"{contest_name(e)}: confirmed" for e in confirmed),
+        *(f"{contest_name(e)}: rejected" for e in rejected),
+        *(f"{contest_name(e)}: unruled" for e in unruled),
+    ]
+    strays = [d for d in unmatched if isinstance(d, Mapping)]
+    if strays:
+        failing = [
+            contest_name(
+                {
+                    "check": row["check"],
+                    "file": _row_file(row),
+                    "criterion_id": row.get("criterion_id"),
+                }
+            )
+            for row in rows or ()
+            if isinstance(row, Mapping) and row.get("check") and row_is_blocking_failure(row)
+        ]
+        parts.extend(f"{contest_name(d)}: named no failing row" for d in strays)
+        parts.append("failing rows: " + (", ".join(failing) or "none"))
+    return "; ".join(parts)
+
+
 def dispute_names(dispute: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
     """Whether ``dispute`` names ``row``: the same check, with or without the ``acceptance:``
     prefix, and the same file and criterion wherever the dispute gives them."""

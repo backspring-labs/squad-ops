@@ -82,6 +82,7 @@ from squadops.campaigns.increment_tree import (
     proposal_change_request,
 )
 from squadops.campaigns.launch_requests import CONTINUED_KEYS, bound_launch, increment_launch
+from squadops.campaigns.ledger import STOPPED_FOR_ITEM_KEY
 from squadops.campaigns.models import (
     AcceptedTree,
     Campaign,
@@ -177,6 +178,12 @@ _REPAIR_CHAIN_LIMIT = 8
 #: Stops after which the cycle can still continue: a paused run resumes, and a run still
 #: queued or running was not an ending at all (#1754).
 _NOT_ENDED = frozenset({CycleStopReason.RUN_PAUSED, CycleStopReason.RUN_NOT_TERMINAL})
+#: Endings a campaign isn't told (§24ey, #3265). ``cycle_cancelled`` is recorded by the cancel
+#: path, not reached by the cycle: a campaign's own abort, which ended the campaign before it
+#: cancelled the cycle, or an operator's cancel of the cycle, which is the operator's act and is
+#: on the record as theirs. Before it was recorded the campaign heard nothing of either, and it
+#: hears nothing still: a decision would read the cycle's last completed run as assessed.
+_NOT_HEARD = frozenset({CycleStopReason.CYCLE_CANCELLED})
 
 #: Stops at an inter-workload gate. After a framing run, each one stops the cycle before its build
 #: (§24cb, #2704).
@@ -264,6 +271,7 @@ def decision_transition(
     promotion_refused: str | None = None,
     goals_revision: int | None = None,
     ending_detail: str | None = None,
+    stopped_for_item: str | None = None,
 ) -> CampaignTransition:
     """The decision's one control-log row (§10). Its binding records the decision whole — the
     row, the ending and verdict it read, and the outcome or the action with its guard — so the
@@ -287,6 +295,9 @@ def decision_transition(
     artifact a gate couldn't read), so an escalation on row 11 says which artifact it was. Only
     a row that has one carries the key.
 
+    ``stopped_for_item`` is the backlog item a proposal run was written for when a skill stopped
+    it before it submitted a proposal (§24fc, #3496). Only such a row carries the key.
+
     A terminal decision asks the registry to record the Campaign's contribution (§24dc): it is
     derived under the Campaign's lock, from the log as the row commits on it, so a promotion
     committing meanwhile is on the record. Only a repository-backed Campaign's row carries it.
@@ -303,6 +314,8 @@ def decision_transition(
         binding["goals_revision"] = goals_revision
     if ending_detail is not None:
         binding["ending_detail"] = ending_detail
+    if stopped_for_item is not None:
+        binding[STOPPED_FOR_ITEM_KEY] = stopped_for_item
     decided, next_state, outcome = _decided(decision, unbuilt)
     return CampaignTransition(
         operation=ControlOperation.DECIDE,
@@ -779,7 +792,11 @@ class CampaignProgress:
         """Decide the campaign's next step for an ended cycle. ``None`` when the cycle did not
         end, the campaign has completed, the decision was already recorded, or the cycle is being
         heard already (#1972: the hook and the sweep, at once)."""
-        if stopped_because in _NOT_ENDED or cycle.cycle_id in self._hearing:
+        if (
+            stopped_because in _NOT_ENDED
+            or stopped_because in _NOT_HEARD
+            or cycle.cycle_id in self._hearing
+        ):
             return None
         self._hearing.add(cycle.cycle_id)
         try:
@@ -889,6 +906,7 @@ class CampaignProgress:
                     promotion_refused=not_promoted,
                     goals_revision=goals_revision,
                     ending_detail=await self._ending_detail(cycle.cycle_id, ending),
+                    stopped_for_item=await self._stopped_for_item(campaign, cycle.cycle_id, ending),
                 ),
             )
         except ControlOperationRefused as refused:
@@ -1126,6 +1144,35 @@ class CampaignProgress:
         )
         await self._campaign_branch.follow(result.campaign, previous=promotion.parent)
         return result.campaign
+
+    async def _stopped_for_item(
+        self, campaign: Campaign, cycle_id: str, ending: CycleEnding
+    ) -> str | None:
+        """The backlog item a stopped proposal run was written for (§24fc, #3496), or ``None``.
+
+        A run a skill stopped before it submitted a proposal names no item, so the backlog's
+        view showed its item ``pending`` with nothing said. On a goal set the item is fixed by
+        the backlog's order: it is the next item as the decision reads it. A cycle that did
+        submit a proposal named its item there, and its stop is that proposal's own ending."""
+        goals = campaign.objective.goals
+        if ending is not CycleEnding.SKILL_STOPPED or goals is None or self._goal_sets is None:
+            return None
+        log = await self._campaigns.control_log(campaign.campaign_id)
+        if any(
+            e.operation is ControlOperation.SUBMIT
+            and e.outcome is ControlOutcome.APPLIED
+            and e.binding.get("cycle_id") == cycle_id
+            for e in log
+        ):
+            return None
+        try:
+            view, _revisions = await campaign_backlog(
+                campaign, goal_sets=self._goal_sets, campaigns=self._campaigns
+            )
+        except (GoalSetNotFoundError, ValueError) as e:
+            logger.warning("stopped_item_unread", extra={"cycle_id": cycle_id, "reason": str(e)})
+            return None
+        return view.next_item.item_id if view.next_item is not None else None
 
     async def _ending_detail(self, cycle_id: str, ending: CycleEnding) -> str | None:
         """What the cycle's recorded ending names beyond its reason, for the endings that name

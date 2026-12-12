@@ -195,6 +195,7 @@ async def _a_late_answer_on_record(campaigns: MemoryCampaignRegistry) -> None:
         kind=CycleKind.CALIBRATION,
         open_questions=(QUESTION,),
         footprint=("backend/main.py",),
+        plan_unread=None,
         allowed_scope=("backend/**",),
         stack="fullstack_fastapi_react",
         refused_framing_runs=(),
@@ -334,6 +335,37 @@ async def _reach_the_gate(
         max_framing_revisions=0,
     )
     return executor, registry, step
+
+
+#: #3513's plan: its first task depends on its second, which ``ImplementationPlan`` refuses (#578).
+_DEPENDS_ON_A_LATER_TASK = _plan("backend/routes.py").replace(
+    "    acceptance_criteria: [a]\n",
+    "    acceptance_criteria: [a]\n    depends_on: [1]\n"
+    "  - task_index: 1\n    task_type: qa.test\n    role: qa\n    focus: tests\n"
+    "    description: d\n    expected_artifacts: [backend/tests/test_t5.py]\n"
+    "    acceptance_criteria: [a]\n",
+)
+
+
+async def test_a_plan_that_doesnt_parse_reaches_the_supervisor_with_the_parsers_reason():
+    """#3513 at the gate, entered at ``WorkloadGate.decide`` with the framing run's plan in the
+    vault. Bug caught: the gate handing the tier an empty footprint with no word of why, so the
+    escalation a supervisor rules on says "the plan names no file" of a plan that names two."""
+    executor, registry, _step = await _reach_the_gate(PlanGate.TIER, plan=_DEPENDS_ON_A_LATER_TASK)
+
+    assert _recorded_deciders(registry) == []
+    executor._poll_inter_workload_gate.assert_awaited_once()
+    [esc] = escalations(
+        await executor._campaign_registry.control_log(CID), CampaignState.CALIBRATING
+    )
+    assert esc.failed == (
+        (
+            "inside_scope",
+            "the implementation plan doesn't parse: Task 0 depends on task_index 1, which is "
+            "listed after it: tasks run in authored order, so the order must honour depends_on "
+            "(#578), so its footprint can't be read",
+        ),
+    )
 
 
 def _recorded_deciders(registry) -> list[str]:

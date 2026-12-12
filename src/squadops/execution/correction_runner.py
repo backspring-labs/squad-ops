@@ -43,12 +43,13 @@ from typing import TYPE_CHECKING, Any
 from squadops.capabilities.context_assembly import (
     retest_forwarded_inputs,
 )
-from squadops.capabilities.disputed_checks import contest_name, rule_contests
+from squadops.capabilities.disputed_checks import contest_name, dispute_readout, rule_contests
 from squadops.cycles.agent_config import resolve_agent_config
 from squadops.cycles.checkpoint import RunCheckpoint
 from squadops.cycles.contract_expectations import expectation_lines
 from squadops.cycles.correction_policy import last_attempt_reserved, resolve_correction_path
 from squadops.cycles.correction_signature import (
+    OPERATION_REPAIR_REFUSED_MARKER,
     carried_failures,
     classify_movement,
     failure_signature,
@@ -65,6 +66,7 @@ from squadops.cycles.failure_evidence import (
     build_failure_evidence,
     compose_failure_trigger,
     mark_contested_rows,
+    operation_candidate_sources,
     prior_emission_history,
 )
 from squadops.cycles.interface_conformance import detect_interface_drift
@@ -452,6 +454,11 @@ class CorrectionRunner:
         # #2818: a product's repaired suite is judged on the product's runner too, as the
         # ordinary outcome is (``product_suite``); the executor hands in its judgement.
         self._judge_suite = judge_suite
+        # #3557: each operation's last re-run on a repaired tree, by the failed task's id, with
+        # the round that ran it and the files the repair changed. A refused repair isn't in the
+        # tree, so the next round routes the play before it; this is how that round is also
+        # shown what the repair's own play read. Taken by the next round of the task.
+        self._operation_reruns: dict[str, tuple[int, TaskResult, tuple[str, ...]]] = {}
         self._cycle_registry = cycle_registry
         self._artifact_vault = artifact_vault
         self._event_bus = event_bus
@@ -766,7 +773,9 @@ class CorrectionRunner:
                 run_id,
                 all_artifact_refs,
                 stored_artifacts,
-                only_types=("test_report",),
+                # #3557: an operation's re-run on a repaired tree that didn't pass is a play,
+                # and its records and evidence are kept as every play's are.
+                only_types=tuple(sorted(EVIDENCE_ARTIFACT_TYPES)),
             )
             self._event_bus.emit(
                 EventType.TASK_FAILED,
@@ -1016,11 +1025,13 @@ class CorrectionRunner:
                 {str(e["contested"].get("by")) for e in (*confirmed, *rejected, *unruled)}
                 | {str(d.get("by")) for d in unmatched if isinstance(d, dict)}
             )
-            verdicts = [
-                *(f"{contest_name(e)}: confirmed" for e in confirmed),
-                *(f"{contest_name(e)}: rejected" for e in rejected),
-                *(f"{contest_name(e)}: unruled" for e in unruled),
-            ]
+            readout = dispute_readout(
+                confirmed,
+                rejected,
+                unruled,
+                unmatched,
+                (evidence.get("validation_result") or {}).get("checks"),
+            )
             logger.info(
                 "contested_rows task=%s round=%d confirmed=%d rejected=%d unruled=%d "
                 "unmatched=%d by=%s — %s",
@@ -1031,7 +1042,7 @@ class CorrectionRunner:
                 len(unruled),
                 len(unmatched),
                 ",".join(by) or "-",
-                "; ".join(verdicts) or "no failing row named",
+                readout,
             )
         if not confirmed:
             return
@@ -1435,6 +1446,9 @@ class CorrectionRunner:
         failure_evidence = build_failure_evidence(
             envelope, result, prior_plan_deltas_count=len(plan_delta_refs)
         )
+        refused_play = self._refused_repair_play(envelope, repair_rejections)
+        if refused_play is not None:
+            failure_evidence["refused_repair_play"] = refused_play
         _inject_deterministic_evidence(
             failure_evidence,
             envelope=envelope,
@@ -1467,6 +1481,38 @@ class CorrectionRunner:
             )
 
         return failure_evidence
+
+    def _refused_repair_play(
+        self, envelope: TaskEnvelope, repair_rejections: list[str] | None
+    ) -> dict[str, Any] | None:
+        """The play a refused repair of this operation ran on its repaired tree, as the next
+        round's evidence shows it (#3557), or ``None``.
+
+        A refused repair isn't in the tree, so the round after it is routed the play before the
+        repair, and its analysis read that play's evidence twice: in both failed runs of the 2.10
+        certification's second rehearsal the last analysis never read the repaired candidate's
+        play. That play is shown beside it, named as the refused repair's, with the files the
+        repair changed. The tree the round's source is read from stays the one without the
+        repair, since the repair was refused.
+
+        Only a re-run whose repair the executor refused (``OPERATION_REPAIR_REFUSED_MARKER`` on
+        its round's carry line) is shown. A kept re-run (#1522, #3312) is the round's own result
+        already."""
+        held = self._operation_reruns.pop(envelope.task_id, None)
+        if held is None:
+            return None
+        attempt, rerun, changed = held
+        refused = f"correction attempt {attempt}: {OPERATION_REPAIR_REFUSED_MARKER}"
+        if not any(str(entry).startswith(refused) for entry in repair_rejections or ()):
+            return None
+        shown = build_failure_evidence(envelope, rerun, prior_plan_deltas_count=0)
+        return {
+            "correction_attempt": attempt,
+            "repaired_files": list(changed),
+            "error": shown["error"],
+            "validation_result": shown["validation_result"],
+            "rejected_artifacts": shown["rejected_artifacts"],
+        }
 
     async def _dispatch_declared_step(
         self,
@@ -1521,6 +1567,17 @@ class CorrectionRunner:
             # overrides arrive on their own keys above (#110).
             "resolved_config": cycle.resolved_config(),
         }
+        # #3521: the analysis of a failed operation is shown the candidate's implementation, the
+        # files the repair it steers is aimed at. Only the analysis: the decision reads the
+        # analysis, and the repair is handed the files by its own route.
+        if _CORRECTION_STEP_OUTPUT_BUCKET.get(task_type) == "analysis":
+            sources = operation_candidate_sources(
+                envelope.task_type,
+                envelope.inputs or {},
+                json.dumps(failure_evidence, default=str),
+            )
+            if sources:
+                corr_inputs["candidate_sources"] = sources
         if analysis_outputs:
             corr_inputs["failure_analysis"] = analysis_outputs
             _attach_refuted_claims(
@@ -2002,7 +2059,7 @@ class CorrectionRunner:
             inputs=rerun_inputs,
             metadata={"role": role, "retest": True},
         )
-        return await self._dispatch_protocol_step(
+        rerun = await self._dispatch_protocol_step(
             rerun_envelope,
             run_id,
             cycle,
@@ -2014,3 +2071,9 @@ class CorrectionRunner:
             plan_delta_refs=plan_delta_refs,
             budget_guard=budget_guard,
         )
+        self._operation_reruns[envelope.task_id] = (
+            correction_attempts,
+            rerun,
+            tuple(sorted(path for path in repaired if base.get(path) != repaired[path])),
+        )
+        return rerun

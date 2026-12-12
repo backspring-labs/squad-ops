@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from datetime import UTC, datetime
 
 import pytest
 
 from adapters.cycles.config_squad_profile import ConfigSquadProfile
 from adapters.cycles.postgres_squad_profile import PostgresSquadProfile
-from squadops.cycles.models import ProfileValidationError
+from squadops.cycles.models import AgentProfileEntry, ProfileValidationError, SquadProfile
 from squadops.cycles.profile_utils import (
+    FileChange,
+    file_change,
     profile_differences,
     slugify_profile_name,
     validate_agent_entries,
@@ -307,3 +310,50 @@ class TestProfileDifferences:
         registered = dataclasses.replace(declared, version=9, name="x", description="y")
 
         assert profile_differences(registered, declared) == ()
+
+
+def _squad(**nat_overrides) -> SquadProfile:
+    return SquadProfile(
+        profile_id="follow",
+        name="Follow",
+        description="",
+        version=1,
+        agents=(
+            AgentProfileEntry("nat", "strat", "m:1", True, dict(nat_overrides), ("strat",)),
+            AgentProfileEntry("neo", "dev", "m:1", True, {}, ("dev",)),
+        ),
+        created_at=datetime(2026, 12, 11, tzinfo=UTC),
+    )
+
+
+@pytest.mark.parametrize(
+    ("registered", "declared", "as_seeded", "expected"),
+    [
+        (_squad(budget=4), _squad(budget=4), _squad(budget=4), FileChange.IN_STEP),
+        # The file changed and the registry still holds what the file last gave it.
+        (_squad(budget=4), _squad(budget=9), _squad(budget=4), FileChange.APPLIED),
+        # An operator edited the registry; the file changed too, or didn't.
+        (_squad(budget=6), _squad(budget=9), _squad(budget=4), FileChange.LEFT_EDITED),
+        (_squad(budget=6), _squad(budget=4), _squad(budget=4), FileChange.LEFT_EDITED),
+        # An operator's edit that already says what the file now says is nothing to apply.
+        (_squad(budget=9), _squad(budget=9), _squad(budget=4), FileChange.IN_STEP),
+        # Seeded before the file's agents were recorded.
+        (_squad(budget=4), _squad(budget=9), None, FileChange.LEFT_UNRECORDED),
+        (_squad(budget=4), _squad(budget=4), None, FileChange.IN_STEP),
+    ],
+    ids=[
+        "nothing-changed",
+        "the-file-changed",
+        "edited-and-the-file-changed",
+        "edited-only",
+        "edited-to-what-the-file-says",
+        "no-record-and-different",
+        "no-record-and-the-same",
+    ],
+)
+def test_a_seeded_profile_takes_its_files_change_only_while_nobody_edited_it(
+    registered, declared, as_seeded, expected
+):
+    """#3504. Bugs caught: an operator's edit overwritten by a start; a file's change never
+    applied; a profile with no record of what the file said treated as unedited."""
+    assert file_change(registered, declared, as_seeded) is expected

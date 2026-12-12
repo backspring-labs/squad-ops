@@ -71,10 +71,12 @@ def test_registering_a_second_stack_leaves_the_first_byte_identical():
     # autouse fixture now clears every scaffold-owned store before each test; classified
     # reference_defect — see test_contract_derivation_reference for all pins. The manifest's
     # own content hash above is unchanged: the interface did not move, only the harness.
+    # contract v17 (#3377): v16 with ``frontend/.npmrc`` added to ``frozen`` and the Dockerfile's
+    # sha moved because it copies that file; reference_defect again, the interface unmoved.
     assert (
         hashlib.sha256(emit_contract_yaml(reference).encode())
         .hexdigest()
-        .startswith("9077219f9885e106")
+        .startswith("d6b053ce317e3bd5")
     )
 
 
