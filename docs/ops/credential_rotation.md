@@ -20,6 +20,7 @@ restart, and the Keycloak admin password changes before the realm sync signs in 
 | `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 4) |
 | `KEYCLOAK_ADMIN_PASSWORD` | `kcadm.sh set-password`, signed in with the old one (step 5) |
 | `SQUADOPS_AGENT_CLIENT_SECRET`, `SQUADOPS_RUNTIME_CLIENT_SECRET` | the realm sync sets each client's secret from `.env` (step 6) |
+| `SQUADOPS_WORKER_CLIENT_SECRET` | the realm sync sets the `squadops-worker` client's secret from `.env` (step 6). **The worker runs on another host and isn't told:** the owner copies the new value to that host and restarts the worker (`credential_lifetimes.md` §4). Until then its grant is refused and it stops |
 | `SQUADOPS_ADMIN_PASSWORD` | the realm sync sets `squadops-admin`'s password from `.env` in every synced realm (step 6, #2079). **It is how the owner and the scripts sign in:** after rotating it, `squadops login` takes the new value |
 | `SQUADOPS_SUPERVISOR_PASSWORD` | the realm sync creates `squadops-supervisor` in a realm that lacks it, with only `campaign-supervisor`, and sets its password from `.env` (step 6, #2464). It is how the supervisor signs in to draft a held-out suite, which it can never approve |
 | `GRAFANA_ADMIN_PASSWORD` | `grafana cli admin reset-admin-password` (step 7) |
@@ -29,6 +30,11 @@ restart, and the Keycloak admin password changes before the realm sync signs in 
 | `SQUADOPS_TENSORFOLD_API_KEY` | while TensorFold serves, `engine_switch.py to-tensorfold` (after `to-ollama`) restarts it with the rewritten key file and recreates the model clients with the new value. While Ollama serves, nothing reads it until the next switch. Only the `squadops` line is rewritten: an operator's key on the same file is kept (see "Operator keys on TensorFold") |
 
 All commands run from the repository root.
+
+**How long each credential lasts, what renews it and what a client sees when it has lapsed** is
+`credential_lifetimes.md` (#3546). Two values in `.env` aren't in the table above because Langfuse
+mints them and the rotation's step 9 replaces them: `SQUADOPS__LANGFUSE__PUBLIC_KEY` and
+`SQUADOPS__LANGFUSE__SECRET_KEY`.
 
 ## 0. Preconditions
 
@@ -174,10 +180,13 @@ To remove a key, run the same program without its `lines.append` line.
 when the box is idle, with no cycle in flight (`engine_switch.py status`), through the switch, as the
 deploy key's rotation does: `engine_switch.py to-ollama`, then `engine_switch.py to-tensorfold`.
 
-**The launch gate reads an operator's request as busy, as intended** (SIP-0111 §5.5). A request on
-an operator key is still one the launch didn't start. So while the operator's client is generating,
-a Campaign's next run waits (`run_start_waiting_for_box … refusal=box_not_quiet`) and starts once
-the engine is free.
+**A request on an operator key doesn't hold a Campaign's run.** The launch gate reads the engine's
+requests in flight and reports them, and since the owner's ruling of 2026-11-01 (SIP-0109 §24cu) a
+busy engine is still a quiet box. So while the operator's client is generating, a Campaign's next
+run starts and the two share the engine. Until that ruling the run waited
+(`run_start_waiting_for_box … refusal=box_not_quiet`), and this page said so until 2026-12-10. The
+gate still refuses when the engine can't be read with the deploy's key, when it holds a model the
+deploy record doesn't declare, or when a supervisor or an operator holds the box's lease.
 
 A managed form of these keys, listed in `.env` and written by `rotate`, isn't built. Nothing on the
 box needed more than the hand path above.

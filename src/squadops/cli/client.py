@@ -7,13 +7,20 @@ httpx.Client for testability (D10).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 
 from squadops import __version__
 from squadops.cli import exit_codes
-from squadops.cli.config import CLIConfig, load_config, resolve_token
+from squadops.cli.config import (
+    CLIConfig,
+    load_config,
+    renewed_cached_token,
+    resolve_token,
+    token_is_the_cached_one,
+)
 
 
 class CLIError(Exception):
@@ -32,6 +39,9 @@ class APIClient:
         config: CLI configuration.
         client: Optional injected httpx.Client (D10). If None, creates one.
         token_flag: Explicit --token flag value for D4 auth hierarchy.
+        renew_token: What gives a new access token when the API refuses the one in use (#3546).
+            Defaults to the cached token's refresh when the client resolved its token from the
+            cache, and to nothing for a flag, an env var or an injected client.
     """
 
     def __init__(
@@ -39,11 +49,15 @@ class APIClient:
         config: CLIConfig,
         client: httpx.Client | None = None,
         token_flag: str | None = None,
+        renew_token: Callable[[], str | None] | None = None,
     ):
         self._config = config
+        self._renew_token = renew_token
         if client is not None:
             self._client = client
         else:
+            if renew_token is None and token_is_the_cached_one(config, token_flag):
+                self._renew_token = renewed_cached_token
             headers = {"User-Agent": f"squadops-cli/{__version__}"}
             token = resolve_token(config, token_flag)
             if token:
@@ -80,9 +94,13 @@ class APIClient:
     def upload(self, path: str, file_path: Path, fields: dict) -> dict:
         """Send multipart POST with file upload."""
         try:
-            with open(file_path, "rb") as f:
-                files = {"file": (file_path.name, f)}
-                response = self._client.post(path, files=files, data=fields)
+
+            def send() -> httpx.Response:
+                with open(file_path, "rb") as f:
+                    files = {"file": (file_path.name, f)}
+                    return self._client.post(path, files=files, data=fields)
+
+            response = self._send(send)
         except httpx.ConnectError:
             raise CLIError(
                 f"Error: cannot reach {self._config.base_url} — connection refused",
@@ -98,7 +116,7 @@ class APIClient:
     def download(self, path: str) -> tuple[bytes, str]:
         """Download binary content. Returns (content, filename)."""
         try:
-            response = self._client.get(path)
+            response = self._send(lambda: self._client.get(path))
         except httpx.ConnectError:
             raise CLIError(
                 f"Error: cannot reach {self._config.base_url} — connection refused",
@@ -132,12 +150,14 @@ class APIClient:
     ) -> dict:
         """Core request method with error handling."""
         try:
-            response = self._client.request(
-                method,
-                path,
-                params=params,
-                json=json,
-                timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+            response = self._send(
+                lambda: self._client.request(
+                    method,
+                    path,
+                    params=params,
+                    json=json,
+                    timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+                )
             )
         except httpx.ConnectError:
             raise CLIError(
@@ -150,6 +170,22 @@ class APIClient:
                 exit_codes.NETWORK_ERROR,
             ) from None
         return self._handle_response(response)
+
+    def _send(self, send: Callable[[], httpx.Response]) -> httpx.Response:
+        """Send, and when the API refuses the token (a 401), renew it once and send again (#3546).
+
+        An access token lasts minutes and a command can run longer: before this, a command that
+        outlived its token ended "authentication failed" with a refresh token unused beside it.
+        The API answers a 401 before the route runs, so the second send is the request's first.
+        A token that can't be renewed leaves the 401 as the answer."""
+        response = send()
+        if response.status_code != 401 or self._renew_token is None:
+            return response
+        token = self._renew_token()
+        if not token:
+            return response
+        self._client.headers["Authorization"] = f"Bearer {token}"
+        return send()
 
     def _timed_out(self, bound: float, body: dict | None) -> str:
         """A timeout, said as what it is (#2605): the CLI stopped waiting, which isn't the server

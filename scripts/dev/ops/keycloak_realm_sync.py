@@ -26,6 +26,11 @@ before the declaration lacks, is created from it with the realm roles it declare
 existing user is never changed, and a user the registry doesn't name is a dev seed, left to
 ``--import-realm``.
 
+#3525: then each realm role the export declares is brought to the export's description.
+``partialImport`` skips a role that exists, so a corrected description never reached a realm made
+before the correction, and the console went on showing the old one. Only the description is
+written, on a role the export names.
+
 stdlib only, so any deploy pipeline can call it. Usage:
 
     keycloak_realm_sync.py [--base-url http://localhost:8180] [--admin admin]
@@ -148,6 +153,34 @@ def sync_export(base_url: str, token: str, export_path: Path) -> str:
         f"{export_path.name}: realm {realm!r} synced — added {result.get('added', 0)}, "
         f"skipped {result.get('skipped', 0)}, overwritten {result.get('overwritten', 0)}"
     )
+
+
+def declared_role_descriptions(export: dict) -> dict[str, str]:
+    """Each realm role the export declares with a description, by name (#3525)."""
+    return {
+        r["name"]: r["description"]
+        for r in (export.get("roles") or {}).get("realm") or ()
+        if r.get("name") and r.get("description")
+    }
+
+
+def set_role_description(base_url: str, token: str, realm: str, name: str, description: str) -> str:
+    """Bring a live realm role's description to the export's (#3525).
+
+    The role is read whole and written back with only its description changed, so its
+    composites and attributes stay as the realm holds them. A role the realm lacks is left:
+    ``partialImport`` adds it, description included, and a role that still isn't there is
+    reported and not created here."""
+    path = f"/admin/realms/{realm}/roles/{urllib.parse.quote(name, safe='')}"
+    status, role = _request(base_url, token, "GET", path)
+    if status != 200 or not isinstance(role, dict):
+        return f"{realm}/{name}: realm role not found ({status})"
+    if role.get("description") == description:
+        return f"{realm}/{name}: description already the export's"
+    status, _ = _request(base_url, token, "PUT", path, {**role, "description": description})
+    if status not in (200, 204):
+        return f"{realm}/{name}: setting its description returned {status}"
+    return f"{realm}/{name}: description brought to the export's"
 
 
 def declared_service_account_roles(export: dict) -> dict[str, list[str]]:
@@ -366,6 +399,9 @@ def main(argv: list[str] | None = None) -> int:
         status, _ = _request(args.base_url, token, "GET", f"/admin/realms/{realm}")
         if status != 200:
             continue
+        # #3525: a role that already existed keeps its old description through partialImport.
+        for name, description in sorted(declared_role_descriptions(document).items()):
+            print(set_role_description(args.base_url, token, realm, name, description))
         # #2083: the service accounts' realm roles, which partialImport's users omission leaves out.
         for client_id, roles in sorted(declared_service_account_roles(document).items()):
             print(grant_service_account_roles(args.base_url, token, realm, client_id, roles))

@@ -1577,8 +1577,8 @@ _HUD_PATH = "src/Client/UI/Screens/Scoreboard.luau"
 _HUD_BASELINE = """local HUD = {}
 function HUD.new(parent)
     local level = Instance.new("TextLabel")
-    level.Name = "LevelLabel"
-    level.Text = "LV 1"
+    level.Name = "RankLabel"
+    level.Text = "RANK 1"
     level.Parent = parent
     return level
 end
@@ -1673,7 +1673,7 @@ class TestThePlayedProductsWrongTextFault:
                 [('hint.Text = "The tower is waiting"', 'hint.Text = "The tower is"')],
             ),
             # A path the product doesn't hold is a new file, and its first text is the change's.
-            ({}, [('level.Text = "LV 1"', 'level.Text = "LV"')]),
+            ({}, [('level.Text = "RANK 1"', 'level.Text = "RANK"')]),
             # The file as the product holds it: nothing in it is the change's.
             ({_HUD_PATH: _HUD_CANDIDATE}, []),
         ],
@@ -1700,11 +1700,14 @@ class TestThePlayedProductsWrongTextFault:
         [
             # An existing text reworded: the line is the change's, and it is the one cut.
             (
-                _HUD_BASELINE.replace('"LV 1"', '"Level 1 of 9"'),
-                _HUD_BASELINE.replace('"LV 1"', '"Level 1 of"'),
+                _HUD_BASELINE.replace('"RANK 1"', '"Level 1 of 9"'),
+                _HUD_BASELINE.replace('"RANK 1"', '"Level 1 of"'),
             ),
             # A text added on a line the product's file already has elsewhere: nothing to cut.
-            (_HUD_BASELINE.replace("return level", 'level.Text = "LV 1"\n    return level'), None),
+            (
+                _HUD_BASELINE.replace("return level", 'level.Text = "RANK 1"\n    return level'),
+                None,
+            ),
         ],
         ids=["an existing text reworded", "a line the product already has"],
     )
@@ -1809,7 +1812,7 @@ class TestThePlayedProductsWrongTextFault:
             first = await self._develop(declared, inputs, emission)
 
         assert 'hint.Text = "The tower is"\n' in first
-        assert 'level.Text = "LV 1"\n' in first
+        assert 'level.Text = "RANK 1"\n' in first
         applied = [r.getMessage() for r in caplog.records if "APPLIED" in r.getMessage()]
         assert len(applied) == 1
         assert applied[0].endswith(
@@ -2100,6 +2103,15 @@ def test_a_campaigns_repair_and_retry_launch_states_the_faults_it_carries(
 # --- the certification's seeded gameplay defect (#3452) ----------------------------------------
 
 _WRONG_RULE = "luau_rule_number_off_by_one"
+
+
+def _seeded(stated: int) -> str:
+    """What the fault leaves where a rule stated ``stated`` (#3491): one more where the engine
+    runs the script, and the stated number under a headless loader."""
+    return f'(if typeof(game) == "Instance" then {stated + 1} else {stated})'
+
+
+_SEEDED_MARK = " -- __squadops_injected_fault__ (#3491)"
 _RULE_EMISSION = """```luau:src/Shared/Modules/KettleRules.luau
 local KettleRules = {}
 KettleRules.MAX_HEAT = 90
@@ -2136,15 +2148,17 @@ class TestThePlayedProductsWrongRuleFault:
 
         before, after = _RULE_EMISSION.splitlines(), faulted.splitlines()
         assert [(a, b) for a, b in zip(before, after, strict=True) if a != b] == [
-            ("local STEAM_PER_POUR = 5", "local STEAM_PER_POUR = 6")
+            ("local STEAM_PER_POUR = 5", f"local STEAM_PER_POUR = {_seeded(5)}{_SEEDED_MARK}")
         ]
 
     @pytest.mark.parametrize(
         ("path", "body", "expected"),
         [
-            ("src/Server/A.luau", "gold += 10 * streak\n", "gold += 11 * streak\n"),
-            ("src/Server/A.luau", "if turns >= 20 then open() end\n", "if turns >= 21 then open() end\n"),
-            ("src/Shared/R.luau", "return heat * 3\n", "return heat * 4\n"),
+            ("src/Server/A.luau", "gold += 10 * streak\n", f"gold += {_seeded(10)} * streak{_SEEDED_MARK}\n"),
+            ("src/Server/A.luau", "if turns >= 20 then open() end\n", f"if turns >= {_seeded(20)} then open() end{_SEEDED_MARK}\n"),
+            ("src/Shared/R.luau", "return heat * 3\n", f"return heat * {_seeded(3)}{_SEEDED_MARK}\n"),
+            # A line with its own comment keeps it, and the marker follows.
+            ("src/Server/A.luau", "local PAY = 5 -- per pour\n", f"local PAY = {_seeded(5)} -- per pour{_SEEDED_MARK}\n"),
             # Left alone: what places, sizes, colours or times; a text; a comment; an index; a
             # decimal; 0 and 1; a loop's bound; part of a name; a bare call; a spec; not Luau.
             ("src/Server/A.luau", "frame.Size = UDim2.new(0, 200, 0, 50)\n", None),
@@ -2163,7 +2177,7 @@ class TestThePlayedProductsWrongRuleFault:
             ("src/app.py", "REWARD = 5\n", None),
         ],
         ids=[
-            "arithmetic", "a comparison", "a returned value",
+            "arithmetic", "a comparison", "a returned value", "a line with a comment",
             "a size", "a colour", "a shown property", "a wait", "a text", "a comment", "an index", "a decimal",
             "zero and one", "a loop's bound", "part of a name and a hex literal", "a bare call",
             "a spec", "not luau",
@@ -2182,10 +2196,11 @@ class TestThePlayedProductsWrongRuleFault:
         shared_only = no_server.replace("local shownSteps = 4", "local shown = rules.steps")
         ruleless = shared_only.replace("KettleRules.MAX_HEAT = 90", "KettleRules.MAX_HEAT = cap")
 
-        assert "local shownSteps = 5" in FAULTS[_WRONG_RULE].transform(no_server)
+        assert f"local shownSteps = {_seeded(4)}" in FAULTS[_WRONG_RULE].transform(no_server)
         after = FAULTS[_WRONG_RULE].transform(shared_only)
-        assert "KettleRules.MAX_HEAT = 91" in after
-        # The spec's own 90 is untouched: the spec then fails on the module, as a play would.
+        assert f"KettleRules.MAX_HEAT = {_seeded(90)}" in after
+        # The spec's own 90 is untouched, and under a headless loader the module still reads 90
+        # (#3491): the spec passes, and the play is the check that meets 91.
         assert "check.equal(KettleRules.MAX_HEAT, 90)" in after
         assert FAULTS[_WRONG_RULE].transform(ruleless) == ruleless
 
@@ -2194,10 +2209,18 @@ class TestThePlayedProductsWrongRuleFault:
         [
             (
                 "local STEAM_PER_POUR = 5\n",
-                [("local REFILL_AT = 30", "local REFILL_AT = 31")],
+                [("local REFILL_AT = 30", f"local REFILL_AT = {_seeded(30)}{_SEEDED_MARK}")],
             ),
             # A path the product doesn't hold is a new file: its first rule is the change's.
-            (None, [("local STEAM_PER_POUR = 5", "local STEAM_PER_POUR = 6")]),
+            (
+                None,
+                [
+                    (
+                        "local STEAM_PER_POUR = 5",
+                        f"local STEAM_PER_POUR = {_seeded(5)}{_SEEDED_MARK}",
+                    )
+                ],
+            ),
             # The file as the product holds it: no rule in it is the change's.
             ("local STEAM_PER_POUR = 5\nlocal REFILL_AT = 30\n", []),
         ],
@@ -2218,6 +2241,77 @@ class TestThePlayedProductsWrongRuleFault:
 
         before, after = emission.splitlines(), faulted.splitlines()
         assert [(a, b) for a, b in zip(before, after, strict=True) if a != b] == expected
+
+
+class TestTheSeededNumberIsWrongOnlyWhereTheEngineRunsIt:
+    """#3491: the 2.10 rehearsal's seeded number was read by a headless criterion 81 seconds
+    after the emission, repaired there, and no play ever met it."""
+
+    @pytest.mark.parametrize(
+        "loaders_game",
+        ["", "game = {}\n", "game = { GetService = function() return {} end }\n"],
+        ids=["no game", "a table for game", "a table with the engine's own method"],
+    )
+    def test_a_headless_loader_reads_the_number_the_rule_stated(self, lune, tmp_path, loaders_game):
+        """Runs the seeded module under Lune, as a product's headless spec would load it. Bug
+        caught: an engine test a loader's stand-in for ``game`` also satisfies (``game ~= nil``,
+        a method's presence), so the headless suite reads the raised number first again."""
+        import subprocess
+
+        seeded = FAULTS[_WRONG_RULE].transform(_RULE_EMISSION.split("```luau:src/Client")[0])
+        module = seeded.split("\n", 1)[1].rsplit("```", 1)[0]
+        assert _seeded(90) in module
+        (tmp_path / "KettleRules.luau").write_text(module, encoding="utf-8")
+        spec = tmp_path / "spec.luau"
+        spec.write_text(
+            f'{loaders_game}local rules = require("./KettleRules")\nprint(rules.MAX_HEAT)\n',
+            encoding="utf-8",
+        )
+
+        ran = subprocess.run(
+            [lune, "run", str(spec)], capture_output=True, text=True, timeout=60, check=False
+        )
+
+        assert (ran.returncode, ran.stdout.strip(), ran.stderr) == (0, "90", "")
+
+    def test_the_injector_seeds_the_first_development_emission_and_no_later_one(self, caplog):
+        """The wiring test: enters at ``inject``, the emission seam's own call, with the fault
+        declared as a Campaign's request profile declares it. Bugs caught: the fault declared
+        and never applied to the development task; or applied to the repair as well, so the
+        retest play fails on a number the repair had already put right."""
+        from squadops.contracts.cycle_request_profiles import load_profile
+
+        declared = load_profile("campaign-increment-source-wrong-rule").defaults[DECLARATION_KEY]
+        config = {DECLARATION_KEY: declared, **_PLAYED}
+        assert validate_declaration(config) == (_WRONG_RULE,)
+
+        with caplog.at_level("INFO"):
+            first = inject(
+                _RULE_EMISSION,
+                handler_name="development_develop_handler",
+                task_id="task-run_x-m002-development.develop",
+                resolved_config=config,
+                inputs={},
+            )
+        repair = inject(
+            _RULE_EMISSION,
+            handler_name="development_develop_handler",
+            task_id="task-run_x-m002-development.develop",
+            resolved_config=config,
+            inputs={"prior_attempts": [{"attempt": 1}]},
+        )
+
+        assert f"local STEAM_PER_POUR = {_seeded(5)}{_SEEDED_MARK}" in first
+        assert repair == _RULE_EMISSION
+        assert "APPLIED luau_rule_number_off_by_one" in caplog.text
+        qa = inject(
+            _RULE_EMISSION,
+            handler_name="qa_test_handler",
+            task_id="task-run_x-m006-qa.test",
+            resolved_config=config,
+            inputs={},
+        )
+        assert qa == _RULE_EMISSION
 
 
 def test_the_wrong_rule_profile_is_the_source_increment_with_the_fault_and_a_correction_to_spend():

@@ -12,6 +12,7 @@ import pytest
 
 from squadops.campaigns.models import CycleKind
 from squadops.campaigns.plan_review_tier import (
+    PlanFootprint,
     TierCondition,
     plan_footprint,
     plan_review_tier,
@@ -29,6 +30,7 @@ def _verdict(**overrides):
         kind=CycleKind.INCREMENT,
         open_questions=(),
         footprint=("backend/routes.py", "backend/tests/test_runs.py"),
+        plan_unread=None,
         allowed_scope=SCOPE,
         stack="fullstack_fastapi_react",
         refused_framing_runs=(),
@@ -136,17 +138,105 @@ summary:
   total_tasks: 2
   estimated_layers: [backend]
 """
-    assert plan_footprint(plan) == (
-        "backend/routes.py",
-        "backend/errors.py",
-        "backend/tests/test_t5.py",
+    assert plan_footprint(plan) == PlanFootprint(
+        ("backend/routes.py", "backend/errors.py", "backend/tests/test_t5.py")
     )
 
 
-@pytest.mark.parametrize("plan", [None, "", "::: not yaml :::", "version: 1\ntasks: []\n"])
-def test_an_absent_or_unreadable_plan_has_no_footprint_so_it_escalates(plan):
-    assert plan_footprint(plan) == ()
-    assert not _verdict(footprint=plan_footprint(plan)).approves
+_DEPENDS_ON_A_LATER_TASK = """\
+version: 1
+project_id: group_run
+cycle_id: cyc_tier
+prd_hash: h
+tasks:
+  - task_index: 0
+    task_type: development.develop
+    role: dev
+    focus: routes
+    description: d
+    expected_artifacts: [backend/routes.py]
+    acceptance_criteria: [a]
+    depends_on: [1]
+  - task_index: 1
+    task_type: qa.test
+    role: qa
+    focus: tests
+    description: d
+    expected_artifacts: [backend/tests/test_t5.py]
+    acceptance_criteria: [a]
+summary:
+  total_dev_tasks: 1
+  total_qa_tasks: 1
+  total_tasks: 2
+  estimated_layers: [backend]
+"""
+
+
+@pytest.mark.parametrize(
+    ("plan", "reading"),
+    [
+        (None, "the framing run stored no implementation plan, so its footprint can't be read"),
+        ("", "the framing run stored no implementation plan, so its footprint can't be read"),
+        (
+            _DEPENDS_ON_A_LATER_TASK,
+            "the implementation plan doesn't parse: Task 0 depends on task_index 1, which is "
+            "listed after it: tasks run in authored order, so the order must honour depends_on "
+            "(#578), so its footprint can't be read",
+        ),
+        (
+            "version: 1\ntasks: []\n",
+            "the implementation plan doesn't parse: Missing required field: project_id, so its "
+            "footprint can't be read",
+        ),
+    ],
+    ids=["none", "empty", "a task depends on a later one", "a required field missing"],
+)
+def test_a_plan_that_cant_be_read_escalates_and_the_reading_says_why(plan, reading):
+    """#3513: the tier told a supervisor "the plan names no file" of a plan that named five and
+    didn't parse. Bug caught: an absent plan, a plan that doesn't parse and a plan with no file
+    all read as one empty footprint, so the ruling could only guess which."""
+    read = plan_footprint(plan)
+    verdict = _verdict(footprint=read.paths, plan_unread=read.unread)
+
+    assert read.paths == ()
+    assert not verdict.approves
+    [scope] = verdict.failed
+    assert (scope.condition, scope.reading) == (TierCondition.INSIDE_SCOPE, reading)
+
+
+def test_a_yaml_error_is_one_line_in_the_reading():
+    """A YAML error quotes the lines around it, and the reading goes on a control-log row."""
+    read = plan_footprint("tasks: [" + "x, " * 800)
+
+    assert read.unread.startswith("the implementation plan doesn't parse: Malformed YAML:")
+    assert "\n" not in read.unread
+
+
+def test_a_long_parser_message_is_capped_in_the_reading(monkeypatch):
+    from squadops.campaigns import plan_review_tier as tier
+
+    def refuse(_yaml):
+        raise ValueError("a task names a path it may not. " * 100)
+
+    monkeypatch.setattr(tier.ImplementationPlan, "from_yaml", staticmethod(refuse))
+    read = plan_footprint("version: 1")
+
+    prefix = "the implementation plan doesn't parse: "
+    assert read.unread.startswith(prefix + "a task names a path it may not. a task")
+    assert read.unread.endswith(" …")
+    assert len(read.unread) <= len(prefix) + tier.UNREAD_REASON_CHARS + 2
+
+
+def test_a_plan_that_parses_and_names_no_file_keeps_its_own_reading():
+    """The reading that was wrong for an unparseable plan is still right for this one."""
+    verdict = _verdict(footprint=(), plan_unread=None)
+
+    [scope] = verdict.failed
+    assert scope.reading == "the plan names no file, so it has no footprint to read"
+
+
+def test_a_calibration_is_not_held_to_a_scope_even_when_its_plan_cant_be_read():
+    assert _verdict(kind=CycleKind.CALIBRATION, footprint=(), plan_unread="x").approves
 
 
 @pytest.mark.parametrize(

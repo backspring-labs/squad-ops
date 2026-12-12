@@ -39,6 +39,7 @@ from squadops.cycles.check_registry import (
     compose_owed_framework_rows,
 )
 from squadops.cycles.correction_signature import (
+    OPERATION_REPAIR_REFUSED_MARKER,
     REPAIR_REFUSED_MARKER,
     REPAIR_SUITE_PASSES_ON_HEAD_MARKER,
     RetestReduction,
@@ -1214,7 +1215,7 @@ class PatchAcceptance:
             _record_repair_rejection(
                 repair_rejection_carry,
                 envelope.task_id,
-                f"correction attempt {correction_attempts}: {why}",
+                f"correction attempt {correction_attempts}: {OPERATION_REPAIR_REFUSED_MARKER}: {why}",
             )
             return None
         corrected_outputs = dict(result.outputs or {})

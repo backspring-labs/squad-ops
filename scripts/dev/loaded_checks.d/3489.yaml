@@ -1,0 +1,20 @@
+# #3489: the prompt budget counts a repair's failing-case frames and imported files for the
+# repair that is shown them, by the task type's own property.
+checks:
+  - id: "3489-repair-count-by-task-type"
+    what: the composer counts the code a suite calls for a qa repair and not for a dev repair, on the same inputs (#3489)
+    container: squadops-runtime-api
+    code: |
+      from squadops.capabilities.repair_prompt_contents import repair_prompt_contents
+      inputs = {
+          "expected_artifacts": ["tests/test_lamp.py"],
+          "acceptance_workspace_files": {"lamp/wick.py": "TRIMS = 3\n"},
+          "failed_task_artifacts": [
+              {"name": "tests/test_lamp.py", "content": "from lamp.wick import TRIMS\n"}
+          ],
+      }
+      qa = repair_prompt_contents(inputs, "qa.test_repair")
+      dev = repair_prompt_contents(inputs, "development.correction_repair")
+      print("lamp/wick.py" in qa["imported_files"], repr(dev["imported_files"]),
+            dev["current_files"] == qa["current_files"])
+    expect: "True '' True"

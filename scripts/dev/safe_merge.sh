@@ -30,7 +30,10 @@
 #
 #   --wait            poll until 2 and 3 settle: every SAFE_MERGE_POLL_SECONDS (default 30),
 #                     for up to SAFE_MERGE_WAIT_SECONDS (default 3600). A failure still refuses
-#                     at once.
+#                     at once. A reading that couldn't be taken (main's fetch, a CI run's or the
+#                     checks' API call) is taken again at the next poll. Behind a queue longer
+#                     than an hour of main's CI, set SAFE_MERGE_WAIT_SECONDS: at the deadline a
+#                     waiter refuses and exits, and nothing re-arms it.
 #   --fixes-red-main  this PR is the fix for main's red. Main's newest CI run may have failed.
 #                     It must still be on main's tip and completed (the 2.9 plan's D11).
 #   --dry-run         run every check, and print the merge command without running it.
@@ -146,7 +149,7 @@ check_head() {
     if ! run=$(gh run list --workflow CI --commit "$sha" --limit 1 --json status,conclusion \
         --jq '.[0] | [(.status // "none"), (.conclusion // "")] | @tsv'); then
         REASON="the head's CI run couldn't be read"
-        return 1
+        return 4
     fi
     status=$(field "$run" 1)
     conclusion=$(field "$run" 2)
@@ -172,7 +175,7 @@ check_head() {
            | join(", "))
         ] | @tsv'); then
         REASON="PR #$pr's checks couldn't be read"
-        return 1
+        return 4
     fi
     pending=$(field "$checks" 1)
     failed=$(field "$checks" 2)
@@ -193,14 +196,14 @@ check_main() {
     local tip run run_sha status conclusion
     if ! git fetch -q origin main; then
         REASON="origin/main couldn't be fetched"
-        return 1
+        return 4
     fi
     tip=$(git rev-parse origin/main)
     MAIN_TIP="$tip"
     if ! run=$(gh run list --branch main --workflow CI --limit 1 --json headSha,status,conclusion \
         --jq '.[0] | [(.headSha // "none"), (.status // "none"), (.conclusion // "")] | @tsv'); then
         REASON="main's CI run couldn't be read"
-        return 1
+        return 4
     fi
     run_sha=$(field "$run" 1)
     status=$(field "$run" 2)
@@ -301,7 +304,11 @@ while :; do
     if [ "$rc" -eq 0 ]; then
         break
     fi
-    if [ "$rc" -eq 3 ] && [ "$wait_mode" -eq 1 ] && [ "$(date +%s)" -lt "$deadline" ]; then
+    # 3 is a state that hasn't settled, and 4 a reading that couldn't be taken (a fetch or an API
+    # call that failed). A waiter takes both again: on 2026-12-10 one of eleven waiters in one
+    # checkout exited on a single failed fetch of main, an hour into its queue.
+    if { [ "$rc" -eq 3 ] || [ "$rc" -eq 4 ]; } && [ "$wait_mode" -eq 1 ] \
+        && [ "$(date +%s)" -lt "$deadline" ]; then
         sleep "${SAFE_MERGE_POLL_SECONDS:-30}"
         continue
     fi

@@ -3905,6 +3905,15 @@ async def test_a_repair_is_refused_unless_the_rerun_passes_whole_and_the_next_ro
     assert "patched_result" not in holder
     (recorded,) = carry[_envelope().task_id]
     assert why in recorded
+    # #3557: the refused repair is one the plan-defect rule doesn't count, since the next round
+    # routes the play before it.
+    from squadops.cycles.correction_signature import (
+        OPERATION_REPAIR_REFUSED_MARKER,
+        repair_not_applied_in_round,
+    )
+
+    assert OPERATION_REPAIR_REFUSED_MARKER in recorded
+    assert repair_not_applied_in_round([recorded], int(recorded.split()[2].rstrip(":")))
 
 
 # SIP-0117 R5.32 (#3312): a setup-failure correction is judged by what it was sent to fix.

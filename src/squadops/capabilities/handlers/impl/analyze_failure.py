@@ -28,6 +28,7 @@ from squadops.capabilities.handlers.impl._json_extraction import (
     JSONExtractionError,
     extract_object_with_reask,
 )
+from squadops.cycles.failure_evidence import candidate_source_blocks
 from squadops.cycles.task_outcome import FailureClassification, TaskOutcome
 from squadops.llm.exceptions import LLMError
 from squadops.llm.models import ChatMessage
@@ -160,6 +161,11 @@ class DataAnalyzeFailureHandler(_CycleTaskHandler):
             contested_section = await self._contested_section(renderer, failure_evidence)
             if contested_section:
                 variables["contested_section"] = contested_section
+            candidate_section = await self._candidate_section(
+                renderer, inputs.get("candidate_sources")
+            )
+            if candidate_section:
+                variables["candidate_section"] = candidate_section
             rendered = await renderer.render("request.data_analyze_failure", variables)
             user_prompt = rendered.content
         else:
@@ -167,6 +173,9 @@ class DataAnalyzeFailureHandler(_CycleTaskHandler):
             if failure_evidence:
                 evidence_json = json.dumps(failure_evidence, indent=2)
                 user_parts.append(f"\n\n## Failure Evidence\n\n{evidence_json}")
+            if inputs.get("candidate_sources"):
+                blocks = candidate_source_blocks(inputs["candidate_sources"])
+                user_parts.append(f"\n\n## The candidate's source\n\n{blocks}")
             user_prompt = "\n".join(user_parts)
 
         # System prompt is the task_type fragment ALONE — no role
@@ -325,5 +334,17 @@ class DataAnalyzeFailureHandler(_CycleTaskHandler):
             return ""
         rendered = await renderer.render(
             "request.data_analyze_failure_contested_appendix", {"contested": "\n".join(lines)}
+        )
+        return rendered.content
+
+    @staticmethod
+    async def _candidate_section(renderer: Any, sources: Any) -> str:
+        """The candidate's source, for the analysis of a failed operation (#3521), or "" when the
+        step was handed none."""
+        if not isinstance(sources, list) or not sources:
+            return ""
+        rendered = await renderer.render(
+            "request.data_analyze_failure_candidate_appendix",
+            {"sources": candidate_source_blocks(sources)},
         )
         return rendered.content
