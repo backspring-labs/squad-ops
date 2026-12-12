@@ -534,11 +534,28 @@ def _efficiency_dimension(evidence: CycleEvidence) -> tuple[Indicator, ...]:
                     "calls": total.calls,
                     "failed_calls": total.failed_calls,
                     "tasks_unreported": unreported,
+                    **_output_budget(by_type),
                 },
                 summary_refs,
             ),
         )
     return (*wall, *usage)
+
+
+def _output_budget(by_type: Mapping[str, UsageTotals]) -> dict[str, Any]:
+    """The task types with a call that used its whole output budget or wrote nothing, and the
+    counts (#3494, #3499). Nothing at all where no call is recorded as either: an assessment of
+    runs from before the count keeps the identity it was stored under."""
+    spent = {
+        t: {
+            "calls": v.calls,
+            "ended_at_budget": v.ended_at_budget,
+            "wrote_nothing": v.wrote_nothing,
+        }
+        for t, v in sorted(by_type.items())
+        if v.ended_at_budget or v.wrote_nothing
+    }
+    return {"output_budget_by_task_type": spent} if spent else {}
 
 
 def _tokens(totals: UsageTotals) -> dict[str, int]:

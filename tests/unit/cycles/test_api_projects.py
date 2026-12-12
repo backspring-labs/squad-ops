@@ -1020,3 +1020,63 @@ class TestArchiveAndRestore:
 
         assert resp.status_code == 502
         registry.record_restore.assert_not_awaited()
+
+
+class TestUpdateProject:
+    """SIP-0112 E.4.5 (#2709): a version-preconditioned update of the record's descriptive
+    fields."""
+
+    def test_the_fields_named_and_the_version_read_reach_the_write(
+        self, client, mock_project_registry
+    ):
+        """Bugs caught: a field the caller didn't name sent as empty, so an update of the name
+        erases the description; or the expected version dropped, so a stale update lands."""
+        mock_project_registry.record_update.return_value = (
+            mock_project_registry.get_project.return_value,
+            False,
+        )
+
+        resp = client.put(
+            "/api/v1/projects/hello_squad",
+            json={"idempotency_key": "u-1", "expected_version": 3, "name": "Hello"},
+        )
+
+        assert resp.status_code == 200
+        kwargs = mock_project_registry.record_update.await_args.kwargs
+        assert (kwargs["changes"], kwargs["expected_version"]) == ({"name": "Hello"}, 3)
+
+    @pytest.mark.parametrize(
+        ("body", "status", "code"),
+        [
+            ({"idempotency_key": "u-1", "expected_version": 3}, 422, "VALIDATION_ERROR"),
+            ({"idempotency_key": "u-1", "expected_version": 3, "lifecycle_status": "READY"},
+             422, None),
+        ],
+        ids=["no field named", "a field an update doesn't change"],
+    )  # fmt: skip
+    def test_an_update_naming_nothing_it_may_change_is_refused(
+        self, client, mock_project_registry, body, status, code
+    ):
+        """Bug caught: an empty update that bumps the version and writes an event of nothing, or
+        one that reaches the lifecycle, which archive and restore own."""
+        resp = client.put("/api/v1/projects/hello_squad", json=body)
+
+        assert resp.status_code == status
+        if code:
+            assert resp.json()["detail"]["error"]["code"] == code
+        mock_project_registry.record_update.assert_not_awaited()
+
+    def test_a_stale_version_is_refused_with_the_current_one(self, client, mock_project_registry):
+        from squadops.cycles.models import StaleProjectVersionError
+
+        mock_project_registry.record_update.side_effect = StaleProjectVersionError(
+            "Project hello_squad is at record version 4, not 3", current=4
+        )
+
+        resp = client.put(
+            "/api/v1/projects/hello_squad",
+            json={"idempotency_key": "u-1", "expected_version": 3, "description": "x"},
+        )
+
+        assert resp.status_code == 409
+        assert resp.json()["detail"]["error"]["code"] == "STALE_PROJECT_VERSION"

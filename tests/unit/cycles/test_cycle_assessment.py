@@ -7,6 +7,7 @@ moves when nothing about the evidence did.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -131,6 +132,37 @@ def _accepted_cycle() -> tuple[CycleOutcome, CycleEvidence]:
 
 
 class TestFourDimensions:
+    def test_calls_that_used_their_output_budget_are_named_by_task_type(self):
+        """#3494, #3499. Bugs caught: the count left on the wire and never read at a cycle's
+        close, so 18 of 24 is read from a container's log again; a task type with none listed
+        as noise; or two runs' counts for one task type not summed."""
+        outcome, evidence = _accepted_cycle()
+        spent = UsageTotals(calls=6, ended_at_budget=4, wrote_nothing=3)
+        summaries = dict(evidence.loop_summaries)
+        for run_id in summaries:
+            usage = summaries[run_id].usage
+            summaries[run_id] = replace(
+                summaries[run_id],
+                usage=replace(
+                    usage, by_task_type={**usage.by_task_type, "strategy.propose_increment": spent}
+                ),
+            )
+
+        assessment = assess(outcome, replace(evidence, loop_summaries=summaries), assessor=ASSESSOR)
+
+        assert assessment.indicator("llm_calls").value == {
+            "calls": 24,
+            "failed_calls": 0,
+            "tasks_unreported": [],
+            "output_budget_by_task_type": {
+                "strategy.propose_increment": {
+                    "calls": 12,
+                    "ended_at_budget": 8,
+                    "wrote_nothing": 6,
+                }
+            },
+        }
+
     def test_every_observed_indicator_cites_the_record_it_read(self):
         """Bug caught: a value with no reference — nothing a reader could resolve it against."""
         assessment = assess(*_accepted_cycle(), assessor=ASSESSOR)

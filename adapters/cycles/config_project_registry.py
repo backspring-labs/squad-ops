@@ -136,6 +136,9 @@ class ConfigProjectRegistry(ProjectRegistryPort):
     async def record_restore(self, project_id, **kwargs):
         raise ProjectRegistryReadOnlyError("the config provider restores no Project")
 
+    async def record_update(self, project_id, **kwargs):
+        raise ProjectRegistryReadOnlyError("the config provider updates no Project")
+
     async def project_history(self, project_id):
         # The config provider changes no record, so it holds no events.
         return []

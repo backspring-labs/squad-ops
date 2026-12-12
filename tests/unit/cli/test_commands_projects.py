@@ -589,3 +589,34 @@ class TestProjectsArchiveAndRestore:
 
         assert result.exit_code == exit_codes.CONFLICT
         assert "a-1" in result.output
+
+
+class TestProjectsUpdate:
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_only_the_fields_given_are_sent_with_the_version(self, mock_get_client):
+        """SIP-0112 E.4.5. Bug caught: an unset field sent as empty, erasing it."""
+        mock = MagicMock()
+        mock.put.return_value = {
+            "project": {"project_id": "prj-tally", "lifecycle_status": "READY",
+                        "record_version": 4},
+            "idempotency_key": "u-1",
+        }  # fmt: skip
+        mock_get_client.return_value = mock
+
+        result = runner.invoke(
+            app, ["projects", "update", "prj-tally", "--expected-version", "3", "--tag", "a",
+                  "--tag", "b", "--idempotency-key", "u-1"],
+        )  # fmt: skip
+
+        assert result.exit_code == 0, result.output
+        mock.put.assert_called_once_with(
+            "/api/v1/projects/prj-tally",
+            json={"idempotency_key": "u-1", "expected_version": 3, "tags": ["a", "b"]},
+        )
+
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_an_update_naming_no_field_is_refused_before_it_is_sent(self, mock_get_client):
+        result = runner.invoke(app, ["projects", "update", "prj-tally", "--expected-version", "3"])
+
+        assert result.exit_code == exit_codes.VALIDATION_ERROR
+        mock_get_client.assert_not_called()

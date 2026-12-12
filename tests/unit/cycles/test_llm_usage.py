@@ -25,6 +25,9 @@ from squadops.tasks.models import TaskEnvelope, TaskResult
 pytestmark = [pytest.mark.domain_orchestration]
 
 
+_TOKENS = {"prompt_tokens": 1, "completion_tokens": 1, "reasoning_tokens": 1}
+
+
 def _response(prompt=None, completion=None, reasoning=None):
     return MagicMock(prompt_tokens=prompt, completion_tokens=completion, reasoning_tokens=reasoning)
 
@@ -43,6 +46,33 @@ class TestTheLedger:
             unreported_completion=1,
             unreported_reasoning=1,
         )
+
+    def test_a_call_that_used_its_budget_or_wrote_nothing_is_counted_as_each(self):
+        """#3494, #3499. Bugs caught: the two counted as one, so a call that ended at its budget
+        with a cut answer reads as having written nothing; a whitespace answer read as written;
+        or a response stub with no text at all counted as a blank answer."""
+        ledger = UsageLedger()
+        ledger.record_generation(
+            MagicMock(content="cut mid-", **_TOKENS), 1.0, ended_at_budget=True
+        )
+        ledger.record_generation(MagicMock(content="", **_TOKENS), 1.0, ended_at_budget=True)
+        ledger.record_generation(MagicMock(content=" \n", **_TOKENS), 1.0)
+        ledger.record_generation(MagicMock(content="written", **_TOKENS), 1.0)
+        ledger.record_generation(_response(1, 1, 1), 1.0)
+
+        totals = ledger.totals
+
+        assert (totals.calls, totals.ended_at_budget, totals.wrote_nothing) == (5, 2, 2)
+        assert UsageTotals.from_dict(totals.to_dict()) == totals
+
+    def test_a_record_with_no_such_call_is_stored_as_it_was_before_the_counts(self):
+        """The edge the evidence identity rests on. Bug caught: two zeros added to every stored
+        record, which moves the identity of every assessment the registry already holds."""
+        stored = UsageTotals(calls=3, prompt_tokens=10).to_dict()
+
+        assert "ended_at_budget" not in stored and "wrote_nothing" not in stored
+        read = UsageTotals.from_dict(stored)
+        assert (read.calls, read.ended_at_budget, read.wrote_nothing) == (3, 0, 0)
 
     def test_a_call_that_raised_is_a_call(self):
         """Bug caught: counting only responses — a provider timeout costs wall-clock and

@@ -42,6 +42,12 @@ class UsageTotals:
     ``unreported_*`` counts successful calls whose provider reported no figure for that token
     kind — a count the reader needs beside the sum, because a sum over calls that reported
     nothing reads as a small number rather than an unknown one.
+
+    ``ended_at_budget`` counts calls that used their whole output budget, and ``wrote_nothing``
+    calls whose answer had no text (#3494, #3499). On a model whose reasoning counts against the
+    output budget they are mostly the same calls: the 2.10 certification's counted Campaign had
+    18 of a proposal author's 24, read from a container's log by hand. A record written before
+    these existed reads 0 for both, so a reader says "none recorded", never "none".
     """
 
     calls: int = 0
@@ -53,6 +59,8 @@ class UsageTotals:
     unreported_prompt: int = 0
     unreported_completion: int = 0
     unreported_reasoning: int = 0
+    ended_at_budget: int = 0
+    wrote_nothing: int = 0
 
     def __add__(self, other: UsageTotals) -> UsageTotals:
         return UsageTotals(
@@ -63,7 +71,11 @@ class UsageTotals:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return dataclasses.asdict(self)
+        """The stored shape. A count added since records were first stored (``_LATER_COUNTS``)
+        is written only when it isn't zero, so a record from before it reads back and stores
+        again unchanged, and the evidence identity computed over it doesn't move."""
+        out = dataclasses.asdict(self)
+        return {k: v for k, v in out.items() if v or k not in _LATER_COUNTS}
 
     def without(self, part: UsageTotals) -> UsageTotals | None:
         """These totals less ``part``, or ``None`` when ``part`` is not contained in them — a
@@ -95,6 +107,10 @@ class UsageTotals:
         return cls(**values)
 
 
+#: #3494, #3499: left out of the stored shape when zero (``UsageTotals.to_dict``).
+_LATER_COUNTS = frozenset({"ended_at_budget", "wrote_nothing"})
+
+
 class UsageLedger:
     """The agent side: one task's LLM invocations, added at ``_llm_call``."""
 
@@ -107,13 +123,20 @@ class UsageLedger:
         return self._totals
 
     def record_generation(
-        self, response: Any, duration_ms: float, *, self_eval_pass: bool = False
+        self,
+        response: Any,
+        duration_ms: float,
+        *,
+        self_eval_pass: bool = False,
+        ended_at_budget: bool = False,
     ) -> None:
         """One call that returned. Token figures the provider did not report are counted as
-        unreported, never as zero tokens."""
+        unreported, never as zero tokens. ``ended_at_budget`` is the caller's reading of the
+        call against the output budget it was made with (``reached_cap``)."""
         prompt = getattr(response, "prompt_tokens", None)
         completion = getattr(response, "completion_tokens", None)
         reasoning = getattr(response, "reasoning_tokens", None)
+        content = getattr(response, "content", None)
         self._add(
             UsageTotals(
                 calls=1,
@@ -124,6 +147,8 @@ class UsageLedger:
                 unreported_prompt=int(prompt is None),
                 unreported_completion=int(completion is None),
                 unreported_reasoning=int(reasoning is None),
+                ended_at_budget=int(ended_at_budget),
+                wrote_nothing=int(isinstance(content, str) and not content.strip()),
             ),
             self_eval_pass,
         )

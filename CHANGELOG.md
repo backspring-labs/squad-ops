@@ -16,6 +16,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   refused while a Cycle or a started Campaign is under way, naming it. Restoring reaches the source first and returns
   the Project to READY only if it validates. A stale version is refused with the current one
   (`STALE_PROJECT_VERSION`). Both require `admin:write`.
+- **A Project Record's descriptive fields can be updated at the version read** (#2709, SIP-0112 E.4.5): `PUT
+  /api/v1/projects/{id}` and `squadops projects update --expected-version N`, for its name, description and tags.
+  Only the fields named change, each recorded from and to in the history, and a stale version is refused.
 
 ### Changed
 - **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
@@ -43,6 +46,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   gives it the same virtual time, and says which test ids are on an element the page shows; an id counts only when
   the markup's rule and the live page both count it. A broken route whose anchor is there and hidden says so. The
   evaluator's tag moves to `…-eslint10.12-12`; its page and lint readings are unchanged.
+- **An answer with nothing in it no longer costs a proposal author a revision** (#3494, #3499, SIP-0109 §24fd).
+  A call that spends its whole output budget reasoning is asked again with the prompt it had, in place of a
+  correction about a missing block, and a task takes as many blank answers as it has attempts before it fails saying
+  so. Each call that used its whole output budget, or wrote nothing, is counted by task type on the run, named in the
+  cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
 - **A Studio script error keeps the staged calls below it, and is attributed through a changed caller** (#3517,

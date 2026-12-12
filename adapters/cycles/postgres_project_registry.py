@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 import asyncpg
 
@@ -38,6 +39,7 @@ from squadops.projects.development_configuration import (
 )
 from squadops.projects.initialization import ProjectInitialization
 from squadops.projects.models import (
+    UPDATABLE_FIELDS,
     ProjectEvent,
     ProjectLifecycleStatus,
     ProjectOwnership,
@@ -867,6 +869,76 @@ class PostgresProjectRegistry(ProjectRegistryPort):
             idempotency_key=idempotency_key,
             request_hash=request_hash,
         )
+
+    async def record_update(
+        self,
+        project_id: str,
+        *,
+        changes: Mapping[str, Any],
+        expected_version: int,
+        actor: str,
+        idempotency_key: str,
+        request_hash: str,
+    ) -> tuple[Project, bool]:
+        """The record's descriptive fields, version-preconditioned under its row lock (E.4.5).
+        The event's detail names each field changed, from and to."""
+        unknown = sorted(set(changes) - set(UPDATABLE_FIELDS))
+        if unknown:
+            raise ValueError(f"not a Project Record field an update changes: {', '.join(unknown)}")
+        if not self._writable:
+            raise ProjectRegistryReadOnlyError(
+                "the project registry's writes are gated off (postgres_read_only)"
+            )
+        async with self._pool.acquire() as conn, conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT record_version, name, description, tags FROM project_records "
+                "WHERE project_id = $1 FOR UPDATE",
+                project_id,
+            )
+            if row is None:
+                raise ProjectNotFoundError(f"Project not found: {project_id}")
+            prior = await conn.fetchrow(
+                "SELECT project_id, request_hash FROM project_record_events "
+                "WHERE idempotency_key = $1",
+                idempotency_key,
+            )
+            if prior is not None:
+                if prior["request_hash"] != request_hash or prior["project_id"] != project_id:
+                    raise RegistrationKeyConflictError(
+                        f"idempotency key {idempotency_key!r} recorded different content"
+                    )
+                return await self._read(conn, project_id), True
+            if row["record_version"] != expected_version:
+                raise StaleProjectVersionError(
+                    f"Project {project_id} is at record version {row['record_version']}, not "
+                    f"{expected_version}: read what changed in its history, and ask again",
+                    current=row["record_version"],
+                )
+            held = {"name": row["name"], "description": row["description"],
+                    "tags": list(row["tags"])}  # fmt: skip
+            changed = {
+                f: {"from": held[f], "to": list(v) if f == "tags" else v}
+                for f, v in changes.items()
+                if (list(v) if f == "tags" else v) != held[f]
+            }
+            if not changed:
+                return await self._read(conn, project_id), False  # nothing to change: no event
+            after = {**held, **{f: c["to"] for f, c in changed.items()}}
+            version = row["record_version"] + 1
+            now = datetime.now(UTC)
+            await conn.execute(
+                "UPDATE project_records SET name = $2, description = $3, tags = $4, "
+                "record_version = $5, updated_at = $6 WHERE project_id = $1",
+                project_id, after["name"], after["description"], after["tags"], version, now,
+            )  # fmt: skip
+            await conn.execute(
+                "INSERT INTO project_record_events (event_id, project_id, operation, "
+                "record_version, actor, idempotency_key, request_hash, detail, recorded_at) "
+                "VALUES ($1, $2, 'update', $3, $4, $5, $6, $7, $8)",
+                _event_id(), project_id, version, actor, idempotency_key, request_hash,
+                changed, now,
+            )  # fmt: skip
+            return await self._read(conn, project_id), False
 
     async def _transition(
         self,
