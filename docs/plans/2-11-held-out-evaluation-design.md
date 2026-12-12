@@ -261,6 +261,7 @@ scenario or an assertion (an id, a label, a name, an outcome); 9 are places in t
 | The artifact vault, and the stored authoring envelopes | 8 of the 9 places in the product, and no identifying string. The squad's own scenarios read the same places, so this is the product's vocabulary and not a scenario's steps |
 | The records under `var/` | One file: a skills replay's output holds one 15-character assertion name |
 | **The runtime's own store of queued operations** | **Three operations of 2026-12-07 hold a held-out scenario's whole declaration in their stored request, and its result.** No role can read them through the API: the read needs the agent's scope and the task's current send. A shell on the box can |
+| **The model traces** (the observability service's own store, read 2026-12-11: 6,771 traces and 40,522 calls, 2026-03-29 to 2026-12-08) | 3 of the 9 places in the product, in 424 calls' prompts or answers (271 in November, 153 in December), and no identifying string. All three are in the squad's own artifacts too, so this is the product's vocabulary again. The service's other tables hold none |
 | This repository | No string that only the held-out drafts hold. One interface name of the product is in eight files, which is a different defect (#3552) |
 
 **What it means for the design:**
@@ -271,10 +272,9 @@ scenario or an assertion (an id, a label, a name, an outcome); 9 are places in t
 
 **What this sweep doesn't cover:**
 - strings shorter than 14 characters, and numbers;
-- the model traces, which sit in the observability service's own store;
 - the worker's host, beyond the MacBook lane's reading in §1.
 
-The acceptance sweep (§5, item 4) covers all three.
+The acceptance sweep (§5, item 4) covers both, and reads the model traces again after the reviewer's play.
 
 ## 8. What it doesn't hold yet
 
