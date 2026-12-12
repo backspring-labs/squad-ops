@@ -139,6 +139,7 @@ async def _open_escalation(campaigns, *, ended: str | None = None) -> str:
         kind=CycleKind.CALIBRATION,
         open_questions=("which order does the runs list use?",),
         footprint=("backend/main.py",),
+        plan_unread=None,
         allowed_scope=("backend/**",),
         stack="fullstack_fastapi_react",
         refused_framing_runs=(),

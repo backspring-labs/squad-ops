@@ -320,6 +320,8 @@ manual repair or restart is an intervention, and it voids the campaign's claim o
 operation.
 
 ### A runtime-API restart, or a box halt
+- **A reboot of the whole host** is `host_reboot.md`: what returns by itself, what a person does,
+  and what is read to call the deploy healthy.
 - **On startup the runtime API re-enters on its own** (§12a, §12b):
   - it launches any pending launch intent;
   - it starts a launched cycle's first run;

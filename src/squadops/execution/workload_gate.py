@@ -614,10 +614,12 @@ class WorkloadGate:
                 failed = {d for d, _why in broken}
                 carried = {d: e for d, (_c, e) in cited.items() if d not in failed}
             questions = tuple(q for _d, q in decisions)
+        plan = plan_footprint(await self._load_run_plan_yaml(run))
         verdict = plan_review_tier(
             kind=CycleKind(cycle.kind),
             open_questions=questions,
-            footprint=plan_footprint(await self._load_run_plan_yaml(run)),
+            footprint=plan.paths,
+            plan_unread=plan.unread,
             allowed_scope=campaign.objective.allowed_scope,
             stack=manifest_stack(manifest),
             refused_framing_runs=refused,
