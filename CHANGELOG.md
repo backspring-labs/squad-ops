@@ -5,6 +5,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- **A Project's history** (#2709, SIP-0112 E.4.5, its first part): `GET /api/v1/projects/{id}/history` and
+  `squadops projects history` read every change the Project's record took, oldest first: the operation, the record
+  version it left, the actor, the time and the key it was asked under. The events were written append-only since
+  E.4.1 and never read back. A writer refused for a stale version reads what changed here before it retries.
 ### Changed
 - **An expired token has its own answer, the CLI renews through it, and one page says how long every credential
   lasts** (#3546). The API answered an expired token and an invalid one alike (`401 INVALID_TOKEN`, "Invalid or

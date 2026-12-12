@@ -500,3 +500,44 @@ class TestProjectsCheckIntegration:
 
         assert result.exit_code == 1
         assert "every accepted increment" not in result.output
+
+
+class TestProjectsHistory:
+    """SIP-0112 E.4.5 (#2709): ``squadops projects history``."""
+
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_each_change_is_a_row_in_order_under_the_current_version(self, mock_get_client):
+        """Bugs caught: the command reading another route than the history's, or a row dropping
+        the version or the actor an operator reads a conflict by."""
+        mock_get_client.return_value = _mock_client(
+            {
+                "project_id": "prj-tally",
+                "record_version": 2,
+                "events": [
+                    {"operation": "register", "record_version": 1, "actor": "owner",
+                     "recorded_at": "2026-12-10T10:00:00Z"},
+                    {"operation": "contribute", "record_version": 2, "actor": "supervisor",
+                     "recorded_at": "2026-12-10T11:00:00Z"},
+                ],
+            }
+        )  # fmt: skip
+
+        result = runner.invoke(app, ["projects", "history", "prj-tally"])
+
+        assert result.exit_code == 0
+        mock_get_client.return_value.get.assert_called_once_with(
+            "/api/v1/projects/prj-tally/history"
+        )
+        assert "prj-tally at record version 2" in result.output
+        assert result.output.index("register") < result.output.index("contribute")
+        assert "supervisor" in result.output
+
+    @patch("squadops.cli.commands.projects._get_client")
+    def test_an_unknown_project_exits_not_found(self, mock_get_client):
+        mock = MagicMock()
+        mock.get.side_effect = CLIError("not found", exit_codes.NOT_FOUND)
+        mock_get_client.return_value = mock
+
+        result = runner.invoke(app, ["projects", "history", "nope"])
+
+        assert result.exit_code == exit_codes.NOT_FOUND
