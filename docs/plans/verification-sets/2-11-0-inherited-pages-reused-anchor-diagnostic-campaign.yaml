@@ -1,0 +1,36 @@
+# The 2.11 inherited-pages demonstration (#3605), pre-registration §3, Campaign 2: a diagnostic, NON-COUNTING by construction: its proposal profile declares the fault proposal_reuses_inherited_anchor (#3606).
+# The goal set it names is the demonstration copy's own, revision 1, held in the deploy.
+project_id: prj-shelfnote-pages-2-11
+objective:
+  statement: "the reused-anchor diagnostic: the first proposal's first answer names an id of a page another Campaign added"
+  measurement: "the proposal task's first answer is returned as anchor_not_unique and its revision is submitted; the Campaign is aborted at the gate"
+  goals:
+    goal_set: prj-shelfnote-pages-2-11
+    revision: 1
+  stop_when: backlog_done
+  allowed_scope:
+    - "backend/**"
+    - "frontend/**"
+    - "tests/**"
+  target_accepted_increments: 1
+  work_class:
+    prd_tier: tier-1
+    attendance: attended
+policy:
+  max_cycles: 2
+  max_elapsed_s: 14400
+  budget_tokens: 8000000
+  max_repair_cycles_per_increment: 1
+  max_retry_cycles_per_increment: 1
+  max_proposal_run_retries: 1
+  max_proposal_revisions: 2
+  max_rejected_proposals_in_row: 3
+  max_unaccepted_increments: 2
+  ruling_bound_s: 7200
+  lease_expiry_s: 3600
+  launch_blocked_interval_s: 300
+  launch_blocked_attempts: 3
+  calibration_profile: campaign-increment-source
+  proposal_profile: campaign-increment-source-reused-anchor
+  squad_profile: full-38-tf
+  plan_gate: tier
