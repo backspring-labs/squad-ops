@@ -143,18 +143,34 @@ def _no_suite_run(monkeypatch):
     )
 
 
-async def _user_prompt(profile: str) -> str:
+#: The file a plan's qa task names on each JavaScript stack: its runner's, as a plan names it.
+_TASK_FILE = {"nextjs_ts": "__tests__/ledger.test.ts", "react_app": "src/__tests__/Ledger.test.jsx"}
+
+
+async def _user_prompt(profile: str, focused: bool = False) -> str:
     """The user message a sample application's ``qa.test`` sends under ``profile``, from
-    ``QATestHandler.handle`` with the shipped prompts."""
+    ``QATestHandler.handle`` with the shipped prompts. ``focused``: a plan's task, as every
+    ``qa.test`` a plan dispatches is (``subtask_focus`` set), which takes the focused prompt."""
     from tests.unit.cycles.test_blueprint_conventions import _context, _first_call
 
     ctx = _context("```python:tests/test_x.py\ndef test_x():\n    assert True\n```\n")
+    task = (
+        {
+            "subtask_focus": "the ledger's settle endpoint",
+            "subtask_description": "Test that an entry can be settled.",
+            "expected_artifacts": [_TASK_FILE.get(profile, "tests/test_ledger.py")],
+            "acceptance_criteria": ["an entry settles"],
+        }
+        if focused
+        else {}
+    )
     await QATestHandler().handle(
         ctx,
         {
             "prd": "Readers can mark a ledger entry as settled.",
             "resolved_config": {"development_profile": profile, "output_validation": False},
             "artifact_contents": {"app/ledger.txt": "settle\n"},
+            **task,
         },
     )
     messages, _ = _first_call(ctx)
@@ -174,15 +190,18 @@ _PY_STACKS = ("pytest", "FastAPI", "TestClient", "requirements.txt", "```python"
         ("python_api", (*_PYTEST_IDIOMS, "TestClient"), _JS_STACKS),
         # #3610's replay: a page's tests written into the task's own .test.ts file, in node
         ("nextjs_ts", ("vitest", "@/app/api", _VITEST_GUARD,
-                       "put the page's tests in a `.test.tsx` file beside it"),
+                       "A page is rendered only in a `.test.tsx`"),
          (*_PY_STACKS, "MemoryRouter")),
         ("react_app", ("vitest", _VITEST_GUARD), (*_PY_STACKS, "Next.js", "@/app/api")),
         ("fullstack_fastapi_react", (*_PYTEST_IDIOMS, "TestClient", "MemoryRouter", "apiFetch"),
          ("Next.js", "@/app/api", "```tsx")),
     ],
 )  # fmt: skip
+@pytest.mark.parametrize("focused", [True, False], ids=["a-plans-task", "a-plan-less-task"])
 @pytest.mark.usefixtures("_no_suite_run")
-async def test_each_stacks_author_is_shown_its_own_runner_and_no_other(profile, own, foreign):
+async def test_each_stacks_author_is_shown_its_own_runner_and_no_other(
+    profile, own, foreign, focused
+):
     """#3147's other half: what left the shared fragment reaches the stack it is true of, and only
     that stack. Bugs caught:
     - a stack's discovery rule or its guarded-loop example dropped in the move, so its author is
@@ -192,8 +211,11 @@ async def test_each_stacks_author_is_shown_its_own_runner_and_no_other(profile, 
       carried them;
     - one stack's idioms copied into another's supplement;
     - the scaffold's pytest harness block (a root ``conftest.py``, ``TestClient(app)``) shown to
-      a vitest stack's author."""
-    sent = await _user_prompt(profile)
+      a vitest stack's author;
+    - the notes shown on the plan-less prompt only: every task a plan dispatches takes the
+      focused prompt, and #3610's replay found that path showed none of them, so the split took
+      the stack's rules out of every live prompt and put them back in none."""
+    sent = await _user_prompt(profile, focused)
 
     assert [word for word in own if word not in sent] == []
     assert [word for word in foreign if word in sent] == []

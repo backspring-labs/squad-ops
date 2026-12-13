@@ -56,8 +56,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   alternative, discovery by the runner's convention, declared dependencies, isolation and scope. Each stack's
   idioms, discovery and worked example are in its development profile's test notes, which only that stack's author
   is sent: pytest's discovery and the guarded loop in Python for the pytest stacks, the guarded loop in vitest's
-  terms for the vitest stacks, and the full-stack scaffold's frontend harness rules for that stack. The scaffold's
-  `conftest.py` harness block is sent only to a stack whose suite pytest runs. A product's own repository keeps its
+  terms for the vitest stacks, and the full-stack scaffold's frontend harness rules for that stack. The notes reach a
+  plan's focused `qa.test` (every task a plan dispatches) as well as a plan-less one; the focused prompt showed no
+  stack's notes before (#3619). The Next.js notes add that a `.test.ts` runs in node and a page is rendered only in a
+  `.test.tsx`. The scaffold's `conftest.py` harness block is sent only to a stack whose suite pytest runs. A product's own repository keeps its
   conventions in the notes' place, so its author is given the guarded-loop rule without a worked example.
 - **A place's map shows what each text label reads at each state, redacted** (#3480 part 1, SIP-0117 R5.57). A
   proposer was shown only that two labels hold text, and named the one with words and no number. The map program

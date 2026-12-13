@@ -103,7 +103,17 @@ async def _composed(inputs: dict, profile: str = _PROFILE):
 def _shown_section(prompt: str) -> str | None:
     if "### Source Artifacts to Test\n" not in prompt:
         return None
-    return prompt.split("### Source Artifacts to Test\n", 1)[1].split("\nProduce ONLY", 1)[0]
+    section = prompt.split("### Source Artifacts to Test\n", 1)[1]
+    # #3147: the stack's notes follow the files on a sample application's focused prompt.
+    return section.split("\n### This stack's tests", 1)[0].split("\nProduce ONLY", 1)[0]
+
+
+def _without_stack_notes(prompt: str) -> str:
+    """``prompt`` without the stack's notes section a focused prompt shows (#3147)."""
+    head, found, rest = prompt.partition("\n### This stack's tests\n")
+    if not found:
+        return prompt
+    return head + "\nProduce ONLY" + rest.split("\nProduce ONLY", 1)[1]
 
 
 def _section_names(section: str) -> list[str]:
@@ -185,7 +195,12 @@ async def test_a_products_prompt_shows_what_it_showed_and_its_suite_runs_on_its_
 
     sample_prompt, product_prompt = await _composed(sample), await _composed(product)
 
-    assert product_prompt.user_prompt == sample_prompt.user_prompt
+    # #3147: a sample application's focused prompt shows its stack's notes, and a product's,
+    # whose repository shows its own conventions, doesn't (as on the monolithic path, H.29).
+    notes = "\n### This stack's tests\n"
+    assert notes not in product_prompt.user_prompt
+    assert (notes in sample_prompt.user_prompt) is bool(path)
+    assert product_prompt.user_prompt == _without_stack_notes(sample_prompt.user_prompt)
     assert qa_test_prompt_contents(product) == qa_test_prompt_contents(sample)
     assert list(product_prompt.run_tree) == [
         *_SUITE_TREE[:4],

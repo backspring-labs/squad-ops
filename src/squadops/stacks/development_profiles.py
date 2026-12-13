@@ -646,9 +646,9 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
             # #3147's replay (#3610): with the shared fragment's jsdom paragraph gone, a page's
             # tests were written into the task's own .test.ts file twice in nine, and failed there.
             "A `.test.ts` file runs in node, where `document` is not defined; a `.test.tsx` "
-            "runs in jsdom. So when your task names a `.test.ts` file and you also test a "
-            "page, put the page's tests in a `.test.tsx` file beside it, never in the "
-            "`.test.ts`.\n\n"
+            "runs in jsdom. A page is rendered only in a `.test.tsx`. When every file your "
+            "task names is a `.test.ts`, test what the page shows through the route "
+            "handlers it calls, and never render it there.\n\n"
             "Emit each file as a fenced code block with the language and path separated by a "
             "colon:\n"
             "```typescript:__tests__/runs.test.ts\n\n"
