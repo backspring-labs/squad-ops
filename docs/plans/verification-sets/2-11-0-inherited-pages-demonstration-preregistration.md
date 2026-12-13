@@ -22,9 +22,10 @@ nothing about a rate.
 
 ## 2. The fixture
 
-- **The Project** is a demonstration copy, `prj-inherited-pages-demo`: a private repository holding `z_shelfnote` at
-  its integrated commit, registered as its own Project, validated, configured and baselined as any registered
-  product is. `z_shelfnote` is the one Project on the Spark's deploy whose start serves a frontend.
+- **The Project** is a demonstration copy, `prj-shelfnote-pages-2-11`: the private repository
+  `z_shelfnote-pages-2-11`, holding `z_shelfnote` at its integrated commit, registered as its own Project,
+  validated, configured and baselined as any registered product is. The name follows the owner's word of
+  2026-12-13 (the products' `z_` pattern, as a derivative of the product's name) and the 2.10 copies' precedent. `z_shelfnote` is the one Project on the Spark's deploy whose start serves a frontend.
 - **Why a copy.** The product's goal set rules its frontend and pages out of scope, and that is the product owner's
   direction. The demonstration needs an increment that adds a page, and a merge of it. Neither belongs in the
   product.
