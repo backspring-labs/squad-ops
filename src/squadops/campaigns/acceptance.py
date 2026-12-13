@@ -98,6 +98,10 @@ class DiscriminationReason(StrEnum):
     FAILS_ON_CANDIDATE = "fails_on_candidate"
     #: §24ci (a): on a product's runner that names no test one by one, discrimination is unread.
     NO_TEST_ID_READER = "no_test_id_reader"
+    #: #3169 (§24fe): every test of the file failed on the baseline only in its setup, the baseline
+    #: lacks a module the approved footprint adds, and on the candidate every test ran and passed.
+    #: Met: the module's absence is the intended reason, on every stack.
+    ADDED_MODULE_ABSENT = "added_module_absent_on_baseline"
 
 
 #: The reasons a criterion's discrimination couldn't be read at all: blocked, never unmet.
@@ -191,11 +195,26 @@ def _intended(reading: FindingsReading) -> set[str]:
     }
 
 
+def _setup_only(reading: FindingsReading) -> bool:
+    """Whether every failing key of ``reading`` is a setup failure that was read as one: an
+    ``ERROR`` key, or a ``FAILED`` key whose class was read and is a setup class. A ``FAILED`` key
+    whose class wasn't read may be an assertion, so it is never read as setup."""
+    # deferred (pair): squadops.sandbox imports this package at load (its API's seed plan)
+    from squadops.sandbox.findings import ERROR
+
+    setup = SETUP_CLASSES.get(reading.reader, frozenset())
+    return bool(reading.counts) and all(
+        key.startswith(f"{ERROR} ") or reading.classes.get(key) in setup for key in reading.counts
+    )
+
+
 def discrimination_on_runner(
     criterion_id: str,
     test_ids: str | None,
     baseline: FindingsReading | None,
     candidate: FindingsReading | None,
+    *,
+    absent_added: tuple[str, ...] = (),
 ) -> Discrimination:
     """§8.2 for one new criterion on a product's own runner: its test file run alone on the
     baseline-evaluator overlay and on the candidate, each read by ``test_ids``, the runner's
@@ -214,7 +233,14 @@ def discrimination_on_runner(
       (``_intended``) and its id is among the candidate's passes. A pass is never credited by a
       test's absence among the failures: a test generated from the product's data
       (``parametrize`` over ``product.rules()``) the candidate's change renamed is collected under
-      another id, and the one the baseline failed never ran. It reads not run."""
+      another id, and the one the baseline failed never ran. It reads not run.
+    - **A module the change adds** (#3169, §24fe): when every baseline failure is in setup and
+      ``absent_added`` names the files the approved footprint adds that the baseline lacks and the
+      candidate holds, the absence is the intended reason, on every stack: met, as
+      ``added_module_absent_on_baseline``, when the candidate ran every test of the file and each
+      one passed. It is read from the footprint and the two trees, never from the test's text.
+      Nothing else of a setup failure changes: one with no added module is still
+      ``only_setup_failures``."""
     # deferred (pair): squadops.sandbox imports this package at load (its API's seed plan)
     from squadops.sandbox.findings import FAILED, comparable
 
@@ -236,6 +262,8 @@ def discrimination_on_runner(
             candidate_passed=not candidate.counts,
         )
     intended = _intended(baseline)
+    if not intended and absent_added and _setup_only(baseline):
+        return _added_module_absent(criterion_id, candidate, absent_added)
     if not intended:
         return Discrimination(criterion_id, False, DiscriminationReason.ONLY_SETUP_FAILURES)
     passes = candidate.passing or frozenset()
@@ -249,6 +277,38 @@ def discrimination_on_runner(
         return Discrimination(criterion_id, False, reason)
     tests = tuple(sorted(key.removeprefix(f"{FAILED} ") for key in passing))
     return Discrimination(criterion_id, True, DiscriminationReason.DISCRIMINATES, tests)
+
+
+def _added_module_absent(
+    criterion_id: str, candidate: FindingsReading, absent_added: tuple[str, ...]
+) -> Discrimination:
+    """§24fe's case, once the baseline failed only in setup: met when the candidate ran its tests,
+    failed none and names each pass; otherwise what the candidate's reading shows."""
+    adds = ", ".join(absent_added)
+    if candidate.counts:
+        return Discrimination(
+            criterion_id,
+            False,
+            DiscriminationReason.FAILS_ON_CANDIDATE,
+            detail=f"it couldn't load on the baseline, which lacks {adds}, and fails on the candidate",
+        )
+    if not candidate.passing:
+        return Discrimination(
+            criterion_id,
+            False,
+            DiscriminationReason.NOT_RUN,
+            detail="the candidate's run names no passing test",
+        )
+    return Discrimination(
+        criterion_id,
+        True,
+        DiscriminationReason.ADDED_MODULE_ABSENT,
+        tuple(sorted(candidate.passing)),
+        detail=(
+            f"its tests couldn't load on the baseline, which lacks {adds} the change adds, and "
+            "every one passed on the candidate"
+        ),
+    )
 
 
 # =============================================================================

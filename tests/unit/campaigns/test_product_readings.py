@@ -130,6 +130,7 @@ async def _evaluated(sandbox, monkeypatch, readings):  # noqa: F811
     monkeypatch.setattr(mod, "frozen_bundle_contents", AsyncMock(return_value={}))
     monkeypatch.setattr(mod, "frozen_criteria_from", lambda *_a: [])
     monkeypatch.setattr(mod, "requested_routes", lambda _c: ())
+    monkeypatch.setattr(mod, "approved_footprint", lambda _c: ())
     monkeypatch.setattr(mod, "routes_blocked", lambda *_a: SimpleNamespace(results=(), record=[]))
     monkeypatch.setattr(mod, "evaluate_on_runner", AsyncMock(return_value=("ev", [])))
     monkeypatch.setattr(mod, "evaluation_document", lambda *_a, **_k: {"verdict": "accepted"})

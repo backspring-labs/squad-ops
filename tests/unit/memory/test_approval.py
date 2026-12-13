@@ -86,6 +86,7 @@ def _approve(
         "revisions": revisions,
         "approvals": approvals,
         "now": now,
+        "open_items": (),
     }
     return approve(revision, **{**fields, **kw})
 

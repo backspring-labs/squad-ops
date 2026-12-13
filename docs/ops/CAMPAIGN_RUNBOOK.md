@@ -53,6 +53,19 @@ squadops campaigns delegate <campaign_id> --reason "<why>" --source-ref <the con
 Until then each of those acts answers `403 NOT_DELEGATED`, naming this command. The grant needs `campaigns:control`,
 so the supervisor can't run it. The control log shows it as `goal_delegation_granted`.
 
+**Take a delivered item out of the goal set before the next Campaign on it** (#3613). A Campaign derives each
+backlog item's status from its own log, so it doesn't know what an earlier Campaign delivered: `accepted (carried)`
+is not built (SIP-0115's ledger). Started on a goal set nobody revised, it proposes the delivered item again, even
+on a tree that holds the work. Once an item's contribution is merged, write the next revision without it:
+
+```bash
+squadops goals show <project_id> > goal-set.yaml     # remove the delivered item from `backlog`
+squadops goals edit <project_id> --file goal-set.yaml --reason "<the item, the Campaign and the merge commit>"
+```
+
+Then name that revision in the next Campaign's definition. `squadops campaigns backlog <campaign_id>` shows the item
+a Campaign will take next.
+
 **The operator reports on a goal set without any grant** (SIP-0115 §5.7, §10d). Its assessment of an expected result is
 `POST /api/v1/projects/{id}/goal-set/assessments`, on a live or a completed Campaign, and it decides nothing. How each
 result stands is `GET /api/v1/campaigns/{id}/assessments`, which the console shows. Read that first and send its `log_seq`

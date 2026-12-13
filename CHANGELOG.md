@@ -6,6 +6,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A lesson's approval is refused for a literal answer to an open goal item** (#3297's first ask, SIP-0110 §5ba). On
+  2026-11-27 a project's one approved lesson ended in a worked example that was an open item's passing check, down to
+  its values, and every proposal on that item was handed it. An approval now reads the revision's text against the
+  open items of its project's goal set: the latest revision's backlog, less what a Campaign accepted. It is refused with
+  a 422 naming each answer and its item when the text carries either of these:
+  - a quoted or code-spanned string, or a number of two digits or more, that the item's own text carries;
+  - the endpoint or route an expected result the item serves is observed at.
+
+  A principle stated in words matches nothing.
 - **A Project's history** (#2709, SIP-0112 E.4.5, its first part): `GET /api/v1/projects/{id}/history` and
   `squadops projects history` read every change the Project's record took, oldest first: the operation, the record
   version it left, the actor, the time and the key it was asked under. The events were written append-only since
@@ -38,6 +47,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     either name can't be read returns nothing.
   - **Moving values:** the text is never part of a value's identity, the map's check or its cache key, so a running
     clock is one value.
+- **A module the change adds, absent on the baseline, is the intended reason on every stack** (#3169, SIP-0109
+  §24fe). A new criterion's test for a module the change adds can't load on the baseline, and each stack needed its
+  own way round that. On a product's own runner, a criterion whose every baseline failure is in setup, where the
+  approved footprint adds files the baseline lacks, is now met as `added_module_absent_on_baseline` once every test
+  passed on the candidate, on pytest, vitest and Luau alike, read from the footprint and the trees and never from the
+  test's text. pytest's findings reader (v2) reads a run its collection errors stopped (exit 2), so a test that
+  imports the module at its top is read rather than refused; a file that can't import when the change adds no
+  module now reads `only_setup_failures` (unmet, with its reason) rather than `not_run`.
 - **A proposal is held against the pages other Campaigns of its product added** (#2997, SIP-0109 §24fa). The
   accepted-page inventory was one Campaign's, so a second Campaign on a product could reuse the anchor of a page an
   earlier one added, and a page its build never made would read held where the app's fallback renders the earlier

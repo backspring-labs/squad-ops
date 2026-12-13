@@ -562,15 +562,17 @@ async def judged(sandbox, cycle, vault, delivery) -> dict:
 _BUILT = {VIEW: SEARCH_VIEW, P1: THROUGH_THE_LOADER, P2: IMPORTING_THE_VIEW}
 
 
-async def test_through_the_loader_a_page_the_change_adds_discriminates_and_an_import_does_not(
+async def test_a_page_the_change_adds_discriminates_through_the_loader_or_an_import(
     sandbox,
 ):
     """The wiring, at the evaluator delivery calls: the change request the rails placed, the
     candidate delivery composes, each criterion's file run on the accepted tree and the candidate.
-    P1 fails on the accepted tree at its anchor's assertion and passes on the candidate; P2, which
-    imports the view, still reads ``only_setup_failures`` (§24ci (a) unchanged). P1's bundle
-    carries the loader as the framework wrote it, and the accepted tree's overlay ran it with the
-    loader and without the view."""
+    P1 fails on the accepted tree at its anchor's assertion and passes on the candidate. P2 imports
+    the view, which the change adds and the accepted tree lacks: since #3169 (SIP-0109 §24fe) that
+    absence is the intended reason, read from the approved footprint, so P2 is met as
+    ``added_module_absent_on_baseline`` and names the view (it read ``only_setup_failures`` before,
+    and the loader was the only way to write it). P1's bundle carries the loader as the framework
+    wrote it, and the accepted tree's overlay ran it with the loader and without the view."""
     vault = _Vault()
     cycle = increment(vault, proposed())
 
@@ -578,11 +580,12 @@ async def test_through_the_loader_a_page_the_change_adds_discriminates_and_an_im
     document = await judged(sandbox, cycle, vault, delivery)
 
     assert delivery.changes[LOADER] == page_loader_source(LOADER).encode()
-    assert [(d["criterion_id"], d["reason"]) for d in document["discriminations"]] == [
-        ("P1", "discriminates"),
-        ("P2", "only_setup_failures"),
+    assert [(d["criterion_id"], d["met"], d["reason"]) for d in document["discriminations"]] == [
+        ("P1", True, "discriminates"),
+        ("P2", True, "added_module_absent_on_baseline"),
     ]
-    assert "criterion P2: only_setup_failures" in document["unmet"]
+    assert VIEW in document["discriminations"][1]["detail"]
+    assert document["unmet"] == []
     bundle = document["new_bundles"]["P1"]
     assert sorted(bundle["files"]) == sorted(
         [P1, LOADER, "frontend/vite.config.js", "frontend/src/test-setup.js"]
