@@ -6,6 +6,18 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The authoring replay compares two code copies on the same stored inputs** (#3615).
+  `run_authoring_replay.py --source-tree <checkout>` tests a change to the code that builds a prompt (a fragment, a
+  profile's notes, a handler's framing), which the instrument could not hold: it counted a case valid only when its
+  rebuilt prompt was the capture's. The arms are the deploy's code and the checkout's `src/` and `adapters/`, laid
+  beside it in the role's container.
+  - Before any model call: the checkout must be committed, each arm must have loaded the code it names, and each
+    case's first prompt is built in both arms and the digests compared. `--prompts-only` stops there.
+  - A case whose prompt is the same in both arms is not authored. On 2026-12-13 a fix to #3610 changed a note no
+    focused task was shown; nine generations sent the same prompt and read as "the fix doesn't work".
+  - Each changed case is authored in both arms by its own handler, every model call seeded from the generation
+    (`seed + 1000 × generation + call`), the same in both arms.
+  - `--records-dir` puts the experiment's directory outside the repository, for a case from a private product.
 - **The plan's authoring is counted** (#950, SIP-0093 §15f, 93.4's telemetry). When the plan gate stores the review
   packet, it emits `workload.plan_authored` from the plan's merge decisions. The metrics bridge counts:
   - `plan_authoring_total` by mode, reason and completeness, which gives the degraded sole-author rate;
