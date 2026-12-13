@@ -1571,10 +1571,14 @@ class QATestHandler(_CycleTaskHandler):
         )
         outputs["scaffold_evidence"] = summary.to_dict()
 
-    def _build_focused_prompt(self, inputs: dict[str, Any]) -> str:
+    def _build_focused_prompt(self, inputs: dict[str, Any], stack_notes: str = "") -> str:
         """Build a focused prompt for manifest-driven QA subtasks (SIP-0086).
 
         RC-6: When subtask_focus is present, this path is used exclusively.
+
+        ``stack_notes`` is the stack's test notes (its development profile's test supplement,
+        #3147), shown before the closing directive as the monolithic prompt shows them. Every
+        plan's ``qa.test`` takes this path, and the shared fragment states no stack's runner.
         """
         prd = inputs.get("prd", "")
         focus = inputs["subtask_focus"]
@@ -1620,6 +1624,9 @@ class QATestHandler(_CycleTaskHandler):
             for name, content in artifact_contents.items():
                 lang = fence_language(name)
                 parts.append(f"**{name}:**\n```{lang}\n{content}\n```\n")
+
+        if stack_notes.strip():
+            parts.append(f"\n### This stack's tests\n\n{stack_notes.strip()}\n")
 
         # The "ONLY" clause is the direct negation of fill mode: it forbids emitting
         # anything but the authored file, and the fill appendix is appended AFTER it.
@@ -1936,7 +1943,17 @@ class QATestHandler(_CycleTaskHandler):
         retake_offered: dict[str, int] = {}
         # SIP-0086 RC-6: focused prompt path for manifest-driven subtasks
         if inputs.get("subtask_focus") is not None:
-            user_prompt = self._build_focused_prompt(inputs)
+            # #3147: the stack's runner, discovery and worked example are its notes, and the
+            # shared fragment states none. A product's own repository shows its conventions
+            # instead, as on the monolithic path (SIP-0112 H.29).
+            user_prompt = self._build_focused_prompt(
+                inputs,
+                stack_notes=(
+                    ""
+                    if product_conventions_template(inputs)
+                    else capability.test_prompt_supplement
+                ),
+            )
             behavior_section = await self._behavior_contract_section(context, inputs)
             if behavior_section:
                 user_prompt = f"{user_prompt}\n{behavior_section}"
@@ -2552,7 +2569,9 @@ class QATestHandler(_CycleTaskHandler):
                     lang = fence_language(path)
                     source_parts.append(f"\n### {path}\n```{lang}\n{code}\n```\n")
                 variables["source_files"] = "\n".join(source_parts)
-            if not source_backed(task_inputs):
+            # #3147: the harness block is a pytest scaffold's (a root conftest.py and its
+            # ``client`` fixture); a vitest stack's author is shown its own harness in its notes.
+            if not source_backed(task_inputs) and capability.runs_pytest:
                 harness = await renderer.render("request.qa_test_scaffold_harness_block", {})
                 variables["scaffold_harness_section"] = harness.content
             repository = await source_repository_section(

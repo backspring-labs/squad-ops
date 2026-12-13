@@ -26,15 +26,23 @@ _FRAGMENT = (
 ).read_text(encoding="utf-8")
 
 
-def test_the_execution_environment_rule_exists_and_covers_both_stacks():
+def _supplement(profile: str) -> str:
+    from squadops.stacks.development_profiles import DEVELOPMENT_PROFILES
+
+    return DEVELOPMENT_PROFILES[profile].test_prompt_supplement
+
+
+def test_the_execution_environment_rule_exists_and_each_stack_names_its_in_process_idiom():
     """The one sentence that would have prevented roll 14: no application server is
-    running during test execution, on any stack — with the in-process alternative
-    named for each stack, so the prohibition comes with a replacement strategy."""
+    running during test execution, on any stack. Since #3147 the in-process alternative is
+    named in each stack's own notes, so the prohibition still comes with a replacement
+    strategy, in the runner's terms."""
     assert "## Execution Environment (hard rule)" in _FRAGMENT
-    assert "No application server is\nrunning during test execution" in _FRAGMENT.replace("**", "")
-    # stack #1's in-process client and stack #2's handler-import pattern
-    assert "TestClient" in _FRAGMENT
-    assert "from '@/app/api/runs/route'" in _FRAGMENT
+    assert "No application server\nis running during test execution" in _FRAGMENT.replace("**", "")
+    # stack #1's in-process client and stack #2's handler-import pattern, each on its own stack
+    assert "TestClient" in _supplement("python_api")
+    assert "TestClient" in _supplement("fullstack_fastapi_react")
+    assert "from '@/app/api/runs/route'" in _supplement("nextjs_ts")
 
 
 def test_the_execution_rule_precedes_the_discovery_contract():
@@ -44,16 +52,19 @@ def test_the_execution_rule_precedes_the_discovery_contract():
     assert _FRAGMENT.index("## Execution Environment") < _FRAGMENT.index("## Discovery Contract")
 
 
-def test_the_pytest_discovery_rule_is_scoped_to_python_workspaces():
-    """The old fragment stated 'Backend tests MUST be Python pytest files' as a
-    universal hard rule — nonsense on a single-tree TypeScript workspace, and
-    contradicting the stack-2 supplement in the same prompt. The rule must be
-    conditioned on the workspace shape, and the TypeScript branch must exist."""
-    conditioned = _FRAGMENT.index("When the workspace declares Python dependency manifests")
-    pytest_rule = _FRAGMENT.index("MUST be Python pytest files")
-    assert conditioned < pytest_rule
-
-    assert "single TypeScript application" in _FRAGMENT
+@pytest.mark.parametrize(
+    ("profile", "pytest_rule"),
+    [("python_cli", True), ("python_api", True), ("fullstack_fastapi_react", True),
+     ("nextjs_ts", False), ("react_app", False), ("node_vitest", False)],
+)  # fmt: skip
+def test_the_pytest_discovery_rule_reaches_only_a_pytest_stack(profile, pytest_rule):
+    """The old fragment stated 'Backend tests MUST be Python pytest files' as a universal hard
+    rule (roll 14), then as a rule conditioned on the workspace's shape, shown to every stack
+    (#3147). It is now said only to a stack whose suite pytest runs, and the TypeScript stack
+    states its own collection rule."""
+    assert ("pytest collects only files named `test_*.py`" in _supplement(profile)) is pytest_rule
+    assert "pytest" not in _FRAGMENT
+    assert "The runner collects nothing else." in _supplement("nextjs_ts")
 
 
 class TestFillModeBriefInstructions:
@@ -169,7 +180,7 @@ class TestACriterionTestAssertsSomething:
     test reads the prompt as it is assembled or rendered for the live task, not the file alone, so
     the guidance can't be cut from what the model is shown."""
 
-    def test_the_qa_task_shows_a_non_empty_check_before_the_loop_on_both_stacks(self):
+    def test_the_qa_task_states_the_rule_and_each_stack_shows_the_check_before_the_loop(self):
         from adapters.prompts.factory import create_prompt_repository
         from squadops.prompts.assembler import PromptAssembler
 
@@ -178,11 +189,17 @@ class TestACriterionTestAssertsSomething:
         )
         text = prompt.content
         rule = text.index("A criterion's test asserts on something it has made sure is there")
-        js_guard = text.index("assert.ok(orders.length > 0", rule)
-        assert js_guard < text.index("for (const order of orders)", rule)
-        py_guard = text.index('assert orders, "the fixture yields orders"', rule)
-        assert py_guard < text.index('assert all(order["status"]', rule)
-        assert "Read the fixture the suite provides" in text[rule:js_guard]
+        assert "Read the fixture the suite provides" in text[rule:]
+        assert "assert the\n  collection holds what the case needs before looping" in text[rule:]
+        # #3147: the worked example is each stack's own, in its runner's terms
+        for profile in ("python_cli", "python_api", "fullstack_fastapi_react"):
+            shown = _supplement(profile)
+            guard = shown.index('assert orders, "the fixture yields orders"')
+            assert guard < shown.index('assert all(order["status"]')
+        for profile in ("nextjs_ts", "react_app", "node_vitest"):
+            shown = _supplement(profile)
+            guard = shown.index("expect(orders.length).toBeGreaterThan(0)")
+            assert guard < shown.index("for (const order of orders)")
 
     async def test_a_qa_repair_keeps_the_suites_fixture_and_guards_its_loops(self):
         from adapters.prompts.factory import create_prompt_asset_source

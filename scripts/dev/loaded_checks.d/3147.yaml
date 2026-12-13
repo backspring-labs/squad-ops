@@ -1,0 +1,13 @@
+# The MacBook lane's 2.11 fix for #3147, read on the running deploy.
+checks:
+  - id: "3147-qa-prompt-split-by-stack"
+    what: the QA agent's qa.test system prompt names no stack's runner, a pytest stack's notes carry pytest's discovery and guarded loop and no vitest, a vitest stack's the reverse, and only a pytest stack is shown the conftest harness block (#3147)
+    container: squadops-eve
+    code: |
+      from adapters.prompts.factory import create_prompt_repository
+      from squadops.prompts.assembler import PromptAssembler
+      from squadops.stacks.development_profiles import DEVELOPMENT_PROFILES as D
+      own = PromptAssembler(create_prompt_repository("filesystem")).assemble("qa", "agent_start", task_type="qa.test").content
+      py, ts = D["python_api"].test_prompt_supplement, D["nextjs_ts"].test_prompt_supplement
+      print(any(w in own for w in ("pytest", "vitest", "TestClient", "MemoryRouter")), "pytest collects only" in py, "vitest" in py, "toBeGreaterThan(0)" in ts, "pytest" in ts, D["python_api"].runs_pytest, D["nextjs_ts"].runs_pytest)
+    expect: "False True False True False True False"

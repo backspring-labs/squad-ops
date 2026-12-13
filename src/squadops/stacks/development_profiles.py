@@ -129,6 +129,12 @@ class DevelopmentProfile:
     #: what the selected squad's agents carry, and nothing here reaches an agent.
     requires: tuple[ResponsibilityRequirement, ...] = ()
 
+    @property
+    def runs_pytest(self) -> bool:
+        """Whether this stack's suite, or its backend's, is pytest's (#3147): what a scaffold's
+        pytest harness block, a root ``conftest.py`` and its ``client`` fixture, is true of."""
+        return self.test_framework in (TEST_FRAMEWORK_PYTEST, TEST_FRAMEWORK_BOTH)
+
 
 #: What a product's source and tests look like when no blueprint says (SIP-0112 H.26). The product's
 #: runners decide what is collected. These are the vocabulary a profile must still state.
@@ -149,6 +155,63 @@ _NODE_TEST_PATTERNS = tuple(
     for ext in ("js", "jsx", "mjs", "cjs", "ts", "tsx")
 )
 _PYTHON_TEST_PATTERNS = ("test_*.py", "*_test.py")
+
+# ---------------------------------------------------------------------------
+# What each stack's suite author is shown of its runner (#3147)
+# ---------------------------------------------------------------------------
+# The shared ``qa.test`` fragment states the rules that hold on every stack; a stack's idioms,
+# discovery and examples are its own, here. Single-sourced, since several stacks share a runner.
+
+#: pytest's discovery, where a stack's suite (or its backend's) is pytest.
+_PYTEST_DISCOVERY = (
+    "pytest collects only files named `test_*.py` (e.g. `tests/test_api.py`), and the suite is "
+    "run with `pytest .` from the workspace root: a file named any other way, or written in "
+    "another language, is invisible to it, and the run collects zero tests."
+)
+
+#: A criterion's test checks the collection is there before it loops over it (#2933), in pytest.
+_NON_EMPTY_BEFORE_LOOP_PYTEST = (
+    "A criterion's test asserts the collection holds what the case needs before it loops over "
+    "it, reading the fixture the suite provides:\n"
+    "```python\n"
+    'orders = handle(load_fixture("orders.json"))["orders"]\n'
+    'assert orders, "the fixture yields orders"  # a loop over none asserts nothing\n'
+    'assert all(order["status"] == "held" for order in orders)\n'
+    "```"
+)
+
+#: The same, in vitest's terms.
+_NON_EMPTY_BEFORE_LOOP_VITEST = (
+    "A criterion's test asserts the collection holds what the case needs before it loops over "
+    "it, reading the fixture the suite provides:\n"
+    "```javascript\n"
+    "const { orders } = handle(readFixture('orders.json'))\n"
+    "expect(orders.length).toBeGreaterThan(0)  // a loop over none asserts nothing\n"
+    "for (const order of orders) expect(order.status).toBe('held')\n"
+    "```"
+)
+
+#: The React (Vite) frontend's tests in the full-stack scaffold, which seeds their harness.
+_SCAFFOLDED_REACT_FRONTEND_TESTS = (
+    "Frontend tests, when `frontend/package.json` declares a `test` script, are `*.test.jsx` "
+    "files under `frontend/src/__tests__/`, run with `vitest run` in jsdom. The workspace seeds "
+    "a frozen harness proof (`harness.test.jsx`) and setup file (`src/test-setup.js`, which "
+    "registers the jest-dom matchers): follow the harness, rendering components inside a "
+    "`MemoryRouter`, and write NEW test files beside it, never editing those two. jsdom has no "
+    "server, so mock the workspace's `apiFetch` (from `frontend/src/api.js`) rather than calling "
+    "`fetch`. A view that reads a route parameter (`useParams`) is rendered at a URL that carries "
+    "it, through a route that declares it; rendered bare, the parameter is `undefined` and the "
+    "view fetches `/runs/undefined`:\n"
+    "```jsx\n"
+    "render(\n"
+    "  <MemoryRouter initialEntries={['/runs/r1']}>\n"
+    "    <Routes>\n"
+    '      <Route path="/runs/:run_id" element={<RunDetail />} />\n'
+    "    </Routes>\n"
+    "  </MemoryRouter>,\n"
+    ")\n"
+    "```"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -209,7 +272,8 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
             "You are generating pytest test files. "
             "Emit each file as a fenced code block: ```python:<path>\n"
             "Paths must be clean relative paths like tests/test_module.py — "
-            "no colons, no spaces, no extra metadata after the path."
+            "no colons, no spaces, no extra metadata after the path.\n\n"
+            f"{_PYTEST_DISCOVERY}\n\n{_NON_EMPTY_BEFORE_LOOP_PYTEST}"
         ),
         source_filter=(".py",),
         test_file_patterns=("test_*.py", "*_test.py"),
@@ -252,10 +316,12 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
         test_framework=TEST_FRAMEWORK_PYTEST,
         test_prompt_supplement=(
             "You are generating pytest test files for a FastAPI application. "
-            "Use httpx.AsyncClient or fastapi.testclient.TestClient for endpoint tests. "
+            "Use httpx.AsyncClient or fastapi.testclient.TestClient for endpoint tests: they "
+            "call the app object in-process, with no server. "
             "Emit each file as a fenced code block: ```python:<path>\n"
             "Paths must be clean relative paths like tests/test_api.py — "
-            "no colons, no spaces, no extra metadata after the path."
+            "no colons, no spaces, no extra metadata after the path.\n\n"
+            f"{_PYTEST_DISCOVERY}\n\n{_NON_EMPTY_BEFORE_LOOP_PYTEST}"
         ),
         source_filter=(".py",),
         test_file_patterns=("test_*.py", "*_test.py"),
@@ -296,7 +362,8 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
             "Use @testing-library/react for component tests. "
             "Emit each file as a fenced code block: ```javascript:<path>\n"
             "Paths must be clean relative paths like src/__tests__/App.test.jsx — "
-            "no colons, no spaces, no extra metadata after the path."
+            "no colons, no spaces, no extra metadata after the path.\n\n"
+            f"{_NON_EMPTY_BEFORE_LOOP_VITEST}"
         ),
         source_filter=(".js", ".jsx"),
         test_file_patterns=(
@@ -404,8 +471,10 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
         test_prompt_supplement=(
             "You are generating test files for a fullstack application.\n\n"
             "For backend (Python/FastAPI): generate pytest test files. "
-            "Use httpx.AsyncClient or fastapi.testclient.TestClient for endpoint tests. "
-            "Place tests in backend/tests/ (e.g., backend/tests/test_api.py).\n\n"
+            "Use httpx.AsyncClient or fastapi.testclient.TestClient for endpoint tests: they "
+            "call the app object in-process, with no server. "
+            "Place tests in backend/tests/ (e.g., backend/tests/test_api.py). "
+            f"{_PYTEST_DISCOVERY} Never write the backend's tests in JavaScript.\n\n"
             "For frontend (React/Vite): generate vitest test files ONLY if "
             "`vitest` appears in the frontend package.json devDependencies. "
             "Use component-test libraries (e.g. @testing-library/react) ONLY "
@@ -420,7 +489,8 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
             "```python:backend/tests/test_api.py\n"
             "```javascript:frontend/src/__tests__/App.test.jsx\n\n"
             "Paths must be clean relative paths — no colons in the path, "
-            "no spaces, no extra metadata after the path."
+            "no spaces, no extra metadata after the path.\n\n"
+            f"{_SCAFFOLDED_REACT_FRONTEND_TESTS}\n\n{_NON_EMPTY_BEFORE_LOOP_PYTEST}"
         ),
         source_filter=(".py", ".js", ".jsx"),
         test_file_patterns=(
@@ -572,11 +642,18 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
             "Place tests in __tests__/ with a .test.ts suffix, e.g. "
             "__tests__/runs.test.ts, or .test.tsx for a suite that renders a page or a "
             "component with JSX, e.g. __tests__/run-detail.test.tsx. The runner collects "
-            "nothing else.\n\n"
+            "nothing else.\n"
+            # #3147's replay (#3610): with the shared fragment's jsdom paragraph gone, a page's
+            # tests were written into the task's own .test.ts file twice in nine, and failed there.
+            "A `.test.ts` file runs in node, where `document` is not defined; a `.test.tsx` "
+            "runs in jsdom. A page is rendered only in a `.test.tsx`. When every file your "
+            "task names is a `.test.ts`, test what the page shows through the route "
+            "handlers it calls, and never render it there.\n\n"
             "Emit each file as a fenced code block with the language and path separated by a "
             "colon:\n"
             "```typescript:__tests__/runs.test.ts\n\n"
-            "Paths must be clean relative paths — no colons, no spaces."
+            "Paths must be clean relative paths — no colons, no spaces.\n\n"
+            f"{_NON_EMPTY_BEFORE_LOOP_VITEST}"
         ),
         source_filter=(".ts", ".tsx"),
         test_file_patterns=("*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx"),
@@ -617,7 +694,10 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
         file_structure_guidance="",
         example_structure="",
         test_framework=TEST_FRAMEWORK_PRODUCT_RUNNER,
-        test_prompt_supplement="You are generating vitest test files, in JavaScript or TypeScript.",
+        test_prompt_supplement=(
+            "You are generating vitest test files, in JavaScript or TypeScript.\n\n"
+            f"{_NON_EMPTY_BEFORE_LOOP_VITEST}"
+        ),
         source_filter=_NODE_SOURCE_EXTENSIONS,
         test_file_patterns=_NODE_TEST_PATTERNS,
         collected_test_patterns=_NODE_TEST_PATTERNS,
