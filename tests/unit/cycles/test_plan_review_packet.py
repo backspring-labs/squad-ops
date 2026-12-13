@@ -197,3 +197,54 @@ def test_the_authoring_facts_are_read_from_the_merge_decisions():
     unread = authoring_facts(None)
     assert unread["authoring_mode"] == "unread" and "wrote no merge_decisions.yaml" in unread["why"]
     assert authoring_facts("authoring_mode: [")["authoring_mode"] == "unread"
+
+
+_PLANNING = """---
+readiness: go
+sufficiency_score: 4
+blocker_unknowns: 0
+---
+
+## What is being built
+
+A group-run board: create, list, join and leave.
+
+## Why this decomposition
+
+Join and leave share one endpoint because the PRD treats them as one membership change.
+
+## Deferred and open
+
+Capacity limits are deferred to tier 2.
+
+## Consolidated Plan
+
+(the plan)
+"""
+
+
+@pytest.mark.parametrize(
+    ("planning", "says"),
+    [
+        (_PLANNING, ["**Readiness:** readiness go, sufficiency_score 4, blocker_unknowns 0",
+                     "### Why this decomposition\n\nJoin and leave share one endpoint",
+                     "### Deferred and open\n\nCapacity limits are deferred to tier 2."]),
+        (_PLANNING.replace("## Deferred and open", "## Later"),
+         ["Not written: the lead's review has no `## Deferred and open` section."]),
+        (_PLANNING.split("---\n", 2)[2],
+         ["### What is being built\n\nA group-run board"]),
+        (None, ["Not computed: the framing run wrote no planning_artifact.md."]),
+    ],
+    ids=["whole", "a-section-missing", "no-frontmatter", "no-review"],
+)  # fmt: skip
+def test_the_lead_synthesis_is_quoted_from_its_review_and_a_missing_part_named(planning, says):
+    """#950: the synthesis is the lead's (why this decomposition, what was deferred), and the
+    schema the framework's. Bugs caught: the lead's judgment absent from the packet a reviewer
+    reads; a section the lead didn't write rendered empty, so a reviewer can't tell it from
+    "nothing deferred"; the consolidated plan's body pasted in as if it were the synthesis."""
+    current = PacketRevision(PLAN, MANIFEST, merge_decisions_yaml(), _BRIEF_YAML, planning)
+
+    lead = _section(_packet(current).markdown, "The lead's synthesis")
+
+    assert [s for s in says if s not in lead] == []
+    assert "(the plan)" not in lead

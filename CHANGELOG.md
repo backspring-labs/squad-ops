@@ -70,6 +70,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   task's seam is now wired for a declared fault, and a cycle that declares one is never counted.
 
 ### Changed
+- **The plan's review packet quotes the lead's synthesis** (#950, SIP-0093 §15h). The lead's plan review is asked first
+  for three short sections: what is being built, why this decomposition, and what is deferred and open. The plan gate's
+  review packet quotes them with the review's readiness, and names any section the review didn't write.
 - **Each stack's suite author is shown its own runner and no other's** (#3147, SIP-0118). The shared `qa.test`
   system fragment told every web stack's author its suite runs under "pytest or vitest", with FastAPI's
   `TestClient`, Next.js's route-handler import, pytest's discovery rule, a React router mount and a guarded loop in

@@ -262,6 +262,9 @@ class WorkloadGate:
             brief_yaml=await self._run_artifact_text(
                 run, lambda ref: ref.filename == "plan_authoring_brief.yaml"
             ),
+            planning_artifact_md=await self._run_artifact_text(
+                run, lambda ref: ref.filename == "planning_artifact.md"
+            ),
         )
 
     async def _previous_revision(

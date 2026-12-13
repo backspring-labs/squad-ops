@@ -28,6 +28,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | 93.4 gate package and degraded-sole-author surfacing: the plan gate's review packet (§15e) | **shipped** | 2.11 (PR #3617; refs #950) |
 | 93.4 telemetry: the authoring metrics (§15f) | **shipped** | 2.11 (PR #3620; refs #950) |
 | 93.4 console hooks: the gate card shows a run's gates, pending ones included, with the plan gate's review packet and warnings (§15g) | **shipped** | 2.11 (PR #3622; closes #3621, refs #950) |
+| #950's synthesis: the plan gate's review packet quotes the lead's own sections (what is built, why this decomposition, what is deferred and open), which the lead's review is asked for (§15h) | **shipped** | 2.11 (PR #3624; refs #950) |
 | §5.8 merge rules 2–5 (compatible-criteria merge, strictest-wins, `rejected_tasks`, conflicts block the gate) | **dropped** (§15a) | re-proposed on evidence |
 | §10 required tests (sole-author handler, gate package) | **shipped** (§15e) | 2.11 (PR #3617; refs #950) |
 | §5.11 parallel fan-out | **dropped** by §15a: built sequential | `task_plan.py:147-149` |
@@ -881,3 +882,44 @@ diagrams derived from the manifest.
 
 **Who ruled.** The owner: 93.4's fold into #950 (§15a), its placement in the 2.11 plan (§3, P1), and the build
 (2026-12-13, in the MacBook lane's session).
+
+### 15h. The review packet quotes the lead's synthesis (2026-12-13, §15e; #950; the MacBook lane)
+
+**What #950 asked.** The lead owns the synthesis: what matters about the plan, why this decomposition over the
+alternatives, and what was deferred and on what reasoning. The framework owns the schema, so that leaving a section
+out reads differently from having nothing to report. The lead's review (`governance.review_plan`, `planning_artifact.md`)
+wrote one free-form "Consolidated Plan", and the packet quoted none of it.
+
+**What changes.**
+- **The lead's review is asked for its synthesis first,** in three sections before the consolidated plan
+  (`task_type.governance.review_plan` v0.9.17):
+  - `## What is being built`;
+  - `## Why this decomposition`;
+  - `## Deferred and open`.
+
+  They are its judgment, for the person who rules at the gate, read beside facts the framework derives itself.
+- **The packet quotes them** under "The lead's synthesis", with the review's readiness, sufficiency score and blocker
+  count from its frontmatter, as authored claims. A section the review didn't write reads "Not written: the lead's
+  review has no `## …` section", and a framing with no review says so. The headings are one tuple
+  (`plan_review_packet.LEAD_SECTIONS`), which a test holds the prompt to.
+- **Nothing refuses a review that leaves a section out.** The handler's validation is unchanged, so this adds no failure
+  mode to the plan gate; the packet names the gap.
+
+**Before merge: a replay.** This changes the lead's prompt, so its review is replayed on stored `governance.review_plan`
+envelopes (main's prompt against this one). The bar:
+- the frontmatter still validates;
+- the consolidated plan is still written;
+- the three sections are written.
+
+**Not built here.** The packet rendered to PDF with diagrams derived from the manifest (#950's rendering addendum) adds a
+rendering dependency, and is put to the owner rather than built.
+
+**Tests.**
+- `tests/unit/cycles/test_plan_review_tier_wiring.py::test_the_person_a_plan_waits_for_is_handed_its_review_packet`
+  enters at `WorkloadGate.decide`. The gate reads the run's `planning_artifact.md`, and the packet quotes its readiness
+  and sections and names the one it lacks.
+- `tests/unit/cycles/test_plan_review_packet.py::test_the_lead_synthesis_is_quoted_from_its_review_and_a_missing_part_named`.
+- `tests/unit/prompts/test_planning_fragments.py::test_the_lead_is_asked_for_its_synthesis_first_in_the_sections_the_packet_reads`.
+
+**Who ruled.** The owner: #950's design (the synthesis is the lead's, the schema the framework's), its placement in the
+2.11 plan (§3, P1), and the build (2026-12-13, in the MacBook lane's session).

@@ -269,3 +269,23 @@ def test_the_manifest_example_is_pinned_for_the_measurement_window():
         "1.6 yield measurement (owner ruling 2026-08-15) — do not update the digest to "
         "make this pass. Get the ruling, record the reason, and reset the window."
     )
+
+
+def test_the_lead_is_asked_for_its_synthesis_first_in_the_sections_the_packet_reads():
+    """#950: the review packet quotes the lead's three sections by heading
+    (``plan_review_packet.LEAD_SECTIONS``). Bug caught: the prompt asking for headings the packet
+    doesn't read, so every packet says the lead wrote none; or the synthesis asked for after the
+    consolidated plan, where it reads as an afterthought."""
+    from adapters.prompts.factory import create_prompt_repository
+    from squadops.cycles.plan_review_packet import LEAD_SECTIONS
+    from squadops.prompts.assembler import PromptAssembler
+
+    text = (
+        PromptAssembler(create_prompt_repository(provider="filesystem"))
+        .assemble(role="lead", hook="task_start", task_type="governance.review_plan")
+        .content
+    )
+
+    positions = [text.index(f"## {name}") for name in LEAD_SECTIONS]
+    assert positions == sorted(positions)
+    assert positions[-1] < text.index("## Consolidated Plan")

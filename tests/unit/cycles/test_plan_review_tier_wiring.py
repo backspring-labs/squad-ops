@@ -124,7 +124,9 @@ def _artifact(artifact_id: str, artifact_type: str, filename: str, content: str)
 
 
 class _Vault:
-    def __init__(self, plan: str, manifest: str, merge: str | None) -> None:
+    def __init__(
+        self, plan: str, manifest: str, merge: str | None, planning: str | None = None
+    ) -> None:
         self.stored = dict(
             [
                 _artifact(
@@ -140,6 +142,11 @@ class _Vault:
         if merge is not None:
             self.stored.update(
                 [_artifact("art_merge", "merge_decisions", "merge_decisions.yaml", merge)]
+            )
+        # #950: the lead's plan review, which the review packet quotes.
+        if planning is not None:
+            self.stored.update(
+                [_artifact("art_planning", "document", "planning_artifact.md", planning)]
             )
 
     async def retrieve(self, artifact_id):
@@ -160,7 +167,9 @@ class _Vault:
         self.stored[artifact_id] = (dataclasses.replace(ref, promotion_status="promoted"), content)
 
 
-def _run(run_id: str, *decisions: GateDecision, merge_stored: bool = True) -> Run:
+def _run(
+    run_id: str, *decisions: GateDecision, merge_stored: bool = True, planning: bool = False
+) -> Run:
     """``merge_stored=False`` is a framing that stored no merge decisions: its record names
     none. A run that named one its vault didn't hold would be a vault fault (#3128)."""
     return Run(
@@ -171,7 +180,9 @@ def _run(run_id: str, *decisions: GateDecision, merge_stored: bool = True) -> Ru
         initiated_by="system",
         resolved_config_hash="cfg",
         workload_type="framing",
-        artifact_refs=("art_plan", "art_manifest") + (("art_merge",) if merge_stored else ()),
+        artifact_refs=("art_plan", "art_manifest")
+        + (("art_merge",) if merge_stored else ())
+        + (("art_planning",) if planning else ()),
         gate_decisions=decisions,
     )
 
@@ -263,6 +274,7 @@ async def _reach_the_gate(
     manifest: str | None = None,
     allowed_scope: tuple[str, ...] = ("backend/**", "frontend/**"),
     merge: str | None = _NO_CONFLICT,
+    planning: str | None = None,
 ):
     campaigns = MemoryCampaignRegistry()
     if answered_late:
@@ -285,7 +297,7 @@ async def _reach_the_gate(
 
     from squadops.execution.dispatched_flow_executor import DispatchedFlowExecutor
 
-    framing = _run("run_frame", merge_stored=merge is not None)
+    framing = _run("run_frame", merge_stored=merge is not None, planning=planning is not None)
     registry = AsyncMock()
     registry.list_runs.return_value = [*earlier_framings, framing]
     registry.record_gate_decision.side_effect = lambda run_id, decision: framing
@@ -295,6 +307,7 @@ async def _reach_the_gate(
             plan,
             manifest if manifest is not None else (_ASKING if asks else _answered(_ASKING)),
             merge,
+            planning,
         ),
         queue=AsyncMock(),
         squad_profile=AsyncMock(),
@@ -586,8 +599,14 @@ async def test_the_person_a_plan_waits_for_is_handed_its_review_packet():
     failed = sole_author_merge_decisions_yaml(
         "all_proposals_failed", plan, ("development", "llm_error"), ("qa", "timeout")
     )
+    planning = (
+        "---\nreadiness: revise\nsufficiency_score: 3\nblocker_unknowns: 1\n---\n\n"
+        "## What is being built\nA capacity check on runs.\n\n"
+        "## Why this decomposition\nOne route file, one test.\n\n"
+        "## Consolidated Plan\n(the plan)\n"
+    )
     executor, _registry, _step = await _reach_the_gate(
-        PlanGate.TIER, plan=plan, merge=failed, asks=True
+        PlanGate.TIER, plan=plan, merge=failed, asks=True, planning=planning
     )
 
     (awaiting,) = [
@@ -615,6 +634,11 @@ async def test_the_person_a_plan_waits_for_is_handed_its_review_packet():
     assert "tasks: dev" in tasks and "Not computed" not in tasks
     # this framing stored no brief: the section says so rather than rendering empty
     assert "Not computed: the framing run wrote no plan_authoring_brief.yaml." in packet
+    # the lead's synthesis, quoted from its review, and the section it didn't write named
+    lead = packet.split("## The lead's synthesis")[1].split("\n## ")[0]
+    assert "**Readiness:** readiness revise, sufficiency_score 3, blocker_unknowns 1" in lead
+    assert "### Why this decomposition\n\nOne route file, one test." in lead
+    assert "Not written: the lead's review has no `## Deferred and open` section." in lead
     # #950's metrics: the gate says how the plan was authored, once, beside the packet's id
     (authored,) = [
         c
