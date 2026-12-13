@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     # Annotations only: ``projects`` imports ``campaigns`` at module level (#1985's direction).
     from squadops.ports.cycles.campaign_registry import CampaignRegistryPort
     from squadops.ports.projects.goal_sets import GoalSetRegistryPort
-    from squadops.projects.goal_set import BacklogItem, GoalSet, GoalSetRevision
+    from squadops.projects.goal_set import BacklogItem, ExpectedResult, GoalSet, GoalSetRevision
 
 
 class ItemStatus(StrEnum):
@@ -640,3 +640,36 @@ async def campaign_backlog(
         superseding=superseding,
     )
     return view, revisions
+
+
+async def open_goal_items(
+    project_id: str,
+    *,
+    goal_sets: GoalSetRegistryPort,
+    campaigns: CampaignRegistryPort,
+) -> tuple[tuple[BacklogItem, tuple[ExpectedResult, ...]], ...]:
+    """The items of a Project's goal set that a proposal may still be asked for (SIP-0110 §5ba,
+    #3297), each with the expected results it serves: the latest revision's backlog, less every
+    item a Campaign of the Project has accepted. An item's status is each Campaign's (§5.5a), and
+    a Campaign started later stands on the same revision, so an item no Campaign accepted is open
+    to all of them. A Project with no goal set written has none.
+
+    Raises:
+        GoalSetNotFoundError: A Campaign pins a revision its Project's goal set doesn't hold.
+    """
+    revisions = tuple(await goal_sets.list_revisions(project_id))
+    if not revisions:
+        return ()
+    latest = max(revisions, key=lambda r: r.revision).goal_set
+    accepted: set[str] = set()
+    for campaign in await campaigns.list_campaigns(project_id):
+        if campaign.objective.goals is None:
+            continue
+        view, _ = await campaign_backlog(campaign, goal_sets=goal_sets, campaigns=campaigns)
+        accepted |= {i.item_id for i in view.items if i.status is ItemStatus.ACCEPTED}
+    results = {r.id: r for r in latest.expected_results}
+    return tuple(
+        (item, tuple(results[s] for s in item.serves if s in results))
+        for item in latest.backlog
+        if item.id not in accepted
+    )

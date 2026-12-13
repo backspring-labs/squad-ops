@@ -30,6 +30,7 @@ from squadops.cycles.models import Cycle, CycleNotFoundError, Run, TaskFlowPolic
 from squadops.memory.lessons import UnitKind
 from squadops.memory.observations import observe_proposal_rulings
 from squadops.memory.pinning import pin_unit
+from tests.fixtures.goal_set import GoalSetStore, goal_set_document
 from tests.unit.campaigns.builders import T0, campaign
 from tests.unit.memory.test_observations import _entry
 
@@ -62,6 +63,10 @@ class _Units:
     def __init__(self) -> None:
         self.campaigns: dict[str, CampaignState] = {}
         self.runs: dict[str, list[str]] = {}  # each run's status, in workload order
+
+    async def list_campaigns(self, project_id: str, *, limit=None, offset=0):
+        """No Campaign holds a goal-set item here: an approval reads every item open (§5ba)."""
+        return []
 
     async def get_campaign(self, campaign_id: str):
         if campaign_id not in self.campaigns:
@@ -122,6 +127,8 @@ class _World:
         self.units = _Units()
         app.state.campaign_registry = self.units
         app.state.cycle_registry = self.units
+        self.goal_sets = GoalSetStore()
+        app.state.goal_set_registry = self.goal_sets
         app.state.authz_port = KeycloakAuthzAdapter()
         self.client = TestClient(app)
 
@@ -223,6 +230,32 @@ async def test_a_draft_is_approved_only_with_a_combined_check_of_what_it_would_b
     assert approved.json()["approved_by"] == "user-admin"
     listed = {x["revision_id"]: x for x in world.client.get(f"{BASE}/lessons").json()}
     assert len(listed[draft["revision_id"]]["approvals"]) == 1
+
+
+async def test_an_approval_is_refused_for_a_literal_answer_to_an_open_goal_item(world):
+    """SIP-0110 §5ba (#3297's first ask). Wiring, entered at the approval route with the project's
+    goal set in its registry. Bugs caught: a lesson whose worked example is an open item's passing
+    check, down to its values and its surface, approved and handed to every proposal on that item;
+    the goal set never read at approval; a lesson stating its principle in words refused; nothing
+    stored for the refused one."""
+    world.goal_sets.write("group_run", goal_set_document())
+    answering = world.draft(
+        text='Check the total exactly: `GET /week` shows "The week\'s total minutes are shown".',
+    ).json()["revision_id"]
+    principled = world.draft(
+        "criterion_names_no_element", text="Name the element a criterion checks, by its route."
+    ).json()["revision_id"]
+
+    refused = world.approve(answering)
+    approved = world.approve(principled)
+
+    assert refused.status_code == 422
+    message = refused.json()["detail"]["error"]["message"]
+    assert "`The week's total minutes are shown` (item B-2: its own text)" in message
+    assert "`/week` (item B-2: its surface)" in message
+    assert approved.status_code == 201
+    listed = {x["revision_id"]: x for x in world.client.get(f"{BASE}/lessons").json()}
+    assert listed[answering]["approvals"] == []
 
 
 async def test_an_approval_that_cites_a_stored_replay_is_checked_against_it(world):
