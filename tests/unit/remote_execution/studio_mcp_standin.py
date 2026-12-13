@@ -239,6 +239,13 @@ def map_page(job, datamodel):
             entries.append(
                 json.dumps({"e": "v", "k": "attribute", "p": path, "n": name, "t": _type(value)})
             )
+        # #3480: a text label's text rides on its value, as the program reads it.
+        text = instance.get("properties", {}).get("Text")
+        if instance.get("class") in ("TextLabel", "TextButton", "TextBox") and text is not None:
+            entries.append(json.dumps(
+                {"e": "v", "k": "property", "p": path, "n": "Text", "t": "text", "x": text},
+                ensure_ascii=False,
+            ))  # fmt: skip
     if job["release"]:
         return {"total": len(entries), "next": 0, "lines": []}
     index = job["offset"]

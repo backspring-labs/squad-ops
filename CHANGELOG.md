@@ -6,6 +6,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The plan gate hands its reviewer a review packet** (#950, SIP-0093 §15e, 93.4's gate package). The plan gate showed
+  a reviewer the framing's artifacts and no synthesis. Once plan validation passes, the gate stores
+  `plan_review_packet.md` for the cycle, with a fixed schema. Its sections:
+  - **derived, as facts:** the interface at a glance, the verification coverage with each uncovered endpoint named, the
+    task breakdown, how the plan was authored, and the delta from the revision it replaced;
+  - **authored, as claims:** what is built, the decisions taken, and the open questions and deferrals.
+
+  Its id is on the gate's awaiting event. The gate package's primary artifacts (the plan, its merge decisions and the
+  brief) are named first. A plan whose every proposal failed opens with an operator warning naming each failure, also
+  on the event. A section that can't be computed says why. The packet is never one of the run's artifacts, so no
+  workload is handed it.
 - **A lesson's approval is refused for a literal answer to an open goal item** (#3297's first ask, SIP-0110 §5ba). On
   2026-11-27 a project's one approved lesson ended in a worked example that was an open item's passing check, down to
   its values, and every proposal on that item was handed it. An approval now reads the revision's text against the
@@ -48,6 +59,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   terms for the vitest stacks, and the full-stack scaffold's frontend harness rules for that stack. The scaffold's
   `conftest.py` harness block is sent only to a stack whose suite pytest runs. A product's own repository keeps its
   conventions in the notes' place, so its author is given the guarded-loop rule without a worked example.
+- **A place's map shows what each text label reads at each state, redacted** (#3480 part 1, SIP-0117 R5.57). A
+  proposer was shown only that two labels hold text, and named the one with words and no number. The map program
+  now carries each stated text property's text as read at the state, cut at 200 characters and marked when cut. The
+  proposer's view ends each text value's line with what it read, at each state where it differs. A label shown on
+  screen ranks with the screens, ahead of a whole place's attributes, which filled the budget on the live map.
+  - **Redaction:** a state read is redacted for the player's display name as well as the account's. A play whose
+    either name can't be read returns nothing.
+  - **Moving values:** the text is never part of a value's identity, the map's check or its cache key, so a running
+    clock is one value.
 - **A module the change adds, absent on the baseline, is the intended reason on every stack** (#3169, SIP-0109
   §24fe). A new criterion's test for a module the change adds can't load on the baseline, and each stack needed its
   own way round that. On a product's own runner, a criterion whose every baseline failure is in setup, where the

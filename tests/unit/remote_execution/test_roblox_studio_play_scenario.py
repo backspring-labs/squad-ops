@@ -82,7 +82,13 @@ DECLARATION = {
 }  # fmt: skip
 PLAYING = {
     "client": {
-        "@player": {"properties": {"Character": "Workspace.PlayerOne", "Name": "PlayerOne"}},
+        "@player": {
+            "properties": {
+                "Character": "Workspace.PlayerOne",
+                "Name": "PlayerOne",
+                "DisplayName": "PlayerOne",
+            }
+        },
         PLAY_BUTTON: {"gui": {"visible": True}},
         TITLE: {"properties": {"Name": "Title"}},
     },
