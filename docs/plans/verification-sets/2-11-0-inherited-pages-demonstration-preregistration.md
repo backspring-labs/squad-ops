@@ -122,3 +122,32 @@ Filled 2026-12-13. Nothing of the demonstration had run when this was written.
 **The definitions' bounds.** Each Campaign: one accepted increment as its target, attended, `plan_gate: tier`, one
 repair and one retry per increment, a two-hour ruling bound and a four-hour limit. Campaigns 1 and 3 may run six
 cycles, Campaign 2 two. Their allowed scope is the product's backend, frontend and tests.
+
+## 9. Amendments
+
+### Amendment 1, 2026-12-13, before Campaign 3 is created
+
+Made by the Spark lane, which runs and rules this demonstration (the owner's word of 2026-12-12). Campaigns 1 and 2
+had ended; Campaign 3 had not been created.
+
+**What changed.**
+- **The goal set is at revision 2** (request hash `9a2cff1e67195b21`): the first backlog item is removed as
+  delivered. Campaign 1 accepted it and its work is merged in the copy.
+- **Campaign 3's definition names revision 2.** Its file is otherwise as registered; its sha256 is now `bd94614c6080d5d7`.
+- **The prediction in §4 is withdrawn** (that Campaigns 2 and 3 read the first item as `accepted (carried)` and
+  propose the second).
+- **Leg 2's registered reading was not met as written, and the record reports what was read instead.**
+
+**The evidence.**
+- **The prediction was wrong, and the mistake was the lane's.** SIP-0115's ledger lists `accepted (carried)` as
+  unplaced and not built. A Campaign reads its backlog from the top, so under revision 1 a later Campaign proposes
+  the delivered item again. Campaign 2 did: its submitted proposal names the first item, and its backlog view reads
+  that item `proposed`. Removing a delivered item is the operator's step, as the product's own goal set shows.
+- **Leg 2.** In Campaign 2's proposal task the proposer's own first answer added a page and named the anchor of
+  Campaign 1's page. The rails returned it as `anchor_not_unique`, naming both pages. The declared fault had nothing
+  to change and logged that it did not bite. The second answer was returned for another rule
+  (`unplaceable_criterion`), and the third was taken and submitted. So the rejection is shown on a reuse no fault
+  made. The fault's own bite is not shown live, and the record says so.
+
+**What it doesn't change.** The legs, the exit rule, the squad, the deploy and Campaign 3's bounds. Campaign 2's
+definition and its role are as registered; it was aborted after its proposal was submitted, unruled.
