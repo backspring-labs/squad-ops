@@ -2552,7 +2552,9 @@ class QATestHandler(_CycleTaskHandler):
                     lang = fence_language(path)
                     source_parts.append(f"\n### {path}\n```{lang}\n{code}\n```\n")
                 variables["source_files"] = "\n".join(source_parts)
-            if not source_backed(task_inputs):
+            # #3147: the harness block is a pytest scaffold's (a root conftest.py and its
+            # ``client`` fixture); a vitest stack's author is shown its own harness in its notes.
+            if not source_backed(task_inputs) and capability.runs_pytest:
                 harness = await renderer.render("request.qa_test_scaffold_harness_block", {})
                 variables["scaffold_harness_section"] = harness.content
             repository = await source_repository_section(
