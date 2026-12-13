@@ -31,7 +31,9 @@ from typing import Any
 RUFF, PYTEST, LINES, VITEST, LUAU = "ruff", "pytest", "lines", "vitest", "luau"
 #: The closed set a check's ``findings:`` declaration names, with each reader's version. A version
 #: changes whenever a key or the readable rule does, so readings of two versions never compare.
-READERS: Mapping[str, int] = {RUFF: 1, PYTEST: 1, LINES: 1, VITEST: 1, LUAU: 1}
+#: pytest v2 (#3169, SIP-0109 §24fe): a run stopped by its collection errors reads, its ``ERROR``
+#: rows keyed as before.
+READERS: Mapping[str, int] = {RUFF: 1, PYTEST: 2, LINES: 1, VITEST: 1, LUAU: 1}
 #: A test's own failure, and one in its setup, collection or teardown: each key of a test-id
 #: reader (pytest, vitest) starts with one of the two.
 FAILED, ERROR = "FAILED", "ERROR"
@@ -58,6 +60,8 @@ _PYTEST_ROW = re.compile(r"^(?P<kind>FAILED|ERROR) (?P<node>\S.*?)(?: - .*)?$")
 _PYTEST_PASSED = re.compile(r"^PASSED (?P<node>\S.*?)\s*$")
 _PYTEST_SUMMARY = re.compile(r"^=*\s*(?P<counts>\d+ [a-z]+(?:, \d+ [a-z]+)*) in [\d.]+s\b")
 _PYTEST_COUNT = re.compile(r"(\d+) ([a-z]+)")
+#: #3169: the line pytest ends a session with when its collection errors stopped it (exit 2).
+_PYTEST_COLLECTION_STOP = re.compile(r"Interrupted: (?P<n>\d+) errors? during collection\b")
 #: The outcomes a run's summary counts as tests it collected and ran.
 _RAN = {"passed", "failed", "error", "errors", "skipped", "xfailed", "xpassed"}
 #: pytest's long report: its FAILURES and ERRORS banners, each failure's head line, and the line
@@ -315,10 +319,17 @@ def _read_ruff(stdout: str, exit_code: int | None):
 
 
 def _read_pytest(output: str, exit_code: int | None):
-    """``pytest``: readable at exit 0 (all passed) and exit 1 (tests failed), never 2 (a collection
-    error or an interrupt) or above, its ``FAILED`` and ``ERROR`` rows keyed ``"<kind> <node id>"``,
-    adding up to its summary, which also gives the tests it ran."""
-    if exit_code not in (0, 1):
+    """``pytest``: readable at exit 0 (all passed) and exit 1 (tests failed), its ``FAILED`` and
+    ``ERROR`` rows keyed ``"<kind> <node id>"``, adding up to its summary, which also gives the
+    tests it ran.
+
+    Exit 2 reads only when the session says its collection errors stopped it (#3169, §24fe), and
+    names as many as its ``ERROR`` rows: a test file that can't import on the baseline, because a
+    module the change adds isn't there yet, is a setup failure to read, not a run to refuse. It ran
+    none of its tests, so it collected none. Any other exit 2 (an interrupt, a usage error) or
+    above is unreadable, as before."""
+    stopped = _PYTEST_COLLECTION_STOP.search(output) if exit_code == 2 else None
+    if exit_code not in (0, 1) and stopped is None:
         return {}, f"pytest exited {exit_code}: the run didn't finish its tests", None
     counts: Counter[str] = Counter()
     summary = None
@@ -338,6 +349,18 @@ def _read_pytest(output: str, exit_code: int | None):
     failing = outcomes["failed"] + outcomes["error"] + outcomes["errors"]
     if failing != sum(counts.values()):
         return {}, f"pytest's summary has {failing} failing, and {sum(counts.values())} rows", None
+    if stopped is not None:
+        errors = sum(n for key, n in counts.items() if key.startswith(f"{ERROR} "))
+        if int(stopped["n"]) != errors or errors != sum(counts.values()):
+            return (
+                {},
+                (
+                    f"pytest stopped on {stopped['n']} collection errors, and its rows are "
+                    f"{dict(counts)}"
+                ),
+                None,
+            )
+        return counts, None, 0
     collected = sum(n for word, n in outcomes.items() if word in _RAN)
     return counts, None, collected
 

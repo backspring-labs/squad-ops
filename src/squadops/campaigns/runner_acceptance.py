@@ -68,6 +68,7 @@ from squadops.campaigns.acceptance_run import (
     NewCriterion,
     changed_verifiers_blocked,
 )
+from squadops.campaigns.change_request import in_footprint
 from squadops.campaigns.evaluator_trees import (
     BundleIncomplete,
     FileTree,
@@ -229,6 +230,32 @@ class SandboxTree:
     @property
     def file_tree(self) -> FileTree:
         return FileTree.of(self.content)
+
+
+def absent_added_files(
+    footprint: Sequence[str],
+    *,
+    accepted: SandboxTree,
+    candidate: SandboxTree,
+    profile: Any,
+    placed_support: Iterable[str] = (),
+) -> tuple[str, ...]:
+    """#3169 (SIP-0109 §24fe): the files the approved ``footprint`` adds, read from the trees: in
+    the footprint, held by the candidate, absent from the accepted tree. A test file (one a
+    runner of ``profile`` holds) and the framework's placed support files are never one: the
+    placed criterion files are in the footprint too, and a test's own absence is no module's."""
+    held = set(accepted.content)
+    support = set(placed_support)
+    return tuple(
+        sorted(
+            path
+            for path in candidate.content
+            if path not in held
+            and path not in support
+            and in_footprint(path, tuple(footprint))
+            and profile.runner_for(path) is None
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -594,9 +621,11 @@ async def _discriminated(
     accepted: SandboxTree,
     candidate: SandboxTree,
     surface: ProductTestSurface,
+    absent_added: tuple[str, ...],
 ) -> tuple[Discrimination, VerifierBundle | None, tuple[OverlayRun, ...]]:
     """One new criterion (§8.2): its bundle frozen from the candidate, and its file run alone on
-    each side, unless nothing could read it."""
+    each side, unless nothing could read it. ``absent_added`` is what the change adds that the
+    baseline lacks (``absent_added_files``, §24fe)."""
     not_run = Discrimination(criterion.criterion_id, False, DiscriminationReason.NOT_RUN)
     runner = runs.profile.runner_for(criterion.test_path)
     if runner is None or runner.single_file_argv is None:
@@ -625,7 +654,11 @@ async def _discriminated(
         )
     on_baseline, on_candidate = sides
     decided = discrimination_on_runner(
-        criterion.criterion_id, runner.test_ids, on_baseline.reading, on_candidate.reading
+        criterion.criterion_id,
+        runner.test_ids,
+        on_baseline.reading,
+        on_candidate.reading,
+        absent_added=absent_added,
     )
     return decided, bundle, tuple(sides)
 
@@ -811,6 +844,7 @@ async def evaluate_on_runner(
     frozen: Iterable[FrozenCriterion],
     retired: Iterable[str],
     routes: Sequence[RouteResult],
+    footprint: Sequence[str],
     replaced: Iterable[NewCriterion] = (),
     placed_support: Iterable[str] = (),
     scenarios: ScenarioRuns | None = None,
@@ -821,6 +855,10 @@ async def evaluate_on_runner(
     accumulated acceptance and the profile's routes, as ``acceptance_run.evaluate_increment``
     judges a sample application's, and the runs it made. ``routes`` are the profile's routes as
     rendered on the candidate (``execution.product_routes``, §24co): empty where it names none.
+
+    ``footprint`` is the approved change request's (``approved_footprint``): what it adds that the
+    baseline lacks is the intended reason a new criterion's tests can't load there (#3169, §24fe).
+    Required, since an empty one would refuse that case silently.
 
     ``replaced`` is each frozen criterion whose verifier the change request replaces, at its own
     test file (§8.1): frozen anew from the candidate and run as a frozen criterion is.
@@ -837,13 +875,20 @@ async def evaluate_on_runner(
     declaration by its path, as the change request placed it (``increment_scenario_files``). The
     candidate holds none (§24es, #3468): a declaration is the framework's record, and no tree
     the product is contributed from carries it."""
-    new, replaced = tuple(new), tuple(replaced)
+    new, replaced, placed_support = tuple(new), tuple(replaced), tuple(placed_support)
     approved_digests = approved_digests or {}
     declarations = FileTree.of(scenario_declarations or {})
     retired = frozenset(retired)
     frozen = tuple(c for c in frozen if c.criterion_id not in retired)
     surface = increment_surface(
         runs.profile, new=new, frozen=frozen, replaced=replaced, placed_support=placed_support
+    )
+    absent_added = absent_added_files(
+        footprint,
+        accepted=accepted,
+        candidate=candidate,
+        profile=runs.profile,
+        placed_support=placed_support,
     )
     discriminations: list[Discrimination] = []
     bundles: dict[str, VerifierBundle] = {}
@@ -865,7 +910,12 @@ async def evaluate_on_runner(
             made: tuple[OverlayRun, ...] = ()
         else:
             decided, bundle, made = await _discriminated(
-                runs, criterion, accepted=accepted, candidate=candidate, surface=surface
+                runs,
+                criterion,
+                accepted=accepted,
+                candidate=candidate,
+                surface=surface,
+                absent_added=absent_added,
             )
         discriminations.append(decided)
         if bundle is not None:

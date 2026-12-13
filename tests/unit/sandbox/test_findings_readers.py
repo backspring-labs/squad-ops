@@ -91,7 +91,15 @@ def test_a_pytest_run_keys_its_failures_and_errors_by_node_and_counts_what_it_ra
         ("ruff", _out("ruff-exit2-unknown-selector.txt"), 2, "ruff exited 2"),
         ("ruff", "src/a.py:1:1: F401 `os` imported but unused\nFound 2 errors.\n", 1, "found 2"),
         ("ruff", "something went wrong\n", 1, "no finding was read"),
-        ("pytest", _out("pytest-collection-error.txt"), 2, "pytest exited 2"),
+        ("pytest", "!!! KeyboardInterrupt !!!\n1 passed in 0.1s\n", 2, "pytest exited 2"),
+        (
+            "pytest",
+            _out("pytest-collection-error.txt").replace(
+                "Interrupted: 1 error", "Interrupted: 2 errors"
+            ),
+            2,
+            "stopped on 2 collection errors",
+        ),
         ("pytest", "FAILED tests/t.py::test_a - boom\n", 1, "no summary"),
         ("pytest", "FAILED tests/t.py::test_a - boom\n2 failed in 0.1s\n", 1, "2 failing"),
         ("lines", "\n\n", 3, "no output"),
@@ -100,7 +108,8 @@ def test_a_pytest_run_keys_its_failures_and_errors_by_node_and_counts_what_it_ra
         "ruff-tool-error",
         "ruff-rows-short-of-its-summary",
         "ruff-failed-unread",
-        "pytest-collection-error",
+        "pytest-interrupted",
+        "pytest-collection-stop-short-of-its-rows",
         "pytest-no-summary",
         "pytest-rows-short-of-its-summary",
         "lines-failed-silent",
@@ -114,6 +123,19 @@ def test_a_run_the_reader_cant_account_for_is_unreadable_never_clean(
     assert not reading.readable
     assert reason in reading.reason
     assert reading.counts == {}
+
+
+def test_a_run_its_collection_errors_stopped_reads_each_file_as_an_error():
+    """#3169 (SIP-0109 §24fe): pytest ends a file that can't import with a collection error at
+    exit 2. It reads (pytest v2): the file's ``ERROR`` key with its class, no test collected, none
+    passed. Bugs caught: the run unread, so a criterion whose test imports a module the change adds
+    blocks on the baseline; or read as clean, or as having run a test it never collected."""
+    reading = read("pytest", _out("pytest-collection-error.txt"), "", 2)
+
+    assert (reading.readable, reading.version) == (True, 2)
+    assert reading.counts == {"ERROR tests/test_b.py": 1}
+    assert reading.classes == {"ERROR tests/test_b.py": "ModuleNotFoundError"}
+    assert (reading.collected, reading.passed) == (0, 0)
 
 
 @pytest.mark.parametrize("name", ["ruff-syntax-error-full.txt", "ruff-syntax-error-concise.txt"])

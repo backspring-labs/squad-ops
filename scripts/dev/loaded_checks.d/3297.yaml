@@ -1,0 +1,12 @@
+# The MacBook lane's 2.11 fix for #3297's first ask, read on the running deploy.
+checks:
+  - id: "3297-a-literal-answer-refuses-the-approval"
+    what: the runtime refuses a lesson's approval when its text carries a literal answer to an open goal item, and passes a principle stated in words (SIP-0110 §5ba)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.memory.approval import approve
+      from squadops.memory.lesson_literals import OpenGoalItem, literal_answers
+      item = OpenGoalItem("B-2", ("Opening the chest pays 15 gold, once per visit",), ("/week",))
+      print([(a.literal, a.where) for a in literal_answers("check `equals 15` on /week", (item,))], literal_answers("Name the whole text.", (item,)), inspect.signature(approve).parameters["open_items"].default is inspect.Parameter.empty)
+    expect: "[('15', 'stated'), ('/week', 'surface')] () True"

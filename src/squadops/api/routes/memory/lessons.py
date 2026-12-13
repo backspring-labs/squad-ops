@@ -45,8 +45,14 @@ from squadops.api.memory_schemas import (
 )
 from squadops.api.middleware.auth import require_scopes
 from squadops.api.routes.memory.held_units import next_step, running_and_finished, unit_row
-from squadops.api.runtime.deps import get_memory_records, get_memory_store
+from squadops.api.runtime.deps import (
+    get_campaign_registry,
+    get_goal_set_registry,
+    get_memory_records,
+    get_memory_store,
+)
 from squadops.auth.models import Identity, Scope
+from squadops.campaigns.backlog import open_goal_items
 from squadops.memory.annotation import (
     AnnotationRefused,
     annotate,
@@ -71,6 +77,7 @@ from squadops.memory.assessment import (
     target_absence_rates,
 )
 from squadops.memory.exposures import Exposure
+from squadops.memory.lesson_literals import OpenGoalItem
 from squadops.memory.lessons import (
     Applicability,
     Approval,
@@ -216,6 +223,25 @@ async def lessons_supplied_together(
     )
 
 
+async def _open_items(request: Request, project_id: str) -> tuple[OpenGoalItem, ...]:
+    """The project's open goal items as a lesson's text is read against them (§5ba, #3297): each
+    item's title, description and the statements of the results it serves, and those results'
+    surfaces."""
+    items = await open_goal_items(
+        project_id,
+        goal_sets=get_goal_set_registry(request),
+        campaigns=get_campaign_registry(request),
+    )
+    return tuple(
+        OpenGoalItem(
+            item.id,
+            (item.title, item.description, *(r.statement for r in results)),
+            tuple(r.surface.ref for r in results if r.surface.ref),
+        )
+        for item, results in items
+    )
+
+
 @router.post("/lessons/{revision_id}/approvals", status_code=201)
 async def approve_lesson(
     request: Request,
@@ -226,7 +252,8 @@ async def approve_lesson(
 ) -> ApprovalResponse:
     """The owner's approval. Refused when it would widen the revision, when it does not record its
     ruling and replay check, or when its combined check did not cover every approved lesson
-    supplied beside it or found a conflict (§0.6). It reaches units admitted afterwards (§0.7)."""
+    supplied beside it or found a conflict (§0.6). It reaches units admitted afterwards (§0.7). A revision whose text carries a literal answer to an open item of the project's goal set is
+    refused, naming each (§5ba, #3297)."""
     approved_by = _actor(identity)
     store = _store(request)
     revision = await _revision(store, project_id, revision_id)
@@ -252,6 +279,7 @@ async def approve_lesson(
             revisions=await store.list_revisions(project_id),
             approvals=await store.list_approvals(project_id),
             now=datetime.now(UTC),
+            open_items=await _open_items(request, project_id),
         )
     except LessonRefused as e:
         raise _error(422, "VALIDATION_ERROR", str(e)) from e
