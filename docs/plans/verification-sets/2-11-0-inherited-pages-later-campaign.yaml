@@ -1,0 +1,36 @@
+# The 2.11 inherited-pages demonstration (#3605), pre-registration §3, Campaign 3: counted.
+# The goal set it names is the demonstration copy's own, revision 1, held in the deploy.
+project_id: prj-shelfnote-pages-2-11
+objective:
+  statement: "work the copy's goal set in its order: its next backlog item, one increment"
+  measurement: "one increment accepted and promoted; its first proposal's launch names the page the first Campaign added"
+  goals:
+    goal_set: prj-shelfnote-pages-2-11
+    revision: 1
+  stop_when: backlog_done
+  allowed_scope:
+    - "backend/**"
+    - "frontend/**"
+    - "tests/**"
+  target_accepted_increments: 1
+  work_class:
+    prd_tier: tier-1
+    attendance: attended
+policy:
+  max_cycles: 6
+  max_elapsed_s: 14400
+  budget_tokens: 8000000
+  max_repair_cycles_per_increment: 1
+  max_retry_cycles_per_increment: 1
+  max_proposal_run_retries: 1
+  max_proposal_revisions: 2
+  max_rejected_proposals_in_row: 3
+  max_unaccepted_increments: 2
+  ruling_bound_s: 7200
+  lease_expiry_s: 3600
+  launch_blocked_interval_s: 300
+  launch_blocked_attempts: 3
+  calibration_profile: campaign-increment-source
+  proposal_profile: campaign-increment-source
+  squad_profile: full-38-tf
+  plan_gate: tier
