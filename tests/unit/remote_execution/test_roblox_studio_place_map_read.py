@@ -78,7 +78,11 @@ async def test_a_state_read_plays_its_route_and_reads_both_contexts_once_it_hold
         play={
             "client": {
                 "@player": {
-                    "properties": {"Character": "Workspace.PlayerOne", "Name": "PlayerOne"},
+                    "properties": {
+                        "Character": "Workspace.PlayerOne",
+                        "Name": "PlayerOne",
+                        "DisplayName": "PlayerOne",
+                    },
                     "attributes": {"Gold": 5},
                 },
                 PLAY_BUTTON: {"class": "TextButton", "gui": {"visible": True}, "actionable": True},
@@ -114,6 +118,65 @@ async def test_a_state_read_plays_its_route_and_reads_both_contexts_once_it_hold
     ]  # fmt: skip
     stages = json.loads(next(e for e in result.evidence if e.name == "stages.json").content)
     assert "map_s" in stages["stages"]
+
+
+async def test_a_labels_text_naming_the_player_is_redacted_in_the_state_read(tmp_path):
+    """#3480's first guard, entered at ``RobloxStudioRunner.run`` with the stand-in's map program.
+    A label's text now rides on the map, and a label can show the player's name. Bugs caught: the
+    account's name, or the display name a label shows more often, reaching a stored map and a
+    proposal's prompt; a name outside ASCII escaped in the JSON the redactor reads, and missed;
+    a label's other text changed by the redaction."""
+    world = _played(
+        tmp_path,
+        play={
+            "client": {
+                "@player": {"properties": {"Character": "Workspace.PlayerOne", "Name": "PlayerOne",
+                                           "DisplayName": "Zoë Lovelace"}},
+                PLAY_BUTTON: {"class": "TextButton", "gui": {"visible": True}, "actionable": True},
+                "@player.PlayerGui.HUD.Greeting": {
+                    "class": "TextLabel", "properties": {"Text": "Welcome back, Zoë Lovelace!"}},
+                "@player.PlayerGui.HUD.Owner": {
+                    "class": "TextLabel", "properties": {"Text": "PlayerOne's base: 15 / 100"}},
+            },
+            "server": {"Workspace.Door": {"class": "Part", "properties": {"CanCollide": True}}},
+        },
+    )  # fmt: skip
+
+    result = await _runner(world).run(_state_request(1))
+
+    assert result.status is OperationStatus.COMPLETED, result.reason
+    texts = {v["path"]: v["text"] for v in _held(result)["values"] if "text" in v}
+    assert texts == {
+        "@player.PlayerGui.HUD.Greeting": "Welcome back, @player!",
+        "@player.PlayerGui.HUD.Owner": "@player's base: 15 / 100",
+    }
+    returned = "".join(e.content for e in result.evidence) + json.dumps(_held(result))
+    assert "PlayerOne" not in returned and "Lovelace" not in returned
+
+
+@pytest.mark.parametrize("unread", ["Name", "DisplayName"])
+async def test_a_state_read_whose_players_names_cant_be_read_returns_nothing(tmp_path, unread):
+    """Bug caught: the display name unread and the label's text returned as Studio showed it,
+    with a person's name in a map a proposal is shown."""
+    player = {"Character": "Workspace.PlayerOne", "Name": "PlayerOne", "DisplayName": "Zoë"}
+    del player[unread]
+    world = _played(
+        tmp_path,
+        play={
+            "client": {
+                "@player": {"properties": player},
+                PLAY_BUTTON: {"class": "TextButton", "gui": {"visible": True}, "actionable": True},
+                "@player.PlayerGui.HUD.Greeting": {
+                    "class": "TextLabel", "properties": {"Text": "Hi Zoë"}},
+            },
+            "server": {"Workspace.Door": {"class": "Part", "properties": {"CanCollide": True}}},
+        },
+    )  # fmt: skip
+
+    result = await _runner(world).run(_state_request(1))
+
+    assert result.status is OperationStatus.INTERRUPTED
+    assert "can't be redacted" in result.reason and result.evidence == ()
 
 
 async def test_a_state_read_assembles_into_a_map_the_seam_reads(tmp_path):
@@ -272,7 +335,13 @@ async def test_a_whole_places_state_read_travels_within_the_evidence_limit(tmp_p
         }
         for n in range(20_000)
     }  # fmt: skip
-    client["@player"] = {"properties": {"Character": "Workspace.PlayerOne", "Name": "PlayerOne"}}
+    client["@player"] = {
+        "properties": {
+            "Character": "Workspace.PlayerOne",
+            "Name": "PlayerOne",
+            "DisplayName": "PlayerOne",
+        }
+    }
     client[PLAY_BUTTON] = {"class": "TextButton", "gui": {"visible": True}, "actionable": True}
     # A game that names an instance after its player: the account's name must not travel.
     client["Workspace.Tags.PlayerOne"] = {"class": "Folder"}

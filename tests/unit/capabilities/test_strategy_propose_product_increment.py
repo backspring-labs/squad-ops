@@ -1298,3 +1298,38 @@ async def test_the_ruler_reads_each_footprint_path_against_the_product(footprint
     ]
     # After the claim and its caveats: the ruler reads what the change is before where it lands.
     assert review.index("## Main outcome") < review.index("## Footprint against the product")
+
+
+async def test_the_proposer_is_shown_what_each_label_reads_at_each_state():
+    """#3480 part 1, entered at ``handle()`` with a stored map whose labels carry their text.
+    Bugs caught: the proposer shown only that two labels hold text, so it names the one that
+    holds words and no number (the 2026-12-06 return, criteria_not_checkable); a state's text
+    left out, so a check can't be written on the readout's form after the change."""
+    from tests.unit.remote_execution.place_map_fixture import door_map
+
+    document = door_map()
+    for state, gold in zip(document["states"], ("Gold: 0 / 100", "Gold: 15 / 100"), strict=True):
+        state["instances"] = [
+            *state["instances"],
+            {"path": "PlayerGui.Deck.Gold", "class": "TextLabel", "context": "client"},
+            {"path": "PlayerGui.Deck.Caption", "class": "TextLabel", "context": "client"},
+        ]
+        state["values"] = [
+            *state["values"],
+            {"kind": "property", "path": "PlayerGui.Deck.Gold", "name": "Text", "type": "text",
+             "context": "client", "text": gold},
+            {"kind": "property", "path": "PlayerGui.Deck.Caption", "name": "Text",
+             "type": "text", "context": "client", "text": "Your gold"},
+        ]  # fmt: skip
+    ctx = _ctx(_fenced(_REQUEST))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs(document))
+
+    assert result.success, result.error
+    [prompt] = _prompts(ctx)
+    assert (
+        '- property `PlayerGui.Deck.Gold` `Text`: text, client; reads "Gold: 0 / 100" at start, '
+        '"Gold: 15 / 100" at crate_open'
+    ) in prompt
+    assert '- property `PlayerGui.Deck.Caption` `Text`: text, client; reads "Your gold"' in prompt
+    assert "check a readout by its whole text" in prompt

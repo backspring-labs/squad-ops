@@ -573,10 +573,14 @@ def map_entries(entries: Mapping[str, list[dict[str, Any]]]) -> dict[str, list[A
                 )
                 instances.setdefault((context, e["p"]), entry)
             else:
+                # #3480: a text value's text, as read at this state, joins the entry and never its
+                # key: two reads of a running clock are one value.
                 values.setdefault(
                     (context, e["k"], e["p"], e["n"]),
                     {"kind": e["k"], "path": e["p"], "name": e["n"], "type": e["t"],
-                     "context": context},
+                     "context": context,
+                     **({"text": e["x"]} if isinstance(e.get("x"), str) else {}),
+                     **({"text_chars": e["xc"]} if isinstance(e.get("xc"), int) else {})},
                 )  # fmt: skip
     return {
         "instances": [instances[k] for k in sorted(instances)],

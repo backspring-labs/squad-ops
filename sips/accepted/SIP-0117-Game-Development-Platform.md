@@ -232,6 +232,7 @@ phases are in its own ledger.
 | The analysis of a failed play is shown the candidate's source, the files the evidence names first, and an operation's console without its repeats (R5.53) | **shipped** | 2.11 (PR #3555, closing #3521) |
 | A played failure that repeats is repaired again until the attempt cap, not ended as a plan defect (R5.54) | **shipped** | 2.11 (PR #3556, closing #3520) |
 | A refused play repair's own play is stored, and shown to the next round (R5.56) | **shipped** | 2.11 (PR #3561, closing #3557) |
+| A text value carries what it read at each state, redacted for the player's account and display names, and shown to the proposer by state (R5.57; #3480's first part) | **shipped** | 2.11 (PR #PRNUM; #3480 stays open for its second and third parts) |
 | The Studio worker runs under its service definition and follows a deploy, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; its R5 amendment is written where it is built) | **placed** | 2.11, #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
@@ -4432,3 +4433,70 @@ the same shape, and one of its plays (about 17:06) left no evidence in the vault
 
 **Who ruled:** the MacBook lane, under the owner's word of 2026-12-10 for its 2.11 rows. The Spark lane found and
 filed it, and agreed it is the MacBook lane's file.
+
+## R5.57 A text value carries what it read at each state, redacted (#3480 part 1, 2026-12-13; R5.39)
+
+**What was found (#3480, 2026-12-06).** An uncounted Campaign's first proposal wrote a scenario whose named check read
+the wrong one of two text labels in one panel. The label it chose holds words and no number. The proposer is shown
+the map's names and types, never a screen's source, and the map held no values, so it could only guess. Two later
+readings came from the same gap. The revised proposal named a container's text. And a `contains` on a readout's
+digits passes on a wrong total, where `equals` on its whole text needs the readout's form.
+
+**What changes.**
+- **The map program carries a text value's text** (`harness/map.luau`): each stated text property (`TextLabel`,
+  `TextButton` and `TextBox` `Text`, `ProximityPrompt` `ActionText`) as read at the state. A text over 200 characters
+  is cut on a character boundary and marked with how many characters it held (`x`, `xc`).
+- **The map holds it beside the value** (`squadops.place_map/1`'s optional `text` and `text_chars`, read strictly: a
+  text that isn't text, a cut with no text, or a cut no longer than its text is refused). A value of another type
+  carries none.
+- **The proposer is shown it** (`value_lines`, the view): each text value's line ends with what it read, once where
+  every state read the same, or at each state in order, and a cut one says "its first 200 of N characters". The map's
+  request asset (v3) says a readout is checked by its whole text, as it reads after the change.
+- **What a shown label reads is listed with the screens** (`map_view`'s second tier). Read on the played product's live
+  map, the view's budget went to a whole place's attributes and listed no label's text at all. A text value whose
+  instance is shown in some state now ranks before every value of a kind the map lists whole. A hidden label's text
+  ranks with the other values.
+- **Guard 1: a person's name.** A state read already passes through the runner's redactor (#3347). The redactor now
+  also replaces the player's display name, which a label shows more often than the account's, and the longer name is
+  replaced first. Both are read in every play, and a play whose either name can't be read returns nothing, as one
+  whose account name can't. The JSON the redactor reads keeps characters outside ASCII as written, so a name with
+  one is matched.
+- **Guard 2: a value that moves.** The text is what the state showed, never the value's identity: the map's entries
+  are keyed without it, its check (`place_findings`) never reads it, and the cache's key (the tree, the states, the
+  tools) holds none of it. Two reads of one tree with a running clock are one value and one key.
+- **Guard 3: size.** Each text is capped at 200 characters and marked when cut, so a text adds at most that much to its
+  line. The view's budget (`VIEW_CHARS`) still holds every line, a text's included.
+
+**What doesn't change.** The map's cache key moves with the harness's program digest (`harness.map`, a tool version),
+so a map stored before this is read again once a worker serving this program registers.
+
+**Deliberately not built here.**
+- *#3480's second part* (the reader declares which observation reads which listed value, and the check refuses a text
+  read of a container, naming the text-bearing instances under it) and *its third* (the supervisor's bar on `contains`
+  over a readout's digits). #3480 stays open for them; the scenario-authoring skill says where text is read from.
+- *#3482* (the rails hold a proposal to its own coverage rule) is the Spark lane's.
+
+**The live read (2026-12-13).** The played product's map, read from this branch on the Mac's Studio (0.750) in its
+three declared states:
+- each state held about 910 text values, 575 of them stated text properties carrying their text;
+- 2 per state were cut;
+- 1 per state showed the player's name, and it read `@player`.
+
+Before the ranking, the proposer's view listed none of them. After it, the view lists the 69 shown labels' texts,
+within its budget. The map itself is the product's and stays on the Mac.
+
+**Tests.**
+- `tests/unit/remote_execution/test_roblox_studio_harness_programs_under_lune.py`: the map program, run under Lune,
+  carries a label's text and a prompt's, cuts a 250-character text at 200 on a character boundary and marks it, and
+  gives no other type a text.
+- `tests/unit/remote_execution/test_roblox_studio_place_map_read.py`, entered at `RobloxStudioRunner.run`: a label
+  showing the display name (outside ASCII) or the account's name reads `@player`. A state read whose either name
+  can't be read returns nothing.
+- `tests/unit/remote_execution/test_place_map.py`: the view's per-state and same-everywhere texts and the cut marker; a
+  shown label's text listed before a whole place's attributes, and a hidden one's not; a moving text keyed and
+  checked as one value; a malformed text refused.
+- `tests/unit/capabilities/test_strategy_propose_product_increment.py`, entered at `handle()`: the proposer is shown
+  what each label reads at each state.
+
+**Who ruled.** The owner: #3480's placement in the 2.11 plan (§3, P1, adopted 2026-12-10), and the build (2026-12-13, in
+the MacBook lane's session).

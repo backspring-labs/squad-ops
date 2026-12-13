@@ -488,6 +488,35 @@ async def test_the_clients_map_lists_what_a_scenario_can_address_and_how(lune, t
     ]
 
 
+async def test_a_text_value_carries_its_text_as_read_cut_and_marked_when_long(lune, tmp_path):
+    """#3480 (SIP-0117 R5.39): a label's text rides on its value, as read. Bugs caught: the map
+    holding only a label's type, so a proposer can't tell which of two labels shows the count; a
+    long text carried whole into every prompt; a cut that splits a character, or one with nothing
+    saying it was cut; a number's value carried as though it were text."""
+    world = _session("client", "Ada")
+    hud = world["services"][0]["children"][0]["children"][0]["children"][0]
+    long = "é" * 250
+    hud["children"] += [
+        _gui("TextLabel", "Gold", Visible=True, Text="Gold: 15 / 100"),
+        _gui("TextLabel", "Story", Visible=True, Text=long),
+    ]
+    studio = LuneStudio(lune, tmp_path, Client=world)
+
+    read = place.map_entries({"client": await place.read_map(studio, "s1", "client")})
+
+    texts = {
+        (v["path"], v["name"]): (v.get("text"), v.get("text_chars"))
+        for v in read["values"]
+        if "text" in v
+    }
+    assert texts[("@player.PlayerGui.HUD.Gold", "Text")] == ("Gold: 15 / 100", None)
+    assert texts[("@player.PlayerGui.HUD.Story", "Text")] == ("é" * 200, 250)
+    assert texts[("Workspace.Door.Prompt", "ActionText")] == ("Open", None)
+    assert all("text" not in v for v in read["values"] if v["type"] != "text"), (
+        "only a text value carries its text"
+    )
+
+
 async def test_a_server_with_two_players_walks_neither_as_the_sessions_player(lune, tmp_path):
     """Bug caught: the server's map naming one of two players `@player`, so a scenario's path
     reads whichever joined first; or a character listed under Workspace by an account's name."""

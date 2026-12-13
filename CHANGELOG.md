@@ -29,6 +29,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   task's seam is now wired for a declared fault, and a cycle that declares one is never counted.
 
 ### Changed
+- **A place's map shows what each text label reads at each state, redacted** (#3480 part 1, SIP-0117 R5.57). A
+  proposer was shown only that two labels hold text, and named the one with words and no number. The map program
+  now carries each stated text property's text as read at the state, cut at 200 characters and marked when cut. The
+  proposer's view ends each text value's line with what it read, at each state where it differs. A label shown on
+  screen ranks with the screens, ahead of a whole place's attributes, which filled the budget on the live map.
+  - **Redaction:** a state read is redacted for the player's display name as well as the account's. A play whose
+    either name can't be read returns nothing.
+  - **Moving values:** the text is never part of a value's identity, the map's check or its cache key, so a running
+    clock is one value.
 - **A proposal is held against the pages other Campaigns of its product added** (#2997, SIP-0109 §24fa). The
   accepted-page inventory was one Campaign's, so a second Campaign on a product could reuse the anchor of a page an
   earlier one added, and a page its build never made would read held where the app's fallback renders the earlier

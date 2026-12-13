@@ -544,6 +544,15 @@ class RobloxStudioRunner(OperationRunnerPort):
                             sid,
                             Observation("property", "client", {"path": "@player", "name": "Name"}),
                         )
+                        # #3480: a label shows the player's display name more often than the
+                        # account's, and the map now carries what a label reads.
+                        shown_as = await play.observe(
+                            session,
+                            sid,
+                            Observation(
+                                "property", "client", {"path": "@player", "name": "DisplayName"}
+                            ),
+                        )
                     with stages.stage("console_s"):
                         console = await place.console(session, sid)
             finally:
@@ -581,12 +590,12 @@ class RobloxStudioRunner(OperationRunnerPort):
             return self._ended(request, OperationStatus.NOT_EXECUTED,
                                "scripts changed in Studio while the scenario ran, so the run "
                                "proves nothing about the candidate: " + "; ".join(scripts_after))  # fmt: skip
-        if not (player.read and isinstance(player.value, str) and player.value):
+        unread = _unread_name(player, shown_as)
+        if unread is not None:
             return self._ended(request, OperationStatus.INTERRUPTED,
                                "the session's player name couldn't be read, so its records and "
-                               "evidence can't be redacted, and none are returned "
-                               f"({play.why_not(player)})")  # fmt: skip
-        redact = _redactor(player.value)
+                               f"evidence can't be redacted, and none are returned ({unread})")  # fmt: skip
+        redact = _redactor(player.value, shown_as.value)
         window = console_errors.this_plays_lines(console_before, console_early, console)
         errors = _script_errors(window, request, redact)
         # R5.32: the environment is named only by a play whose console was read as its own, so a
@@ -1103,7 +1112,8 @@ def _state_evidence(
     packed: a packed part can't be redacted."""
     if state_read is None:
         return ()
-    held = json.loads(redact(json.dumps(state_read)))
+    # Unescaped, so a name outside ASCII is redacted as written (#3480).
+    held = json.loads(redact(json.dumps(state_read, ensure_ascii=False)))
     return tuple(
         EvidenceItem(name, content, STATE_EVIDENCE_MEDIA_TYPE)
         for name, content in state_evidence_parts(held, STATE_PART_BYTES)
@@ -1223,9 +1233,21 @@ def _waits_into(stages: PlayStages) -> Callable[[str, float], None]:
     return timed
 
 
-def _redactor(name: str) -> Callable[[str], str]:
-    """Replaces the session player's account name with ``@player``."""
-    pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
+def _unread_name(*names: Any) -> str | None:
+    """Why the first of the player's names (its account's, its display name) wasn't read, or
+    ``None`` when each was, as non-empty text: a name the redactor can't hold leaves the play's
+    records unredactable (#3480)."""
+    for name in names:
+        if not (name.read and isinstance(name.value, str) and name.value):
+            return play.why_not(name)
+    return None
+
+
+def _redactor(*names: str) -> Callable[[str], str]:
+    """Replaces the session player's account name and display name with ``@player``, the longer
+    first, so one that holds the other is replaced whole."""
+    alternatives = "|".join(re.escape(n) for n in sorted(set(names), key=len, reverse=True))
+    pattern = re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)")
     return lambda text: pattern.sub("@player", text)
 
 
