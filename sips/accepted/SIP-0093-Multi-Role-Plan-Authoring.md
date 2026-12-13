@@ -25,9 +25,10 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | 93.1 proposal and merge schemas | **shipped** | v1.1.0 |
 | 93.2 role proposers | **shipped** | v1.1.0 |
 | 93.3 merger + cutover | **shipped** | v1.1.0 |
-| 93.4 gate package, telemetry, degraded-sole-author surfacing, console hooks | **placed**: folded into #950 (§15a) | 2.11.0 (re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run; before it, the 2.8 plan's decision 9, the owner, 2026-11-11: 2.8 already changes the plan gate; and the 2.7 plan's R1), #950, the plan-gate review packet, after Outcome Evaluation: not in 2.4 (the 2.4 plan's D10, ruled 2026-10-17). Re-read at the 2.4.0 cut (2026-10-23): it changes what the plan gate shows, a feature, so it can't go in 2.5, a stabilization release; the 2.6 plan places it |
+| 93.4 gate package and degraded-sole-author surfacing: the plan gate's review packet (§15e) | **shipped** | 2.11 (PR #PRNUM; refs #950) |
+| 93.4 telemetry and console hooks (§15e's "not built here") | **placed**: folded into #950 (§15a) | 2.11.0 (re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run; before it, the 2.8 plan's decision 9, the owner, 2026-11-11: 2.8 already changes the plan gate; and the 2.7 plan's R1), #950, the plan-gate review packet, after Outcome Evaluation: not in 2.4 (the 2.4 plan's D10, ruled 2026-10-17). Re-read at the 2.4.0 cut (2026-10-23): it changes what the plan gate shows, a feature, so it can't go in 2.5, a stabilization release; the 2.6 plan places it |
 | §5.8 merge rules 2–5 (compatible-criteria merge, strictest-wins, `rejected_tasks`, conflicts block the gate) | **dropped** (§15a) | re-proposed on evidence |
-| §10 required tests (sole-author handler, gate package) | **placed**: folded into #950 with 93.4 (§15a) | 2.11.0 (re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run; before it, the 2.8 plan's decision 9, the owner, 2026-11-11: 2.8 already changes the plan gate; and the 2.7 plan's R1), #950 (the 2.4 plan's D10; re-read at the 2.4.0 cut, with 93.4) |
+| §10 required tests (sole-author handler, gate package) | **shipped** (§15e) | 2.11 (PR #PRNUM; refs #950) |
 | §5.11 parallel fan-out | **dropped** by §15a: built sequential | `task_plan.py:147-149` |
 | §15b: an increment's criterion file that a development task and a qa task both claim is the qa task's at the merge | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | §15d: a brief conflict that can't be read is escalated with what was written, and both task proposers are shown the entry's shape | **shipped** | 2.8.0, PR #3165, closes #3163 |
@@ -751,3 +752,52 @@ until a failure was traced to its absence.
 
 **Who ruled.** The Spark lane found it and proposed both halves (#3163). The change is the MacBook lane's, under
 the owner's standing rule against silent fallbacks (2026-11-10).
+
+### 15e. The plan gate's review packet: 93.4's gate package and its degraded-sole-author warning, as built (2026-12-13, §9 item 9, §10, §15a; #950, the 2.11 plan's §3, P1; the MacBook lane)
+
+**What changes.** At the plan gate, once plan validation has passed and before the tier, the pass-through or a person
+decides, the gate assembles one review packet (`cycles.plan_review_packet`, a pure builder in `run_report_builder`'s
+shape). It stores the packet for the cycle as `plan_review_packet.md`.
+- **Its schema is the framework's,** and each section names where it comes from.
+  - **Derived sections, read as facts:** the interface at a glance; the verification coverage by endpoint, covered and
+    uncovered (`stacks.scaffold_coverage`, #951's derivation); the task breakdown; how the plan was authored; the delta
+    from the revision this framing replaced.
+  - **Authored sections, read as claims:** what is built (the brief's objective summary); the decisions taken (the
+    manifest's); the open questions and deferrals (the brief's and the manifest's unresolved decisions).
+  - A section that can't be computed says why, and never renders empty.
+- **93.4's gate package:** the canonical plan, `merge_decisions.yaml` and `plan_authoring_brief.yaml` are named first, as
+  primary, each with its artifact id. The rest of the framing run's artifacts follow as intermediate evidence.
+- **93.4's degraded-sole-author surfacing (§9 item 9):** a plan whose every proposal failed
+  (`sole_author_reason: all_proposals_failed`) opens with an operator warning naming each failed role and its reason.
+  The configured mode (`no_contributors_configured`) has no warning. The warning goes on the gate's
+  `WORKLOAD_GATE_AWAITING` event (`operator_warnings`), beside the packet's id (`review_packet`), and on the log.
+- **The packet is stored against the cycle, never on the run's artifacts.** Every promoted artifact of a framing run is
+  handed to the next workload, and the packet is for the reviewer, never for an agent. Its type is
+  `plan_review_packet`, and its metadata names the run and the gate.
+- **The delta's previous revision:** the run a reviewer returned (`framing_revision_source`), read whole. Or the plan and
+  manifest a re-roll after plan validation carries.
+
+**§10's required tests, as built.**
+- *The gate package:* `tests/unit/cycles/test_plan_review_tier_wiring.py::test_the_person_a_plan_waits_for_is_handed_its_review_packet`
+  enters at `WorkloadGate.decide`. The packet is stored for the cycle, off the run, names the primary artifacts and
+  opens with the warning, and the awaiting event carries both.
+- *The sole-author handler:* `tests/unit/capabilities/test_merge_plan_handler.py::test_a_plan_authored_alone_records_why_and_every_failure`
+  enters at `handle()`. `all_proposals_failed` records each failed role's reason, and empty contributors read
+  `no_contributors_configured` with no proposer read.
+- *The packet:* `tests/unit/cycles/test_plan_review_packet.py`, built from the authored framing's own artifacts. It
+  covers each section, an uncovered endpoint named, both sole-author modes, a section that can't be computed, the
+  delta, and stable bytes.
+
+**Not built here, and still #950's.**
+- 93.4's authoring telemetry (durations, proposal completeness, merge conflicts, the degraded mode's frequency).
+- Its console hooks (the gate card showing the packet and its warnings).
+- The lead's synthesis as sections of their own (`governance.review_plan` writes one free-form `planning_artifact.md`).
+- A packet rendered to PDF, with diagrams derived from the manifest (#950's rendering addendum).
+
+**What this leaves open for a ruling.** The tier (SIP-0109 §24bj) and #807's pass-through approve a plan whose every
+proposal failed when their conditions hold, so the warning then reaches the packet and the log and no person. Whether a
+degraded plan must wait for a person is a change to who decides the gate, and is put to the owner rather than made
+here.
+
+**Who ruled.** The owner: 93.4's fold into #950 (§15a, 2026-10-04), its placement in the 2.11 plan (§3, P1, adopted
+2026-12-10), and the build (2026-12-13, in the MacBook lane's session).

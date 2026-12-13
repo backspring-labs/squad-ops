@@ -1330,11 +1330,13 @@ class TestRefinementArtifactWriting:
         with patch.object(asyncio, "sleep", new_callable=AsyncMock):
             await executor.execute_cycle("cyc_001", "run_001")
 
-        # store() called with a refinement artifact
+        # store() called with a refinement artifact, beside the plan gate's review packet (#950)
         vault = executor._artifact_vault
-        vault.store.assert_called_once()
-        stored_ref = vault.store.call_args[0][0]
-        stored_content = vault.store.call_args[0][1]
+        [(stored_ref, stored_content)] = [
+            c.args
+            for c in vault.store.call_args_list
+            if c.args[0].filename != "plan_review_packet.md"
+        ]
         assert stored_ref.filename == "refinement_notes.md"
         assert stored_ref.artifact_type == "document"
         assert stored_ref.run_id == "run_001"
@@ -1430,8 +1432,10 @@ class TestRefinementArtifactWriting:
         with patch.object(asyncio, "sleep", new_callable=AsyncMock):
             await executor.execute_cycle("cyc_001", "run_001")
 
-        # No artifact stored
-        executor._artifact_vault.store.assert_not_called()
+        # No refinement artifact stored: only the plan gate's review packet (#950)
+        assert [c.args[0].filename for c in executor._artifact_vault.store.call_args_list] == [
+            "plan_review_packet.md"
+        ]
 
     async def test_refinement_still_advances_to_next_workload(
         self, executor, mock_registry, mock_event_bus

@@ -6,6 +6,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The plan gate hands its reviewer a review packet** (#950, SIP-0093 §15e, 93.4's gate package). The plan gate showed
+  a reviewer the framing's artifacts and no synthesis. Once plan validation passes, the gate stores
+  `plan_review_packet.md` for the cycle, with a fixed schema. Its sections:
+  - **derived, as facts:** the interface at a glance, the verification coverage with each uncovered endpoint named, the
+    task breakdown, how the plan was authored, and the delta from the revision it replaced;
+  - **authored, as claims:** what is built, the decisions taken, and the open questions and deferrals.
+
+  Its id is on the gate's awaiting event. The gate package's primary artifacts (the plan, its merge decisions and the
+  brief) are named first. A plan whose every proposal failed opens with an operator warning naming each failure, also
+  on the event. A section that can't be computed says why. The packet is never one of the run's artifacts, so no
+  workload is handed it.
 - **A Project's history** (#2709, SIP-0112 E.4.5, its first part): `GET /api/v1/projects/{id}/history` and
   `squadops projects history` read every change the Project's record took, oldest first: the operation, the record
   version it left, the actor, the time and the key it was asked under. The events were written append-only since

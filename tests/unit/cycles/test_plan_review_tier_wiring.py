@@ -145,6 +145,11 @@ class _Vault:
     async def retrieve(self, artifact_id):
         return self.stored[artifact_id]
 
+    async def store(self, ref, content):
+        """The plan gate's review packet (#950) and the gate's own records."""
+        self.stored[ref.artifact_id] = (ref, content)
+        return ref
+
     async def list_artifacts(self, *, run_id=None, promotion_status=None, **_):
         return [
             r for r, _ in self.stored.values() if promotion_status in (None, r.promotion_status)
@@ -566,3 +571,45 @@ async def test_a_plan_that_changed_the_late_answer_it_cites_escalates():
     )
     assert esc.decision_ids == (DECISION,)
     assert "is not the late answer it cites" in esc.questions[0]
+
+
+async def test_the_person_a_plan_waits_for_is_handed_its_review_packet():
+    """#950 (SIP-0093 PR 93.4), entered at ``WorkloadGate.decide`` with the executor's own
+    artifact reads over the vault. Bugs caught: a reviewer handed the framing's pile of artifacts
+    and no synthesis; a plan every proposal failed for presented without the operator's warning;
+    the packet put on the run's artifacts, which a framing run hands its next workload, so an agent
+    reads the reviewer's packet; the packet written with nothing in it where the run's artifacts
+    couldn't be read."""
+    from tests.fixtures.merge_decisions import sole_author_merge_decisions_yaml
+
+    plan = _plan("backend/routes.py", "backend/tests/test_t5.py")
+    failed = sole_author_merge_decisions_yaml(
+        "all_proposals_failed", plan, ("development", "llm_error"), ("qa", "timeout")
+    )
+    executor, _registry, _step = await _reach_the_gate(
+        PlanGate.TIER, plan=plan, merge=failed, asks=True
+    )
+
+    (awaiting,) = [
+        c
+        for c in executor._cycle_event_bus.emit.call_args_list
+        if c.args[0] == EventType.WORKLOAD_GATE_AWAITING
+    ]
+    payload = awaiting.kwargs["payload"]
+    ref, content = executor._artifact_vault.stored[payload["review_packet"]]
+    packet = content.decode()
+    assert (ref.filename, ref.artifact_type, ref.run_id) == (
+        "plan_review_packet.md",
+        "plan_review_packet",
+        None,
+    )
+    assert ref.metadata == {"run_id": "run_frame", "gate_name": GATE}
+    [warning] = payload["operator_warnings"]
+    assert "development (llm_error), qa (timeout)" in warning
+    assert packet.index("## Operator warnings") < packet.index("## The gate package")
+    assert "- `implementation_plan.yaml`: art_plan" in packet
+    assert "- `merge_decisions.yaml`: art_merge" in packet
+    tasks = packet.split("## Task breakdown")[1].split("## ")[0]
+    assert "tasks: dev" in tasks and "Not computed" not in tasks
+    # this framing stored no brief: the section says so rather than rendering empty
+    assert "Not computed: the framing run wrote no plan_authoring_brief.yaml." in packet

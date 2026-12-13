@@ -935,3 +935,72 @@ class TestAProposedOperationSurvivesTheMerge:
         )
 
         assert [t.task_type for t in plan.tasks] == ["development.develop", "qa.test"]
+
+
+# ---------------------------------------------------------------------------
+# SIP-0093 §10 (#950): the sole-author path, entered at handle()
+# ---------------------------------------------------------------------------
+
+_SOLE_PLAN = """\
+version: 1
+project_id: test_proj
+cycle_id: cyc_test
+prd_hash: h
+tasks:
+  - task_index: 0
+    task_type: development.develop
+    role: dev
+    focus: the API
+    description: d
+    expected_artifacts: [backend/main.py]
+summary:
+  total_dev_tasks: 1
+  total_qa_tasks: 0
+  total_tasks: 1
+"""
+
+
+@pytest.mark.parametrize(
+    ("contributors", "outcomes", "reason", "missing"),
+    [
+        (["development", "qa"],
+         {"dev": {"proposal_outcome": {"status": "failure", "proposing_role": "development",
+                                       "failure_reason": "llm_error"}},
+          "qa": {"proposal_outcome": {"status": "failure", "proposing_role": "qa",
+                                      "failure_reason": "timeout"}}},
+         "all_proposals_failed", [("development", "llm_error"), ("qa", "timeout")]),
+        ([], {}, "no_contributors_configured", []),
+    ],
+    ids=["every-proposal-failed", "no-contributors-configured"],
+)  # fmt: skip
+async def test_a_plan_authored_alone_records_why_and_every_failure(
+    monkeypatch, contributors, outcomes, reason, missing
+):
+    """SIP-0093 §10: "All-proposals-failed triggers authoring_mode: sole_author with
+    sole_author_reason: all_proposals_failed and emits a merge_decisions.yaml recording every
+    failure reason", and empty contributors read no_contributors_configured with no proposer
+    read. Bugs caught: the degraded mode recorded as the configured one (or the reverse), so the
+    gate warns about the wrong one; a failed proposer's reason dropped from the record."""
+    from squadops.capabilities.handlers import _plan_authoring_service
+
+    async def _authored(*_a, **_k):
+        return {"content": _SOLE_PLAN}
+
+    monkeypatch.setattr(_plan_authoring_service, "produce_plan", _authored)
+    inputs = {
+        "prd": "PRD",
+        "resolved_config": {"plan_authoring_contributors": contributors},
+        "prior_outputs": {
+            "lead": {"brief_outcome": {"status": "success", "yaml_content": _BRIEF_YAML}},
+            **outcomes,
+        },
+    }
+
+    result = await GovernanceMergePlanHandler().handle(_make_merger_context(), inputs)
+
+    assert result.success is True, result.error
+    decisions = MergeDecisions.from_yaml(result.outputs["artifacts"][1]["content"])
+    assert (decisions.authoring_mode, decisions.sole_author_reason) == ("sole_author", reason)
+    assert [(m.role, m.failure_reason) for m in decisions.missing_proposals] == missing
+    plan = ImplementationPlan.from_yaml(result.outputs["artifacts"][0]["content"])
+    assert [t.focus for t in plan.tasks] == ["the API"]

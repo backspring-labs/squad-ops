@@ -79,12 +79,21 @@ from squadops.cycles.manifest_authoring import (
 from squadops.cycles.models import (
     APPROVING_DECISIONS,
     ArtifactRef,
+    ArtifactType,
     Cycle,
     GateDecision,
     GateDecisionValue,
     RunStatus,
     WorkloadType,
 )
+from squadops.cycles.plan_review_packet import (
+    PACKET_FILENAME,
+    PacketArtifact,
+    PacketInputs,
+    PacketRevision,
+    build_plan_review_packet,
+)
+from squadops.cycles.vault_reads import retrieve_recorded
 from squadops.events.types import EventType
 
 # The executor's logger name: the gate's lines are read by where they have always come from.
@@ -163,6 +172,7 @@ class WorkloadGate:
         "_load_run_plan_yaml",
         "_poll_inter_workload_gate",
         "_reject_invalid_plan_before_workload_gate",
+        "_run_artifact_text",
         "_run_manifest_content",
     )
 
@@ -173,6 +183,89 @@ class WorkloadGate:
         if name in WorkloadGate.BORROWED:
             return getattr(self._executor(), name)
         raise AttributeError(name)
+
+    async def _store_review_packet(
+        self,
+        cycle: Cycle,
+        cycle_id: str,
+        run: Any,
+        run_cycle: Cycle,
+        gate_name: str,
+        forwarding_overrides: Mapping[str, Any] | None,
+    ) -> tuple[str, tuple[str, ...]]:
+        """The plan gate's review packet (#950), stored for the cycle and returned as its id and
+        its operator warnings. Stored against the cycle, with the run in its metadata, and never
+        on the run's artifacts: every promoted artifact of a framing run is handed to the next
+        workload, and the packet is for the reviewer, never for an agent."""
+        overrides = forwarding_overrides or {}
+        previous, kind = await self._previous_revision(overrides)
+        artifacts = []
+        for ref_id in tuple(run.artifact_refs or ()):
+            ref, _content = await retrieve_recorded(
+                self._artifact_vault, ref_id, what="an artifact of the run its gate reads"
+            )
+            artifacts.append(PacketArtifact(ref.filename, ref.artifact_id, ref.artifact_type))
+        packet = build_plan_review_packet(
+            PacketInputs(
+                cycle_id=cycle_id,
+                run_id=run.run_id,
+                gate_name=gate_name,
+                current=await self._revision_of(run, run_cycle),
+                artifacts=artifacts,
+                previous=previous,
+                previous_kind=kind,
+            )
+        )
+        content = packet.markdown.encode()
+        ref = ArtifactRef(
+            artifact_id=f"art_{uuid4().hex[:12]}",
+            project_id=cycle.project_id,
+            artifact_type=ArtifactType.PLAN_REVIEW_PACKET,
+            filename=PACKET_FILENAME,
+            content_hash=sha256(content).hexdigest(),
+            size_bytes=len(content),
+            media_type="text/markdown",
+            created_at=datetime.now(UTC),
+            cycle_id=cycle_id,
+            metadata={"run_id": run.run_id, "gate_name": gate_name},
+        )
+        await self._artifact_vault.store(ref, content)
+        if packet.warnings:
+            logger.warning(
+                "Plan gate %r on run %s: %s", gate_name, run.run_id, "; ".join(packet.warnings)
+            )
+        return ref.artifact_id, packet.warnings
+
+    async def _revision_of(self, run: Any, run_cycle: Cycle) -> PacketRevision:
+        return PacketRevision(
+            plan_yaml=await self._load_run_plan_yaml(run),
+            manifest_yaml=await self._run_manifest_content(run, run_cycle),
+            merge_decisions_yaml=await self._load_run_merge_decisions(run),
+            brief_yaml=await self._run_artifact_text(
+                run, lambda ref: ref.filename == "plan_authoring_brief.yaml"
+            ),
+        )
+
+    async def _previous_revision(
+        self, overrides: Mapping[str, Any]
+    ) -> tuple[PacketRevision | None, str | None]:
+        """The framing this one replaced: the run a reviewer returned (#811), read whole, or the
+        plan and manifest a re-roll after plan validation carries (#669)."""
+        source = overrides.get("framing_revision_source")
+        if source:
+            earlier = await self._cycle_registry.get_run(str(source))
+            cycle = await self._cycle_registry.get_cycle(earlier.cycle_id)
+            return await self._revision_of(earlier, cycle), "returned for revision"
+        context = overrides.get("framing_rejection_context") or {}
+        if context.get("rejected_plan_yaml"):
+            return (
+                PacketRevision(
+                    plan_yaml=context.get("rejected_plan_yaml"),
+                    manifest_yaml=context.get("prior_manifest_yaml"),
+                ),
+                "re-rolled after plan validation refused it",
+            )
+        return None, None
 
     async def decide(
         self,
@@ -328,6 +421,15 @@ class WorkloadGate:
                     )
                     return step(GateOutcome.RE_EXECUTE)  # same index — re-execute framing
                 return step(GateOutcome.STOP, CycleStopReason.PLAN_REJECTED)
+            # #950: the plan the gate is about to judge, assembled for whoever judges it (the
+            # tier, the pass-through or a person), before any of them does.
+            packet = (
+                await self._store_review_packet(
+                    cycle, cycle_id, run, run_cycle, gate_name, forwarding_overrides
+                )
+                if workload_entry.get("type") == "framing"
+                else None
+            )
             # M4 (#807): the gate stops only when the DESIGN asks a question. A
             # manifest that declares no unresolved decision has already been approved by
             # the deterministic gates, and a review that adds nothing is worse than no
@@ -373,6 +475,15 @@ class WorkloadGate:
                     payload={
                         "gate_name": gate_name,
                         "open_questions": list(questions or ()),
+                        # #950: the review packet, and the warnings it opens with.
+                        **(
+                            {
+                                "review_packet": packet[0],
+                                "operator_warnings": list(packet[1]),
+                            }
+                            if packet is not None
+                            else {}
+                        ),
                         # §24bj: what the tier could not establish, when the campaign declares it
                         **(
                             {"tier_failed": [str(c.condition) for c in tier.failed]}
