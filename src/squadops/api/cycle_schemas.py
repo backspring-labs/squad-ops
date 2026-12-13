@@ -782,6 +782,21 @@ class RunHaltResponse(BaseModel):
     restart_run_id: str | None = None
 
 
+class RunGateResponse(BaseModel):
+    """One gate a run's workload holds (#3621): ``pending`` while its workload is done and no
+    decision is recorded, ``decided`` once one is. A plan gate names its review packet (#950) and
+    the operator warnings it opens with."""
+
+    gate_name: str
+    state: Literal["pending", "decided"]
+    decision: str | None = None
+    decided_by: str | None = None
+    decided_at: datetime | None = None
+    notes: str | None = None
+    review_packet: str | None = None
+    operator_warnings: list[str] = Field(default_factory=list)
+
+
 class RunResponse(BaseModel):
     run_id: str
     cycle_id: str
@@ -800,6 +815,9 @@ class RunResponse(BaseModel):
     binding_holds: list[BindingHoldResponse] = Field(default_factory=list)
     #: #2178 (T13): the emergency withdrawal that halted it, if one did.
     halt: RunHaltResponse | None = None
+    #: #3621: the gates the run's workload holds, decided and pending, as the console's gate card
+    #: reads them.
+    gates: list[RunGateResponse] = Field(default_factory=list)
 
 
 class WorkloadProgressEntry(BaseModel):

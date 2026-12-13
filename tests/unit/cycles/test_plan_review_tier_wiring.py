@@ -603,7 +603,9 @@ async def test_the_person_a_plan_waits_for_is_handed_its_review_packet():
         "plan_review_packet",
         None,
     )
-    assert ref.metadata == {"run_id": "run_frame", "gate_name": GATE}
+    assert (ref.metadata["run_id"], ref.metadata["gate_name"]) == ("run_frame", GATE)
+    # #3621: the run's gates read the warnings back for the console's gate card
+    assert ref.metadata["operator_warnings"] == payload["operator_warnings"]
     [warning] = payload["operator_warnings"]
     assert "development (llm_error), qa (timeout)" in warning
     assert packet.index("## Operator warnings") < packet.index("## The gate package")

@@ -157,6 +157,9 @@ def client(mock_cycle_registry, monkeypatch):
     app.state.cycle_registry = mock_cycle_registry
     # create_run now enqueues execution (#133), so a flow executor must be wired.
     app.state.flow_executor = AsyncMock()
+    # #3621: a run's gates name the plan gate's review packets, read from the vault.
+    app.state.artifact_vault = AsyncMock()
+    app.state.artifact_vault.list_artifacts.return_value = []
     return TestClient(app)
 
 

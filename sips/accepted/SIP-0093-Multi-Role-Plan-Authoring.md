@@ -27,7 +27,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | 93.3 merger + cutover | **shipped** | v1.1.0 |
 | 93.4 gate package and degraded-sole-author surfacing: the plan gate's review packet (§15e) | **shipped** | 2.11 (PR #3617; refs #950) |
 | 93.4 telemetry: the authoring metrics (§15f) | **shipped** | 2.11 (PR #3620; refs #950) |
-| 93.4 console hooks (§15f's "not built here") | **placed**: folded into #950 (§15a) | 2.11.0 (re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run; before it, the 2.8 plan's decision 9, the owner, 2026-11-11: 2.8 already changes the plan gate; and the 2.7 plan's R1), #950, the plan-gate review packet, after Outcome Evaluation: not in 2.4 (the 2.4 plan's D10, ruled 2026-10-17). Re-read at the 2.4.0 cut (2026-10-23): it changes what the plan gate shows, a feature, so it can't go in 2.5, a stabilization release; the 2.6 plan places it |
+| 93.4 console hooks: the gate card shows a run's gates, pending ones included, with the plan gate's review packet and warnings (§15g) | **shipped** | 2.11 (PR #3622; closes #3621, refs #950) |
 | §5.8 merge rules 2–5 (compatible-criteria merge, strictest-wins, `rejected_tasks`, conflicts block the gate) | **dropped** (§15a) | re-proposed on evidence |
 | §10 required tests (sole-author handler, gate package) | **shipped** (§15e) | 2.11 (PR #3617; refs #950) |
 | §5.11 parallel fan-out | **dropped** by §15a: built sequential | `task_plan.py:147-149` |
@@ -844,6 +844,40 @@ lead's synthesis as sections of their own; and the packet rendered to PDF with d
 - `tests/unit/events/bridges/test_metrics_bridge.py`: each authoring mode, the unread case, and the duration histogram
   by step.
 - `tests/unit/cycles/test_plan_review_packet.py::test_the_authoring_facts_are_read_from_the_merge_decisions`.
+
+### 15g. 93.4's console hooks, as built (2026-12-13, §15e; #3621, #950; the MacBook lane)
+
+**What was found.** The console's run views rendered gate cards from a run's `gates`, which the run API never served
+(`RunResponse` carries `gate_decisions`). So no gate card rendered, decided or pending, and a pending inter-workload
+gate, the plan gate, had no decision to show and no card to decide it from (#3621).
+
+**What changes.**
+- **The run API serves a run's gates** (`RunResponse.gates`, `RunGateResponse`, from both run routes). There is one entry per
+  gate the run's workload holds:
+  - **decided:** at its latest decision, with decided_by, decided_at and notes;
+  - **pending:** the gate its workload's entry in the cycle's `workload_sequence` declares, while the run is completed
+    and no decision is recorded for it.
+
+  Each names the plan gate's review packet stored for that run and gate, and the operator warnings it opens with,
+  which the gate now keeps in the packet's metadata.
+- **The gate card** (`GateDecisionCard.svelte`):
+  - decides a `pending` gate as it decides a mid-run gate while the run is waiting;
+  - shows the operator warnings above its buttons;
+  - shows the review packet on request, read from the artifact's download.
+- **The card reads `notes`, which a decision carries.** It used to read `reason`, which no response ever carried.
+
+**Guarded** by `tests/unit/console/test_gate_card_reads_what_the_run_api_serves.py`: every field the card reads off a
+gate is one `RunGateResponse` serves, and the run views' `gates` is one `RunResponse` serves.
+
+**Tests.** `tests/unit/cycles/test_api_runs.py::test_a_runs_gates_are_served_for_the_gate_card`, entered at the run
+route. It covers three cases:
+- a framing run waiting at the plan gate has its pending gate, packet and warnings, and another run's packet isn't
+  named;
+- a decided gate reads decided;
+- a gate isn't offered while its workload still runs.
+
+**Not built here, and still #950's.** The lead's synthesis as sections of their own, and the packet rendered to PDF with
+diagrams derived from the manifest.
 
 **Who ruled.** The owner: 93.4's fold into #950 (§15a), its placement in the 2.11 plan (§3, P1), and the build
 (2026-12-13, in the MacBook lane's session).

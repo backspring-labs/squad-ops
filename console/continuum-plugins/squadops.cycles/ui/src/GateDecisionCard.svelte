@@ -14,7 +14,7 @@
 <script>
   import { CommandDeclined, executeCommand } from '../../../shared/commands.js';
 
-  let { gate, projectId, cycleId, runId, runStatus, onDecisionRecorded = null } = $props();
+  let { gate, projectId, cycleId, runId, runStatus, onDecisionRecorded = null, apiBase = '' } = $props();
 
   let inFlight = $state(false);
   let error = $state(null);
@@ -25,10 +25,30 @@
     return fetch(url, opts);
   }
 
-  // Gate is decidable only when run is "waiting" AND gate has no decision
+  // Gate is decidable when it has no decision and is open: a mid-run gate while the run is
+  // "waiting", or an inter-workload gate the run's workload holds `pending` (#3621).
   let decidable = $derived(
-    runStatus === 'waiting' && !gate.decision && !inFlight
+    (runStatus === 'waiting' || gate.state === 'pending') && !gate.decision && !inFlight
   );
+
+  // #950: the plan gate's review packet, read when the reviewer asks for it.
+  let packetText = $state(null);
+  let packetError = $state(null);
+
+  async function togglePacket() {
+    if (packetText !== null) {
+      packetText = null;
+      return;
+    }
+    packetError = null;
+    try {
+      const resp = await apiFetch(`${apiBase}/api/v1/artifacts/${gate.review_packet}/download`);
+      if (!resp.ok) throw new Error(`Review packet: ${resp.status}`);
+      packetText = await resp.text();
+    } catch (err) {
+      packetError = err.message;
+    }
+  }
 
   async function decide(decision) {
     inFlight = true;
@@ -106,8 +126,30 @@
     </div>
   {/if}
 
-  {#if gate.reason}
-    <div class="gate-meta">Reason: {gate.reason}</div>
+  {#if gate.notes}
+    <div class="gate-meta">Notes: {gate.notes}</div>
+  {/if}
+
+  {#if gate.operator_warnings && gate.operator_warnings.length > 0}
+    <div class="gate-warnings">
+      {#each gate.operator_warnings as warning}
+        <div class="gate-warning">{warning}</div>
+      {/each}
+    </div>
+  {/if}
+
+  {#if gate.review_packet}
+    <div class="gate-packet">
+      <button class="btn btn-packet" onclick={togglePacket}>
+        {packetText !== null ? 'Hide review packet' : 'Show review packet'}
+      </button>
+      {#if packetError}
+        <div class="gate-error">{packetError}</div>
+      {/if}
+      {#if packetText !== null}
+        <pre class="gate-packet-text">{packetText}</pre>
+      {/if}
+    </div>
   {/if}
 
   {#if info}
@@ -139,6 +181,32 @@
 </div>
 
 <style>
+  .gate-warnings {
+    margin: var(--continuum-space-sm, 8px) 0;
+  }
+
+  .gate-warning {
+    padding: var(--continuum-space-xs, 4px) var(--continuum-space-sm, 8px);
+    border-left: 3px solid var(--continuum-warning, #f59e0b);
+    color: var(--continuum-warning, #f59e0b);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .gate-packet {
+    margin: var(--continuum-space-sm, 8px) 0;
+  }
+
+  .gate-packet-text {
+    max-height: 480px;
+    overflow: auto;
+    white-space: pre-wrap;
+    font-size: 0.8rem;
+    background: var(--continuum-bg-primary, #0f172a);
+    padding: var(--continuum-space-sm, 8px);
+    border-radius: var(--continuum-radius-sm, 4px);
+  }
+
   .gate-card {
     background: var(--continuum-bg-secondary, #1e293b);
     border: 1px solid var(--continuum-border, #334155);
