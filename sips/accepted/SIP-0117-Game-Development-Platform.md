@@ -232,7 +232,7 @@ phases are in its own ledger.
 | The analysis of a failed play is shown the candidate's source, the files the evidence names first, and an operation's console without its repeats (R5.53) | **shipped** | 2.11 (PR #3555, closing #3521) |
 | A played failure that repeats is repaired again until the attempt cap, not ended as a plan defect (R5.54) | **shipped** | 2.11 (PR #3556, closing #3520) |
 | A refused play repair's own play is stored, and shown to the next round (R5.56) | **shipped** | 2.11 (PR #3561, closing #3557) |
-| A text value carries what it read at each state, redacted for the player's account and display names, and shown to the proposer by state (R5.57; #3480's first part) | **shipped** | 2.11 (PR #PRNUM; #3480 stays open for its second and third parts) |
+| A text value carries what it read at each state, redacted for the player's account and display names, and shown to the proposer by state (R5.57; #3480's first part) | **shipped** | 2.11 (PR #3616; #3480 stays open for its second and third parts) |
 | The Studio worker runs under its service definition and follows a deploy, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; its R5 amendment is written where it is built) | **placed** | 2.11, #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
