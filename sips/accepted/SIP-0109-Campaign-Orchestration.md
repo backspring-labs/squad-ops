@@ -167,6 +167,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a `skill_stopped` ending records the skill and the line it stopped on, carried on the decision row and quoted in the pause's question (§24ew) | **shipped** | 2.10 (PR #3507; refs #3496) |
 | a stopped proposal run's decision row names the backlog item it was written for, and the backlog's view says so on that item while it is pending (§24fc) | **shipped** | 2.11, PR #3596, closes #3496 |
 | an answer with nothing in it spends none of the proposal run's revisions, and a Campaign's digest counts the calls that used their whole output budget (§24fd) | **shipped** | 2.11 (PR #3597; refs #3494, #3499) |
+| on a product's own runner, a criterion's test that can't load on the baseline only because a module the approved footprint adds is absent there is met for that reason, on pytest, vitest and Luau alike, read from the footprint and the two trees; pytest's reader reads a run its collection errors stopped (§24fe) | **shipped** | 2.11, PR #3611, closes #3169 |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
 | a cycle cancelled between workloads records `cycle_cancelled`, and a Campaign isn't told it (§24ey) | **shipped** | 2.11 (PR #3567, closing #3265) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
@@ -8721,3 +8722,62 @@ tells it nothing it can act on. And the 18 of 24 was read from a container's log
 
 **Who ruled.** The Spark lane, under the 2.11 plan (§3: #3494 and #3499, P1). #3494 named both as what to decide
 after the counted run's window.
+
+### 24fe. A module the change adds, absent on the baseline, is the intended reason on every stack (2026-12-13, §8.2, §24ci (a), §24dp, §24ec, §24cl item 9; #3169, #3143; the owner's ruling of 2026-11-17)
+
+**What was open.** §24ci (a) holds that a new criterion's test must fail on the baseline for the intended reason,
+and a test that fails there only in its setup doesn't. A criterion for a module the change adds can't reach an
+assertion on a tree without the module, so each stack had its own way round it: Python's import inside the test,
+the framework's page loader on vitest pages (§24dp), the dynamic import on vitest modules, and looking the module up
+inside the test on Luau (§24ec). #3143 asked whether the rails should handle the case once, for every stack. The
+owner ruled on 2026-11-17 ("agree to your recommendation on both"): one rule in the rails, built after the 2.8
+demonstration; the 2.11 plan placed it (§3, P1), and the owner approved its build on 2026-12-13.
+
+**What changes.**
+- **The rule.** On a product's own runner (`discrimination_on_runner`), when every failure of the criterion's file
+  on the baseline is a setup failure read as one (an `ERROR` key, or a `FAILED` key whose class was read and is a
+  setup class), and the change adds files the baseline lacks, the criterion is met as
+  `added_module_absent_on_baseline` when the candidate ran every test of the file, failed none and names each pass.
+  The detail names the files. A candidate that fails reads `fails_on_candidate`; one that names no pass, `not_run`.
+- **What the change adds is read from the footprint and the trees, never from the test's text**
+  (`runner_acceptance.absent_added_files`): a path the approved change request's footprint covers
+  (`approved_footprint`), that the candidate holds and the accepted tree doesn't. A test file (one a runner of the
+  derived profile holds: the placed criterion files are in the footprint too) and the framework's placed support
+  files (the page loaders) never count. `evaluate_on_runner` takes the footprint as a required argument, and
+  `evaluate_product_increment` passes the approved one.
+- **pytest's reader reads a run its collection errors stopped** (pytest reader v2). pytest ends a file that can't
+  import at exit 2, which the reader refused, so the plain test, an import at the top of the file, read `not_run`
+  and blocked. Exit 2 now reads when the session says "Interrupted: N errors during collection" and names as many
+  `ERROR` rows: each file is an `ERROR` key with its class, and the run collected none. Any other exit 2 is
+  unreadable, as before.
+
+**What this changes beside the case.** A criterion whose file can't import on the baseline when the change adds no
+module now reads `only_setup_failures` on pytest, which leaves it unmet with its reason, where it read `not_run` and
+blocked. That is what a sample application's stack already read (§24cl item 9 named the difference), and the
+criterion is a defective one, which the repair can be told. A product check read by pytest whose candidate breaks a
+file's collection now reads that file as a finding the candidate added, not as a run nobody could read. Readings of
+v1 and v2 never compare (`comparable`), so a stored v1 reading is read again rather than compared.
+
+**What doesn't change.** A setup failure with no added module is still never the intended reason, a `FAILED` key
+whose class wasn't printed is still never setup, and a runner with no test-id reader is still unread. The skill
+replay's reading of Luau specs (`run_authoring_replay.py`) names no footprint and reads as before.
+
+**Deliberately not built here.**
+- *The sample applications' path* (`acceptance.discrimination`, read from `TreeRun` rows). Its Python tests import
+  inside the test, as the stack's prompts show; the same rule there would read `increment_footprint`. Not changed.
+- *Shortening the per-stack appendices to advice.* The Luau appendix
+  (`request.increment_added_module_test_luau_appendix`), the QA skill's loader idiom and the page loader (§24dp)
+  stay as they are: each still yields a test that reaches an assertion on the baseline, which reads `discriminates`,
+  a stronger reading than this section's. Whether to shorten them is a later prompt change, with a replay.
+
+**Tests.**
+- `tests/unit/campaigns/test_product_page_loader.py`, entered at `evaluate_product_increment`, the live caller: a
+  criterion that imports the view the change adds is met as `added_module_absent_on_baseline` and names the view.
+- `tests/unit/campaigns/test_runner_acceptance_sandbox.py`, end to end on a real pytest: a file that imports the added
+  module at its top reads its baseline at exit 2 and is met; with no added module it reads `only_setup_failures`.
+- `tests/unit/campaigns/test_runner_acceptance.py`: the rule on pytest, vitest and Luau readings, and its edges (no
+  added module, an unread class, a failing candidate, a candidate that names no pass); `absent_added_files`.
+- `tests/unit/sandbox/test_findings_readers.py`: the collection-stopped run reads; an interrupt and a count short of
+  its rows don't.
+
+**Who ruled.** The owner, on 2026-11-17 (the rule) and 2026-12-13 (the build, in the MacBook lane's session).

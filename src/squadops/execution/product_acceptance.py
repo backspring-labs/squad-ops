@@ -48,6 +48,7 @@ from squadops.campaigns.increment_tree import (
     INCREMENT_EVALUATION_ARTIFACT_TYPE,
     INCREMENT_EVALUATION_FILENAME,
     approved_change_request,
+    approved_footprint,
     frozen_bundle_contents,
     increment_basis,
     increment_evaluation_inputs,
@@ -208,6 +209,9 @@ async def evaluate_product_increment(
         frozen=frozen,
         retired=retired,
         routes=routes.results,
+        # #3169 (SIP-0109 §24fe): what the change adds is why its criteria can't load on the
+        # baseline.
+        footprint=approved_footprint(change_request),
         replaced=replaced,
         # #2799: the page loaders delivery wrote into the candidate, which the bundles of the
         # tests that import them are frozen with. The inputs name them only where one is placed.

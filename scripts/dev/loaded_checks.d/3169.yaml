@@ -1,0 +1,14 @@
+# The MacBook lane's 2.11 fix for #3169, read on the running deploy.
+checks:
+  - id: "3169-an-added-module-is-the-intended-reason"
+    what: the runtime reads a pytest run its collection errors stopped, and meets a criterion whose baseline failed only in setup when the change adds a module the baseline lacks (SIP-0109 §24fe)
+    container: squadops-runtime-api
+    code: |
+      from squadops.campaigns.acceptance import discrimination_on_runner
+      from squadops.sandbox.findings import READERS, read
+      out = "ERROR tests/test_b.py\n!!! Interrupted: 1 error during collection !!!\n1 error in 0.06s\n"
+      base = read("pytest", out, "", 2)
+      cand = read("pytest", "PASSED tests/test_b.py::test_it\n1 passed in 0.1s\n", "", 0)
+      d = discrimination_on_runner("c", "pytest", base, cand, absent_added=("shelf/unique.py",))
+      print(READERS["pytest"], base.readable, d.met, d.reason.value, discrimination_on_runner("c", "pytest", base, cand).reason.value)
+    expect: "2 True True added_module_absent_on_baseline only_setup_failures"
