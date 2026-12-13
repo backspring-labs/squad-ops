@@ -74,7 +74,7 @@ gap there.
 | Verification-set rolls, shakeouts, windows and chains | `var/verification_sets/` | the driver writes them; a shell reads them |
 | Engine switches, and a memory kill's restoration | `var/engine_switch/` | `engine_switch.py` writes them; a shell reads them |
 | Recovery diagnostics and lease proofs for a Campaign | `var/campaigns/<campaign>/diagnostics/`, `…/proofs/` | their scripts write them; a shell reads them |
-| Authoring replays | `var/replays/<experiment>/` | `run_authoring_replay.py` writes them; a shell reads them |
+| Authoring replays | `var/replays/<experiment>/`, or the experiment's directory under a source-tree replay's `--records-dir` | `run_authoring_replay.py` writes them; a shell reads them |
 | Rows no route returns: open focus leases, a cycle's remote operations as a list | Postgres | SQL from a shell on the box |
 
 **Seven scripts write under `var/`:** `verification_set_driver.py`, `engine_switch.py`,

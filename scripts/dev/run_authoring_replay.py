@@ -42,6 +42,26 @@ A client spec an authoring emits (``<Name>.client.spec.luau``, SIP-0118 R5.19) i
 that copy. Where a case expects one, it is run by the framework's own runner on this box's Lune,
 from outside the copy, on the built change and before it (``client_spec_readings``).
 
+**A source-tree replay** (#3615) asks whether a change to the code that builds a prompt (a fragment, a
+profile's notes, a handler's framing) is no worse than the deploy's code on the same stored inputs:
+
+    python scripts/dev/run_authoring_replay.py --experiment qa-notes-v1 \
+        --envelope env_… [--envelope …] --source-tree ../squad-ops-my-change \
+        [--generations 3] [--seed 7] [--prompts-only] [--records-dir DIR]
+
+Its arms are two code copies, the image's own and the checkout's ``src/`` and ``adapters/`` laid
+beside it in the role's container, so neither prompt is held to the capture's. What it holds
+instead, before any model call:
+- the checkout is committed (its commit is in the manifest), and each arm loaded the code it names;
+- each case's first prompt is built in both arms and the two digests are compared. A case whose
+  prompt is the same in both arms is not authored: the change isn't under test on it, whatever its
+  diff says. ``--prompts-only`` stops here.
+
+Then each changed case is authored in both arms by its own handler, on the deploy's model, every
+call seeded from the generation (the same seeds in both arms). The records hold each authoring's
+verdict, calls and emitted files; the readings are the experiment's own to take from them.
+``--records-dir`` puts them outside the repository, for a case from a private product.
+
 The repository is public and a product may not be (#3378). A case that has to name the product's
 own structure is held in a cases file outside the repository, named by ``--private-skill-cases``:
 its cases run after the repository's, and the manifest pins both texts. Given a checkout, the
@@ -70,6 +90,13 @@ _POSTGRES = "squadops-postgres"
 _RUBRICS = _HERE.parents[1] / "src" / "squadops" / "memory" / "replay_rubrics"
 _SKILL_CASES = _HERE / "skill_replay_cases"
 _SPEC_ARGV = (".tools/lune", "run", "tests/run.luau")
+#: A source-tree replay (#3615): its arms, the checkout's parts an arm runs, where they are laid in
+#: the role's container, and the entry point both arms run (this checkout's copy, in both).
+BASELINE_ARM = "baseline"
+TREE_ARM = "source_tree"
+_TREE_PARTS = ("src", "adapters")
+_TREES = PurePosixPath("/tmp/replay-trees")
+_TREE_ENTRY = "authoring_tree_replay.py"
 _SPEC_TIMEOUT_SECONDS = 300
 sys.path.insert(0, str(_HERE))
 from verify_authoring_envelopes import _container_for  # noqa: E402
@@ -904,6 +931,238 @@ def _skills_main(args, envelopes: list[dict], containers: dict[str, str]) -> int
     return 0 if all(r["valid"] for r in checks) else 1
 
 
+def tree_identity(checkout: Path) -> str:
+    """The commit a source-tree arm runs. A checkout with an uncommitted change under the parts an
+    arm runs is refused: the manifest's commit wouldn't name what ran."""
+
+    def git(*argv: str) -> str:
+        done = subprocess.run(["git", "-C", str(checkout), *argv], capture_output=True, text=True)
+        if done.returncode != 0:
+            raise SystemExit(
+                f"--source-tree {checkout}: not a git checkout ({done.stderr.strip()[:200]})"
+            )
+        return done.stdout
+
+    missing = [part for part in _TREE_PARTS if not (checkout / part).is_dir()]
+    if missing:
+        raise SystemExit(f"--source-tree {checkout}: no {' or '.join(missing)}/ directory")
+    changed = git("status", "--porcelain", "--", *_TREE_PARTS).splitlines()
+    if changed:
+        raise SystemExit(
+            f"--source-tree {checkout}: {len(changed)} uncommitted change(s) under "
+            f"{' and '.join(part + '/' for part in _TREE_PARTS)}; commit them, so the manifest's "
+            "commit names what ran"
+        )
+    return git("rev-parse", "HEAD").strip()
+
+
+def tree_manifest(args, envelopes: list[dict], tree_sha: str) -> dict:
+    """What a source-tree experiment freezes: its cases, both code copies, generations and seed."""
+    return {
+        "experiment_id": args.experiment,
+        "kind": TREE_ARM,
+        "created_at": datetime.now(UTC).isoformat(),
+        "framework_git_sha": args.framework_git_sha,
+        "source_tree_git_sha": tree_sha,
+        "cases": sorted(
+            (
+                {
+                    "envelope_id": e["envelope_id"],
+                    "task_type": e["task_type"],
+                    "messages_sha256": e["messages_sha256"],
+                }
+                for e in envelopes
+            ),
+            key=lambda case: case["envelope_id"],
+        ),
+        "generations": args.generations,
+        "seed": args.seed,
+    }
+
+
+def _tree_path(experiment: str) -> PurePosixPath:
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", experiment) or experiment in (".", ".."):
+        raise SystemExit(
+            "a source-tree experiment's name is letters, digits, '.', '_' and '-': it names a "
+            "directory in the role's container"
+        )
+    return _TREES / experiment
+
+
+def _lay_tree(container: str, checkout: Path, experiment: str) -> str:
+    """Lay the checkout's parts in the container, and say where."""
+    tree = str(_tree_path(experiment))
+    subprocess.run(["docker", "exec", container, "rm", "-rf", tree], check=True)
+    subprocess.run(["docker", "exec", container, "mkdir", "-p", tree], check=True)
+    for part in _TREE_PARTS:
+        subprocess.run(
+            ["docker", "cp", str(checkout / part), f"{container}:{tree}/{part}"], check=True
+        )
+    return tree
+
+
+def _remove_tree(container: str, experiment: str) -> None:
+    subprocess.run(
+        ["docker", "exec", container, "rm", "-rf", str(_tree_path(experiment))], check=False
+    )
+
+
+def _run_tree_arm(container: str, payload: dict, tree: str | None) -> list[dict]:
+    """One arm's records, from the role's container: the image's code, or ``tree`` first on the
+    path. A run that dies mid-way keeps the records it had printed."""
+    subprocess.run(
+        ["docker", "cp", str(_HERE / _TREE_ENTRY), f"{container}:/tmp/{_TREE_ENTRY}"], check=True
+    )
+    first = ["-e", f"PYTHONPATH={tree}/src:{tree}"] if tree else []
+    with tempfile.TemporaryFile("w+") as stdin:
+        json.dump(payload, stdin)
+        stdin.seek(0)
+        done = subprocess.run(
+            ["docker", "exec", "-i", *first, container, "python", f"/tmp/{_TREE_ENTRY}"],
+            stdin=stdin,
+            capture_output=True,
+            text=True,
+        )
+    records = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+    if done.returncode != 0:
+        said = done.stderr[-3000:]
+        if not records:
+            raise SystemExit(f"{container}: the {payload['arm']} arm failed:\n{said}")
+        print(f"{container}: the {payload['arm']} arm ended early:\n{said}", file=sys.stderr)
+    return records
+
+
+def arm_code_refusal(records: list[dict], tree: str) -> str | None:
+    """Why the arms did not load the code they name, or None when each did. Without it a tree the
+    container never imported would read as a change that makes no difference."""
+    loaded = {r["arm"]: r["package"] for r in records if r["record"] == "tree"}
+    baseline, changed = loaded.get(BASELINE_ARM), loaded.get(TREE_ARM)
+    if baseline is None or changed is None:
+        return "an arm reported no code"
+    if baseline.startswith(tree):
+        return f"the baseline arm loaded the source tree ({baseline})"
+    if not changed.startswith(tree):
+        return f"the source-tree arm loaded {changed}, not the tree laid at {tree}"
+    return None
+
+
+def prompt_readings(records: list[dict], case_ids: list[str]) -> dict[str, dict]:
+    """Per case, what the two arms' first prompts say: whether the tree changes it, whether the
+    baseline's is the capture's, and why an arm built none. A case an arm built no prompt for is
+    never read as unchanged."""
+    built: dict[str, dict[str, dict]] = defaultdict(dict)
+    for record in records:
+        if record["record"] == "prompt":
+            built[record["envelope_id"]][record["arm"]] = record
+    readings = {}
+    for case in case_ids:
+        arms = built.get(case, {})
+        unbuilt = {
+            arm: arms[arm].get("ended_before_the_call") if arm in arms else "no prompt record"
+            for arm in (BASELINE_ARM, TREE_ARM)
+            if arm not in arms or "ended_before_the_call" in arms[arm]
+        }
+        baseline, changed = arms.get(BASELINE_ARM, {}), arms.get(TREE_ARM, {})
+        readings[case] = {
+            "unbuilt": unbuilt,
+            "changed": not unbuilt and baseline["messages_sha256"] != changed["messages_sha256"],
+            "baseline_is_the_capture": bool(baseline.get("is_the_capture")),
+            "chars": {BASELINE_ARM: baseline.get("chars"), TREE_ARM: changed.get("chars")},
+        }
+    return readings
+
+
+def tree_schedule(readings: dict[str, dict], generations: int) -> list[list]:
+    """Every generation of every case whose prompt the tree changes, in the cases' order."""
+    return [
+        [case, generation]
+        for case, reading in readings.items()
+        if reading["changed"]
+        for generation in range(generations)
+    ]
+
+
+def tree_summary(readings: dict[str, dict], records: list[dict]) -> list[str]:
+    """The lines a source-tree replay prints: counts only, never a prompt's or a file's text."""
+    changed = [case for case, r in readings.items() if r["changed"]]
+    unbuilt = [case for case, r in readings.items() if r["unbuilt"]]
+    same = len(readings) - len(changed) - len(unbuilt)
+    lines = [
+        f"  {len(readings)} cases: {len(changed)} whose prompt the tree changes, {same} it leaves "
+        f"the same (not authored: nothing differs to test), {len(unbuilt)} an arm built no "
+        "prompt for"
+    ]
+    authored = [r for r in records if r["record"] == "authoring"]
+    for case, reading in readings.items():
+        if reading["unbuilt"]:
+            said = "; ".join(f"{arm}: {why}" for arm, why in sorted(reading["unbuilt"].items()))
+            lines.append(f"  {case}: no prompt ({said})")
+            continue
+        chars = reading["chars"]
+        lines.append(
+            f"  {case}: prompt {'changed' if reading['changed'] else 'the same'} "
+            f"({chars[BASELINE_ARM]} -> {chars[TREE_ARM]} characters); the baseline's is the "
+            f"capture's: {reading['baseline_is_the_capture']}"
+        )
+        for arm in (BASELINE_ARM, TREE_ARM):
+            mine = [r for r in authored if r["envelope_id"] == case and r["arm"] == arm]
+            if mine:
+                reasks = sum(max(len(r.get("calls") or []) - 1, 0) for r in mine)
+                lines.append(
+                    f"    {arm}: {sum(r['success'] for r in mine)} of {len(mine)} succeeded, "
+                    f"{sum('raised' in r for r in mine)} raised, {reasks} re-asks"
+                )
+    return lines
+
+
+def _tree_main(args, envelopes: list[dict], containers: dict[str, str]) -> int:
+    """A source-tree replay (#3615): both arms' prompts first, with no model call; then each case
+    the tree changes, authored in both arms on the same seeds."""
+    tree_sha = tree_identity(args.source_tree)
+    _tree_path(args.experiment)
+    directory = (args.records_dir or _REPO / "var" / "replays") / args.experiment
+    _freeze(directory, tree_manifest(args, envelopes, tree_sha), validity_only=args.prompts_only)
+    records: list[dict] = []
+    readings: dict[str, dict] = {}
+    for role, container in sorted(containers.items()):
+        cases = [e for e in envelopes if e["role"] == role]
+        base = {"experiment_id": args.experiment, "cases": cases, "seed": args.seed}
+        tree = _lay_tree(container, args.source_tree, args.experiment)
+        arms = ((BASELINE_ARM, None), (TREE_ARM, tree))
+        try:
+            prompts = [
+                record
+                for arm, where in arms
+                for record in _run_tree_arm(
+                    container, {**base, "arm": arm, "prompts_only": True}, where
+                )
+            ]
+            refusal = arm_code_refusal(prompts, tree)
+            if refusal:
+                raise SystemExit(f"{container}: {refusal}; no model was called")
+            records.extend(prompts)
+            mine = prompt_readings(prompts, [e["envelope_id"] for e in cases])
+            readings.update(mine)
+            schedule = [] if args.prompts_only else tree_schedule(mine, args.generations)
+            for arm, where in arms if schedule else ():
+                made = _run_tree_arm(container, {**base, "arm": arm, "schedule": schedule}, where)
+                records.extend(r for r in made if r["record"] == "authoring")
+        finally:
+            _remove_tree(container, args.experiment)
+    name = "prompts.jsonl" if args.prompts_only else "results.jsonl"
+    with (directory / name).open("w") as out:
+        for record in records:
+            out.write(json.dumps(record) + "\n")
+    print(
+        f"{args.experiment}: the source tree at {tree_sha[:8]} against the deploy's "
+        f"{args.framework_git_sha[:8]}"
+    )
+    for line in tree_summary(readings, records):
+        print(line)
+    print(f"records: {directory}")
+    return 1 if any(r["unbuilt"] for r in readings.values()) else 0
+
+
 def _freeze(directory: Path, frozen: dict, *, validity_only: bool = False) -> None:
     """Write the manifest, or refuse a named experiment whose inputs changed (§0.12).
 
@@ -925,6 +1184,28 @@ def _freeze(directory: Path, frozen: dict, *, validity_only: bool = False) -> No
     path.write_text(json.dumps(frozen, indent=2, sort_keys=True))
 
 
+def _refuse_mixed_tree_options(ap: argparse.ArgumentParser, args) -> None:
+    """A source-tree replay is its own experiment, and its options belong to no other; a lessons
+    replay names its rubric."""
+    if args.source_tree and (
+        args.skill_cases
+        or args.lessons
+        or args.static_guidance
+        or args.rubric
+        or args.validity_only
+    ):
+        ap.error(
+            "--source-tree is its own experiment: no --skill-cases, --lessons, --static-guidance, "
+            "--rubric or --validity-only (its own no-model pass is --prompts-only)"
+        )
+    if (args.prompts_only or args.records_dir) and not args.source_tree:
+        ap.error("--prompts-only and --records-dir belong to a --source-tree experiment")
+    if args.source_tree and args.generations < 1:
+        ap.error("--generations is at least 1")
+    if not args.skill_cases and not args.source_tree and not args.rubric:
+        ap.error("--rubric is required")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--experiment", required=True)
@@ -944,6 +1225,21 @@ def main() -> int:
         help="a cases file outside the repository, run after --skill-cases' own (#3378)",
     )
     ap.add_argument("--product-checkout", type=Path)
+    ap.add_argument(
+        "--source-tree",
+        type=Path,
+        help="a committed checkout whose src/ and adapters/ are the second arm (#3615)",
+    )
+    ap.add_argument(
+        "--prompts-only",
+        action="store_true",
+        help="with --source-tree: compare both arms' first prompts and call no model",
+    )
+    ap.add_argument(
+        "--records-dir",
+        type=Path,
+        help="with --source-tree: where the experiment's directory goes (default var/replays)",
+    )
     ap.add_argument("--spec-argv", nargs="+", default=list(_SPEC_ARGV))
     args = ap.parse_args()
     if not args.envelope and not args.run:
@@ -952,8 +1248,7 @@ def main() -> int:
         ap.error("--skill-cases is its own experiment: no --lessons, --static-guidance or --rubric")
     if args.private_skill_cases and not args.skill_cases:
         ap.error("--private-skill-cases adds to --skill-cases: name the repository's cases too")
-    if not args.skill_cases and not args.rubric:
-        ap.error("--rubric is required")
+    _refuse_mixed_tree_options(ap, args)
     if args.product_checkout and not args.product_checkout.is_dir():
         ap.error(f"--product-checkout {args.product_checkout} is not a directory")
 
@@ -967,6 +1262,8 @@ def main() -> int:
     args.framework_git_sha = _framework_sha(next(iter(containers.values())))
     if args.skill_cases:
         return _skills_main(args, envelopes, containers)
+    if args.source_tree:
+        return _tree_main(args, envelopes, containers)
     lessons = _lessons(args.lessons)
     frozen, case_lessons = plan(args, envelopes, lessons)
     directory = _REPO / "var" / "replays" / args.experiment
