@@ -1,0 +1,12 @@
+# The MacBook lane's 2.11 build of #950's first part, read on the running deploy.
+checks:
+  - id: "950-the-plan-gate-stores-a-review-packet"
+    what: the runtime's plan gate builds the review packet, stores it as its own type, and says why a section it can't compute is empty (SIP-0093 §15e)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.cycles.plan_review_packet import PacketInputs, PacketRevision, build_plan_review_packet
+      from squadops.execution.workload_gate import WorkloadGate
+      packet = build_plan_review_packet(PacketInputs("c", "r", "progress_plan_review", PacketRevision()))
+      print("PLAN_REVIEW_PACKET" in inspect.getsource(WorkloadGate._store_review_packet), packet.markdown.count("Not computed:"), "review_packet" in inspect.getsource(WorkloadGate.decide))
+    expect: "True 6 True"

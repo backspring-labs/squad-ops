@@ -54,3 +54,21 @@ def merge_decisions_yaml(raised: str = "") -> str:
         criterion_files=(),
     )
     return emit_merge_decisions_yaml(decisions)
+
+
+def sole_author_merge_decisions_yaml(reason: str, plan_yaml: str, *failed: tuple[str, str]) -> str:
+    """The merge decisions of a plan one role authored alone (SIP-0093 §5.10), as the merger's
+    sole-author path writes them: ``reason`` is ``no_contributors_configured`` or
+    ``all_proposals_failed``, and ``failed`` each failed proposer's role and reason."""
+    from squadops.capabilities.handlers._plan_merger import build_sole_author_decisions
+    from squadops.cycles.implementation_plan import ImplementationPlan
+    from squadops.cycles.merge_decisions import MissingProposal
+
+    decisions = build_sole_author_decisions(
+        brief=PlanAuthoringBrief.from_yaml(_BRIEF_YAML),
+        cycle_id="c",
+        sole_author_reason=reason,
+        canonical_tasks=list(ImplementationPlan.from_yaml(plan_yaml).tasks),
+        missing_proposals=[MissingProposal(role=r, failure_reason=why) for r, why in failed],
+    )
+    return emit_merge_decisions_yaml(decisions)

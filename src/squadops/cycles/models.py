@@ -105,6 +105,9 @@ class ArtifactType:
     #: SIP-0118 R5.19: a test of a product's client code, written for the framework's own
     #: runner (``cycles.luau_client_spec``). The product has no runner for it.
     CLIENT_SPEC = "client_spec"
+    #: #950: the plan gate's review packet (``cycles.plan_review_packet``), for the reviewer. Stored
+    #: for the cycle and never on a run's artifacts, so no task's tree or prompt is handed it.
+    PLAN_REVIEW_PACKET = "plan_review_packet"
 
 
 #: Stored for the run and never a file of any tree: not a workspace, a candidate, a tree a suite

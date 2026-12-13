@@ -6,6 +6,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The plan gate hands its reviewer a review packet** (#950, SIP-0093 §15e, 93.4's gate package). The plan gate showed
+  a reviewer the framing's artifacts and no synthesis. Once plan validation passes, the gate stores
+  `plan_review_packet.md` for the cycle, with a fixed schema. Its sections:
+  - **derived, as facts:** the interface at a glance, the verification coverage with each uncovered endpoint named, the
+    task breakdown, how the plan was authored, and the delta from the revision it replaced;
+  - **authored, as claims:** what is built, the decisions taken, and the open questions and deferrals.
+
+  Its id is on the gate's awaiting event. The gate package's primary artifacts (the plan, its merge decisions and the
+  brief) are named first. A plan whose every proposal failed opens with an operator warning naming each failure, also
+  on the event. A section that can't be computed says why. The packet is never one of the run's artifacts, so no
+  workload is handed it.
 - **A lesson's approval is refused for a literal answer to an open goal item** (#3297's first ask, SIP-0110 §5ba). On
   2026-11-27 a project's one approved lesson ended in a worked example that was an open item's passing check, down to
   its values, and every proposal on that item was handed it. An approval now reads the revision's text against the
