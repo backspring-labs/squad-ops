@@ -8531,6 +8531,9 @@ inventory, retires a page or adds a product-level registry.
 - **The live demonstration the review requires for 2.11's certification** (#3605): two Campaigns on one product,
   showing the second told of the first's page, a reused anchor returned, and a valid later increment accepted. It is
   a condition of the certification, not of this section's merge.
+  **Run 2026-12-13** on a demonstration copy, with all three shown; the reused anchor was one the proposer named
+  itself, and the diagnostic's declared fault did not bite. The record:
+  `docs/plans/verification-sets/2-11-0-inherited-pages-demonstration-record.md`.
 
 **Tests.**
 - `tests/unit/campaigns/test_inherited_pages.py`: the fold. Carried by the commit it was promoted as, by each replay
