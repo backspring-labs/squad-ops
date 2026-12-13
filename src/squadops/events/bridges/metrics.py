@@ -11,6 +11,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from squadops.events.types import EventType
+from squadops.tasks.task_types import authors_plan
 
 if TYPE_CHECKING:
     from squadops.events.models import CycleEvent
@@ -68,15 +69,21 @@ class MetricsBridge:
             labels = {"entity_type": event.entity_type}
             self._metrics.counter(counter_name, labels={**labels, **_state_label(event)})
 
-            # Record task duration histogram when available
-            if event.event_type == EventType.TASK_SUCCEEDED:
-                duration_ms = event.payload.get("duration_ms")
-                if duration_ms is not None:
+            # Record task duration histogram when available, and the plan's authoring steps by
+            # step (#950, SIP-0093 PR 93.4: per role; the total is their sum).
+            duration_ms = event.payload.get("duration_ms")
+            if event.event_type == EventType.TASK_SUCCEEDED and duration_ms is not None:
+                self._metrics.histogram("task_duration_ms", value=float(duration_ms), labels=labels)
+                task_type = event.payload.get("task_type")
+                if authors_plan(task_type):
                     self._metrics.histogram(
-                        "task_duration_ms",
+                        "plan_authoring_duration_ms",
                         value=float(duration_ms),
-                        labels=labels,
+                        labels={"task_type": str(task_type)},
                     )
+
+        if event.event_type == EventType.WORKLOAD_PLAN_AUTHORED:
+            self._plan_authored(event.payload or {})
 
         marker = _MARKER_MAP.get(event.event_type)
         if marker is not None:
@@ -84,3 +91,33 @@ class MetricsBridge:
             self._metrics.gauge(
                 name, event.occurred_at.timestamp(), labels={**labels, **_state_label(event)}
             )
+
+    def _plan_authored(self, payload: dict) -> None:
+        """#950 (SIP-0093 PR 93.4): how a framing's plan was authored, as the plan gate read it.
+        ``plan_authoring_total`` by mode, reason and completeness gives the degraded sole-author
+        rate (``sole_author_reason="all_proposals_failed"`` over every plan but the configured
+        ``no_contributors_configured`` ones, the M2→M3 gate's C2); each missing proposal is
+        counted by role; the brief conflicts the merge disposed of are summed; and a multi-role
+        plan counts whether a role other than development contributed (C1). A plan whose merge
+        decisions couldn't be read is counted as ``unread``, never as either mode."""
+        mode = str(payload.get("authoring_mode") or "unread")
+        self._metrics.counter(
+            "plan_authoring_total",
+            labels={
+                "authoring_mode": mode,
+                "sole_author_reason": str(payload.get("sole_author_reason") or "none"),
+                "proposal_completeness": str(payload.get("proposal_completeness") or "unread"),
+            },
+        )
+        for role in payload.get("missing_roles") or ():
+            self._metrics.counter("plan_proposals_missing_total", labels={"role": str(role)})
+        conflicts = payload.get("brief_conflicts") or 0
+        if conflicts:
+            self._metrics.counter("plan_brief_conflicts_total", value=float(conflicts))
+        if mode == "multi_role":
+            self._metrics.counter(
+                "plan_multi_role_total",
+                labels={"non_development_contribution": str(
+                    bool(payload.get("non_development_contribution"))
+                ).lower()},
+            )  # fmt: skip

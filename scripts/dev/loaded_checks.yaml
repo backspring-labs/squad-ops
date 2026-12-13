@@ -2949,7 +2949,7 @@ checks:
       from squadops.execution.task_dispatcher import HandOff, TaskDispatcher
       sig = inspect.signature(TaskDispatcher.dispatch_with_retry)
       print(EventType.TASK_HANDED_OFF, len(EventType.all()), sig.parameters["hand_off"].default is inspect.Parameter.empty, sorted(f.name for f in __import__("dataclasses").fields(HandOff)), hasattr(e._TaskOutcomeRouter, "hand_off_accepted"))
-    expect: "task.handed_off 32 True ['accepted', 'left'] True"
+    expect: "task.handed_off 33 True ['accepted', 'left'] True"
   - id: "3236-owner-cancel"
     what: a cycle's cancel, a run's and a Campaign's abort ask the remote operations they own to stop; a result after the cancel is kept as the late one; a failed ask is never answered as none out (SIP-0117 R5.30)
     container: squadops-runtime-api

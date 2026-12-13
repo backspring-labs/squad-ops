@@ -6,6 +6,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The plan's authoring is counted** (#950, SIP-0093 §15f, 93.4's telemetry). When the plan gate stores the review
+  packet, it emits `workload.plan_authored` from the plan's merge decisions. The metrics bridge counts:
+  - `plan_authoring_total` by mode, reason and completeness, which gives the degraded sole-author rate;
+  - missing proposals by role (`plan_proposals_missing_total`);
+  - the brief conflicts disposed of (`plan_brief_conflicts_total`);
+  - whether a multi-role plan had a contribution from a role other than development (`plan_multi_role_total`).
+
+  Each plan-authoring step's run time is recorded as `plan_authoring_duration_ms{task_type}`. A task's success event now
+  carries its handler's run time, so `task_duration_ms` records values for the first time.
 - **The plan gate hands its reviewer a review packet** (#950, SIP-0093 §15e, 93.4's gate package). The plan gate showed
   a reviewer the framing's artifacts and no synthesis. Once plan validation passes, the gate stores
   `plan_review_packet.md` for the cycle, with a fixed schema. Its sections:

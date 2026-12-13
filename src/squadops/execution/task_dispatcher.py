@@ -846,7 +846,7 @@ class TaskDispatcher:
                     entity_type="task",
                     entity_id=envelope.task_id,
                     context=task_context,
-                    payload={"task_type": envelope.task_type},
+                    payload=TaskResult.success_payload(envelope.task_type, result),
                 )
             else:
                 self._event_bus.emit(

@@ -5240,7 +5240,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                     entity_type="task",
                     entity_id=plan[i].task_id,
                     context=task_context,
-                    payload={"task_type": plan[i].task_type},
+                    payload=TaskResult.success_payload(plan[i].task_type, result),
                 )
             else:
                 self._cycle_event_bus.emit(

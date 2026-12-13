@@ -1,0 +1,16 @@
+# The MacBook lane's 2.11 build of #950's telemetry, read on the running deploy.
+checks:
+  - id: "950-the-plans-authoring-is-counted"
+    what: the runtime's plan gate emits workload.plan_authored, the metrics bridge counts it by mode and a plan step's run time by step, and a task result names its duration for the success event (SIP-0093 §15f)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from unittest.mock import MagicMock
+      from squadops.events.bridges.metrics import MetricsBridge
+      from squadops.events.types import EventType
+      from squadops.execution.workload_gate import WorkloadGate
+      from squadops.tasks.models import TaskResult
+      m = MagicMock(); b = MetricsBridge(m)
+      b._plan_authored({"authoring_mode": "sole_author", "sole_author_reason": "all_proposals_failed", "proposal_completeness": "partial", "missing_roles": ["qa"]})
+      print(EventType.WORKLOAD_PLAN_AUTHORED, [c.args[0] for c in m.counter.call_args_list], TaskResult.success_payload("governance.merge_plan", TaskResult(task_id="t", status="SUCCEEDED", execution_evidence={"duration_ms": 5})), "WORKLOAD_PLAN_AUTHORED" in inspect.getsource(WorkloadGate._store_review_packet))
+    expect: "workload.plan_authored ['plan_authoring_total', 'plan_proposals_missing_total'] {'task_type': 'governance.merge_plan', 'duration_ms': 5.0} True"

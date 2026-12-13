@@ -167,3 +167,33 @@ def test_the_same_framing_gives_the_same_packet():
     """A packet is diffable only if it is stable. Bug caught: anything read from a clock or a
     set's order in the packet, so two packets of one framing differ."""
     assert _packet(_WHOLE).markdown == _packet(_WHOLE).markdown
+
+
+def test_the_authoring_facts_are_read_from_the_merge_decisions():
+    """What the plan gate's ``workload.plan_authored`` event carries (SIP-0093 PR 93.4). Bugs
+    caught: a degraded plan read as configured; the missing roles lost; C1 read true on a plan no
+    role but development contributed to, or on a sole-author plan; merge decisions that couldn't
+    be read reported as a mode."""
+    from squadops.cycles.plan_review_packet import authoring_facts
+
+    degraded = authoring_facts(
+        sole_author_merge_decisions_yaml("all_proposals_failed", PLAN, ("qa", "timeout"))
+    )
+    merged = authoring_facts(merge_decisions_yaml())
+
+    assert degraded == {
+        "authoring_mode": "sole_author",
+        "sole_author_reason": "all_proposals_failed",
+        "proposal_completeness": degraded["proposal_completeness"],
+        "missing_roles": ["qa"],
+        "brief_conflicts": 0,
+        "non_development_contribution": False,
+    }
+    # the merge tests' plan: development's proposal alone, so no other role contributed
+    assert (merged["authoring_mode"], merged["non_development_contribution"]) == (
+        "multi_role",
+        False,
+    )
+    unread = authoring_facts(None)
+    assert unread["authoring_mode"] == "unread" and "wrote no merge_decisions.yaml" in unread["why"]
+    assert authoring_facts("authoring_mode: [")["authoring_mode"] == "unread"

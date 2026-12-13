@@ -137,6 +137,18 @@ class TaskResult:
     #: model call. ``None`` for every other task, and for a seam task that never called a model.
     authoring_envelope: dict[str, Any] | None = None
 
+    @staticmethod
+    def success_payload(task_type: str, result: object) -> dict[str, Any]:
+        """A ``task.succeeded`` event's payload: the task's type, and the handler's run time
+        (``duration_ms``, #950) where ``result``'s evidence names a number. A result without one
+        is never counted as taking no time."""
+        payload: dict[str, Any] = {"task_type": task_type}
+        evidence = result.execution_evidence if isinstance(result, TaskResult) else None
+        value = (evidence or {}).get("duration_ms")
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            payload["duration_ms"] = float(value)
+        return payload
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize to dict for JSON transport."""
         return dataclasses.asdict(self)

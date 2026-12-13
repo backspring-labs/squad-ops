@@ -91,6 +91,7 @@ from squadops.cycles.plan_review_packet import (
     PacketArtifact,
     PacketInputs,
     PacketRevision,
+    authoring_facts,
     build_plan_review_packet,
 )
 from squadops.cycles.vault_reads import retrieve_recorded
@@ -205,12 +206,13 @@ class WorkloadGate:
                 self._artifact_vault, ref_id, what="an artifact of the run its gate reads"
             )
             artifacts.append(PacketArtifact(ref.filename, ref.artifact_id, ref.artifact_type))
+        current = await self._revision_of(run, run_cycle)
         packet = build_plan_review_packet(
             PacketInputs(
                 cycle_id=cycle_id,
                 run_id=run.run_id,
                 gate_name=gate_name,
-                current=await self._revision_of(run, run_cycle),
+                current=current,
                 artifacts=artifacts,
                 previous=previous,
                 previous_kind=kind,
@@ -235,6 +237,17 @@ class WorkloadGate:
             },
         )
         await self._artifact_vault.store(ref, content)
+        self._cycle_event_bus.emit(
+            EventType.WORKLOAD_PLAN_AUTHORED,
+            entity_type="workload",
+            entity_id=run.run_id,
+            context={"cycle_id": cycle_id, "run_id": run.run_id},
+            payload={
+                "gate_name": gate_name,
+                "review_packet": ref.artifact_id,
+                **authoring_facts(current.merge_decisions_yaml),
+            },
+        )
         if packet.warnings:
             logger.warning(
                 "Plan gate %r on run %s: %s", gate_name, run.run_id, "; ".join(packet.warnings)
