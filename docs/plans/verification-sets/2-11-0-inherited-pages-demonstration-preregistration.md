@@ -1,0 +1,109 @@
+# 2.11 inherited pages: the live two-Campaign demonstration, pre-registration
+
+**Status: DRAFT, prepared 2026-12-12.** It is registered by the commit hash of this document once every placeholder in
+§8 is filled, and that commit comes before the first Campaign is created. It answers #3605: the owner's outside review
+of PR #3591 (SIP-0109 §24fa, #2997) requires, for 2.11's certification, "a live two-Campaign demonstration showing
+inherited page awareness, rejection of a reused anchor, and successful acceptance of a valid subsequent increment".
+
+**Who runs it and who rules.** The Spark lane runs it and rules on its proposals. The owner's word, 2026-12-12, on
+being asked for the rulings: the lane could have chosen that itself. Every ruling's row in the control log names the
+lane's identity, and the record lists each with its reason.
+
+## 1. What it reads
+
+Whether §24fa holds on the deploy, on the path a Campaign takes, with the production squad:
+
+1. a Campaign started after another Campaign's page was merged into the product is told of that page;
+2. a proposal that adds a page naming one of that page's ids is returned;
+3. an increment that respects it is built, accepted and promoted.
+
+It reads the machinery. It is not a measurement of how often a proposer reuses an anchor, and one demonstration says
+nothing about a rate.
+
+## 2. The fixture
+
+- **The Project** is a demonstration copy, `prj-inherited-pages-demo`: a private repository holding `z_shelfnote` at
+  its integrated commit, registered as its own Project, validated, configured and baselined as any registered
+  product is. `z_shelfnote` is the one Project on the Spark's deploy whose start serves a frontend.
+- **Why a copy.** The product's goal set rules its frontend and pages out of scope, and that is the product owner's
+  direction. The demonstration needs an increment that adds a page, and a merge of it. Neither belongs in the
+  product.
+- **Its goal set** is written by the Spark lane for the copy: outcomes only, each with a page as its surface, the
+  frontend in scope. It holds one backlog item per Campaign in §3. Its text stays in the deploy. This document and
+  the record carry its revision and digest.
+- **No page is judged before the demonstration.** The copy has no blueprint, so no approved manifest, and its
+  derived profile names no client route. The first page acceptance reads on it is the one Campaign 1 adds.
+- **No page has been accepted live on any product.** On 2026-12-12 no promotion on the deploy records an added
+  page. So Campaign 1 is also the first live run of §24dq's page acceptance on a repository-backed product.
+
+## 3. The Campaigns
+
+All three are on the copy, with the production squad and the proposal profile's defaults but where said. The
+review's two Campaigns are 1 and 3. Campaign 2 is the diagnostic that the rejection leg needs.
+
+| Campaign | Role | What it does |
+|---|---|---|
+| 1 | counted | The goal set's first item. Its increment adds a page, is accepted and promoted. It is closed, contributed, and its review request is merged into the copy's main by the Spark lane. The Project is then synced, validated, configured and baselined at the merge. |
+| 2 | diagnostic | Created after the merge. Its proposal profile is `campaign-increment-source-reused-anchor`, which declares the fault `proposal_reuses_inherited_anchor` (#3606). It is aborted once its first proposal is submitted. Not counted, by construction. |
+| 3 | counted | Created after Campaign 2 ends, on the goal set's second item. Its increment is accepted and promoted. |
+
+Campaign 2 is a diagnostic because no roll is likely to produce the shape: a live proposer may never reuse an
+anchor, and neither lane writes a hint that makes it (the rule #1251 produced). The fault changes one line of the
+proposal's first answer, in the strategy agent's own container, and the rails, the revision and the submission run
+as they would on a real defect.
+
+## 4. The readings
+
+| Leg | Passes when | Read from |
+|---|---|---|
+| 1. Awareness | Campaign 3's first proposal cycle is launched with Campaign 1's page in `inherited_pages`, and the request the proposer was sent carries the section "Pages other Campaigns added to this product" with that page | The cycle's resolved `campaign_proposal` block, and the task's first prompt in the observability store |
+| 2. Rejection | In Campaign 2's proposal task the fault is logged as applied, the task's second prompt carries `anchor_not_unique` naming Campaign 1's page, and the proposal run completes | The strategy agent's log line, the task's second prompt, and the driver's seam readout for the fault |
+| 3. Acceptance | Campaign 3's increment is promoted, and its promotion's `accepted_pages` is read: a page it adds carries no id of Campaign 1's page, or its change is to that page under that page's own anchor | The promotion row |
+
+Also read, and reported whatever they say:
+- Campaign 2's and Campaign 3's `inherited_pages_unrecorded`. Zero is expected: the copy has no promotion from
+  before the inventory. So the incomplete-list notice is not shown here (§7).
+- Whether Campaign 3's own first answer reused an inherited id and was returned. If it was, that round is leg 2's
+  evidence from a real proposer, and it is reported beside the diagnostic's.
+- Skips, by reason, beside failures, in every readout.
+
+## 5. The shakeout and its exit rule
+
+Campaign 1 is the first live page acceptance on a repository-backed product, so it may find seam defects that are
+not §24fa's. Each attempt at Campaign 1 that ends without an accepted page is a shakeout round: its finding is filed,
+fixed or named, and the next attempt runs on a deploy that carries the fix.
+
+- **Exit rule:** one attempt at Campaign 1 that ends with its page accepted and promoted, with no new seam finding
+  in that attempt.
+- **Budget:** four rounds. If the fourth ends without the exit rule met, the demonstration stops, the record says so,
+  and #3605 stays open with the findings.
+- The record reports how many rounds it took.
+
+## 6. What is recorded
+
+- Each Campaign's id, role, outcome, cycles and rulings, with each ruling's reason.
+- The three legs' readings, with the ids and digests they were read from.
+- The deploy's id and commit for every Campaign, and every redeploy between them.
+- Counts, ids and digests only for anything of the product's: no file path, route, test id or goal text.
+- The line's records are attached to the release with the rest (release cut step 7).
+
+## 7. What it doesn't cover
+
+- **The incomplete-list notice** (`inherited_pages_unrecorded` above zero): the copy has no promotion from before
+  the inventory. It is covered by the handler's tests only.
+- **A rebase between a proposal's intent and its launch**, and **a failed read of the clone:** covered by the tests
+  that enter at the launch service's drain, not here.
+- **Three or more Campaigns' pages, and a later Campaign's record replacing an earlier one's.**
+- **Any rate.** One accepted increment after one inherited page is one observation.
+- **A proposer reusing an anchor unprompted,** unless Campaign 3 happens to.
+
+## 8. Filled at launch
+
+| Item | Value |
+|---|---|
+| The copy's repository created, and by whom | _pending: creating it from the Spark session was refused by the session's permission classifier on 2026-12-12; it waits on the owner_ |
+| The Project's baseline commit and Development Configuration revision | _pending_ |
+| The goal set's revision and digest | _pending_ |
+| The squad profile, its version and the served model | _pending_ |
+| The deploy's id and commit, with #3606 loaded (`3605-the-proposal-fault-reuses-an-inherited-anchor`) | _pending_ |
+| Each Campaign's definition file and digest | _pending_ |
