@@ -29,6 +29,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   task's seam is now wired for a declared fault, and a cycle that declares one is never counted.
 
 ### Changed
+- **A module the change adds, absent on the baseline, is the intended reason on every stack** (#3169, SIP-0109
+  §24fe). A new criterion's test for a module the change adds can't load on the baseline, and each stack needed its
+  own way round that. On a product's own runner, a criterion whose every baseline failure is in setup, where the
+  approved footprint adds files the baseline lacks, is now met as `added_module_absent_on_baseline` once every test
+  passed on the candidate, on pytest, vitest and Luau alike, read from the footprint and the trees and never from the
+  test's text. pytest's findings reader (v2) reads a run its collection errors stopped (exit 2), so a test that
+  imports the module at its top is read rather than refused; a file that can't import when the change adds no
+  module now reads `only_setup_failures` (unmet, with its reason) rather than `not_run`.
 - **A proposal is held against the pages other Campaigns of its product added** (#2997, SIP-0109 §24fa). The
   accepted-page inventory was one Campaign's, so a second Campaign on a product could reuse the anchor of a page an
   earlier one added, and a page its build never made would read held where the app's fallback renders the earlier
