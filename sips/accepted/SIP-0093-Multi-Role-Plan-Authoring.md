@@ -26,7 +26,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | 93.2 role proposers | **shipped** | v1.1.0 |
 | 93.3 merger + cutover | **shipped** | v1.1.0 |
 | 93.4 gate package and degraded-sole-author surfacing: the plan gate's review packet (§15e) | **shipped** | 2.11 (PR #3617; refs #950) |
-| 93.4 console hooks: the gate card shows a run's gates, pending ones included, with the plan gate's review packet and warnings (§15g) | **shipped** | 2.11 (PR #PRNUM; closes #3621, refs #950) |
+| 93.4 console hooks: the gate card shows a run's gates, pending ones included, with the plan gate's review packet and warnings (§15g) | **shipped** | 2.11 (PR #3622; closes #3621, refs #950) |
 | §5.8 merge rules 2–5 (compatible-criteria merge, strictest-wins, `rejected_tasks`, conflicts block the gate) | **dropped** (§15a) | re-proposed on evidence |
 | §10 required tests (sole-author handler, gate package) | **shipped** (§15e) | 2.11 (PR #3617; refs #950) |
 | §5.11 parallel fan-out | **dropped** by §15a: built sequential | `task_plan.py:147-149` |
