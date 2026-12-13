@@ -92,7 +92,7 @@ re-places it.
 | a unit pinned while a revocation or a withdrawal is answered, missed by its answer (§0.7, §A.3.8) | **shipped** | 2.4.0, PRs #2603 (the dispatch half, §5af) and #2551 (the pin half, §5y), issue #2545: found by the second reader on PR #2544 (§5u) |
 | 2.10 item 9: a lesson replay an API client can run, as built `POST /api/v1/projects/{project_id}/replays` under `memory:replay` (the owner's ruling of 2026-12-04, §5aw), with promotion still a person's (`memory:approve`); §5at to §5az | **shipped** | 2.10 (PRs #3413, #3414, #3415, #3416, #3417, #3421; closed #3205) |
 | 2.10 item 12: a lesson's drafting and replay-check cases kept apart from the cases it's evaluated on; where a goal set is too small to hold them apart, the lesson or the case is left out of the measurement it would contaminate (the owner's ruling of 2026-11-27; §5as) | **shipped** | 2.10 (PR #3374; #3297 stays open for its first ask, a lesson text's literal values checked against the open items) |
-| #3297's first ask: an approval is refused for a lesson text's literal answer to an open item of its project's goal set (§5ba) | **shipped** | 2.11 (PR #PRNUM; #3297 stays open for its second to fourth asks) |
+| #3297's first ask: an approval is refused for a lesson text's literal answer to an open item of its project's goal set (§5ba) | **shipped** | 2.11 (PR #3612; #3297 stays open for its second to fourth asks) |
 
 **What closes this SIP:** Phase 1's four slices shipped in 2.2.0 with the window's finding recorded (§0.13), Phase 2's
 gate ruled by the owner on that finding (both done, §5h), the next build-side experiment shipped or dropped, and the
