@@ -172,7 +172,10 @@ _PY_STACKS = ("pytest", "FastAPI", "TestClient", "requirements.txt", "```python"
     [
         ("python_cli", _PYTEST_IDIOMS, (*_JS_STACKS, "FastAPI")),
         ("python_api", (*_PYTEST_IDIOMS, "TestClient"), _JS_STACKS),
-        ("nextjs_ts", ("vitest", "@/app/api", _VITEST_GUARD), (*_PY_STACKS, "MemoryRouter")),
+        # #3610's replay: a page's tests written into the task's own .test.ts file, in node
+        ("nextjs_ts", ("vitest", "@/app/api", _VITEST_GUARD,
+                       "put the page's tests in a `.test.tsx` file beside it"),
+         (*_PY_STACKS, "MemoryRouter")),
         ("react_app", ("vitest", _VITEST_GUARD), (*_PY_STACKS, "Next.js", "@/app/api")),
         ("fullstack_fastapi_react", (*_PYTEST_IDIOMS, "TestClient", "MemoryRouter", "apiFetch"),
          ("Next.js", "@/app/api", "```tsx")),

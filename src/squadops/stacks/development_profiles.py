@@ -642,7 +642,13 @@ DEVELOPMENT_PROFILES: dict[str, DevelopmentProfile] = {
             "Place tests in __tests__/ with a .test.ts suffix, e.g. "
             "__tests__/runs.test.ts, or .test.tsx for a suite that renders a page or a "
             "component with JSX, e.g. __tests__/run-detail.test.tsx. The runner collects "
-            "nothing else.\n\n"
+            "nothing else.\n"
+            # #3147's replay (#3610): with the shared fragment's jsdom paragraph gone, a page's
+            # tests were written into the task's own .test.ts file twice in nine, and failed there.
+            "A `.test.ts` file runs in node, where `document` is not defined; a `.test.tsx` "
+            "runs in jsdom. So when your task names a `.test.ts` file and you also test a "
+            "page, put the page's tests in a `.test.tsx` file beside it, never in the "
+            "`.test.ts`.\n\n"
             "Emit each file as a fenced code block with the language and path separated by a "
             "colon:\n"
             "```typescript:__tests__/runs.test.ts\n\n"
