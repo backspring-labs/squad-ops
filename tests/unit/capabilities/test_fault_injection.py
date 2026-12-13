@@ -578,8 +578,12 @@ def _representative_cases():
     # A hold, a crash and a planted row are not transforms (1.8.2 item 15, plan §4.1): their
     # bite is at their own seams, proved there; the emission is untouched. A fault declared
     # for some stacks is tried on those stacks' emissions — elsewhere its declaration is
-    # refused at cycle create (``validate_declaration``).
-    for name in sorted(n for n, f in FAULTS.items() if f.transforms_emission):
+    # refused at cycle create (``validate_declaration``). A launch fault (#3605) acts on what
+    # the launch bound, so no emission alone can show its bite: it is proved against a launch,
+    # in ``test_the_reused_anchor_fault_changes_the_added_pages_anchor_line_and_no_other_byte``.
+    for name in sorted(
+        n for n, f in FAULTS.items() if f.transforms_emission and f.launch_transform is None
+    ):
         shapes = shapes_for_task.get(FAULTS[name].task, _EMISSIONS)
         stacks = FAULTS[name].stacks
         cases += [
@@ -1894,17 +1898,115 @@ class TestThePlayedProductsWrongTextFault:
         assert held is artifacts
 
 
-def test_the_wrong_text_profile_is_the_source_increment_with_the_fault_and_nothing_else():
+_REUSED_ANCHOR = "proposal_reuses_inherited_anchor"
+
+
+@pytest.mark.parametrize(
+    ("profile", "fault"),
+    [
+        ("campaign-increment-source-wrong-text", _WRONG_TEXT),
+        ("campaign-increment-source-reused-anchor", _REUSED_ANCHOR),
+    ],
+)
+def test_a_diagnostic_profile_is_the_source_increment_with_its_fault_and_nothing_else(
+    profile, fault
+):
     """Bug caught: `campaign-increment-source` changing and its diagnostic copy not, so the
-    repair diagnostic runs on a cycle that differs from a real increment in more than the
-    seeded text."""
+    diagnostic runs on a cycle that differs from a real increment in more than the fault."""
     from squadops.contracts.cycle_request_profiles import load_profile
 
     plain = dict(load_profile("campaign-increment-source").defaults)
-    faulted = dict(load_profile("campaign-increment-source-wrong-text").defaults)
+    faulted = dict(load_profile(profile).defaults)
 
-    assert faulted.pop(DECLARATION_KEY) == [_WRONG_TEXT]
+    assert faulted.pop(DECLARATION_KEY) == [fault]
     assert faulted == plain
+
+
+_TOTALS_PAGE = {"route": "/totals", "anchor": "totals-view", "testids": ["totals-view", "t-row"]}
+
+
+def _change_request(*criteria: str) -> str:
+    """A proposer's answer: prose, then one fenced change request with ``criteria``."""
+    body = 'kind: feature\nfootprint:\n  - "web/**"\ncriteria:\n' + "".join(criteria)
+    return f"I looked at the pages first.\n\n```yaml:change_request.yaml\n{body}```\n"
+
+
+def _page_criterion(identity: str, surface: str, anchor: str | None) -> str:
+    named = f"    anchor: {anchor}\n" if anchor else ""
+    return (
+        f"  - id: {identity}\n    surface_kind: client_route\n"
+        f'    surface: "{surface}"\n{named}    observable: "the page shows it"\n'
+    )
+
+
+def _launched_with(*pages: dict) -> dict:
+    return {DECLARATION_KEY: [_REUSED_ANCHOR], "campaign_proposal": {"inherited_pages": [*pages]}}
+
+
+def _proposal_fault(content: str, resolved_config: dict) -> object:
+    return inject(
+        content,
+        handler_name="strategy_propose_increment_handler",
+        task_id="task-run_1-m001-strategy.propose_increment",
+        resolved_config=resolved_config,
+    )
+
+
+def test_the_reused_anchor_fault_changes_the_added_pages_anchor_line_and_no_other_byte():
+    """#3605. The proposal changes the inherited page itself, then adds a page. Bugs caught: the
+    first anchor in the file replaced, which is the inherited page naming its own anchor, so the
+    rails take it and the diagnostic shows nothing; or the request re-serialised, so the answer
+    the rails read differs from the model's in more than the fault."""
+    answer = _change_request(
+        _page_criterion("R1", "/totals", "totals-view"),
+        _page_criterion("R2", "/summary", "summary-view"),
+    )
+
+    faulted = _proposal_fault(answer, _launched_with(_TOTALS_PAGE))
+
+    assert faulted == answer.replace("    anchor: summary-view\n", '    anchor: "totals-view"\n')
+    assert faulted != answer
+
+
+@pytest.mark.parametrize(
+    ("answer", "resolved_config"),
+    [
+        (_change_request(_page_criterion("R1", "/summary", "summary-view")), _launched_with()),
+        (
+            _change_request(_page_criterion("R1", "/summary", "summary-view")),
+            {DECLARATION_KEY: [_REUSED_ANCHOR]},
+        ),
+        (
+            _change_request(_page_criterion("R1", "/totals", "totals-view")),
+            _launched_with(_TOTALS_PAGE),
+        ),
+        (
+            _change_request(_page_criterion("R1", "/summary", None)),
+            _launched_with(_TOTALS_PAGE),
+        ),
+        (
+            _change_request(_page_criterion("R1", "/summary", "totals-view")),
+            _launched_with(_TOTALS_PAGE),
+        ),
+        ("I could not find a change to propose.", _launched_with(_TOTALS_PAGE)),
+        ("```yaml:change_request.yaml\ncriteria: [unclosed\n```\n", _launched_with(_TOTALS_PAGE)),
+    ],
+    ids=[
+        "the launch bound no inherited page",
+        "the launch bound no proposal block",
+        "the only page criterion is on the inherited page's own route",
+        "the added page names no anchor",
+        "the added page already names the inherited anchor",
+        "the answer holds no change request",
+        "the change request doesn't parse",
+    ],
+)
+def test_the_reused_anchor_fault_leaves_an_answer_it_has_nothing_to_act_on(answer, resolved_config):
+    """The edges, each returned byte for byte, which the injector logs as DID NOT BITE. Bug
+    caught: a fault that raises on an answer it can't read fails the task for a reason no
+    proposer produced, and one that edits a change to the inherited page itself breaks a
+    request the rails take."""
+    assert _proposal_fault(answer, resolved_config) == answer
 
 
 _CLIENT_STOPS = "luau_client_throws_at_start"
@@ -2066,6 +2168,8 @@ def test_each_certification_diagnostic_is_the_source_increment_with_its_fault_an
         ("campaign-increment-source-client-stops-corrected", []),
         ("campaign-increment-source-client-stalls", []),
         ("campaign-increment-source-wrong-text", [_WRONG_TEXT]),
+        # #3605: a repair or a retry runs no proposal, so there is nothing of it to carry.
+        ("campaign-increment-source-reused-anchor", []),
         # #3452: the seeded rule's recovery is the run's own correction. A Campaign's repair or
         # retry of the increment builds without it.
         ("campaign-increment-source-wrong-rule", []),

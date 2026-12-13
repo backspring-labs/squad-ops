@@ -3840,6 +3840,23 @@ SEAM_READOUTS: dict[str, tuple[str, tuple[str, ...], Callable[[dict], tuple[bool
     # #2279: the diagnostic is a campaign, whose control log holds the whole reading (the
     # escalation opened on the injected question, then expired). What an increment's own cycle
     # record shows is the park: its framing run, waiting at the plan gate, ended cancelled.
+    # #3605, the live demonstration of SIP-0109 §24fa. The rails return the faulted answer and
+    # take the revision inside the proposal task, so what the cycle's own record shows is the
+    # proposal run completing: a faulted first answer the rails had let through would complete
+    # too, so the kept round naming `anchor_not_unique` is read beside this, from the task's
+    # prompts. A proposal run that failed spent its revisions without one being taken.
+    "proposal_reuses_inherited_anchor": (
+        "§24fa: the proposal run whose first answer reused another Campaign's anchor completed, "
+        "its revision taken; the task's second prompt carries the rails' anchor_not_unique",
+        ("runs", "loop_texture.faults_applied"),
+        lambda rec: (
+            any(
+                r.get("workload") == "proposal" and r.get("status") == "completed"
+                for r in value_at(rec, "runs", []) or []
+            ),
+            [(r.get("workload"), r.get("status")) for r in value_at(rec, "runs", []) or []],
+        ),
+    ),
     "increment_design_asks": (
         "§24bk: the increment's plan gate stopped on the injected question and the bound parked "
         "it (its framing run cancelled); the campaign's control log carries the escalation",

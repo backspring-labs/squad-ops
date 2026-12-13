@@ -32,6 +32,8 @@ CAMPAIGN_PROFILES = (
     "campaign-increment-source",
     # #3170: its diagnostic copy, declaring the played product's wrong-text fault (#3043).
     "campaign-increment-source-wrong-text",
+    # #3605: its diagnostic copy whose proposal reuses a page another Campaign added (§24fa).
+    "campaign-increment-source-reused-anchor",
     # #3452: its diagnostic copy for the 2.10 certification's seeded gameplay defect.
     "campaign-increment-source-wrong-rule",
     # #3222: its row-8 diagnostic copy, whose client stops at start and which corrects nothing in-run.

@@ -42,6 +42,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+import yaml
+
+from squadops.capabilities.handlers._plan_authoring import _first_yaml_block_or_none
 from squadops.capabilities.handlers.impl._json_extraction import _find_first_balanced_object
 from squadops.stacks.development_profiles import (
     DEVELOPMENT_PROFILES,
@@ -844,6 +847,10 @@ class Fault:
     #: calls it, and ``held_through_pass`` holds the one line it changed: a per-file transform
     #: run again on a file that already carries the cut would cut it a second time.
     product_transform: Callable[[str, Mapping[str, str]], str] | None = None
+    #: #3605: ``transform`` for a fault that acts on what the launch bound, so it is also given
+    #: the task's resolved config: the proposal's ``campaign_proposal`` block is there. Where
+    #: set, ``inject`` calls it in place of ``transform``.
+    launch_transform: Callable[[str, Mapping[str, Any]], str] | None = None
     #: #3222: whether a Campaign's repair and retry cycles of the increment carry it too. They
     #: run under the increment's profile, so without this a fault meant for the increment's first
     #: candidate would be built into the repair's as well, and no repair could pass.
@@ -856,6 +863,68 @@ class Fault:
         return not (
             self.hold or self.crash or self.plant_row is not None or self.seed_transform is not None
         )
+
+
+_ANCHOR_LINE = re.compile(r"^(?P<lead>\s*(?:-\s+)?anchor:\s*)(?P<value>\S.*?)\s*$")
+
+
+def _proposal_reuses_inherited_anchor(content: str, resolved_config: Mapping[str, Any]) -> str:
+    """The proposal, with the anchor of the first page it adds replaced by the anchor of a page
+    another Campaign of the product added (SIP-0109 §24fa): the one line, and nothing else.
+
+    Unchanged, so the injector says it did not bite, when the launch bound no inherited page,
+    the answer holds no change request that parses, or no criterion in it adds a page with an
+    anchor of its own. A criterion on an inherited page's own route is left alone: naming that
+    page's anchor there is a change to the page, which the rails take."""
+    # deferred (pair): the campaigns package reads this module at load (launch_requests)
+    from squadops.campaigns.change_request import SurfaceKind
+
+    # deferred (pair): the campaigns package reads this module at load (launch_requests)
+    from squadops.campaigns.product_routes import INHERITED_PAGES
+
+    block = resolved_config.get("campaign_proposal")
+    pages = block.get(INHERITED_PAGES) if isinstance(block, Mapping) else None
+    taken = [
+        p
+        for p in (pages if isinstance(pages, list) else ())
+        if isinstance(p, Mapping) and p.get("route") and p.get("anchor")
+    ]
+    text = _first_yaml_block_or_none(content)
+    if not taken or not text or text not in content:
+        return content
+    try:
+        authored = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return content
+    criteria = authored.get("criteria") if isinstance(authored, Mapping) else None
+    inherited_routes = {str(p["route"]) for p in taken}
+    reused = str(taken[0]["anchor"])
+    nth = 0
+    for criterion in criteria if isinstance(criteria, list) else ():
+        if not isinstance(criterion, Mapping) or not criterion.get("anchor"):
+            continue
+        nth += 1
+        if (
+            criterion.get("surface_kind") == SurfaceKind.CLIENT_ROUTE
+            and str(criterion.get("surface")) not in inherited_routes
+            and str(criterion["anchor"]) != reused
+        ):
+            return content.replace(text, _with_nth_anchor(text, nth, reused), 1)
+    return content
+
+
+def _with_nth_anchor(text: str, nth: int, anchor: str) -> str:
+    """``text`` with its ``nth`` ``anchor:`` line naming ``anchor``, every other byte kept."""
+    lines, seen = text.split("\n"), 0
+    for at, line in enumerate(lines):
+        found = _ANCHOR_LINE.match(line)
+        if found is None:
+            continue
+        seen += 1
+        if seen == nth:
+            lines[at] = f'{found["lead"]}"{anchor}"'
+            break
+    return "\n".join(lines)
 
 
 #: Every declared fault. Adding one is a declaration, not a policy change: the transform
@@ -1054,6 +1123,20 @@ FAULTS: dict[str, Fault] = {
     ),
     # 2.3 plan §2 (#2279): the plan-review tier's timeout half, read live. Declared on a
     # campaign's increments through the `campaign-increment-asks` request profile.
+    # #3605, the live demonstration the outside review of #3591 requires: a Campaign's proposals
+    # declare it through `campaign-increment-source-reused-anchor`.
+    "proposal_reuses_inherited_anchor": Fault(
+        task=TaskType.STRATEGY_PROPOSE_INCREMENT,
+        transform=_unchanged,
+        launch_transform=_proposal_reuses_inherited_anchor,
+        found_in="#2997 — no roll produced it: found by reading while #2783 was built. No "
+        "promotion on the deploy had recorded an added page, so no proposer had one to reuse",
+        exercises="SIP-0109 §24fa live: a proposal adding a page that names an id of a page "
+        "another Campaign added is returned by the rails as anchor_not_unique, and the "
+        "proposer's revision, which the fault leaves alone, is taken",
+        # A repair or a retry runs no proposal (§10a), so there is nothing of it to carry.
+        bound_cycles=False,
+    ),
     "increment_design_asks": Fault(
         task=INCREMENT_BASELINE_SEAM,
         transform=_unchanged,
@@ -1149,6 +1232,8 @@ INJECTED_TASKS: frozenset[str] = frozenset(
         # 1.7.4 plan §3.1: the builder's and the analyzer's emission seams.
         TaskType.BUILDER_ASSEMBLE,
         TaskType.DATA_ANALYZE_FAILURE,
+        # #3605: the proposal's first answer, before its rails read it.
+        TaskType.STRATEGY_PROPOSE_INCREMENT,
     }
 )
 
@@ -1308,11 +1393,12 @@ def inject(
                 fault.scope.value,
             )
             continue
-        faulted = (
-            fault.product_transform(content, product_text(inputs))
-            if fault.product_transform is not None
-            else fault.transform(content)
-        )
+        if fault.launch_transform is not None:
+            faulted = fault.launch_transform(content, resolved_config or {})
+        elif fault.product_transform is not None:
+            faulted = fault.product_transform(content, product_text(inputs))
+        else:
+            faulted = fault.transform(content)
         if faulted != content:
             faulted = faulted.replace(RUN_MARK_UNSET, run_mark(task_id))
         if faulted == content:

@@ -1585,8 +1585,8 @@ class _CycleTaskHandler(CapabilityHandler):
             # #1251: a declared fault transforms the emission HERE, before the shape is
             # logged, so every readout downstream reads one consistent emission and the log
             # records what the handler actually got. A normal cycle declares none and this
-            # returns the emission unchanged. Five seams are wired for it; the rest pass
-            # ``apply_fault=False`` and stay unreachable by a declaration, as they were. A
+            # returns the emission unchanged. The seams ``INJECTED_TASKS`` names are wired for
+            # it; the rest pass ``apply_fault=False`` and stay unreachable by a declaration. A
             # discarded cap-exhausted emission is not the one the handler gets.
             if apply_fault and retry_fact is None:
                 content = inject_fault(
