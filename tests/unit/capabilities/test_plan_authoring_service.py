@@ -342,6 +342,33 @@ async def test_governance_review_plan_emits_only_planning_artifact_post_cutover(
     )
 
 
+async def test_a_review_with_its_synthesis_first_passes_the_handlers_check_whole():
+    """#950 (SIP-0093 §15h): the lead's review now writes three synthesis sections before its
+    consolidated plan, and the handler checks its frontmatter as before. Bugs caught: the new
+    sections read as the frontmatter's end, or as a missing plan body, so a correct review is
+    refused or retried; the review's text reshaped on its way to the artifact, so the packet
+    quotes something the lead never wrote."""
+    from squadops.cycles.plan_review_packet import LEAD_SECTIONS
+
+    sections = "".join(f"## {name}\n\n{name} text.\n\n" for name in LEAD_SECTIONS)
+    review = (
+        "---\nreadiness: go\nsufficiency_score: 4\nblocker_unknowns: 0\n---\n\n"
+        f"{sections}## Consolidated Plan\n\nThe plan.\n"
+    )
+    ctx = _make_context()
+    ctx.ports.llm.chat_stream_with_usage.side_effect = [MagicMock(content=review)]
+
+    result = await GovernanceReviewPlanHandler().handle(
+        ctx, {"prd": "Build user CRUD", "profile_roles": ["lead"], "prior_outputs": {}}
+    )
+
+    assert result.success is True
+    assert ctx.ports.llm.chat_stream_with_usage.await_count == 1  # no frontmatter retry
+    [artifact] = result.outputs["artifacts"]
+    assert artifact["name"] == "planning_artifact.md"
+    assert artifact["content"].strip() == review.strip()
+
+
 # ---------------------------------------------------------------------------
 # Issue #140 — SIP-0084 prompt-registry integration assertions
 # ---------------------------------------------------------------------------
