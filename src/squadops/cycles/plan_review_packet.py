@@ -389,3 +389,25 @@ def _covered(manifest: Any) -> str:
     except Exception as e:  # noqa: BLE001 - said in the row, never read as zero
         return f"unread ({type(e).__name__})"
     return f"{len(coverage.covered)}/{coverage.declared}"
+
+
+def authoring_facts(merge_decisions_yaml: str | None) -> dict[str, Any]:
+    """How the plan was authored, as the plan gate's ``workload.plan_authored`` event carries it
+    (SIP-0093 PR 93.4's metrics): its mode and, alone, why; its proposals' completeness and the
+    roles whose proposal is missing; how many brief conflicts the merge disposed of; and, for a
+    multi-role plan, whether a role other than development contributed a task development didn't
+    propose (the M2→M3 gate's C1). ``authoring_mode`` is ``"unread"``, with why, where the merge
+    decisions are missing or can't be read: never counted as either mode."""
+    read = _parse(merge_decisions_yaml, "merge_decisions.yaml", _merge)
+    if read.value is None:
+        return {"authoring_mode": "unread", "why": read.why_not}
+    m = read.value
+    return {
+        "authoring_mode": m.authoring_mode,
+        "sole_author_reason": m.sole_author_reason,
+        "proposal_completeness": m.proposal_completeness,
+        "missing_roles": sorted(p.role for p in m.missing_proposals),
+        "brief_conflicts": len(m.brief_conflicts_disposition),
+        "non_development_contribution": m.authoring_mode == "multi_role"
+        and any(t.proposed_by and "development" not in t.proposed_by for t in m.canonical_tasks),
+    }

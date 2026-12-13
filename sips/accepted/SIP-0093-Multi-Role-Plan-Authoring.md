@@ -26,7 +26,8 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | 93.2 role proposers | **shipped** | v1.1.0 |
 | 93.3 merger + cutover | **shipped** | v1.1.0 |
 | 93.4 gate package and degraded-sole-author surfacing: the plan gate's review packet (§15e) | **shipped** | 2.11 (PR #3617; refs #950) |
-| 93.4 telemetry and console hooks (§15e's "not built here") | **placed**: folded into #950 (§15a) | 2.11.0 (re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run; before it, the 2.8 plan's decision 9, the owner, 2026-11-11: 2.8 already changes the plan gate; and the 2.7 plan's R1), #950, the plan-gate review packet, after Outcome Evaluation: not in 2.4 (the 2.4 plan's D10, ruled 2026-10-17). Re-read at the 2.4.0 cut (2026-10-23): it changes what the plan gate shows, a feature, so it can't go in 2.5, a stabilization release; the 2.6 plan places it |
+| 93.4 telemetry: the authoring metrics (§15f) | **shipped** | 2.11 (PR #3620; refs #950) |
+| 93.4 console hooks (§15f's "not built here") | **placed**: folded into #950 (§15a) | 2.11.0 (re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run; before it, the 2.8 plan's decision 9, the owner, 2026-11-11: 2.8 already changes the plan gate; and the 2.7 plan's R1), #950, the plan-gate review packet, after Outcome Evaluation: not in 2.4 (the 2.4 plan's D10, ruled 2026-10-17). Re-read at the 2.4.0 cut (2026-10-23): it changes what the plan gate shows, a feature, so it can't go in 2.5, a stabilization release; the 2.6 plan places it |
 | §5.8 merge rules 2–5 (compatible-criteria merge, strictest-wins, `rejected_tasks`, conflicts block the gate) | **dropped** (§15a) | re-proposed on evidence |
 | §10 required tests (sole-author handler, gate package) | **shipped** (§15e) | 2.11 (PR #3617; refs #950) |
 | §5.11 parallel fan-out | **dropped** by §15a: built sequential | `task_plan.py:147-149` |
@@ -801,3 +802,48 @@ here.
 
 **Who ruled.** The owner: 93.4's fold into #950 (§15a, 2026-10-04), its placement in the 2.11 plan (§3, P1, adopted
 2026-12-10), and the build (2026-12-13, in the MacBook lane's session).
+
+### 15f. 93.4's authoring telemetry, as built (2026-12-13, §15e; the 93.4 plan's "Metrics (M2→M3 gate criteria support)"; #950; the MacBook lane)
+
+**What changes.**
+- **The plan gate says how the plan was authored.** When it stores the review packet (§15e), the gate emits
+  `workload.plan_authored`, read from `merge_decisions.yaml` (`plan_review_packet.authoring_facts`). It carries:
+  - the authoring mode and, alone, why;
+  - the proposals' completeness and the roles whose proposal is missing;
+  - how many brief conflicts the merge disposed of;
+  - for a multi-role plan, whether a role other than development contributed a task.
+
+  Merge decisions that are missing, or can't be read, give `authoring_mode: unread` with why, and are never counted
+  as either mode.
+- **The metrics bridge counts it** (`events.bridges.metrics`):
+  - `plan_authoring_total{authoring_mode, sole_author_reason, proposal_completeness}` gives C2, the degraded
+    sole-author rate: `sole_author_reason="all_proposals_failed"` over every plan except the configured
+    `no_contributors_configured` ones;
+  - `plan_proposals_missing_total{role}`;
+  - `plan_brief_conflicts_total`;
+  - `plan_multi_role_total{non_development_contribution}` gives C1's sample and numerator.
+- **Authoring duration, per step:** `plan_authoring_duration_ms{task_type}` for the steps that author the plan
+  (`TaskType.authors_plan`: the development and QA proposers and the merger); the total is their sum. A task's
+  success event now carries its handler's run time (`TaskResult.success_payload`, from the handler's evidence), which
+  it never did. So `task_duration_ms`, which the bridge has recorded from that payload since SIP-0077, now has values
+  too.
+
+**What it doesn't change.** C3 (structural-change candidates) and C4 (plan quality) are already emitted, as the 93.4 plan
+says. No dashboard is added here: the counters are Prometheus's, and a panel is the operator's.
+
+**Not built here, and still #950's.** 93.4's console hooks (the gate card showing the packet and its warnings); the
+lead's synthesis as sections of their own; and the packet rendered to PDF with derived diagrams.
+
+**Tests.**
+- `tests/unit/cycles/test_plan_review_tier_wiring.py::test_the_person_a_plan_waits_for_is_handed_its_review_packet`
+  enters at `WorkloadGate.decide`. The gate emits `workload.plan_authored` once, beside the packet's id, with the
+  degraded mode and its missing roles.
+- `tests/unit/cycles/test_task_dispatcher.py::test_a_success_carries_the_handlers_duration_to_the_authoring_metrics`
+  enters at `dispatch_with_retry` with the real metrics bridge listening. A merge step's run time reaches
+  `plan_authoring_duration_ms`, and a result without a number records none.
+- `tests/unit/events/bridges/test_metrics_bridge.py`: each authoring mode, the unread case, and the duration histogram
+  by step.
+- `tests/unit/cycles/test_plan_review_packet.py::test_the_authoring_facts_are_read_from_the_merge_decisions`.
+
+**Who ruled.** The owner: 93.4's fold into #950 (§15a), its placement in the 2.11 plan (§3, P1), and the build
+(2026-12-13, in the MacBook lane's session).

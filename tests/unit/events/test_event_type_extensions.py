@@ -8,8 +8,9 @@ pytestmark = [pytest.mark.domain_events]
 
 
 class TestSIP0079EventTypes:
-    def test_all_returns_32_items(self):
-        assert len(EventType.all()) == 32  # SIP-0077 §24a (#3000) added task.handed_off
+    def test_all_returns_33_items(self):
+        # SIP-0077 §24a (#3000) added task.handed_off; #950 workload.plan_authored
+        assert len(EventType.all()) == 33
 
     def test_no_duplicate_values(self):
         all_values = EventType.all()

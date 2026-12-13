@@ -1,6 +1,6 @@
 """Canonical event type constants for the cycle lifecycle event taxonomy.
 
-31 event types across 10 entity types (cycle, run, gate, task, pulse, artifact, checkpoint, correction,
+33 event types across 10 entity types (cycle, run, gate, task, pulse, artifact, checkpoint, correction,
 workload, campaign).
 Follows the WorkloadType / ArtifactType constants-class pattern (not enum).
 """
@@ -64,10 +64,13 @@ class EventType:
     CORRECTION_DECIDED = "correction.decided"
     CORRECTION_COMPLETED = "correction.completed"
 
-    # --- Workload (3) — SIP-0083 ---
+    # --- Workload (4) — SIP-0083 ---
     WORKLOAD_COMPLETED = "workload.completed"
     WORKLOAD_GATE_AWAITING = "workload.gate_awaiting"
     WORKLOAD_ADVANCED = "workload.advanced"
+    #: #950 (SIP-0093 PR 93.4): the plan gate read how the framing's plan was authored, from its
+    #: merge decisions, when it stored the review packet. The authoring metrics' one source.
+    WORKLOAD_PLAN_AUTHORED = "workload.plan_authored"
 
     # --- Campaign (1) --- SIP-0109 §13: one per applied control-log row, a projection of it.
     # The API's reads of the control log are authoritative after a missed event.

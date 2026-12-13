@@ -613,3 +613,16 @@ async def test_the_person_a_plan_waits_for_is_handed_its_review_packet():
     assert "tasks: dev" in tasks and "Not computed" not in tasks
     # this framing stored no brief: the section says so rather than rendering empty
     assert "Not computed: the framing run wrote no plan_authoring_brief.yaml." in packet
+    # #950's metrics: the gate says how the plan was authored, once, beside the packet's id
+    (authored,) = [
+        c
+        for c in executor._cycle_event_bus.emit.call_args_list
+        if c.args[0] == EventType.WORKLOAD_PLAN_AUTHORED
+    ]
+    facts = authored.kwargs["payload"]
+    assert (facts["review_packet"], facts["authoring_mode"], facts["sole_author_reason"]) == (
+        payload["review_packet"],
+        "sole_author",
+        "all_proposals_failed",
+    )
+    assert facts["missing_roles"] == ["development", "qa"]

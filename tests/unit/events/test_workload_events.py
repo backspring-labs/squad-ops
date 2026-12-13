@@ -17,12 +17,13 @@ class TestWorkloadEventTypes:
     """SIP-0083 workload event type constants."""
 
     def test_workload_events_included_in_all_with_correct_values(self):
-        """All 3 workload events are in EventType.all() with entity.transition format."""
+        """All 4 workload events are in EventType.all() with entity.transition format."""
         all_types = EventType.all()
         expected = {
             "workload.completed",
             "workload.gate_awaiting",
             "workload.advanced",
+            "workload.plan_authored",
         }
         workload_types = {t for t in all_types if t.startswith("workload.")}
         assert workload_types == expected
