@@ -1,0 +1,33 @@
+# #3605: the diagnostic for the live demonstration of SIP-0109 §24fa. A proposal cycle that declares
+# the fault has its first answer reuse the anchor of a page another Campaign of the product added.
+checks:
+  - id: "3605-the-proposal-fault-reuses-an-inherited-anchor"
+    what: the strategy agent's loaded injector turns the first answer of a proposal that adds a page into one naming an inherited page's anchor, and the proposal task's seam is wired for it (#3605)
+    container: squadops-nat
+    code: |
+      from squadops.capabilities.handlers.fault_injection import INJECTED_TASKS, inject
+      from squadops.tasks.task_types import TaskType
+      answer = (
+          "```yaml:change_request.yaml\ncriteria:\n  - id: R1\n    surface_kind: client_route\n"
+          '    surface: "/summary"\n    anchor: summary-view\n```\n'
+      )
+      page = {"route": "/totals", "anchor": "totals-view", "testids": ["totals-view"]}
+      faulted = inject(
+          answer,
+          handler_name="strategy_propose_increment_handler",
+          task_id="task-run_1-m001-strategy.propose_increment",
+          resolved_config={
+              "fault_injection": ["proposal_reuses_inherited_anchor"],
+              "campaign_proposal": {"inherited_pages": [page]},
+          },
+      )
+      wired = TaskType.STRATEGY_PROPOSE_INCREMENT in INJECTED_TASKS
+      print('anchor: "totals-view"' in faulted, "summary-view" in faulted, wired)
+    expect: "True False True"
+  - id: "3605-the-diagnostic-profile-declares-the-fault"
+    what: the runtime holds the source increment's diagnostic copy that declares the proposal fault, so a Campaign can name it as its proposal profile (#3605)
+    container: squadops-runtime-api
+    code: |
+      from squadops.contracts.cycle_request_profiles import load_profile
+      print(load_profile("campaign-increment-source-reused-anchor").defaults["fault_injection"])
+    expect: "['proposal_reuses_inherited_anchor']"

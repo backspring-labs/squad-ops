@@ -589,6 +589,56 @@ async def test_a_product_no_other_campaign_added_a_page_to_is_shown_no_section_f
     assert "other Campaigns" not in prompt and "none recorded" not in prompt
 
 
+_INHERITED = {"route": "/totals", "anchor": "totals-view", "testids": ["totals-view", "totals-row"]}
+
+
+def _adds_summary() -> str:
+    """A change request the rails take as it is: it adds ``/summary`` with an anchor of its own."""
+    request = yaml.safe_load(_ADDS_A_PAGE)
+    request["criteria"][0].update(surface="/summary", anchor="summary-view")
+    return _fenced(yaml.safe_dump(request, sort_keys=False))
+
+
+async def test_the_declared_fault_makes_the_first_answer_reuse_an_inherited_anchor_and_no_other():
+    """#3605, entered at ``handle()`` with the real assets and rails: the diagnostic for the
+    live demonstration of SIP-0109 §24fa. The cycle declares the fault and its launch bound
+    ``/totals`` as another Campaign's page. The model answers the same valid request twice. The
+    first answer reaches the rails naming ``totals-view`` and is returned; the second is read as
+    the model wrote it and taken. Bugs caught: the proposal's seam not asking for the fault, so
+    the diagnostic's first answer passes and it shows nothing; the fault applied to the revision
+    too, so no proposal of the diagnostic can ever be taken; or the stored request carrying the
+    injected anchor."""
+    ctx = _ctx(_adds_summary(), _adds_summary())
+    ctx.task_id = "task-run_1-m001-strategy.propose_increment"
+    inputs = _after_totals([])
+    inputs["resolved_config"]["campaign_proposal"]["inherited_pages"] = [_INHERITED]
+    inputs["resolved_config"]["fault_injection"] = ["proposal_reuses_inherited_anchor"]
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    _first, second = _prompts(ctx)
+    assert "[anchor_not_unique]" in second
+    assert "anchor 'totals-view' for /summary, a page this change adds, and /totals" in second
+    assert result.success, result.error
+    criterion = yaml.safe_load(_named(result, "change_request.yaml")["content"])["criteria"][0]
+    assert (criterion["surface"], criterion["anchor"]) == ("/summary", "summary-view")
+
+
+async def test_a_cycle_that_declares_no_fault_reads_the_first_answer_as_the_model_wrote_it():
+    """The edge beside it, and every cycle but a diagnostic's: the same launch and the same
+    answer, with nothing declared. Bug caught: the seam faulting an undeclared cycle, which
+    would return every real proposal that adds a page beside an inherited one."""
+    ctx = _ctx(_adds_summary())
+    ctx.task_id = "task-run_1-m001-strategy.propose_increment"
+    inputs = _after_totals([])
+    inputs["resolved_config"]["campaign_proposal"]["inherited_pages"] = [_INHERITED]
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success, result.error
+    assert len(_prompts(ctx)) == 1
+
+
 async def test_an_inventory_the_proposal_cant_read_fails_it_and_proposes_nothing():
     """The edge: a page with no anchor can't be held against. Bug caught: it skipped, so the
     proposal runs with that page's anchor free to reuse."""

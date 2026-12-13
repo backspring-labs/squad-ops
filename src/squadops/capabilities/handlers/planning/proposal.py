@@ -455,8 +455,32 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
             )
             return None, feedback.content
 
+        ask = partial(self._llm_call, context, inputs=inputs, started=start_time)
+
+        async def call(
+            messages: list[Any],
+            chat_kwargs: dict[str, Any],
+            *,
+            shape_label: str,
+            attempt: int,
+        ) -> tuple[Any, str]:
+            """One answer. #3605: a declared fault acts on the task's first answer only, before
+            the rails read it; the revision the rails' refusal buys is asked for clean, because
+            that recovery is what the diagnostic watches. A cycle declares none but a
+            diagnostic's."""
+            if attempt == 1:
+                return await ask(
+                    messages,
+                    chat_kwargs,
+                    shape_label=shape_label,
+                    attempt=attempt,
+                    apply_fault=True,
+                    fault_config=resolved_config,
+                )
+            return await ask(messages, chat_kwargs, shape_label=shape_label, attempt=attempt)
+
         accepted, _last_yaml, last_error = await retry_yaml_call(
-            call=partial(self._llm_call, context, inputs=inputs, started=start_time),
+            call=call,
             chat_kwargs=self._build_chat_kwargs(inputs),
             system_prompt=assembled.content,
             user_prompt=rendered.content,

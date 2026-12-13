@@ -20,6 +20,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   /api/v1/projects/{id}` and `squadops projects update --expected-version N`, for its name, description and tags.
   Only the fields named change, each recorded from and to in the history, and a stale version is refused.
 
+- **A diagnostic can make a proposal reuse a page another Campaign added** (#3605). The outside review of the
+  inherited-pages change requires its rejection shown live, and a live proposer may never reuse an anchor. The
+  fault `proposal_reuses_inherited_anchor` changes one line of a proposal's first answer: the anchor of the first
+  page it adds becomes the anchor of a page the launch bound as another Campaign's. The rails return it, and the
+  revision is read as the model wrote it. A Campaign declares it by naming the proposal profile
+  `campaign-increment-source-reused-anchor`, the source increment's profile with that one difference. The proposal
+  task's seam is now wired for a declared fault, and a cycle that declares one is never counted.
+
 ### Changed
 - **A proposal is held against the pages other Campaigns of its product added** (#2997, SIP-0109 §24fa). The
   accepted-page inventory was one Campaign's, so a second Campaign on a product could reuse the anchor of a page an
