@@ -33,8 +33,10 @@ nothing about a rate.
   the record carry its revision and digest.
 - **No page is judged before the demonstration.** The copy has no blueprint, so no approved manifest, and its
   derived profile names no client route. The first page acceptance reads on it is the one Campaign 1 adds.
-- **No page has been accepted live on any product.** On 2026-12-12 no promotion on the deploy records an added
-  page. So Campaign 1 is also the first live run of §24dq's page acceptance on a repository-backed product.
+- **No promotion on the deploy records an added page.** Read on 2026-12-12: 336 promotion rows in the control
+  log, 58 with an `accepted_pages` record, none of them holding a page. An added page's route was held by its
+  anchor once before, in a 2.5 demonstration's increment and its repair (#2780), before the inventory existed. So
+  Campaign 1 is the first live run that has to end with an added page in a promotion's record.
 
 ## 3. The Campaigns
 
@@ -69,8 +71,8 @@ Also read, and reported whatever they say:
 
 ## 5. The shakeout and its exit rule
 
-Campaign 1 is the first live page acceptance on a repository-backed product, so it may find seam defects that are
-not §24fa's. Each attempt at Campaign 1 that ends without an accepted page is a shakeout round: its finding is filed,
+Campaign 1 is the first live run that has to end with an added page in a promotion's record (§2), so it may find
+seam defects that are not §24fa's. Each attempt at Campaign 1 that ends without an accepted page is a shakeout round: its finding is filed,
 fixed or named, and the next attempt runs on a deploy that carries the fix.
 
 - **Exit rule:** one attempt at Campaign 1 that ends with its page accepted and promoted, with no new seam finding
