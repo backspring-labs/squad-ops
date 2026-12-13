@@ -125,8 +125,9 @@ class TestEmissionCoverage:
             f"in any emission source file"
         )
 
-    def test_all_32_types_defined(self, all_emitted_types: set[str]) -> None:
-        assert len(_ALL_EVENT_TYPE_ATTRS) == 32  # SIP-0077 §24a (#3000) added TASK_HANDED_OFF
+    def test_all_33_types_defined(self, all_emitted_types: set[str]) -> None:
+        # SIP-0077 §24a (#3000) added TASK_HANDED_OFF; #950 WORKLOAD_PLAN_AUTHORED
+        assert len(_ALL_EVENT_TYPE_ATTRS) == 33
 
     def test_wired_types_covered(self, all_emitted_types: set[str]) -> None:
         wired = set(_ALL_EVENT_TYPE_ATTRS) - _SIP_0083_PENDING_EMISSION
@@ -438,8 +439,8 @@ class TestEmitCallSitePayloadFields:
         withdrawal's restart WORKLOAD_ADVANCED (T13), 50 → 51. #3000 (SIP-0077 §24a) added the
         task dispatcher's four for a hand-off: TASK_HANDED_OFF for the attempt, the ending on the
         verdict as TASK_SUCCEEDED or TASK_FAILED, and TASK_FAILED when the verdict can't be read,
-        51 → 55."""
+        51 → 55. #950 added the plan gate's WORKLOAD_PLAN_AUTHORED, 55 → 56."""
         total = 0
         for path in _ALL_EMISSION_FILES:
             total += len(self._extract_emit_calls(path))
-        assert total == 55
+        assert total == 56

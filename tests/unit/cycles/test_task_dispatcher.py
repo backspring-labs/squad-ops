@@ -713,10 +713,62 @@ class TestAcceptPatchToken:
         emitted = [c.args[0] for c in events.emit.call_args_list]
         assert emitted == [EventType.TASK_FAILED, EventType.TASK_SUCCEEDED]
 
+    # ---------------------------------------------------------------------------
+    # Cancellation probe (#586)
+    # ---------------------------------------------------------------------------
 
-# ---------------------------------------------------------------------------
-# Cancellation probe (#586)
-# ---------------------------------------------------------------------------
+    @pytest.mark.parametrize(
+        ("evidence", "carried"),
+        [({"duration_ms": 1234}, 1234.0), ({"duration_ms": "fast"}, None), (None, None)],
+        ids=["a-number", "not-a-number", "no-evidence"],
+    )
+    async def test_a_success_carries_the_handlers_duration_to_the_authoring_metrics(
+        self, mock_queue, reply_router, evidence, carried
+    ) -> None:
+        """#950 (SIP-0093 PR 93.4), entered at ``dispatch_with_retry`` with the real metrics
+        bridge listening. Bugs caught: the handler's run time dropped on the way to the event, so
+        the plan's authoring duration (and ``task_duration_ms``) is never recorded; a result
+        without a number for it recorded as taking no time."""
+        from squadops.events.bridges.metrics import MetricsBridge
+        from squadops.events.models import CycleEvent
+
+        metrics = MagicMock()
+        bridge = MetricsBridge(metrics)
+        events = MagicMock()
+        events.emit.side_effect = lambda event_type, **kw: bridge.on_event(
+            CycleEvent(
+                event_id="e", occurred_at=datetime(2026, 12, 13, tzinfo=UTC), source_service="t",
+                source_version="0", event_type=event_type, entity_type=kw["entity_type"],
+                entity_id=kw["entity_id"], context=kw.get("context") or {},
+                payload=kw.get("payload") or {}, sequence=1, semantic_key="k",
+            )
+        )  # fmt: skip
+        dispatcher = TaskDispatcher(
+            queue=mock_queue, reply_router=reply_router, task_timeout=5.0, event_bus=events
+        )
+        envelope = dataclasses.replace(self._envelope(), task_type="governance.merge_plan")
+        reply_router.responder = lambda env: TaskResult(
+            task_id=env["task_id"], status="SUCCEEDED", execution_evidence=evidence
+        )
+
+        async def handle_outcome(result):
+            return "continue"
+
+        with patch("squadops.execution.task_dispatcher.asyncio.sleep", new_callable=AsyncMock):
+            await dispatcher.dispatch_with_retry(
+                envelope, envelope, self._cycle(), "run_001",
+                handle_task_outcome=handle_outcome, screen_success=_unscreened, hand_off=None,
+            )  # fmt: skip
+
+        recorded = {c.args[0]: c.kwargs for c in metrics.histogram.call_args_list}
+        if carried is None:
+            assert recorded == {}
+        else:
+            assert recorded["plan_authoring_duration_ms"] == {
+                "value": carried,
+                "labels": {"task_type": "governance.merge_plan"},
+            }
+            assert recorded["task_duration_ms"]["value"] == carried
 
 
 class TestCancellationProbe:

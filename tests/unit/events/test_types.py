@@ -7,9 +7,9 @@ from squadops.events.types import EventType
 
 @pytest.mark.domain_events
 class TestEventType:
-    def test_all_returns_32_events(self):
+    def test_all_returns_33_events(self):
         all_types = EventType.all()
-        assert len(all_types) == 32
+        assert len(all_types) == 33
 
     def test_entity_transition_format(self):
         for event_type in EventType.all():
@@ -48,7 +48,7 @@ class TestEventType:
             "artifact": 4,
             "checkpoint": 2,
             "correction": 3,
-            "workload": 3,
+            "workload": 4,
             "campaign": 1,
         }
 
