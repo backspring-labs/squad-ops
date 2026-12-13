@@ -693,3 +693,124 @@ def test_a_comparison_is_checked_against_the_map_at_both_its_ends(reading, obser
     findings = place_findings(_compared(reading, observe, expect), _labelled_map())
 
     assert [f.kind for f in findings] == kinds, [f.detail for f in findings]
+
+
+# --- #3480: what a text value reads at each state -----------------------------------------------
+
+
+def _with_texts(start: dict, crate_open: dict) -> PlaceMap:
+    """The door map with a label read at both states: ``start`` and ``crate_open`` are each
+    state's label values (path → the value's extra fields)."""
+    document = door_map()
+    for state, labels in zip(document["states"], (start, crate_open), strict=True):
+        state["instances"] = [
+            *state["instances"],
+            *({"path": path, "class": "TextLabel", "context": "client", "visible": True}
+              for path in labels),
+        ]  # fmt: skip
+        state["values"] = [
+            *state["values"],
+            *({"kind": "property", "path": path, "name": "Text", "type": "text",
+               "context": "client", **fields} for path, fields in labels.items()),
+        ]  # fmt: skip
+    return PlaceMap.from_document(document)
+
+
+def test_a_labels_text_is_shown_as_each_state_read_it():
+    """#3480 part 1: the proposer is shown each text label's value at each state. Bugs caught: a
+    proposer that can't tell which of two labels shows the count (the 2026-12-06 return); a
+    text that differs by state shown once, as though it held; a cut text shown with nothing
+    saying it was cut; a value of another type given a text it never had."""
+    place_map = _with_texts(
+        {"PlayerGui.Deck.Gold": {"text": "Gold: 0 / 100"},
+         "PlayerGui.Deck.Title": {"text": "Crate"},
+         "PlayerGui.Deck.Story": {"text": "x" * 200, "text_chars": 640}},
+        {"PlayerGui.Deck.Gold": {"text": "Gold: 15 / 100"},
+         "PlayerGui.Deck.Title": {"text": "Crate"},
+         "PlayerGui.Deck.Story": {"text": "x" * 200, "text_chars": 640}},
+    )  # fmt: skip
+
+    lines = {line.split("`")[1]: line for line in value_lines(place_map) if "`Text`" in line}
+
+    assert lines["PlayerGui.Deck.Gold"] == (
+        '- property `PlayerGui.Deck.Gold` `Text`: text, client; reads "Gold: 0 / 100" at start, '
+        '"Gold: 15 / 100" at crate_open'
+    )
+    assert lines["PlayerGui.Deck.Title"].endswith('; reads "Crate"')
+    assert lines["PlayerGui.Deck.Story"].endswith("(its first 200 of 640 characters)")
+    assert not any("reads" in line for line in value_lines(place_map) if "`Text`" not in line)
+
+
+def test_a_moving_text_is_one_value_and_the_check_never_reads_it():
+    """#3480's second guard: a value that moves (a timer, a count) is as read at its state. Bugs
+    caught: two reads of one tree with a running clock written as two values, or one the map's
+    check refuses a scenario on; a scenario's expected text compared with what the read saw."""
+    from squadops.remote_execution.place_map import place_findings
+
+    a = _with_texts({"PlayerGui.Deck.Clock": {"text": "0:01"}}, {})
+    b = _with_texts({"PlayerGui.Deck.Clock": {"text": "0:07"}}, {})
+    reads_clock = _with_named(
+        {"kind": "property", "path": "PlayerGui.Deck.Clock", "name": "Text", "context": "client"},
+        {"op": "equals", "value": "0:30"},
+    )
+
+    keys = [
+        [(v.context, v.kind, v.path, v.name, v.value_type) for v in m.states[0].values]
+        for m in (a, b)
+    ]
+    assert keys[0] == keys[1]
+    assert place_findings(reads_clock, a, [_PANEL]) == []
+    assert place_findings(reads_clock, b, [_PANEL]) == []
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"text": 5}, {"text_chars": 300}, {"text": "short", "text_chars": 3}],
+    ids=["a-text-that-isnt-text", "a-cut-with-no-text", "a-cut-shorter-than-its-text"],
+)
+def test_a_text_the_map_cant_hold_is_refused(fields):
+    """Bug caught: a malformed text read in, so a proposal is shown a value the place never
+    showed, or a cut that isn't one."""
+    with pytest.raises(PlaceMapError, match="text"):
+        _with_texts({"PlayerGui.Deck.Gold": fields}, {})
+
+
+def test_what_a_shown_label_reads_is_listed_before_a_whole_places_attributes():
+    """#3480, read on the played product's live map (2026-12-13): with the label texts ranked
+    beside the other values a scenario reads, a whole place's attributes filled the budget, and the
+    proposer was shown no label's text at all. Bug caught: the view holding none of what the map
+    now carries, so the proposer still guesses which label shows the count; a hidden label's text
+    taking a shown one's room."""
+    from squadops.remote_execution.place_map import map_view
+
+    document = door_map()
+    start = _large_map().states[0]
+    labels = [("PlayerGui.Deck.Gold", True, "Gold: 15 / 100"), ("PlayerGui.Deck.Spare", False, "x")]
+    document["states"] = [{
+        "id": "start", "reading": None, "route": [],
+        "instances": [
+            *({"path": i.path, "class": i.class_name, "context": i.context,
+               **({"visible": i.visible} if i.visible is not None else {})}
+              for i in start.instances),
+            *({"path": p, "class": "TextLabel", "context": "client", "visible": shown}
+              for p, shown, _ in labels),
+        ],
+        "values": [
+            *({"kind": v.kind, "path": v.path, "name": v.name, "type": v.value_type,
+               "context": v.context} for v in start.values),
+            *({"kind": "property", "path": p, "name": "Text", "type": "text",
+               "context": "client", "text": text} for p, _, text in labels),
+            # attributes enough to fill the budget on their own, as a whole place's do
+            *({"kind": "attribute", "path": f"Workspace.Yard.Row{n // 100}.Part{n}.Marker",
+               "name": "Ownership", "type": "text", "context": "client"} for n in range(600)),
+        ],
+    }]  # fmt: skip
+
+    view = map_view(PlaceMap.from_document(document))
+
+    assert (
+        '- property `PlayerGui.Deck.Gold` `Text`: text, client; reads "Gold: 15 / 100"'
+        in view.value_lines
+    )
+    assert not any("PlayerGui.Deck.Spare" in line for line in view.value_lines)
+    assert view.omitted_values > 0

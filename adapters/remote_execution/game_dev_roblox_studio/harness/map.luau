@@ -58,6 +58,19 @@ local PROPERTIES = {
 	ProximityPrompt = { "Enabled", "ActionText" },
 }
 
+-- #3480: a text value's own text rides on its entry, as read at this state, cut to this many
+-- characters and marked with how many it held when cut.
+local TEXT_CHARS = 200
+
+local function textOf(value)
+	local held = utf8.len(value) or #value
+	if held <= TEXT_CHARS then
+		return value, nil
+	end
+	local stop = utf8.offset(value, TEXT_CHARS + 1)
+	return string.sub(value, 1, (stop or (#value + 1)) - 1), held
+end
+
 local function player()
 	if RunService:IsClient() then
 		return Players.LocalPlayer
@@ -146,7 +159,11 @@ local function build()
 						return instance[prop]
 					end)
 					if ok and value ~= nil then
-						add({ e = "v", k = "property", p = path, n = prop, t = typeName(value) })
+						local entry = { e = "v", k = "property", p = path, n = prop, t = typeName(value) }
+						if typeof(value) == "string" then
+							entry.x, entry.xc = textOf(value)
+						end
+						add(entry)
 					end
 				end
 			end

@@ -76,6 +76,13 @@ class MappedValue:
     name: str
     value_type: str
     context: str
+    #: #3480: a text value's text as read at its state, the reader's first characters of it when
+    #: it was long; ``None`` for a value of another type, or one read before the map carried it.
+    #: It is what the state showed, never the value's identity: two reads of a running clock are
+    #: one value, and no key or comparison reads it.
+    text: str | None = None
+    #: How many characters the text held when the reader cut it; ``None`` when it is whole.
+    text_chars: int | None = None
 
 
 @dataclass(frozen=True)
@@ -210,12 +217,24 @@ def _value(raw: Any, state_id: str) -> MappedValue:
         raise PlaceMapError(
             f"place map: state {state_id}: value {raw!r}: type is one of {sorted(VALUE_TYPES)}"
         )
+    text, chars = raw.get("text"), raw.get("text_chars")
+    if text is not None and not isinstance(text, str):
+        raise PlaceMapError(f"place map: state {state_id}: value {raw!r}: text is text or absent")
+    if chars is not None and (
+        text is None or isinstance(chars, bool) or not isinstance(chars, int) or chars <= len(text)
+    ):
+        raise PlaceMapError(
+            f"place map: state {state_id}: value {raw!r}: text_chars is a cut text's length, "
+            "more than the text it kept"
+        )
     return MappedValue(
         kind=_text(raw, "kind"),
         path=_text(raw, "path"),
         name=str(raw.get("name") or ""),
         value_type=value_type,
         context=_text(raw, "context"),
+        text=text,
+        text_chars=chars,
     )
 
 
@@ -590,17 +609,34 @@ def instance_lines(place_map: PlaceMap) -> list[str]:
     return [_instance_line(key, by_state, order) for key, by_state in sorted(held.items())]
 
 
-def value_lines(place_map: PlaceMap) -> list[str]:
-    """Each value once, by the observation that reads it, with its type and the states that set
-    it."""
-    order = [s.state_id for s in place_map.states]
-    found: dict[tuple[str, str, str, str], tuple[set[str], list[str]]] = {}
+@dataclass(frozen=True)
+class _Found:
+    """One value across a map's states: its types, the states that set it, and its text at each
+    state that read one (#3480)."""
+
+    types: set[str]
+    states: list[str]
+    texts: dict[str, MappedValue]
+
+
+def _found_values(place_map: PlaceMap) -> dict[tuple[str, str, str, str], _Found]:
+    found: dict[tuple[str, str, str, str], _Found] = {}
     for s in place_map.states:
         for v in s.values:
-            types, states = found.setdefault((v.context, v.kind, v.path, v.name), (set(), []))
-            types.add(v.value_type)
-            states.append(s.state_id)
-    return [_value_line(key, *entry, order) for key, entry in sorted(found.items())]
+            entry = found.setdefault((v.context, v.kind, v.path, v.name), _Found(set(), [], {}))
+            entry.types.add(v.value_type)
+            entry.states.append(s.state_id)
+            if v.text is not None:
+                entry.texts[s.state_id] = v
+    return found
+
+
+def value_lines(place_map: PlaceMap) -> list[str]:
+    """Each value once, by the observation that reads it, with its type and the states that set
+    it, and a text value's text as each state read it (#3480)."""
+    order = [s.state_id for s in place_map.states]
+    found = _found_values(place_map)
+    return [_value_line(key, found[key], order) for key in sorted(found)]
 
 
 #: The proposer's view's budget, in characters of the instances and values it lists. A map
@@ -630,7 +666,8 @@ def map_view(place_map: PlaceMap, budget: int = VIEW_CHARS) -> MapView:
     """The proposer's view of ``place_map``. It lists, while its lines fit ``budget``, in this
     order:
     1. each instance a player can act on in some state;
-    2. each instance shown or not that sits under none that is (a screen);
+    2. each instance shown or not that sits under none that is (a screen), and what each label
+       shown in some state reads (#3480);
     3. each value of a kind the map lists whole, the client's first, shorter paths first;
     4. every other instance shown or not, shallower first;
     5. every other value, then every other instance, shallower first.
@@ -649,19 +686,14 @@ class _Selection:
         self.place_map = place_map
         self.order = [s.state_id for s in place_map.states]
         self.held: dict[_InstanceKey, dict[str, MappedInstance]] = {}
-        self.found: dict[_ValueKey, tuple[set[str], list[str]]] = {}
         for st in place_map.states:
             for i in st.instances:
                 self.held.setdefault((i.context, i.path), {})[st.state_id] = i
-            for v in st.values:
-                types, states = self.found.setdefault(
-                    (v.context, v.kind, v.path, v.name), (set(), [])
-                )
-                types.add(v.value_type)
-                states.append(st.state_id)
+        self.found = _found_values(place_map)
         self.gui = {
             k for k, by in self.held.items() if any(e.visible is not None for e in by.values())
         }
+        self.shown = {k for k, by in self.held.items() if any(e.visible for e in by.values())}
 
     def _instance_rank(self, key: _InstanceKey) -> tuple:
         context, path = key
@@ -677,14 +709,19 @@ class _Selection:
 
     def _value_rank(self, key: _ValueKey) -> tuple:
         context, kind, path, _ = key
-        tier = 2 if kind in self.place_map.enumerates else 4
+        if self.found[key].texts and (context, path) in self.shown:
+            # #3480: what a label on screen reads is what a readout's check is written from; a
+            # whole place's attributes would otherwise fill the budget before any of it.
+            tier = 1
+        else:
+            tier = 2 if kind in self.place_map.enumerates else 4
         return (tier, context != "client", path.count("."), key)
 
     def view(self, budget: int) -> MapView:
         ranked = sorted(
             [(self._instance_rank(k), _instance_line(k, self.held[k], self.order), k, True)
              for k in self.held]
-            + [(self._value_rank(k), _value_line(k, *self.found[k], self.order), k, False)
+            + [(self._value_rank(k), _value_line(k, self.found[k], self.order), k, False)
                for k in self.found]
         )  # fmt: skip
         listed_i: dict[Any, str] = {}
@@ -758,13 +795,31 @@ def _instance_line(
     return f"- `{path}` {first.class_name}, {context}{where}"
 
 
-def _value_line(
-    key: tuple[str, str, str, str], types: set[str], states: list[str], order: Sequence[str]
-) -> str:
+def _value_line(key: tuple[str, str, str, str], found: _Found, order: Sequence[str]) -> str:
     context, kind, path, name = key
+    states = found.states
     where = "" if len(states) == len(order) else f"; in {', '.join(states)}"
     named = f" `{name}`" if name else ""
-    return f"- {kind} `{path}`{named}: {' or '.join(sorted(types))}, {context}{where}"
+    line = f"- {kind} `{path}`{named}: {' or '.join(sorted(found.types))}, {context}{where}"
+    return line + _reads(found.texts, order)
+
+
+def _reads(texts: Mapping[str, MappedValue], order: Sequence[str]) -> str:
+    """#3480: what a text value read, at each state that read it, in the states' order: once
+    where every such state read the same."""
+    if not texts:
+        return ""
+    shown = {state: _shown_text(v) for state, v in texts.items()}
+    if len(set(shown.values())) == 1:
+        return f"; reads {next(iter(shown.values()))}"
+    return "; reads " + ", ".join(f"{shown[state]} at {state}" for state in order if state in shown)
+
+
+def _shown_text(v: MappedValue) -> str:
+    quoted = json.dumps(v.text, ensure_ascii=False)
+    if v.text_chars is None:
+        return quoted
+    return f"{quoted} (its first {len(v.text or '')} of {v.text_chars} characters)"
 
 
 def _flags(i: MappedInstance) -> str:

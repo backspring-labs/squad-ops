@@ -1,6 +1,6 @@
 ---
 template_id: request.proposal_place_map
-version: "2"
+version: "3"
 required_variables:
   - baseline_tree
   - reader
@@ -28,7 +28,10 @@ exists isn't always shown, and one that is shown isn't always active:
 {{instance_lines}}
 
 **Its values,** each by the observation that reads it, with the type it holds. Compare a value only
-with one of its type: a number with a number, text with text:
+with one of its type: a number with a number, text with text. A text value says what it read at each
+state, so you can tell which label shows a number, and check a readout by its whole text, as it reads
+after your change, rather than by a number inside it. A value that moves, a timer or a count, read
+what it showed at that moment:
 
 {{value_lines}}{{omitted_section}}
 
