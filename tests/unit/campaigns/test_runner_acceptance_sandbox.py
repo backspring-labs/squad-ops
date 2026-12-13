@@ -211,6 +211,7 @@ async def _evaluate(sandbox, accepted, candidate, *, profile=None, frozen=(), ne
         frozen=frozen,
         retired=kw.get("retired", ()),
         routes=kw.get("routes", ()),
+        footprint=kw.get("footprint", ()),
         replaced=kw.get("replaced", ()),
     )
     document = evaluation_document(
@@ -343,29 +344,41 @@ async def test_a_runner_with_no_test_id_reader_blocks_and_runs_nothing(sandbox):
     assert sorted(document["new_bundles"]["C1"]["files"]) == ["tests/conftest.py", CRITERION]
 
 
-async def test_a_criterion_whose_file_cannot_collect_on_the_baseline_is_blocked_not_met(sandbox):
-    """§8.2: a collection error is not behavioural evidence, and pytest ends one at exit 2,
-    which its reader can't read. So the criterion is unread on the baseline and blocks: never
-    counted as discriminating (#2602's failure). A sample stack reads the same file as
-    ``only_setup_failures``, which unmeets it with its reason. That difference is
-    ``discrimination_on_runner``'s, named in §24cl item 9. Bug caught: a file that can't import on
-    the baseline read as failing there for the intended reason."""
+@pytest.mark.parametrize(
+    ("footprint", "met", "reason", "verdict"),
+    [
+        (("shelf/**",), True, DiscriminationReason.ADDED_MODULE_ABSENT, "accepted"),
+        (("shelf/inventory.py",), False, DiscriminationReason.ONLY_SETUP_FAILURES, "rejected"),
+    ],
+    ids=["the-change-adds-the-module", "the-change-adds-no-module"],
+)
+async def test_a_criterion_whose_file_cannot_collect_on_the_baseline_is_read_by_what_it_adds(
+    sandbox, footprint, met, reason, verdict
+):
+    """#3169 (SIP-0109 §24fe): pytest ends a file that can't import with a collection error at
+    exit 2, which its reader now reads as the file's ``ERROR``. The criterion's test imports a
+    module the change adds, at the top of the file, the plain way. Bugs caught:
+    - the baseline unread (``not_run``), so a correct increment written the plain way blocks;
+    - a collection error read as discriminating when the change adds no module, as #2602's was:
+      it stays ``only_setup_failures``, which unmeets it with its reason, as a sample stack's
+      reads (§24cl item 9);
+    - a module the approved footprint adds, absent on the baseline, not read as the intended
+      reason on pytest, as it is on Luau and vitest."""
     criterion = (
         b"from shelf.unique import distinct\n\n\ndef test_it():\n    assert distinct([1, 1]) == 1\n"
     )
     unique = {"shelf/unique.py": b"def distinct(items):\n    return len(set(items))\n"}
     accepted, candidate = _trees(criterion, {**DISTINCT, **unique})
 
-    evaluation, runs, document = await _evaluate(sandbox, accepted, candidate)
+    evaluation, runs, document = await _evaluate(sandbox, accepted, candidate, footprint=footprint)
 
     assert [(r.side, r.exit_code) for r in runs] == [("baseline", 2), ("candidate", 0)]
-    assert runs[0].reading is not None and runs[0].reading.readable is False
+    assert runs[0].reading is not None and runs[0].reading.readable is True
+    assert dict(runs[0].reading.classes) == {f"ERROR {CRITERION}": "ModuleNotFoundError"}
     [d] = evaluation.discriminations
-    assert (d.met, d.reason) == (False, DiscriminationReason.NOT_RUN)
-    assert (document["verdict"], document["blocked"]) == (
-        "blocked_unverified",
-        ["criterion C1: not run"],
-    )
+    assert (d.met, d.reason) == (met, reason)
+    assert document["verdict"] == verdict
+    assert ("shelf/unique.py" in d.detail) is met
 
 
 @pytest.mark.parametrize(
@@ -613,7 +626,7 @@ async def test_nothing_is_judged_on_a_revision_other_than_its_overlay(sandbox, h
 
     evaluation, done = await evaluate_on_runner(
         runs, increment_id="p", accepted=SandboxTree(F1_HEAD), candidate=candidate,
-        new=[], frozen=[f1], retired=(), routes=(),
+        new=[], frozen=[f1], retired=(), routes=(), footprint=(),
     )  # fmt: skip
 
     [result] = evaluation.frozen
@@ -708,12 +721,12 @@ async def test_a_candidate_other_than_the_verified_one_is_refused(sandbox):
 
     evaluation, _r = await evaluate_on_runner(
         runs, increment_id="p", accepted=accepted, candidate=candidate,
-        new=[NewCriterion("C1", CRITERION)], frozen=(), retired=(), routes=(),
+        new=[NewCriterion("C1", CRITERION)], frozen=(), retired=(), routes=(), footprint=(),
     )  # fmt: skip
     with pytest.raises(CandidateNotDelivered, match="the tree judged isn't the tree delivered"):
         await evaluate_on_runner(
             other, increment_id="p", accepted=accepted, candidate=candidate,
-            new=[NewCriterion("C1", CRITERION)], frozen=(), retired=(), routes=(),
+            new=[NewCriterion("C1", CRITERION)], frozen=(), retired=(), routes=(), footprint=(),
         )  # fmt: skip
 
     assert evaluation.acceptance.verdict is IncrementVerdict.ACCEPTED
@@ -736,7 +749,7 @@ async def test_a_sandbox_that_runs_nothing_blocks_every_criterion():
 
     evaluation, _runs = await evaluate_on_runner(
         runs, increment_id="p", accepted=accepted, candidate=candidate,
-        new=[NewCriterion("C1", CRITERION)], frozen=[f1], retired=(), routes=(),
+        new=[NewCriterion("C1", CRITERION)], frozen=[f1], retired=(), routes=(), footprint=(),
     )  # fmt: skip
 
     assert evaluation.acceptance.verdict is IncrementVerdict.BLOCKED_UNVERIFIED
@@ -878,7 +891,7 @@ async def test_a_vitest_criterion_runs_by_its_name_in_its_package_and_reads_by_t
 
     evaluation, _runs = await evaluate_on_runner(
         runs, increment_id="p", accepted=accepted, candidate=candidate,
-        new=[NewCriterion("C1", path)], frozen=(), retired=(), routes=(),
+        new=[NewCriterion("C1", path)], frozen=(), retired=(), routes=(), footprint=(),
     )  # fmt: skip
 
     assert [a["argv"] for a in sandbox.asked] == [

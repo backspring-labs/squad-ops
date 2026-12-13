@@ -234,3 +234,113 @@ def test_a_case_generated_from_the_product_and_renamed_by_the_change_never_ran(
 
     assert ran_every_test(candidate) and candidate.passing
     assert (found.met, found.reason, found.discriminating) == (False, R.NOT_RUN, ())
+
+
+# =============================================================================
+# #3169 (SIP-0109 §24fe): a module the change adds, absent on the baseline
+# =============================================================================
+
+_ADDS = ("shelf/unique.py",)
+_COLLECTION_ERROR = read("pytest", _out("pytest-collection-error.txt"), "", 2)
+_B = "tests/test_b.py::"
+_SPEC = "tests/unique.spec.luau > distinct counts once"
+
+
+def _vitest_passes(file: str, *names: str) -> FindingsReading:
+    return read(
+        "vitest",
+        "".join(f" ✓ {file} > {n}\n" for n in names) + f"      Tests  {len(names)} passed ({len(names)})\n",
+        "", 0,
+    )  # fmt: skip
+
+
+def _luau(counts: dict, classes: dict, passing: frozenset[str] | None = None) -> FindingsReading:
+    return FindingsReading("luau", 1, True, None, counts, 1, classes, 0 if counts else 1, passing)
+
+
+@pytest.mark.parametrize(
+    ("test_ids", "baseline", "candidate", "adds", "met", "reason"),
+    [
+        ("pytest", _COLLECTION_ERROR, read("pytest", f"PASSED {_B}test_it\n1 passed in 0.1s\n", "", 0),
+         _ADDS, True, R.ADDED_MODULE_ABSENT),
+        ("vitest", _vitest("missing", 1),
+         _vitest_passes("src/__tests__/missing.test.js", "paginates"), _ADDS, True,
+         R.ADDED_MODULE_ABSENT),
+        ("luau", _luau({f"ERROR {_SPEC}": 1}, {f"ERROR {_SPEC}": "setup"}),
+         _luau({}, {}, frozenset({_SPEC})), _ADDS, True, R.ADDED_MODULE_ABSENT),
+        # what it was before: no module the change adds
+        ("pytest", _COLLECTION_ERROR, read("pytest", f"PASSED {_B}test_it\n1 passed in 0.1s\n", "", 0),
+         (), False, R.ONLY_SETUP_FAILURES),
+        # a failure whose class wasn't printed may be an assertion: never read as setup
+        ("pytest", _pytest("pytest-classes-tb-no.txt"), _ALL_PASS, _ADDS, False,
+         R.ONLY_SETUP_FAILURES),
+        # two setup failures, both the added module's absence
+        ("luau", _luau({f"ERROR {_SPEC}": 1, f"FAILED {_SPEC} 2": 1},
+                       {f"ERROR {_SPEC}": "setup", f"FAILED {_SPEC} 2": "setup"}),
+         _luau({}, {}, frozenset({_SPEC, f"{_SPEC} 2"})), _ADDS, True, R.ADDED_MODULE_ABSENT),
+        ("pytest", _COLLECTION_ERROR,
+         read("pytest", f"FAILED {_B}test_it - assert 2 == 1\n1 failed in 0.1s\n", "", 1),
+         _ADDS, False, R.FAILS_ON_CANDIDATE),
+        ("vitest", _vitest("missing", 1), read("vitest", " Tests  1 passed (1)\n", "", 0), _ADDS,
+         False, R.NOT_RUN),
+    ],
+    ids=["pytest-a-file-that-cant-import", "vitest-a-suite-that-never-loaded", "luau-a-setup-tag",
+         "pytest-the-change-adds-no-module", "pytest-a-class-unread", "luau-setup-only-twice",
+         "pytest-fails-on-the-candidate", "vitest-the-candidate-names-no-pass"],
+)  # fmt: skip
+def test_a_module_the_change_adds_is_the_intended_reason_on_every_stack(
+    test_ids, baseline, candidate, adds, met, reason
+):
+    """#3169: a criterion's test can't load on the baseline only because a module the approved
+    footprint adds is absent there: met on pytest, vitest and Luau alike, read from the footprint
+    and the trees and never from the test's text. Bugs caught:
+    - a fifth per-stack idiom where one rule does: one stack's plain test still refused;
+    - a setup failure read as discriminating when the change adds no module (#2602), or when a
+      failure's class wasn't read and may be an assertion;
+    - credit given on a candidate that failed, or that names no test it passed."""
+    found = discrimination_on_runner("c1", test_ids, baseline, candidate, absent_added=adds)
+
+    assert (found.met, found.reason) == (met, reason)
+    if met:
+        assert found.discriminating == tuple(sorted(candidate.passing or ()))
+        assert "shelf/unique.py" in found.detail
+
+
+class _Profile:
+    """A derived profile whose one runner holds ``tests/**``."""
+
+    @staticmethod
+    def runner_for(path: str):
+        return object() if path.startswith("tests/") else None
+
+
+def test_what_the_change_adds_is_read_from_the_footprint_and_the_trees():
+    """``absent_added_files``. Bugs caught: a file the baseline already holds, one outside the
+    approved footprint, a criterion's own test file (the placed criterion files are in the
+    footprint) or a placed page loader counted as a module the change adds; a removed file
+    counted at all."""
+    from squadops.campaigns.runner_acceptance import SandboxTree, absent_added_files
+
+    accepted = SandboxTree({"shelf/__init__.py": b"", "shelf/books.py": b"x = 1\n"})
+    candidate = SandboxTree(
+        accepted.files,
+        changes={
+            "shelf/books.py": b"x = 2\n",
+            "shelf/unique.py": b"def distinct(i): ...\n",
+            "tests/test_unique.py": b"from shelf.unique import distinct\n",
+            "src/pageLoader.js": b"export {}\n",
+            "docs/notes.md": b"outside\n",
+            "shelf/gone.py": None,
+        },
+    )
+
+    found = absent_added_files(
+        ("shelf/**", "tests/test_unique.py", "src/pageLoader.js", "shelf/gone.py"),
+        accepted=accepted,
+        candidate=candidate,
+        profile=_Profile(),
+        placed_support=("src/pageLoader.js",),
+    )
+
+    assert found == ("shelf/unique.py",)
+    assert absent_added_files((), accepted=accepted, candidate=candidate, profile=_Profile()) == ()

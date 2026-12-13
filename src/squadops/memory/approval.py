@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from squadops.memory.lesson_literals import OpenGoalItem, literal_answers
+from squadops.memory.lesson_literals import refusal as literal_refusal
 from squadops.memory.lessons import (
     ANY_STACK,
     Applicability,
@@ -227,9 +229,14 @@ def approve(
     revisions: Iterable[PatternRevision],
     approvals: Iterable[Approval],
     now: datetime,
+    open_items: Sequence[OpenGoalItem],
     cited_replay: ReplayRun | None = None,
 ) -> Approval:
     """The owner's approval of ``revision`` for ``applicability``, or :class:`LessonRefused`.
+
+    ``open_items`` are the open items of the project's goal set (``backlog.open_goal_items``,
+    §5ba): a revision whose text carries a literal answer to one is refused, naming each, and is
+    redrafted. Required, since an empty set would pass every text unread.
 
     ``cited_replay`` is the store's replay when the replay check's reference names one by id
     (``replay:<id>``, §5ax), or ``None`` when the store holds none under it. Such a reference
@@ -259,6 +266,9 @@ def approve(
             raise LessonRefused(
                 "the replay check cites a replay that can't stand as it: " + "; ".join(unfit)
             )
+    answers = literal_answers(revision.text, open_items)
+    if answers:
+        raise LessonRefused(literal_refusal(answers))
     together = supplied_together(
         applicability,
         pattern_id=revision.pattern_id,

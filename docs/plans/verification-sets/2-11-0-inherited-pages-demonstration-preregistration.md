@@ -1,13 +1,13 @@
 # 2.11 inherited pages: the live two-Campaign demonstration, pre-registration
 
-**Status: DRAFT, prepared 2026-12-12.** It is registered by the commit hash of this document once every placeholder in
-§8 is filled, and that commit comes before the first Campaign is created. It answers #3605: the owner's outside review
-of PR #3591 (SIP-0109 §24fa, #2997) requires, for 2.11's certification, "a live two-Campaign demonstration showing
-inherited page awareness, rejection of a reused anchor, and successful acceptance of a valid subsequent increment".
+**Status: REGISTERED 2026-12-13 by the commit that fills §8,** before the first Campaign is created. Prepared
+2026-12-12 (#3607). It answers #3605: the owner's outside review of PR #3591 (SIP-0109 §24fa, #2997) requires, for
+2.11's certification, "a live two-Campaign demonstration showing inherited page awareness, rejection of a reused
+anchor, and successful acceptance of a valid subsequent increment".
 
 **Who runs it and who rules.** The Spark lane runs it and rules on its proposals. The owner's word, 2026-12-12, on
 being asked for the rulings: the lane could have chosen that itself. Every ruling's row in the control log names the
-lane's identity, and the record lists each with its reason.
+lane's identity (`squadops-supervisor`), and the record lists each with its reason.
 
 ## 1. What it reads
 
@@ -64,6 +64,9 @@ as they would on a real defect.
 | 3. Acceptance | Campaign 3's increment is promoted, and its promotion's `accepted_pages` is read: a page it adds carries no id of Campaign 1's page, or its change is to that page under that page's own anchor | The promotion row |
 
 Also read, and reported whatever they say:
+- **Which backlog item Campaigns 2 and 3 propose.** Predicted: the second. Each Campaign derives the backlog from its
+  own log, and an item another Campaign had accepted, verified on this one's calibration tree, reads `accepted
+  (carried)` and is not built (SIP-0115 §10b). A Campaign that proposes the first item again is a finding.
 - Campaign 2's and Campaign 3's `inherited_pages_unrecorded`. Zero is expected: the copy has no promotion from
   before the inventory. So the incomplete-list notice is not shown here (§7).
 - Whether Campaign 3's own first answer reused an inherited id and was returned. If it was, that round is leg 2's
@@ -102,11 +105,49 @@ fixed or named, and the next attempt runs on a deploy that carries the fix.
 
 ## 8. Filled at launch
 
+Filled 2026-12-13. Nothing of the demonstration had run when this was written.
+
 | Item | Value |
 |---|---|
-| The copy's repository created, and by whom | _pending: creating it from the Spark session was refused by the session's permission classifier on 2026-12-12; it waits on the owner_ |
-| The Project's baseline commit and Development Configuration revision | _pending_ |
-| The goal set's revision and digest | _pending_ |
-| The squad profile, its version and the served model | _pending_ |
-| The deploy's id and commit, with #3606 loaded (`3605-the-proposal-fault-reuses-an-inherited-anchor`) | _pending_ |
-| Each Campaign's definition file and digest | _pending_ |
+| The copy's repository | `backspring-labs/z_shelfnote-pages-2-11`, private, created 2026-12-13 by the Spark lane on the owner's instruction of that day, pushed at `aa7fe4595d80` (the product's integrated commit) |
+| The Project | `prj-shelfnote-pages-2-11`, READY, `review_request`, contribution delegated, as the product's own Project is registered |
+| Baseline commit and Development Configuration | `aa7fe4595d80`, revision 1: the product's revision 14 in every field but the Project's id. Inherited baseline: 3 checks (boots, backend tests, frontend tests), each PASS `inherited`; the derived profile names no gap |
+| The goal set | revision 1, 2 backlog items, 2 expected results, each with a page as its surface; request hash `de21940a2783adce` |
+| The squad | `full-38-tf` version 1, `qwen3.8-27b-tf-nvfp4`, served by the deploy's TensorFold container |
+| The deploy | `dep_13ea509541d7` at `49f3d962`, 363 loaded checks pass, `3605-the-proposal-fault-reuses-an-inherited-anchor` and `3605-the-diagnostic-profile-declares-the-fault` among them. Main has moved by documents only since (#3607, #3608 and this registration) |
+| Campaign 1's definition | `2-11-0-inherited-pages-first-campaign.yaml`, sha256 `ccb39dcfe0d5a01d` |
+| Campaign 2's definition | `2-11-0-inherited-pages-reused-anchor-diagnostic-campaign.yaml`, sha256 `c41f75b4ca364dba` |
+| Campaign 3's definition | `2-11-0-inherited-pages-later-campaign.yaml`, sha256 `03806c1154ea4b58` |
+
+**The definitions' bounds.** Each Campaign: one accepted increment as its target, attended, `plan_gate: tier`, one
+repair and one retry per increment, a two-hour ruling bound and a four-hour limit. Campaigns 1 and 3 may run six
+cycles, Campaign 2 two. Their allowed scope is the product's backend, frontend and tests.
+
+## 9. Amendments
+
+### Amendment 1, 2026-12-13, before Campaign 3 is created
+
+Made by the Spark lane, which runs and rules this demonstration (the owner's word of 2026-12-12). Campaigns 1 and 2
+had ended; Campaign 3 had not been created.
+
+**What changed.**
+- **The goal set is at revision 2** (request hash `9a2cff1e67195b21`): the first backlog item is removed as
+  delivered. Campaign 1 accepted it and its work is merged in the copy.
+- **Campaign 3's definition names revision 2.** Its file is otherwise as registered; its sha256 is now `bd94614c6080d5d7`.
+- **The prediction in §4 is withdrawn** (that Campaigns 2 and 3 read the first item as `accepted (carried)` and
+  propose the second).
+- **Leg 2's registered reading was not met as written, and the record reports what was read instead.**
+
+**The evidence.**
+- **The prediction was wrong, and the mistake was the lane's.** SIP-0115's ledger lists `accepted (carried)` as
+  unplaced and not built. A Campaign reads its backlog from the top, so under revision 1 a later Campaign proposes
+  the delivered item again. Campaign 2 did: its submitted proposal names the first item, and its backlog view reads
+  that item `proposed`. Removing a delivered item is the operator's step, as the product's own goal set shows.
+- **Leg 2.** In Campaign 2's proposal task the proposer's own first answer added a page and named the anchor of
+  Campaign 1's page. The rails returned it as `anchor_not_unique`, naming both pages. The declared fault had nothing
+  to change and logged that it did not bite. The second answer was returned for another rule
+  (`unplaceable_criterion`), and the third was taken and submitted. So the rejection is shown on a reuse no fault
+  made. The fault's own bite is not shown live, and the record says so.
+
+**What it doesn't change.** The legs, the exit rule, the squad, the deploy and Campaign 3's bounds. Campaign 2's
+definition and its role are as registered; it was aborted after its proposal was submitted, unruled.
