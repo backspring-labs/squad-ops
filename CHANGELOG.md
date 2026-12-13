@@ -127,6 +127,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The console's gate cards render, and the plan gate's is decided from them** (#3621, SIP-0093 §15g, 93.4's console
+  hooks). The run views read a run's `gates`, which the run API never served, so no gate card rendered, decided or
+  pending. Both run routes now serve `gates`: each decided gate, and the pending gate its workload holds while the run
+  is complete and undecided. Each names the plan gate's review packet and its operator warnings (#950). The card
+  decides a pending gate, shows the warnings, and shows the packet on request. It reads a decision's `notes` in place of
+  a `reason` no response carried.
 - **A Studio script error keeps the staged calls below it, and is attributed through a changed caller** (#3517,
   SIP-0117 R5.55). The provider kept a stacked error's raising frame only, so an error raised in a module the
   candidate didn't change, from the candidate's own new code, was never attributed, and the 2.10 certification's

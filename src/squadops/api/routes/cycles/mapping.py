@@ -5,6 +5,8 @@ Domain ↔ DTO mapping functions for SIP-0064.
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from squadops.api.cycle_schemas import (
     AgentProfileEntryResponse,
@@ -23,6 +25,7 @@ from squadops.api.cycle_schemas import (
     ProjectResponse,
     ProjectSourceResponse,
     ReplayProvenanceDTO,
+    RunGateResponse,
     RunHaltResponse,
     RunResponse,
     SquadProfileResponse,
@@ -39,8 +42,10 @@ from squadops.cycles.models import (
     ArtifactRef,
     Cycle,
     CycleStatus,
+    GateDecision,
     Project,
     Run,
+    RunStatus,
     SquadProfile,
 )
 from squadops.cycles.verification_integrity import CycleOutcome
@@ -83,7 +88,58 @@ def project_to_response(project: Project) -> ProjectResponse:
     )
 
 
-def run_to_response(run: Run) -> RunResponse:
+def run_gates(
+    run: Run, workload_sequence: Sequence[Mapping[str, Any]], packets: Sequence[ArtifactRef]
+) -> list[RunGateResponse]:
+    """The gates ``run``'s workload holds (#3621), for the console's gate card: each decided
+    gate, at its latest decision; and the gate its workload's entry in ``workload_sequence``
+    declares, ``pending`` while the run is completed and no decision is recorded for it. Each
+    names the plan gate's review packet stored for this run and gate (#950), the newest of
+    ``packets``, with its operator warnings."""
+    decided: dict[str, GateDecision] = {}
+    for recorded in run.gate_decisions:
+        decided[recorded.gate_name] = recorded
+    declared = [
+        str(e["gate"])
+        for e in workload_sequence
+        if e.get("type") == run.workload_type and e.get("gate")
+    ]
+    names = list(dict.fromkeys([*decided, *declared]))
+
+    def packet(gate_name: str) -> ArtifactRef | None:
+        held = [
+            p for p in packets
+            if (p.metadata or {}).get("run_id") == run.run_id
+            and (p.metadata or {}).get("gate_name") == gate_name
+        ]  # fmt: skip
+        return max(held, key=lambda p: p.created_at) if held else None
+
+    gates = []
+    for name in names:
+        latest = decided.get(name)
+        if latest is None and run.status != RunStatus.COMPLETED.value:
+            continue
+        found = packet(name)
+        gates.append(
+            RunGateResponse(
+                gate_name=name,
+                state="decided" if latest is not None else "pending",
+                decision=latest.decision if latest is not None else None,
+                decided_by=latest.decided_by if latest is not None else None,
+                decided_at=latest.decided_at if latest is not None else None,
+                notes=latest.notes if latest is not None else None,
+                review_packet=found.artifact_id if found is not None else None,
+                operator_warnings=[
+                    str(w) for w in ((found.metadata or {}).get("operator_warnings") or ())
+                ]
+                if found is not None
+                else [],
+            )
+        )
+    return gates
+
+
+def run_to_response(run: Run, gates: Sequence[RunGateResponse] = ()) -> RunResponse:
     return RunResponse(
         run_id=run.run_id,
         cycle_id=run.cycle_id,
@@ -107,6 +163,7 @@ def run_to_response(run: Run) -> RunResponse:
             for gd in run.gate_decisions
         ],
         artifact_refs=list(run.artifact_refs),
+        gates=list(gates),
         workload_type=run.workload_type,
         failure_reason=run.failure_reason,
         binding_holds=[

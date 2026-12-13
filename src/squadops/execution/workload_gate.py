@@ -227,7 +227,12 @@ class WorkloadGate:
             media_type="text/markdown",
             created_at=datetime.now(UTC),
             cycle_id=cycle_id,
-            metadata={"run_id": run.run_id, "gate_name": gate_name},
+            metadata={
+                "run_id": run.run_id,
+                "gate_name": gate_name,
+                # #3621: what the run's gates read back, for the console's gate card
+                "operator_warnings": list(packet.warnings),
+            },
         )
         await self._artifact_vault.store(ref, content)
         if packet.warnings:

@@ -146,6 +146,75 @@ class TestGetRun:
         assert resp.status_code == 200
         assert resp.json()["run_id"] == "run_001"
 
+    @pytest.mark.parametrize(
+        ("status", "decided", "state"),
+        [("completed", False, "pending"), ("completed", True, "decided"), ("running", False, None)],
+        ids=["waiting-at-the-gate", "decided", "framing-still-running"],
+    )
+    def test_a_runs_gates_are_served_for_the_gate_card(
+        self, client, mock_cycle_registry, mock_artifact_vault, status, decided, state
+    ):
+        """#3621, entered at the run route. The console's gate card reads a run's ``gates``,
+        which the API never served, so no card rendered. Bugs caught: a framing run waiting at the
+        plan gate with no pending gate to decide; a decided gate shown as still pending; a gate
+        offered while its workload still runs; the plan gate's review packet and its operator
+        warnings (#950) not named, or another run's packet named."""
+        import dataclasses
+
+        from squadops.cycles.models import ArtifactRef, GateDecision
+
+        mock_cycle_registry.get_cycle.return_value = dataclasses.replace(
+            _CYCLE,
+            applied_defaults={
+                "workload_sequence": [
+                    {"type": "framing", "gate": "progress_plan_review"},
+                    {"type": "implementation"},
+                ]
+            },
+        )
+        decisions = (
+            (GateDecision("progress_plan_review", "approved", "human:owner", NOW),)
+            if decided
+            else ()
+        )
+        mock_cycle_registry.get_run.return_value = dataclasses.replace(
+            _RUN, status=status, workload_type="framing", gate_decisions=decisions
+        )
+
+        def packet(artifact_id: str, run_id: str, warnings: list[str]) -> ArtifactRef:
+            return ArtifactRef(
+                artifact_id=artifact_id, project_id="hello_squad",
+                artifact_type="plan_review_packet", filename="plan_review_packet.md",
+                content_hash="h", size_bytes=1, media_type="text/markdown", created_at=NOW,
+                cycle_id="cyc_001",
+                metadata={"run_id": run_id, "gate_name": "progress_plan_review",
+                          "operator_warnings": warnings},
+            )  # fmt: skip
+
+        mock_artifact_vault.list_artifacts.return_value = [
+            packet("art_other", "run_000", []),
+            packet("art_pkt", "run_001", ["Every role's proposal failed"]),
+        ]
+
+        resp = client.get("/api/v1/projects/hello_squad/cycles/cyc_001/runs/run_001")
+
+        assert resp.status_code == 200
+        gates = resp.json()["gates"]
+        if state is None:
+            assert gates == []
+            return
+        [gate] = gates
+        assert (gate["gate_name"], gate["state"], gate["review_packet"]) == (
+            "progress_plan_review",
+            state,
+            "art_pkt",
+        )
+        assert gate["operator_warnings"] == ["Every role's proposal failed"]
+        assert gate["decision"] == ("approved" if decided else None)
+        mock_artifact_vault.list_artifacts.assert_awaited_with(
+            cycle_id="cyc_001", artifact_type="plan_review_packet"
+        )
+
     def test_not_found(self, client, mock_cycle_registry):
         mock_cycle_registry.get_run.side_effect = RunNotFoundError("Not found")
         resp = client.get("/api/v1/projects/hello_squad/cycles/cyc_001/runs/nonexistent")

@@ -1,0 +1,14 @@
+# The MacBook lane's 2.11 fix for #3621, read on the running deploy.
+checks:
+  - id: "3621-a-runs-gates-reach-the-gate-card"
+    what: the runtime serves a run's gates, a completed framing run waiting at the plan gate holds it pending with its review packet's warnings (SIP-0093 §15g)
+    container: squadops-runtime-api
+    code: |
+      from datetime import UTC, datetime
+      from squadops.api.routes.cycles.mapping import run_gates
+      from squadops.cycles.models import ArtifactRef, Run
+      run = Run(run_id="r", cycle_id="c", run_number=1, status="completed", initiated_by="api", resolved_config_hash="h", workload_type="framing")
+      p = ArtifactRef(artifact_id="a", project_id="p", artifact_type="plan_review_packet", filename="plan_review_packet.md", content_hash="h", size_bytes=1, media_type="text/markdown", created_at=datetime.now(UTC), cycle_id="c", metadata={"run_id": "r", "gate_name": "progress_plan_review", "operator_warnings": ["w"]})
+      [g] = run_gates(run, [{"type": "framing", "gate": "progress_plan_review"}], [p])
+      print(g.gate_name, g.state, g.review_packet, g.operator_warnings)
+    expect: "progress_plan_review pending a ['w']"

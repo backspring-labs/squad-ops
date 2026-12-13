@@ -21,7 +21,7 @@ from squadops.api.cycle_schemas import (
 from squadops.api.errors import http_error
 from squadops.api.middleware.auth import holds_scopes, require_scopes
 from squadops.api.paging import Page, page
-from squadops.api.routes.cycles.mapping import compute_workload_progress, run_to_response
+from squadops.api.routes.cycles.mapping import compute_workload_progress, run_gates, run_to_response
 from squadops.api.runtime.deps import (
     get_artifact_vault,
     get_campaign_registry,
@@ -58,6 +58,7 @@ from squadops.cycles.lifecycle import (
     resolve_cycle_status,
 )
 from squadops.cycles.models import (
+    ArtifactType,
     Cycle,
     CycleStatus,
     GateDecision,
@@ -214,7 +215,8 @@ async def list_runs(
     runs = await registry.list_runs(
         cycle_id, workload_type=workload_type, limit=page.limit, offset=page.offset
     )
-    return [run_to_response(r) for r in runs]
+    sequence, packets = await _gate_inputs(request, cycle_id)
+    return [run_to_response(r, run_gates(r, sequence, packets)) for r in runs]
 
 
 @router.get("/{run_id}", dependencies=[Depends(require_scopes(Scope.CYCLES_READ))])
@@ -222,7 +224,18 @@ async def get_run(request: Request, project_id: str, cycle_id: str, run_id: str)
 
     registry = get_cycle_registry(request)
     run = await registry.get_run(run_id)
-    return run_to_response(run)
+    sequence, packets = await _gate_inputs(request, cycle_id)
+    return run_to_response(run, run_gates(run, sequence, packets))
+
+
+async def _gate_inputs(request: Request, cycle_id: str) -> tuple[list, list]:
+    """#3621: what a run's gates are read from, once per request: the cycle's workload sequence,
+    which declares each workload's gate, and the plan gates' review packets stored for it."""
+    cycle = await get_cycle_registry(request).get_cycle(cycle_id)
+    packets = await get_artifact_vault(request).list_artifacts(
+        cycle_id=cycle_id, artifact_type=ArtifactType.PLAN_REVIEW_PACKET
+    )
+    return list(cycle.resolved_config().get("workload_sequence") or []), packets
 
 
 @router.post("/{run_id}/cancel", dependencies=[Depends(require_scopes(Scope.CYCLES_WRITE))])

@@ -161,6 +161,7 @@
               {runId}
               runStatus={runDetail.status}
               onDecisionRecorded={handleDecisionRecorded}
+              {apiBase}
             />
           {/each}
         </div>
