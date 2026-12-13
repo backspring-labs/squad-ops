@@ -9,4 +9,4 @@ checks:
       from squadops.execution.workload_gate import WorkloadGate
       packet = build_plan_review_packet(PacketInputs("c", "r", "progress_plan_review", PacketRevision()))
       print("PLAN_REVIEW_PACKET" in inspect.getsource(WorkloadGate._store_review_packet), packet.markdown.count("Not computed:"), "review_packet" in inspect.getsource(WorkloadGate.decide))
-    expect: "True 6 True"
+    expect: "True 7 True"

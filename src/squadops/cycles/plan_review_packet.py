@@ -26,10 +26,13 @@ Like ``run_report_builder``, this module only formats: the gate fetches the arti
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+import yaml
 
 from squadops.cycles.implementation_plan import ImplementationPlan
 from squadops.cycles.merge_decisions import MergeDecisions
@@ -68,6 +71,9 @@ class PacketRevision:
     manifest_yaml: str | None = None
     merge_decisions_yaml: str | None = None
     brief_yaml: str | None = None
+    #: The lead's ``planning_artifact.md`` (``governance.review_plan``): its readiness and its
+    #: synthesis sections, the packet's authored judgment (#950).
+    planning_artifact_md: str | None = None
 
 
 @dataclass(frozen=True)
@@ -119,6 +125,7 @@ def build_plan_review_packet(inputs: PacketInputs) -> PlanReviewPacket:
 
     packet = _Packet()
     _authoring_warning(packet, merge)
+    _lead_synthesis(packet, inputs.current.planning_artifact_md)
     _what_is_built(packet, brief)
     _gate_package(packet, inputs.artifacts)
     _interface(packet, manifest)
@@ -195,6 +202,56 @@ def _authoring_warning(packet: _Packet, merge: _Read) -> None:
             "Every role's proposal failed, and the plan was authored by one role alone "
             f"(sole_author_reason: all_proposals_failed). Failed: {failed or 'none recorded'}"
         )
+
+
+#: The lead's synthesis sections (``task_type.governance.review_plan``), in the order shown.
+LEAD_SECTIONS = ("What is being built", "Why this decomposition", "Deferred and open")
+
+
+def _lead_synthesis(packet: _Packet, planning_artifact: str | None) -> None:
+    """The lead's judgment on the plan (#950: the synthesis is the lead's, the schema the
+    framework's): its readiness recommendation and its three sections, quoted. A section the
+    review didn't write says so."""
+    packet.section(
+        "The lead's synthesis", "Authored: the lead's plan review (planning_artifact.md)"
+    )
+    if planning_artifact is None:
+        packet.lines.append("Not computed: the framing run wrote no planning_artifact.md.")
+        return
+    head, body = _frontmatter(planning_artifact)
+    if head:
+        packet.lines.append(
+            "**Readiness:** "
+            + ", ".join(f"{k} {head[k]}" for k in ("readiness", "sufficiency_score",
+                                                    "blocker_unknowns") if k in head)
+        )  # fmt: skip
+    sections = _sections(body)
+    for name in LEAD_SECTIONS:
+        packet.lines += ["", f"### {name}", ""]
+        text = sections.get(name.lower(), "").strip()
+        packet.lines.append(text or f"Not written: the lead's review has no `## {name}` section.")
+
+
+def _frontmatter(text: str) -> tuple[dict[str, Any], str]:
+    """``text``'s YAML frontmatter and its body; no frontmatter, or one that isn't a mapping,
+    reads as none."""
+    match = re.match(r"\A---\n(.*?)\n---\n?(.*)\Z", text, re.S)
+    if not match:
+        return {}, text
+    try:
+        head = yaml.safe_load(match.group(1))
+    except yaml.YAMLError:
+        return {}, match.group(2)
+    return (head if isinstance(head, dict) else {}), match.group(2)
+
+
+def _sections(body: str) -> dict[str, str]:
+    """Each ``## `` section of ``body``, by its heading in lower case."""
+    found: dict[str, str] = {}
+    for part in re.split(r"^## ", body, flags=re.M)[1:]:
+        heading, _, text = part.partition("\n")
+        found.setdefault(heading.strip().lower(), text)
+    return found
 
 
 def _what_is_built(packet: _Packet, brief: _Read) -> None:

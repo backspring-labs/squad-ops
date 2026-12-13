@@ -1,7 +1,7 @@
 ---
 fragment_id: task_type.governance.review_plan
 layer: task_type
-version: "0.9.16"
+version: "0.9.17"
 roles: ["lead"]
 ---
 ## Governance Readiness Assessment (Planning Workload)
@@ -38,10 +38,28 @@ sufficiency_score: 4
 blocker_unknowns: 0
 ---
 
+## What is being built
+
+One paragraph a reviewer reads first: what this plan delivers, for whom.
+
+## Why this decomposition
+
+The plan's shape and why you chose it over the alternatives: which work is split from which,
+which is folded together (two actions behind one endpoint, say), and the reason for each.
+
+## Deferred and open
+
+What the plan leaves out and on what reasoning, and each question it still can't answer.
+
 ## Consolidated Plan
 
 (plan body here...)
 ```
+
+The first three sections are your judgment, for the person who rules on this plan at its gate.
+They are read beside facts the framework derives itself (each endpoint and whether a check reaches
+it, the task counts), so state what those can't: why, not what. Keep each short; a section with
+nothing to say says so in one line.
 
 Frontmatter fields:
 - `readiness`: exactly one of `go`, `revise`, or `no-go`
