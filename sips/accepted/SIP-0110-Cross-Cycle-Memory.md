@@ -92,6 +92,7 @@ re-places it.
 | a unit pinned while a revocation or a withdrawal is answered, missed by its answer (§0.7, §A.3.8) | **shipped** | 2.4.0, PRs #2603 (the dispatch half, §5af) and #2551 (the pin half, §5y), issue #2545: found by the second reader on PR #2544 (§5u) |
 | 2.10 item 9: a lesson replay an API client can run, as built `POST /api/v1/projects/{project_id}/replays` under `memory:replay` (the owner's ruling of 2026-12-04, §5aw), with promotion still a person's (`memory:approve`); §5at to §5az | **shipped** | 2.10 (PRs #3413, #3414, #3415, #3416, #3417, #3421; closed #3205) |
 | 2.10 item 12: a lesson's drafting and replay-check cases kept apart from the cases it's evaluated on; where a goal set is too small to hold them apart, the lesson or the case is left out of the measurement it would contaminate (the owner's ruling of 2026-11-27; §5as) | **shipped** | 2.10 (PR #3374; #3297 stays open for its first ask, a lesson text's literal values checked against the open items) |
+| #3297's first ask: an approval is refused for a lesson text's literal answer to an open item of its project's goal set (§5ba) | **shipped** | 2.11 (PR #PRNUM; #3297 stays open for its second to fourth asks) |
 
 **What closes this SIP:** Phase 1's four slices shipped in 2.2.0 with the window's finding recorded (§0.13), Phase 2's
 gate ruled by the owner on that finding (both done, §5h), the next build-side experiment shipped or dropped, and the
@@ -4228,6 +4229,53 @@ rubric, reads next; one generation of one case is a check that the path works, n
 
 **Who ruled.** The owner adopted the 2.10 plan on 2026-11-29, which places item 9, and ruled on its scope on
 2026-12-04 (§5aw). The Spark lane built the item and ran the replay.
+
+## 5ba. An approval is refused for a literal answer to an open goal item (2026-12-13, §0.6, §0.11, §5as; SIP-0115 §4, §5.5a; #3297's first ask, the 2.11 plan's §3, P1; the MacBook lane)
+
+**What was found (#3297, 2026-11-27).** A project's one approved lesson ended in a worked example that was the passing
+check for one of its goal set's open items, down to the literal values, and it was supplied to every proposal on that
+item. §5as kept a lesson's drafting and replay-check cases apart from its evaluation cases. It left the first ask open:
+"a lesson text's literal values checked against the open items".
+
+**What changes.**
+- **An approval reads the revision's text against the open items of its project's goal set** (`approve`, with
+  `open_items` required: an empty set would pass every text unread).
+- **The open items** (`backlog.open_goal_items`) are the latest goal-set revision's backlog, less every item a Campaign
+  of the project has accepted. An item's status is each Campaign's (SIP-0115 §5.5a). A Campaign started later stands on
+  the same revision, so an item no Campaign accepted is open to all of them. A project with no goal set has none.
+- **A literal answer** (`memory.lesson_literals`) is read from the two texts and never judged. It is one of these:
+  - a literal of the lesson's text that an open item's own text carries: its title, its description, or the statement
+    of an expected result it serves. The literals are what the text quotes or code-spans, and its numbers of two digits
+    or more;
+  - a surface of an open item that the lesson names: the endpoint, route or path an expected result it serves is
+    observed at.
+
+  A number is matched whole (`15` isn't in `150`), a string case-insensitively.
+- **The refusal names each answer and its item,** and asks for a revision that states the principle without the item's
+  values: `422 VALIDATION_ERROR`, as every approval refusal (§0.6).
+
+**What doesn't change.** Drafting refuses nothing new. A principle stated in words matches nothing here, and a single
+digit is how prose counts. A lesson already approved keeps its approval: retention is #3297's fourth ask.
+
+**Deliberately not built here.**
+- *An approval over a named answer.* The approver can't approve a lesson the check refuses. They draft a revision
+  instead, which costs a draft and keeps the approved text free of the item's values. If a real lesson is refused for
+  a literal it needs, that is the evidence for an override recorded on the approval.
+- *#3297's other asks.* A test on an item the lesson wasn't drafted from (its second); what the approval says it rests
+  on (its third); retention checked at a window's close and at the cut (its fourth). #3297 stays open for them.
+- *A paraphrase.* "Fifteen gold" for `15` isn't read. The check catches the shape the 2026-11-27 lesson had, a worked
+  example built from the item's own values, and no more.
+
+**Tests.**
+- `tests/unit/api/test_lesson_routes.py::test_an_approval_is_refused_for_a_literal_answer_to_an_open_goal_item`, entered
+  at the approval route with the project's goal set in its registry. A lesson quoting an open item's result and naming
+  its route is refused, naming both, and nothing is stored. A lesson stating its principle is approved.
+- `tests/unit/campaigns/test_backlog.py::test_the_open_goal_items_are_the_latest_backlog_less_what_a_campaign_accepted`.
+- `tests/unit/memory/test_lesson_literals.py`: what is a literal, what is an answer, and the refusal's words.
+
+**Who ruled.** The owner: #3297's asks (2026-11-27), their placement in the 2.11 plan (§3, P1, adopted 2026-12-10), and
+the build (2026-12-13, in the MacBook lane's session).
+
 
 ## 6. Mode neutrality: cycle, duty, and ambient utilization
 

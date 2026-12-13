@@ -600,3 +600,47 @@ def test_a_stop_recorded_before_the_key_existed_is_read_as_none():
     log = _Log().decide("cyc_1", 20, ending="skill_stopped", ending_detail="garden/pruning: x")
 
     assert [i.stops for i in backlog_view([_revision(1)], 1, log.rows).items] == [0, 0, 0]
+
+
+class _Campaigns:
+    """The campaign registry as ``open_goal_items`` reads it: the Project's Campaigns, and each
+    one's control log."""
+
+    def __init__(self, *held) -> None:
+        self.held = {c.campaign_id: (c, log) for c, log in held}
+
+    async def list_campaigns(self, project_id, *, limit=None, offset=0):
+        return [c for c, _log in self.held.values() if c.project_id == project_id]
+
+    async def control_log(self, campaign_id):
+        return self.held[campaign_id][1].rows
+
+    async def launch_intents(self, campaign_id):
+        return self.held[campaign_id][1].launches
+
+
+async def test_the_open_goal_items_are_the_latest_backlog_less_what_a_campaign_accepted():
+    """SIP-0110 §5ba (#3297): what a lesson's text is read against at approval. Bugs caught: an
+    item a Campaign accepted still read as open (a lesson naming its values refused for an answer
+    no proposal is asked for); an item another Campaign only proposed read as closed; a
+    requirements Campaign, which names no goal set, read as though it did; an item read without
+    the results it serves, whose statements and surfaces carry its values; a Project with no goal
+    set refused rather than read as having no open item."""
+    from squadops.campaigns.backlog import open_goal_items
+    from tests.fixtures.goal_set import GoalSetStore, campaign_on
+
+    goal_sets = GoalSetStore()
+    goal_sets.write("prj-log", goal_set_document())
+    accepted_b1 = _approved(_Log(), "B-1", "c1").promote("c1")
+    proposed_b2 = _Log().submit("B-2", "c2")
+    campaigns = _Campaigns(
+        (campaign_on("prj-log", "cmp_one"), accepted_b1),
+        (campaign_on("prj-log", "cmp_two"), proposed_b2),
+        (campaign_on("prj-log", "cmp_req", goals=False), _Log()),
+    )
+
+    found = await open_goal_items("prj-log", goal_sets=goal_sets, campaigns=campaigns)
+
+    assert [(item.id, [r.id for r in results]) for item, results in found] == [("B-2", ["ER-week"])]
+    assert found[0][1][0].surface.ref == "/week"
+    assert await open_goal_items("prj-none", goal_sets=goal_sets, campaigns=campaigns) == ()
