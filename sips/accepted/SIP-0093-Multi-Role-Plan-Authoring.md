@@ -29,13 +29,15 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | 93.4 telemetry: the authoring metrics (§15f) | **shipped** | 2.11 (PR #3620; refs #950) |
 | 93.4 console hooks: the gate card shows a run's gates, pending ones included, with the plan gate's review packet and warnings (§15g) | **shipped** | 2.11 (PR #3622; closes #3621, refs #950) |
 | #950's synthesis: the plan gate's review packet quotes the lead's own sections (what is built, why this decomposition, what is deferred and open), which the lead's review is asked for (§15h) | **shipped** | 2.11 (PR #3624; refs #950) |
+| §15i: a plan whose every proposal failed waits for a person at the plan gate, whatever the tier or #807's pass-through would decide | **shipped** | 2.11 (PR #PRNUM; closes #3618) |
+| #950's rendering addendum: the review packet as PDF, with diagrams derived from the manifest (§15j) | **unplaced**: the owner, 2026-12-13, kept it out of 2.11 (it adds a rendering dependency) | #950 stays open for it |
 | §5.8 merge rules 2–5 (compatible-criteria merge, strictest-wins, `rejected_tasks`, conflicts block the gate) | **dropped** (§15a) | re-proposed on evidence |
 | §10 required tests (sole-author handler, gate package) | **shipped** (§15e) | 2.11 (PR #3617; refs #950) |
 | §5.11 parallel fan-out | **dropped** by §15a: built sequential | `task_plan.py:147-149` |
 | §15b: an increment's criterion file that a development task and a qa task both claim is the qa task's at the merge | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | §15d: a brief conflict that can't be read is escalated with what was written, and both task proposers are shown the entry's shape | **shipped** | 2.8.0, PR #3165, closes #3163 |
 
-**What closes this SIP:** **Ready to promote** with §15a (ruled 2026-10-04): 93.4 and its tests go to #950, rules 2–5 are dropped, and the fan-out is sequential.
+**What closes this SIP:** #950's rendering addendum, shipped or dropped (§15j). Every other row is shipped or dropped: 93.4 and its tests shipped through #950 in 2.11, rules 2–5 are dropped, and the fan-out is sequential (§15a, ruled 2026-10-04).
 
 ## 1. Abstract
 
@@ -923,3 +925,62 @@ rendering dependency, and is put to the owner rather than built.
 
 **Who ruled.** The owner: #950's design (the synthesis is the lead's, the schema the framework's), its placement in the
 2.11 plan (§3, P1), and the build (2026-12-13, in the MacBook lane's session).
+
+### 15i. A plan whose every proposal failed waits for a person at the plan gate (2026-12-13, §9 item 9, §15e; SIP-0109 §24ff; #3618; the owner's ruling)
+
+**What §15e left open.** A plan whose every role's proposal failed is authored by one role alone
+(`sole_author_reason: all_proposals_failed`), and §9 item 9 calls that mode a degradation signal. Two deciders approved
+such a plan whenever their own conditions held, and neither read how it was authored:
+- the plan-review tier (SIP-0109 §24bj);
+- #807's pass-through, when the design asks no question.
+
+When either approved, no awaiting event was emitted, so the packet's warning reached the stored packet and the log, and
+no person.
+
+**The ruling.** The owner, 2026-12-13, in the MacBook lane's session ("Good with your recommendations", answering #3618's
+recommendation): such a plan always waits for a person, whatever the tier or the pass-through would decide. The
+configured mode, `no_contributors_configured`, is unaffected: a squad that configures no proposer has its lead author
+alone by design.
+
+**What changes.**
+- **The tier gains a fifth condition,** `squad_authored`: the squad's proposers authored the plan
+  (`plan_review_tier.authorship_check`). Every proposal failing fails it, and the reading names each failed role and
+  why. Merge decisions that are absent or can't be read fail it too, since they establish nothing about who wrote the
+  plan. The escalation carries the reading to whoever rules the gate.
+- **The pass-through skips such a plan.** On a framing gate, the gate reads the run's merge decisions
+  (`plan_review_tier.every_proposal_failed`). A plan every proposal failed for waits for a person even when its design
+  asks nothing. The awaiting event carries why (`authored_alone`) beside the packet's warnings.
+- **Merge decisions the pass-through can't read** leave it as it was. It never read them, and the gate's
+  `workload.plan_authored` event (§15f) and the packet already name them unread.
+- **One source for the reason:** `merge_decisions.ALL_PROPOSALS_FAILED`, with `MergeDecisions.every_proposal_failed`
+  and `failed_proposers()`. The packet's warning and the tier's reading both use it.
+
+**What it costs.** A Campaign whose proposers all fail pauses at the plan gate rather than building. Before, it built a
+plan one role wrote.
+
+**Tests.**
+- `tests/unit/cycles/test_plan_review_tier_wiring.py::test_a_plan_every_proposal_failed_for_waits_for_a_person_whoever_would_decide`
+  enters at `WorkloadGate.decide` with a design that asks nothing, under the tier and under a supervised campaign's
+  pass-through. On main, the tier approved and the pass-through approved.
+- `…::test_a_plan_one_role_wrote_as_configured_is_decided_as_before`, the configured mode under both.
+- `tests/unit/campaigns/test_plan_review_tier.py::test_a_plan_one_role_wrote_because_every_proposal_failed_is_not_the_tiers`:
+  every proposal failed, no proposer configured, multi-role, none written, and partial.
+
+**Who ruled.** The owner, 2026-12-13, as above.
+
+### 15j. #950's rendering addendum is unplaced, and §15h's evidence as it was taken (2026-12-13, §15e, §15h; #950; the owner's ruling)
+
+**The rendering addendum is out of 2.11.** The packet rendered to PDF, with diagrams derived from the manifest, adds a
+rendering dependency. The owner, 2026-12-13, in the MacBook lane's session ("Good with your recommendations", answering
+the recommendation to defer it): not in 2.11. The ledger records it as unplaced, naming #950, which stays open for it.
+Every other part of #950 shipped in 2.11 (§15e–§15h). The next plan that wants the packet as a document places it.
+
+**§15h's replay didn't run as written.** The store captures no `governance.review_plan` envelope: capture is per
+authoring seam, and the lead's review isn't one. So the evidence is three live framings of the sample application, run
+after merge on the Spark's deploy (a2d4c417), each rejected at its plan gate. It is read against the same bar and against
+main's last 20 stored reviews. The rule was stated before any reading:
+- revert #3624 if any review fails its task or writes no consolidated plan;
+- keep it, and strengthen the prompt in a follow-up, if the three sections are written in fewer than 2 of 3.
+
+**Who ruled.** The owner, 2026-12-13, for the deferral. The evidence's shape is the MacBook lane's, under the build's
+approval.

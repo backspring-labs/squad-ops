@@ -15,7 +15,10 @@ validation passed at the gate, the manifest's schema and winnability gates inclu
 - **the merge escalated no brief conflict** (§24ee, #3164): a proposer's disagreement with the brief
   that the plan's merge escalated to the operator (SIP-0093 §5.8 rule 1, §15d) is the operator's to
   answer, so the tier doesn't approve past it. Merge decisions that are absent or unreadable
-  establish nothing, and escalate.
+  establish nothing, and escalate;
+- **the squad's proposers authored the plan** (#3618, the owner's ruling of 2026-12-13): a plan one
+  role wrote because every other role's proposal failed (SIP-0093 §9 item 9's degradation) always
+  waits for a person. A squad that configures no proposer authors alone by design, and holds.
 
 Pure: it reads the gate's evidence and the campaign's record, never mutable memory (SIP-0110 §7,
 §0.8).
@@ -43,6 +46,7 @@ class TierCondition(StrEnum):
     INSIDE_SCOPE = "inside_scope"
     FRAMED_ONCE = "framed_once"
     NO_ESCALATED_CONFLICT = "no_escalated_conflict"
+    SQUAD_AUTHORED = "squad_authored"
 
 
 @dataclass(frozen=True)
@@ -156,6 +160,65 @@ def conflict_check(merge_decisions_yaml: str | None) -> TierCheck:
     )
 
 
+def every_proposal_failed(merge_decisions_yaml: str | None) -> str | None:
+    """#3618: what the gate tells a person when one role authored the plan alone because every
+    other role's proposal failed, or ``None`` when the merge decisions say otherwise.
+
+    Merge decisions that are absent or can't be read say nothing either way, so this reads
+    ``None`` of them. The tier fails its condition on them (``authorship_check``). The
+    pass-through, which never read them, approves as it did, and the gate's
+    ``workload.plan_authored`` event and the review packet already name them unread."""
+    if not merge_decisions_yaml:
+        return None
+    try:
+        decisions = MergeDecisions.from_yaml(merge_decisions_yaml)
+    except ValueError:
+        return None
+    return _alone_because_every_proposal_failed(decisions)
+
+
+def _alone_because_every_proposal_failed(decisions: MergeDecisions) -> str | None:
+    if not decisions.every_proposal_failed:
+        return None
+    return (
+        "every role's proposal failed, so one role authored the plan alone "
+        f"(sole_author_reason: {decisions.sole_author_reason}). "
+        f"Failed: {decisions.failed_proposers()}"
+    )
+
+
+def authorship_check(merge_decisions_yaml: str | None) -> TierCheck:
+    """#3618: whether the squad's proposers authored the plan, read from the framing's
+    ``merge_decisions.yaml``. A plan one role wrote because every other proposal failed fails
+    it, with each failure; absent or unreadable merge decisions fail it too, since they establish
+    nothing about who wrote the plan."""
+    condition = TierCondition.SQUAD_AUTHORED
+    if not merge_decisions_yaml:
+        return TierCheck(
+            condition,
+            False,
+            "the framing wrote no merge decisions, so the tier can establish nothing about who "
+            "authored the plan",
+        )
+    try:
+        decisions = MergeDecisions.from_yaml(merge_decisions_yaml)
+    except ValueError as e:
+        return TierCheck(condition, False, f"the merge decisions can't be read: {e}")
+    alone = _alone_because_every_proposal_failed(decisions)
+    if alone is not None:
+        return TierCheck(condition, False, alone)
+    if decisions.sole_author_reason is not None:
+        return TierCheck(
+            condition,
+            True,
+            "the squad configures no proposer, so one role authored the plan alone as configured "
+            f"(sole_author_reason: {decisions.sole_author_reason})",
+        )
+    return TierCheck(
+        condition, True, f"the squad's proposers authored the plan ({decisions.authoring_mode})"
+    )
+
+
 def plan_review_tier(
     *,
     kind: CycleKind,
@@ -189,7 +252,7 @@ def plan_review_tier(
     read, so a plan that strays from that request still escalates.
 
     ``merge_decisions`` is the framing run's ``merge_decisions.yaml``, or ``None`` when it wrote
-    none (``conflict_check``, §24ee). Required: a caller that has none says so, and the tier
+    none (``conflict_check``, §24ee; ``authorship_check``, #3618). Required: a caller that has none says so, and the tier
     escalates."""
     if open_questions is None and design_is_the_change_request:
         questions = TierCheck(
@@ -274,4 +337,12 @@ def plan_review_tier(
             else "the framing ran once"
         ),
     )
-    return TierVerdict((questions, scope, once, conflict_check(merge_decisions)))
+    return TierVerdict(
+        (
+            questions,
+            scope,
+            once,
+            conflict_check(merge_decisions),
+            authorship_check(merge_decisions),
+        )
+    )

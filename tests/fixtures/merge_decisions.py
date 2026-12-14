@@ -38,6 +38,28 @@ brief_conflicts:
 """
 
 
+#: A one-task plan, for the merge decisions of a plan one role authored alone.
+ONE_TASK_PLAN = """\
+version: 1
+project_id: group_run
+cycle_id: c
+prd_hash: h
+tasks:
+  - task_index: 0
+    task_type: development.develop
+    role: dev
+    focus: capacity validation
+    description: d
+    expected_artifacts: [backend/routes.py]
+    acceptance_criteria: [a]
+summary:
+  total_dev_tasks: 1
+  total_qa_tasks: 0
+  total_tasks: 1
+  estimated_layers: [backend]
+"""
+
+
 def merge_decisions_yaml(raised: str = "") -> str:
     """The merge decisions of a plan whose development proposal carried ``raised``: a
     ``brief_conflicts`` block, or nothing."""

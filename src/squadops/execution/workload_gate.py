@@ -62,6 +62,7 @@ from squadops.campaigns.models import (
 from squadops.campaigns.plan_review_tier import (
     GATE_DECIDED_BY_PLAN_REVIEW_TIER,
     TierVerdict,
+    every_proposal_failed,
     plan_footprint,
     plan_review_tier,
 )
@@ -471,13 +472,21 @@ class WorkloadGate:
                 questions = await self._design_questions_for_gate(run, run_cycle)
                 reading = await self._plan_review_tier(cycle, run, run_cycle, current_run_id)
             tier = reading.verdict if reading is not None else None
+            # #3618 (the owner's ruling of 2026-12-13): a plan one role wrote because every other
+            # role's proposal failed waits for a person, whatever the tier or the pass-through
+            # would decide. The tier reads it as a condition; the pass-through is skipped here.
+            alone = (
+                every_proposal_failed(await self._load_run_merge_decisions(run))
+                if packet is not None
+                else None
+            )
             if tier is not None and tier.approves:
                 # §24bj: a campaign that declares the tier has its plan gate decided by it, and
                 # never by #807's pass-through, whose approvals the tier's are a subset of.
                 decision = await self._approve_gate_by_tier(
                     cycle.project_id, current_run_id, cycle_id, gate_name, tier
                 )
-            elif tier is None and questions is not None and not questions:
+            elif tier is None and questions is not None and not questions and alone is None:
                 # Synthesized, not short-circuited: the decision runs through the SAME
                 # exhaustive dispatch below that a human's answer does, so a
                 # pass-through cannot reach a path an approval would not.
@@ -511,8 +520,17 @@ class WorkloadGate:
                             if tier is not None
                             else {}
                         ),
+                        # #3618: why a plan no question stops still waits for a person
+                        **({"authored_alone": alone} if alone is not None else {}),
                     },
                 )
+                if alone is not None:
+                    logger.warning(
+                        "Gate %r on run %s waits for a person (#3618): %s",
+                        gate_name,
+                        current_run_id,
+                        alone,
+                    )
                 if tier is not None:
                     logger.info(
                         "Gate %r on run %s escalates from the plan-review tier: %s",

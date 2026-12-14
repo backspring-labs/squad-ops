@@ -17,7 +17,14 @@ from squadops.campaigns.plan_review_tier import (
     plan_footprint,
     plan_review_tier,
 )
-from tests.fixtures.merge_decisions import BLOCKING, UNREAD, WARNING, merge_decisions_yaml
+from tests.fixtures.merge_decisions import (
+    BLOCKING,
+    ONE_TASK_PLAN,
+    UNREAD,
+    WARNING,
+    merge_decisions_yaml,
+    sole_author_merge_decisions_yaml,
+)
 
 SCOPE = ("backend/**", "frontend/**")
 #: The calibration footprint this line's plans named (`cyc_17cd76a351a0`): the builder's notes sit
@@ -383,8 +390,7 @@ def test_a_plan_whose_merge_escalated_a_conflict_or_left_no_record_is_not_the_ti
     verdict = _verdict(merge_decisions=merge_decisions)
 
     assert not verdict.approves
-    [failed] = verdict.failed
-    assert failed.condition is TierCondition.NO_ESCALATED_CONFLICT
+    [failed] = [c for c in verdict.failed if c.condition is TierCondition.NO_ESCALATED_CONFLICT]
     assert failed.reading.startswith(reads)
     assert f"no_escalated_conflict: FAILED: {reads}" in verdict.notes()
 
@@ -418,5 +424,59 @@ def test_a_conflict_the_merge_settled_leaves_the_tier_free_to_approve(raised, re
         TierCondition.INSIDE_SCOPE,
         TierCondition.FRAMED_ONCE,
         TierCondition.NO_ESCALATED_CONFLICT,
+        TierCondition.SQUAD_AUTHORED,
     ]
     assert f"no_escalated_conflict: held: {reads}" in verdict.notes()
+
+
+@pytest.mark.parametrize(
+    ("merge_decisions", "held", "reads"),
+    [
+        (
+            sole_author_merge_decisions_yaml(
+                "all_proposals_failed",
+                ONE_TASK_PLAN,
+                ("development", "llm_error"),
+                ("qa", "timeout"),
+            ),
+            False,
+            "every role's proposal failed, so one role authored the plan alone "
+            "(sole_author_reason: all_proposals_failed). Failed: development (llm_error), "
+            "qa (timeout)",
+        ),
+        (
+            sole_author_merge_decisions_yaml("no_contributors_configured", ONE_TASK_PLAN),
+            True,
+            "the squad configures no proposer, so one role authored the plan alone as configured "
+            "(sole_author_reason: no_contributors_configured)",
+        ),
+        (merge_decisions_yaml(), True, "the squad's proposers authored the plan (multi_role)"),
+        (
+            None,
+            False,
+            "the framing wrote no merge decisions, so the tier can establish nothing about who "
+            "authored the plan",
+        ),
+        ("version: 1\n", False, "the merge decisions can't be read: merge_decisions missing"),
+    ],
+    ids=[
+        "every proposal failed",
+        "no proposer configured",
+        "multi-role",
+        "none written",
+        "partial",
+    ],
+)
+def test_a_plan_one_role_wrote_because_every_proposal_failed_is_not_the_tiers(
+    merge_decisions, held, reads
+):
+    """#3618, the owner's ruling of 2026-12-13: a plan whose every proposal failed always waits for
+    a person. Bugs caught: the tier approving a plan one role wrote because the rest failed (the
+    degradation SIP-0093 §9 item 9 records), so its warning reached no one; and the configured
+    sole-author mode escalated with it, which would park every squad that configures no proposer."""
+    verdict = _verdict(merge_decisions=merge_decisions)
+
+    [authored] = [c for c in verdict.checks if c.condition is TierCondition.SQUAD_AUTHORED]
+    assert authored.held is held
+    assert authored.reading.startswith(reads)
+    assert f"squad_authored: {'held' if held else 'FAILED'}: {reads}" in verdict.notes()

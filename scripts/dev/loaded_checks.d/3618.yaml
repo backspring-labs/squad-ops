@@ -1,0 +1,12 @@
+# The MacBook lane's 2.11 fix for #3618, read on the running deploy.
+checks:
+  - id: "3618-a-plan-every-proposal-failed-for-waits-for-a-person"
+    what: the plan-review tier holds a fifth condition the plan's own authorship must meet, and the plan gate skips the pass-through for a plan every proposal failed for (SIP-0093 §15i, SIP-0109 §24ff)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.campaigns.plan_review_tier import authorship_check
+      from squadops.execution.workload_gate import WorkloadGate
+      check = authorship_check(None)
+      print("every_proposal_failed" in inspect.getsource(WorkloadGate.decide), check.condition, check.held)
+    expect: "True squad_authored False"

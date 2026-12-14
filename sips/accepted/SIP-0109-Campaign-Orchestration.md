@@ -168,6 +168,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a stopped proposal run's decision row names the backlog item it was written for, and the backlog's view says so on that item while it is pending (§24fc) | **shipped** | 2.11, PR #3596, closes #3496 |
 | an answer with nothing in it spends none of the proposal run's revisions, and a Campaign's digest counts the calls that used their whole output budget (§24fd) | **shipped** | 2.11 (PR #3597; refs #3494, #3499) |
 | on a product's own runner, a criterion's test that can't load on the baseline only because a module the approved footprint adds is absent there is met for that reason, on pytest, vitest and Luau alike, read from the footprint and the two trees; pytest's reader reads a run its collection errors stopped (§24fe) | **shipped** | 2.11, PR #3611, closes #3169 |
+| a plan whose every proposal failed is not the tier's: its fifth condition, `squad_authored`, fails on it and on merge decisions it can't read (§24ff) | **shipped** | 2.11 (PR #PRNUM; closes #3618) |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
 | a cycle cancelled between workloads records `cycle_cancelled`, and a Campaign isn't told it (§24ey) | **shipped** | 2.11 (PR #3567, closing #3265) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
@@ -8781,3 +8782,18 @@ replay's reading of Luau specs (`run_authoring_replay.py`) names no footprint an
   its rows don't.
 
 **Who ruled.** The owner, on 2026-11-17 (the rule) and 2026-12-13 (the build, in the MacBook lane's session).
+
+### 24ff. A plan whose every proposal failed is not the tier's (2026-12-13, §24bj, §24ee; SIP-0093 §15i; #3618; the owner's ruling)
+
+**What changes.** The tier gains a fifth condition, `squad_authored`: the squad's proposers authored the plan.
+- **It fails** when every role's proposal failed and one role authored the plan alone (`sole_author_reason:
+  all_proposals_failed`, SIP-0093 §9 item 9). Its reading names each failed role and why, and the escalation carries it.
+- **It also fails** when the merge decisions are absent or can't be read, as §24ee's conflict condition does.
+- **It holds** for a multi-role plan, and for a squad that configures no proposer (`no_contributors_configured`).
+
+#807's pass-through skips the same plan on a supervised campaign, so it waits for a person there too (SIP-0093 §15i).
+
+**What §24bj said, and what is now true.** §24bj: "the tier approves nothing the pass-through would not." That still
+holds, and the pass-through now approves less: neither approves a plan every proposal failed for.
+
+**Who ruled.** The owner, 2026-12-13, in the MacBook lane's session ("Good with your recommendations", answering #3618).

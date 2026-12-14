@@ -49,8 +49,6 @@ PRIMARY_ARTIFACTS = (
     "merge_decisions.yaml",
     "plan_authoring_brief.yaml",
 )
-#: ``merge_decisions.yaml``'s reason when every proposal failed and one role authored the plan.
-ALL_PROPOSALS_FAILED = "all_proposals_failed"
 
 
 @dataclass(frozen=True)
@@ -196,11 +194,10 @@ def _bullets(packet: _Packet, items: Sequence[str], none: str) -> None:
 
 def _authoring_warning(packet: _Packet, merge: _Read) -> None:
     m = merge.value
-    if m is not None and m.sole_author_reason == ALL_PROPOSALS_FAILED:
-        failed = ", ".join(f"{p.role} ({p.failure_reason})" for p in m.missing_proposals)
+    if m is not None and m.every_proposal_failed:
         packet.warnings.append(
             "Every role's proposal failed, and the plan was authored by one role alone "
-            f"(sole_author_reason: all_proposals_failed). Failed: {failed or 'none recorded'}"
+            f"(sole_author_reason: all_proposals_failed). Failed: {m.failed_proposers()}"
         )
 
 
