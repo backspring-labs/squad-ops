@@ -433,8 +433,9 @@ async def test_a_plans_criterion_test_is_the_frameworks_under_a_scope_of_one_rou
         ({"asks": True}, ["no_open_question"]),
         # §24ee (#3164): the merge escalated a proposer's blocking conflict to the operator.
         ({"merge": merge_decisions_yaml(BLOCKING)}, ["no_escalated_conflict"]),
-        # ... or the framing stored no merge decisions at all, which establishes nothing.
-        ({"merge": None}, ["no_escalated_conflict"]),
+        # ... or the framing stored no merge decisions at all, which establishes nothing about
+        # either a conflict or who authored the plan (#3618).
+        ({"merge": None}, ["no_escalated_conflict", "squad_authored"]),
     ],
     ids=[
         "outside scope",
@@ -652,3 +653,71 @@ async def test_the_person_a_plan_waits_for_is_handed_its_review_packet():
         "all_proposals_failed",
     )
     assert facts["missing_roles"] == ["development", "qa"]
+
+
+def _alone(reason: str) -> str:
+    from tests.fixtures.merge_decisions import sole_author_merge_decisions_yaml
+
+    failed = (("development", "llm_error"), ("qa", "timeout"))
+    return sole_author_merge_decisions_yaml(
+        reason,
+        _plan("backend/routes.py", "backend/tests/test_t5.py"),
+        *(failed if reason == "all_proposals_failed" else ()),
+    )
+
+
+@pytest.mark.parametrize("plan_gate", [PlanGate.TIER, PlanGate.SUPERVISED])
+async def test_a_plan_every_proposal_failed_for_waits_for_a_person_whoever_would_decide(plan_gate):
+    """#3618, the owner's ruling of 2026-12-13, entered at ``WorkloadGate.decide`` with a design
+    that asks nothing, which the tier and #807's pass-through would each approve. Bug caught: a
+    plan one role wrote because every other proposal failed approved unattended, so the packet's
+    warning reached the log and no person."""
+    executor, registry, step = await _reach_the_gate(
+        plan_gate, merge=_alone("all_proposals_failed")
+    )
+
+    assert _recorded_deciders(registry) == []
+    executor._approve_gate_without_questions.assert_not_awaited()
+    executor._poll_inter_workload_gate.assert_awaited_once()
+    (awaiting,) = [
+        c
+        for c in executor._cycle_event_bus.emit.call_args_list
+        if c.args[0] == EventType.WORKLOAD_GATE_AWAITING
+    ]
+    payload = awaiting.kwargs["payload"]
+    assert payload["open_questions"] == []
+    [warning] = payload["operator_warnings"]
+    assert "development (llm_error), qa (timeout)" in warning
+    assert payload["authored_alone"].startswith("every role's proposal failed")
+    escalated = escalations(
+        await executor._campaign_registry.control_log(CID), CampaignState.CALIBRATING
+    )
+    if plan_gate is PlanGate.TIER:
+        assert payload["tier_failed"] == ["squad_authored"]
+        [esc] = escalated
+        [(condition, reading)] = esc.failed
+        assert condition == "squad_authored"
+        assert "development (llm_error), qa (timeout)" in reading
+    else:
+        assert "tier_failed" not in payload
+        assert escalated == []
+    assert step.outcome is GateOutcome.PROCEED  # the person's answer moved it
+
+
+@pytest.mark.parametrize(
+    ("plan_gate", "decided_by"),
+    [(PlanGate.TIER, [GATE_DECIDED_BY_PLAN_REVIEW_TIER]), (PlanGate.SUPERVISED, [])],
+)
+async def test_a_plan_one_role_wrote_as_configured_is_decided_as_before(plan_gate, decided_by):
+    """The edge #3618 leaves alone: a squad that configures no proposer has its lead author the
+    plan alone by design. Bug caught: that mode read as the degradation, so every such squad's
+    plan waits for a person."""
+    executor, registry, step = await _reach_the_gate(
+        plan_gate, merge=_alone("no_contributors_configured")
+    )
+
+    assert _recorded_deciders(registry) == decided_by
+    if plan_gate is PlanGate.SUPERVISED:
+        executor._approve_gate_without_questions.assert_awaited_once()
+    executor._poll_inter_workload_gate.assert_not_awaited()
+    assert step.outcome is GateOutcome.PROCEED

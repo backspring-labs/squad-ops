@@ -29,7 +29,13 @@ import yaml
 from squadops.cycles.yaml_fields import str_list
 
 _VALID_AUTHORING_MODES = frozenset({"multi_role", "sole_author"})
-_VALID_SOLE_AUTHOR_REASONS = frozenset({"no_contributors_configured", "all_proposals_failed"})
+#: ``sole_author_reason`` when every role's proposal failed and one role authored the plan alone:
+#: the degradation SIP-0093 §9 item 9 records, which always waits for a person at the plan gate
+#: (#3618, the owner's ruling of 2026-12-13).
+ALL_PROPOSALS_FAILED = "all_proposals_failed"
+#: ``sole_author_reason`` when the squad configures no proposer, so one role authors by design.
+NO_CONTRIBUTORS_CONFIGURED = "no_contributors_configured"
+_VALID_SOLE_AUTHOR_REASONS = frozenset({NO_CONTRIBUTORS_CONFIGURED, ALL_PROPOSALS_FAILED})
 _VALID_PROPOSAL_COMPLETENESS = frozenset({"complete", "partial", "sole_author"})
 _VALID_MERGE_ACTIONS = frozenset({"accepted", "merged", "modified", "gap_filled"})
 _VALID_BRIEF_CONFLICT_SEVERITIES = frozenset({"warning", "blocking"})
@@ -126,6 +132,16 @@ class MergeDecisions:
     canonical_tasks: list[CanonicalTaskProvenance]
     brief_conflicts_disposition: list[BriefConflictDisposition]
     operator_notes: str = ""
+
+    @property
+    def every_proposal_failed(self) -> bool:
+        """One role authored the plan alone because every other role's proposal failed."""
+        return self.sole_author_reason == ALL_PROPOSALS_FAILED
+
+    def failed_proposers(self) -> str:
+        """Each failed proposer's role and reason, on one line."""
+        failed = ", ".join(f"{p.role} ({p.failure_reason})" for p in self.missing_proposals)
+        return failed or "none recorded"
 
     @classmethod
     def from_yaml(cls, content: str) -> MergeDecisions:

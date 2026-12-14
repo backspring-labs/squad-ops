@@ -70,6 +70,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   task's seam is now wired for a declared fault, and a cycle that declares one is never counted.
 
 ### Changed
+- **A plan whose every proposal failed waits for a person at the plan gate** (#3618, SIP-0093 §15i, SIP-0109 §24ff; the
+  owner's ruling). A plan one role wrote because every other role's proposal failed was approved by the plan-review
+  tier, or by the pass-through when the design asked nothing, and its warning reached no person. The tier gains a
+  condition, `squad_authored`, that such a plan fails, and the pass-through skips it. A squad that configures no
+  proposer is unaffected. The review packet's PDF rendering (#950's addendum) stays out of 2.11 (SIP-0093 §15j).
 - **The plan's review packet quotes the lead's synthesis** (#950, SIP-0093 §15h). The lead's plan review is asked first
   for three short sections: what is being built, why this decomposition, and what is deferred and open. The plan gate's
   review packet quotes them with the review's readiness, and names any section the review didn't write.
