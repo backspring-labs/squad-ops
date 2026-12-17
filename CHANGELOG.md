@@ -169,6 +169,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The evaluator image's lock moves `semver` from 7.8.5 to 7.8.6** (GHSA-rfgr-cjwv-66j6, a moderate ReDoS in range
+  parsing, published 2026-12-15). The dependency audit turned main's run red on its first push after the advisory.
+  `semver` is a dependency of typescript-eslint's `typescript-estree` (`^7.7.3`), which parses TypeScript version
+  strings, not product input. The lock was moved inside the image's own pinned Node base, by
+  `npm update semver --package-lock-only`, and only `semver`'s entry changed. The evaluator's tag moves to
+  `…-eslint10.12-13`. Nothing else in the lock moved.
 - **The console's gate cards render, and the plan gate's is decided from them** (#3621, SIP-0093 §15g, 93.4's console
   hooks). The run views read a run's `gates`, which the run API never served, so no gate card rendered, decided or
   pending. Both run routes now serve `gates`: each decided gate, and the pending gate its workload holds while the run

@@ -63,6 +63,10 @@ _CUT = {
     # anchor a stylesheet hides no longer reads as rendered. Lighthouse, axe, ruff, ESLint, the
     # packages and the Chromium pin are -11's, and so is every page reading and lint reading.
     "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-12": "876ce6c341cbb587",
+    # GHSA-rfgr-cjwv-66j6: semver 7.8.5 to 7.8.6 in the lock, a dependency of typescript-eslint's
+    # typescript-estree (`^7.7.3`). Lighthouse, axe, ruff, ESLint, the driver, the Chromium pin and
+    # every other package are -12's.
+    "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-13": "b680d4ccd5834ac3",
 }
 
 

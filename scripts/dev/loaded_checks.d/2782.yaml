@@ -9,4 +9,4 @@ checks:
       from squadops.sandbox.environment import EVALUATOR_IMAGE
       from squadops.scenarios.runner import RouteReading
       print(EVALUATOR_IMAGE.rsplit("-", 1)[1], "hidden" in {f.name for f in dataclasses.fields(RouteReading)})
-    expect: "12 True"
+    expect: "13 True"
