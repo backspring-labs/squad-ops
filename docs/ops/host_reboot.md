@@ -105,6 +105,6 @@ since it runs outside every Campaign.
 
 - **The worker's host:** `STUDIO_WORKER_RUNBOOK.md` and #3533.
 - **Installing the watchdog and reading whether it runs:** `inference_engine.md` and #3578.
-- **A box that lost its database:** not covered anywhere yet. The nightly backup is proven
-  restorable into a scratch database (`scripts/dev/ops/backup_db.sh --verify`), and no procedure
-  restores one into the deploy (#3582).
+- **A box that lost its database:** `database_restore.md`, which restores a backup into the deploy on the
+  owner's word. It was rehearsed against a scratch deploy on 2026-12-16. The artifact vault has no backup
+  (#3627).

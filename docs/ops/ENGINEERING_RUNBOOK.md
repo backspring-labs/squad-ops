@@ -173,7 +173,8 @@ into a commit.
 - **Nothing heavy runs on the box during a counted Campaign's window:** no rebuild, no local
   regression. CI runs the regression then.
 - **The script writes a backup before it rebuilds,** and deploys anyway when the backup fails. The
-  backup to restore from is one that was verified (`host_reboot.md` §1).
+  backup to restore from is one that was verified (`host_reboot.md` §1), and restoring it into the
+  deploy is `database_restore.md`, on the owner's word.
 - **A rollback, and a deploy that isn't a shell, are #3532.** Until it lands this row needs a lane.
 
 **On a local stack** (a development machine's compose):
@@ -247,7 +248,7 @@ were folded into sections 2 and 4 to 7 from its list on #3537.
 | kind of note | where it is now |
 |---|---|
 | Engineering rules a lane learned from a failed run | sections 1, 4, 5, 6, 7 and 10 above, each stated once |
-| How to run the box, a Campaign and a diagnosis | `CAMPAIGN_RUNBOOK.md`, `NIGHT_TRIAGE_RUNBOOK.md`, `evidence_sources.md`, `host_reboot.md`, `inference_engine.md` |
+| How to run the box, a Campaign and a diagnosis | `CAMPAIGN_RUNBOOK.md`, `NIGHT_TRIAGE_RUNBOOK.md`, `evidence_sources.md`, `host_reboot.md`, `database_restore.md`, `inference_engine.md` |
 | Credentials: where each lives and who renews it | `credential_rotation.md`, `credential_lifetimes.md` |
 | The state of a release line, its grants and its open items | the release plans and cut records under `docs/plans/`, and the issues |
 | The owner's rulings | the SIP section or the plan that records each, with its date |

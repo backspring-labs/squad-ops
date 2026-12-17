@@ -214,7 +214,8 @@ Each step is written to the journal before it starts.
   - `-- rollback: compatible`: the previous revision runs on the migrated database. A rollback leaves the database
     alone.
   - `-- rollback: restore`: it doesn't. Before such a deploy the runtime and the agents are stopped and the backup
-    is taken with nothing writing. A rollback restores it.
+    is taken with nothing writing. A rollback restores it, by the procedure in `docs/ops/database_restore.md`
+    (#3582). That page also names what a restore loses and what the runtime acts on when it starts on one.
 - **A restore loses what was written after the deploy.** So it is refused once a Campaign has started on the new
   revision: from there the way back is the owner's decision, with the record in hand.
 - **A guard holds the declaration:** a migration added after this SIP ships without one fails CI.
@@ -229,6 +230,9 @@ and every host port, and the box has one engine. That is the unplaced row.
 2. the latest verified backup is restored into a scratch database, and the revision's migrations are applied to it;
 3. the revision's runtime image is started once against that database, and the loaded checks that need no agent
    are run in it.
+
+   Steps 2 and 3 were run by hand for #3582 on 2026-12-16, with the deploy's own images on an internal Docker
+   network (`docs/ops/database_restore.md` §9).
 
 | a rehearsal shows | it doesn't show |
 |---|---|

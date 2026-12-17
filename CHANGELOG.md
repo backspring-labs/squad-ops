@@ -6,6 +6,19 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A procedure restores a backup into the deploy** (#3582): `docs/ops/database_restore.md`. The nightly backup was
+  proven restorable into a scratch database, and nothing said how one goes back in service. The page says:
+  - that a restore is the owner's word each time;
+  - which services stop (the Prefect server too, since its state is in the same database), and that the database
+    in service is renamed and kept, never dropped;
+  - what is read in the restored database before the runtime starts: a backup newer than the image, which the
+    runtime doesn't refuse, and the launch intents it would launch a second time;
+  - what was written after the backup, and what calls the deploy restored;
+  - the way back.
+
+  It was rehearsed on 2026-12-16 against a scratch deploy on an internal Docker network, with the deploy's own
+  images and nothing in service touched. The night's backup restored in 57 s with no error, its rows equal to the
+  deploy's, and the runtime answered every read through its API. The artifact vault has no backup (#3627).
 - **The authoring replay compares two code copies on the same stored inputs** (#3615).
   `run_authoring_replay.py --source-tree <checkout>` tests a change to the code that builds a prompt (a fragment, a
   profile's notes, a handler's framing), which the instrument could not hold: it counted a case valid only when its
