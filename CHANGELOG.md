@@ -177,8 +177,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   lock, the driver, ruff and the Chromium pin are unchanged, and the base's Debian moves from 12.13 to 12.15. On one
   invented page and lint tree, the old and new images read the same: every page field but the timings, the route's
   ids, and ruff's and ESLint's findings. The evaluator's tag moves to `…-eslint10.12-14`, and a baseline taken on an
-  older tag stays that tag's. CI still runs the evaluator's two `.mjs` test files on Node 20; inside the new image
-  they pass, 10 of 10 and 9 of 9.
+  older tag stays that tag's. The evaluator's own `.mjs` tests also run in CI on Node 24.24.0, in a job of their own,
+  and a test keeps that job's Node the Dockerfile's (#3631). The regression job runs them too, on its Node 20, which
+  the console's build and the dev and qa images match (#3631's remainder).
 - **The evaluator image's lock moves `semver` from 7.8.5 to 7.8.6** (GHSA-rfgr-cjwv-66j6, a moderate ReDoS in range
   parsing, published 2026-12-15). The dependency audit turned main's run red on its first push after the advisory.
   `semver` is a dependency of typescript-eslint's `typescript-estree` (`^7.7.3`), which parses TypeScript version
