@@ -67,6 +67,13 @@ _CUT = {
     # typescript-estree (`^7.7.3`). Lighthouse, axe, ruff, ESLint, the driver, the Chromium pin and
     # every other package are -12's.
     "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-13": "b680d4ccd5834ac3",
+    # #3630: the base moves from Node 20.20.2 (end of life 2026-04-30) to Node 24.24.0, npm 10.8.2 to
+    # 11.21.3, and the base's Debian from 12.13 to 12.15; the install is --engine-strict. The lock, the
+    # driver, ruff and the Chromium pin are -13's. npm 11 leaves out yauzl, an optional peer that
+    # @puppeteer/browsers loads only to unzip a downloaded browser, which this image never does. On one
+    # invented page and lint tree, -13 and -14 read the same: every page field but the timings, the
+    # route's ids, and ruff's and ESLint's findings (2026-12-17).
+    "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-14": "a5ac968e453f220c",
 }
 
 
