@@ -169,6 +169,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The evaluator image runs Node 24, and an install whose packages exclude its Node fails the build** (#3630). The
+  base ran Node 20, which reached its end of life on 2026-04-30, and five of the lock's packages declare a later one
+  (Lighthouse 13.5 `>=22.19`; `@axe-core/puppeteer`, `puppeteer-core`, `puppeteer` and `@puppeteer/browsers`
+  `>=22.12.0`). npm printed that as a warning on every build, and nothing read it. The base is now Node 24.24.0, pinned
+  by digest, and `npm ci` runs with `--engine-strict`: on the old base it fails, naming `@axe-core/puppeteer`. The
+  lock, the driver, ruff and the Chromium pin are unchanged, and the base's Debian moves from 12.13 to 12.15. On one
+  invented page and lint tree, the old and new images read the same: every page field but the timings, the route's
+  ids, and ruff's and ESLint's findings. The evaluator's tag moves to `…-eslint10.12-14`, and a baseline taken on an
+  older tag stays that tag's. CI still runs the evaluator's two `.mjs` test files on Node 20; inside the new image
+  they pass, 10 of 10 and 9 of 9.
 - **The evaluator image's lock moves `semver` from 7.8.5 to 7.8.6** (GHSA-rfgr-cjwv-66j6, a moderate ReDoS in range
   parsing, published 2026-12-15). The dependency audit turned main's run red on its first push after the advisory.
   `semver` is a dependency of typescript-eslint's `typescript-estree` (`^7.7.3`), which parses TypeScript version

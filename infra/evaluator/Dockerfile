@@ -13,7 +13,10 @@
 # beside Lighthouse's (test_evaluator_image.py keeps both equal to the qa image's).
 FROM ghcr.io/astral-sh/ruff:0.17.5@sha256:3abcaeec575bf06baac8e28f2462e75d7093a7740ecf61c5f833b0a827abac10 AS ruff
 
-FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0
+# #3630: Node 24 LTS (supported to 2028-04-30). Node 20 reached its end of life on 2026-04-30, and five
+# of the lock's packages declare a later Node (Lighthouse 13.5 `>=22.19`). The tag names the release the
+# digest is, so the line says which Node the image runs.
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
 ARG DEBIAN_SNAPSHOT=20261022T050000Z
 RUN sed -i \
@@ -35,7 +38,9 @@ COPY --from=ruff /ruff /usr/local/bin/ruff
 
 WORKDIR /evaluator
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+# --engine-strict: a package whose `engines` excludes this Node fails the build, where npm's EBADENGINE
+# warning went unread from Node 20's end of life to #3630.
+RUN npm ci --omit=dev --no-audit --no-fund --engine-strict
 COPY driver.mjs browser.mjs page_reading.mjs puppeteer_page.mjs route_reading.mjs ./
 
 USER node
