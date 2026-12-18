@@ -131,6 +131,25 @@ def test_the_evaluators_lint_tools_are_the_qa_images_so_the_two_readings_are_one
     assert image is not None and locked is not None and image.group(1) == locked.group(1)
 
 
+def test_ci_runs_the_evaluators_own_tests_on_the_node_its_image_runs():
+    """#3631. Bug caught: the image's base moves to another Node and CI's evaluator job doesn't,
+    so the driver's modules pass on a Node the image never runs (#3630 found CI on 20 and the
+    image's packages declaring 22.12 and later)."""
+    import re
+
+    import yaml
+
+    base = re.search(r"^FROM node:(\d+\.\d+\.\d+)-", (_EVALUATOR / "Dockerfile").read_text(), re.M)
+    jobs = yaml.safe_load((_REPO / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
+    steps = jobs["evaluator-modules"]["steps"]
+    node = [s["with"]["node-version"] for s in steps if "setup-node" in s.get("uses", "")]
+    runs = " ".join(s.get("run", "") for s in steps)
+
+    assert base is not None, "the evaluator's base names no exact Node release"
+    assert node == [base.group(1)]
+    assert "infra/evaluator/*.test.mjs" in runs
+
+
 @pytest.mark.parametrize("stack", sorted(environment._CONTRACTS))
 def test_each_stacks_pages_are_served_by_the_app_or_by_its_ui_serve(stack):
     """Bug caught: a stack whose UI port nothing serves, so every evaluation waits out its

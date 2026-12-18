@@ -347,6 +347,23 @@ jobs:
       - name: Build every plugin, as the console image does
         run: bash scripts/dev/build_console_plugins.sh
 
+  evaluator-modules:
+    # #3631: the evaluator's own `.mjs` tests, on the Node its image runs. The regression job's
+    # Node is the console's and the qa image's, so there they run on one the evaluator doesn't
+    # (#3630 moved its image to 24). test_evaluator_image.py keeps this version the Dockerfile's.
+    name: evaluator modules on its node
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up the evaluator image's Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+      - name: The evaluator's own tests
+        run: node --test infra/evaluator/*.test.mjs
+
   dependency-audit:
     # #1205: nothing scanned the pins for advisories, and since #1203 every image installs
     # the same set — a CVE in any pinned package lands in the runtime API and all six
