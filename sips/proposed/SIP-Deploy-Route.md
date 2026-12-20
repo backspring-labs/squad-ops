@@ -15,6 +15,10 @@ original_filename: "SIP-Deploy-Route.md"
 **Status:** Proposed. **Nothing in it is built before the owner approves it** at the 2.11 gap assessment's gate
 (`docs/plans/2-11-0-plan.md` §1, §6; the owner's D7 of 2026-12-10).
 
+**Revised on 2026-12-20,** after the operator-repository lane's reading of 2026-12-10: `/health/deploy`
+serves the latest record's verification and its outcome (§3.2, §3.6), which the worker's lifecycle design
+reads (`docs/plans/2-11-worker-lifecycle-design.md` §2.2, #3533). It adds no scope and no route.
+
 **Targets:** 2.11, as operational hardening: the owner's ruled exception to an odd minor's feature-free rule.
 
 ## Intake check
@@ -31,7 +35,8 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
   - **SIP-0109 Campaign Orchestration §24dw, the box lease.** A deploy takes the box lease and builds no second
     lock. The lease's rules don't change.
   - **SIP-0117 Game Development Platform.** A worker that follows a deploy reads the deployed revision. This SIP
-    serves that reading and says nothing else about the worker (#3533).
+    serves that reading, with its verification's outcome, and says nothing else about the worker (#3533;
+    `docs/plans/2-11-worker-lifecycle-design.md`).
   - **The deploy record (#1720, #80).** Kept as it is, and referenced by the new journal.
 - **Conflicts:** none found.
 
@@ -115,9 +120,14 @@ It conforms to the route-lane standard, on its own host and port.
 - **A revision is a full commit id.** A branch name, a tag or "latest" is refused.
 - **Nothing in a request is executed.** The body has three fields, and the service's steps are fixed.
 
-**One read is added to the runtime:** `GET /health/deploy`, the latest deploy record's id and revision. It sits in
-the unauthenticated probe lane beside `/health/agents`, which already gives each agent's revision. It is the
+**One read is added to the runtime:** `GET /health/deploy`, the latest deploy record's id, its revision, and its
+verification: `matched`, `not_matched` or `none` yet, with the verifier's role (`deploy-verifier`) and the time.
+It sits in the unauthenticated probe lane beside `/health/agents`, which already gives each agent's revision, so it
+names no identity: which identity verified is on the authenticated record (`deploys:read`, §3.6). It is the
 runtime's own account of what it is, for the worker (#3533) and for verification to compare.
+- **The worker follows only `matched`** (its design's §2.2). A verification that ran and disagreed reads apart
+  from one not yet made, so a failed check is never followed as a pending one. A rollback writes its own
+  record, and is followed by the same rule.
 
 ### 3.3 Identities
 
@@ -198,8 +208,10 @@ Each step is written to the journal before it starts.
   `interrupted`, what is actually running is read and written beside it, and `current` reports that recovery is
   needed.
 - **Verification is made by another identity.** On a verifier's request the service reads each running container's
-  revision, runs the loaded checks again, and compares both with `/health/deploy` and `/health/agents`. The result
-  is recorded under the verifier's name. The deployer's own request for it is refused.
+  revision, runs the loaded checks again, and compares both with `/health/deploy` and `/health/agents`. The result,
+  `matched` or `not_matched`, is recorded under the verifier's name in the journal and on the runtime's deploy
+  record. `/health/deploy` serves the outcome with the verifier's role, never the name. The deployer's own request
+  for it is refused.
 - **A revision becomes the known-good one only when it is verified.**
 
 ### 3.7 Rollback, and a migrated database
