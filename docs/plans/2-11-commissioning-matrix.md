@@ -456,7 +456,7 @@ remediation, #3532.
 | Blocks | C |
 | Accountable | The Spark lane; the owner (the grant) |
 | Stage | Foundation |
-| Operator side | **Partial.** A historical Campaign's lease was read: the squad holding it, no operator hold. No lease was taken and no contention made, and a status read can't show isolation. Gap: neither side enforces the counted window end to end, and the operator owes its own admission and transition checks |
+| Operator side | **Partial.** A historical Campaign's lease was read: the squad holding it, no operator hold. No lease was taken and no contention made, and a status read can't show isolation. Gap: neither side enforces the counted window end to end, and the operator owes its own admission and transition checks. The operator side has no read of the box or its disk, so the disk floor is this side's reading until row 4's command exists, and the operator side then reads rows 4 and 22 again together |
 | Since revision 5 | #3576 (closing #3530): the runbooks say what the launch gate does with a busy engine. The disk: 614 GB free on 2026-12-20, after the owner's removal of 2026-12-18 (recorded on #3581). The weekly reclaim's cap on the build cache removes nothing (#3634) |
 
 ### Row 23. Campaign evidence access
@@ -506,7 +506,7 @@ remediation, #3532.
 | Blocks | Graduation |
 | Accountable | The Spark lane (the workflow); the crew (taking it) |
 | Stage | Foundation |
-| Operator side | **Not verified.** Nine workflows were listed, none of them a dependency refresh (§9). Gap: #3526, #3548 |
+| Operator side | **Not verified.** The engineering lead's App listed this repository's nine registered workflows, its eight files and `_genlock`, with `deps-refresh.yml` among them (as corrected on the comment, 2026-12-20). No refresh run, branch or audit-reader evidence was read on the operator's side. Gap: #3526 and #3548 |
 | Since revision 5 | An advisory in the evaluator's npm lock (GHSA-rfgr-cjwv-66j6) turned main's audit red, and a lane fixed it (#3629, 2026-12-16). The evaluator moved to Node 24, an install whose packages exclude its Node fails, and CI runs its tests on that Node (#3632, #3633). Node 20 remains in the console's build, the dev, qa and sandbox images, and CI (#3631). The rules are `docs/ops/ENGINEERING_RUNBOOK.md` §10 (#3599). **Read on 2026-12-20:** the refresh of 2026-12-07 merged on 2026-12-11 (#3527), the refresh of 2026-12-15 is a branch with no pull request, and `requirements/audit-ignore.txt` accepts no advisory |
 
 ## 5. Baselines for the scorecard's bounds
@@ -563,12 +563,13 @@ supervision for the most part. None is a bound: the gate sets those.
 
 | owed | by |
 |---|---|
-| The operator side's reading again of the rows this side's changes moved, rows 3, 7 and 22 first | The operator-repository lane |
 | The commissioning's size and cost against the owner's ceiling | Both sides, once the exercises' scopes are ruled |
 
 **No longer owed:** the operator's half of every row (revision 6, from the crew's readings of 2026-12-16); the
 crew's ruling latency, its cost per ruling and per hour, an estimate for A and its Campaigns' count (revision 6,
-from the operator's second comment, §5 and §7.4); the model traces' baseline reading for held-out text (2026-12-11, the held-out design's §7: no
+from the operator's second comment, §5 and §7.4); the operator side's reading again of the rows this side's
+changes moved (2026-12-20): row 3 waits for the record's route (#3532), row 7's ruling client needs no change and
+#3626's added rulings go into A's scope, and row 22 is read with row 4 once its command exists; the model traces' baseline reading for held-out text (2026-12-11, the held-out design's §7: no
 identifying string; the acceptance sweep reads them again); the worker's host (read by the MacBook lane, in rows 4, 8, 10, 14 and 20); the deploy route's
 design (`sips/proposed/SIP-Deploy-Route.md`); the held-out design and the box's baseline sweep
 (`docs/plans/2-11-held-out-evaluation-design.md`).
@@ -734,7 +735,7 @@ The gate lists every disagreement between the halves (the plan's §8). Read on 2
 |---|---|---|---|
 | 3 | The comment first read the deploy record as served | No route serves it. #3593 and #3594 added fields to the record; its route is #3532's | **Resolved:** the comment was corrected on 2026-12-20 |
 | 4 | No operator role can read `/health/host` | The route needs no scope | **Not a disagreement:** the gap is a command on the operator's side (row 4) |
-| 25 | Nine workflows, none a dependency refresh | This repository holds eight, among them the refresh (`deps-refresh.yml`) | **Open:** taken to be the operator's repository's workflows, to be confirmed |
+| 25 | First read as nine workflows with no dependency refresh | This repository holds eight workflow files, `deps-refresh.yml` among them | **Resolved:** the nine are this repository's registered workflows, with the refresh among them, and the comment was corrected on 2026-12-20 |
 | Item 6 | The measurable figure is A's estimate, and A is the window | The same | **Agreed** |
 | §5 | 13 rulings, half inside 133 s, the slowest 44 min | The same, from the deploy's control log | **Agreed** |
 | §7.4 | 16 Campaigns in its store | 16 created by its control client | **Agreed** |
