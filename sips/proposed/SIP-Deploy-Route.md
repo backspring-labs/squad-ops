@@ -15,7 +15,7 @@ original_filename: "SIP-Deploy-Route.md"
 **Status:** Proposed. **Nothing in it is built before the owner approves it** at the 2.11 gap assessment's gate
 (`docs/plans/2-11-0-plan.md` §1, §6; the owner's D7 of 2026-12-10).
 
-**Revised on 2026-12-20,** after the operator-repository lane's reading of 2026-12-10: `/health/deploy`
+**Revised on 2026-12-20,** after the worker's lifecycle design (#3637) and both lanes' readings of it that day: `/health/deploy`
 serves the latest record's verification and its outcome (§3.2, §3.6), which the worker's lifecycle design
 reads (`docs/plans/2-11-worker-lifecycle-design.md` §2.2, #3533). It adds no scope and no route.
 
