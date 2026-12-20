@@ -1,7 +1,7 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 5, 2026-12-11. SquadOps's half, with the worker's host read.** The operator's half joins
-it before the gate. Nothing here is decided: the gate (§7) is the owner's.
+**Status: DRAFT, revision 6, 2026-12-20. Both halves: SquadOps's, with the worker's host read, and the
+operator's, from its readings of 2026-12-16.** Nothing here is decided: the gate (§7) is the owner's.
 
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
   reading of its code for rows 7, 21 and 22, the two designs' paths, the held-out sweep, and the lanes' draft
@@ -13,6 +13,13 @@ it before the gate. Nothing here is decided: the gate (§7) is the owner's.
 - **Revision 5** (2026-12-11) adds the disk floor to row 22, from #3581: what reads it, and the lanes'
   recommendation that a launch isn't refused under it.
 
+- **Revision 6** (2026-12-20) joins the operator's half: each row's **Operator side** field and the operator's
+  column in §2, from the operator-repository lane's two comments on #3531 of 2026-12-20. The operator's crew took
+  the readings on 2026-12-16 under its own clients, at operator release `fcd4d457`. Their detail is under the owner's
+  review in the operator's repository, as its pull request 69. Revision 6 also adds a **Since revision 5** field
+  to each row this side's changes moved, the crew's ruling latency beside §5's, the operator's half of the gate's
+  item 6 (§7.4), and §9, where the two halves disagree.
+
 - **Revision 4** adds what #2760 found about the crew's clients, read by the operator-repository lane from its
   code on 2026-12-10: one role to remove (row 21) and where the clients' definitions and keys are kept (row 14).
   It also adds one repository setting to the gate's item 3 (§7.1), for #3526.
@@ -21,7 +28,8 @@ it before the gate. Nothing here is decided: the gate (§7) is the owner's.
   an operator's crew must run without a lane, with what serves it today, what is missing, and what is read to call
   the gap closed.
 - **What it is read from:** the code at `186ff247` (main on 2026-12-10), the deploy `dep_cd58001cb7ef` (the tag
-  `v2.10.0`), and that deploy's own records.
+  `v2.10.0`), and that deploy's own records. Revision 6's **Since revision 5** fields are read from main at
+  `6311a772` and the deploy `dep_9fc56147477f` (2026-12-17).
 - **The operator's side of a row is given by role and interface only.** Its detail is kept in the operator's
   repository under the same row number.
 
@@ -39,6 +47,8 @@ it before the gate. Nothing here is decided: the gate (§7) is the owner's.
 | Blocks | Graduation or not, and the exercise it blocks first |
 | Accountable | A lane, the crew, or the owner |
 | Stage | Where the operation stands today: **foundation** (a lane does it), **guided** (the crew does it with planned help), **independent** (the crew does it alone) |
+| Operator side | The operator's reading of the row under its own clients, and the gap it names, by role and interface (revision 6) |
+| Since revision 5 | What changed on this side after the row was read, where something did (revision 6) |
 
 **Two rules, from the plan:**
 - **Every routine operation that needs a lane today has a tested replacement before graduation.**
@@ -46,40 +56,46 @@ it before the gate. Nothing here is decided: the gate (§7) is the owner's.
 
 **What a live reading here doesn't show.** The supervisor account on the deploy is not the crew's own client. The
 crew reaches SquadOps through its own broker and three key-signed clients, and the reading "under the identity that
-will use it" is the operator-repository lane's, taken on its side. Rows where that reading is still owed say so.
+will use it" is the operator-repository lane's, taken on its side. Revision 6 gives it in each row's
+**Operator side** field. Its words for a row's state are the operator's: **not exercised** is a write its
+read-only limits forbade, and is not called working; **not certified** is a grant held and not used.
 
 ## 2. The rows at a glance
 
-| # | operation | repository | needs a lane today | blocks | issue | stage today |
-|---|---|---|---|---|---|---|
-| 1 | Discover Projects and accepted baselines | the operator's | No | B, if its product isn't the one registered | none | independent |
-| 2 | Draft and validate a Campaign definition | SquadOps | No | No, unless A finds the two checks disagree | #3549 | independent |
-| 3 | Check the deployed revisions | SquadOps | **Yes**, for the deploy record | Graduation | #3532 | foundation |
-| 4 | Check model, worker and environment availability | SquadOps | **Yes**, for the worker's window | C | #3533 | guided |
-| 5 | Create and launch an approved Campaign | SquadOps | No | A | #3525 | independent |
-| 6 | Monitor cycles, tasks, gates and evidence | SquadOps | **Yes**, for a play's state and every log | Graduation; C first | #3536 | guided |
-| 7 | Approve, return or reject a proposal | none | No | No | none | independent |
-| 8 | Handle retries, repairs and recoverable failures | SquadOps | **Yes**, for the tool's own failures | C | #3536, #3533 | guided |
-| 9 | Pause, resume and abort | none | No | No | none | independent |
-| 10 | Run an independent outcome evaluation | SquadOps | **Yes**, whole | C | #3534, #3535 | foundation |
-| 11 | Closing report and contribution request | the operator's | No, for the report | A, for the report | #3137 | guided |
-| 12 | Turn a recurring failure into an engineering issue | the operator's | **Yes**: the findings are a lane's | D | #3536 | foundation |
-| 13 | Deploy an approved change and verify it | SquadOps | **Yes**, whole | Graduation | #3532 | foundation |
-| 14 | Recover from a process, host or connection failure | SquadOps | **Yes** | Graduation | #3545, #3533 | foundation |
-| 15 | Create and prioritize engineering issues | SquadOps | **Yes**: the rules are a lane's | D | #3537 | foundation |
-| 16 | SIP intake, amendment and ledger upkeep | SquadOps | **Yes**: the rules, and the maintainer flag | Rung 4 | #3537 | foundation |
-| 17 | Branch, pull request, independent review, merge | SquadOps | **Yes**: nothing requires a review | Rung 1 | #3538 | foundation |
-| 18 | Deploy and roll back | SquadOps | Row 13 | Graduation | #3532 | foundation |
-| 19 | Prepare, tag, package and publish a release | SquadOps | **Yes**, for the half that needs the box | Graduation | #3547, #3537 | foundation |
-| 20 | Recover the worker and the inference engine | SquadOps | **Yes** | Graduation | #3533, #3545 | foundation |
-| 21 | Credential expiry and reconciliation | SquadOps | **Yes** | Graduation | #3546, #2760 | foundation |
-| 22 | Budget and resource enforcement | SquadOps | **Yes**: a counted window is a habit | C | #3541, #3530 | foundation |
-| 23 | Campaign evidence access | SquadOps | **Yes** | Graduation; C first | #3536 | foundation |
-| 24 | Durable recovery of the crew's context | the operator's | Not yet shown | B | none on this side | guided |
-| 25 | Dependency maintenance | SquadOps | **Yes** | Graduation | #3526, #3548 | foundation |
+| # | operation | repository | needs a lane today | blocks | issue | stage today | operator side, 2026-12-16 |
+|---|---|---|---|---|---|---|---|
+| 1 | Discover Projects and accepted baselines | the operator's | No | B, if its product isn't the one registered | none | independent | partial |
+| 2 | Draft and validate a Campaign definition | SquadOps | No | No, unless A finds the two checks disagree | #3549 | independent | not exercised |
+| 3 | Check the deployed revisions | SquadOps | **Yes**, for the deploy record | Graduation | #3532 | foundation | partial |
+| 4 | Check model, worker and environment availability | SquadOps | **Yes**, for the worker's window | C | #3533 | guided | no operator reading |
+| 5 | Create and launch an approved Campaign | SquadOps | No | A | #3525 (closed) | independent | not exercised |
+| 6 | Monitor cycles, tasks, gates and evidence | SquadOps | **Yes**, for a play's state and every log | Graduation; C first | #3536 | guided | served surfaces work; partial |
+| 7 | Approve, return or reject a proposal | none | No | No | none | independent | not exercised |
+| 8 | Handle retries, repairs and recoverable failures | SquadOps | **Yes**, for the tool's own failures | C | #3536, #3533 | guided | partial |
+| 9 | Pause, resume and abort | none | No | No | none | independent | not exercised |
+| 10 | Run an independent outcome evaluation | SquadOps | **Yes**, whole | C | #3534, #3535 | foundation | missing |
+| 11 | Closing report and contribution request | the operator's | No, for the report | A, for the report | #3137 | guided | partial |
+| 12 | Turn a recurring failure into an engineering issue | the operator's | **Yes**: the findings are a lane's | D | #3536 | foundation | not certified |
+| 13 | Deploy an approved change and verify it | SquadOps | **Yes**, whole | Graduation | #3532 | foundation | missing |
+| 14 | Recover from a process, host or connection failure | SquadOps | **Yes** | Graduation | #3545, #3533 | foundation | partial |
+| 15 | Create and prioritize engineering issues | SquadOps | **Yes**: the rules are a lane's | D | #3537 (closed) | foundation | not certified |
+| 16 | SIP intake, amendment and ledger upkeep | SquadOps | **Yes**: the rules, and the maintainer flag | Rung 4 | #3537 (closed) | foundation | not exercised |
+| 17 | Branch, pull request, independent review, merge | SquadOps | **Yes**: nothing requires a review | Rung 1 | #3538 | foundation | refused in part; partial |
+| 18 | Deploy and roll back | SquadOps | Row 13 | Graduation | #3532 | foundation | missing |
+| 19 | Prepare, tag, package and publish a release | SquadOps | **Yes**, for the half that needs the box | Graduation | #3547, #3537 (closed) | foundation | not exercised |
+| 20 | Recover the worker and the inference engine | SquadOps | **Yes** | Graduation | #3533, #3545 | foundation | not verified |
+| 21 | Credential expiry and reconciliation | SquadOps | **Yes** | Graduation | #3546 (closed), #2760 | foundation | partial |
+| 22 | Budget and resource enforcement | SquadOps | **Yes**: a counted window is a habit | C | #3541, #3530 (closed) | foundation | partial |
+| 23 | Campaign evidence access | SquadOps | **Yes** | Graduation; C first | #3536 | foundation | partial |
+| 24 | Durable recovery of the crew's context | the operator's | Not yet shown | B | none on this side | guided | partial |
+| 25 | Dependency maintenance | SquadOps | **Yes** | Graduation | #3526, #3548 | foundation | not verified |
 
 **Counted on 2026-12-10:** 5 rows are at the independent stage, 5 are guided and 15 are at foundation. 18 of the 25
 need a lane today for at least part of the operation.
+
+**On the operator's side, 2026-12-16:** 11 rows are partial (row 6's served surfaces work; row 17's read was
+refused in part), 6 are writes not exercised, 3 are missing, 2 are not certified, 2 are not verified, and row 4
+can be read by no operator role.
 
 ## 3. Operating SquadOps: rows 1 to 14
 
@@ -87,7 +103,7 @@ need a lane today for at least part of the operation.
 
 | | |
 |---|---|
-| Interface | `GET /api/v1/projects` (`api/routes/cycles/projects.py:70`), a Project (`:522`), its inherited baseline (`:242`); a Campaign's accepted commit on `GET /api/v1/campaigns/{id}` (`api/routes/campaigns/campaigns.py:545`) |
+| Interface | `GET /api/v1/projects` (`api/routes/cycles/projects.py:77`), a Project (`:646`), its inherited baseline (`:342`); a Campaign's accepted commit on `GET /api/v1/campaigns/{id}` (`api/routes/campaigns/campaigns.py:552`) |
 | Repository | The operator's: the routes exist and it doesn't call them |
 | Identity | `cycles:read` and `campaigns:read`, both held by `campaign-supervisor` and `campaign-triage` |
 | Needs a lane today | No |
@@ -97,6 +113,8 @@ need a lane today for at least part of the operation.
 | Blocks | B, if its product isn't the one the crew has registered locally |
 | Accountable | The crew |
 | Stage | Independent |
+| Operator side | **Partial.** The operator's own registry and its `source` and `goals` reads read the played product at `aa7fe459`. Gap: no operator client calls `GET /api/v1/projects` or the baseline route, and B's product hasn't been checked through them |
+| Since revision 5 | New Project routes (SIP-0112 E.4.5): a Project's history (`projects.py:622`, #3571), archive and restore (`:190`, `:218`, #3577), and its descriptive fields updated (`PUT`, `:157`, #3580). The interface's line numbers are read again at `6311a772` |
 
 ### Row 2. Draft and validate a Campaign definition
 
@@ -112,6 +130,7 @@ need a lane today for at least part of the operation.
 | Blocks | No, unless A finds one |
 | Accountable | The Spark lane, if it is built |
 | Stage | Independent |
+| Operator side | **Not exercised:** drafting was outside the read-only limits. Gap: that the operator's own check, which stores nothing, agrees with this side's is unshown. Exercise A shows it |
 
 ### Row 3. Check the deployed framework and agent revisions
 
@@ -127,6 +146,8 @@ need a lane today for at least part of the operation.
 | Blocks | Graduation: the deploy and rollback demonstration reads this record |
 | Accountable | The Spark lane, after the gate approves the design |
 | Stage | Foundation |
+| Operator side | **Partial.** `/health/agents` showed 8 agents at `e07f82515`, `all_match: true`. It can't see a change made only through the runtime API, and no deploy record was returned. Gap: read the deploy record once it is served (#3532) |
+| Since revision 5 | #3593 and #3594 (#3504, 2026-12-11 and 12): a deploy record names each squad profile's version and the ref a cycle stores. No route serves the record yet (#3532). The deploy is `dep_9fc56147477f` at `7dd2c08e` (2026-12-17) |
 
 ### Row 4. Check model, worker and environment availability
 
@@ -142,6 +163,7 @@ need a lane today for at least part of the operation.
 | Blocks | C |
 | Accountable | The MacBook lane (the worker); the crew (its reads) |
 | Stage | Guided |
+| Operator side | **No operator reading.** The operator's broker reads `/health/host` as a fixed read-only route, but only inside an owner-only command, the restoration of shared inference. Its other reader is an owner-only probe that loads inference and writes a result. No operator role can take the reading, though this side's route needs no scope. Gap, on the operator's side: a read-only command for `/health/host`, the models and the workers |
 
 ### Row 5. Create and launch an approved Campaign
 
@@ -157,6 +179,7 @@ need a lane today for at least part of the operation.
 | Blocks | A |
 | Accountable | The crew; the Spark lane for #3525 |
 | Stage | Independent, on web products. Not yet read on a played one |
+| Operator side | **Not exercised** (writes). The 16 historical Campaigns were read, and history isn't taken as proof of the present. Gap: live proof, which is exercise A's |
 
 ### Row 6. Monitor cycles, tasks, gates and evidence
 
@@ -172,6 +195,8 @@ need a lane today for at least part of the operation.
 | Blocks | Graduation, and C first |
 | Accountable | The Spark lane |
 | Stage | Guided: the crew monitors what the routes serve, and a lane reads the rest |
+| Operator side | **The served surfaces work; partial overall.** Through the evidence client: status, progress, the control log, the ledger, escalations, the cycle, the run, checkpoints, the artifact list, and artifact bytes whose hashes match. `progress` says the current task isn't exposed. Gap: task state and logs (#3536) |
+| Since revision 5 | `docs/ops/evidence_sources.md` (2026-12-10, after the reading) lists every evidence source a diagnosis reads, with the route or command for each. The routes are still #3536's |
 
 ### Row 7. Approve, return or reject a proposal
 
@@ -187,6 +212,8 @@ need a lane today for at least part of the operation.
 | Blocks | No |
 | Accountable | The crew |
 | Stage | Independent |
+| Operator side | **Not exercised:** a ruling is a write. Gap: none beyond live proof |
+| Since revision 5 | The ruling route is unchanged since 2026-12-01: its request (`GateDecisionRequest`), its scopes and its plan-gate check. Its answer, a run, gained a `gates` field (#3622, 2026-12-13), which this route always answers empty and a run's reads fill with each gate the run's workload holds, decided or pending. A plan gate's reviewer is handed a review packet, stored as one of the cycle's artifacts and quoting the lead's synthesis (#3617, #3624). A plan whose every proposal failed always waits for a person at the plan gate (#3626, the owner's ruling of 2026-12-13 on #3618), so a supervisor can be asked for a ruling it wasn't asked for before. The operator-repository lane reads the client as needing no change, and the new ruling as exercise A's scope |
 
 ### Row 8. Handle retries, repairs and recoverable failures
 
@@ -202,6 +229,8 @@ need a lane today for at least part of the operation.
 | Blocks | C |
 | Accountable | The MacBook lane (the worker's reporting); the Spark lane (the read) |
 | Stage | Guided |
+| Operator side | **Partial.** The progress, cycle and run reads show failed and cancelled states, repair cycles and their reasons. Gap: a start-up, tool or crash failure is only in logs |
+| Since revision 5 | A refused play repair's own play is stored and shown to the next analysis (#3561, closing #3557: §8's finding). A played repair is never re-run without its envelope (#3564). A framing re-roll is shown every refusal so far, and a plan that doesn't parse is refused at the framing gate (#3566, #3569). The read (#3536) and the worker's own reporting (#3533) are unchanged |
 
 ### Row 9. Pause, resume and abort
 
@@ -217,6 +246,8 @@ need a lane today for at least part of the operation.
 | Blocks | No |
 | Accountable | The crew; the owner for what is the owner's |
 | Stage | Independent |
+| Operator side | **Not exercised** (writes), the refusal of a resume the operator doesn't own included. Gap: live proof of each action and of its refusal |
+| Since revision 5 | A cycle cancelled between workloads records its ending (#3567) |
 
 ### Row 10. Run an independent outcome evaluation
 
@@ -232,6 +263,8 @@ need a lane today for at least part of the operation.
 | Blocks | C |
 | Accountable | The Spark lane (the route and custody); the MacBook lane (the worker's side of the play); the owner (the designs) |
 | Stage | Foundation |
+| Operator side | **Missing:** the operator has no evaluator and no held-out play. Gap: #3535. Custody is designed (#3562) |
+| Since revision 5 | The evaluator runs Node 24, as image `-14` (#3632, 2026-12-17). On an invented page and lint tree it reads the same as `-13` |
 
 ### Row 11. Produce a closing report and a contribution request
 
@@ -247,6 +280,7 @@ need a lane today for at least part of the operation.
 | Blocks | A, for the report |
 | Accountable | The crew |
 | Stage | Guided |
+| Operator side | **Partial.** An existing package's identity and digest were read. Its generation, its review push and the contribution weren't exercised. Gap: the contribution path (#3137) |
 
 ### Row 12. Turn a recurring failure into an engineering issue
 
@@ -262,6 +296,7 @@ need a lane today for at least part of the operation.
 | Blocks | D |
 | Accountable | The crew |
 | Stage | Foundation |
+| Operator side | **Not certified.** The engineering lead's GitHub App holds issue write by its grant, and writing was outside the limits. Gap: a durable write of a finding, shown. A diagnosis needs row 6's evidence |
 
 ### Row 13. Deploy an approved framework change and verify it
 
@@ -277,12 +312,13 @@ need a lane today for at least part of the operation.
 | Blocks | Graduation |
 | Accountable | The Spark lane; the owner (the design, and each deploy's authorization) |
 | Stage | Foundation |
+| Operator side | **Missing:** the operator has no deploy interface. Gap: the plan's §6 (#3532) |
 
 ### Row 14. Recover from a process, host or connection failure
 
 | | |
 |---|---|
-| Interface | The runbooks under `docs/ops/`: seven documents, none covering a host reboot. The worker is started by hand from a script that isn't in the repository |
+| Interface | The runbooks under `docs/ops/`: seven documents on 2026-12-10, none covering a host reboot (thirteen since, below). The worker is started by hand from a script that isn't in the repository |
 | Repository | SquadOps |
 | Identity | A shell on the host, today |
 | Needs a lane today | **Yes.** After a reboot of the deploy's box, a privileged step for the GPU's device file has been needed, and it is the owner's to run. What else returns by itself is in a lane's notes |
@@ -292,6 +328,8 @@ need a lane today for at least part of the operation.
 | Blocks | Graduation, except what is a person's by name |
 | Accountable | The Spark lane (the box); the MacBook lane (the worker's host); the owner (the privileged step) |
 | Stage | Foundation |
+| Operator side | **Partial, the operator's side only.** All six active operator roles were enabled, with no restarts: that is health, not a recovery exercise. Gap: an injected restart or reboot. The worker's recovery is #3533 |
+| Since revision 5 | Two runbooks: a host reboot (`docs/ops/host_reboot.md`, #3584, 2026-12-10, after the reading), and restoring a backup into the deploy, rehearsed on a scratch deploy (`docs/ops/database_restore.md`, #3628, closing #3582, 2026-12-17). `docs/ops/` holds 13 documents. The reboot isn't read live, because a reboot is the owner's (#3545). **Found by the restore:** the artifact vault has no backup, so a restore leaves the vault ahead of the database's rows (#3627). The recommendation is to build it with D7 |
 
 ## 4. Building SquadOps: rows 15 to 25
 
@@ -309,6 +347,8 @@ need a lane today for at least part of the operation.
 | Blocks | D |
 | Accountable | The Spark lane |
 | Stage | Foundation |
+| Operator side | **Not certified.** The grant exists, and writing was outside the limits. Gap: durable engineering state, and a written authority for priority |
+| Since revision 5 | #3599 (closing #3537, 2026-12-12) writes the rules in `docs/ops/ENGINEERING_RUNBOOK.md`: labels and placement, the `track:` rule included (§2 there). The row is still closed by exercise D's reading |
 
 ### Row 16. SIP intake, amendment and ledger upkeep
 
@@ -324,6 +364,8 @@ need a lane today for at least part of the operation.
 | Blocks | Rung 4 |
 | Accountable | The Spark lane; the owner (who may move a status) |
 | Stage | Foundation |
+| Operator side | **Not exercised.** Gap: the maintainer path. Acceptance stays the owner's |
+| Since revision 5 | The same runbook's §3 writes SIP intake, amendment and the ledger (#3599). The maintainer flag still enforces nothing, and who may move a status is still the gate's item 3 |
 
 ### Row 17. Branch, pull request, independent review and merge
 
@@ -339,11 +381,15 @@ need a lane today for at least part of the operation.
 | Blocks | Rung 1 |
 | Accountable | The owner (the settings); the Spark lane (what the checks read) |
 | Stage | Foundation |
+| Operator side | **Refused in part.** GitHub answered 403 ("Resource not accessible by integration") to the App's read of branch protection. The repository and issue reads worked. Gap: protection is read under the owner's account. Both sides agree |
+| Since revision 5 | Main's protection, read again on 2026-12-20 under the owner's account: unchanged. Five required checks, no required review, a stale review not dismissed, no approval of the last push required, nobody restricted from merging, admins included, no code-owners file |
 
 ### Row 18. Deploy and roll back
 
 Row 13, read as an engineering operation: rung 4 and exercise D deploy their own change through the same route. One
 remediation, #3532.
+
+**Operator side:** missing, as row 13. Gap: the plan's §6.
 
 ### Row 19. Prepare, tag, package and publish a release
 
@@ -359,6 +405,8 @@ remediation, #3532.
 | Blocks | Graduation |
 | Accountable | The Spark lane; the owner (publication) |
 | Stage | Foundation |
+| Operator side | **Not exercised.** The operator's release-mechanics role is inactive, which isn't why the row blocks. Gap: the half that needs the box needs a lane (#3547) |
+| Since revision 5 | The procedure is a runbook: `docs/ops/ENGINEERING_RUNBOOK.md` §8 (#3599). The half that needs the box is still #3547 |
 
 ### Row 20. Recover the worker and the inference engine
 
@@ -374,6 +422,7 @@ remediation, #3532.
 | Blocks | Graduation |
 | Accountable | The MacBook lane (the worker); the Spark lane (the engine) |
 | Stage | Foundation |
+| Operator side | **Not verified:** the operator's own health doesn't show the worker's or the engine's recovery. Gap: #3533 |
 
 ### Row 21. Credential expiry and reconciliation
 
@@ -389,6 +438,8 @@ remediation, #3532.
 | Blocks | Graduation |
 | Accountable | The Spark lane (the document and the client's answer); the owner (rotations) |
 | Stage | Foundation |
+| Operator side | **Partial.** The operator's credentials authenticated the relay, the Campaign reads and the GitHub reads, and no expiry was induced. From the code at `e07f8251`: `ensure` updates only this deploy's label and keeps the operator's independently named TensorFold labels. No live `ensure` was run, because it writes. Gap: an expired token's handling, not induced live on the operator's side. Its broker renews on the 401 an expired token gets (#3579). The review client's `operator` role waits on the owner (#2760) |
+| Since revision 5 | #3579 (closing #3546, 2026-12-10, after the reading): each credential's lifetime and renewer are written (`docs/ops/credential_lifetimes.md`), an expired token gets its own 401, and the CLI renews through it. The label merge both sides read is `src/squadops/bootstrap/setup/credentials.py:89` |
 
 ### Row 22. Budget and resource enforcement
 
@@ -405,6 +456,8 @@ remediation, #3532.
 | Blocks | C |
 | Accountable | The Spark lane; the owner (the grant) |
 | Stage | Foundation |
+| Operator side | **Partial.** A historical Campaign's lease was read: the squad holding it, no operator hold. No lease was taken and no contention made, and a status read can't show isolation. Gap: neither side enforces the counted window end to end, and the operator owes its own admission and transition checks |
+| Since revision 5 | #3576 (closing #3530): the runbooks say what the launch gate does with a busy engine. The disk: 614 GB free on 2026-12-20, after the owner's removal of 2026-12-18 (recorded on #3581). The weekly reclaim's cap on the build cache removes nothing (#3634) |
 
 ### Row 23. Campaign evidence access
 
@@ -420,6 +473,8 @@ remediation, #3532.
 | Blocks | Graduation, and C first |
 | Accountable | The Spark lane |
 | Stage | Foundation |
+| Operator side | **Partial.** The artifact list, and complete bytes whose SHA-256 match, through the evidence client. No logs. Gap: #3536 |
+| Since revision 5 | `docs/ops/evidence_sources.md`, as in row 6 |
 
 ### Row 24. Durable recovery of the crew's context
 
@@ -435,6 +490,7 @@ remediation, #3532.
 | Blocks | B |
 | Accountable | The crew |
 | Stage | Guided |
+| Operator side | **Partial.** Campaign state is live, and the operator's coordination record is durable. No restart fixture was run. Gap: the durable state of engineering work. It closes at B's interruption |
 
 ### Row 25. Dependency maintenance
 
@@ -450,6 +506,8 @@ remediation, #3532.
 | Blocks | Graduation |
 | Accountable | The Spark lane (the workflow); the crew (taking it) |
 | Stage | Foundation |
+| Operator side | **Not verified.** Nine workflows were listed, none of them a dependency refresh (§9). Gap: #3526, #3548 |
+| Since revision 5 | An advisory in the evaluator's npm lock (GHSA-rfgr-cjwv-66j6) turned main's audit red, and a lane fixed it (#3629, 2026-12-16). The evaluator moved to Node 24, an install whose packages exclude its Node fails, and CI runs its tests on that Node (#3632, #3633). Node 20 remains in the console's build, the dev, qa and sandbox images, and CI (#3631). The rules are `docs/ops/ENGINEERING_RUNBOOK.md` §10 (#3599). **Read on 2026-12-20:** the refresh of 2026-12-07 merged on 2026-12-11 (#3527), the refresh of 2026-12-15 is a branch with no pull request, and `requirements/audit-ignore.txt` accepts no advisory |
 
 ## 5. Baselines for the scorecard's bounds
 
@@ -467,6 +525,9 @@ supervision for the most part. None is a bound: the gate sets those.
 - **The ruling was overdue 5 times** in the whole record, the last on 2026-11-17.
 - **The crew's own figure is 13 rulings on web products.** It is too few to set a bound from, and none was on a
   played product.
+- **The operator's own store agrees** (its second comment on #3531, 2026-12-20): 13 applied rulings at the
+  increment gate, half inside 133 s, the slowest 2,640 s (44 min), each measured from the submission's row in the
+  control log to the ruling's. It holds 16 Campaigns, the 16 its control client created.
 
 **Accepted increments, Campaigns started since 2026-10-24:**
 
@@ -492,7 +553,8 @@ supervision for the most part. None is a bound: the gate sets those.
 **What has no baseline, and why:**
 - **Model consumption per accepted outcome.** The squad's token counts are in the observability service, not in
   the registry, and no route serves a Campaign's total. It is one of #3536's reads.
-- **The crew's own spending.** It is read by the owner from the providers' records, as the plan says.
+- **The crew's own spending.** It is read by the owner from the providers' records, as the plan says. The
+  operator's accounting of what it reserved is in §7.4, and it isn't a provider's bill.
 - **The crew's review latency on an engineering change.** No such review has happened. Rung 1 is the first
   reading.
 - **Restart recovery.** Row 24.
@@ -501,11 +563,12 @@ supervision for the most part. None is a bound: the gate sets those.
 
 | owed | by |
 |---|---|
-| The operator's half of every row, with live readings under each role's own client | **The crew itself,** as the first step of its guided stage under the operator's own plan. That step waits for the owner's word on that side. A lane checks it and doesn't take the readings for it |
-| The crew's ruling latency and its Campaigns' count from its own store, to set beside §5 | The same step |
+| The operator side's reading again of the rows this side's changes moved, rows 3, 7 and 22 first | The operator-repository lane |
 | The commissioning's size and cost against the owner's ceiling | Both sides, once the exercises' scopes are ruled |
 
-**No longer owed:** the model traces' baseline reading for held-out text (2026-12-11, the held-out design's §7: no
+**No longer owed:** the operator's half of every row (revision 6, from the crew's readings of 2026-12-16); the
+crew's ruling latency, its cost per ruling and per hour, an estimate for A and its Campaigns' count (revision 6,
+from the operator's second comment, §5 and §7.4); the model traces' baseline reading for held-out text (2026-12-11, the held-out design's §7: no
 identifying string; the acceptance sweep reads them again); the worker's host (read by the MacBook lane, in rows 4, 8, 10, 14 and 20); the deploy route's
 design (`sips/proposed/SIP-Deploy-Route.md`); the held-out design and the box's baseline sweep
 (`docs/plans/2-11-held-out-evaluation-design.md`).
@@ -521,8 +584,8 @@ recommendation (the plan's §1).
 | 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, twelve rows. Both designs took the operator-repository lane's reading from the crew's side on 2026-12-10 | Yes |
 | 3 | The crew's identities on this repository, and main's protection | §7.1 below | A draft: the settings are the owner's |
 | 4 | The scorecard's bounds | §7.2 below | A draft: three bounds have no baseline yet |
-| 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | A draft |
-| 6 | Size and cost against the owner's ceiling | §7.4 below, the SquadOps half | A draft: the cost is the crew's to add |
+| 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | A draft. Both items it promotes closed on 2026-12-12 |
+| 6 | Size and cost against the owner's ceiling | §7.4 below, both halves | A draft, with the crew's figures. A provider's bill stays the owner's reading |
 
 ### 7.1 Item 3, drafted: who may review and who may merge
 
@@ -573,6 +636,9 @@ Each is set from §5's baseline, or it is named as having none.
 - **#2782:** a page hidden by a stylesheet reads as rendered. It makes an independent verification read wrong in
   the direction that credits work that isn't there.
 
+**Since revision 5, both are closed** (2026-12-12): #2997 by #3591, shown live by the two-Campaign demonstration
+recorded in #3614, and #2782 by #3592. B's pre-registration reads each on the revision it runs on.
+
 ### 7.4 Item 6, the SquadOps half: what the commissioning asks of the box and of a supervisor
 
 **What costs money, and what doesn't.**
@@ -600,12 +666,41 @@ Each is set from §5's baseline, or it is named as having none.
   Campaign of a played product.
 
 **Recommended:**
-1. **The gate takes the crew's own estimate for exercise A,** from its records of the 16 Campaigns its control
-   client created, against the owner's ceiling.
+1. **The gate takes the measurable figure below as exercise A's estimate,** against the owner's ceiling (both
+   halves, revision 6). The records of the crew's 16 Campaigns don't give an estimate for A: none resembles it.
 2. **A is the measurement.** Its consumption for each ruling and each hour supervised is read before B is
    pre-registered, and B's and C's cost is this table multiplied by it.
 3. **If that doesn't fit the ceiling, the smallest remediation is B at 8 hours and not 12.** No exercise is
    dropped and no bar is lowered.
+
+**The operator's half** (its two comments on #3531, 2026-12-20):
+- **Measurable today, from the operator's records:** 39 bounded review jobs across its 16 Campaigns, 26 and 13 by
+  its two reviewing roles, 36 of them with their observed usage kept. Retained reservations total $17.59. That is
+  accounting, not a provider's bill, and a job left ambiguous is never refunded.
+- **What the 16 Campaigns were:** all closed, 13 aborted, 2 exhausted and 1 failed, over 30 cycles with 21
+  accepted outcome verdicts. None is a representative cadence, and none was of a played product.
+- **Not measurable today:** provider-billed cost reconciled to the work; a complete cost per turn, local
+  inference included; active against waiting time; cost per accepted outcome.
+- **Per ruling** (its second comment, 2026-12-20): 35 gate jobs, 22 decisions and 13 independent reviews,
+  retained $15.37, which is $1.18 for each of the 13 applied rulings. A clean ruling is a decision and a review,
+  one call each: $1.1264 reserved. The difference is decisions abandoned. Nine proposal versions were never
+  ruled: six aborted at the gate's deadline, one stale objective aborted by the owner, and two aborted after their
+  revisions ran out.
+- **Per hour supervised:** $0.55 retained over 31.89 hours. It is descriptive only, because a Campaign's last
+  update can include later touches.
+
+**The crew's estimate for exercise A,** on the counts above. It assumes each ruling is a decision and a review,
+one closing analysis and no intervention:
+
+| | rulings | hours supervised | reserved, clean | with the old overhead repeated |
+|---|---|---|---|---|
+| A's first attempt | 2 to 5 | 0.7, up to 1.7 | $2.82 to $6.20 | $2.92 to $6.47 |
+| with one full rerun | 4 to 10 | 1.4 to 3.4 | $5.63 to $12.39 | $5.84 to $12.93 |
+
+- **The rerun row is one repeat, not a forecast:** the sample gives A no failure probability.
+- **Both halves recommend** that the gate take the measurable figure as A's estimate against the owner's
+  ceiling, and that A be the observation window. None of these figures is a provider's bill: that reading stays
+  the owner's.
 
 ## 8. What the assessment has found
 
@@ -620,8 +715,28 @@ Each is set from §5's baseline, or it is named as having none.
 - **Held-out material is in three places it shouldn't rest:** a lane-readable directory on the box, a copy on the
   worker's host, and three stored play requests.
 - **The worker has never run across a reboot of its host, and its service definition isn't loaded.**
-- **The 2.10 rehearsal's stored rounds show the last analysis reading the play before it** (#3557, not yet traced
-  in the code). It bears on the plan's §2: two of the repair fixes assume the repeat was real.
+- **The 2.10 rehearsal's stored rounds show the last analysis reading the play before it** (#3557). It bears on
+  the plan's §2: two of the repair fixes assume the repeat was real. Traced and fixed since: a refused play
+  repair's own play is stored and shown to the next analysis (#3561, 2026-12-12).
 - **One of the crew's clients holds a role it no longer needs** (row 21, #2760). Removing it is the owner's act in
   the realm.
-- **Eight gaps had no issue and now do:** #3545 to #3549, #3552, #3554 and #3557.
+- **Eight gaps had no issue and now do:** #3545 to #3549, #3552, #3554 and #3557. Revision 6 adds three: the
+  artifact vault's backup (#3627, rows 14 and 18), Node 20 outside the evaluator (#3631, row 25) and the reclaim's
+  cap on the build cache (#3634, row 22).
+- **The operator's half calls no row done from its side.** Row 6's served surfaces work through its evidence
+  client. The six writes its read-only limits forbade are first proved in the exercises.
+
+## 9. Where the two halves disagree
+
+The gate lists every disagreement between the halves (the plan's §8). Read on 2026-12-20:
+
+| row | the operator's side | this side | state |
+|---|---|---|---|
+| 3 | The comment first read the deploy record as served | No route serves it. #3593 and #3594 added fields to the record; its route is #3532's | **Resolved:** the comment was corrected on 2026-12-20 |
+| 4 | No operator role can read `/health/host` | The route needs no scope | **Not a disagreement:** the gap is a command on the operator's side (row 4) |
+| 25 | Nine workflows, none a dependency refresh | This repository holds eight, among them the refresh (`deps-refresh.yml`) | **Open:** taken to be the operator's repository's workflows, to be confirmed |
+| Item 6 | The measurable figure is A's estimate, and A is the window | The same | **Agreed** |
+| §5 | 13 rulings, half inside 133 s, the slowest 44 min | The same, from the deploy's control log | **Agreed** |
+| §7.4 | 16 Campaigns in its store | 16 created by its control client | **Agreed** |
+
+**Read the same by both, with nothing to reconcile:** rows 6, 17 and 21.
