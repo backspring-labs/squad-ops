@@ -99,8 +99,8 @@ jobs:
         run: npm install -g --no-audit --no-fund $(grep -vE '^\s*#|^\s*$' agents/instances/qa/npm-global-packages.txt)
 
       # #2903/#2904: the helpers the console plugins bundle (the command bus body, paging) are
-      # plain ES modules with no runner of their own; node's own runs their tests, as the
-      # console image's node 20 can.
+      # plain ES modules with no runner of their own; node's own runs their tests. This job's Node
+      # is the qa image's; the console builds them on its own, as the console plugins job does.
       - name: The console plugins' shared helpers
         if: needs.changes.outputs.code == 'true'
         working-directory: console/continuum-plugins/shared
@@ -340,10 +340,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Node
+      # The console image's Node (#3631): test_console_image.py keeps this version its Dockerfile's.
+      - name: Set up the console image's Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24.24.0"
       - name: Build every plugin, as the console image does
         run: bash scripts/dev/build_console_plugins.sh
 

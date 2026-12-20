@@ -83,6 +83,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   task's seam is now wired for a declared fault, and a cycle that declares one is never counted.
 
 ### Changed
+- **The console builds on Node 24, pinned by release and digest** (#3631). Its two build stages took
+  `node:20-slim`, a moving tag on a release past its end of life. They now build on the evaluator's base,
+  `node:24.24.0-bookworm-slim` by digest, so the images this repository builds from a Node base run one Node. CI's
+  `console plugins compile` job moves with them, and `test_console_image.py` fails when the stages or the job
+  disagree. Built from the branch on 2026-12-20: the shell and all 11 plugins, as in the deployed image. The dev,
+  qa and sandbox images' Node is what a product's build check runs on, so it stays for its own placement and replay.
 - **A plan whose every proposal failed waits for a person at the plan gate** (#3618, SIP-0093 §15i, SIP-0109 §24ff; the
   owner's ruling). A plan one role wrote because every other role's proposal failed was approved by the plan-review
   tier, or by the pass-through when the design asked nothing, and its warning reached no person. The tier gains a
