@@ -169,6 +169,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The Docker reclaim brings the build cache to its cap** (#3634). `prune_docker.sh` handed its 20 GB cap to
+  buildkit as it was, and buildkit's keep-bytes options count a record's private bytes only and read 20GB as 20 GiB.
+  On Docker 29 the cache stayed at 39 GB, and a second run reclaimed nothing. The script now reads each record's size
+  and gives buildkit the cap less the shared bytes, which pruning private records leaves where they were. A run that
+  leaves the cache over its cap fails. Its prune, run by hand on 2026-12-20, took the cache from 33.53 GB to
+  19.95 GB in one pass and freed 16.1 GB of disk.
 - **The evaluator image runs Node 24, and an install whose packages exclude its Node fails the build** (#3630). The
   base ran Node 20, which reached its end of life on 2026-04-30, and five of the lock's packages declare a later one
   (Lighthouse 13.5 `>=22.19`; `@axe-core/puppeteer`, `puppeteer-core`, `puppeteer` and `@puppeteer/browsers`
