@@ -1,7 +1,8 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 6, 2026-12-20. Both halves: SquadOps's, with the worker's host read, and the
-operator's, from its readings of 2026-12-16.** Nothing here is decided: the gate (§7) is the owner's.
+**Status: DRAFT, revision 7, 2026-12-20. Both halves: SquadOps's, with the worker's host read, and the
+operator's, from its readings of 2026-12-16. Each of the gate's six items has its recommendation (§7).**
+Nothing here is decided: the gate is the owner's.
 
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
   reading of its code for rows 7, 21 and 22, the two designs' paths, the held-out sweep, and the lanes' draft
@@ -19,6 +20,11 @@ operator's, from its readings of 2026-12-16.** Nothing here is decided: the gate
   review in the operator's repository, as its pull request 69. Revision 6 also adds a **Since revision 5** field
   to each row this side's changes moved, the crew's ruling latency beside §5's, the operator's half of the gate's
   item 6 (§7.4), and §9, where the two halves disagree.
+
+- **Revision 7** (2026-12-20) completes the gate's item 1 with the worker's lifecycle design (#3533, the MacBook
+  lane's), and records the one seam between it and the deploy route's design, closed on the route's side (§7).
+  It recommends where revision 6's three new findings go (§8). Read from main at `ec013a1f` and the worker's
+  design at `0a30ba27` (#3637).
 
 - **Revision 4** adds what #2760 found about the crew's clients, read by the operator-repository lane from its
   code on 2026-12-10: one role to remove (row 21) and where the clients' definitions and keys are kept (row 14).
@@ -565,7 +571,7 @@ supervision for the most part. None is a bound: the gate sets those.
 |---|---|
 | The commissioning's size and cost against the owner's ceiling | Both sides, once the exercises' scopes are ruled |
 
-**No longer owed:** the operator's half of every row (revision 6, from the crew's readings of 2026-12-16); the
+**No longer owed:** the worker's lifecycle design (revision 7, §7); the operator's half of every row (revision 6, from the crew's readings of 2026-12-16); the
 crew's ruling latency, its cost per ruling and per hour, an estimate for A and its Campaigns' count (revision 6,
 from the operator's second comment, §5 and §7.4); the operator side's reading again of the rows this side's
 changes moved (2026-12-20): row 3 waits for the record's route (#3532), row 7's ruling client needs no change and
@@ -581,12 +587,22 @@ recommendation (the plan's §1).
 
 | # | decision | where the recommendation is | ready |
 |---|---|---|---|
-| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, ten rows. The worker's lifecycle is #3533, the MacBook lane's | The route: yes. The worker's lifecycle: owed |
+| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, ten rows, and `docs/plans/2-11-worker-lifecycle-design.md` §5, twelve rows | Yes |
 | 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, twelve rows. Both designs took the operator-repository lane's reading from the crew's side on 2026-12-10 | Yes |
 | 3 | The crew's identities on this repository, and main's protection | §7.1 below | A draft: the settings are the owner's |
 | 4 | The scorecard's bounds | §7.2 below | A draft: three bounds have no baseline yet |
 | 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | A draft. Both items it promotes closed on 2026-12-12 |
 | 6 | Size and cost against the owner's ceiling | §7.4 below, both halves | A draft, with the crew's figures. A provider's bill stays the owner's reading |
+
+**Where item 1's two designs meet** (revision 7). The worker follows `GET /health/deploy`, and only a revision
+whose record's independent verification reads `matched` (the worker's design, §2.2). The route's design had
+that read serve the record's id and revision alone, with the verification kept in the deploy service's journal.
+It now serves the verification's outcome as well: `matched`, `not_matched` or `none` yet, with the verifier's
+role and the time. Which identity verified stays on the authenticated record, since the probe lane needs no
+identity to read (the operator-repository lane's input, 2026-12-20). The service writes the outcome on the
+runtime's deploy record too (the route's §3.2 and §3.6). The worker keeps
+its one scope, `workers:serve`, and the route gains none. The Spark lane found the seam reading #3637, and
+both lanes agreed the fix on 2026-12-20.
 
 ### 7.1 Item 3, drafted: who may review and who may merge
 
@@ -724,6 +740,15 @@ one closing analysis and no intervention:
 - **Eight gaps had no issue and now do:** #3545 to #3549, #3552, #3554 and #3557. Revision 6 adds three: the
   artifact vault's backup (#3627, rows 14 and 18), Node 20 outside the evaluator (#3631, row 25) and the reclaim's
   cap on the build cache (#3634, row 22).
+- **Where revision 7 recommends those three go** (the gate places them, with its item 5):
+  - **#3627, the vault's backup:** with the deploy route's build (step 6). A backup the nightly timer takes is a
+    host schedule, so it waits for the owner's outside review, and no exercise depends on it.
+  - **#3631, Node 20 outside the evaluator:** the console's build moves to the evaluator's Node 24 (#3638). The
+    dev, qa and sandbox images' Node is what a product's build check runs on, so moving it is a change to the
+    measured environment: before exercise B's pre-registration, with a replay on stored rounds of a web
+    product. B is the first exercise on a web product.
+  - **#3634, the reclaim's cap:** fixed in #3636, which waits for the owner's outside review, as a host script
+    a timer runs. No exercise depends on it.
 - **The operator's half calls no row done from its side.** Row 6's served surfaces work through its evidence
   client. The six writes its read-only limits forbade are first proved in the exercises.
 
