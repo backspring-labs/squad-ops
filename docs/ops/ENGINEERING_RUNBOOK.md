@@ -100,7 +100,7 @@ Each rule names its guard, or says that nothing but review holds it.
 | A renamed persisted value gets no migration for tidiness. Readers accept both | a lane's rule, written here | review |
 | A gate that polices a restated fact marks a missing derivation: derive the fact | a lane's rule, written here | review |
 | State is read where it is needed. No timer or schedule is added to keep something fresh | the owner, 2026-11-08 | review; a new host script, stored credential or schedule goes to the owner's outside review before it merges |
-| A private product's facts never enter this repository: counts, ids and digests only | the owner's ruling; #3471 and #3552 are what a miss looks like | review, and the release's scan |
+| A private product's facts never enter this repository: counts, ids and digests only | the owner's ruling; #3471 is what a miss looks like (it holds #3552's findings) | review, and the release's scan |
 | A held-out scenario's steps and values never enter the repository, a prompt or a container. Example data is invented | SIP-0113 | the pre-push hook and the release's scan |
 
 ## 5. Verification, before a pull request is opened
@@ -158,6 +158,42 @@ into a commit.
 - **Nothing is amended or force-pushed,** and the pre-push hook is never bypassed.
 - **After the merge, read every job of main's run.** `fresh-venv install`, `release packages
   captured` and `dependency audit` aren't required, and a red there is a new regression.
+- **A full CI run installs from the npm registry, with no cache** (#3062). A full run is every
+  push to main, and every pull request that changes anything besides prose
+  (`scripts/dev/classify_ci_diff.sh` decides). A prose-only pull request fetches nothing from the
+  registry: its `lint + regression` runs the prose lane with the npm steps skipped, and the
+  scaffold and console jobs are skipped. CI caches pip's downloads and nothing of npm's. In a full
+  run three jobs fetch from the registry:
+  - `lint + regression` installs the qa image's npm globals, and two of its tests install a
+    scaffold's packages to compile its views (`test_verification_contract_runner.py`, the
+    bare-skeleton and reference-fill cases);
+  - `scaffold skeleton gate` installs and builds the same scaffold (`contract_gate.py`);
+  - `console plugins compile` runs `npm ci` for each plugin.
+
+  So a registry or network failure turns a required check red in a full run with no change of
+  ours, as it did twice on 2026-11-11. Two things narrow it:
+  - **A failed install names itself** (#3375): the test's failure reads
+    `<criterion> -> skipped (install_failed): …` with the last lines of npm's own error.
+  - **A scaffold's installs resolve to one date** (#3377): its `.npmrc` holds npm to versions
+    published on or before it (`squadops.stacks.npm_resolution`). A release published upstream
+    after that date can't change an install or fail one. An outage still can.
+- **Re-run a job for a registry or network error, and for nothing else.** Read the error first:
+  - **A timeout, a 5xx answer, `ECONNRESET`, `ETIMEDOUT` or `EAI_AGAIN`** is the registry or the
+    network, and `gh run rerun <run-id> --failed` runs the failed jobs again.
+  - **A version npm can't resolve, or a peer conflict,** is ours: it is fixed in the pins, and a
+    re-run that happens to pass hides it.
+  - **An integrity mismatch (`EINTEGRITY`) is investigated before a pin or a lock file changes.**
+    It says the bytes npm fetched differ from the hash recorded for that version. The cause can
+    be a download damaged in transfer, a package republished upstream, a package tampered with,
+    or a recorded hash that is wrong, and only the last is fixed in our pins. `npm view
+    <package>@<version> dist.integrity` gives the registry's own hash, to compare with the lock
+    file's where there is one. Re-run the job once the cause reads as a transfer error.
+
+  **When the red run is main's,** `safe_merge.sh` reads it and refuses an ordinary merge while it
+  is red. Re-run it first when the error is the registry's or the network's. When the failure is
+  ours, the pull request that corrects it is the one exception, merged with `--fixes-red-main`:
+  that pull request's own CI run still passes, and main's run is still on main's tip and
+  completed. A pull request whose job was re-run says so in a comment, with the error's lines.
 - **Then remove the merged branch and its worktree.** A worktree that holds records under `var/` is
   swept by the release's housekeeping, which keeps the records first.
 
@@ -220,7 +256,7 @@ Semver, with parity on the minor: an even minor is led by a feature SIP; an odd 
 feature-free and takes the structural refactors; a patch ships any time. The bump goes through
 `version_cli.py` only. `dist/` and generated metadata are never edited by hand.
 
-## 10. Dependencies (#3548)
+## 10. Dependencies (#3526)
 
 | what | how it moves | who |
 |---|---|---|
