@@ -72,6 +72,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from checkouts import main_checkout  # noqa: E402
+from prefect_key import prefect_key  # noqa: E402
 from verification_set_driver import login  # noqa: E402
 
 from squadops.campaigns.models import CampaignState  # noqa: E402
@@ -221,15 +222,21 @@ def replayed(log: str) -> list[str]:
 def open_flow_runs(runs: Sequence[tuple[str, str, str, str]]) -> dict[str, list[str]] | None:
     """Each run's flow runs Prefect still holds open, by the run's flow-run name: the tracker's
     own query, so this reads what the executor's cleanup reads (#2007). ``None`` when Prefect
-    cannot be read: the tracker answers ``[]`` on a transport failure, which would read as none."""
-    from adapters.cycles.prefect_workflow_tracker import PrefectWorkflowTracker
+    cannot be read: the tracker answers ``[]`` on a transport failure or a refused key, which would
+    read as none. So the probe presents the key too; ``/health`` answers without it (#3642)."""
+    import httpx
 
-    up = subprocess.run(["curl", "-sf", "-o", "/dev/null", f"{PREFECT_API}/health"])
-    if up.returncode != 0:
+    from adapters.cycles.prefect_workflow_tracker import PrefectWorkflowTracker
+    from squadops.config.schema import PrefectConfig
+
+    headers = PrefectConfig(api_url=PREFECT_API, api_key=prefect_key()).request_headers()
+    try:
+        httpx.get(f"{PREFECT_API}/version", headers=headers, timeout=10).raise_for_status()
+    except httpx.HTTPError:
         return None
 
     async def read() -> dict[str, list[str]]:
-        tracker = PrefectWorkflowTracker(PREFECT_API)
+        tracker = PrefectWorkflowTracker(PREFECT_API, headers=headers)
         return {
             r: await tracker.find_active_flow_run_ids([flow_run_name(PROJECT, c, r)])
             for c, r, _w, _s in runs

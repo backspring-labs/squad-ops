@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -358,6 +359,33 @@ def test_the_foreign_model_is_unloaded_when_the_diagnostic_fails_inside(monkeypa
         raise SystemExit("timed out waiting for the successor")
 
     assert kept == ["2h", 0]
+
+
+@pytest.mark.parametrize(
+    ("status", "read"),
+    [(200, {"run_a": ["fr_1"]}), (401, None), (503, None)],
+    ids=["answered", "key refused", "down"],
+)
+def test_flow_runs_prefect_would_not_show_are_unread_rather_than_none(status, read, monkeypatch):
+    """#3642. Bug caught: a probe of ``/health``, which answers without the key. The tracker then
+    answers ``[]`` for a refused key, and every diagnostic would record "none open"."""
+    from adapters.cycles.prefect_workflow_tracker import PrefectWorkflowTracker
+
+    sent = []
+
+    def get(url, *, headers, timeout):
+        sent.append((url, headers))
+        return httpx.Response(status, request=httpx.Request("GET", url))
+
+    async def found(self, names):
+        return ["fr_1"]
+
+    monkeypatch.setattr(diag, "prefect_key", lambda: "k1")
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr(PrefectWorkflowTracker, "find_active_flow_run_ids", found)
+
+    assert diag.open_flow_runs([("cyc_1", "run_a", "implementation", "completed")]) == read
+    assert sent == [("http://localhost:4200/api/version", {"Authorization": "Bearer k1"})]
 
 
 def test_every_record_reads_the_flow_runs_its_campaign_left_open(monkeypatch, tmp_path):
