@@ -130,29 +130,47 @@ class Fence:
 #: The origin keys that say whose operation it is (#3236).
 ORIGIN_CYCLE = "cycle_id"
 ORIGIN_CAMPAIGN = "campaign_id"
-#: The keys a cancel may be asked by: a cycle's cancel and a Campaign's abort.
-OWNER_KEYS = (ORIGIN_CYCLE, ORIGIN_CAMPAIGN)
+#: A reviewer's held-out evaluation (SIP-0113 §10aj, #3535). What it asks and finds is held out:
+#: the registry keeps neither once the operation is settled and recorded.
+ORIGIN_EVALUATION = "evaluation_id"
+#: The keys a cancel may be asked by: a cycle's cancel, a Campaign's abort, an evaluation's end.
+OWNER_KEYS = (ORIGIN_CYCLE, ORIGIN_CAMPAIGN, ORIGIN_EVALUATION)
 
 
 @dataclass(frozen=True)
 class OperationOwner:
     """Whose operation it is (#3236): the cycle it verifies for, and the Campaign when the cycle
-    is one's and the asker knows it. A cycle's cancel and a Campaign's abort ask every operation
-    they own to stop, so no operation is asked for without an owner.
+    is one's and the asker knows it; or a reviewer's evaluation (:meth:`evaluation`, #3535). A
+    cycle's cancel and a Campaign's abort ask every operation they own to stop, so no operation is
+    asked for without an owner.
 
     A task's handler knows its cycle and not its Campaign. That is enough: a Campaign's abort
     cancels each cycle it launched by the cycle's own path."""
 
     cycle_id: str
     campaign_id: str | None = None
+    evaluation_id: str | None = None
 
     def __post_init__(self) -> None:
+        if self.evaluation_id is not None:
+            if not self.evaluation_id.strip() or self.cycle_id or self.campaign_id is not None:
+                raise ValueError(
+                    "an evaluation owns an operation by its own id alone: a Campaign it reads is "
+                    "on its record, and the Campaign's abort doesn't reach its plays"
+                )
+            return
         if not self.cycle_id.strip():
             raise ValueError("an operation's owner names its cycle, and this one is empty")
         if self.campaign_id is not None and not self.campaign_id.strip():
             raise ValueError("an operation's owner names its Campaign or leaves it out: empty")
 
+    @classmethod
+    def evaluation(cls, evaluation_id: str) -> OperationOwner:
+        return cls("", evaluation_id=evaluation_id)
+
     def as_origin(self) -> dict[str, str]:
+        if self.evaluation_id is not None:
+            return {ORIGIN_EVALUATION: self.evaluation_id}
         origin = {ORIGIN_CYCLE: self.cycle_id}
         if self.campaign_id is not None:
             origin[ORIGIN_CAMPAIGN] = self.campaign_id
@@ -160,7 +178,14 @@ class OperationOwner:
 
     @classmethod
     def from_origin(cls, origin: Mapping[str, str]) -> OperationOwner:
-        """The owner ``origin`` names, or ``ValueError`` when it names none."""
+        """The owner ``origin`` names, or ``ValueError`` when it names none, or a cycle and an
+        evaluation both."""
+        if ORIGIN_EVALUATION in origin:
+            return cls(
+                origin.get(ORIGIN_CYCLE, ""),
+                origin.get(ORIGIN_CAMPAIGN),
+                evaluation_id=origin[ORIGIN_EVALUATION],
+            )
         if not str(origin.get(ORIGIN_CYCLE, "")).strip():
             raise ValueError(
                 f"the origin names no {ORIGIN_CYCLE}, so whose operation it is can't be read"
@@ -218,6 +243,11 @@ class QueuedOperation:
     #: A worker's result that arrived after the operation was asked to stop (#3236): kept for
     #: the record, and no evidence. ``result`` then reads ``interrupted``.
     late_result: RemoteOperationResult | None = None
+
+    @property
+    def held_out(self) -> bool:
+        """Whether it plays a held-out scenario: a reviewer's evaluation owns it (#3535)."""
+        return ORIGIN_EVALUATION in self.origin
 
     @property
     def fence(self) -> Fence | None:

@@ -27,7 +27,11 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import cast, get_args
 
-from squadops.remote_execution.models import OperationStatus, RemoteOperationResult
+from squadops.remote_execution.models import (
+    OperationStatus,
+    RemoteOperationRequest,
+    RemoteOperationResult,
+)
 from squadops.remote_execution.workers import (
     Fence,
     FenceRefusal,
@@ -49,8 +53,14 @@ SESSION_SILENT_SECONDS = 45
 RUNTIME_STATUSES: tuple[str, ...] = get_args(RuntimeStatus)
 
 REASON_CANCELLED_UNCLAIMED = "cancelled before a worker claimed it"
+#: A held-out play's stored result, once its evaluation has recorded it (#3535).
+REASON_WITHHELD = "held out: the evaluation that owns this play holds what it found"
 #: What ended an operation's owner, by the origin key the cancel was asked by (#3236).
-_OWNER_ENDED = {"cycle_id": "cycle {} was cancelled", "campaign_id": "Campaign {} was aborted"}
+_OWNER_ENDED = {
+    "cycle_id": "cycle {} was cancelled",
+    "campaign_id": "Campaign {} was aborted",
+    "evaluation_id": "evaluation {} ended",
+}
 
 
 def runtime_status(value: str) -> RuntimeStatus:
@@ -226,7 +236,8 @@ def after_expiry(operation: QueuedOperation, now: datetime) -> QueuedOperation:
 
 
 def owner_ended(key: str, value: str) -> str:
-    """What ended the owner a cancel was asked by: a cycle's cancel, or a Campaign's abort."""
+    """What ended the owner a cancel was asked by: a cycle's cancel, a Campaign's abort, or
+    an evaluation's end (#3535)."""
     if key not in _OWNER_ENDED:
         raise ValueError(f"an owner is cancelled by one of {', '.join(_OWNER_ENDED)}, not {key!r}")
     return _OWNER_ENDED[key].format(value)
@@ -288,6 +299,25 @@ def cancelled(operation: QueuedOperation, now: datetime, *, reason: str) -> Queu
         ),
         now,
     )
+
+
+def scenario_withheld(request: RemoteOperationRequest) -> RemoteOperationRequest:
+    """``request`` with its scenario replaced by its digest (SIP-0113 §10aj, #3535): what the
+    registry keeps of a held-out play it has a result for. A scenario's id is opaque, and an
+    assertion's need not be, so those go too."""
+    scenario = request.scenario
+    return replace(
+        request,
+        scenario=replace(
+            scenario, assertions=(), named_assertion=scenario.digest, document=scenario.digest
+        ),
+    )
+
+
+def result_withheld(result: RemoteOperationResult) -> RemoteOperationResult:
+    """``result`` as whether it ran, and what it ran with. Each assertion's record, the evidence,
+    the script errors and the reason can all quote the scenario or what it found."""
+    return replace(result, reason=REASON_WITHHELD, records=(), evidence=(), script_errors=())
 
 
 def no_worker_for(

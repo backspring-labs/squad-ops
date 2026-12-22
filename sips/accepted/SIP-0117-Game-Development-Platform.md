@@ -4529,3 +4529,18 @@ compared with the whole rows: 313 plays, none different. The slowest list took 0
 `tests/unit/remote_execution/registry_contract.py` holds the memory and Postgres stores to one answer.
 
 **Not built here:** a container's log. #3536 stays open for it.
+
+## R5.59 A remote operation may be a reviewer's evaluation's, and the queue doesn't keep what that holds (#3535, 2026-12-21; R3.7, R5.6, R5.30; SIP-0113 §10aj)
+
+**Under the owner's approval of the held-out design (2026-12-21),** `docs/plans/2-11-held-out-evaluation-design.md`.
+
+**What changed.** R5.30 made an operation's owner its cycle, and a Campaign when the cycle is one's. A reviewer's
+evaluation has no cycle, so an owner is now a cycle or an evaluation (migration `2303`). The queue, the claim, the lease,
+the fence and the worker are the same for both, and the worker isn't told whose play it runs.
+
+**What the queue keeps differs.** A cycle's play keeps its request and result whole, as R5.58 serves them. An
+evaluation's keeps neither its scenario once it is settled nor its findings once they are recorded.
+
+**The evidence.** The registry's contract suite, over the memory store and a real Postgres: each way a play ends leaves
+no scenario, a second attempt is still given it whole, and another owner's result isn't touched. Postgres keeps a saved
+operation's request as it was queued, so the redaction replaces the request in a write of its own.

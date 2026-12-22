@@ -19,3 +19,21 @@ checks:
           os.path.exists("/app/infra/migrations/1991_scenario_play_sets.sql"),
       )
     expect: "True True True True True True"
+  - id: "3535-an-evaluations-play-leaves-no-scenario-in-the-queue"
+    what: the deploy's queue takes an evaluation as an operation's owner, withholds a held-out play's scenario with its result, and its agents' route refuses an evaluation's (SIP-0113 §10aj, SIP-0117 R5.59)
+    container: squadops-runtime-api
+    code: |
+      import inspect, os
+      from adapters.remote_execution.postgres_worker_registry_store import _PostgresTransaction as Rows
+      from squadops.api.routes import remote_operations as routes
+      from squadops.remote_execution.registry import WorkerRegistry
+      from squadops.remote_execution.workers import OWNER_KEYS, OperationOwner
+      print(
+          "evaluation_id" in OWNER_KEYS,
+          OperationOwner.evaluation("e").as_origin() == {"evaluation_id": "e"},
+          "scenario_withheld" in inspect.getsource(WorkerRegistry._save),
+          "SET request" in inspect.getsource(Rows.replace_request),
+          "ERROR_OWNER_NOT_YOURS" in inspect.getsource(routes.create),
+          os.path.exists("/app/infra/migrations/2303_remote_operation_evaluation_owner.sql"),
+      )
+    expect: "True True True True True True"

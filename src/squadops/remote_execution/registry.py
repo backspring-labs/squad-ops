@@ -31,6 +31,7 @@ from squadops.remote_execution.models import (
 from squadops.remote_execution.workers import (
     ORIGIN_CAMPAIGN,
     ORIGIN_CYCLE,
+    ORIGIN_EVALUATION,
     OWNER_KEYS,
     Attempt,
     AttemptOutcome,
@@ -187,7 +188,7 @@ class WorkerRegistry:
                     # #3236: the cancel was recorded first, so it wins. The worker's result is
                     # received and kept, and is no evidence. A worker that saw the cancel
                     # answers ``interrupted`` itself, and that is the operation's result.
-                    await tx.save_operation(leasing.settled_after_cancel(held, result, now))
+                    await self._save(tx, leasing.settled_after_cancel(held, result, now))
                     await self._close_attempt(tx, fence, AttemptOutcome.CANCELLED, now)
                     logger.info(
                         "remote_operation_result_after_cancel",
@@ -198,7 +199,7 @@ class WorkerRegistry:
                         },
                     )
                     return ResultReading(None)
-                await tx.save_operation(leasing.settled(held, result, now))
+                await self._save(tx, leasing.settled(held, result, now))
                 await self._close_attempt(tx, fence, AttemptOutcome.ACCEPTED, now)
                 return ResultReading(None)
             if refusal is FenceRefusal.ALREADY_SETTLED and await self._was_received(tx, fence):
@@ -258,7 +259,7 @@ class WorkerRegistry:
         async with self._store.exclusive() as tx:
             earlier = await tx.operation_for_send(request.task_id, request.dispatch_id)
             if earlier is not None:
-                if earlier.request != request:
+                if earlier.request != _as_stored(request, earlier):
                     raise SendConflict(
                         f"send {request.dispatch_id} of task {request.task_id} asked for "
                         f"operation {earlier.operation_id} with a different request"
@@ -278,7 +279,7 @@ class WorkerRegistry:
             for older in await tx.unsettled_operations_of(request.task_id):
                 if leasing.lease_ran_out(older, now):
                     older = await self._end_attempt(tx, older, now)
-                await tx.save_operation(leasing.cancelled(older, now, reason=reason))
+                await self._save(tx, leasing.cancelled(older, now, reason=reason))
                 superseded.append(older.operation_id)
             no_worker = (
                 leasing.no_worker_for(
@@ -361,8 +362,7 @@ class WorkerRegistry:
             if leasing.lease_ran_out(operation, now):
                 operation = await self._end_attempt(tx, operation, now)
             cancelled = leasing.cancelled(operation, now, reason=leasing.REASON_CANCELLED_UNCLAIMED)
-            await tx.save_operation(cancelled)
-            return cancelled
+            return await self._save(tx, cancelled)
 
     async def cancel_owned(
         self, key: str, value: str, *, because: str, final: bool
@@ -397,7 +397,7 @@ class WorkerRegistry:
                 cancelled = leasing.cancelled(
                     operation, now, reason=f"{leasing.REASON_CANCELLED_UNCLAIMED}: {because}"
                 )
-                await tx.save_operation(cancelled)
+                await self._save(tx, cancelled)
                 effect = (
                     CancelEffect.SETTLED
                     if cancelled.state is OperationState.SETTLED
@@ -415,6 +415,28 @@ class WorkerRegistry:
                     "operations": [f"{c.operation_id}:{c.effect.value}" for c in reached],
                 },
             )
+        return reached
+
+    async def withhold_results(self, evaluation_id: str) -> int:
+        """Take what an evaluation's plays found out of the registry, and say how many it reached
+        (SIP-0113 §10aj, #3535). The evaluation asks once it has recorded them in the evidence
+        store. A play with no result yet is left, and so is every other owner's."""
+        reached = 0
+        async with self._store.exclusive() as tx:
+            for operation in await tx.settled_operations_owned(ORIGIN_EVALUATION, evaluation_id):
+                if operation.result is None:
+                    raise ValueError(
+                        f"operation {operation.operation_id} is settled with no result"
+                    )
+                late = operation.late_result
+                withheld = replace(
+                    operation,
+                    result=leasing.result_withheld(operation.result),
+                    late_result=leasing.result_withheld(late) if late is not None else None,
+                )
+                if withheld != operation:
+                    await tx.save_operation(withheld)
+                    reached += 1
         return reached
 
     async def no_worker_for(
@@ -485,10 +507,23 @@ class WorkerRegistry:
     ) -> QueuedOperation:
         """End the operation's current attempt with no result, and store what follows."""
         fence = _fence(operation)
-        after = leasing.after_expiry(operation, now)
-        await tx.save_operation(after)
+        after = await self._save(tx, leasing.after_expiry(operation, now))
         await self._close_attempt(tx, fence, AttemptOutcome.EXPIRED, now)
         return after
+
+    async def _save(
+        self, tx: WorkerRegistryTransaction, operation: QueuedOperation
+    ) -> QueuedOperation:
+        """Store an operation on a path that may have settled it, and return it as stored. A
+        held-out play's scenario rests here only while a worker may still have to be given it:
+        with its result, it is replaced by its digest, in the same transaction (#3535)."""
+        if not operation.held_out or operation.state is not OperationState.SETTLED:
+            await tx.save_operation(operation)
+            return operation
+        stored = replace(operation, request=leasing.scenario_withheld(operation.request))
+        await tx.save_operation(stored)
+        await tx.replace_request(stored)
+        return stored
 
     async def _close_attempt(
         self, tx: WorkerRegistryTransaction, fence: Fence, outcome: AttemptOutcome, now: datetime
@@ -513,11 +548,22 @@ class WorkerRegistry:
 
 
 def _owner_keys(owner: OperationOwner) -> list[tuple[str, str]]:
-    """The owner as the keys a cancel is asked by: its cycle, and its Campaign when it has one."""
+    """The owner as the keys a cancel is asked by: its cycle, and its Campaign when it has one; or
+    the evaluation."""
+    if owner.evaluation_id is not None:
+        return [(ORIGIN_EVALUATION, owner.evaluation_id)]
     keys = [(ORIGIN_CYCLE, owner.cycle_id)]
     if owner.campaign_id is not None:
         keys.append((ORIGIN_CAMPAIGN, owner.campaign_id))
     return keys
+
+
+def _as_stored(request: RemoteOperationRequest, earlier: QueuedOperation) -> RemoteOperationRequest:
+    """``request`` as the registry would hold it now if it was ``earlier``'s, to compare the two:
+    a held-out play's scenario is withheld once the play has its result."""
+    if earlier.held_out and earlier.state is OperationState.SETTLED:
+        return leasing.scenario_withheld(request)
+    return request
 
 
 def _held(operation: QueuedOperation | None) -> QueuedOperation:
