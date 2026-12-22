@@ -203,20 +203,37 @@ def test_no_role_that_builds_or_triages_sees_that_a_set_exists(role):
         ({}, "1 to 64 scenarios"),
         ({"s-1": "1" * 64}, "scenario 1: a digest"),
         ({"s-1": D1, "press the red lever": D2}, "scenario 2: an id"),
+        ({"s-1": D1, "red-lever": D2}, "scenario 2: an id"),
+        ({"7.lever_2": D1}, "scenario 1: an id"),
+        ({"s-1": D1, "LEVER": D2}, "scenario 2: an id"),
         ({f"s-{n}": D1 for n in range(65)}, "this has 65"),
     ],
-    ids=["none", "a-bare-digest", "an-id-that-is-a-sentence", "too-many"],
+    ids=[
+        "none",
+        "a-bare-digest",
+        "an-id-that-is-a-sentence",
+        "an-id-that-is-words",
+        "a-word-among-numbers",
+        "a-word-in-capitals",
+        "too-many",
+    ],
 )
 def test_a_set_that_cant_be_read_is_refused_without_repeating_it(scenarios, says):
-    """Bug caught: an id that is a sentence of the scenario stored, listed and logged."""
+    """Bug caught: an id that says what its scenario checks stored, listed and logged (#3662)."""
     w = _World()
     refused = w.as_(Role.OUTCOME_REVIEWER).post(SETS, json=BODY | {"scenarios": scenarios})
 
     assert (refused.status_code, _code(refused)) == (422, "PLAY_SET_INVALID")
-    assert says in refused.text and "lever" not in refused.text
+    assert says in refused.text and "lever" not in refused.text.lower()
     unknown = w.client.post(SETS, json=BODY | {"project_id": "prj-none"})
     assert (unknown.status_code, _code(unknown)) == (404, "PROJECT_NOT_FOUND")
     assert w.client.get(SETS).json() == []
+
+
+@pytest.mark.parametrize("code", ["1", "s-01", "hc-07", "2.3", "h2_07", "A1b2"])
+def test_a_code_is_an_id(code):
+    """Bug caught: a rule against words that also refuses the numbers it asks for."""
+    assert play_set("prj-one", {code: D1}).scenarios == ((code, D1),)
 
 
 def test_a_set_computed_from_the_scenarios_is_the_one_a_play_checks_them_by():

@@ -60,12 +60,16 @@ STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 DUMP=~/squadops-backups/squadops-<the chosen time>.dump
 docker exec squadops-postgres psql -U squadops -d postgres \
   -c "alter database squadops rename to squadops_before_restore_$STAMP" \
-  -c "create database squadops owner squadops"
+  -c "create database squadops owner squadops" \
+  -c "revoke connect on database squadops from public"
 docker exec -i squadops-postgres pg_restore -U squadops -d squadops --no-owner < "$DUMP"; echo "exit $?"
 ```
 
 - **The database in service is renamed, never dropped.** Section 6 reads it, and it is section 8's way back. It
   doubles the database's room on disk: 1.6 GB on 2026-12-16, with the disk's floor at #3581.
+- **The other roles are shut out of it again.** A new database lets every role connect, the integration tests' among them,
+  and those tests delete rows (#1180). Tried on 2026-12-22 on a throwaway server of the deploy's version: without the
+  `revoke`, another service's role wrote to the restored database. With it, the server refuses each of them.
 - **The restore is good when `pg_restore` exits 0 and writes nothing to stderr.** `backup_db.sh` reads it the same
   way (`:76-88`), and a corrupt dump exits 1.
 
@@ -78,6 +82,31 @@ The runtime acts on what it finds when it starts, so these are read first.
 | 1 | The image's migrations (`docker run --rm --network none --entrypoint ls squad-ops-runtime-api /app/infra/migrations`) against the database's (`select filename from _schema_migrations`) | A file the database lacks is applied at start, in name order (`src/squadops/api/runtime/migrations.py:59-76`): the backup is older than the image. **A file the database has and the image lacks means the backup is newer than the image, and the runtime doesn't refuse that. It skips the file (`:59-65`).** Restore under the revision that took the backup (the deploy route's design, §3.7) |
 | 2 | What the start launches: `select i.launch_id, i.campaign_id, i.created_at from campaign_launch_intents i join campaigns c using (campaign_id) where i.state = 'pending' and c.state <> 'completed'` | The runtime launches each one when it starts (SIP-0109 §12b; the same query, `adapters/cycles/postgres_campaign_registry.py:131-137`). If the kept database shows it launched after the backup, it would launch a second time. The owner decides each one before the start |
 | 3 | Runs that hadn't ended: `select run_id, cycle_id, status, started_at from cycle_runs where status not in ('completed', 'failed', 'cancelled')` | Each was in flight when the backup was taken. At start the runtime names each cycle stranded between workloads, with its recovery command (#481), as it does after a reboot (`host_reboot.md` §5) |
+
+### The held-out plays that were emptied are emptied again
+
+**Do this after every restore, before section 7 starts the runtime.** On 2026-12-22 the owner had the content of eight
+stored held-out plays removed from the deploy for good (#3535, #3662). A backup from before that still holds it, so
+restoring one brings it back into the database. Nobody works on the restored deploy until this has run.
+
+```bash
+MAIN=<a checkout of main>
+docker compose run --rm --no-deps -T --entrypoint python -e PYTHONPATH=/main/src:/main \
+  -v "$MAIN/src:/main/src:ro" -v "$MAIN/adapters:/main/adapters:ro" \
+  -v "$MAIN/scripts/dev/withhold_stored_plays.py:/main/withhold.py:ro" runtime-api /main/withhold.py --apply \
+  rop-7ac63fe96af14bc890a5596e6f53e75e rop-a7792f20bee14920ad4600a3df1690ef \
+  rop-4bb3e03b75d34f66bf1b56354debaa06 rop-afb8c9040f684951bd111f2f2f35ff29 \
+  rop-5f4922c8ff3448e58f23c0927f2deebf rop-039d2db3a6c947529308e9035d2a6517 \
+  rop-9bec3e19a19e48429868ec886f736ec8 rop-c8280a13605f486aba85d20565aea586
+```
+
+- **It is done when it exits 0 and each of the eight reads `withheld` or `was withheld already`.** On a backup from after
+  the removal it changes nothing. It prints ids, and never what a play held.
+- **It takes its code from main and not from the image,** because an older revision's image doesn't have the rule.
+- **Rehearsed on 2026-12-22** on a throwaway server, with the oldest backup there was (2026-12-20). All eight held their
+  steps, checks and evidence after the restore, and none did after the command. The other 521 stored plays were unchanged.
+- **The backups themselves aren't edited, and no copy of the content is kept.** They expire as section 2 says: the seven
+  newest are kept.
 
 ## 6. What was written after the backup
 
@@ -111,6 +140,7 @@ docker logs squadops-runtime-api 2>&1 | grep -E 'Applied migration|Failed to app
 
 **It is restored when:**
 - `pg_restore` exited 0 with nothing on stderr;
+- the eight held-out plays were emptied again before the runtime started (section 5);
 - the log shows the migrations section 5's row 1 expected, and no failure;
 - `host_reboot.md` §4's five reads answer as its table says, and `verify_loaded.py` passes;
 - the newest cycle in the backup reads through the API: the cycle, its runs, its artifact list and one artifact's

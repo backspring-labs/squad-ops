@@ -237,6 +237,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   older tag stays that tag's. The evaluator's own `.mjs` tests also run in CI on Node 24.24.0, in a job of their own,
   and a test keeps that job's Node the Dockerfile's (#3631). The regression job runs them too, on its Node 20, which
   the console's build and the dev and qa images match (#3631's remainder).
+- **A held-out scenario's id says nothing of what it checks** (#3662, SIP-0113 §10al). An id is shown with its outcome, and
+  registering a set took any word for one. A set now refuses an id with three letters together, and doesn't repeat it.
+  - Removing a stored held-out play's content takes its id too (`scripts/dev/withhold_stored_plays.py`).
+  - Restoring a backup from before that removal brings the content back, so the restore procedure removes it again.
+- **A restored database refuses the other services' roles** (`docs/ops/database_restore.md` §4). A new database lets every
+  role connect, the integration tests' included, and the procedure didn't take that away again.
 - **The evaluator image's lock moves `semver` from 7.8.5 to 7.8.6** (GHSA-rfgr-cjwv-66j6, a moderate ReDoS in range
   parsing, published 2026-12-15). The dependency audit turned main's run red on its first push after the advisory.
   `semver` is a dependency of typescript-eslint's `typescript-estree` (`^7.7.3`), which parses TypeScript version
