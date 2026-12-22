@@ -7,10 +7,13 @@ reads what they approve.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
+
+from squadops.scenarios.play_sets import PlayApproval, PlaySetRecord
 
 
 class SuiteDraftRequest(BaseModel):
@@ -78,3 +81,72 @@ class EvidencePurgeRequest(BaseModel):
 class EvidencePurgeResponse(BaseModel):
     before: datetime
     purged: int
+
+
+class PlaySetRequest(BaseModel):
+    """A held-out play set, by digest (SIP-0113 §10ai): never a scenario."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str = Field(min_length=1)
+    #: Each scenario's opaque id, and the digest of its canonical text.
+    scenarios: dict[str, str]
+
+
+class PlaySetApprovalRequest(BaseModel):
+    """What the owner approves a set for: one Campaign of one exercise."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    campaign_id: str = Field(min_length=1)
+    exercise: str = Field(min_length=1, max_length=200)
+
+
+class PlaySetApprovalResponse(BaseModel):
+    campaign_id: str
+    exercise: str
+    plays_per_increment: int
+    repeats: int
+    machine_plays: int
+    approved_by: str
+    approved_at: datetime
+    ruled_by: str | None = None
+    ruled_at: datetime | None = None
+    #: From the approval until the owner has ruled on the exercise.
+    protected: bool
+
+    @classmethod
+    def of(cls, approval: PlayApproval) -> PlaySetApprovalResponse:
+        return cls(
+            campaign_id=approval.campaign_id,
+            exercise=approval.exercise,
+            plays_per_increment=approval.allowance.per_increment,
+            repeats=approval.allowance.repeats,
+            machine_plays=approval.allowance.machine_plays,
+            approved_by=approval.approved_by,
+            approved_at=approval.approved_at,
+            ruled_by=approval.ruled_by,
+            ruled_at=approval.ruled_at,
+            protected=approval.protected,
+        )
+
+
+class PlaySetResponse(BaseModel):
+    digest: str
+    project_id: str
+    scenarios: dict[str, str]
+    registered_by: str
+    registered_at: datetime
+    approvals: list[PlaySetApprovalResponse]
+
+    @classmethod
+    def of(cls, record: PlaySetRecord, approvals: Sequence[PlayApproval]) -> PlaySetResponse:
+        digest = record.play_set.digest
+        return cls(
+            digest=digest,
+            project_id=record.play_set.project_id,
+            scenarios=dict(record.play_set.scenarios),
+            registered_by=record.registered_by,
+            registered_at=record.registered_at,
+            approvals=[PlaySetApprovalResponse.of(a) for a in approvals if a.set_digest == digest],
+        )

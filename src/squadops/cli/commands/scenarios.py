@@ -24,12 +24,19 @@ import yaml
 from squadops.cli.client import CLIError
 from squadops.cli.client import get_client as _get_client
 from squadops.cli.output import print_error, print_json, print_success, print_table
+from squadops.scenarios.play_sets import PlaySet, PlaySetRefused, play_set_of
 
 app = typer.Typer(
     name="scenarios", help="Outcome Evaluation's held-out suites: draft, review, approve"
 )
 
+plays_app = typer.Typer(
+    name="plays", help="Held-out play sets, by digest: register, approve, rule on the exercise"
+)
+app.add_typer(plays_app, name="plays")
+
 _BASE = "/api/v1/scenario-suites"
+_PLAY_SETS = "/api/v1/scenario-play-sets"
 
 
 def _call(ctx: typer.Context, method: str, path: str, **kwargs):
@@ -55,7 +62,7 @@ def _working_tree(path: Path) -> Path | None:
     return None
 
 
-def _suite_file(path: Path) -> dict:
+def _held_out_file(path: Path) -> dict:
     tree = _working_tree(path)
     if tree is not None:
         print_error(
@@ -69,9 +76,18 @@ def _suite_file(path: Path) -> dict:
         print_error(f"{path}: {e}")
         raise typer.Exit(code=2) from e
     if not isinstance(data, dict):
-        print_error(f"{path}: expected a mapping with a name and its scenarios")
+        print_error(f"{path}: expected a mapping")
         raise typer.Exit(code=2)
     return data
+
+
+def _play_set(project: str, files: list[Path]) -> PlaySet:
+    """The set of the scenarios in ``files``, computed here: the scenarios are never sent."""
+    try:
+        return play_set_of(project, [_held_out_file(path) for path in files])
+    except PlaySetRefused as e:
+        print_error(str(e))
+        raise typer.Exit(code=2) from e
 
 
 def _summary_rows(suite: dict) -> list[list[str]]:
@@ -95,7 +111,7 @@ def draft(
     file: Path = typer.Option(..., "--file", "-f", help="The suite: a name and its scenarios"),
 ):
     """Draft a suite (the supervisor's, D2). The same content again replays its draft."""
-    suite = _suite_file(file)
+    suite = _held_out_file(file)
     data = _call(ctx, "post", _BASE, json=suite)
     if _json(ctx):
         print_json(data)
@@ -214,3 +230,84 @@ def purge_evidence(
         print_json(data)
         return
     print_success(f"purged {data['purged']} scenarios' evidence from before {data['before']}")
+
+
+_PROJECT = typer.Option(..., "--project", help="The registered Project the scenarios are for")
+_FILES = typer.Option(..., "--file", "-f", help="A scenario's file; once for each in the set")
+
+
+@plays_app.command("register")
+def register_plays(ctx: typer.Context, project: str = _PROJECT, files: list[Path] = _FILES):
+    """Register a held-out play set (``scenarios:review``): each scenario's id and digest are sent,
+    and never the scenario."""
+    asked = _play_set(project, files)
+    body = {"project_id": project, "scenarios": dict(asked.scenarios)}
+    data = _call(ctx, "post", _PLAY_SETS, json=body)
+    if _json(ctx):
+        print_json(data)
+        return
+    print_success(f"registered {data['digest']}: {len(data['scenarios'])} scenarios of {project}")
+
+
+@plays_app.command("approve")
+def approve_plays(
+    ctx: typer.Context,
+    project: str = _PROJECT,
+    files: list[Path] = _FILES,
+    campaign: str = typer.Option(..., "--campaign", help="The one Campaign it is approved for"),
+    exercise: str = typer.Option(..., "--exercise", help="The exercise it is approved for"),
+):
+    """Approve a registered set for one Campaign (the owner's). The digest approved is computed from
+    the files given here, so what is approved is what the owner read."""
+    asked = _play_set(project, files)
+    body = {"campaign_id": campaign, "exercise": exercise}
+    data = _call(ctx, "post", f"{_PLAY_SETS}/{asked.digest}/approvals", json=body)
+    if _json(ctx):
+        print_json(data)
+        return
+    print_success(
+        f"approved {asked.digest} for {campaign} ({data['exercise']}): "
+        f"{data['plays_per_increment']} play of each scenario for each accepted increment, "
+        f"{data['repeats']} repeat, {data['machine_plays']} plays the machine failed. No "
+        f"standalone evaluation of {project} is accepted until you have ruled on the exercise"
+    )
+
+
+@plays_app.command("list")
+def list_plays(
+    ctx: typer.Context, project: str | None = typer.Option(None, "--project", help="One Project's")
+):
+    """Every registered set, with what each is approved for. ``scenarios:review``."""
+    params = {"project_id": project} if project else None
+    data = _call(ctx, "get", _PLAY_SETS, params=params)
+    if _json(ctx):
+        print_json(data)
+        return
+    rows = [
+        [
+            d["digest"][:16],
+            d["project_id"],
+            str(len(d["scenarios"])),
+            d["registered_by"],
+            "; ".join(
+                f"{a['campaign_id']}: {'protected' if a['protected'] else 'ruled'}"
+                for a in d["approvals"]
+            ),
+        ]
+        for d in data
+    ]
+    print_table(["Digest", "Project", "Scenarios", "Registered by", "Approved for"], rows)
+
+
+@plays_app.command("ruled")
+def ruled_plays(
+    ctx: typer.Context,
+    digest: str = typer.Argument(...),
+    campaign: str = typer.Option(..., "--campaign", help="The ended Campaign of the exercise"),
+):
+    """Say that you have ruled on the exercise (the owner's), which ends the set's protection."""
+    data = _call(ctx, "post", f"{_PLAY_SETS}/{digest}/approvals/{campaign}/ruling")
+    if _json(ctx):
+        print_json(data)
+        return
+    print_success(f"{digest} is no longer protected: {campaign} ruled on by {data['ruled_by']}")

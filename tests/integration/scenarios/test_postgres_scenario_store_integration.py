@@ -60,7 +60,8 @@ async def store():
     async with pool.acquire() as conn:
         await conn.execute(
             "TRUNCATE TABLE scenario_evidence, quality_remeasures, scenario_evaluations, "
-            "campaign_scenario_suites, scenario_suites"
+            "campaign_scenario_suites, scenario_suites, scenario_play_approvals, "
+            "scenario_play_sets"
         )
     yield PostgresScenarioStore(pool=pool), pool
     await pool.close()
@@ -370,3 +371,45 @@ async def test_a_failed_starts_cause_reads_back_and_a_start_that_succeeded_has_n
     assert await scenarios.get_evaluation(failed.evaluation_id) == failed
     assert (await scenarios.get_evaluation(failed.evaluation_id)).start_failure == failure
     assert (await scenarios.get_evaluation(succeeded.evaluation_id)).start_failure is None
+
+
+async def test_a_play_set_and_its_one_approval_hold_in_the_migrations_tables(store):
+    """SIP-0113 §10ai (#3535). Bug caught: a second approval for a Campaign replacing the first, a
+    second ruling moving the first's time, or a set whose digest isn't its stored scenarios'."""
+    from squadops.scenarios.play_sets import PlayApproval, PlaySetRecord, play_set
+
+    scenarios, pool = store
+    held = play_set("prj-one", {"s-2": "sha256:" + "2" * 64, "s-1": "sha256:" + "1" * 64})
+    record = PlaySetRecord(held, "custodian", T0)
+
+    assert await scenarios.save_play_set(record) == record
+    assert await scenarios.save_play_set(replace(record, registered_by="another")) == record
+    assert await scenarios.list_play_sets("prj-one") == [record]
+    assert await scenarios.list_play_sets("prj-two") == []
+
+    approval = PlayApproval("cmp_plays0000001", held.digest, "prj-one", "C", "owner", T0)
+    assert await scenarios.save_play_approval(approval) == approval
+    assert await scenarios.save_play_approval(replace(approval, exercise="D")) == approval
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        await scenarios.save_play_approval(
+            replace(approval, campaign_id="cmp_plays0000002", set_digest="0" * 64)
+        )
+
+    later = datetime(2027, 1, 1, tzinfo=UTC)
+    ruled = await scenarios.save_exercise_ruling(
+        approval.campaign_id, ruled_by="owner", ruled_at=T0
+    )
+    assert not ruled.protected
+    again = await scenarios.save_exercise_ruling(
+        approval.campaign_id, ruled_by="owner", ruled_at=later
+    )
+    assert again == ruled == (await scenarios.play_approvals("prj-one"))[0]
+    with pytest.raises(ValueError, match="no approved play set"):
+        await scenarios.save_exercise_ruling("cmp_nothing", ruled_by="owner", ruled_at=T0)
+
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE scenario_play_sets SET scenarios = $1 WHERE digest = $2", {}, held.digest
+        )
+    with pytest.raises(ValueError, match="no longer hashes to its key"):
+        await scenarios.get_play_set(held.digest)

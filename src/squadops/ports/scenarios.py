@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from squadops.scenarios.evaluation import EvaluationRecord, QualityRemeasure
 from squadops.scenarios.evidence import ScenarioEvidence
 from squadops.scenarios.models import CampaignSuitePin, SuiteRecord
+from squadops.scenarios.play_sets import PlayApproval, PlaySetRecord
 from squadops.scenarios.runner import DeclaredStart, RouteRequest, TreeEvaluation
 
 if TYPE_CHECKING:  # the plan is the campaigns side's; the port only carries it
@@ -79,6 +80,37 @@ class ScenarioStorePort(ABC):
     async def purge_evidence(self, before: datetime) -> int:
         """Delete the evidence of every evaluation made before ``before``, and say how many
         scenarios' it was: the line's cut purges what the line kept (§10p ruling 8, cut step 8)."""
+
+    @abstractmethod
+    async def save_play_set(self, record: PlaySetRecord) -> PlaySetRecord:
+        """Register a held-out play set (§10ai), and return the record held under its digest: this
+        one, or the earlier one of the same set. A registered set is never replaced."""
+
+    @abstractmethod
+    async def get_play_set(self, digest: str) -> PlaySetRecord | None: ...
+
+    @abstractmethod
+    async def list_play_sets(self, project_id: str | None = None) -> list[PlaySetRecord]:
+        """Every registered set, or one Project's, the newest first."""
+
+    @abstractmethod
+    async def save_play_approval(self, approval: PlayApproval) -> PlayApproval:
+        """Write the owner's approval of a set for a Campaign, and return the one the Campaign
+        holds: this one, or the one it already had, unchanged. A Campaign has one."""
+
+    @abstractmethod
+    async def get_play_approval(self, campaign_id: str) -> PlayApproval | None: ...
+
+    @abstractmethod
+    async def play_approvals(self, project_id: str) -> list[PlayApproval]:
+        """A Project's approvals, the earliest first."""
+
+    @abstractmethod
+    async def save_exercise_ruling(
+        self, campaign_id: str, *, ruled_by: str, ruled_at: datetime
+    ) -> PlayApproval:
+        """Record that the owner has ruled on the Campaign's exercise, once: a second ruling
+        returns the first. Raises ``ValueError`` for a Campaign with no approval."""
 
 
 class ScenarioRunnerPort(ABC):

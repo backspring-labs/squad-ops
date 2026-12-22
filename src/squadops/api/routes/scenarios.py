@@ -23,12 +23,7 @@ from fastapi import APIRouter, Depends, Request
 
 from squadops.api.errors import http_error
 from squadops.api.middleware.auth import require_scopes
-from squadops.api.runtime.deps import (
-    get_audit_port,
-    get_campaign_registry,
-    get_cycle_registry,
-    get_scenario_store,
-)
+from squadops.api.routes.reviewing import admit_reviewer, scenario_store
 from squadops.api.scenario_schemas import (
     EvidencePurgeRequest,
     EvidencePurgeResponse,
@@ -39,14 +34,8 @@ from squadops.api.scenario_schemas import (
     SuiteSummaryResponse,
     SurfaceDTO,
 )
-from squadops.auth.models import AuditEvent, Identity, Scope
-from squadops.ports.scenarios import ScenarioStorePort
+from squadops.auth.models import Identity, Scope
 from squadops.scenarios.models import ScenarioInvalid, SuiteRecord, parse_suite
-from squadops.scenarios.separation import (
-    ReviewRefused,
-    refuse_a_campaigns_actor,
-    refuse_an_implementing_role,
-)
 from squadops.scenarios.suites import SuiteRefused, approve_suite, draft_suite
 
 router = APIRouter(prefix="/api/v1/scenario-suites", tags=["scenarios"])
@@ -58,60 +47,6 @@ _STATUS = {"SUITE_NOT_FOUND": 404, "SUITE_INVALID": 422}
 
 def _actor(identity: Identity | None) -> str:
     return identity.user_id if identity is not None else "system"
-
-
-def _store(request: Request) -> ScenarioStorePort:
-    store = get_scenario_store(request)
-    if store is None:
-        raise http_error(503, "SCENARIO_STORE_UNAVAILABLE", "the scenario store is not configured")
-    return store
-
-
-def _audit_review(
-    request: Request,
-    identity: Identity | None,
-    resource: tuple[str, str],
-    refused: ReviewRefused | None = None,
-) -> None:
-    """A reviewing act or its refusal, to the security audit: who, what and which rule, and never
-    anything held out. Fail-open, as the port's contract says."""
-    audit = get_audit_port(request)
-    if audit is None:
-        return
-    try:
-        audit.record(
-            AuditEvent(
-                action="scenarios.review",
-                actor_id=identity.user_id if identity is not None else "anonymous",
-                actor_type=identity.identity_type if identity is not None else "unknown",
-                resource_type=resource[0],
-                resource_id=resource[1],
-                result="denied" if refused else "success",
-                denial_reason=refused.code if refused else None,
-                request_id=request.headers.get("X-Request-ID"),
-            )
-        )
-    except Exception:  # noqa: BLE001 — fail-open, as the port's contract says
-        pass
-
-
-async def _admit_reviewer(
-    request: Request,
-    identity: Identity | None,
-    resource: tuple[str, str],
-    campaign_id: str | None = None,
-) -> None:
-    """Hold the separation on a reviewing act (§10ah), and audit it either way."""
-    try:
-        refuse_an_implementing_role(identity)
-        if campaign_id is not None:
-            await refuse_a_campaigns_actor(
-                identity, campaign_id, get_campaign_registry(request), get_cycle_registry(request)
-            )
-    except ReviewRefused as e:
-        _audit_review(request, identity, resource, e)
-        raise http_error(403, e.code, str(e)) from e
-    _audit_review(request, identity, resource)
 
 
 def _summary(record: SuiteRecord) -> SuiteSummaryResponse:
@@ -144,7 +79,7 @@ async def draft(
     try:
         suite = parse_suite(body.model_dump())
         record = await draft_suite(
-            _store(request), suite, actor=_actor(identity), at=datetime.now(UTC)
+            scenario_store(request), suite, actor=_actor(identity), at=datetime.now(UTC)
         )
     except ScenarioInvalid as e:
         raise http_error(422, "SUITE_INVALID", str(e)) from e
@@ -158,7 +93,7 @@ async def list_suites(
     request: Request,
     identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_READ)),
 ) -> list[SuiteSummaryResponse]:
-    return [_summary(r) for r in await _store(request).list_suites()]
+    return [_summary(r) for r in await scenario_store(request).list_suites()]
 
 
 @router.get("/{digest}")
@@ -167,7 +102,7 @@ async def get_suite(
     digest: str,
     identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_READ)),
 ) -> SuiteSummaryResponse:
-    record = await _store(request).get_suite(digest)
+    record = await scenario_store(request).get_suite(digest)
     if record is None:
         raise http_error(404, "SUITE_NOT_FOUND", f"no suite {digest}")
     return _summary(record)
@@ -181,8 +116,8 @@ async def get_suite_content(
 ) -> SuiteContentResponse:
     """The full suite, held-out steps included: the owner reads what they approve (D2), and the
     reviewing role what it evaluates with (§10ah)."""
-    await _admit_reviewer(request, identity, ("scenario_suite", digest))
-    record = await _store(request).get_suite(digest)
+    await admit_reviewer(request, identity, ("scenario_suite", digest))
+    record = await scenario_store(request).get_suite(digest)
     if record is None:
         raise http_error(404, "SUITE_NOT_FOUND", f"no suite {digest}")
     return SuiteContentResponse(
@@ -198,7 +133,7 @@ async def approve(
 ) -> SuiteSummaryResponse:
     try:
         record = await approve_suite(
-            _store(request), digest, actor=_actor(identity), at=datetime.now(UTC)
+            scenario_store(request), digest, actor=_actor(identity), at=datetime.now(UTC)
         )
     except SuiteRefused as e:
         raise http_error(_STATUS.get(e.code, 409), e.code, str(e)) from e
@@ -215,9 +150,9 @@ async def get_evidence(
     target role's nodes, the page's errors and failed requests, and what was withheld and why.
     ``scenarios:review`` alone, as the steps it shows are: never the supervisor's seat or an
     agent's, nor a reviewer that acted in the evaluation's Campaign."""
-    store = _store(request)
+    store = scenario_store(request)
     evaluation = await store.get_evaluation(evaluation_id)
-    await _admit_reviewer(
+    await admit_reviewer(
         request,
         identity,
         ("scenario_evaluation", evaluation_id),
@@ -242,5 +177,5 @@ async def purge_evidence(
     """The line's cut purges the page evidence its evaluations kept (§10p ruling 8, cut step 8):
     every evaluation made before ``before``. The count goes into the release's housekeeping record
     (``worktree_hygiene.py --evidence-purged``). The owner's alone, as reading it is."""
-    purged = await _store(request).purge_evidence(body.before)
+    purged = await scenario_store(request).purge_evidence(body.before)
     return EvidencePurgeResponse(before=body.before, purged=purged)

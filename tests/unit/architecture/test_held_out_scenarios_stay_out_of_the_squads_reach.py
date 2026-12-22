@@ -29,8 +29,18 @@ HELD_OUT = ("squadops.scenarios", "squadops.ports.scenarios", "adapters.scenario
 #: The held-out tables: a suite's content, steps included, and each campaign's pin
 #: (``1900_scenario_suites.sql``); and a page scenario's evidence, whose screenshot shows a step's
 #: values (``1970_scenario_evidence.sql``, SIP-0113 §10p ruling 9).
-HELD_OUT_TABLES = ("scenario_suites", "campaign_scenario_suites", "scenario_evidence")
-_HELD_OUT_MIGRATIONS = ("1900_scenario_suites.sql", "1970_scenario_evidence.sql")
+HELD_OUT_TABLES = (
+    "scenario_suites",
+    "campaign_scenario_suites",
+    "scenario_evidence",
+    "scenario_play_sets",
+    "scenario_play_approvals",
+)
+_HELD_OUT_MIGRATIONS = (
+    "1900_scenario_suites.sql",
+    "1970_scenario_evidence.sql",
+    "1991_scenario_play_sets.sql",
+)
 
 
 def _imports(path: Path) -> set[str]:

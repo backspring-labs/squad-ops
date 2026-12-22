@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 
 from squadops.ports.scenarios import ScenarioStorePort
 from squadops.scenarios.evaluation import EvaluationRecord, QualityRemeasure
 from squadops.scenarios.evidence import ScenarioEvidence
 from squadops.scenarios.models import CampaignSuitePin, SuiteRecord
+from squadops.scenarios.play_sets import PlayApproval, PlaySetRecord
 
 
 class MemoryScenarioStore(ScenarioStorePort):
@@ -18,6 +20,8 @@ class MemoryScenarioStore(ScenarioStorePort):
         self._evaluations: dict[str, EvaluationRecord] = {}
         self._remeasures: dict[tuple[str, str, int], QualityRemeasure] = {}
         self._evidence: dict[tuple[str, str], ScenarioEvidence] = {}
+        self._play_sets: dict[str, PlaySetRecord] = {}
+        self._play_approvals: dict[str, PlayApproval] = {}
 
     async def save_suite(self, record: SuiteRecord) -> None:
         self._suites[record.digest] = record
@@ -82,3 +86,40 @@ class MemoryScenarioStore(ScenarioStorePort):
         for key in gone:
             del self._evidence[key]
         return len(gone)
+
+    async def save_play_set(self, record: PlaySetRecord) -> PlaySetRecord:
+        return self._play_sets.setdefault(record.play_set.digest, record)
+
+    async def get_play_set(self, digest: str) -> PlaySetRecord | None:
+        return self._play_sets.get(digest)
+
+    async def list_play_sets(self, project_id: str | None = None) -> list[PlaySetRecord]:
+        held = [
+            r
+            for r in self._play_sets.values()
+            if project_id is None or r.play_set.project_id == project_id
+        ]
+        return sorted(held, key=lambda r: r.registered_at, reverse=True)
+
+    async def save_play_approval(self, approval: PlayApproval) -> PlayApproval:
+        if approval.set_digest not in self._play_sets:
+            raise ValueError(f"no play set {approval.set_digest} to approve")
+        return self._play_approvals.setdefault(approval.campaign_id, approval)
+
+    async def get_play_approval(self, campaign_id: str) -> PlayApproval | None:
+        return self._play_approvals.get(campaign_id)
+
+    async def play_approvals(self, project_id: str) -> list[PlayApproval]:
+        held = [a for a in self._play_approvals.values() if a.project_id == project_id]
+        return sorted(held, key=lambda a: a.approved_at)
+
+    async def save_exercise_ruling(
+        self, campaign_id: str, *, ruled_by: str, ruled_at: datetime
+    ) -> PlayApproval:
+        held = self._play_approvals.get(campaign_id)
+        if held is None:
+            raise ValueError(f"campaign {campaign_id} has no approved play set")
+        if held.protected:
+            held = replace(held, ruled_by=ruled_by, ruled_at=ruled_at)
+            self._play_approvals[campaign_id] = held
+        return held
