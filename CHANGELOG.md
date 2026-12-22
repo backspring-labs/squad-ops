@@ -6,6 +6,31 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A cycle's tasks and a Campaign's model use are readable** (#3536).
+  `GET /api/v1/projects/{project}/cycles/{cycle}/tasks` lists what the cycle ran, newest first, so the task it is
+  running now and since when are at the top. `GET /api/v1/campaigns/{campaign}/model-use` gives the calls and tokens of
+  every cycle the Campaign launched, by task type and by cycle. It is the sum the Campaign's token budget acts on, and
+  it names each run it has no record of.
+- **A held-out play set is registered by digest and approved for one Campaign** (#3535, SIP-0113 §10ai).
+  `squadops scenarios plays register`, `approve`, `list` and `ruled`, over `/api/v1/scenario-play-sets`. The scenarios
+  are never sent. The owner's approval is of the files they give the command, names one Campaign of one exercise, and
+  records the plays allowed. The set stays protected until the owner has ruled on the exercise. Playing one comes next.
+- **A remote operation may be a reviewer's evaluation's** (#3535, SIP-0113 §10aj, SIP-0117 R5.59). Its scenario leaves the
+  queue when the play is settled, and what it found when the evaluation has recorded it. An agent can't ask for one, or
+  learn that one exists.
+- **A reviewer can have a held-out set played on what a Campaign accepted** (#3535, SIP-0113 §10ak, SIP-0117 R5.60):
+  `squadops scenarios plays check|evaluate|evaluation`, over `/api/v1/scenario-evaluations`. The runtime reads the commit
+  from the promotion and counts the plays, and nobody but the owner reads an outcome until the Campaign has ended.
+- **Held-out material is read under a reviewing scope of its own** (#3534, SIP-0113 §10ah). `scenarios:review` reads a
+  suite's steps and an evaluation's evidence, which needed `scenarios:approve`. A new role, `outcome-reviewer`, holds it
+  with `scenarios:read` and nothing else, and no realm export gives that role to anyone. Approving a suite and purging
+  evidence stay the owner's. A reviewer whose token also carries a role that implements is refused, and so is one that
+  acted in the evaluation's Campaign. Each reviewing act is audited.
+- **A cycle's plays are readable without a shell** (#3536, SIP-0117 R5.58).
+  `GET /api/v1/projects/{project}/cycles/{cycle}/remote-operations` lists them, `…/{operation}` gives one with its
+  scenario, every claim of it and its result, and `…/{operation}/evidence/{name}` gives an evidence item's bytes. They
+  need `cycles:read`, which the triage role holds. A play that no cycle of the Project owns isn't found, so a held-out
+  play is never served.
 - **A procedure restores a backup into the deploy** (#3582): `docs/ops/database_restore.md`. The nightly backup was
   proven restorable into a scratch database, and nothing said how one goes back in service. The page says:
   - that a restore is the owner's word each time;
@@ -83,6 +108,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   task's seam is now wired for a declared fault, and a cycle that declares one is never counted.
 
 ### Changed
+- **The console builds on Node 24, pinned by release and digest** (#3631). Its two build stages took
+  `node:20-slim`, a moving tag on a release past its end of life. They now build on the evaluator's base,
+  `node:24.24.0-bookworm-slim` by digest, so the images this repository builds from a Node base run one Node. CI's
+  `console plugins compile` job moves with them, and `test_console_image.py` fails when the stages or the job
+  disagree. Built from the branch on 2026-12-20: the shell and all 11 plugins, as in the deployed image. The dev,
+  qa and sandbox images' Node is what a product's build check runs on, so it stays for its own placement and replay.
 - **A plan whose every proposal failed waits for a person at the plan gate** (#3618, SIP-0093 §15i, SIP-0109 §24ff; the
   owner's ruling). A plan one role wrote because every other role's proposal failed was approved by the plan-review
   tier, or by the pass-through when the design asked nothing, and its warning reached no person. The tier gains a

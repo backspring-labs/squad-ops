@@ -3,6 +3,7 @@ review and approval, from the CLI to the routes."""
 
 from __future__ import annotations
 
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -189,3 +190,112 @@ def test_the_purge_sends_its_cut_and_prints_the_count_for_the_record(mock_get_cl
     assert client.post.call_args.args[0] == "/api/v1/scenario-evaluations/evidence/purge"
     assert client.post.call_args.kwargs["json"] == {"before": "2026-12-01T00:00:00Z"}
     assert "purged 4" in result.output
+
+
+_SCENARIO = '{"scenario_id": "s-1", "reader": "r", "steps": [{"wait": "HELD-OUT-VALUE"}]}'
+
+
+def _played(tmp_path, *texts):
+    args = []
+    for number, text in enumerate(texts):
+        path = tmp_path / f"scenario-{number}.json"
+        path.write_text(text)
+        args += ["--file", str(path)]
+    return ["--project", "prj-one", *args]
+
+
+@patch("squadops.cli.commands.scenarios._get_client")
+def test_a_play_set_is_registered_and_approved_by_a_digest_computed_from_the_files(
+    mock_get_client, tmp_path
+):
+    """SIP-0113 §10ai. Bug caught: a scenario sent to the runtime, which holds none; or an approval
+    of a digest the owner was told instead of the files they read."""
+    from squadops.scenarios.play_sets import play_set_of
+
+    held = play_set_of("prj-one", [json.loads(_SCENARIO)])
+    client = MagicMock()
+    client.post.side_effect = [
+        {"digest": held.digest, "scenarios": dict(held.scenarios)},
+        {"exercise": "C", "plays_per_increment": 1, "repeats": 1, "machine_plays": 3},
+    ]
+    mock_get_client.return_value = client
+    files = _played(tmp_path, _SCENARIO)
+
+    registered = runner.invoke(app, ["scenarios", "plays", "register", *files])
+    approved = runner.invoke(
+        app, ["scenarios", "plays", "approve", *files, "--campaign", "cmp_1", "--exercise", "C"]
+    )
+
+    assert (registered.exit_code, approved.exit_code) == (0, 0), approved.output
+    [first, second] = client.post.call_args_list
+    assert first.kwargs["json"] == {"project_id": "prj-one", "scenarios": dict(held.scenarios)}
+    assert second.args[0] == f"/api/v1/scenario-play-sets/{held.digest}/approvals"
+    assert "HELD-OUT-VALUE" not in str(client.post.call_args_list) + registered.output
+
+
+@patch("squadops.cli.commands.scenarios._get_client")
+def test_a_play_set_with_a_scenario_twice_or_inside_a_repository_is_sent_nowhere(
+    mock_get_client, tmp_path
+):
+    twice = runner.invoke(
+        app, ["scenarios", "plays", "register", *_played(tmp_path, _SCENARIO, _SCENARIO)]
+    )
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    inside = runner.invoke(
+        app, ["scenarios", "plays", "register", *_played(tmp_path / "repo", _SCENARIO)]
+    )
+
+    assert (twice.exit_code, inside.exit_code) == (2, 2)
+    assert "HELD-OUT-VALUE" not in twice.output + inside.output
+    mock_get_client.return_value.post.assert_not_called()
+
+
+@patch("squadops.cli.commands.scenarios._get_client")
+def test_an_evaluation_is_asked_for_with_the_whole_set_and_its_exercise(mock_get_client, tmp_path):
+    """SIP-0113 §10ak. Bug caught: a set asked for by its digest alone, which nothing can play, or
+    the withheld outcomes shown as if there were none."""
+    from squadops.scenarios.play_sets import play_set_of
+
+    scenario = {"scenario_id": "s-1", "state": "ran", "not_run": None, "outcome": None}
+    counts = {"reads_as": None, "plays": 1, "repeats": 0, "machine_plays": 0}
+    held = {
+        "evaluation_id": "hev-1",
+        "commit": "a" * 40,
+        "kind": "commissioning",
+        "counts": True,
+        "state": "ended",
+        "withheld": True,
+        "scenarios": [scenario | counts],
+    }
+    client = MagicMock()
+    client.post.return_value = client.get.return_value = held
+    mock_get_client.return_value = client
+    named = ["--campaign", "cmp_1", "--increment", "prop_1"]
+
+    asked = runner.invoke(
+        app, ["scenarios", "plays", "evaluate", *_played(tmp_path, _SCENARIO), *named]
+    )
+    read = runner.invoke(app, ["scenarios", "plays", "evaluation", "hev-1"])
+
+    assert (asked.exit_code, read.exit_code) == (0, 0), asked.output + read.output
+    sent = client.post.call_args.kwargs["json"]
+    document = json.loads(_SCENARIO)
+    assert sent["scenarios"] == [document]
+    assert sent["set_digest"] == play_set_of("prj-one", [document]).digest
+    assert (sent["campaign_id"], sent["increment_id"], sent["commit"]) == ("cmp_1", "prop_1", None)
+    assert "HELD-OUT-VALUE" not in asked.output
+    assert "until the Campaign has ended" in read.output
+
+
+@patch("squadops.cli.commands.scenarios._get_client")
+def test_a_scenario_is_checked_where_it_is_and_why_it_cant_be_read_is_sent_nowhere(
+    mock_get_client, tmp_path
+):
+    """Bug caught: the only account of an unreadable scenario coming from the runtime, which would
+    have to be sent what the refusal quotes."""
+    checked = runner.invoke(
+        app, ["scenarios", "plays", "check", "--file", _played(tmp_path, _SCENARIO)[-1]]
+    )
+
+    assert checked.exit_code == 1
+    mock_get_client.assert_not_called()

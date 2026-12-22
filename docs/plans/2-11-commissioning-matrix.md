@@ -1,7 +1,9 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 6, 2026-12-20. Both halves: SquadOps's, with the worker's host read, and the
-operator's, from its readings of 2026-12-16.** Nothing here is decided: the gate (§7) is the owner's.
+**Status: DRAFT, revision 11, 2026-12-21. Both halves: SquadOps's, with the worker's host read, and the
+operator's, from its readings of 2026-12-16. Each of the gate's six items has its recommendation (§7).**
+The owner approved the gate's items 4 to 6 as written on 2026-12-21, and items 1 and 2 the same day after an outside
+review, with corrections. Item 3 waits for one ruling, on who may publish a release.
 
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
   reading of its code for rows 7, 21 and 22, the two designs' paths, the held-out sweep, and the lanes' draft
@@ -19,6 +21,24 @@ operator's, from its readings of 2026-12-16.** Nothing here is decided: the gate
   review in the operator's repository, as its pull request 69. Revision 6 also adds a **Since revision 5** field
   to each row this side's changes moved, the crew's ruling latency beside §5's, the operator's half of the gate's
   item 6 (§7.4), and §9, where the two halves disagree.
+
+- **Revision 7** (2026-12-20) completes the gate's item 1 with the worker's lifecycle design (#3533, the MacBook
+  lane's), and records the one seam between it and the deploy route's design, closed on the route's side (§7).
+  It recommends where revision 6's three new findings go (§8). Read from main at `ec013a1f` and the worker's
+  design at `0a30ba27` (#3637).
+
+- **Revision 8** (2026-12-21) records the owner's approval of the gate's items 4 to 6, and that items 1 to 3 go to
+  an outside review before the owner rules on them (§7). It also takes the deploy route's design as revised that
+  day, for what a rollback returns to and when a deploy gives the box back.
+
+- **Revision 9** (2026-12-21) takes the outside review of items 1 to 3 (§7). It gives item 3 a design of its own, in
+  place of §7.1's table. Items 4 to 6 are unchanged.
+
+- **Revision 11** (2026-12-21) reads rows 6 and 23 again after #3644, and adds model use to §5's baselines. It corrects
+  §5, which said the registry held no token counts. No ruling changes.
+
+- **Revision 10** (2026-12-21) records the owner's rulings on items 1 to 3 (§7), after a second outside review of the
+  revised packet. The corrections the owner asked for are in the four designs.
 
 - **Revision 4** adds what #2760 found about the crew's clients, read by the operator-repository lane from its
   code on 2026-12-10: one role to remove (row 21) and where the clients' definitions and keys are kept (row 14).
@@ -69,7 +89,7 @@ read-only limits forbade, and is not called working; **not certified** is a gran
 | 3 | Check the deployed revisions | SquadOps | **Yes**, for the deploy record | Graduation | #3532 | foundation | partial |
 | 4 | Check model, worker and environment availability | SquadOps | **Yes**, for the worker's window | C | #3533 | guided | no operator reading |
 | 5 | Create and launch an approved Campaign | SquadOps | No | A | #3525 (closed) | independent | not exercised |
-| 6 | Monitor cycles, tasks, gates and evidence | SquadOps | **Yes**, for a play's state and every log | Graduation; C first | #3536 | guided | served surfaces work; partial |
+| 6 | Monitor cycles, tasks, gates and evidence | SquadOps | **Yes**, for a container's log and the worker's | Graduation; C first | #3536 | guided | served surfaces work; partial |
 | 7 | Approve, return or reject a proposal | none | No | No | none | independent | not exercised |
 | 8 | Handle retries, repairs and recoverable failures | SquadOps | **Yes**, for the tool's own failures | C | #3536, #3533 | guided | partial |
 | 9 | Pause, resume and abort | none | No | No | none | independent | not exercised |
@@ -196,7 +216,7 @@ can be read by no operator role.
 | Accountable | The Spark lane |
 | Stage | Guided: the crew monitors what the routes serve, and a lane reads the rest |
 | Operator side | **The served surfaces work; partial overall.** Through the evidence client: status, progress, the control log, the ledger, escalations, the cycle, the run, checkpoints, the artifact list, and artifact bytes whose hashes match. `progress` says the current task isn't exposed. Gap: task state and logs (#3536) |
-| Since revision 5 | `docs/ops/evidence_sources.md` (2026-12-10, after the reading) lists every evidence source a diagnosis reads, with the route or command for each. The routes are still #3536's |
+| Since revision 5 | `docs/ops/evidence_sources.md` (2026-12-10, after the reading) lists every evidence source a diagnosis reads, with the route or command for each. #3644 (2026-12-21) serves a cycle's plays (each one's state, claims, result and evidence), its tasks with the one running now, and a Campaign's model use, all to scopes the triage role holds. **A container's log is still read from a shell:** it can carry held-out detail, so its route waits for the reviewing scope (#3534). The crew's client hasn't read the new routes yet |
 
 ### Row 7. Approve, return or reject a proposal
 
@@ -376,13 +396,13 @@ can be read by no operator role.
 | Identity | The crew has separate implementing and reviewing identities. The lanes share one account, so no review of theirs is recorded at all |
 | Needs a lane today | **Yes:** nothing requires a review, and an implementing identity with write access could merge a green pull request |
 | Live reading | The protection, read through the API. The crew's identities' access to this repository isn't probed: it is read from the repository's settings at the gate |
-| Remediation | #3538: a review by an identity that didn't write the change, bound to the exact commit, and who may merge. The settings are the owner's |
+| Remediation | #3538: a review by an identity that didn't write the change, bound to the exact commit, and who may merge. The design is `docs/plans/2-11-change-control-design.md`. The settings are the owner's |
 | Closed when | Rung 1 merges with a recorded review by the reviewing identity on the merged commit, and a push after the review is shown to void it |
 | Blocks | Rung 1 |
 | Accountable | The owner (the settings); the Spark lane (what the checks read) |
 | Stage | Foundation |
 | Operator side | **Refused in part.** GitHub answered 403 ("Resource not accessible by integration") to the App's read of branch protection. The repository and issue reads worked. Gap: protection is read under the owner's account. Both sides agree |
-| Since revision 5 | Main's protection, read again on 2026-12-20 under the owner's account: unchanged. Five required checks, no required review, a stale review not dismissed, no approval of the last push required, nobody restricted from merging, admins included, no code-owners file |
+| Since revision 5 | Main's protection, read again on 2026-12-20 under the owner's account: unchanged. Five required checks, no required review, a stale review not dismissed, no approval of the last push required, nobody restricted from merging, admins included, no code-owners file. **Read on 2026-12-21:** six Apps are installed on the organization, and five hold the write access that merging needs |
 
 ### Row 18. Deploy and roll back
 
@@ -417,7 +437,7 @@ remediation, #3532.
 | Identity | A shell on the host, today |
 | Needs a lane today | **Yes** |
 | Live reading | The worker stopped at the 2.10.0 cut and has stayed stopped: `health: offline` on 2026-12-10. **On its host** (the MacBook lane's reading): the service definition is installed and not loaded, and its settings are an older copy with no window. A play under a locked screen has not been tried since the idle lock was turned off on 2026-11-19. While a person uses the machine a play is refused, by design, and the refusal reaches the runtime. **A worker that stops tells the runtime nothing,** so a deliberate stop reads the same as a crash or a lost connection |
-| Remediation | #3533 for the worker. #3545 for the engine after a reboot. Switching engines stays a privileged act, and the gate says whose |
+| Remediation | #3533 for the worker, with its design in `docs/plans/2-11-worker-lifecycle-design.md`. #3545 for the engine after a reboot. Switching engines stays a privileged act, and the gate says whose |
 | Closed when | The worker returns after its host's reboot, with the host locked and with a person using it, and takes a play, with no session of a lane's open |
 | Blocks | Graduation |
 | Accountable | The MacBook lane (the worker); the Spark lane (the engine) |
@@ -474,7 +494,7 @@ remediation, #3532.
 | Accountable | The Spark lane |
 | Stage | Foundation |
 | Operator side | **Partial.** The artifact list, and complete bytes whose SHA-256 match, through the evidence client. No logs. Gap: #3536 |
-| Since revision 5 | `docs/ops/evidence_sources.md`, as in row 6 |
+| Since revision 5 | `docs/ops/evidence_sources.md`, and #3644's routes, as in row 6 |
 
 ### Row 24. Durable recovery of the crew's context
 
@@ -550,9 +570,25 @@ supervision for the most part. None is a bound: the gate sets those.
 
 **A play:** 316 settled since 2026-11-28, half inside 83 seconds, nine in ten inside 98.
 
+**Model use, the same Campaigns** (read 2026-12-21; tokens are prompt and completion together, every cycle a Campaign
+launched counted):
+
+| product kind | how it ended | Campaigns | accepted increments | model calls | tokens | tokens per accepted increment |
+|---|---|---|---|---|---|---|
+| played | success | 30 | 39 | 598 | 10.55 M | 270 k |
+| played | aborted | 29 | 9 | 652 | 10.13 M | 1.13 M |
+| played | failure | 5 | 1 | 312 | 4.73 M | 4.73 M |
+| web | success | 8 | 38 | 882 | 7.34 M | 193 k |
+| web | aborted | 23 | 17 | 719 | 7.80 M | 459 k |
+| web | failure | 5 | 6 | 365 | 4.23 M | 705 k |
+
+- **This corrects the reading of 2026-12-10,** which said the squad's token counts weren't in the registry. Each run's
+  stored summary holds them (SIP-0108 §4.1), and every run counted here has one. Since #3644 a route serves a
+  Campaign's total.
+- **It is the squad's own model on the box,** so no provider's money. §7.2's row stands as approved: no bound until
+  exercise A is read.
+
 **What has no baseline, and why:**
-- **Model consumption per accepted outcome.** The squad's token counts are in the observability service, not in
-  the registry, and no route serves a Campaign's total. It is one of #3536's reads.
 - **The crew's own spending.** It is read by the owner from the providers' records, as the plan says. The
   operator's accounting of what it reserved is in §7.4, and it isn't a provider's bill.
 - **The crew's review latency on an engineering change.** No such review has happened. Rung 1 is the first
@@ -565,7 +601,7 @@ supervision for the most part. None is a bound: the gate sets those.
 |---|---|
 | The commissioning's size and cost against the owner's ceiling | Both sides, once the exercises' scopes are ruled |
 
-**No longer owed:** the operator's half of every row (revision 6, from the crew's readings of 2026-12-16); the
+**No longer owed:** the worker's lifecycle design (revision 7, §7); the operator's half of every row (revision 6, from the crew's readings of 2026-12-16); the
 crew's ruling latency, its cost per ruling and per hour, an estimate for A and its Campaigns' count (revision 6,
 from the operator's second comment, §5 and §7.4); the operator side's reading again of the rows this side's
 changes moved (2026-12-20): row 3 waits for the record's route (#3532), row 7's ruling client needs no change and
@@ -581,35 +617,77 @@ recommendation (the plan's §1).
 
 | # | decision | where the recommendation is | ready |
 |---|---|---|---|
-| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, ten rows. The worker's lifecycle is #3533, the MacBook lane's | The route: yes. The worker's lifecycle: owed |
-| 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, twelve rows. Both designs took the operator-repository lane's reading from the crew's side on 2026-12-10 | Yes |
-| 3 | The crew's identities on this repository, and main's protection | §7.1 below | A draft: the settings are the owner's |
-| 4 | The scorecard's bounds | §7.2 below | A draft: three bounds have no baseline yet |
-| 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | A draft. Both items it promotes closed on 2026-12-12 |
-| 6 | Size and cost against the owner's ceiling | §7.4 below, both halves | A draft, with the crew's figures. A provider's bill stays the owner's reading |
+| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, twelve rows, and `docs/plans/2-11-worker-lifecycle-design.md` §5, thirteen rows. Both revised 2026-12-21 | **Approved** by the owner, 2026-12-21, each with one correction, made the same day |
+| 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, fifteen rows, revised 2026-12-21. It and the deploy route's design took the operator-repository lane's reading from the crew's side on 2026-12-10 | **Approved** by the owner, 2026-12-21, on two acceptance conditions |
+| 3 | The crew's identities on this repository, and main's protection | `docs/plans/2-11-change-control-design.md` §5, eleven rows, and §7.1 below | **Pending one ruling:** release authority (that design's §2.7). The lanes' own merges are ruled |
+| 4 | The scorecard's bounds | §7.2 below | **Approved** by the owner, 2026-12-21. Three bounds have no baseline yet |
+| 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | **Approved** by the owner, 2026-12-21. Both items it promotes closed on 2026-12-12 |
+| 6 | Size and cost against the owner's ceiling | §7.4 below, both halves | **Approved** by the owner, 2026-12-21, on the crew's figures. A provider's bill stays the owner's reading |
 
-### 7.1 Item 3, drafted: who may review and who may merge
+**What the owner ruled on 2026-12-21** (revision 8). The lane recommended an outside review of items 1 to 3, because no
+one but the lanes and the operator's side had read those designs, and asked whether the owner approved items 4 to 6 as
+written and wanted the deploy design fixed and a review packet posted. The owner: "yes, fix the deploy design and post
+the review packet."
+- **Items 4 to 6 stand as §7.2 to §7.4 give them.** The groundwork exercise A needs may start on them (#3536).
+- **Items 1 to 3 went to the review,** which asked for changes (below). The owner then ruled on the revised designs.
+- **§8's three placements weren't in the question,** so they stay recommendations. Revision 9 adds one: #3642, the
+  workflow server and Redis answering with no credential, before exercise C's separation is read. **The owner has since
+  made that one a condition** (below).
 
-**Read on 2026-12-10:** main asks for five checks and no review, keeps an approval after a later push, and
-restricts nobody from merging. The lanes work under the owner's account.
+**What the owner ruled on items 1 to 3** (revision 10; 2026-12-21, in the Spark session, after a second outside review of
+the packet at `be435471`):
 
-**Recommended:**
+| the ruling | what follows |
+|---|---|
+| "Approve the revised deploy and rollback design", with quiescence kept through the whole of a recovery and writers kept from reconnecting | `sips/proposed/SIP-Deploy-Route.md` §3.5 |
+| "Approve the worker lifecycle", with a fresh signed decision read immediately before a prepared revision starts | `docs/plans/2-11-worker-lifecycle-design.md` §2.2, tested in §2.5 |
+| "Approve held-out evaluation", with #3642 closed before exercise C's separation is accepted, and standalone evaluations shown to be no way round the limits | `docs/plans/2-11-held-out-evaluation-design.md` §4.6 and §5 |
+| "Change control remains pending one focused correction": who may tag, publish and manage releases | `docs/plans/2-11-change-control-design.md` §2.7. Its one decision is with the owner |
+| Lanes may merge their own pull requests on unprotected paths, under separate identities, with every required check, until the handover. This doesn't pass to the operator's crew | That design's §5, row 3 |
+| A rollback that preserves the database needs no fresh authorization | The deploy route's §3.4, as it stands |
+| Exercise C's fresh set is written by the owner, or by an independent person the owner designates | The held-out design's §4.1, as it stands |
 
-| setting | value | why |
+- **"Proceed with the approved design groundwork."** Items 1 and 2 may be built, in the plan's order.
+- **"Repository and host settings still require my explicit authorization."** Each one is asked for when it is reached.
+
+**Where item 1's two designs meet** (revision 9). The deploy service signs a decision: the revision, its record, its
+verification and a number that only rises (the deploy route's §3.9). The worker's launcher follows that and nothing
+else (the worker's design, §2.2). Revision 7 had the worker read `GET /health/deploy`, which anyone on the network path
+could have answered. That read stays, for people and for the operator's client. The worker keeps its one scope,
+`workers:serve`.
+
+**What the outside review found** (2026-12-21; each finding and its answer are in the packet on #3531):
+
+| item | verdict | what changed in the designs |
 |---|---|---|
-| The crew's implementing identity | No write access. It works from a fork | An identity that can't push to the repository can't merge, whatever a check misses |
-| The crew's reviewing identity | The least access under which its approval counts | A review by an identity that didn't write the change, on the record |
-| A pull request from the crew | Needs that approval on its last commit, and a later push voids it | The review is bound to the exact commit |
-| Who updates main | The owner's account alone, through the ladder and exercise D | The plan's D10: the owner approves each merge until graduation |
-| The lanes' own pull requests | Unchanged until the handover: the owner's account merges on green | The lanes can't review each other on the record, and the plan doesn't ask them to |
-| Changes to the checks, the workflows, the auth code and the deploy route | The owner's approval always, by a code-owners entry | These are what the other settings stand on |
-| Workflows may open pull requests ("Allow GitHub Actions to create and approve pull requests") | On. Read off on 2026-12-10 | #3526: the weekly dependency refresh pushes a branch and waits for someone to open it, and 13 went unopened in three months. With the setting on, the workflow opens the pull request and starts CI on it. It gives a workflow no way to merge: main's checks and the rows above still hold |
+| 1, deploy | Changes requested | A restore needs the owner's authorization each time. Nothing may be writing before a rollback begins. Images are kept by id. What decides a verification sits outside the candidate. A hung or interrupted deploy reads overdue. A rehearsal is authorized and isolated |
+| 1, worker | Changes requested | The signed decision above. An older revision only on a rollback's own decision. A launcher no deploy replaces, which puts the last worker back when a new one fails. A deploy read before its verification is read again. Studio work is refused while the revisions differ |
+| 2 | Approve with changes | Only an evaluation bound to the Campaign's accepted increment counts. The plays that count are capped. The purge stays the owner's. Exercise C needs a new set by an independent author. The separation is shown on eight named places |
+| 3 | Changes requested | §7.1 |
+
+**Two lines of the adopted plan changed with the approval** (`docs/plans/2-11-0-plan.md` §5): a rollback that restores a
+backup needs a fresh approval, and the evidence purge stays the owner's.
+
+### 7.1 Item 3: who may change this repository, and what checks them
+
+**The design is `docs/plans/2-11-change-control-design.md`** (revision 9). It replaces the table that stood here, which
+leaned on a fork, a code-owners file and a setting that lets workflows open pull requests. In short:
+
+| what | recommended |
+|---|---|
+| Identities | One for each lane, those the crew has, and the owner's account used by the owner alone |
+| What decides | One required check from its own App, on the exact commit: who wrote it, who pushed it, which paths, and which reviews. It can't merge, and its code, policy and key are where only the owner can write |
+| A crew pull request | The reviewing identity's approval and the owner's, on the exact commit |
+| A lane's pull request | The lane's to merge under its own identity until the handover, and the owner's approval on a protected path (ruled, 2026-12-21) |
+| Who may update main | The owner, and the lanes until the handover. No App of the operator's, no vendor's App and no workflow |
+| Who may tag and publish a release | **The owner alone.** Tags by a ruleset, and official releases from a repository only the owner can write to, because GitHub can't keep a release from an identity that can push a branch. **The owner's to rule** |
+| Workflows opening pull requests | Off, as it is. #3526 is met by an issue and the crew's own identity |
+| Before anything changes here | The permissions and the refusals are shown on a scratch repository |
 
 - **It is read live at rung 1:** a push after the review is shown to void it, and the implementing identity is
-  shown unable to merge. Nobody probes it before then.
-- **Who may move a SIP's status** is the same decision: the maintainer flag enforces nothing (row 16).
+  shown unable to merge. Nobody probes it here before then.
 
-### 7.2 Item 4, drafted: the scorecard's bounds
+### 7.2 Item 4, approved 2026-12-21: the scorecard's bounds
 
 Each is set from §5's baseline, or it is named as having none.
 
@@ -619,10 +697,10 @@ Each is set from §5's baseline, or it is named as having none.
 | Hours of the box per accepted increment | No more than twice the successful baseline for the product's kind: 1.1 hours played, 1.3 hours web | 0.55 and 0.67 hours in the record |
 | A play | Nine in ten inside 2 minutes | Nine in ten inside 98 seconds |
 | Review latency on an engineering change | **No bound yet.** Read on rungs 1 to 3, and set at the 2.11.0 floor | No such review has happened |
-| Model consumption per accepted outcome | **No bound yet.** Read in exercise A, once a Campaign's total is served (#3536) | Not in the registry |
+| Model consumption per accepted outcome | **No bound yet.** Read in exercise A, once a Campaign's total is served (#3536) | Not in the registry. (It is: §5's model use, read 2026-12-21, after this was approved) |
 | The crew's spending | The owner's ceiling, read by the owner | The plan |
 
-### 7.3 Item 5, drafted: the exercises' scopes
+### 7.3 Item 5, approved 2026-12-21: the exercises' scopes
 
 | exercise | recommended scope | why |
 |---|---|---|
@@ -724,6 +802,15 @@ one closing analysis and no intervention:
 - **Eight gaps had no issue and now do:** #3545 to #3549, #3552, #3554 and #3557. Revision 6 adds three: the
   artifact vault's backup (#3627, rows 14 and 18), Node 20 outside the evaluator (#3631, row 25) and the reclaim's
   cap on the build cache (#3634, row 22).
+- **Where revision 7 recommends those three go** (the gate places them, with its item 5):
+  - **#3627, the vault's backup:** with the deploy route's build (step 6). A backup the nightly timer takes is a
+    host schedule, so it waits for the owner's outside review, and no exercise depends on it.
+  - **#3631, Node 20 outside the evaluator:** the console's build moves to the evaluator's Node 24 (#3638). The
+    dev, qa and sandbox images' Node is what a product's build check runs on, so moving it is a change to the
+    measured environment: before exercise B's pre-registration, with a replay on stored rounds of a web
+    product. B is the first exercise on a web product.
+  - **#3634, the reclaim's cap:** fixed in #3636, which waits for the owner's outside review, as a host script
+    a timer runs. No exercise depends on it.
 - **The operator's half calls no row done from its side.** Row 6's served surfaces work through its evidence
   client. The six writes its read-only limits forbade are first proved in the exercises.
 

@@ -34,6 +34,7 @@ from squadops.api.campaign_schemas import (
     CampaignContributionRequest,
     CampaignCreateRequest,
     CampaignGoalsDTO,
+    CampaignModelUseResponse,
     CampaignObjectiveDTO,
     CampaignPolicyDTO,
     CampaignResponse,
@@ -42,6 +43,7 @@ from squadops.api.campaign_schemas import (
     ControlLogEntryResponse,
     ControlRequest,
     ControlResultResponse,
+    CycleModelUseResponse,
     EquipmentTransitionRequest,
     EscalationAnswerRequest,
     EscalationResponse,
@@ -51,6 +53,7 @@ from squadops.api.campaign_schemas import (
     LeaseResponse,
     LeaseResultResponse,
     LedgerEntryResponse,
+    ModelUseDTO,
     PackageDigestResponse,
     PackageMaterializedResponse,
     ResumeRequest,
@@ -126,6 +129,7 @@ from squadops.campaigns.launch_blocking import (
 )
 from squadops.campaigns.launch_requests import start_transition
 from squadops.campaigns.ledger import ledger
+from squadops.campaigns.model_use import campaign_model_use, summed
 from squadops.campaigns.models import (
     Campaign,
     CampaignDefinition,
@@ -158,6 +162,7 @@ from squadops.campaigns.repository_backed import creation_refusal
 from squadops.campaigns.review_push import ReviewPushRefused, push_review
 from squadops.capabilities.skillsets import packaged_skillsets
 from squadops.cycles.gate_attribution import compose_decided_by
+from squadops.cycles.llm_usage import UsageTotals
 from squadops.cycles.models import (
     CycleStatus,
     GoalSetNotFoundError,
@@ -1516,6 +1521,38 @@ async def _repository_backed(request: Request, campaign_id: str) -> bool:
     except ProjectNotFoundError:
         return False
     return project.source is not None
+
+
+@router.get("/{campaign_id}/model-use")
+async def read_model_use(
+    request: Request,
+    campaign_id: str,
+    identity: Identity | None = Depends(require_scopes(Scope.CAMPAIGNS_READ)),
+) -> CampaignModelUseResponse:
+    """The calls and tokens the Campaign's cycles have used so far, as its budget counts them."""
+
+    intents = await _registry(request).launch_intents(campaign_id)
+    cycles = await campaign_model_use(intents, get_cycle_registry(request))
+    by_type = summed(cycles)
+    return CampaignModelUseResponse(
+        campaign_id=campaign_id,
+        total=_model_use(sum(by_type.values(), UsageTotals())),
+        by_task_type={task_type: _model_use(by_type[task_type]) for task_type in sorted(by_type)},
+        cycles=[
+            CycleModelUseResponse(
+                cycle_id=used.cycle_id,
+                cycle_kind=used.kind.value,
+                total=_model_use(used.total),
+                runs_without_a_record=list(used.runs_without_a_record),
+                tasks_unreported=used.tasks_unreported,
+            )
+            for used in cycles
+        ],
+    )
+
+
+def _model_use(totals: UsageTotals) -> ModelUseDTO:
+    return ModelUseDTO(**dataclasses.asdict(totals))
 
 
 @router.post("/{campaign_id}/package")

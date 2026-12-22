@@ -24,6 +24,7 @@ ROLE_PURPOSE: dict[str, str] = {
     Role.WORKER: "A remote-execution worker's service identity.",
     Role.CAMPAIGN_SUPERVISOR: "A Campaign's supervisor (SIP-0109 §13).",
     Role.CAMPAIGN_TRIAGE: "A Campaign's triage reader (#1719).",
+    Role.OUTCOME_REVIEWER: "A held-out evaluation's reviewer (SIP-0113 §10ag).",
 }
 
 

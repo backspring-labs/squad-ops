@@ -83,6 +83,7 @@ from squadops.campaigns.increment_tree import (
 )
 from squadops.campaigns.launch_requests import CONTINUED_KEYS, bound_launch, increment_launch
 from squadops.campaigns.ledger import STOPPED_FOR_ITEM_KEY
+from squadops.campaigns.model_use import campaign_model_use
 from squadops.campaigns.models import (
     AcceptedTree,
     Campaign,
@@ -2542,15 +2543,8 @@ class CampaignProgress:
         )
 
     async def _launched_cycles(self, campaign: Campaign) -> list[CycleRecord]:
-        records = []
-        for intent in await self._campaigns.launch_intents(campaign.campaign_id):
-            if intent.state is not LaunchIntentState.LAUNCHED or not intent.cycle_id:
-                continue
-            tokens = 0
-            for run in await self._cycles.list_runs(intent.cycle_id):
-                summary = await self._cycles.get_run_loop_summary(run.run_id)
-                if summary is not None:
-                    totals = summary.usage.total
-                    tokens += totals.prompt_tokens + totals.completion_tokens
-            records.append(CycleRecord(intent.cycle_kind, tokens))
-        return records
+        intents = await self._campaigns.launch_intents(campaign.campaign_id)
+        return [
+            CycleRecord(used.kind, used.total.prompt_tokens + used.total.completion_tokens)
+            for used in await campaign_model_use(intents, self._cycles)
+        ]

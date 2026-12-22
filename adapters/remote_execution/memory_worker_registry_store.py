@@ -6,13 +6,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from squadops.ports.remote_execution import WorkerRegistryStorePort, WorkerRegistryTransaction
 from squadops.remote_execution.workers import (
     Attempt,
     OperationState,
+    OperationSummary,
     QueuedOperation,
     RecordedRefusal,
     ServedOperation,
@@ -105,6 +106,21 @@ class _MemoryTransaction(WorkerRegistryTransaction):
         ]
         return sorted(owned, key=lambda o: (o.created_at, o.operation_id))
 
+    async def settled_operations_owned(self, key: str, value: str) -> list[QueuedOperation]:
+        owned = [
+            o
+            for o in self._rows.operations.values()
+            if o.origin.get(key) == value and o.state is OperationState.SETTLED
+        ]
+        return sorted(owned, key=lambda o: (o.created_at, o.operation_id))
+
+    async def operations_owned(
+        self, key: str, value: str, *, limit: int, offset: int
+    ) -> list[OperationSummary]:
+        owned = [o for o in self._rows.operations.values() if o.origin.get(key) == value]
+        owned.sort(key=lambda o: (o.created_at, o.operation_id), reverse=True)
+        return [OperationSummary.of(o) for o in owned[offset : offset + limit]]
+
     async def owner_cancelled_at(self, key: str, value: str) -> datetime | None:
         return self._rows.cancelled_owners.get((key, value))
 
@@ -112,7 +128,14 @@ class _MemoryTransaction(WorkerRegistryTransaction):
         self._rows.cancelled_owners.setdefault((key, value), at)
 
     async def save_operation(self, operation: QueuedOperation) -> None:
+        held = self._rows.operations.get(operation.operation_id)
+        if held is not None:  # as Postgres: a saved operation keeps the request it was queued with
+            operation = replace(operation, request=held.request)
         self._rows.operations[operation.operation_id] = operation
+
+    async def replace_request(self, operation: QueuedOperation) -> None:
+        held = self._rows.operations[operation.operation_id]
+        self._rows.operations[operation.operation_id] = replace(held, request=operation.request)
 
     async def attempt(self, operation_id: str, attempt: int) -> Attempt | None:
         return self._rows.attempts.get((operation_id, attempt))

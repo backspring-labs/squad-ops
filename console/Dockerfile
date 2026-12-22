@@ -19,14 +19,16 @@ RUN set -e && \
     git rev-parse HEAD > /continuum/.resolved_sha
 
 # ── Stage 1: Build SvelteKit shell ───────────────────────────────────────────
-FROM node:20-slim AS shell-builder
+# Both Node stages build on the evaluator's base, by release and digest: node:20-slim was a moving tag on a
+# release past its end of life (#3631). test_console_image.py keeps the stages and CI's plugin build on it.
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS shell-builder
 
 COPY --from=continuum-source /continuum/web /build/web
 WORKDIR /build/web
 RUN --mount=type=cache,target=/root/.npm npm ci && npm run build
 
 # ── Stage 2: Build plugin UIs ────────────────────────────────────────────────
-FROM node:20-slim AS plugin-builder
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS plugin-builder
 
 # Copy all plugin UI directories
 COPY console/continuum-plugins/ /plugins-src/

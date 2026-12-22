@@ -29,8 +29,21 @@ HELD_OUT = ("squadops.scenarios", "squadops.ports.scenarios", "adapters.scenario
 #: The held-out tables: a suite's content, steps included, and each campaign's pin
 #: (``1900_scenario_suites.sql``); and a page scenario's evidence, whose screenshot shows a step's
 #: values (``1970_scenario_evidence.sql``, SIP-0113 §10p ruling 9).
-HELD_OUT_TABLES = ("scenario_suites", "campaign_scenario_suites", "scenario_evidence")
-_HELD_OUT_MIGRATIONS = ("1900_scenario_suites.sql", "1970_scenario_evidence.sql")
+HELD_OUT_TABLES = (
+    "scenario_suites",
+    "campaign_scenario_suites",
+    "scenario_evidence",
+    "scenario_play_sets",
+    "scenario_play_approvals",
+    "scenario_play_evaluations",
+    "scenario_held_out_plays",
+)
+_HELD_OUT_MIGRATIONS = (
+    "1900_scenario_suites.sql",
+    "1970_scenario_evidence.sql",
+    "1991_scenario_play_sets.sql",
+    "1992_scenario_play_evaluations.sql",
+)
 
 
 def _imports(path: Path) -> set[str]:
@@ -139,7 +152,7 @@ def test_the_compose_guard_reads_every_agent_and_the_runtime_apis_credential():
     assert "postgresql://" in _environment(runtime)["SQUADOPS__DB__URL"]
 
 
-#: SIP-0113 §10p ruling 8: the one reader of a page scenario's evidence, under scenarios:approve.
+#: SIP-0113 §10p ruling 8: the one reader of a page scenario's evidence, under scenarios:review.
 _EVIDENCE_READERS = {("src/squadops/api/routes/scenarios.py", "get_evidence")}
 
 

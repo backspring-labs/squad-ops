@@ -26,6 +26,7 @@ from squadops.cycles.skillset_content import (
     skills_input,
 )
 from squadops.cycles.skillset_coverage import Assignment
+from squadops.remote_execution.scenario import ScenarioVocabulary
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,22 @@ def task_equipment(
         _vocabulary(catalog, vocabulary_skillset, contracts) if vocabulary_skillset else None
     )
     return TaskEquipment(skills=skills, scenario_vocabulary=vocabulary)
+
+
+def supplied_vocabulary(
+    catalog: Mapping[str, Skillset], skillset: str, contract: str
+) -> ScenarioVocabulary:
+    """The scenario vocabulary ``skillset`` holds for ``contract``, as a cycle that kept it would
+    read it. Raises ``ValueError`` when it holds none."""
+    held = _held(catalog, skillset)
+    document = kept_document(
+        [Assignment(held.roles[0], "", held.id, held.version, held.digest)], catalog
+    )
+    record = {"offered": [{"skillset": held.id, "contract": contract}]}
+    vocabulary = scenario_vocabulary_for(document, record, contract)
+    if vocabulary is None:
+        raise ValueError(f"skillset {skillset} holds no scenario vocabulary for {contract}")
+    return vocabulary
 
 
 def _held(catalog: Mapping[str, Skillset], skillset: str) -> Skillset:

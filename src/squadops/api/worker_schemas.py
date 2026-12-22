@@ -127,6 +127,91 @@ class RemoteOperationResponse(BaseModel):
     lease_seconds: float
 
 
+class PlaySummaryResponse(BaseModel):
+    """One of a cycle's remote operations, without its bulk (#3536)."""
+
+    operation_id: str
+    task_id: str
+    provider: str
+    operation: str
+    #: The revision of the candidate tree it verified.
+    source_revision: str
+    scenario_id: str
+    scenario_digest: str
+    #: ``queued``, ``claimed`` or ``settled``.
+    state: str
+    attempt: int
+    max_attempts: int
+    cancel_requested: bool
+    created_at: datetime
+    settled_at: datetime | None
+    #: ``completed``, ``not_executed`` or ``interrupted``, once it is settled.
+    status: str | None
+    #: Why it didn't complete, or ``""``.
+    reason: str
+    #: How many of its assertions had each outcome, once it is settled.
+    outcomes: dict[str, int]
+
+
+class PlayAttemptDTO(BaseModel):
+    """One claim of a play. The session and lease ids are the worker's, and are left out."""
+
+    attempt: int
+    worker_id: str
+    claimed_at: datetime
+    ended_at: datetime | None
+    #: ``accepted``, ``expired`` or ``cancelled``, once it has ended.
+    outcome: str | None
+
+
+class PlayRefusalDTO(BaseModel):
+    attempt: int
+    refusal: str
+    received_at: datetime
+
+
+class PlayEvidenceDTO(BaseModel):
+    """One evidence item, by name. Its bytes are the ``/evidence/{name}`` route's."""
+
+    name: str
+    media_type: str
+    size_bytes: int
+    #: Of the bytes the evidence route returns.
+    sha256: str
+
+
+class PlayResultDTO(BaseModel):
+    """A result as ``wire.result_to_wire`` writes it, its evidence by name."""
+
+    status: str
+    reason: str
+    #: Each assertion's id, outcome, and expected and observed value.
+    records: list[dict[str, Any]]
+    #: The errors its provider read in the tool's log, each in a file of the candidate.
+    script_errors: list[dict[str, Any]]
+    evidence: list[PlayEvidenceDTO]
+    provider_version: str
+    ran_with: dict[str, str]
+    #: The worker's tool couldn't run it, and nothing about the candidate was learned.
+    tool_unready: bool
+
+
+class PlayResponse(PlaySummaryResponse):
+    """One of a cycle's remote operations, whole except for the candidate's files."""
+
+    #: Where it ran: ``agent``, ``sandbox`` or ``worker``.
+    location: str
+    #: The assertion its criterion names. Every other one is a precondition.
+    named_assertion: str
+    #: The scenario's declaration, as frozen.
+    scenario: str
+    attempts: list[PlayAttemptDTO]
+    refusals: list[PlayRefusalDTO]
+    result: PlayResultDTO | None
+    #: What a worker returned after the play was asked to stop: kept, and no evidence.
+    late_result: PlayResultDTO | None
+
+
 class HeldOperationDTO(BaseModel):
     """An operation a session holds (#3047). Its lease id is the worker's to present, and is
     left out."""

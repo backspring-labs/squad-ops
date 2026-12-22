@@ -105,6 +105,10 @@ RAN_WITH_SERVED_BY = "served_by"
 #: that can't say leaves it out, and no two of its readings are then read as comparable.
 RAN_WITH_ENVIRONMENT = "environment"
 
+#: #3535 (SIP-0113 §10ak): how many assertions a play had recorded, established as each one is. A
+#: play that didn't complete can't return its records, and this is what is left of them.
+RAN_WITH_ASSERTIONS_RECORDED = "assertions_recorded"
+
 
 class AssertionOutcome(StrEnum):
     """One assertion's result (R3.7)."""

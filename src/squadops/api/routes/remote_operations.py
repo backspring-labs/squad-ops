@@ -13,6 +13,8 @@ runs the operation. These routes are how the one's request reaches the other's q
 Every route needs ``operations:request``, which the agent role alone holds. A worker's role
 doesn't, so a worker can't queue work for itself, and no person's role does.
 
+A person reads a cycle's plays under the cycle (``routes/cycles/plays.py``, #3536).
+
 **Only the task's current send** (R5.6). A request names its task and the send of it (the
 dispatch id the runtime minted, #2932). Every route answers only while that send is the one the
 runtime's reply router is waiting on for the task. One client identity serves all of the squad's
@@ -42,6 +44,7 @@ from squadops.remote_execution.wire import (
     ERROR_OPERATION_NOT_FOUND,
     ERROR_OWNER_CANCELLED,
     ERROR_OWNER_MISSING,
+    ERROR_OWNER_NOT_YOURS,
     ERROR_OWNER_UNKNOWN,
     ERROR_SEND_NOT_CURRENT,
     request_from_wire,
@@ -132,6 +135,8 @@ async def _current_operation(request: Request, operation_id: str) -> QueuedOpera
         operation = await _registry(request).operation(operation_id)
     except UnknownOperation:
         raise _unknown(operation_id) from None
+    if operation.held_out:  # #3535: an agent isn't told that a reviewer's play exists
+        raise _unknown(operation_id)
     _require_current(request, operation.request)
     return operation
 
@@ -192,6 +197,13 @@ async def create(
             "origin names whose operation it is: a cancel of its cycle has to reach it",
             {"defect": str(e)},
         ) from None
+    if owner.evaluation_id is not None:
+        # #3535: an evaluation's plays are the runtime's own to ask for, held out from every agent.
+        raise http_error(
+            403,
+            ERROR_OWNER_NOT_YOURS,
+            "origin names an evaluation, and only the runtime asks for an evaluation's plays",
+        )
     _require_current(request, operation_request)
     origin = await _owned_origin(request, body.origin, owner)
     identity = getattr(request.state, "identity", None)

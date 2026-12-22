@@ -130,6 +130,29 @@ class TestWorkerRoleScopes:
         )
 
 
+class TestReviewerRoleScopes:
+    def test_held_out_material_is_read_by_the_reviewer_and_the_owner_alone(self):
+        """SIP-0113 §10ah. Bug caught: the scope given to a role that builds or rules, which could
+        then read the steps its own work is evaluated by."""
+        holders = {role for role, scopes in ROLE_SCOPES.items() if Scope.SCENARIOS_REVIEW in scopes}
+        assert holders == {Role.ADMIN, Role.OUTCOME_REVIEWER}
+
+    def test_the_reviewer_reads_and_reviews_and_nothing_else(self):
+        """Bug caught: the reviewer able to approve its own suite, purge the evidence it is judged
+        by, draft what it evaluates with, or act on the work."""
+        assert ROLE_SCOPES[Role.OUTCOME_REVIEWER] == {
+            Scope.SCENARIOS_READ,
+            Scope.SCENARIOS_REVIEW,
+        }
+
+    @pytest.mark.parametrize("fname", _REALM_FILES)
+    def test_no_export_gives_the_reviewers_role_to_anyone(self, fname):
+        """The owner provisions its one holder. Bug caught: an export handing the role to a seeded
+        user or a service account on every deploy's realm sync."""
+        users = _load(fname).get("users", [])
+        assert [u["username"] for u in users if "outcome-reviewer" in u.get("realmRoles", [])] == []
+
+
 class TestAgentRoleScopes:
     def test_agent_role_implies_exactly_its_two_scopes(self):
         """The agent role must grant agents:write (or heartbeats 403) and

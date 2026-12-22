@@ -5,7 +5,11 @@
 - **draft** (``scenarios:draft``): the supervisor drafts a suite (the 2.4 plan's D2). The same
   content again is the same suite, so a retry replays;
 - **approve** (``scenarios:approve``, the owner alone): approve a suite before any campaign pins
-  it, and read its full content, steps included, to approve what was drafted.
+  it, and purge the evidence evaluations kept;
+- **review** (``scenarios:review``, the reviewing role and the owner): read a suite's full content,
+  steps included, and an evaluation's evidence (§10ah). A reviewer that also implements, or that
+  acted in the evaluation's Campaign, is refused (``scenarios.separation``), and every reviewing
+  act is audited.
 
 No squad agent's role holds any of these scopes, and nothing here supplies a squad task. A
 campaign pins its suite at creation (``campaigns.create_campaign``).
@@ -19,7 +23,7 @@ from fastapi import APIRouter, Depends, Request
 
 from squadops.api.errors import http_error
 from squadops.api.middleware.auth import require_scopes
-from squadops.api.runtime.deps import get_scenario_store
+from squadops.api.routes.reviewing import admit_reviewer, scenario_store
 from squadops.api.scenario_schemas import (
     EvidencePurgeRequest,
     EvidencePurgeResponse,
@@ -31,7 +35,6 @@ from squadops.api.scenario_schemas import (
     SurfaceDTO,
 )
 from squadops.auth.models import Identity, Scope
-from squadops.ports.scenarios import ScenarioStorePort
 from squadops.scenarios.models import ScenarioInvalid, SuiteRecord, parse_suite
 from squadops.scenarios.suites import SuiteRefused, approve_suite, draft_suite
 
@@ -44,13 +47,6 @@ _STATUS = {"SUITE_NOT_FOUND": 404, "SUITE_INVALID": 422}
 
 def _actor(identity: Identity | None) -> str:
     return identity.user_id if identity is not None else "system"
-
-
-def _store(request: Request) -> ScenarioStorePort:
-    store = get_scenario_store(request)
-    if store is None:
-        raise http_error(503, "SCENARIO_STORE_UNAVAILABLE", "the scenario store is not configured")
-    return store
 
 
 def _summary(record: SuiteRecord) -> SuiteSummaryResponse:
@@ -83,7 +79,7 @@ async def draft(
     try:
         suite = parse_suite(body.model_dump())
         record = await draft_suite(
-            _store(request), suite, actor=_actor(identity), at=datetime.now(UTC)
+            scenario_store(request), suite, actor=_actor(identity), at=datetime.now(UTC)
         )
     except ScenarioInvalid as e:
         raise http_error(422, "SUITE_INVALID", str(e)) from e
@@ -97,7 +93,7 @@ async def list_suites(
     request: Request,
     identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_READ)),
 ) -> list[SuiteSummaryResponse]:
-    return [_summary(r) for r in await _store(request).list_suites()]
+    return [_summary(r) for r in await scenario_store(request).list_suites()]
 
 
 @router.get("/{digest}")
@@ -106,7 +102,7 @@ async def get_suite(
     digest: str,
     identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_READ)),
 ) -> SuiteSummaryResponse:
-    record = await _store(request).get_suite(digest)
+    record = await scenario_store(request).get_suite(digest)
     if record is None:
         raise http_error(404, "SUITE_NOT_FOUND", f"no suite {digest}")
     return _summary(record)
@@ -116,10 +112,12 @@ async def get_suite(
 async def get_suite_content(
     request: Request,
     digest: str,
-    identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_APPROVE)),
+    identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_REVIEW)),
 ) -> SuiteContentResponse:
-    """The full suite, held-out steps included: the owner reads what they approve (D2)."""
-    record = await _store(request).get_suite(digest)
+    """The full suite, held-out steps included: the owner reads what they approve (D2), and the
+    reviewing role what it evaluates with (§10ah)."""
+    await admit_reviewer(request, identity, ("scenario_suite", digest))
+    record = await scenario_store(request).get_suite(digest)
     if record is None:
         raise http_error(404, "SUITE_NOT_FOUND", f"no suite {digest}")
     return SuiteContentResponse(
@@ -135,7 +133,7 @@ async def approve(
 ) -> SuiteSummaryResponse:
     try:
         record = await approve_suite(
-            _store(request), digest, actor=_actor(identity), at=datetime.now(UTC)
+            scenario_store(request), digest, actor=_actor(identity), at=datetime.now(UTC)
         )
     except SuiteRefused as e:
         raise http_error(_STATUS.get(e.code, 409), e.code, str(e)) from e
@@ -146,14 +144,21 @@ async def approve(
 async def get_evidence(
     request: Request,
     evaluation_id: str,
-    identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_APPROVE)),
+    identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_REVIEW)),
 ) -> list[ScenarioEvidenceResponse]:
     """Each failed or blocked page scenario's evidence for the evaluation: a screenshot, the
     target role's nodes, the page's errors and failed requests, and what was withheld and why.
-    ``scenarios:approve`` alone, as the steps it shows are: never the supervisor's seat or an
-    agent's."""
-    store = _store(request)
-    if await store.get_evaluation(evaluation_id) is None:
+    ``scenarios:review`` alone, as the steps it shows are: never the supervisor's seat or an
+    agent's, nor a reviewer that acted in the evaluation's Campaign."""
+    store = scenario_store(request)
+    evaluation = await store.get_evaluation(evaluation_id)
+    await admit_reviewer(
+        request,
+        identity,
+        ("scenario_evaluation", evaluation_id),
+        evaluation.campaign_id if evaluation is not None else None,
+    )
+    if evaluation is None:
         raise http_error(404, "EVALUATION_NOT_FOUND", f"no evaluation {evaluation_id}")
     return [
         ScenarioEvidenceResponse(
@@ -172,5 +177,5 @@ async def purge_evidence(
     """The line's cut purges the page evidence its evaluations kept (§10p ruling 8, cut step 8):
     every evaluation made before ``before``. The count goes into the release's housekeeping record
     (``worktree_hygiene.py --evidence-purged``). The owner's alone, as reading it is."""
-    purged = await _store(request).purge_evidence(body.before)
+    purged = await scenario_store(request).purge_evidence(body.before)
     return EvidencePurgeResponse(before=body.before, purged=purged)

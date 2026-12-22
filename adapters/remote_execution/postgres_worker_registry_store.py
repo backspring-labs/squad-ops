@@ -18,6 +18,7 @@ from datetime import datetime
 import asyncpg
 
 from squadops.ports.remote_execution import WorkerRegistryStorePort, WorkerRegistryTransaction
+from squadops.remote_execution.models import AssertionOutcome, OperationStatus
 from squadops.remote_execution.wire import (
     request_from_wire,
     request_to_wire,
@@ -30,6 +31,7 @@ from squadops.remote_execution.workers import (
     Fence,
     FenceRefusal,
     OperationState,
+    OperationSummary,
     QueuedOperation,
     RecordedRefusal,
     ServedOperation,
@@ -47,6 +49,15 @@ _OPERATION_COLUMNS = (
     "operation_id, provider, operation, request, origin, max_attempts, state, created_at, "
     "attempt, lease_id, session_id, lease_expires_at, cancel_requested, result, settled_at, "
     "late_result"
+)
+#: ``OperationSummary``'s columns (#3536). The request and the result are read by key, so the
+#: candidate's files and the evidence's content stay in the database.
+_SUMMARY_COLUMNS = (
+    "operation_id, task_id, provider, operation, request ->> 'source_revision' AS source_revision, "
+    "request #>> '{scenario,scenario_id}' AS scenario_id, "
+    "request #>> '{scenario,digest}' AS scenario_digest, state, attempt, max_attempts, "
+    "cancel_requested, created_at, settled_at, result ->> 'status' AS status, "
+    "result ->> 'reason' AS reason, result -> 'records' AS records"
 )
 _ATTEMPT_COLUMNS = (
     "operation_id, attempt, session_id, worker_id, lease_id, claimed_at, ended_at, outcome"
@@ -154,6 +165,29 @@ class _PostgresTransaction(WorkerRegistryTransaction):
         )
         return [_operation(row) for row in rows]
 
+    async def settled_operations_owned(self, key: str, value: str) -> list[QueuedOperation]:
+        rows = await self._conn.fetch(
+            f"SELECT {_OPERATION_COLUMNS} FROM remote_operations "
+            "WHERE origin ->> $1 = $2 AND state = $3 ORDER BY created_at, operation_id",
+            key,
+            value,
+            OperationState.SETTLED.value,
+        )
+        return [_operation(row) for row in rows]
+
+    async def operations_owned(
+        self, key: str, value: str, *, limit: int, offset: int
+    ) -> list[OperationSummary]:
+        rows = await self._conn.fetch(
+            f"SELECT {_SUMMARY_COLUMNS} FROM remote_operations WHERE origin ->> $1 = $2 "
+            "ORDER BY created_at DESC, operation_id DESC LIMIT $3 OFFSET $4",
+            key,
+            value,
+            limit,
+            offset,
+        )
+        return [_summary(row) for row in rows]
+
     async def owner_cancelled_at(self, key: str, value: str) -> datetime | None:
         return await self._conn.fetchval(
             "SELECT cancelled_at FROM remote_operation_cancelled_owners "
@@ -196,6 +230,13 @@ class _PostgresTransaction(WorkerRegistryTransaction):
             result_to_wire(operation.result) if operation.result is not None else None,
             operation.settled_at,
             result_to_wire(operation.late_result) if operation.late_result is not None else None,
+        )
+
+    async def replace_request(self, operation: QueuedOperation) -> None:
+        await self._conn.execute(
+            "UPDATE remote_operations SET request = $2 WHERE operation_id = $1",
+            operation.operation_id,
+            request_to_wire(operation.request),
         )
 
     async def attempt(self, operation_id: str, attempt: int) -> Attempt | None:
@@ -298,6 +339,27 @@ def _operation(row: asyncpg.Record) -> QueuedOperation:
         late_result=(
             result_from_wire(row["late_result"]) if row["late_result"] is not None else None
         ),
+    )
+
+
+def _summary(row: asyncpg.Record) -> OperationSummary:
+    return OperationSummary(
+        operation_id=row["operation_id"],
+        task_id=row["task_id"],
+        provider=row["provider"],
+        operation=row["operation"],
+        source_revision=row["source_revision"],
+        scenario_id=row["scenario_id"],
+        scenario_digest=row["scenario_digest"],
+        state=OperationState(row["state"]),
+        attempt=row["attempt"],
+        max_attempts=row["max_attempts"],
+        cancel_requested=row["cancel_requested"],
+        created_at=row["created_at"],
+        settled_at=row["settled_at"],
+        status=OperationStatus(row["status"]) if row["status"] is not None else None,
+        reason=row["reason"] or "",
+        outcomes=tuple(AssertionOutcome(r["outcome"]) for r in row["records"] or ()),
     )
 
 

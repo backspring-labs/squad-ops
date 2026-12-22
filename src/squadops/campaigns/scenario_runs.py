@@ -159,7 +159,7 @@ class ScenarioRuns:
         for this overlay: the frozen digest, the baseline side, and the revision this overlay
         stages as (``baseline_scenario_overlay`` builds the step's from the same rule). ``None``
         when none is, and the baseline is then played here."""
-        revision = staged_revision(_staged(overlay)[0])
+        revision = staged_revision(staged_text(overlay)[0])
         for document in self._stored_baselines.get(criterion_id, ()):
             outcomes, _ = credited_outcomes(document, scenario, revision, ReadingSide.BASELINE)
             if outcomes is not None:
@@ -174,7 +174,7 @@ class ScenarioRuns:
         scenario: Scenario,
     ) -> Reading:
         """``scenario`` played on ``overlay`` for ``side``, as the records document."""
-        staged, not_staged = _staged(overlay)
+        staged, not_staged = staged_text(overlay)
         revision = staged_revision(staged)
         if self._port is None or self._operation is None:
             why = self._unavailable or "this runtime binds no remote execution"
@@ -205,7 +205,7 @@ class ScenarioRuns:
         return Reading(side, revision, document)
 
 
-def _staged(overlay: FileTree) -> tuple[dict[str, str], tuple[str, ...]]:
+def staged_text(overlay: FileTree) -> tuple[dict[str, str], tuple[str, ...]]:
     """The overlay's text files, and the paths of every other file (the wire stages text)."""
     staged: dict[str, str] = {}
     left: list[str] = []

@@ -1,0 +1,61 @@
+# #3535: a reviewer's held-out play. The first part: the play set (SIP-0113 §10ai).
+checks:
+  - id: "3535-play-sets-are-registered-by-digest-and-approved-by-the-owner"
+    what: the runtime registers a held-out play set by digest under the reviewing scope, the owner alone approves it and rules on its exercise, and its tables are there (SIP-0113 §10ai)
+    container: squadops-runtime-api
+    code: |
+      import inspect, os
+      from squadops.api.routes import scenario_play_sets as routes
+      from squadops.api.runtime import main
+      from squadops.scenarios.play_sets import PlayAllowance, play_set_of
+      a = {"scenario_id": "s-1", "reader": "r"}
+      print(
+          "app.include_router(scenario_play_sets_router)" in inspect.getsource(main),
+          all("SCENARIOS_REVIEW" in inspect.getsource(f) and "await admit_reviewer(" in inspect.getsource(f)
+              for f in (routes.register, routes.list_play_sets, routes.get_play_set)),
+          all("SCENARIOS_APPROVE" in inspect.getsource(f) for f in (routes.approve, routes.rule)),
+          play_set_of("p", [a]).digest == play_set_of("p", [dict(reversed(a.items()))]).digest,
+          PlayAllowance() == PlayAllowance(1, 1, 3),
+          os.path.exists("infra/migrations/1991_scenario_play_sets.sql"),
+      )
+    expect: "True True True True True True"
+  - id: "3535-an-evaluations-play-leaves-no-scenario-in-the-queue"
+    what: the deploy's queue takes an evaluation as an operation's owner, withholds a held-out play's scenario with its result, and its agents' route refuses an evaluation's (SIP-0113 §10aj, SIP-0117 R5.59)
+    container: squadops-runtime-api
+    code: |
+      import inspect, os
+      from adapters.remote_execution.postgres_worker_registry_store import _PostgresTransaction as Rows
+      from squadops.api.routes import remote_operations as routes
+      from squadops.remote_execution.registry import WorkerRegistry
+      from squadops.remote_execution.workers import OWNER_KEYS, OperationOwner
+      print(
+          "evaluation_id" in OWNER_KEYS,
+          OperationOwner.evaluation("e").as_origin() == {"evaluation_id": "e"},
+          "scenario_withheld" in inspect.getsource(WorkerRegistry._save),
+          "SET request" in inspect.getsource(Rows.replace_request),
+          "ERROR_OWNER_NOT_YOURS" in inspect.getsource(routes.create),
+          os.path.exists("infra/migrations/2303_remote_operation_evaluation_owner.sql"),
+      )
+    expect: "True True True True True True"
+  - id: "3535-a-reviewers-plays-are-counted-and-withheld"
+    what: the deploy serves a reviewer's held-out evaluations, with the operation and vocabulary its catalog holds, and its runtime holds the service that plays them (SIP-0113 §10ak)
+    container: squadops-runtime-api
+    code: |
+      import inspect, os
+      from squadops.api.routes.scenario_play_evaluations import router
+      from squadops.api.runtime import main
+      from squadops.capabilities.operation_supply import catalog_scenario_operation
+      from squadops.capabilities.skillsets import packaged_skillsets
+      from squadops.cycles.skillset_replay import supplied_vocabulary
+      from squadops.remote_execution.models import RAN_WITH_ASSERTIONS_RECORDED
+      catalog = packaged_skillsets()
+      operation = catalog_scenario_operation(catalog)
+      print(
+          sorted(r.path.removeprefix("/api/v1/scenario-evaluations") for r in router.routes),
+          supplied_vocabulary(catalog, operation.skillset, operation.contract).reader,
+          "held_out_evaluations" in main._STATE_SLOTS,
+          "_resume_held_out(state)" in inspect.getsource(main._start_subsystems),
+          RAN_WITH_ASSERTIONS_RECORDED,
+          os.path.exists("infra/migrations/1992_scenario_play_evaluations.sql"),
+      )
+    expect: "['', '', '/{evaluation_id}', '/{evaluation_id}/plays'] roblox-studio/1 True True assertions_recorded True"

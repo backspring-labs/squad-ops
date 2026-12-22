@@ -197,6 +197,19 @@ class PostgresRuntimeActivity(RuntimeActivityPort):
             )
         return _row_to_activity(row) if row else None
 
+    async def list_cycle_activities(
+        self, cycle_id: str, *, limit: int, offset: int
+    ) -> tuple[RuntimeActivity, ...]:
+        async with acquire(self._pool, None) as conn:
+            rows = await conn.fetch(
+                f"SELECT {_COLUMNS} FROM runtime_activities WHERE cycle_id = $1 "
+                "ORDER BY started_at DESC NULLS FIRST, runtime_activity_id DESC LIMIT $2 OFFSET $3",
+                cycle_id,
+                limit,
+                offset,
+            )
+        return tuple(_row_to_activity(row) for row in rows)
+
     async def list_active_activities(
         self, *, cycle_id: str | None = None, conn: Any = None
     ) -> tuple[RuntimeActivity, ...]:

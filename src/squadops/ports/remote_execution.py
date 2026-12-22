@@ -34,6 +34,7 @@ from squadops.remote_execution.workers import (
     Fence,
     LeaseReading,
     OperationOwner,
+    OperationSummary,
     QueuedOperation,
     RecordedRefusal,
     ResultReading,
@@ -103,6 +104,18 @@ class WorkerRegistryTransaction(ABC):
         first (#3236). ``key`` is one of ``workers.OWNER_KEYS``."""
 
     @abstractmethod
+    async def settled_operations_owned(self, key: str, value: str) -> list[QueuedOperation]:
+        """Every operation with its result whose origin's ``key`` reads ``value``, oldest first
+        (#3535)."""
+
+    @abstractmethod
+    async def operations_owned(
+        self, key: str, value: str, *, limit: int, offset: int
+    ) -> list[OperationSummary]:
+        """A page of every operation whose origin's ``key`` reads ``value``, newest first, each
+        without its files or its evidence's content (#3536)."""
+
+    @abstractmethod
     async def owner_cancelled_at(self, key: str, value: str) -> datetime | None:
         """When the owner was cancelled, or ``None`` when it never was (#3236)."""
 
@@ -112,7 +125,13 @@ class WorkerRegistryTransaction(ABC):
 
     @abstractmethod
     async def save_operation(self, operation: QueuedOperation) -> None:
-        """Insert the operation, or replace the one with its id."""
+        """Insert the operation, or replace the one with its id, all but its request: that is as
+        large as the candidate's tree, and a renewal writes the operation every few seconds."""
+
+    @abstractmethod
+    async def replace_request(self, operation: QueuedOperation) -> None:
+        """Replace the stored request with ``operation``'s: a held-out play's, once it has its
+        result, with its scenario withheld (#3535). Nothing else changes one."""
 
     @abstractmethod
     async def attempt(self, operation_id: str, attempt: int) -> Attempt | None: ...

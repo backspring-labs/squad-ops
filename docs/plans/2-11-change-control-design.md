@@ -1,0 +1,277 @@
+# 2.11 design: who may change this repository, and what checks them
+
+**Status: PROPOSED, revision 2, 2026-12-21. The owner's approval is pending on one correction, which this revision
+makes.** Nothing in it is built before that, and no repository setting changes without the owner's explicit word.
+
+- **Revision 2** extends the design to release authority (§2.7), as the owner asked on 2026-12-21: "Main's proposed
+  protection alone does not establish exclusive owner release authority."
+  - It brings one decision, §5's row 11. GitHub's one write permission can't give what was asked, so official releases
+    move to a repository only the owner can write to.
+  - It corrects revision 1 on the vendors' Apps. One of them covers every repository of the organization, so it would
+    have covered the check's own (§2.3).
+  - It records the owner's ruling on decision 3 (§5).
+
+- **What it answers:** the owner's D10 on the 2.11 plan (`docs/plans/2-11-0-plan.md` §5), #3538, and the matrix's
+  rows 17 and 25 (`docs/plans/2-11-commissioning-matrix.md`).
+- **What it replaces:** the matrix's §7.1 table, after the outside review of 2026-12-21 (changes requested; the packet
+  and its answer are on #3531).
+- **Where it is recorded when approved:** a runbook under `docs/ops/`, in the pull request that builds its first part.
+  This document is the gate's copy, and it is superseded at the cut.
+- **What it isn't:** a release-management platform. It is one check, a few identities, six settings and a place to
+  publish.
+- **Intake:** it replaces the operator-branch check of #2975 (the 2.7 plan's R7) once it is required (§2.6). It
+  conflicts with no SIP. The deploy's authorizations (`sips/proposed/SIP-Deploy-Route.md`) are apart from it, as D10
+  asks.
+
+## 1. What stands today
+
+Read on 2026-12-21, from GitHub's API under the owner's account.
+
+| what | read |
+|---|---|
+| Main's protection | A pull request and five checks, all pinned to GitHub Actions. No approval is required, a later push voids nothing, and **nobody is restricted from merging**. Admins are held to it |
+| Who has merged | The last 100 merged pull requests were each written and merged under the owner's account. Both lanes use that account, so nothing on GitHub tells the owner from a lane |
+| Who else could | Six Apps are installed on the organization, four of them the operator's. **Five hold write access to contents,** which is what merging a pull request needs. One of the five covers every repository, this one included. For the others the lanes' token can't read which repositories they cover |
+| An operator's branch | A ruleset says who may push under each role's prefix. The check then holds a branch **with that prefix** to its paths and its author. A branch without the prefix passes at once (`scripts/dev/check_operator_branch_pr.py`) |
+| A check's honesty | The workflows of a pull request's own branch are what run on it. So a pull request that edits a workflow, or a script one calls, can turn its own required checks green |
+| Tags | No rule covers one. Whoever has write access can create, move or delete `v2.10.0` |
+| Releases | A pushed `v*` tag publishes one by itself, under the workflow's own identity (`.github/workflows/release.yml`). So does starting that workflow by hand. The 47 published can be edited or deleted by anyone with write access, and none is immutable |
+| What the box and the Mac hold | The owner's account, signed in, on the machines the lanes work on |
+
+**So the review is right about the first draft.** It leaned on a code-owners file, a fork and a setting. None of those
+tells the owner from a lane, and none reads who wrote what.
+
+## 2. The design
+
+### 2.1 Identities
+
+| identity | what it is | may | may not |
+|---|---|---|---|
+| **The owner's account** | Used by the owner alone. No lane's machine is signed in as it | Approve, merge, change settings, tag, and publish a release | — |
+| **Each lane, one identity each** | A GitHub App of its own, its key on that lane's machine | Push branches, open pull requests, comment and label. Until the handover, merge its own pull request on no protected path, with every required check passed | Change a workflow file: it lacks GitHub's `workflows` permission. Tag, or publish a release |
+| **The crew's implementing identities** | The Apps it has, one for each role | Push branches and open pull requests | Merge; change a workflow file; tag; publish a release |
+| **The crew's reviewing identity** | An App with no write access to contents | Review | Push, merge |
+| **The check** | An App with read access to contents and pull requests, and write access to checks | Post its result | Review, push, merge |
+
+- **An identity is an account's numeric id,** and never a name, a branch's prefix or a commit's author line.
+- **A lane that has its own identity can be reviewed on the record by the other lane.** Today it can't.
+
+### 2.2 The check: `change control`
+
+One required check, posted by its own App on the pull request's exact head commit. Main accepts it from that App and
+from no other source, so another App or a workflow that posts the same name changes nothing.
+
+It reads everything from GitHub itself, and takes nothing from the pull request but its number:
+
+| it reads | and requires |
+|---|---|
+| The author | An identity in the policy. Anyone else's pull request needs the owner's approval |
+| Every push to the branch | Made by the author's identity, read from the repository's activity record, which names who pushed. A commit that arrived any other way is refused. A fork's pushes can't be read that way, so a fork's pull request needs the owner's approval |
+| Every path, a renamed file's old path included | Inside what the policy allows that identity |
+| Whether a protected path is touched (§2.4) | The owner's approval on this commit |
+| Reviews | By an identity the policy accepts for this author, never the author, **on this exact commit**, and its latest word |
+| Other open pull requests on the same commit | None into main. A result belongs to a commit, so two pull requests could share one |
+
+| whose pull request | needs |
+|---|---|
+| The crew's, through the ladder and exercise D | The reviewing identity's approval **and** the owner's, on the exact commit |
+| A lane's, on no protected path | The other required checks, as today |
+| A lane's, on a protected path | The owner's approval |
+| The owner's own | Nothing more: the owner's account is the owner |
+| Anyone else's | The owner's approval |
+
+**It fails closed.** No result, an error, a policy it can't read, or more files than GitHub lists all block the merge.
+
+### 2.3 Where it runs, and when it runs again
+
+**Its code and its policy are in a repository only the owner can write to.** Its key is a secret there, and nowhere
+else. No lane and no operator's identity has access to it. So what judges a change isn't in what is being changed.
+
+- **A repository isn't the owner's alone while an App covers every repository.** One vendor's App does today, with write
+  access to contents and to workflows, so a new repository would be under it from the moment it exists. Its
+  installation is limited to named repositories first, by the owner. Then each owner-only repository's installed Apps
+  are read, and the record shows none but its own.
+
+- **This repository holds only a trigger:** a workflow on main that says "pull request N changed". Its credential can
+  start that one repository's workflows and nothing else. The most it can do in the wrong hands is start a check, or
+  stop one, which blocks.
+- **When it is triggered:** a pull request opened, reopened, edited or pushed to; a review submitted, edited or
+  dismissed; and by hand.
+  - GitHub runs a review's own workflow on the pull request's merge commit, without what main's workflows can reach.
+    So a review starts a small workflow with no secret, and its end starts the trigger on main.
+- **A new commit has no result,** so a push after an approval blocks the merge by itself, with nothing re-run.
+- **It runs again right before a merge.** `scripts/dev/safe_merge.sh` asks for a fresh result and waits for it.
+- **When the policy or the check changes,** every open pull request is judged again.
+
+### 2.4 Protected paths
+
+A change to any of these needs the owner's approval on the exact commit, whoever wrote it:
+- `.github/`, and the scripts the required checks run;
+- `src/squadops/auth/`, and the identity provider's exports;
+- the deploy service and its scripts;
+- the compose files and the lock files' own tooling;
+- what a release says and how it is made: `scripts/maintainer/`, `site/content/releases/` (main's site publishes it), and
+  `sips/registry.yaml`.
+
+Of the 169 merges to main from 2026-12-01 to 2026-12-21, 21 touched a list much like this one, one in eight.
+The exact list is the owner's to approve with the policy.
+
+### 2.5 Main's settings
+
+| setting | today | proposed |
+|---|---|---|
+| Who may push to or merge into main | Anyone with write access | The owner's account, and the lanes' identities until the handover. **No App of the operator's, no vendor's App and no workflow** |
+| Required checks | Five | Those and `change control`, from its own App only |
+| Admins held to the rules | Yes | Unchanged |
+| Actions may create and approve pull requests | Off | **Stays off** |
+| Who may create, move or delete a tag, any tag | Anyone with write access | The owner's account alone, by a tag ruleset |
+| The other vendors' Apps | Write access to contents, one of them in every repository | Limited to named repositories, and not this one. GitHub lets the owner choose an App's repositories or suspend it, and not lower what it asks for. The repository is public, so they can still read it |
+
+**No approval is made a GitHub requirement for every pull request.** GitHub can't ask it of one author and not another.
+The check reads the reviews itself, so the reviewing identity needs no write access for its approval to count.
+
+### 2.6 The dependency refresh, and what the check replaces
+
+- **The weekly refresh (#3526) needs no setting.** The workflow pushes its branch, as now, and also opens an issue that
+  names it, so it no longer waits to be noticed. The crew's maintenance identity opens the pull request, and CI runs
+  on it as on any other.
+  - It is the one case where a workflow's push is accepted: on a `deps/refresh-` branch pushed by the workflow that
+    runs on main, touching the lock files and nothing else.
+- **The operator-branch check and its rulesets stay** until `change control` is required, and the check is removed then.
+
+### 2.7 Release authority
+
+**What GitHub can and can't hold here:**
+
+| act | can it be kept to the owner, while lanes and the crew have write access? |
+|---|---|
+| Creating, moving or deleting a tag | **Yes.** A tag ruleset does it on a public repository |
+| Starting a workflow by hand | **Yes.** It needs the `actions` permission, which none of the lanes' or the operator's identities is given |
+| Creating, editing or deleting a release | **No.** GitHub has one permission, write access to contents, for pushing a branch, merging a pull request and managing releases. No setting separates them |
+| Changing a published release's files | In part. An immutable release locks its tag and its files. Its title and its notes can still be edited by whoever has write access, and it can be deleted |
+
+So any identity that can push a branch here can rewrite what a release here says. The guarantee needs the official
+releases to be where those identities can't write.
+
+**Recommended: official releases are published from a repository of their own, which only the owner can write to.** It is
+public, holds releases and one workflow, and has release immutability on. Development stays here as it is.
+1. **The owner tags** the release commit here. Nobody else can.
+2. **The owner starts `publish` there.** It reads the tag here, and refuses a commit that isn't on main or whose required
+   checks didn't pass. It takes the notes from the `CHANGELOG.md` of that commit and makes a draft, with the source
+   archive and the commit's full id. It uses its own code, and runs none of this repository's.
+3. **The owner adds the line's records,** whose sha256 the release's committed package already names, and publishes.
+   From then on the files and the tag there can't change.
+
+- **`release.yml` is removed here,** so no tag, no push and no hand-started workflow here publishes anything.
+- **The step that used to be forgotten stays guarded.** That workflow exists because releases went unpublished for months
+  (#1061). Main's CI already fails on a tag with no package (`scripts/dev/check_release_packages.py`). It will fail as
+  well on a tag with no official release, or one whose files don't match the package.
+- **The 47 already published are copied there once,** each with its files checked against the package's sha256 where
+  there is one. `README.md` and the site point to the new place.
+- **What this leaves:** this repository keeps a Releases page, and somebody with write access could still put a page
+  there, on a tag that exists. It wouldn't be the official release, and it couldn't carry a new tag. A workflow on main
+  compares that page with the official releases whenever one changes, and opens an issue. That is a detection and not
+  a prevention.
+
+**The other way, which prevents that too: no lane and no operator's identity has write access here at all.** They push to
+a working fork and open pull requests from it.
+- **It costs more, and it changes how everyone works.** An App has one set of permissions for all its repositories, so
+  each lane and each implementing role needs a second one, for the fork. A merge needs write access too, so the lanes'
+  merges would go through a third owner-only program that merges for them.
+- **It becomes the better choice** if this repository's own Releases page has to be beyond forging, or once the lanes no
+  longer merge, at the handover.
+
+## 3. Shown on a scratch repository first
+
+**Before any setting of this repository changes,** the whole of it is set up on a scratch repository in the same
+organization. It has to be public, because GitHub doesn't offer protected branches on a private one under this plan. It
+holds nothing of SquadOps. A second scratch repository stands for the releases'.
+
+**The effective permissions are read from GitHub, for each identity,** and not taken from what was asked for. Then each
+of these is tried, and each is refused:
+
+| who | tries |
+|---|---|
+| Each operator identity, the check's App and a workflow's own token | To merge a green pull request; to push to main |
+| The check's App | To approve a pull request |
+| Another App, and a workflow | To post a passing `change control` |
+| An author | To approve their own pull request |
+| An implementing identity | A path outside its list; the same by renaming a file; a branch without its usual prefix; a commit pushed by another identity; a commit whose author line names somebody else |
+| A lane | A protected path without the owner's approval; a workflow file |
+| Anyone | A pull request that makes the required checks always pass |
+| Anyone | A push after the approval; an approval dismissed, or changed to a request for changes, on the same commit |
+| Anyone | A second pull request on an approved commit |
+| An unknown account | A pull request from a fork without the owner's approval |
+| Nobody | The policy malformed, and the check's repository unreachable: the merge stays blocked |
+
+**Release authority is shown the same way,** for a lane's identity, an implementing and a reviewing identity of the
+crew's, a workflow's own token, and an App with exactly the permissions a vendor's holds. That last one is left out of
+both repositories, as §2.5 has it. The installed Apps of each are read first, and the record shows them:
+
+| each tries | and has to be |
+|---|---|
+| To create a `v*` tag and any other tag: by a push, through the API, and by making a release on a tag that doesn't exist | Refused |
+| To move a release's tag, and to delete one | Refused |
+| In the releases' repository: to create, edit, publish or delete a release or a draft, to replace a file, to push, and to start `publish` | Refused |
+| To start any workflow here, and to push a branch that adds one | Refused |
+| To merge a pull request that brings `release.yml` back, or edits a released version's page, without the owner's approval | Refused by the check |
+| To put a release on this repository's own page, on a tag that exists | **It succeeds, and is reported within a minute.** This is what §2.7 leaves |
+
+Then the owner's own: a release is tagged, drafted, given its records and published. Afterwards even the owner can't
+replace its file or move its tag. `publish` refuses a commit that isn't on main, and one with a failed check.
+
+And each of these goes through: a crew pull request with both approvals, a lane's ordinary one, the weekly refresh, and
+the owner's own.
+
+**Then on this repository,** the check runs without being required for ten pull requests, and its results are compared
+with what was expected. The settings change after that, by the owner's hand, and rung 1 reads them live.
+
+## 4. In what order
+
+1. The vendors' Apps limited to named repositories. Until that is done, no repository here is the owner's alone.
+2. The identities, the check and its repository, and the releases' repository, on scratch repositories, with §3's record.
+3. The lanes move to their own identities, and the owner's account is signed out of their machines, its tokens and
+   keys there revoked.
+4. The check on this repository, not required.
+5. The owner restricts main and the tags, and requires the check.
+6. The releases' repository, with the published ones copied and `release.yml` removed, before the 2.11.0 tag.
+7. Rung 1.
+
+**What only the owner can do:** create the Apps and their keys, create the two repositories and write the check's policy,
+and every setting in steps 1, 5 and 6. Each waits for the owner's explicit word when it is reached.
+
+## 5. What the gate is asked to approve
+
+**Row 3 is ruled. The rest are pending, and row 11 is the one the correction adds.**
+
+| # | decision | recommended |
+|---|---|---|
+| 1 | Separate identities | One for each lane, those the crew has, and the owner's account for the owner alone |
+| 2 | What decides | One check from its own App, on the exact commit, with §2.2's rules |
+| 3 | Whether a lane may merge its own pull requests until the handover | **Ruled by the owner, 2026-12-21:** "Allow temporary lane self-merges on unprotected paths, under separate identities, with all required checks." The delegation ends at the handover and doesn't pass to the operator's crew. The lanes' identities come off main's list that day |
+| 4 | Where the check's code, policy and key are | A repository only the owner can write to, run by GitHub Actions there. The other choice is a hosted service, which reacts without the trigger and has to be run and kept up |
+| 5 | The protected paths | §2.4's |
+| 6 | Who may update main | §2.5's |
+| 7 | The other vendors' Apps | Limited to named repositories, before anything else. This repository and the two owner-only ones aren't among them |
+| 8 | The dependency refresh | By an issue and the crew's identity. The Actions setting stays off |
+| 9 | What is shown before anything changes here | §3, with its record read by the owner |
+| 10 | Who may move a SIP's status | The owner. The maintainer flag enforces nothing (row 16), so `sips/registry.yaml` is a protected path, and every status move writes it |
+| 11 | **Release authority** | Tags kept to the owner by a ruleset, and official releases published from a repository only the owner can write to (§2.7). The other choice takes write access here from every lane and crew identity |
+
+## 6. What remains at risk
+
+- **An approval that is withdrawn stands until the check has run again,** usually under a minute. The fresh result
+  before a merge closes it for a merge made with the script, and not for one made on GitHub's page.
+- **The owner's account is the root of all of it.** Whoever holds it can change any setting. It should have a hardware
+  key or a passkey, and no lane's machine should be signed in as it.
+- **A lane's App key is a file on a machine the lane uses.** Whoever has that machine is the lane until the key is
+  revoked.
+- **The other required checks still run the pull request's own code.** The protected paths cover the workflows and the
+  scripts they call. A test that proves nothing is still a reviewer's to catch.
+- **GitHub is trusted** for who pushed, who reviewed and which App posted.
+- **This repository's own Releases page can still be written to** by an identity that can push a branch. It is watched and
+  not prevented (§2.7).
+- **A lane builds the records file on the deploy's box** until the handover, and the owner publishes it. The committed
+  package's sha256 shows it is the file that was scanned, and not that what it holds is right.
+- **There is no bypass.** If the check is broken when a fix is urgent, the owner takes it off the required list by hand,
+  and the organization's audit log shows it.

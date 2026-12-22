@@ -1,0 +1,26 @@
+# #3536: what a diagnosis reads, served to the triage role.
+checks:
+  - id: "3536-plays-tasks-and-model-use-served"
+    what: the runtime serves a cycle's plays and tasks and a Campaign's model use, under scopes the triage role holds, and a play is looked up only under a cycle the runtime holds (SIP-0117 R5.58)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.routes.campaigns import campaigns_router
+      from squadops.api.routes.cycles import cycle_tasks_router, plays, plays_router
+      from squadops.api.runtime import main
+      from squadops.auth.models import Role, scopes_for_roles
+      cycle = "/api/v1/projects/{project_id}/cycles/{cycle_id}"
+      play = cycle + "/remote-operations"
+      source = inspect.getsource(main)
+      print(
+          sorted(r.path for r in plays_router.routes) == [
+              play, play + "/{operation_id}", play + "/{operation_id}/evidence/{name}"
+          ],
+          [r.path for r in cycle_tasks_router.routes] == [cycle + "/tasks"],
+          "/api/v1/campaigns/{campaign_id}/model-use" in {r.path for r in campaigns_router.routes},
+          all(f"app.include_router({name})" in source for name in ("plays_router", "cycle_tasks_router")),
+          {"cycles:read", "campaigns:read"} <= scopes_for_roles((Role.CAMPAIGN_TRIAGE,)),
+          "await require_cycle(" in inspect.getsource(plays._play),
+          "await require_cycle(" in inspect.getsource(plays.list_plays),
+      )
+    expect: "True True True True True True True"
