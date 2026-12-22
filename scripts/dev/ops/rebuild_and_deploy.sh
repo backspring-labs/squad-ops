@@ -227,6 +227,17 @@ echo "Starting infrastructure services (rabbitmq, postgres, redis, prefect)..."
 # pg_isready / rabbitmq-diagnostics / redis-cli polling below them are gone.
 docker compose up -d --wait rabbitmq postgres redis prefect-server
 
+# #3642: Prefect's check for the deploy's key is mounted as a single file, which compose never
+# compares, so a pulled change to it would leave the older check running. Before anything that
+# calls Prefect starts, and `--wait` again because a restarted server is not yet answering.
+echo "Checking that Prefect runs the checkout's credential check (#3642)..."
+PREFECT_CHECK_FAILED=0
+if ! python3 "$REPO_ROOT/scripts/dev/ops/mounted_file.py" prefect-server \
+    || ! docker compose up -d --wait prefect-server; then
+    PREFECT_CHECK_FAILED=1
+    echo -e "${RED}❌ Prefect doesn't run the checkout's credential check (see above)${NC}"
+fi
+
 # #2433: the host's exporters, which the host dashboards and the Spark's board-thermal alert read.
 # Nothing started them: a `docker compose down` and a deploy left them stopped, and the MacBook
 # never ran them. node-exporter reads a Linux host's /proc and /sys, so it runs where the deploy
@@ -571,7 +582,7 @@ fi
 # the checkout's and restarts Caddy when they differ.
 echo ""
 echo -e "${BLUE}🔀 Caddy's Caddyfile (#2960)...${NC}"
-if python3 "$REPO_ROOT/scripts/dev/ops/caddy_config.py"; then
+if python3 "$REPO_ROOT/scripts/dev/ops/mounted_file.py" caddy; then
     CADDY_FAILED=0
 else
     CADDY_FAILED=1
@@ -608,6 +619,7 @@ DEPLOY_FAILED=0
 [ "${REALM_SYNC_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1
 [ "${DEPLOY_RECORD_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1
 [ "${CADDY_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1
+[ "${PREFECT_CHECK_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1
 if [ "$DEPLOY_FAILED" = "1" ]; then
     echo -e "${RED}⚠️  Rebuild and deploy completed WITH FAILURES (details below).${NC}"
 else

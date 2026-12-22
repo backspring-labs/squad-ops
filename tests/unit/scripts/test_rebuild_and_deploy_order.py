@@ -55,6 +55,21 @@ def test_the_deploy_is_recorded_after_the_agents_restart_and_an_unrecorded_one_f
     assert '[ "${DEPLOY_RECORD_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1' in text
 
 
+def test_prefect_runs_the_checkouts_check_before_anything_calls_it_and_a_failure_fails_the_deploy():
+    """#3642: the check is mounted as a single file, which compose never compares. Bug caught: a
+    pulled change to it left out of service, with the deploy reporting success."""
+    text = SCRIPT.read_text()
+    up = text.index("docker compose up -d --wait rabbitmq postgres redis prefect-server")
+    check = text.index('scripts/dev/ops/mounted_file.py" prefect-server')
+    answering = text.index("docker compose up -d --wait prefect-server", check)
+    caller = text.index("docker compose up -d --wait runtime-api")
+
+    assert up < check < answering < caller
+    assert "PREFECT_CHECK_FAILED=1" in text[check:caller]
+    assert "PREFECT_CHECK_FAILED=0" not in text[check:]
+    assert '[ "${PREFECT_CHECK_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1' in text
+
+
 def test_the_default_rebuild_takes_every_agent_service_the_compose_file_defines():
     """The 1.9 deploy's record (#1720) showed han still on a 1.8 image after `all`: the default was
     a literal list of seven agents, and han (the Solo arm, 1.8.1) was never added. The selector is
