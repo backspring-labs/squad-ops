@@ -81,6 +81,9 @@ repository reads them (2026-12-10):
 | Sends gate rulings | `campaign-supervisor` (see below) | The same | The same | The same | The same | The same. A ruling answered with any `4xx`, a `401` included, is taken as final: the Campaign goes back on hold and the ruling isn't sent again by itself |
 | Reads Campaign evidence | `campaign-triage` | The same | The same | The same | The same | The same |
 
+- **A client that reviews held-out work is a fourth, and doesn't exist yet.** Its role is `outcome-reviewer`
+  (SIP-0113 §10ah), alone on its token: beside a role that creates, rules, builds or serves, every reviewing route
+  refuses it. The owner provisions it.
 - **These clients act on a `401`'s status alone.** None reads the code or the message.
 - **The client that sends rulings also holds `operator`** on the running deploy. No call it makes
   has needed that role since #2837, and removing it is the owner's act in the realm (#2760).

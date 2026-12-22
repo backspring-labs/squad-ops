@@ -67,6 +67,12 @@
         "description": "A Campaign's triage reader (#1719). Scopes: campaigns: read; cycles: read; memory: read; scenarios: read; workers: read",
         "composite": false,
         "clientRole": false
+      },
+      {
+        "name": "outcome-reviewer",
+        "description": "A held-out evaluation's reviewer (SIP-0113 §10ag). Scopes: scenarios: read, review",
+        "composite": false,
+        "clientRole": false
       }
     ],
     "client": {

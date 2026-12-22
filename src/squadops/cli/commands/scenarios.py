@@ -139,7 +139,8 @@ def show(ctx: typer.Context, digest: str = typer.Argument(...)):
 
 @app.command("review")
 def review(ctx: typer.Context, digest: str = typer.Argument(...)):
-    """The suite's full content, held-out steps included: the owner's review before approving."""
+    """The suite's full content, held-out steps included: the owner's review before approving, and
+    the reviewing role's (``scenarios:review``)."""
     data = _call(ctx, "get", f"{_BASE}/{digest}/content")
     if _json(ctx):
         print_json(data)
@@ -168,8 +169,8 @@ def evidence(
     evaluation_id: str = typer.Argument(...),
     out: Path = typer.Option(..., "--out", help="A directory outside every repository"),
 ):
-    """An evaluation's page evidence (the owner's, ``scenarios:approve``), written under ``--out``:
-    a directory per scenario, with its screenshot and its details. Refused inside a Git working
+    """An evaluation's page evidence (``scenarios:review``), written under ``--out``: a directory
+    per scenario, with its screenshot and its details. Refused inside a Git working
     tree: a screenshot shows the scenario's held-out values, and evidence written into a checkout's
     ``var/`` would reach the line's public Release with its records."""
     tree = _working_tree(out / "evidence")

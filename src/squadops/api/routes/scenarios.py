@@ -5,7 +5,11 @@
 - **draft** (``scenarios:draft``): the supervisor drafts a suite (the 2.4 plan's D2). The same
   content again is the same suite, so a retry replays;
 - **approve** (``scenarios:approve``, the owner alone): approve a suite before any campaign pins
-  it, and read its full content, steps included, to approve what was drafted.
+  it, and purge the evidence evaluations kept;
+- **review** (``scenarios:review``, the reviewing role and the owner): read a suite's full content,
+  steps included, and an evaluation's evidence (§10ah). A reviewer that also implements, or that
+  acted in the evaluation's Campaign, is refused (``scenarios.separation``), and every reviewing
+  act is audited.
 
 No squad agent's role holds any of these scopes, and nothing here supplies a squad task. A
 campaign pins its suite at creation (``campaigns.create_campaign``).
@@ -19,7 +23,12 @@ from fastapi import APIRouter, Depends, Request
 
 from squadops.api.errors import http_error
 from squadops.api.middleware.auth import require_scopes
-from squadops.api.runtime.deps import get_scenario_store
+from squadops.api.runtime.deps import (
+    get_audit_port,
+    get_campaign_registry,
+    get_cycle_registry,
+    get_scenario_store,
+)
 from squadops.api.scenario_schemas import (
     EvidencePurgeRequest,
     EvidencePurgeResponse,
@@ -30,9 +39,14 @@ from squadops.api.scenario_schemas import (
     SuiteSummaryResponse,
     SurfaceDTO,
 )
-from squadops.auth.models import Identity, Scope
+from squadops.auth.models import AuditEvent, Identity, Scope
 from squadops.ports.scenarios import ScenarioStorePort
 from squadops.scenarios.models import ScenarioInvalid, SuiteRecord, parse_suite
+from squadops.scenarios.separation import (
+    ReviewRefused,
+    refuse_a_campaigns_actor,
+    refuse_an_implementing_role,
+)
 from squadops.scenarios.suites import SuiteRefused, approve_suite, draft_suite
 
 router = APIRouter(prefix="/api/v1/scenario-suites", tags=["scenarios"])
@@ -51,6 +65,53 @@ def _store(request: Request) -> ScenarioStorePort:
     if store is None:
         raise http_error(503, "SCENARIO_STORE_UNAVAILABLE", "the scenario store is not configured")
     return store
+
+
+def _audit_review(
+    request: Request,
+    identity: Identity | None,
+    resource: tuple[str, str],
+    refused: ReviewRefused | None = None,
+) -> None:
+    """A reviewing act or its refusal, to the security audit: who, what and which rule, and never
+    anything held out. Fail-open, as the port's contract says."""
+    audit = get_audit_port(request)
+    if audit is None:
+        return
+    try:
+        audit.record(
+            AuditEvent(
+                action="scenarios.review",
+                actor_id=identity.user_id if identity is not None else "anonymous",
+                actor_type=identity.identity_type if identity is not None else "unknown",
+                resource_type=resource[0],
+                resource_id=resource[1],
+                result="denied" if refused else "success",
+                denial_reason=refused.code if refused else None,
+                request_id=request.headers.get("X-Request-ID"),
+            )
+        )
+    except Exception:  # noqa: BLE001 — fail-open, as the port's contract says
+        pass
+
+
+async def _admit_reviewer(
+    request: Request,
+    identity: Identity | None,
+    resource: tuple[str, str],
+    campaign_id: str | None = None,
+) -> None:
+    """Hold the separation on a reviewing act (§10ah), and audit it either way."""
+    try:
+        refuse_an_implementing_role(identity)
+        if campaign_id is not None:
+            await refuse_a_campaigns_actor(
+                identity, campaign_id, get_campaign_registry(request), get_cycle_registry(request)
+            )
+    except ReviewRefused as e:
+        _audit_review(request, identity, resource, e)
+        raise http_error(403, e.code, str(e)) from e
+    _audit_review(request, identity, resource)
 
 
 def _summary(record: SuiteRecord) -> SuiteSummaryResponse:
@@ -116,9 +177,11 @@ async def get_suite(
 async def get_suite_content(
     request: Request,
     digest: str,
-    identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_APPROVE)),
+    identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_REVIEW)),
 ) -> SuiteContentResponse:
-    """The full suite, held-out steps included: the owner reads what they approve (D2)."""
+    """The full suite, held-out steps included: the owner reads what they approve (D2), and the
+    reviewing role what it evaluates with (§10ah)."""
+    await _admit_reviewer(request, identity, ("scenario_suite", digest))
     record = await _store(request).get_suite(digest)
     if record is None:
         raise http_error(404, "SUITE_NOT_FOUND", f"no suite {digest}")
@@ -146,14 +209,21 @@ async def approve(
 async def get_evidence(
     request: Request,
     evaluation_id: str,
-    identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_APPROVE)),
+    identity: Identity | None = Depends(require_scopes(Scope.SCENARIOS_REVIEW)),
 ) -> list[ScenarioEvidenceResponse]:
     """Each failed or blocked page scenario's evidence for the evaluation: a screenshot, the
     target role's nodes, the page's errors and failed requests, and what was withheld and why.
-    ``scenarios:approve`` alone, as the steps it shows are: never the supervisor's seat or an
-    agent's."""
+    ``scenarios:review`` alone, as the steps it shows are: never the supervisor's seat or an
+    agent's, nor a reviewer that acted in the evaluation's Campaign."""
     store = _store(request)
-    if await store.get_evaluation(evaluation_id) is None:
+    evaluation = await store.get_evaluation(evaluation_id)
+    await _admit_reviewer(
+        request,
+        identity,
+        ("scenario_evaluation", evaluation_id),
+        evaluation.campaign_id if evaluation is not None else None,
+    )
+    if evaluation is None:
         raise http_error(404, "EVALUATION_NOT_FOUND", f"no evaluation {evaluation_id}")
     return [
         ScenarioEvidenceResponse(

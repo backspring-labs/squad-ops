@@ -60,12 +60,13 @@ Each needs only the scope named. The triage role reads every row but the last tw
 | The machine: memory, disk, temperature, the engine's loaded models, whether the box is quiet | `GET /health/host` | none |
 | Each agent: health, posture, revision against the deploy's | `GET /health/agents`, `…/{agent}/runtime-state`, `…/activity` | none |
 | The infrastructure components | `GET /health/infra` | none |
-| A suite's full content, held-out steps included | `GET /api/v1/scenario-suites/{digest}/content` | `scenarios:approve` |
-| A failed page scenario's evidence: screenshot, nodes, errors | `GET /api/v1/scenario-evaluations/{id}/evidence` | `scenarios:approve` |
+| A suite's full content, held-out steps included | `GET /api/v1/scenario-suites/{digest}/content` | `scenarios:review` |
+| A failed page scenario's evidence: screenshot, nodes, errors | `GET /api/v1/scenario-evaluations/{id}/evidence` | `scenarios:review` |
 
-**The last two are held out on purpose.** The admin role alone holds `scenarios:approve`:
-neither the supervisor's seat, the triage role nor an agent does. Nothing on this page should be read as a
-gap there.
+**The last two are held out on purpose.** The admin role and `outcome-reviewer`
+hold `scenarios:review`, and neither the supervisor's seat, the triage role nor an agent does. A reviewer whose
+token also carries a role that implements is refused, and so is one that acted in the evaluation's Campaign
+(SIP-0113 §10ah). Nothing on this page should be read as a gap there.
 
 ## 3. Not served by a route
 

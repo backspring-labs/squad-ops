@@ -11,6 +11,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   running now and since when are at the top. `GET /api/v1/campaigns/{campaign}/model-use` gives the calls and tokens of
   every cycle the Campaign launched, by task type and by cycle. It is the sum the Campaign's token budget acts on, and
   it names each run it has no record of.
+- **Held-out material is read under a reviewing scope of its own** (#3534, SIP-0113 §10ah). `scenarios:review` reads a
+  suite's steps and an evaluation's evidence, which needed `scenarios:approve`. A new role, `outcome-reviewer`, holds it
+  with `scenarios:read` and nothing else, and no realm export gives that role to anyone. Approving a suite and purging
+  evidence stay the owner's. A reviewer whose token also carries a role that implements is refused, and so is one that
+  acted in the evaluation's Campaign. Each reviewing act is audited.
 - **A cycle's plays are readable without a shell** (#3536, SIP-0117 R5.58).
   `GET /api/v1/projects/{project}/cycles/{cycle}/remote-operations` lists them, `…/{operation}` gives one with its
   scenario, every claim of it and its result, and `…/{operation}/evidence/{name}` gives an evidence item's bytes. They
