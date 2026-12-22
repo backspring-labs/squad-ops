@@ -67,6 +67,13 @@ def compose_decided_by(identity: Any, declared_actor: str | None = None) -> str:
     return f"{actor}:{principal}"
 
 
+def principal_of(decided_by: str) -> str:
+    """The principal in a ``{actor}:{principal}`` decision, as the control log and the token name
+    it: whoever declared themselves an agent is the same principal as when they didn't."""
+    actor, separator, principal = decided_by.partition(":")
+    return principal if separator else actor
+
+
 def is_machine_decision(decided_by: str) -> bool:
     """True when no principal was involved — the executor decided it.
 

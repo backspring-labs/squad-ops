@@ -1,7 +1,8 @@
 """The held-out scenario suites' HTTP shapes (SIP-0113 §4.1; #2413).
 
 A summary carries a suite's goals and surfaces, never its steps or checks. The full content
-(``SuiteContentResponse``) answers only ``scenarios:approve``: the owner reads what they approve.
+(``SuiteContentResponse``) answers only ``scenarios:review``: the reviewing role, and the owner, who
+reads what they approve.
 """
 
 from __future__ import annotations
@@ -52,8 +53,9 @@ class SuiteContentResponse(BaseModel):
 
 
 class ScenarioEvidenceResponse(BaseModel):
-    """A failed or blocked page scenario's evidence (SIP-0113 §10p ruling 8): the owner's alone
-    (``scenarios:approve``), since a screenshot of a filled form shows a step's values."""
+    """A failed or blocked page scenario's evidence (SIP-0113 §10p ruling 8): the reviewing
+    role's and the owner's (``scenarios:review``), since a screenshot of a filled form shows a
+    step's values."""
 
     scenario_id: str
     step: int

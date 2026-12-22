@@ -139,7 +139,7 @@ def test_the_compose_guard_reads_every_agent_and_the_runtime_apis_credential():
     assert "postgresql://" in _environment(runtime)["SQUADOPS__DB__URL"]
 
 
-#: SIP-0113 §10p ruling 8: the one reader of a page scenario's evidence, under scenarios:approve.
+#: SIP-0113 §10p ruling 8: the one reader of a page scenario's evidence, under scenarios:review.
 _EVIDENCE_READERS = {("src/squadops/api/routes/scenarios.py", "get_evidence")}
 
 

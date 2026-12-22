@@ -149,9 +149,9 @@ def test_a_suite_the_store_cannot_take_is_refused_with_its_code(body, status, co
     assert client.get("/api/v1/scenario-suites").json() == []
 
 
-def test_only_the_owner_reads_an_evaluations_page_evidence():
-    """SIP-0113 §10p ruling 8. Bug caught: a screenshot or a logged error of a held-out step read
-    by the supervisor's seat, which drafts the next suite, or by triage; or an evaluation that
+def test_an_evaluations_page_evidence_is_the_owners_and_the_reviewers():
+    """SIP-0113 §10p ruling 8, §10ah. Bug caught: a screenshot or a logged error of a held-out step
+    read by the supervisor's seat, which drafts the next suite, or by triage; or an evaluation that
     doesn't exist answered as one with no evidence."""
     import asyncio
     from datetime import UTC, datetime
@@ -174,14 +174,17 @@ def test_only_the_owner_reads_an_evaluations_page_evidence():
     path = f"/api/v1/scenario-evaluations/{record.evaluation_id}/evidence"
 
     owner = w.as_(Role.ADMIN).get(path)
+    reviewer = w.as_(Role.OUTCOME_REVIEWER).get(path)
     refused = {
-        role: w.as_(role).get(path) for role in (Role.CAMPAIGN_SUPERVISOR, Role.CAMPAIGN_TRIAGE)
+        role: w.as_(role).get(path)
+        for role in (Role.CAMPAIGN_SUPERVISOR, Role.CAMPAIGN_TRIAGE, Role.OPERATOR, Role.WORKER)
     }
     missing = w.as_(Role.ADMIN).get("/api/v1/scenario-evaluations/evl_none00000000/evidence")
 
     [shown] = owner.json()
     assert owner.status_code == 200 and HELD_OUT in shown["errors"][0]
     assert (shown["sha256"], shown["png_b64"]) == (item.sha256, "iVBORw==")
+    assert (reviewer.status_code, reviewer.json()) == (200, owner.json())
     assert {r: a.status_code for r, a in refused.items()} == dict.fromkeys(refused, 403)
     assert not any(HELD_OUT in a.text for a in refused.values())
     assert (missing.status_code, missing.json()["detail"]["error"]["code"]) == (

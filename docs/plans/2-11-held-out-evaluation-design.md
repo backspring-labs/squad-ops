@@ -1,7 +1,11 @@
 # 2.11 design: held-out evaluation kept apart, and a reviewer's held-out play
 
 **Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, on two acceptance conditions.
-Revision 4.**
+Revision 5.**
+
+- **Revision 5** (2026-12-21) corrects readings, from building §2. No approved row changes. The stored plays that hold a
+  scenario are eight, not three (§7). The control log doesn't name everyone who ruled at a gate (§2). The owner's own
+  account carries `operator`, so §2's first refusal doesn't apply to the owner.
 
 - **Revision 4** takes those conditions. The owner: "Make #3642 a prerequisite for Exercise C's separation acceptance.
   Demonstrate that standalone evaluations cannot circumvent the commissioning set's protected period, play limits or
@@ -47,7 +51,7 @@ Read live as the supervisor's account: 200 on the suite list, 403 on an evaluati
 | The played product's held-out scenario drafts sit in a private directory on the box, and a second copy is on the worker's host | 28 files on the box, the plays' records among them; 5 on the worker's host (the MacBook lane's reading, 2026-12-10) |
 | A scenario's surface is an endpoint or a page. A played product has none | `scenarios/models.py:25-29` |
 | A play is asked for under a scope only a squad's agent holds, for a task of a cycle | `api/routes/remote_operations.py:63`; `remote_execution/workers.py:133` |
-| So the held-out plays of the 2.10 certification were run by a lane: by hand on the worker's host, or queued by a lane's tool under a cycle's name | `scripts/dev/studio_play_scenario.py`; three queued operations of 2026-12-07 (§7) |
+| So the held-out plays of the 2.10 certification were run by a lane: by hand on the worker's host, or queued by a lane's tool under a cycle's name | `scripts/dev/studio_play_scenario.py`; eight queued operations of 2026-12-07 and 2026-12-08 (§7) |
 | "Reading" and "approving" a suite are one scope, and only admin holds it | No identity can review without being the owner |
 
 **What isn't a gap:**
@@ -83,7 +87,10 @@ Read live as the supervisor's account: 200 on the suite list, 403 on an evaluati
 | refused when | why |
 |---|---|
 | The token also carries `agent`, `campaign-supervisor`, `operator`, `deployer` or `worker` | One identity holding both sides is the separation broken, whatever it intends |
-| The caller created the Campaign the evaluation names, or ruled at any gate of it | The control log names every such actor |
+| The caller created the Campaign the evaluation names, or ruled at any gate of it | The control log names who created, steered or ruled on the Campaign. A decision at a run's own gate, the plan gate's among them, writes no row there and is read on the run |
+
+**The owner is neither.** The admin account of every realm export also carries `operator`. The owner reads what they
+approve, so a token with the admin role is admitted, unless it also carries the reviewer's.
 
 A refusal is a 403 with a code that says which rule refused it, and it is written to the evaluation's audit.
 
@@ -363,7 +370,7 @@ set will be authored by me or an independent person I designate."
 | 2 | How separation is enforced | By the runtime: a token holding both sides is refused, and so is a reviewer who acted in the Campaign |
 | 3 | Where held-out scenarios rest | With the reviewing identity's custodian, a deterministic program. No model reads them. The runtime stores digests and evidence |
 | 4 | The lane-readable copies | The played product's two copies are removed by the owner once the custodian holds them. The web suites' files stay for the lanes' hook until the handover |
-| 4a | The three stored requests that hold a declaration (§7) | Redacted to their digests when the route ships |
+| 4a | The three stored requests that hold a declaration (§7) | Redacted to their digests when the route ships. **There are eight** (read again 2026-12-21). The owner approved three, so the other five wait for the owner's word |
 | 5 | The text scan | At review and at a release, under the reviewing identity. No scan is offered to an implementing identity |
 | 6 | The reviewer's play | A new create on the evaluations resource, which builds the request a Campaign builds and uses the port a Campaign uses |
 | 7 | Pre-registration | A set registered by digest, approved by the owner from the files, unchangeable |
@@ -396,13 +403,13 @@ scenario or an assertion (an id, a label, a name, an outcome); 9 are places in t
 | The product clones the runtime keeps | None |
 | The artifact vault, and the stored authoring envelopes | 8 of the 9 places in the product, and no identifying string. The squad's own scenarios read the same places, so this is the product's vocabulary and not a scenario's steps |
 | The records under `var/` | One file: a skills replay's output holds one 15-character assertion name |
-| **The runtime's own store of queued operations** | **Three operations of 2026-12-07 hold a held-out scenario's whole declaration in their stored request, and its result.** No role can read them through the API: the read needs the agent's scope and the task's current send. A shell on the box can |
+| **The runtime's own store of queued operations** | **Eight operations (six of 2026-12-07, two of 2026-12-08) hold a held-out scenario's whole declaration in their stored request, and its result.** The sweep of 2026-12-10 found three; the eight were counted by the name each was queued under. No role can read them through the API: the read needs the agent's scope and the task's current send. A shell on the box can |
 | **The model traces** (the observability service's own store, read 2026-12-11: 6,771 traces and 40,522 calls, 2026-03-29 to 2026-12-08) | 3 of the 9 places in the product, in 424 calls' prompts or answers (271 in November, 153 in December), and no identifying string. All three are in the squad's own artifacts too, so this is the product's vocabulary again. The service's other tables hold none |
 | This repository | No string that only the held-out drafts hold. One interface name of the product is in eight files, which is a different defect (#3552) |
 
 **What it means for the design:**
-- **§3's rule for a settled play is needed for what is already there,** not only for what comes. The three stored
-  requests are redacted to their digests when the route ships, on the owner's approval, and the acceptance sweep
+- **§3's rule for a settled play is needed for what is already there,** not only for what comes. The stored
+  requests are redacted to their digests when the route ships, on the owner's approval (row 4a), and the acceptance sweep
   reads the store again.
 - **Nothing was found on a surface a squad's agent or an implementing role of the crew's reads.**
 

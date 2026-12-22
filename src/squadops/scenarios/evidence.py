@@ -4,7 +4,7 @@ The browser keeps it for the first step or check of a segment that didn't end as
 (``infra/evaluator/browser.mjs``): a viewport screenshot, the target role's nodes and their names,
 the page's errors (the driver's own failure first), and its failed requests. A screenshot of a
 filled form shows a step's values, so the evidence is held out like the steps: kept in the scenario
-store's own table, read under ``scenarios:approve`` alone, and never in an outcome, a detail, the
+store's own table, read under ``scenarios:review`` alone, and never in an outcome, a detail, the
 artifact vault or a package.
 
 Pure: the sandbox caps and redacts it before it leaves (``kept``), and the store keeps what

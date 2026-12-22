@@ -44,6 +44,10 @@ class Role:
     # owner's pause stays the owner's (``admin``). Triage reads, and nothing else (#1719).
     CAMPAIGN_SUPERVISOR = "campaign-supervisor"
     CAMPAIGN_TRIAGE = "campaign-triage"
+    # SIP-0113 §10ag, §10ah (#3534): whoever evaluates held out. It reads the held-out steps and
+    # evidence, and builds, rules on, approves and purges nothing. ``scenarios.separation`` refuses
+    # it beside a role that implements, and in a Campaign it acted in.
+    OUTCOME_REVIEWER = "outcome-reviewer"
 
 
 class Scope:
@@ -82,11 +86,13 @@ class Scope:
     MEMORY_NOTE = "memory:note"
     MEMORY_INSTRUCT = "memory:instruct"
     # SIP-0113 §4.1 (#2413): Outcome Evaluation's held-out scenario suites. Read a suite's goals and
-    # state; draft one (the supervisor, the 2.4 plan's D2); approve one and read its held-out steps,
-    # which is the owner's alone. No squad agent's role holds any of them.
+    # state; draft one (the supervisor, the 2.4 plan's D2); approve one, and purge what evaluations
+    # kept, which are the owner's alone; read the held-out steps and evidence, the reviewer's and
+    # the owner's (§10ah). No squad agent's role holds any of them.
     SCENARIOS_READ = "scenarios:read"
     SCENARIOS_DRAFT = "scenarios:draft"
     SCENARIOS_APPROVE = "scenarios:approve"
+    SCENARIOS_REVIEW = "scenarios:review"
     # SIP-0117 R3.3, R5.3: the workers API, as a worker uses it: register a session, heartbeat,
     # claim an operation and submit its result. Held by the worker role alone; no person's role
     # and no squad agent's holds it.
@@ -135,6 +141,7 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.SCENARIOS_READ,
             Scope.SCENARIOS_DRAFT,
             Scope.SCENARIOS_APPROVE,
+            Scope.SCENARIOS_REVIEW,
             Scope.WORKERS_READ,
             Scope.BOX_OPERATE,
         }
@@ -193,6 +200,12 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.MEMORY_READ,
             Scope.SCENARIOS_READ,
             Scope.WORKERS_READ,
+        }
+    ),
+    Role.OUTCOME_REVIEWER: frozenset(
+        {
+            Scope.SCENARIOS_READ,
+            Scope.SCENARIOS_REVIEW,
         }
     ),
 }

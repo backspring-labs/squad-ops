@@ -73,7 +73,7 @@ class ScenarioStorePort(ABC):
 
     @abstractmethod
     async def evidence_for(self, evaluation_id: str) -> list[ScenarioEvidence]:
-        """The evaluation's evidence, by scenario. Read under ``scenarios:approve`` alone."""
+        """The evaluation's evidence, by scenario. Read under ``scenarios:review`` alone."""
 
     @abstractmethod
     async def purge_evidence(self, before: datetime) -> int:
