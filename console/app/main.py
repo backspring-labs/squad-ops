@@ -361,9 +361,13 @@ async def lifespan(app: FastAPI):
             await redis_client.ping()
             session_store = RedisSessionStore(redis_client, prefix="squadops:session:")
             login_store = RedisSessionStore(redis_client, prefix="squadops:login:")
-            logger.info("Session store: Redis (%s)", REDIS_URL)
-        except Exception:
-            logger.warning("Redis connection failed — falling back to in-memory sessions")
+            # The address without the password it carries (#3642).
+            logger.info("Session store: Redis (%s)", REDIS_URL.rpartition("@")[2])
+        except Exception as exc:
+            logger.warning(
+                "Redis connection failed (%s) — falling back to in-memory sessions",
+                type(exc).__name__,
+            )
             session_store = MemorySessionStore()
             login_store = MemorySessionStore()
     else:

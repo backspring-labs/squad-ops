@@ -120,56 +120,30 @@ def test_unknown_provider_raises(provider):
         create_flow_executor(provider, **_UNWIRED, task_timeout=60.0)
 
 
-class TestDispatchedWorkflowTrackerWiring:
-    """#250: the dispatched branch routes ``prefect_api_url`` through the shared
-    ``create_workflow_tracker`` (NoOp-fallback + init logging) instead of
-    inline-building ``PrefectWorkflowTracker`` — without changing the no-URL or
-    explicit-tracker paths."""
+class TestTheExecutorsWorkflowTracker:
+    """The executor reports through the tracker its root hands it, and builds none itself. It could
+    build one from a bare Prefect address, a path no root used and one with no key to send: the
+    deploy's Prefect refuses that tracker, and its reports would have been lost quietly (#3642)."""
 
-    def test_prefect_url_builds_prefect_tracker(self):
-        """A configured Prefect URL yields a real PrefectWorkflowTracker on the
-        executor (the routing actually constructs the adapter)."""
-        from adapters.cycles.prefect_workflow_tracker import PrefectWorkflowTracker
+    def test_it_uses_the_tracker_it_is_given(self):
+        from adapters.cycles.noop_workflow_tracker import NoOpWorkflowTracker
 
+        given = NoOpWorkflowTracker()
         executor = create_flow_executor(
-            "dispatched", **_UNWIRED, task_timeout=300.0, prefect_api_url="http://prefect:4200/api"
+            "dispatched", **_UNWIRED, task_timeout=300.0, workflow_tracker=given
         )
-        assert isinstance(executor._workflow_tracker, PrefectWorkflowTracker)
+        assert executor._workflow_tracker is given
 
-    def test_no_prefect_url_leaves_tracker_none(self):
-        """Behavior preserved: with no URL and no explicit tracker, the executor
-        gets ``None`` (NOT a NoOp) — exactly as before the refactor."""
+    def test_given_none_it_has_none(self):
         executor = create_flow_executor("dispatched", **_UNWIRED, task_timeout=300.0)
         assert executor._workflow_tracker is None
 
-    def test_prefect_construction_failure_falls_back_to_noop(self, monkeypatch):
-        """The gain: because the branch now routes through the shared factory, a
-        PrefectWorkflowTracker construction failure falls back to a
-        NoOpWorkflowTracker instead of raising out of the factory and breaking
-        executor wiring (the old inline build would propagate the error)."""
-        import adapters.cycles.prefect_workflow_tracker as pwt
-        from adapters.cycles.noop_workflow_tracker import NoOpWorkflowTracker
-
-        def _boom(*args, **kwargs):
-            raise RuntimeError("prefect unreachable at construction")
-
-        monkeypatch.setattr(pwt, "PrefectWorkflowTracker", _boom)
-        executor = create_flow_executor(
-            "dispatched", **_UNWIRED, task_timeout=300.0, prefect_api_url="http://prefect:4200/api"
-        )
-        assert isinstance(executor._workflow_tracker, NoOpWorkflowTracker)
-
-    def test_explicit_tracker_takes_precedence_over_url(self):
-        """An explicitly injected tracker is used as-is even when a URL is also
-        present — the ``if not workflow_tracker`` guard is preserved."""
-        from adapters.cycles.noop_workflow_tracker import NoOpWorkflowTracker
-
-        sentinel = NoOpWorkflowTracker()
-        executor = create_flow_executor(
-            "dispatched",
-            **_UNWIRED,
-            task_timeout=300.0,
-            workflow_tracker=sentinel,
-            prefect_api_url="http://prefect:4200/api",
-        )
-        assert executor._workflow_tracker is sentinel
+    def test_a_bare_address_is_refused(self):
+        """Bug caught: a root handing over an address, and losing every report to a refusal."""
+        with pytest.raises(TypeError, match="prefect_api_url"):
+            create_flow_executor(
+                "dispatched",
+                **_UNWIRED,
+                task_timeout=300.0,
+                prefect_api_url="http://prefect:4200/api",
+            )

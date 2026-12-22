@@ -166,7 +166,6 @@ def create_flow_executor(
     binding_fill: BindingFill | None,
     llm_observability: LLMObservabilityPort | None = None,
     workflow_tracker: WorkflowTrackerPort | None = None,
-    prefect_api_url: str | None = None,
     event_bus: CycleEventBusPort | None = None,
     reply_router: ReplyRouter | None = None,
     assignment_port: AssignmentPort | None = None,
@@ -210,16 +209,6 @@ def create_flow_executor(
         raise ValueError(f"Unknown flow executor provider: {provider}")
 
     from squadops.execution.dispatched_flow_executor import DispatchedFlowExecutor
-
-    if not workflow_tracker and prefect_api_url:
-        # Route through the shared factory so the NoOp-fallback and init
-        # logging apply here too (instead of inline-building the adapter and
-        # raising on construction failure). Only build when a Prefect URL is
-        # configured — when it isn't, workflow_tracker stays None, unchanged.
-        from adapters.cycles.workflow_tracker_factory import create_workflow_tracker
-        from squadops.config.schema import PrefectConfig
-
-        workflow_tracker = create_workflow_tracker(PrefectConfig(api_url=prefect_api_url))
 
     return DispatchedFlowExecutor(
         cycle_registry=cycle_registry,

@@ -587,24 +587,23 @@ class HealthChecker:
 
     async def check_prefect(self) -> dict[str, Any]:
         try:
-            prefect_url = self._config.prefect.api_url
-            resp = await self._client.get(f"{prefect_url}/health")
+            prefect = self._config.prefect
+            # With the deploy's key (#3642): ``/health`` answers every caller, so it would read
+            # online for a server that refuses everything this deploy sends it.
+            resp = await self._client.get(
+                f"{prefect.api_url}/version", headers=prefect.request_headers()
+            )
             if resp.status_code == 200:
-                version = "Unknown"
-                try:
-                    vr = await self._client.get(f"{prefect_url}/version")
-                    if vr.status_code == 200:
-                        version = vr.text.strip('"')
-                except Exception:
-                    pass
                 return {
                     "component": "Prefect Server",
                     "type": "Orchestration Engine",
                     "status": "online",
-                    "version": version,
+                    "version": resp.text.strip('"'),
                     "purpose": "Task orchestration and state management",
                     "notes": "API responding",
                 }
+            if resp.status_code == 401:
+                raise RuntimeError("Prefect refused this deploy's key (HTTP 401)")
             raise RuntimeError(f"HTTP {resp.status_code}")
         except Exception as e:
             return {

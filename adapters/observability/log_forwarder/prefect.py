@@ -16,6 +16,7 @@ Core code never imports this module — only the factory does.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 
 from adapters.cycles.prefect_log_forwarder import (
     LogHandlerFilters,
@@ -54,13 +55,14 @@ class PrefectLogForwarderAdapter(LogForwarderPort):
 
 async def install_prefect_adapter(
     api_url: str,
+    headers: Mapping[str, str],
     log_level: int,
 ) -> PrefectLogForwarderAdapter:
     """Build, install, and start a Prefect log forwarder.
 
     Internal to the factory — kept separate so the factory stays declarative.
     """
-    forwarder = PrefectLogForwarder(api_url=api_url)
+    forwarder = PrefectLogForwarder(api_url=api_url, headers=headers)
     forwarder.start()
     filters = LogHandlerFilters(min_level=log_level)
     handler = PrefectLogHandler(forwarder, filters=filters)

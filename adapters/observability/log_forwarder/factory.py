@@ -36,6 +36,7 @@ async def create_log_forwarder(prefect_cfg: PrefectConfig | None) -> LogForwarde
         level = logging.getLevelNamesMapping()[prefect_cfg.log_level]
         adapter = await install_prefect_adapter(
             api_url=prefect_cfg.api_url,
+            headers=prefect_cfg.request_headers(),
             log_level=level,
         )
         logger.info(

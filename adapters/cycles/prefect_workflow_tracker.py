@@ -11,7 +11,7 @@ Execution never blocks on Prefect failures.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -52,9 +52,11 @@ class PrefectWorkflowTracker(WorkflowTrackerPort):
     never blocks on Prefect failures.
     """
 
-    def __init__(self, api_url: str, timeout: int = 10) -> None:
+    def __init__(self, api_url: str, *, headers: Mapping[str, str], timeout: int = 10) -> None:
+        """``headers`` go with every request: the key the deploy's server asks for (#3642,
+        ``PrefectConfig.request_headers``). Required, so a caller that has none says so."""
         self._api_url = api_url.rstrip("/")
-        self._client = httpx.AsyncClient(timeout=timeout)
+        self._client = httpx.AsyncClient(timeout=timeout, headers=headers)
         self._flow_id: str | None = None  # Cached after first ensure_flow()
 
     async def ensure_flow(self, flow_name: str = "cycle-execution") -> str:
