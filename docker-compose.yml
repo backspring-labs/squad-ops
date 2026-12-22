@@ -56,8 +56,10 @@ services:
     image: redis:7-alpine
     container_name: squadops-redis
     restart: unless-stopped
+    # On the box itself only (#3642): the deploy's services reach Redis on their own network, and no
+    # other machine calls it.
     ports:
-    - 6379:6379
+    - 127.0.0.1:6379:6379
     secrets:
     - redis_password
     # #3642: Redis answers only with the deploy's password. It is given on standard input, read from

@@ -20,6 +20,7 @@ from tests.unit.architecture.test_services_mount_only_the_secrets_they_read impo
     _environment,
     _services,
 )
+from tests.unit.config.compose_yaml import compose_services
 
 pytestmark = [pytest.mark.domain_contracts]
 
@@ -98,6 +99,19 @@ def test_redis_is_healthy_only_when_it_answers_the_password(tmp_path, answers, h
 
     assert kind == "CMD-SHELL"
     assert (done.returncode == 0) is healthy
+
+
+def test_redis_is_published_on_the_box_itself_only():
+    """Bug caught: ``6379:6379``, as its neighbours have it, which Docker publishes on every
+    interface. Compose adds an overlay's ports to the base file's, so the overlays are read too."""
+    ports = {
+        path.name: (compose_services(path).get("redis") or {}).get("ports")
+        for path in ROOT.glob("docker-compose*.yml")
+    }
+
+    assert ports.pop("docker-compose.yml") == ["127.0.0.1:6379:6379"]
+    assert len(ports) >= 3
+    assert {name: published for name, published in ports.items() if published} == {}
 
 
 def test_prefect_is_served_behind_the_check_with_its_key_mounted():
