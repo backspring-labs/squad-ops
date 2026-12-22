@@ -40,9 +40,15 @@ if [ "$1" = --check ]; then printf '%s\\n' "a line of compose's own" "$RECORD" "
 #: What it answers was read from Compose 5.0.1 on 2026-12-22: `ps --all` lists the one-off containers of
 #: a service, a wait covers what the service depends on unless it is given `--no-deps`, and a service that
 #: crashes and starts again reads as healthy.
+#:
+#: The checkout was just pulled and needs a value its `.env` doesn't have yet, so Compose refuses every
+#: question until the credentials are written.
 DOCKER = """#!/usr/bin/env bash
 echo "docker $*" >> "$BOX/calls"
-if printf '%s\\n' "$FAILS" | grep -qxF -- "docker $*"; then exit 1; fi
+if printf '%s\\n' "$FAILS" | grep -qxF -- "docker $*"; then echo "refused: docker $*" >&2; exit 1; fi
+if [ "$1" = compose ] && ! grep -q "^deploy_credentials.py ensure" "$BOX/calls"; then
+  echo "required variable NEW_VALUE is missing a value" >&2; exit 1
+fi
 state_of() { if [ -f "$BOX/states/$1" ]; then cat "$BOX/states/$1"; else echo "running healthy"; fi; }
 case "$*" in
   "inspect --format {{.State.StartedAt}} id-"*)
@@ -50,7 +56,7 @@ case "$*" in
     case " $CRASHES " in *" $service "*) grep -c read "$BOX/started-$service" ;; *) echo 1 ;; esac ;;
   "inspect "*) exit 1 ;;
   "compose config --services")
-    printf '%s\\n' postgres rabbitmq redis prefect-server squadops-keycloak runtime-api squadops-console max neo ;;
+    printf '%s\\n' postgres rabbitmq redis prefect-server squadops-keycloak runtime-api squadops-console max neo $OLLAMA ;;
   "compose config --format json")
     echo '{"services": {"redis": {}, "max": {"build": {"dockerfile": "agents/Dockerfile"}},
            "neo": {"build": {"dockerfile": "agents/Dockerfile"}}}}' ;;
@@ -77,6 +83,11 @@ INFRASTRUCTURE = "docker compose up -d --wait rabbitmq postgres redis prefect-se
 RESTART = "docker restart squadops-prefect-server"
 READY = "docker compose up -d --wait prefect-server"
 RECORD_CHECK = "record_deploy.sh --check"
+OLLAMA = "docker compose up -d --wait ollama"
+#: Ollama answers. Where the deploy runs it in a container, that is once the container is started.
+CURL = f"""#!/usr/bin/env bash
+[ -z "$OLLAMA" ] || grep -qxF "{OLLAMA}" "$BOX/calls"
+"""
 #: What asks and changes nothing.
 READS = (
     "docker inspect",
@@ -117,12 +128,14 @@ def deploy(
     states: Mapping[str, str] | None = None,
     crashes: Sequence[str] = (),
     sandbox: bool = False,
+    ollama: bool = False,
     record: str = "dep_1 describes what runs",
 ) -> Deploy:
     """The script with ``targets``, or ``all``. ``prefect_reads`` is the check the running server has:
     the checkout's, an older one, or None when it can't be read. ``fails`` names whole calls that fail,
     ``states`` what a service's state reads as, where an empty one isn't running, and ``crashes`` the
-    services that have started again each time they are read."""
+    services that have started again each time they are read. With ``ollama`` the deploy runs it in a
+    container, which is stopped."""
     checkout = box / "checkout"
     for name in REAL:
         (checkout / name).parent.mkdir(parents=True, exist_ok=True)
@@ -135,7 +148,7 @@ def deploy(
     _program(checkout / "scripts/dev/ops/source_hash.sh", "#!/usr/bin/env bash\necho abc1234\n")
     _program(checkout / "scripts/dev/ops/record_deploy.sh", RECORD)
     _program(box / "bin/docker", DOCKER)
-    _program(box / "bin/curl", "#!/usr/bin/env bash\nexit 0\n")
+    _program(box / "bin/curl", CURL)
     if prefect_reads is not None:
         held = (ROOT / CHECK).read_text() if prefect_reads == "the checkout's" else prefect_reads
         (box / "prefect-reads").write_text(held)
@@ -152,6 +165,7 @@ def deploy(
             "FAILS": "\n".join(fails),
             "CRASHES": " ".join(crashes),
             "SANDBOX": "a1b2c3" if sandbox else "",
+            "OLLAMA": "ollama" if ollama else "",
             "RECORD": record,
         },
         stdin=subprocess.DEVNULL,
