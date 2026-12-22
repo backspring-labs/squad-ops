@@ -1327,4 +1327,10 @@ class AppConfig(BaseModel):
             v["root"] = Path(v["root"])
         return v
 
-    model_config = ConfigDict(extra="forbid", validate_assignment=True, use_enum_values=True)
+    # hide_input_in_errors: a refusal prints no value, since the settings hold the resolved secrets.
+    model_config = ConfigDict(
+        extra="forbid",
+        validate_assignment=True,
+        use_enum_values=True,
+        hide_input_in_errors=True,
+    )

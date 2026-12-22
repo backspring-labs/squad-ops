@@ -19,6 +19,9 @@
 #
 # Environment variables:
 #   FORCE_REBUILD=1                             # Use --no-cache for full rebuild
+#
+# Exit: 0 only when every step passed and everything it started is healthy by its end, with no crash
+# since; 1 otherwise, with the reason (#370, #3642, #3653).
 
 set -e
 
@@ -216,6 +219,40 @@ if ! ensure_deploy_credentials; then
     exit 1
 fi
 
+# When a service's container last started, or nothing when it isn't running. `ps` is asked without --all,
+# which also lists the one-off containers `docker compose run` made of a service.
+started_at() {
+    local container
+    container=$(docker compose --profile sandbox ps -q "$1") || container=""
+    [ -z "$container" ] || docker inspect --format '{{.State.StartedAt}}' "$container" || true
+}
+
+# Prints a service's state and, unless it is healthy, the end of its log: whatever replaces its container
+# takes the log with it. Returns 1 unless it is healthy.
+#
+# Given when the deploy started it, a later start is a crash. It can read as healthy again by now, and its
+# reason is in the log above that start.
+show_service() {
+    local state now crashed=""
+    state=$(docker compose --profile sandbox ps --format '{{.State}} {{.Health}}' "$1") || state=""
+    now=$(started_at "$1")
+    if [ $# -gt 1 ] && [ -n "$now" ] && [ "$now" != "$2" ]; then
+        crashed=", and it restarted after this deploy started it"
+    fi
+    state="${state% }" # a service with no health yet reads as "restarting "
+    echo "   $1: ${state:-not running}$crashed"
+    [ "$state$crashed" != "running healthy" ] || return 0
+    # A password isn't copied into the deploy's log: Redis prints the configuration line it can't read,
+    # and an address holds its password before the @.
+    if [ -n "$crashed" ]; then
+        docker compose --profile sandbox logs --no-color --no-log-prefix --until "$now" "$1" | tail -20
+    else
+        docker compose --profile sandbox logs --no-color --no-log-prefix --tail 20 "$1"
+    fi 2>&1 | sed -e 's/requirepass.*/requirepass (not shown)/' \
+        -e "s#[^[:space:]'\"]\{1,\}@#(not shown)@#g" -e 's/^/      /'
+    return 1
+}
+
 # #3642: the runtime API, the console and the agents all call what step 2 starts. When any of it
 # isn't up, or Prefect isn't shown to run the checkout's credential check, the deploy stops there:
 # none of them is started or recreated. It prints the reason, each service's state and the last lines
@@ -225,17 +262,11 @@ fi
 # a record taken now would leave out a service that is down, so it would be wrong once that one is
 # back. The latest record stands, and the deploy says whether it still describes what runs.
 stop_at_step_2() {
-    local service state said
+    local service said
     echo ""
     echo -e "${RED}❌ $1${NC}"
     for service in rabbitmq postgres redis prefect-server; do
-        state=$(docker compose ps --all --format '{{.State}} {{.Health}}' "$service") || state=""
-        echo "   $service: ${state:-no container}"
-        if [ "$state" != "running healthy" ]; then
-            # Redis prints a configuration line it can't read, and the only one it has is its password.
-            docker compose logs --no-color --no-log-prefix --tail 20 "$service" 2>&1 \
-                | sed -e 's/requirepass.*/requirepass (not shown)/' -e 's/^/      /'
-        fi
+        show_service "$service" || true
     done
     echo ""
     echo -e "${BLUE}🧾 This deploy writes no record (#1720). A new cycle references the latest one until a deploy completes:${NC}"
@@ -319,15 +350,18 @@ echo "Provisioning the integration-test database role (#1180)..."
 bash "$REPO_ROOT/scripts/dev/ops/ensure_test_database.sh" \
     || echo -e "${YELLOW}⚠️  Test-database provisioning failed — 'squadops doctor <profile> --check database' will say what is missing (#1180)${NC}"
 
-# Conditionally start runtime-api and console if they're being rebuilt
+# Conditionally start runtime-api and console if they're being rebuilt. They run the image they had, so
+# one that isn't healthy here is only said: the rebuild may be its fix, and step 6 decides (#3653).
 if [ "$REBUILD_RUNTIME_API" = true ] || [ "$REBUILD_ALL" = true ]; then
     echo "Starting runtime-api..."
-    docker compose up -d --wait runtime-api || RUNTIME_API_FAILED=1
+    docker compose up -d --wait runtime-api \
+        || echo -e "${YELLOW}⚠️  runtime-api isn't healthy before its rebuild (see above)${NC}"
 fi
 
 if [ "$REBUILD_CONSOLE" = true ] || [ "$REBUILD_ALL" = true ]; then
     echo "Starting console..."
-    docker compose up -d --wait squadops-console || CONSOLE_FAILED=1
+    docker compose up -d --wait squadops-console \
+        || echo -e "${YELLOW}⚠️  The console, or the runtime API it needs, isn't healthy before its rebuild (see above)${NC}"
 fi
 
 echo ""
@@ -346,6 +380,21 @@ SANDBOX_FAILED=0
 AGENTS_RESTART_FAILED=0
 FAILED_AGENTS=""
 
+# #3653: every service this deploy starts on its new image, as service=<when it started>. Step 6 reads each
+# once more, and the deploy fails when one has crashed since or isn't healthy.
+STARTED=""
+
+# Starts a rebuilt service on its new image and waits for its health check. With --no-deps it answers for
+# itself: the wait covers what a service needs too, so an unhealthy runtime API also failed the console.
+start_rebuilt() {
+    if docker compose up -d --wait --no-deps "$1"; then
+        echo -e "${GREEN}✅ $1 rebuilt and healthy${NC}"
+    else
+        echo -e "${RED}  ⚠️  $1 didn't become healthy on its new image${NC}"
+    fi
+    STARTED="$STARTED $1=$(started_at "$1")"
+}
+
 # Rebuild Runtime API if requested
 if [ "$REBUILD_RUNTIME_API" = true ] || [ "$REBUILD_ALL" = true ]; then
     echo -e "${YELLOW}📦 Rebuilding runtime-api...${NC}"
@@ -355,8 +404,7 @@ if [ "$REBUILD_RUNTIME_API" = true ] || [ "$REBUILD_ALL" = true ]; then
         BUILD_OK=true; docker compose build runtime-api || BUILD_OK=false
     fi
     if [ "$BUILD_OK" = true ]; then
-        docker compose up -d runtime-api
-        echo -e "${GREEN}✅ Runtime API rebuilt and restarted${NC}"
+        start_rebuilt runtime-api
     else
         RUNTIME_API_FAILED=1
         echo -e "${RED}  ⚠️  runtime-api build failed — skipping restart${NC}"
@@ -389,8 +437,7 @@ if [ "$REBUILD_CONSOLE" = true ] || [ "$REBUILD_ALL" = true ]; then
             BUILD_OK=true; docker compose build squadops-console || BUILD_OK=false
         fi
         if [ "$BUILD_OK" = true ]; then
-            docker compose up -d squadops-console
-            echo -e "${GREEN}✅ Console rebuilt and restarted${NC}"
+            start_rebuilt squadops-console
         else
             CONSOLE_FAILED=1
             echo -e "${RED}  ⚠️  Console build failed — skipping restart, continuing with agents${NC}"
@@ -560,6 +607,7 @@ print(" ".join(sorted(n for n, v in services.items() if (v.get("build") or {}).g
                     AGENTS_RESTART_FAILED=1
                     FAILED_AGENTS="${FAILED_AGENTS} ${agent}"
                 fi
+                STARTED="$STARTED $agent=$(started_at "$agent")"
             fi
         done
         if [ "$AGENTS_RESTART_FAILED" = "0" ]; then
@@ -592,6 +640,7 @@ if [ "$REBUILD_SANDBOX" = true ]; then
         SANDBOX_FAILED=1
         echo -e "${RED}  ⚠️  sandbox-service build or restart failed${NC}"
     fi
+    STARTED="$STARTED sandbox-service=$(started_at sandbox-service)"
     # #2580: the evaluator image the sandbox's scenario runner launches (SIP-0113 A2). It was built
     # only by hand, so a deploy could run the sandbox with no evaluator and loaded check 2416 red.
     # - Built when its pinned tag is absent, never rebuilt under it, FORCE_REBUILD included: the tag
@@ -625,6 +674,15 @@ echo ""
 echo -e "${BLUE}✅ Step 6: Verifying deployment...${NC}"
 docker compose ps
 
+# #3653: a service can pass its first health check and crash after it, so what this deploy started is
+# read once more here. This reading decides whether the deploy says it is complete.
+echo ""
+echo -e "${BLUE}🔍 What this deploy started:${NC}"
+NOT_HEALTHY=""
+for started in $STARTED; do
+    show_service "${started%%=*}" "${started#*=}" || NOT_HEALTHY="$NOT_HEALTHY ${started%%=*}"
+done
+
 # #1720: record what this deploy put in service — every service's image and revision label, and
 # the models' digests — so each cycle created from now on references it. Last, so it describes
 # the images the steps above left running, including a partial deploy's.
@@ -640,6 +698,7 @@ echo ""
 # Honest completion banner + exit code (#370): a swallowed agent restart
 # failure used to print the success banner and exit 0, leaving stale agents.
 DEPLOY_FAILED=0
+[ -n "$NOT_HEALTHY" ] && DEPLOY_FAILED=1
 [ "${RUNTIME_API_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1
 [ "${CONSOLE_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1
 [ "${SANDBOX_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1
@@ -674,6 +733,11 @@ fi
 # Report any failures that were deferred so the run could continue. DEPLOY_FAILED
 # (computed with the banner above) drives the non-zero exit so callers and CI can
 # trust the result instead of a blanket exit 0 (#370).
+if [ -n "$NOT_HEALTHY" ]; then
+    echo ""
+    echo -e "${RED}❌ Crashed or unhealthy by the end of this deploy (#3653):${NOT_HEALTHY}${NC}"
+    echo -e "${RED}   Step 6 above shows each one's state and the end of its log.${NC}"
+fi
 if [ "${RUNTIME_API_FAILED:-0}" = "1" ]; then
     echo ""
     echo -e "${RED}❌ runtime-api build failed. Fix the error and rebuild:${NC}"
@@ -708,7 +772,7 @@ fi
 if [ "${AGENTS_RESTART_FAILED:-0}" = "1" ]; then
     echo ""
     echo -e "${RED}❌ Agent restart failed for:${FAILED_AGENTS}${NC}"
-    echo -e "${RED}   These agents keep running their previous image (stale code).${NC}"
+    echo -e "${RED}   They didn't become ready on their new image.${NC}"
     echo -e "${YELLOW}   Retry: ./scripts/dev/ops/rebuild_and_deploy.sh agents${FAILED_AGENTS}${NC}"
 fi
 if [ "${REALM_SYNC_FAILED:-0}" = "1" ]; then

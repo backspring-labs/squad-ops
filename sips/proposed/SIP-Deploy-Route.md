@@ -238,6 +238,9 @@ Each step is written to the journal before it starts.
   operator's lease, which a paused or escalated Campaign doesn't refuse (`QUIESCENT_CAMPAIGN_STATES`,
   `src/squadops/campaigns/box.py:257`).
 - **The backup is required here.** Today's script goes on without one.
+- **Step 10 takes the script's exit code as its answer,** so #3653 comes before the service's first deploy (the outside
+  review of #3650, 2026-12-22). Without it, that code was 0 when the rebuilt runtime API or console never became
+  healthy. With it, 0 means that everything the script started is healthy by its end, and hasn't crashed since.
 - **The engine and the models aren't the route's.** It never switches an engine or pulls a model. Step 7 refuses
   and the crew escalates.
 - **The deploy keeps the box until the revision is verified or rolled back.** That holds for a failure at step 10

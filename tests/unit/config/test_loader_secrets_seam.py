@@ -8,6 +8,8 @@ a deliberate behaviour with the import pointing the wrong way. Now the factory a
 
 from __future__ import annotations
 
+import traceback
+
 import pytest
 
 from squadops.config.errors import ConfigValidationError
@@ -160,3 +162,35 @@ def test_the_scan_reads_the_framework_loader_and_only_it(source, expected):
     """The guard above is only as good as its scan: an alias must not hide a call, and the
     CLI's loader of the same name must not be flagged."""
     assert _framework_load_config_calls_without_a_factory(source) == expected
+
+
+#: What an address holds before its @. Any eight characters of it in a row are looked for: pydantic cuts a
+#: long value in the middle and prints both ends.
+_INVENTED = "alpha-bravo-charlie-delta"
+_ADDRESS = f"redis://:{_INVENTED}@redis:6379/0"
+
+
+@pytest.mark.parametrize(
+    ("redis", "unset", "named"),
+    [
+        ("secret://address", [], "comms.redis"),
+        ({"url": "secret://address"}, ["QUEUE__PROVIDER", "A2A__PROVIDER"], "comms.queue"),
+    ],
+    ids=["a setting of the wrong shape", "required ones missing beside it"],
+)
+def test_a_refused_setting_is_named_and_no_value_is_printed(monkeypatch, redis, unset, named):
+    """Bug caught: the validator's own error, chained under the loader's, printed the settings around
+    the one it refused, resolved secrets included. A service that can't start prints it to its log,
+    and a deploy copies the end of that log (#3653)."""
+    for name in unset:
+        monkeypatch.delenv(f"SQUADOPS__COMMS__{name}")
+    with pytest.raises(ConfigValidationError) as refused:
+        load_config(
+            cli_overrides={"secrets": {"provider": "env"}, "comms": {"redis": redis}},
+            secret_provider_factory=lambda config: _Stub({"address": _ADDRESS}),
+        )
+
+    printed = "".join(traceback.format_exception(refused.value))
+    assert named in printed
+    pieces = [_INVENTED[i : i + 8] for i in range(len(_INVENTED) - 7)]
+    assert [piece for piece in pieces if piece in printed] == []

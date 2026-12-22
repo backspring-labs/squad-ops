@@ -1,0 +1,20 @@
+# #3653: a setting the services refuse is named in their log, and no value is printed.
+checks:
+  - id: "3653-runtime"
+    what: the runtime's error for a refused setting names it and prints no value
+    container: squadops-runtime-api
+    code: &refuses_a_setting |
+      import traceback
+      from squadops.config.schema import AppConfig
+      value = "-".join(["an", "invented", "one"])
+      try:
+          AppConfig.model_validate({"comms": value})
+      except ValueError:
+          said = traceback.format_exc()
+          print("comms" in said, value in said)
+    expect: "True False"
+  - id: "3653-agent"
+    what: an agent's error for a refused setting names it and prints no value
+    container: squadops-neo
+    code: *refuses_a_setting
+    expect: "True False"
