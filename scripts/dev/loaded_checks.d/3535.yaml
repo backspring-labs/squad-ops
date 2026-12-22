@@ -16,7 +16,7 @@ checks:
           all("SCENARIOS_APPROVE" in inspect.getsource(f) for f in (routes.approve, routes.rule)),
           play_set_of("p", [a]).digest == play_set_of("p", [dict(reversed(a.items()))]).digest,
           PlayAllowance() == PlayAllowance(1, 1, 3),
-          os.path.exists("/app/infra/migrations/1991_scenario_play_sets.sql"),
+          os.path.exists("infra/migrations/1991_scenario_play_sets.sql"),
       )
     expect: "True True True True True True"
   - id: "3535-an-evaluations-play-leaves-no-scenario-in-the-queue"
@@ -34,6 +34,6 @@ checks:
           "scenario_withheld" in inspect.getsource(WorkerRegistry._save),
           "SET request" in inspect.getsource(Rows.replace_request),
           "ERROR_OWNER_NOT_YOURS" in inspect.getsource(routes.create),
-          os.path.exists("/app/infra/migrations/2303_remote_operation_evaluation_owner.sql"),
+          os.path.exists("infra/migrations/2303_remote_operation_evaluation_owner.sql"),
       )
     expect: "True True True True True True"
