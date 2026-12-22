@@ -107,3 +107,16 @@ The remote-execution worker runs on another machine and holds one secret, its ow
 - **After a rotation of the value:** the copy on the worker's host is stale until the owner copies
   the new one and restarts the worker. Until then the worker's grant is refused and the worker
   stops (section 2). `STUDIO_WORKER_RUNBOOK.md` says how it is started again.
+
+## 5. Prefect and Redis from another machine
+
+Neither encrypts its traffic, so a credential sent to one over an open network can be read on the way (#3642).
+
+- **Redis can't be reached from another machine.** Its port is published on the box's loopback address only, and the
+  deploy's services reach it on their own network.
+- **Prefect can, and only over an encrypted private network.** A browser sends `SQUADOPS_PREFECT_API_KEY` with every
+  request, in plain HTTP. Whoever reads it can read every task's log lines and change a run's state. Use one of:
+  - a VPN that both machines are on, at the box's address in it;
+  - an SSH tunnel: `ssh -L 4200:127.0.0.1:4200 <the box>`, then `http://localhost:4200`.
+
+This is a rule for the person opening it. Nothing in the deploy refuses a key that arrives over an open network.

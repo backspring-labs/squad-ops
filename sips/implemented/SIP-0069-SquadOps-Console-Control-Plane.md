@@ -819,7 +819,8 @@ its own sign-in.
 2. **The console holds no Prefect key.** A person opens Prefect's page at its own port, and the browser asks for a
    user name and a password: any user name, and the key. The page doesn't work under `/prefect/`, and didn't before
    this change: its scripts are addressed from the root, where the console answers 404. Prefect's API does answer
-   there, to a caller with the key.
+   there, to a caller with the key. From another machine, Prefect is opened only over an encrypted private network,
+   because it doesn't encrypt its traffic (`docs/ops/credential_lifetimes.md` §5).
 3. **A plugin that needs Prefect's data later is a new decision,** not D8's escape hatch. The runtime API already
    serves a cycle's tasks to a signed-in caller under a scope (#3536).
 
@@ -832,6 +833,8 @@ mention of Prefect. The check and its tests: `infra/prefect/require_credential.p
 
 **Who ruled.** The owner, 2026-12-21, made #3642 "a prerequisite for Exercise C's separation acceptance". Where the
 check stands, and leaving D8's proxy unbuilt, are this change's own, and the owner asked for an outside review of it.
+That review, on 2026-12-22, accepted the check's place in principle, required an encrypted private network for remote
+use, and asked for the unused `/prefect/*` route to be removed in a change of its own (#3651).
 
 ---
 

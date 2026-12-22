@@ -67,6 +67,9 @@ squadops runs assemble play_game <cycle-id> <run-id> --out ./output
 | Runtime API | `http://localhost:8001` |
 | Grafana | `http://localhost:3000` |
 
+From another machine, open Prefect only over a VPN or an SSH tunnel. It doesn't
+encrypt its traffic, so on an open network the password can be read on the way.
+
 ## Worked examples
 
 Each ships with a requirement document and a request profile:

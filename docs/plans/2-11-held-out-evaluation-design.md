@@ -8,6 +8,10 @@ Revision 6.**
   machine's (§4.4). An evaluation has tables of its own in the store (§4.3). What a Campaign's cycle would say of who
   supplies the operation is read from the deployment's catalog (§4.2). SIP-0113 §10ak and SIP-0117 R5.60 record each.
 
+- **Revision 6** (2026-12-22) takes the outside review of #3642's fix (#3650) into §5. No approved row changes. #3642
+  closes only when both services are shown refusing and answering from another account and from another machine. The
+  agents share one key to the workflow server. That limitation is kept, so §5's refusals and its search are required.
+
 - **Revision 5** (2026-12-21) corrects readings, from building §2. No approved row changes. The stored plays that hold a
   scenario are eight, not three (§7). The control log doesn't name everyone who ruled at a gate (§2). The owner's own
   account carries `operator`, so §2's first refusal doesn't apply to the owner.
@@ -309,6 +313,8 @@ Nothing here is replaced.
 **Read live, on the deploy, before exercise C is pre-registered. #3642 is closed before any of it is read** (the
 owner's condition, 2026-12-21): the workflow server and Redis refuse a caller with no credential, or can't be reached
 from outside the deploy's own services. That is shown from another account on the box, and it is item 4's first line.
+The outside review of the fix (#3650, 2026-12-22) asks for it to be shown from another machine as well, and with the
+credential as well as without.
 
 1. The reviewing identity registers a set, the owner approves it, and a play of it at a named commit runs to its
    record with nobody at the worker's host and no lane's command.
@@ -344,7 +350,7 @@ from outside the deploy's own services. That is shown from another account on th
 | Studio's output on the worker's host | Its logs, the play console's record and its saved places |
 | The worker | Its log, and its staging directory after the play |
 | The runtime | The stored operation (request and result), every read of a play under the agent's, the supervisor's and the triage role's scopes, and the audit log |
-| Logs | Every container's, and the workflow server's, once #3642 is closed. It is read with no credential first, and refuses |
+| Logs | Every container's, and the workflow server's, once #3642 is closed. It is read with no credential first, and refuses. It is then searched with the deploy's key, which every agent's container holds |
 | Artifacts | The vault, the Campaign's package and the records under `var/` |
 | Shared context | The squad's memory, the stored authoring envelopes and prompts, the agents' task log and the model traces |
 | The crew's side | The threads its roles read, and its reviewing role's own context. The operator reads this half |
@@ -363,6 +369,9 @@ from outside the deploy's own services. That is shown from another account on th
   home directory (read 2026-12-21).
 - **The scenario passes through the worker's host while it is played.** That is the owner's Mac, where a lane also
   works until the handover.
+- **Every agent's container holds the workflow server's key and Redis's password.** #3642 keeps out a caller with
+  neither. It doesn't keep one agent from another's log lines. The outside review of #3650 kept that limitation for 2.11,
+  and requires item 3's refusals and the search of items 4 and 5 for exercise C.
 - **The operator's own separation is the operator's to show** (§2).
 
 ## 6. What the gate is asked to approve

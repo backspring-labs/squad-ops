@@ -209,8 +209,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     `PREFECT_API_KEY`.
   - Prefect 2 can't ask for a credential, so the check runs inside its server's process
     (`infra/prefect/require_credential.py`) and every way in meets it. `GET /api/health` stays open and says `true`.
+  - **From another machine, open Prefect only over an encrypted private network,** because it doesn't encrypt its
+    traffic (`docs/ops/credential_lifetimes.md` §5). Redis's port is now published on the box itself only.
   - **Deploy it with `rebuild_and_deploy.sh all`.** Any deploy recreates Redis and Prefect, and a service still running
     the older definition is then refused by both.
+  - **A deploy stops before it starts anything that calls them** when Postgres, RabbitMQ, Redis or Prefect isn't
+    healthy, or Prefect isn't shown to run the checkout's check. It prints why, and writes no deploy record.
   - The platform's health reads Prefect with the key. A refused key reads `offline` and says so.
   - The integration tests no longer use a deploy's Redis: one that asks for a password is left alone, and they start
     their own.
