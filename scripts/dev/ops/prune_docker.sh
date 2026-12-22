@@ -57,7 +57,10 @@ SIZE_AWK='function bytes(s,  n, u) {
 
 gb() { awk -v b="$1" 'BEGIN { printf "%.2fGB", b / 1e9 }'; }
 
-cap=$(echo "$CACHE_CAP" | awk "$SIZE_AWK"' { b = bytes($1); if (b < 0) exit 1; printf "%.0f\n", b }') \
+# One size and nothing else: a second word or a second line is refused, not dropped.
+cap=$(printf '%s\n' "$CACHE_CAP" | awk "$SIZE_AWK"'
+    { b = bytes($1); if (NF != 1 || b < 0) bad = 1 }
+    END { if (bad || NR != 1) exit 1; printf "%.0f\n", b }') \
   || die "CACHE_CAP is '$CACHE_CAP', not a size like 20GB"
 
 # The cache's total bytes and its shared bytes, read record by record. buildkit's keep-bytes options
@@ -65,9 +68,18 @@ cap=$(echo "$CACHE_CAP" | awk "$SIZE_AWK"' { b = bytes($1); if (b < 0) exit 1; p
 # let the shared bytes sit above it: 39 GB against a 20 GB cap on Docker 29, a second run reclaiming
 # nothing (#3634). Pruning private records left the shared bytes where they were (12.74 GB before and
 # after, 2026-12-20), so the private target is the cap less what is shared.
+#
+# A record is exactly a size and true or false. Anything else stops the run, before either prune when
+# it is in the first read: a record counted wrong moves the target.
+#
+# The totals are approximate: docker prints each size rounded to four significant digits. Over 560
+# records the total was 0.26 MB from docker's own byte count of 22 GB (2026-12-22).
 cache_sizes() {
   docker buildx du --format '{{.Size}} {{.Shared}}' | awk "$SIZE_AWK"'
-    { b = bytes($1); if (b < 0) { print "unreadable size: " $1 > "/dev/stderr"; bad = 1; exit }
+    { b = bytes($1)
+      if (NF != 2 || b < 0 || ($2 != "true" && $2 != "false")) {
+        print "unreadable cache record: " $0 > "/dev/stderr"; bad = 1; exit
+      }
       total += b; if ($2 == "true") shared += b }
     END { if (bad) exit 1; printf "%.0f %.0f\n", total, shared }'
 }

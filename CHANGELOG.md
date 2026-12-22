@@ -339,8 +339,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   buildkit as it was, and buildkit's keep-bytes options count a record's private bytes only and read 20GB as 20 GiB.
   On Docker 29 the cache stayed at 39 GB, and a second run reclaimed nothing. The script now reads each record's size
   and gives buildkit the cap less the shared bytes, which pruning private records leaves where they were. A run that
-  leaves the cache over its cap fails. Its prune, run by hand on 2026-12-20, took the cache from 33.53 GB to
-  19.95 GB in one pass and freed 16.1 GB of disk.
+  leaves the cache over its cap fails, and a cap or a cache record it can't read stops it before anything is pruned.
+  Its prune, run by hand on 2026-12-20, took the cache from 33.53 GB to 19.95 GB in one pass and freed 16.1 GB of
+  disk.
 
 ## [2.10.0] — 2026-12-08
 
