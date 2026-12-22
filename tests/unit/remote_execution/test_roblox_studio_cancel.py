@@ -203,8 +203,9 @@ def _named(result) -> set[str]:
         ("list_roblox_studios", RUN | PROOF | FRONT),
         # During the sync (R5.36): the pin check's own reading is the place's baseline already.
         ("program:sync", RUN | PROOF | FRONT | {"place_baseline"}),
-        # Mid-scenario, at the setup's click: the place's baseline too, and no play session.
-        ("user_mouse_input", RUN | PROOF | FRONT | {"place_baseline"}),
+        # Mid-scenario, at the setup's click: the place's baseline too, and no play session. #3535:
+        # play had begun, so how many assertions it had recorded is named.
+        ("user_mouse_input", RUN | PROOF | FRONT | {"place_baseline", "assertions_recorded"}),
     ],
     ids=["before-the-proof", "after-the-proof", "during-the-sync", "mid-scenario"],
 )
@@ -221,6 +222,7 @@ async def test_a_cancelled_play_names_what_it_had_read_and_nothing_more(
     assert _named(result) == established
     assert any(k.startswith("harness.") for k in result.ran_with)
     assert result.ran_with["source_revision"] == "rev_candidate"
+    assert result.ran_with.get("assertions_recorded", "0") == "0"
     if "played.studio_version" in established:
         assert (
             result.ran_with["played.studio_version"],

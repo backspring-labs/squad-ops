@@ -232,6 +232,12 @@ def get_memory_store(request: Request):
     return _slot(request, "memory_store")
 
 
+def get_held_out_evaluations(request: Request):
+    """SIP-0113 §10ak (#3535): the runner of reviewers' held-out evaluations
+    (``main._held_out_evaluations``)."""
+    return _slot(request, "held_out_evaluations")
+
+
 def get_replay_runner(request: Request):
     """SIP-0110 §5av (#3205): the runner of replays an API client asks for
     (``main._replay_runner``)."""

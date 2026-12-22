@@ -79,6 +79,7 @@ from squadops.ports.remote_execution import OperationRunnerPort
 from squadops.remote_execution.held_lease import current as current_lease
 from squadops.remote_execution.models import (
     EVIDENCE_ITEM_LIMIT_BYTES,
+    RAN_WITH_ASSERTIONS_RECORDED,
     RAN_WITH_ENVIRONMENT,
     SCREENSHOT_PREFIX,
     SCREENSHOTS_INDEX,
@@ -526,12 +527,15 @@ class RobloxStudioRunner(OperationRunnerPort):
             with stages.stage("play_start_s"):
                 await place.start_play(session, sid)
             playing = True
+            self._recorded(0)
             stopped: InputRefused | None = None
             try:
                 with stages.stage("console_s"):
                     console_early = await place.console(session, sid)
                 with stages.stage("scenario_s"):
-                    played = await _scenario(session, sid, declaration, stages, guard)
+                    played = await _scenario(
+                        session, sid, declaration, stages, guard, self._recorded
+                    )
                 if isinstance(played, InputRefused):
                     stopped = played
                 else:
@@ -668,6 +672,11 @@ class RobloxStudioRunner(OperationRunnerPort):
     def _establish(self, facts: Mapping[str, str]) -> None:
         self._established.update(facts)
 
+    def _recorded(self, assertions: int) -> None:
+        """#3535: how many assertions this play has recorded. One that ends without completing
+        returns none of them, and its result still says how many there were (``_ended``)."""
+        self._establish({RAN_WITH_ASSERTIONS_RECORDED: str(assertions)})
+
     async def _permit(self) -> tuple[FrontRecord, InputGuard | None]:
         """R5.37's check, recorded once read (a play cancelled from here on names how its input
         was allowed), and the guard for the play's input actions, or ``None`` when refused."""
@@ -743,7 +752,10 @@ class RobloxStudioRunner(OperationRunnerPort):
             provider_version=f"{PROVIDER}@{PROVIDER_VERSION}",
             dispatch_id=request.dispatch_id,
             tool_unready=tool_unready,
-            ran_with=dict(ran_with or {}),
+            ran_with={
+                **{k: v for k, v in self._established.items() if k == RAN_WITH_ASSERTIONS_RECORDED},
+                **(ran_with or {}),
+            },
         )
 
     async def live_studio(self) -> tuple[StudioIdentity, ToolCheck]:
@@ -1170,12 +1182,18 @@ async def _scenario(
     declaration: ScenarioDeclaration,
     stages: PlayStages,
     guard: InputGuard | None,
+    recorded: Callable[[int], None],
 ) -> tuple[tuple[AssertionRecord, ...], play.PlayLog] | InputRefused:
     """The scenario's records and log, or the R5.37 read that stopped it (point 6: nothing more
     is sent, and what was read isn't evidence)."""
     try:
         return await play.run_scenario(
-            session, sid, declaration, timed=_waits_into(stages), **_guarded(guard)
+            session,
+            sid,
+            declaration,
+            timed=_waits_into(stages),
+            recorded=recorded,
+            **_guarded(guard),
         )
     except InputRefused as r:
         return r

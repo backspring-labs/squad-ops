@@ -66,6 +66,9 @@ from squadops.api.routes.memory import (
 from squadops.api.routes.outcomes import router as outcomes_router
 from squadops.api.routes.platform_health import router as platform_health_router
 from squadops.api.routes.remote_operations import router as remote_operations_router
+from squadops.api.routes.scenario_play_evaluations import (
+    router as scenario_play_evaluations_router,
+)
 from squadops.api.routes.scenario_play_sets import router as scenario_play_sets_router
 from squadops.api.routes.scenarios import evaluations_router as scenario_evaluations_router
 from squadops.api.routes.scenarios import router as scenarios_router
@@ -85,6 +88,7 @@ from squadops.campaigns.campaign_branch import CampaignBranch
 from squadops.campaigns.close_contribution import CampaignContribution
 from squadops.campaigns.progress import CampaignProgress
 from squadops.campaigns.projection import ProjectingCampaignRegistry
+from squadops.capabilities.skillsets import packaged_skillsets
 from squadops.config import config_fingerprint, load_config, redact_config
 from squadops.config.schema import AppConfig
 from squadops.cycles.cycle_assessment import AssessorIdentity
@@ -106,6 +110,7 @@ from squadops.projects.registration import LocatorPolicy
 from squadops.remote_execution.registry import WorkerRegistry
 from squadops.scenarios.campaign_cycles import CampaignCycleEvaluator
 from squadops.scenarios.declared_routes import DeclaredStartRoutes
+from squadops.scenarios.held_out_evaluations import HeldOutEvaluations
 
 from .deps import PORT_SLOTS
 from .logging_setup import configure_logging, quiet_routine_successes
@@ -194,6 +199,7 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(outcomes_router)  # SIP-0113 §4.3 (#2417): the intervention ledger
     app.include_router(scenarios_router)  # SIP-0113 §4.1 (#2413): held-out scenario suites
     app.include_router(scenario_play_sets_router)  # SIP-0113 §10ai (#3535): held-out play sets
+    app.include_router(scenario_play_evaluations_router)  # §10ak: and the plays of one
     # SIP-0113 §10p ruling 8 (#2564): a page scenario's evidence, the owner's alone
     app.include_router(scenario_evaluations_router)
     app.include_router(workers_router)  # SIP-0117 R3.3: a remote-execution worker's calls
@@ -222,6 +228,7 @@ _STATE_SLOTS = (
     "reference_resolvers",  # SIP-0110 Appendix A §3.7 (#2179 T16): @current, bound at admission
     "memory_reconcile_task",  # SIP-0110 §0.3: the observation passes; cancelled on shutdown
     "replay_runner",  # SIP-0110 §5av (#3205): replays an API client asked for; stopped on shutdown
+    "held_out_evaluations",  # SIP-0113 §10ak (#3535): reviewers' plays; stopped on shutdown
 )
 
 
@@ -873,6 +880,7 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
     state.artifact_vault = artifact_vault
     state.flow_executor = flow_executor
     state.replay_runner = _replay_runner(state, config, queue_adapter, cycle_registry)
+    state.held_out_evaluations = _held_out_evaluations(state)
     logger.info("SIP-0064 cycle ports + SIP-0066 orchestrator initialized")
 
     # #1157 (the LLM half of #301): the configured provider through the factory, never
@@ -1086,6 +1094,30 @@ async def _start_subsystems(app: FastAPI) -> None:
     state.campaign_launch_task = asyncio.create_task(_resume_campaigns(state))
     state.campaign_sweep_task = asyncio.create_task(_sweep_campaigns(state))
     state.memory_reconcile_task = asyncio.create_task(_reconcile_memory(state))
+    await _resume_held_out(state)
+
+
+def _held_out_evaluations(state) -> HeldOutEvaluations:
+    """SIP-0113 §10ak (#3535): a reviewer's held-out plays, on the runtime's own way to a worker."""
+    return HeldOutEvaluations(
+        store=state.scenario_store,
+        port=state.remote_execution,
+        registry=state.worker_registry,
+        projects=state.project_registry,
+        repository=state.source_repository,
+        campaigns=state.campaign_registry,
+        cycles=state.cycle_registry,
+        catalog=packaged_skillsets(),
+    )
+
+
+async def _resume_held_out(state) -> None:
+    """Take up the held-out evaluations the last process left running. One that can't be is logged:
+    it stays recorded as running, and holds up no start."""
+    try:
+        await state.held_out_evaluations.resume()
+    except Exception:
+        logger.exception("held_out_evaluations_not_resumed")
 
 
 def _replay_runner(state, config, queue_adapter, cycle_registry) -> ReplayRunner:
@@ -1250,6 +1282,9 @@ async def _stop_work(state) -> None:
     # can still be written.
     if state.replay_runner is not None:
         await state.replay_runner.stop()
+    # SIP-0113 §10ak: each held-out evaluation stays recorded as running, for the next start.
+    if state.held_out_evaluations is not None:
+        await state.held_out_evaluations.stop()
     if state.health_checker:
         state.health_checker._reconciliation_running = False
     if state.reconciliation_task:

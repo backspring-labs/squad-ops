@@ -63,6 +63,8 @@ Each needs only the scope named. The triage role reads every row but the last tw
 | A suite's full content, held-out steps included | `GET /api/v1/scenario-suites/{digest}/content` | `scenarios:review` |
 | A failed page scenario's evidence: screenshot, nodes, errors | `GET /api/v1/scenario-evaluations/{id}/evidence` | `scenarios:review` |
 | Held-out play sets: each one's scenario ids and digests, and what it is approved for | `GET /api/v1/scenario-play-sets`, `…/{digest}` | `scenarios:review` |
+| A reviewer's held-out evaluation: which scenarios ran, and what each found once the Campaign has ended | `GET /api/v1/scenario-evaluations?project_id=…`, `…/{evaluation_id}` | `scenarios:review` |
+| What each held-out play recorded, and what it ran on | `GET /api/v1/scenario-evaluations/{evaluation_id}/plays` | `scenarios:review`, once the Campaign has ended; the owner at any time |
 
 **The last three are held out on purpose.** The admin role and `outcome-reviewer`
 hold `scenarios:review`, and neither the supervisor's seat, the triage role nor an agent does. A reviewer whose

@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from squadops.capabilities.capability_contracts import VerificationMode
+from squadops.capabilities.capability_contracts import VerificationMode, capability_contract
 from squadops.capabilities.skillsets import Skillset, ToolRequest
 from squadops.tasks.task_types import runs_an_operation
 
@@ -86,6 +86,30 @@ def scenario_operation(
             f"operation ({named}), and a scenario names none of them"
         )
     return _supplied(record, catalog, next(iter(offers.values())))
+
+
+def catalog_scenario_operation(catalog: Mapping[str, Skillset]) -> SuppliedOperation:
+    """The operation a scenario runs under when no cycle asked for it, so no cycle's record says who
+    supplies it (SIP-0113 §10ak, #3535): the one this deployment's catalog holds, by
+    ``scenario_operation``'s own rule. Raises as it does."""
+    offered: list[dict[str, str]] = []
+    assignment = []
+    for skillset in catalog.values():
+        role = skillset.roles[0]
+        assignment.append({"role": role, "skillset": skillset.id, "digest": skillset.digest})
+        for capability in skillset.capabilities:
+            contract = capability_contract(capability.contract)
+            offered.extend(
+                {
+                    "contract": capability.contract,
+                    "task_type": contract.task_type.value if contract is not None else "",
+                    "mode": mode.value,
+                    "role": role,
+                    "skillset": skillset.id,
+                }
+                for mode in capability.modes
+            )
+    return scenario_operation({"offered": offered, "assignment": assignment}, catalog)
 
 
 def map_operation(
