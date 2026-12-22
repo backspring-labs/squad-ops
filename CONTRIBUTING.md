@@ -181,20 +181,17 @@ SIPs move through four states:
 
 1. **Create a draft SIP** in `sips/proposed/`:
    ```bash
-   # Install script dependencies (if not already installed)
-   pip install -r scripts/dev/requirements.txt
-   
-   # Generate a ULID for your SIP
-   python3 scripts/dev/generate_sip_uid.py
-   
-   # Create your SIP file (filename can be descriptive, will be normalized to 4 words when accepted)
-   touch sips/proposed/SIP-My-Idea.md
+   # Mint a uid for your SIP, in the project's venv (it needs nothing else installed)
+   python scripts/dev/generate_sip_uid.py
+
+   # Create your SIP file from the template (filename can be descriptive, will be normalized to 4 words when accepted)
+   cp sips/TEMPLATE.md sips/proposed/SIP-My-Idea.md
    ```
 
 2. **Add required metadata** at the top of your SIP file:
    ```yaml
    ---
-   sip_uid: "<ulid-from-step-1>"
+   sip_uid: "<uid-from-step-1>"
    sip_number: null
    title: "My Improvement Idea"
    status: "proposed"
@@ -254,7 +251,7 @@ After a SIP is approved:
 
 Each SIP must include the following metadata in YAML frontmatter:
 
-- `sip_uid`: Immutable ULID generated at creation
+- `sip_uid`: Immutable, minted at creation: digits from `scripts/dev/generate_sip_uid.py` (fourteen SIPs of 2025-11 to 2026-01 carry a ULID, which stays)
 - `sip_number`: null (for proposals) or integer (for numbered SIPs)
 - `title`: Descriptive title
 - `status`: "proposed" | "accepted" | "implemented" | "deprecated"

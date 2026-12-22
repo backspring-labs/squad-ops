@@ -1,5 +1,5 @@
 ---
-sip_uid: "<ulid: python3 scripts/dev/generate_sip_uid.py>"
+sip_uid: "<digits from: python scripts/dev/generate_sip_uid.py, in the project's venv>"
 sip_number: null
 title: "<the SIP's name>"
 status: "proposed"
