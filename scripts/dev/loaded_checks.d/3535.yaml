@@ -1,0 +1,39 @@
+# #3535: a reviewer's held-out play. The first part: the play set (SIP-0113 §10ai).
+checks:
+  - id: "3535-play-sets-are-registered-by-digest-and-approved-by-the-owner"
+    what: the runtime registers a held-out play set by digest under the reviewing scope, the owner alone approves it and rules on its exercise, and its tables are there (SIP-0113 §10ai)
+    container: squadops-runtime-api
+    code: |
+      import inspect, os
+      from squadops.api.routes import scenario_play_sets as routes
+      from squadops.api.runtime import main
+      from squadops.scenarios.play_sets import PlayAllowance, play_set_of
+      a = {"scenario_id": "s-1", "reader": "r"}
+      print(
+          "app.include_router(scenario_play_sets_router)" in inspect.getsource(main),
+          all("SCENARIOS_REVIEW" in inspect.getsource(f) and "await admit_reviewer(" in inspect.getsource(f)
+              for f in (routes.register, routes.list_play_sets, routes.get_play_set)),
+          all("SCENARIOS_APPROVE" in inspect.getsource(f) for f in (routes.approve, routes.rule)),
+          play_set_of("p", [a]).digest == play_set_of("p", [dict(reversed(a.items()))]).digest,
+          PlayAllowance() == PlayAllowance(1, 1, 3),
+          os.path.exists("infra/migrations/1991_scenario_play_sets.sql"),
+      )
+    expect: "True True True True True True"
+  - id: "3535-an-evaluations-play-leaves-no-scenario-in-the-queue"
+    what: the deploy's queue takes an evaluation as an operation's owner, withholds a held-out play's scenario with its result, and its agents' route refuses an evaluation's (SIP-0113 §10aj, SIP-0117 R5.59)
+    container: squadops-runtime-api
+    code: |
+      import inspect, os
+      from adapters.remote_execution.postgres_worker_registry_store import _PostgresTransaction as Rows
+      from squadops.api.routes import remote_operations as routes
+      from squadops.remote_execution.registry import WorkerRegistry
+      from squadops.remote_execution.workers import OWNER_KEYS, OperationOwner
+      print(
+          "evaluation_id" in OWNER_KEYS,
+          OperationOwner.evaluation("e").as_origin() == {"evaluation_id": "e"},
+          "scenario_withheld" in inspect.getsource(WorkerRegistry._save),
+          "SET request" in inspect.getsource(Rows.replace_request),
+          "ERROR_OWNER_NOT_YOURS" in inspect.getsource(routes.create),
+          os.path.exists("infra/migrations/2303_remote_operation_evaluation_owner.sql"),
+      )
+    expect: "True True True True True True"

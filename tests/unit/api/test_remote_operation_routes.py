@@ -453,3 +453,29 @@ def test_a_campaigns_abort_reaches_an_operation_an_agent_asked_for():
 
     assert [c.operation_id for c in reached] == [operation_id]
     assert w.operation(operation_id).cancel_requested is True
+
+
+def test_an_agent_can_ask_for_read_or_cancel_nothing_of_an_evaluations():
+    """SIP-0113 §10aj (#3535). An agent writes its request's origin itself. Bug caught: a squad's
+    agent queueing a play as a reviewer's evaluation, or reading or stopping one: the task and send
+    here are ones the runtime waits on, so only whose play it is refuses it."""
+    w, _ = _served_world()
+    queued = w.client.post(OPERATIONS, json=_body(w, origin={"evaluation_id": "evl_1"}))
+    both = w.client.post(OPERATIONS, json=_body(w, origin=ORIGIN | {"evaluation_id": "evl_1"}))
+    held = asyncio.run(
+        w.registry.enqueue(
+            w.current(request()), {"evaluation_id": "evl_1"}, max_attempts=1, only_with_worker=True
+        )
+    ).operation
+    path = f"{OPERATIONS}/{held.operation_id}"
+    replies = [w.client.get(path), w.client.post(f"{path}/cancel")]
+
+    assert (queued.status_code, _error(queued)["code"]) == (
+        403,
+        "REMOTE_OPERATION_OWNER_NOT_YOURS",
+    )
+    assert (both.status_code, _error(both)["code"]) == (422, "REMOTE_OPERATION_OWNER_MISSING")
+    assert {(r.status_code, _error(r)["code"]) for r in replies} == {
+        (404, "REMOTE_OPERATION_NOT_FOUND")
+    }
+    assert w.operation(held.operation_id).cancel_requested is False

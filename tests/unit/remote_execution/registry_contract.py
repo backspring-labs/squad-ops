@@ -18,6 +18,7 @@ from squadops.remote_execution import leasing
 from squadops.remote_execution.models import (
     AssertionOutcome,
     AssertionRecord,
+    EvidenceItem,
     OperationStatus,
     RemoteOperationRequest,
     RemoteOperationResult,
@@ -26,12 +27,14 @@ from squadops.remote_execution.registry import WorkerRegistry
 from squadops.remote_execution.workers import (
     ORIGIN_CAMPAIGN,
     ORIGIN_CYCLE,
+    ORIGIN_EVALUATION,
     AttemptOutcome,
     CancelEffect,
     Enqueued,
     Fence,
     FenceRefusal,
     NoWorker,
+    OperationOwner,
     OperationState,
     OperationSummary,
     OwnerCancelled,
@@ -970,6 +973,126 @@ class WorkerRegistryContract:
             request(), {"cycle_id": "cyc_9"}, max_attempts=1, only_with_worker=False
         )
         assert "was cancelled at 2026-11-10T15:00:01+00:00" in refused.reason
+
+    @pytest.mark.parametrize("ends", ["result", "late result", "cancel", "lease"])
+    async def test_a_held_out_plays_scenario_leaves_the_registry_however_it_ends(
+        self, registry, clock, ends
+    ):
+        """SIP-0113 §10aj (#3535). Bug caught: the scenario left at rest in the queue, in reach of
+        whoever reads its table or a backup of it, on one of the ways a play ends; or withheld
+        while a worker still has to be given it, so a second attempt plays nothing. Postgres keeps
+        a saved operation's request as it was queued, so a redaction that only saves the operation
+        changes nothing there."""
+        session = await registry.register(registration())
+        asked = request()
+        queued = await registry.enqueue(
+            asked,
+            OperationOwner.evaluation("evl_1").as_origin(),
+            max_attempts=2,
+            only_with_worker=False,
+        )
+        operation_id = queued.operation.operation_id
+        if ends == "cancel":
+            await registry.cancel(operation_id)
+        else:
+            claim = await registry.claim(session.session_id)
+            assert claim.request == asked
+        if ends == "result":
+            await registry.submit_result(claim.fence, passing())
+        elif ends == "late result":
+            await registry.cancel(operation_id)
+            await registry.submit_result(claim.fence, passing())
+        elif ends == "lease":
+            clock.advance(leasing.LEASE_SECONDS + 1)
+            assert (await registry.operation(operation_id)).request == asked  # it may run again
+            session = await registry.register(registration())
+            assert (await registry.claim(session.session_id)).request == asked
+            clock.advance(leasing.LEASE_SECONDS + 1)
+
+        stored = await registry.operation(operation_id)
+        assert stored.state is OperationState.SETTLED
+        assert stored.request == leasing.scenario_withheld(asked)
+        scenario = stored.request.scenario
+        assert (scenario.document, scenario.assertions) == (asked.scenario.digest, ())
+        assert (scenario.scenario_id, scenario.digest) == (
+            asked.scenario.scenario_id,
+            asked.scenario.digest,
+        )
+        again = await registry.enqueue(
+            asked, {"evaluation_id": "evl_1"}, max_attempts=2, only_with_worker=False
+        )
+        assert (again.repeated, again.operation) == (True, stored)
+        with pytest.raises(SendConflict):
+            await registry.enqueue(
+                replace(asked, source_revision="rev_2"),
+                {"evaluation_id": "evl_1"},
+                max_attempts=2,
+                only_with_worker=False,
+            )
+
+    @pytest.mark.parametrize("late", [False, True], ids=["its result", "a late result"])
+    async def test_an_evaluations_results_are_withheld_when_it_asks_and_nobody_elses(
+        self, registry, clock, late
+    ):
+        """Bug caught: a play's expected and observed values left in the queue after the evidence
+        store holds them, a late result's too; another owner's evidence emptied with them; or
+        whether it ran, which the record is told by, lost."""
+        session = await registry.register(registration())
+        told = replace(passing(), reason="", evidence=(EvidenceItem("play.log", "a value"),))
+        for origin in ({"evaluation_id": "evl_1"}, {"cycle_id": "cyc_1"}):
+            await registry.enqueue(request(), origin, max_attempts=1, only_with_worker=False)
+            clock.advance(1)  # claimed in the order they were asked for
+        held = await registry.claim(session.session_id)
+        if late:
+            await registry.cancel(held.fence.operation_id)
+        await registry.submit_result(held.fence, told)
+        other = await registry.claim(session.session_id)
+        await registry.submit_result(other.fence, told)
+        waiting = await registry.enqueue(
+            request(), {"evaluation_id": "evl_1"}, max_attempts=1, only_with_worker=False
+        )
+        before = await registry.operation(held.fence.operation_id)
+
+        reached = await registry.withhold_results("evl_1")
+        again = await registry.withhold_results("evl_1")
+
+        stored = await registry.operation(held.fence.operation_id)
+        assert (reached, again) == (1, 0)
+        for kept, was in ((stored.result, before.result), (stored.late_result, before.late_result)):
+            if was is not None:
+                assert kept == leasing.result_withheld(was)
+                assert (kept.records, kept.evidence, kept.script_errors) == ((), (), ())
+                assert (kept.status, kept.ran_with) == (was.status, was.ran_with)
+        assert (stored.late_result is not None) == late
+        assert (await registry.operation(other.fence.operation_id)).result == as_served(told)
+        assert (
+            await registry.operation(waiting.operation.operation_id)
+        ).state is OperationState.QUEUED
+
+    async def test_an_evaluations_end_stops_its_plays_and_its_owner_is_it_alone(self, registry):
+        """Bug caught: a play left running for an evaluation that ended; or an owner that names a
+        cycle too, whose cancel would stop a reviewer's play and tell the squad one exists."""
+        mine = await registry.enqueue(
+            request(), {"evaluation_id": "evl_1"}, max_attempts=1, only_with_worker=False
+        )
+        await owned(registry, "cyc_1")
+
+        [reached] = await registry.cancel_owned(
+            ORIGIN_EVALUATION, "evl_1", because="evaluation evl_1 ended", final=True
+        )
+        refused = await registry.enqueue(
+            request(), {"evaluation_id": "evl_1"}, max_attempts=1, only_with_worker=False
+        )
+
+        assert reached.operation_id == mine.operation.operation_id
+        assert isinstance(refused, OwnerCancelled)
+        for mixed in (
+            {"evaluation_id": "evl_1", "cycle_id": "cyc_1"},
+            {"evaluation_id": "evl_1", "campaign_id": "cmp_1"},
+            {"evaluation_id": " "},
+        ):
+            with pytest.raises(ValueError, match="by its own id alone"):
+                await registry.enqueue(request(), mixed, max_attempts=1, only_with_worker=False)
 
     async def test_an_operation_nobody_owns_is_the_callers_defect(self, registry):
         """Bug caught: an operation queued with no owner, which no cancel can ever reach."""

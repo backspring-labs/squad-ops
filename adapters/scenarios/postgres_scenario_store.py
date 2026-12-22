@@ -1,7 +1,8 @@
 """The scenario store in Postgres (SIP-0113 §4.1; #2413), over the runtime's one pool (#577).
 
 Migration 1900 creates its tables; 1980 lets an evaluation name a calibration record in place of a
-cycle (SIP-0113 §10l); 1990 keeps why an evaluation's start failed (§10ae, #2793). A suite's
+cycle (SIP-0113 §10l); 1990 keeps why an evaluation's start failed (§10ae, #2793); 1991 holds the
+held-out play sets, by digest, and their approvals (§10ai, #3535). A suite's
 content is stored as its document, and its digest
 is recomputed on every read: JSONB orders keys its own way, so the digest is the content's
 canonical hash, never the stored text's. A row whose content no longer hashes to its key is
@@ -29,6 +30,7 @@ from squadops.scenarios.models import (
     SuiteState,
     parse_suite,
 )
+from squadops.scenarios.play_sets import PlayAllowance, PlayApproval, PlaySet, PlaySetRecord
 from squadops.scenarios.quality import LintReading, QualityReading
 
 _SUITE_COLUMNS = "digest, content, state, drafted_by, drafted_at, approved_by, approved_at"
@@ -41,6 +43,12 @@ _EVALUATION_COLUMNS = (
 _REMEASURE_COLUMNS = (
     "remeasure_id, evaluation_id, project_id, campaign_id, cycle_id, evaluated_tree_identity, "
     "previous_accepted_tree_identity, provenance, round, measured_at, quality, lint, quality_seeded"
+)
+
+_PLAY_SET_COLUMNS = "digest, project_id, scenarios, registered_by, registered_at"
+_PLAY_APPROVAL_COLUMNS = (
+    "campaign_id, set_digest, project_id, exercise, per_increment, repeats, machine_plays, "
+    "approved_by, approved_at, ruled_by, ruled_at"
 )
 
 
@@ -210,6 +218,116 @@ class PostgresScenarioStore(ScenarioStorePort):
                 before,
             )
         return int(status.split()[-1])
+
+    async def save_play_set(self, record: PlaySetRecord) -> PlaySetRecord:
+        held = record.play_set
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                f"INSERT INTO scenario_play_sets ({_PLAY_SET_COLUMNS}) VALUES ($1,$2,$3,$4,$5) "
+                "ON CONFLICT (digest) DO NOTHING",
+                held.digest,
+                held.project_id,
+                dict(held.scenarios),
+                record.registered_by,
+                record.registered_at,
+            )
+            row = await conn.fetchrow(
+                f"SELECT {_PLAY_SET_COLUMNS} FROM scenario_play_sets WHERE digest = $1",
+                held.digest,
+            )
+        return _row_to_play_set(row)
+
+    async def get_play_set(self, digest: str) -> PlaySetRecord | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"SELECT {_PLAY_SET_COLUMNS} FROM scenario_play_sets WHERE digest = $1", digest
+            )
+        return _row_to_play_set(row) if row else None
+
+    async def list_play_sets(self, project_id: str | None = None) -> list[PlaySetRecord]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {_PLAY_SET_COLUMNS} FROM scenario_play_sets "
+                "WHERE $1::text IS NULL OR project_id = $1 ORDER BY registered_at DESC",
+                project_id,
+            )
+        return [_row_to_play_set(row) for row in rows]
+
+    async def save_play_approval(self, approval: PlayApproval) -> PlayApproval:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                f"INSERT INTO scenario_play_approvals ({_PLAY_APPROVAL_COLUMNS}) "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (campaign_id) DO NOTHING",
+                approval.campaign_id,
+                approval.set_digest,
+                approval.project_id,
+                approval.exercise,
+                approval.allowance.per_increment,
+                approval.allowance.repeats,
+                approval.allowance.machine_plays,
+                approval.approved_by,
+                approval.approved_at,
+                approval.ruled_by,
+                approval.ruled_at,
+            )
+            row = await conn.fetchrow(
+                f"SELECT {_PLAY_APPROVAL_COLUMNS} FROM scenario_play_approvals "
+                "WHERE campaign_id = $1",
+                approval.campaign_id,
+            )
+        return _row_to_play_approval(row)
+
+    async def get_play_approval(self, campaign_id: str) -> PlayApproval | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"SELECT {_PLAY_APPROVAL_COLUMNS} FROM scenario_play_approvals "
+                "WHERE campaign_id = $1",
+                campaign_id,
+            )
+        return _row_to_play_approval(row) if row else None
+
+    async def play_approvals(self, project_id: str) -> list[PlayApproval]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {_PLAY_APPROVAL_COLUMNS} FROM scenario_play_approvals "
+                "WHERE project_id = $1 ORDER BY approved_at",
+                project_id,
+            )
+        return [_row_to_play_approval(row) for row in rows]
+
+    async def save_exercise_ruling(
+        self, campaign_id: str, *, ruled_by: str, ruled_at: datetime
+    ) -> PlayApproval:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE scenario_play_approvals SET ruled_by = $2, ruled_at = $3 "
+                "WHERE campaign_id = $1 AND ruled_at IS NULL",
+                campaign_id,
+                ruled_by,
+                ruled_at,
+            )
+        held = await self.get_play_approval(campaign_id)
+        if held is None:
+            raise ValueError(f"campaign {campaign_id} has no approved play set")
+        return held
+
+
+def _row_to_play_set(row: asyncpg.Record) -> PlaySetRecord:
+    held = PlaySet(row["project_id"], tuple(sorted(row["scenarios"].items())))
+    if held.digest != row["digest"]:
+        raise ValueError(
+            f"play set {row['digest']} no longer hashes to its key ({held.digest}): "
+            "its stored content changed"
+        )
+    return PlaySetRecord(held, row["registered_by"], row["registered_at"])
+
+
+def _row_to_play_approval(row: asyncpg.Record) -> PlayApproval:
+    values = dict(row)
+    allowance = PlayAllowance(
+        **{k: values.pop(k) for k in ("per_increment", "repeats", "machine_plays")}
+    )
+    return PlayApproval(**values, allowance=allowance)
 
 
 def _row_to_record(row: asyncpg.Record) -> SuiteRecord:

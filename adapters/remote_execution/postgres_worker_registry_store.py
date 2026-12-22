@@ -165,6 +165,16 @@ class _PostgresTransaction(WorkerRegistryTransaction):
         )
         return [_operation(row) for row in rows]
 
+    async def settled_operations_owned(self, key: str, value: str) -> list[QueuedOperation]:
+        rows = await self._conn.fetch(
+            f"SELECT {_OPERATION_COLUMNS} FROM remote_operations "
+            "WHERE origin ->> $1 = $2 AND state = $3 ORDER BY created_at, operation_id",
+            key,
+            value,
+            OperationState.SETTLED.value,
+        )
+        return [_operation(row) for row in rows]
+
     async def operations_owned(
         self, key: str, value: str, *, limit: int, offset: int
     ) -> list[OperationSummary]:
@@ -220,6 +230,13 @@ class _PostgresTransaction(WorkerRegistryTransaction):
             result_to_wire(operation.result) if operation.result is not None else None,
             operation.settled_at,
             result_to_wire(operation.late_result) if operation.late_result is not None else None,
+        )
+
+    async def replace_request(self, operation: QueuedOperation) -> None:
+        await self._conn.execute(
+            "UPDATE remote_operations SET request = $2 WHERE operation_id = $1",
+            operation.operation_id,
+            request_to_wire(operation.request),
         )
 
     async def attempt(self, operation_id: str, attempt: int) -> Attempt | None:

@@ -11,6 +11,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   running now and since when are at the top. `GET /api/v1/campaigns/{campaign}/model-use` gives the calls and tokens of
   every cycle the Campaign launched, by task type and by cycle. It is the sum the Campaign's token budget acts on, and
   it names each run it has no record of.
+- **A held-out play set is registered by digest and approved for one Campaign** (#3535, SIP-0113 §10ai).
+  `squadops scenarios plays register`, `approve`, `list` and `ruled`, over `/api/v1/scenario-play-sets`. The scenarios
+  are never sent. The owner's approval is of the files they give the command, names one Campaign of one exercise, and
+  records the plays allowed. The set stays protected until the owner has ruled on the exercise. Playing one comes next.
+- **A remote operation may be a reviewer's evaluation's** (#3535, SIP-0113 §10aj, SIP-0117 R5.59). Its scenario leaves the
+  queue when the play is settled, and what it found when the evaluation has recorded it. An agent can't ask for one, or
+  learn that one exists.
 - **Held-out material is read under a reviewing scope of its own** (#3534, SIP-0113 §10ah). `scenarios:review` reads a
   suite's steps and an evaluation's evidence, which needed `scenarios:approve`. A new role, `outcome-reviewer`, holds it
   with `scenarios:read` and nothing else, and no realm export gives that role to anyone. Approving a suite and purging

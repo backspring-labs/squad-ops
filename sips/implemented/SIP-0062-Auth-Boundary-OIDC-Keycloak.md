@@ -608,3 +608,16 @@ Each requires only a new adapter in `adapters/auth/<provider>/` implementing `Au
 - **SIP-0053** — Repository Reorganization for DDD and Hexagonal Isolation
 - **SIP-0054** — Hexagonal Secrets Isolation (reference pattern for this SIP)
 - **SIP-0061** — LangFuse Integration Foundation (port/adapter template)
+
+---
+
+# 14. Post-acceptance amendments
+
+## 14.1 A reviewing role and scope, and a check of the roles held together (2026-12-21; #3534; SIP-0113 §10ah)
+
+**Under the owner's approval of the held-out design (2026-12-21).** The realm has a role, `outcome-reviewer`, and the
+code a scope, `scenarios:review`, held by that role and by admin. No realm export gives the role to anyone.
+
+**What is new to this boundary.** Access here is by what a token holds, and a second role only adds to it. On a reviewing
+route a token is also refused for a role it holds beside the reviewer's: one that implements. The rule isn't in the
+authorization port. It is the reviewed domain's (`squadops/scenarios/separation.py`), and the port's checks are unchanged.

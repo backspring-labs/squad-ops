@@ -12,7 +12,12 @@ from pathlib import Path
 import pytest
 
 from squadops.remote_execution import leasing
-from squadops.remote_execution.workers import AttemptOutcome, FenceRefusal, OperationState
+from squadops.remote_execution.workers import (
+    OWNER_KEYS,
+    AttemptOutcome,
+    FenceRefusal,
+    OperationState,
+)
 
 _MIGRATIONS = Path(__file__).resolve().parents[3] / "infra" / "migrations"
 #: The registry's migrations, in the order they are applied. A later one that declares a
@@ -37,8 +42,9 @@ def _check_values(column: str) -> set[str]:
         ("state", {member.value for member in OperationState}),
         ("outcome", {member.value for member in AttemptOutcome}),
         ("refusal", {member.value for member in FenceRefusal}),
+        ("owner_key", set(OWNER_KEYS)),
     ],
-    ids=["runtime_status", "state", "outcome", "refusal"],
+    ids=["runtime_status", "state", "outcome", "refusal", "owner_key"],
 )
 def test_each_check_list_is_its_vocabulary(column, vocabulary):
     assert _check_values(column) == vocabulary

@@ -62,8 +62,9 @@ Each needs only the scope named. The triage role reads every row but the last tw
 | The infrastructure components | `GET /health/infra` | none |
 | A suite's full content, held-out steps included | `GET /api/v1/scenario-suites/{digest}/content` | `scenarios:review` |
 | A failed page scenario's evidence: screenshot, nodes, errors | `GET /api/v1/scenario-evaluations/{id}/evidence` | `scenarios:review` |
+| Held-out play sets: each one's scenario ids and digests, and what it is approved for | `GET /api/v1/scenario-play-sets`, `…/{digest}` | `scenarios:review` |
 
-**The last two are held out on purpose.** The admin role and `outcome-reviewer`
+**The last three are held out on purpose.** The admin role and `outcome-reviewer`
 hold `scenarios:review`, and neither the supervisor's seat, the triage role nor an agent does. A reviewer whose
 token also carries a role that implements is refused, and so is one that acted in the evaluation's Campaign
 (SIP-0113 §10ah). Nothing on this page should be read as a gap there.

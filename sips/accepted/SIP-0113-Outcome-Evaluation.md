@@ -104,6 +104,8 @@ contribution separates from acceptance.
 | the inference behind each unit as an experiment input: the engine, model, checkpoint, quantization, drafter, recipe and the effective configuration the engine reports serving (§10af, ruled 2026-11-29 by the owner's D8) | **shipped** | 2.10 (PR #3363, part 1; PR #3368, part 2, closing #3340) |
 | the reviewing role and scope, its reads of a suite's steps and an evaluation's evidence, and the refusals that keep it apart from the work (§10ah) | **shipped** | 2.11, PR #3646 |
 | held-out material out of every implementing identity's reach, with the held-out text scan run under the reviewing identity (§10ag; designed and approved 2026-12-21) | **placed** | 2.11, #3534 |
+| a held-out play set, registered by digest, approved by the owner for one Campaign, and protected until the exercise is ruled on (§10ai) | **shipped** | 2.11, PR #3647 |
+| an evaluation owns a remote operation, and a held-out play's scenario and findings leave the queue (§10aj) | **shipped** | 2.11, PR #3647 |
 | a reviewing identity requests a held-out play of a played product against an exact commit, and retrieves its evidence: the minimum of #3477 (§10ag; designed and approved 2026-12-21) | **placed** | 2.11, #3535 |
 | a surface kind for a played product in the suite model: the suite's approval, content addressing and pin, and its evaluation at each cycle's end (§10ag) | **deferred to 3.x** (ruled 2026-12-10): the owner's D5 on the 2.11 plan | #3477, kept open as the 3.0 backlog's entry |
 
@@ -3006,3 +3008,48 @@ security audit. An admitted read is audited too: who, and which suite or evaluat
 
 **What remains of #3534:** the held-out text scan under this identity (with #3538 and #3547), the lanes' copies of the
 material, and the sweep that shows the separation. #3535 adds the reviewer's play.
+
+### 10ai. A held-out play set as built: registered by digest, approved for one Campaign, protected until the exercise is ruled on (2026-12-21; §10ag, §10ah; #3535; the owner's approval of the design, 2026-12-21)
+
+The first part of the reviewer's play (`docs/plans/2-11-held-out-evaluation-design.md` §4.1, §4.4, §4.6). It plays
+nothing yet.
+
+- **A set is a Project and its scenarios' digests** (`scenarios/play_sets.py`, migration `1991`). The runtime is never
+  sent a scenario. A digest is the one a play of the scenario is checked by, so the same file always gives the same set,
+  whatever its spacing or key order.
+- **`outcome-reviewer` registers and reads a set. The owner approves it,** for one Campaign of one exercise, and later
+  says the exercise has been ruled on. The approval records the plays allowed: one of each scenario for each accepted
+  increment, one repeat, and three the machine failed.
+- **`squadops scenarios plays approve` computes the digest from the files it is given,** so what is approved is what the
+  owner read.
+- **A Campaign has one approved set.** A second set, or the same one for another exercise, is refused.
+- **A set is protected from its approval until the owner has ruled.** The ruling is refused while the Campaign runs.
+
+**Two choices the design left open:**
+- **The approval names a Campaign that exists,** of the set's own Project, and that hasn't ended. So exercise C's
+  Campaign is created as a draft before its set is approved.
+- **A scenario's id is letters, digits, dots, dashes and underscores,** at most 100. An id is shown wherever an outcome
+  is, so it can't be a sentence of the scenario.
+
+**What remains of #3535** is at the end of §10aj.
+
+### 10aj. A held-out play's place in the queue as built: an evaluation owns it, and its content leaves when it is settled (2026-12-21; §10ag, §10ai; SIP-0117 R5.59; #3535; the owner's approval of the design, 2026-12-21)
+
+The second part of the reviewer's play (the design's §3 and §4.2). Nothing asks for such a play yet.
+
+- **An operation's owner is a cycle or an evaluation** (`remote_execution/workers.py`), never both. The evaluation's end
+  stops its plays as a cycle's cancel does. A Campaign's abort doesn't reach them.
+- **An agent can't name an evaluation.** An agent writes its request's origin itself, so its route refuses one that
+  names an evaluation, and answers for an evaluation's play as for one that doesn't exist.
+- **The scenario leaves with the result.** While a worker may still have to be given the play, its request holds the
+  scenario. In the transaction that settles it, by a result, a cancel or a last lease running out, the scenario and its
+  assertions' ids are replaced by the scenario's digest.
+- **What it found leaves when the evaluation has recorded it.** `withhold_results` then keeps whether the play ran and
+  what it ran with. The records, the evidence, the script errors and the reason go, a late result's too.
+
+**Where the content rests until then,** which the acceptance sweep has to read: the queue's table while a play is queued
+or running, its result until the evaluation records it, and a backup taken in either time.
+
+**What remains of #3535:** the play itself and its record; the refusal of a standalone evaluation while a set is
+protected, and of an approval while an evaluation of the Project is queued or running; the withheld outcomes; the eight
+plays stored before this rule (the design's row 4a); and the acceptance on the deploy, which #3642 comes before.

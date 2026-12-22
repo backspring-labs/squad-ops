@@ -66,6 +66,7 @@ from squadops.api.routes.memory import (
 from squadops.api.routes.outcomes import router as outcomes_router
 from squadops.api.routes.platform_health import router as platform_health_router
 from squadops.api.routes.remote_operations import router as remote_operations_router
+from squadops.api.routes.scenario_play_sets import router as scenario_play_sets_router
 from squadops.api.routes.scenarios import evaluations_router as scenario_evaluations_router
 from squadops.api.routes.scenarios import router as scenarios_router
 from squadops.api.routes.worker_readings import router as worker_readings_router
@@ -192,6 +193,7 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(memory_replays_router)  # SIP-0110 §5aw (#3205): a lesson's replay check
     app.include_router(outcomes_router)  # SIP-0113 §4.3 (#2417): the intervention ledger
     app.include_router(scenarios_router)  # SIP-0113 §4.1 (#2413): held-out scenario suites
+    app.include_router(scenario_play_sets_router)  # SIP-0113 §10ai (#3535): held-out play sets
     # SIP-0113 §10p ruling 8 (#2564): a page scenario's evidence, the owner's alone
     app.include_router(scenario_evaluations_router)
     app.include_router(workers_router)  # SIP-0117 R3.3: a remote-execution worker's calls
