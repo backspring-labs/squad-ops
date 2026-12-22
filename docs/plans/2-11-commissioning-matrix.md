@@ -1,8 +1,9 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 7, 2026-12-20. Both halves: SquadOps's, with the worker's host read, and the
+**Status: DRAFT, revision 8, 2026-12-21. Both halves: SquadOps's, with the worker's host read, and the
 operator's, from its readings of 2026-12-16. Each of the gate's six items has its recommendation (§7).**
-Nothing here is decided: the gate is the owner's.
+The owner approved the gate's items 4 to 6 as written on 2026-12-21. Items 1 to 3 go to an outside review first, and
+are then the owner's.
 
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
   reading of its code for rows 7, 21 and 22, the two designs' paths, the held-out sweep, and the lanes' draft
@@ -25,6 +26,10 @@ Nothing here is decided: the gate is the owner's.
   lane's), and records the one seam between it and the deploy route's design, closed on the route's side (§7).
   It recommends where revision 6's three new findings go (§8). Read from main at `ec013a1f` and the worker's
   design at `0a30ba27` (#3637).
+
+- **Revision 8** (2026-12-21) records the owner's approval of the gate's items 4 to 6, and that items 1 to 3 go to
+  an outside review before the owner rules on them (§7). It also takes the deploy route's design as revised that
+  day, for what a rollback returns to and when a deploy gives the box back.
 
 - **Revision 4** adds what #2760 found about the crew's clients, read by the operator-repository lane from its
   code on 2026-12-10: one role to remove (row 21) and where the clients' definitions and keys are kept (row 14).
@@ -587,12 +592,21 @@ recommendation (the plan's §1).
 
 | # | decision | where the recommendation is | ready |
 |---|---|---|---|
-| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, ten rows, and `docs/plans/2-11-worker-lifecycle-design.md` §5, twelve rows | Yes |
-| 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, twelve rows. Both designs took the operator-repository lane's reading from the crew's side on 2026-12-10 | Yes |
-| 3 | The crew's identities on this repository, and main's protection | §7.1 below | A draft: the settings are the owner's |
-| 4 | The scorecard's bounds | §7.2 below | A draft: three bounds have no baseline yet |
-| 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | A draft. Both items it promotes closed on 2026-12-12 |
-| 6 | Size and cost against the owner's ceiling | §7.4 below, both halves | A draft, with the crew's figures. A provider's bill stays the owner's reading |
+| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, ten rows (revised 2026-12-21), and `docs/plans/2-11-worker-lifecycle-design.md` §5, twelve rows | At the outside review |
+| 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, twelve rows. Both designs took the operator-repository lane's reading from the crew's side on 2026-12-10 | At the outside review |
+| 3 | The crew's identities on this repository, and main's protection | §7.1 below | At the outside review. The settings are the owner's |
+| 4 | The scorecard's bounds | §7.2 below | **Approved** by the owner, 2026-12-21. Three bounds have no baseline yet |
+| 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | **Approved** by the owner, 2026-12-21. Both items it promotes closed on 2026-12-12 |
+| 6 | Size and cost against the owner's ceiling | §7.4 below, both halves | **Approved** by the owner, 2026-12-21, on the crew's figures. A provider's bill stays the owner's reading |
+
+**What the owner ruled on 2026-12-21** (revision 8). The lane recommended an outside review of items 1 to 3, because no
+one but the lanes and the operator's side had read those designs, and asked whether the owner approved items 4 to 6 as
+written and wanted the deploy design fixed and a review packet posted. The owner: "yes, fix the deploy design and post
+the review packet."
+- **Items 4 to 6 stand as §7.2 to §7.4 give them.** The groundwork exercise A needs may start on them (#3536).
+- **Items 1 to 3 are not approved.** The packet is on #3531, and what the review finds is answered there before the
+  owner rules.
+- **§8's three placements weren't in the question,** so they stay recommendations.
 
 **Where item 1's two designs meet** (revision 7). The worker follows `GET /health/deploy`, and only a revision
 whose record's independent verification reads `matched` (the worker's design, §2.2). The route's design had
@@ -625,7 +639,7 @@ restricts nobody from merging. The lanes work under the owner's account.
   shown unable to merge. Nobody probes it before then.
 - **Who may move a SIP's status** is the same decision: the maintainer flag enforces nothing (row 16).
 
-### 7.2 Item 4, drafted: the scorecard's bounds
+### 7.2 Item 4, approved 2026-12-21: the scorecard's bounds
 
 Each is set from §5's baseline, or it is named as having none.
 
@@ -638,7 +652,7 @@ Each is set from §5's baseline, or it is named as having none.
 | Model consumption per accepted outcome | **No bound yet.** Read in exercise A, once a Campaign's total is served (#3536) | Not in the registry |
 | The crew's spending | The owner's ceiling, read by the owner | The plan |
 
-### 7.3 Item 5, drafted: the exercises' scopes
+### 7.3 Item 5, approved 2026-12-21: the exercises' scopes
 
 | exercise | recommended scope | why |
 |---|---|---|
