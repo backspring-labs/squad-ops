@@ -166,7 +166,7 @@ def test_a_deploy_keeps_the_engine_its_env_records_and_refuses_a_half_done_switc
         [
             "bash",
             "-c",
-            "RED= YELLOW= GREEN= BLUE= NC=\n"
+            "RED= YELLOW= GREEN= BLUE= NC=\nensure_deploy_credentials() { :; }\n"
             + text[guard:end]
             + "else echo ollama-step; fi\necho deployed\n",
         ],
