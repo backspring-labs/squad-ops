@@ -151,8 +151,14 @@ echo ""
 # Function to check if Ollama is running
 check_ollama() {
     # #2249: where the deploy runs Ollama in a container (the Spark's overlay), it is
-    # infrastructure: started here, before anything that calls it.
-    if docker compose config --services 2>/dev/null | grep -qx ollama; then
+    # infrastructure: started here, before anything that calls it. Compose refusing the question
+    # isn't a "no" (#3654): its reason is printed above.
+    local services
+    if ! services=$(docker compose config --services); then
+        echo -e "${RED}❌ Compose can't read this deploy's files (see above). Nothing was started.${NC}"
+        exit 1
+    fi
+    if grep -qx ollama <<< "$services"; then
         echo -e "${BLUE}🔍 Starting Ollama's container...${NC}"
         docker compose up -d --wait ollama || return 1
     fi
@@ -196,6 +202,15 @@ if [ "$DEPLOY_ENGINE" != "tensorfold" ] && [ "$TENSORFOLD_SERVING" = true ]; the
     exit 1
 fi
 
+# #2006: every credential compose reads is the deploy's own, held in .env, and compose refuses
+# to resolve without one, so this runs before the first compose call, which is step 1's (#3654).
+# A deploy that predates #2006 adopts the values it already runs with
+# (docs/ops/credential_rotation.md rotates them).
+if ! ensure_deploy_credentials; then
+    echo -e "${RED}❌ Could not ensure the deploy's credentials (scripts/dev/ops/deploy_credentials.py)${NC}"
+    exit 1
+fi
+
 # Step 1: Check the engine (external service)
 echo ""
 echo -e "${BLUE}📊 Step 1: Checking infrastructure prerequisites...${NC}"
@@ -209,14 +224,6 @@ elif ! check_ollama; then
         echo -e "${RED}Exiting - please start Ollama first${NC}"
         exit 1
     fi
-fi
-
-# #2006: every credential compose reads is the deploy's own, held in .env, and compose refuses
-# to resolve without one, so this runs before the first compose call. A deploy that predates
-# #2006 adopts the values it already runs with (docs/ops/credential_rotation.md rotates them).
-if ! ensure_deploy_credentials; then
-    echo -e "${RED}❌ Could not ensure the deploy's credentials (scripts/dev/ops/deploy_credentials.py)${NC}"
-    exit 1
 fi
 
 # When a service's container last started, or nothing when it isn't running. `ps` is asked without --all,

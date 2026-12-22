@@ -224,6 +224,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     agents and the sandbox service. One that isn't healthy fails the deploy, which names it and shows the end of its log.
   - One that crashed after it was started fails the deploy too. It can come back and read as healthy.
   - The other services are still deployed, and the deploy is still recorded, as after a failed build.
+- **A deploy writes a newly required credential before it asks Compose about Ollama** (#3654). Compose refuses while a
+  value is missing from `.env`, and that read as "this deploy runs no Ollama container". So a stopped one wasn't
+  started, on that try or the next. When Compose can't read the deploy's files for another reason, the deploy now stops
+  and prints it.
 - **A setting that is refused is named in the log, and no value is printed** (#3653). The error printed the settings
   around it as well, which could hold a password or a token.
 - **The evaluator image runs Node 24, and an install whose packages exclude its Node fails the build** (#3630). The
