@@ -372,6 +372,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   leaves the cache over its cap fails, and a cap or a cache record it can't read stops it before anything is pruned.
   Its prune, run by hand on 2026-12-20, took the cache from 33.53 GB to 19.95 GB in one pass and freed 16.1 GB of
   disk.
+- **A new SIP's uid is minted on a bootstrapped venv, in the registry's own form** (#3385).
+  `scripts/dev/generate_sip_uid.py` imported `ulid`, which no bootstrap installs, so it exited 1 for every author and
+  the template's instruction led nowhere. It now prints digits through the indexer's own function (`new_sip_uid`),
+  checked against every uid in `sips/registry.yaml`, and it refuses a registry it can't read.
+  `scripts/dev/requirements.txt` is removed: its one line asked for a `ulid-py` that the project's own pin excludes.
 
 ## [2.10.0] — 2026-12-08
 

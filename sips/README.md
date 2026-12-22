@@ -244,10 +244,13 @@ The registry is updated automatically by `update_sip_status.py`:
 
 ### Creating a New SIP Proposal
 
-1. Generate ULID:
+1. Mint the uid, in the project's venv:
    ```bash
-   python3 scripts/dev/generate_sip_uid.py
+   python scripts/dev/generate_sip_uid.py
    ```
+   It prints digits, the clock at 100 ns resolution, checked against every uid in `registry.yaml`.
+   A draft may also leave `sip_uid` out: `cleanup_sip_registry.py --index-proposals` stamps one in
+   when it writes the draft's registry row, and it is the same function that mints both.
 
 2. Create the SIP file in `sips/proposed/` from the template:
    ```bash
@@ -257,7 +260,7 @@ The registry is updated automatically by `update_sip_status.py`:
 3. Add YAML frontmatter:
    ```yaml
    ---
-   sip_uid: "<ulid-from-step-1>"
+   sip_uid: "<uid-from-step-1>"
    sip_number: null
    title: "My Improvement Idea"
    status: "proposed"
@@ -364,7 +367,7 @@ Each SIP must include the following metadata in YAML frontmatter:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `sip_uid` | string | Immutable ULID generated at creation |
+| `sip_uid` | string | Immutable, minted at creation: digits (fourteen SIPs of 2025-11 to 2026-01 carry a ULID, which stays) |
 | `sip_number` | int \| null | null for proposals, integer for numbered SIPs |
 | `title` | string | Descriptive title |
 | `status` | string | "proposed" \| "accepted" \| "implemented" \| "deprecated" |
