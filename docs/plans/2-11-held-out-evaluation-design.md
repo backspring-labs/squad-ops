@@ -1,7 +1,12 @@
 # 2.11 design: held-out evaluation kept apart, and a reviewer's held-out play
 
-**Status: PROPOSED, revision 3, 2026-12-21. For the owner's approval at the gap assessment's gate.** Nothing in it
-is built before that.
+**Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, on two acceptance conditions.
+Revision 4.**
+
+- **Revision 4** takes those conditions. The owner: "Make #3642 a prerequisite for Exercise C's separation acceptance.
+  Demonstrate that standalone evaluations cannot circumvent the commissioning set's protected period, play limits or
+  outcome restrictions." Revision 3 named no protected period, and left the outcomes to the custodian alone. §4.6 is
+  new, and §5 tests it.
 
 - **What it answers:** the owner's D8 and R1 on the 2.11 plan (`docs/plans/2-11-0-plan.md` §7; SIP-0113 §10ag; #3534,
   #3535). It is brought beside the deploy route's design (`sips/proposed/SIP-Deploy-Route.md`).
@@ -153,8 +158,8 @@ stored, approved and pinned on a Campaign; its evaluation at each cycle's end.
   a lane, the squad, or a model that reviews the implementers' work.
 - **The author writes from C's goals and the product's own documents.** What they read, and when, is recorded.
 - **It goes from the author to the custodian,** and to the owner for the approval. Nobody else holds a copy.
-- **It is tried first against the product as it stands before C,** as a standalone evaluation (§4.2). A scenario that
-  can't run is the author's to fix, and that makes a new set.
+- **It is tried once against the product as it stands before C,** before it is approved (§4.6). A scenario that can't
+  run is the author's to fix, and that makes a new set.
 - **It is registered and approved before C's pre-registration,** which names its digest.
 
 ### 4.2 Requesting a play
@@ -175,7 +180,7 @@ stored, approved and pinned on a Campaign; its evaluation at each cycle's end.
 | kind | what it evaluates | counts for an exercise |
 |---|---|---|
 | **commissioning** | An accepted increment of a named Campaign. The runtime reads its commit and its tree's identity from the Campaign's own promotion row, and never from the caller | Yes |
-| **standalone** | Any commit the caller names, for trying a set or for a diagnosis | **Never.** It reads `standalone` everywhere it is shown, and no route turns it into the other |
+| **standalone** | Any commit the caller names, for trying a set or for a diagnosis. Refused while a commissioning set of that Project is protected (§4.6) | **Never.** It reads `standalone` everywhere it is shown, and no route turns it into the other |
 
 - **A commissioning evaluation is refused** when the Campaign has no such accepted increment, when the set isn't the
   one approved for that Campaign, or when the tree read at the commit doesn't have the identity the promotion
@@ -251,11 +256,31 @@ The crew's role that challenges the planning role's gate rulings may also ask fo
    promotion. It can't choose a scenario, an increment to skip, or a moment.
 3. **The custodian applies the rules as code.** A request outside them is refused and recorded.
 4. **While the Campaign runs it learns only that the plays were run or couldn't be.** Outcomes are released when the
-   Campaign has ended. A role that knew an increment had failed a held-out scenario would carry that into its next
-   challenge, and so into the work. The owner can read them at any time.
+   Campaign has ended, and the runtime withholds them until then (§4.6). A role that knew an increment had failed a
+   held-out scenario would carry that into its next challenge, and so into the work. The owner can read them at any
+   time.
 5. **The verdict is the assertions'.** No role's judgment enters it.
 
-### 4.6 How #3477 extends it
+### 4.6 The protected period of a commissioning set
+
+**It runs from the owner's approval of the set until the owner has ruled on the exercise.** A standalone evaluation uses
+none of the plays §4.4 allows and is bound to no Campaign, so without a rule it would be the way round all three
+limits. While a set is protected:
+
+- **No standalone evaluation of that Project is accepted** (`set_protected`), whatever set, scenario or commit it names.
+  Comparing scenarios by digest wouldn't do, because one changed character makes a new digest.
+  - **The cost:** nobody diagnoses that product with a held-out scenario meanwhile. The Campaign's own scenarios and
+    the squad's own plays aren't affected.
+- **One Campaign has one approved set.** So a second set brings no new plays.
+- **The runtime withholds the outcomes itself.** Until the Campaign has ended, both reads of §4.3 answer the reviewing
+  identity with the state and `withheld`. The owner alone can read them. So the custodian holds nothing it could pass
+  on early.
+
+**The trial comes before the approval,** and it is the one standalone play of such a set: each scenario once, on the
+commit the exercise starts from, with the machine's plays bounded as in §4.4. Its result goes to the author and the
+owner. The approval is refused while any evaluation of that Project is queued or running, so none crosses the line.
+
+### 4.7 How #3477 extends it
 
 | this design | #3477 adds |
 |---|---|
@@ -268,7 +293,9 @@ Nothing here is replaced.
 
 ## 5. Acceptance
 
-**Read live, on the deploy, before exercise C is pre-registered:**
+**Read live, on the deploy, before exercise C is pre-registered. #3642 is closed before any of it is read** (the
+owner's condition, 2026-12-21): the workflow server and Redis refuse a caller with no credential, or can't be reached
+from outside the deploy's own services. That is shown from another account on the box, and it is item 4's first line.
 
 1. The reviewing identity registers a set, the owner approves it, and a play of it at a named commit runs to its
    record with nobody at the worker's host and no lane's command.
@@ -288,6 +315,13 @@ Nothing here is replaced.
 | The challenging role | To reach a reviewing route itself; to ask the custodian for a play outside the pre-registered rules; to read an outcome while the Campaign runs |
 | Anyone | To send a scenario that isn't in the approved set; to name a commit the repository doesn't hold |
 
+   **A standalone evaluation is no way round the limits.** Each of these is tried while a set is protected, and refused:
+   - the protected set itself, and one of its scenarios in a new set;
+   - a copy of one with a character changed, and an unrelated set on the same Project;
+   - the same at an accepted increment's commit, and once the allowed plays are used up;
+   - an outcome or its evidence read by the reviewing identity before the Campaign has ended;
+   - the approval of a set while a standalone evaluation of that Project is queued, and while one is running.
+
 4. **The separation is shown first with an invented scenario.** It is written for this test, carries strings and
    numbers found nowhere else, and is nobody's held-out material, so a lane can search for it in the open and the
    matches can be shown. After its play, each place is searched for its exact text:
@@ -297,7 +331,7 @@ Nothing here is replaced.
 | Studio's output on the worker's host | Its logs, the play console's record and its saved places |
 | The worker | Its log, and its staging directory after the play |
 | The runtime | The stored operation (request and result), every read of a play under the agent's, the supervisor's and the triage role's scopes, and the audit log |
-| Logs | Every container's, and the workflow server's, which answers with no credential today (#3642) |
+| Logs | Every container's, and the workflow server's, once #3642 is closed. It is read with no credential first, and refuses |
 | Artifacts | The vault, the Campaign's package and the records under `var/` |
 | Shared context | The squad's memory, the stored authoring envelopes and prompts, the agents' task log and the model traces |
 | The crew's side | The threads its roles read, and its reviewing role's own context. The operator reads this half |
@@ -314,16 +348,14 @@ Nothing here is replaced.
 - **The database's backups hold the evidence,** and a queued play's scenario when one is taken then. They sit on the
   deploy's box under the account the lanes share until the handover. The crew's accounts on that box can't enter its
   home directory (read 2026-12-21).
-- **The workflow server asks for no credential** (#3642), so any account on the box can read a task's log, whatever its
-  scopes. Nothing held-out was found there on 2026-12-10. The lane recommends closing it before the separation is
-  read.
 - **The scenario passes through the worker's host while it is played.** That is the owner's Mac, where a lane also
   works until the handover.
 - **The operator's own separation is the operator's to show** (§2).
 
 ## 6. What the gate is asked to approve
 
-Each is one recommendation.
+**The owner approved these on 2026-12-21,** as recommended, on §5's two conditions. On row 11: "Exercise C's fresh held-out
+set will be authored by me or an independent person I designate."
 
 | # | decision | recommended |
 |---|---|---|
@@ -340,6 +372,7 @@ Each is one recommendation.
 | 10 | Whether a role that challenges a Campaign's gate rulings may also trigger that Campaign's held-out plays | Yes, through the custodian and on §4.5's rules, with outcomes released once the Campaign has ended |
 | 11 | Exercise C's set | A new one is required, by the owner or an independent author the owner names (§4.1). **The owner names the author** |
 | 12 | What counts for an exercise | Only a commissioning evaluation, bound to the Campaign's accepted increment by the runtime |
+| 12a | A standalone evaluation while a commissioning set is protected | Refused, for that whole Project (§4.6) |
 | 13 | How many plays count | One of each scenario for each accepted increment, and one repeat in the Campaign. Disagreeing repeats read as not passed. The machine's plays are counted apart, three at most |
 
 **One thing the lanes can't undo:** both lanes have read the played product's held-out drafts, because they ran
