@@ -1,6 +1,6 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 10, 2026-12-21. Both halves: SquadOps's, with the worker's host read, and the
+**Status: DRAFT, revision 11, 2026-12-21. Both halves: SquadOps's, with the worker's host read, and the
 operator's, from its readings of 2026-12-16. Each of the gate's six items has its recommendation (§7).**
 The owner approved the gate's items 4 to 6 as written on 2026-12-21, and items 1 and 2 the same day after an outside
 review, with corrections. Item 3 waits for one ruling, on who may publish a release.
@@ -33,6 +33,9 @@ review, with corrections. Item 3 waits for one ruling, on who may publish a rele
 
 - **Revision 9** (2026-12-21) takes the outside review of items 1 to 3 (§7). It gives item 3 a design of its own, in
   place of §7.1's table. Items 4 to 6 are unchanged.
+
+- **Revision 11** (2026-12-21) reads rows 6 and 23 again after #3644, and adds model use to §5's baselines. It corrects
+  §5, which said the registry held no token counts. No ruling changes.
 
 - **Revision 10** (2026-12-21) records the owner's rulings on items 1 to 3 (§7), after a second outside review of the
   revised packet. The corrections the owner asked for are in the four designs.
@@ -86,7 +89,7 @@ read-only limits forbade, and is not called working; **not certified** is a gran
 | 3 | Check the deployed revisions | SquadOps | **Yes**, for the deploy record | Graduation | #3532 | foundation | partial |
 | 4 | Check model, worker and environment availability | SquadOps | **Yes**, for the worker's window | C | #3533 | guided | no operator reading |
 | 5 | Create and launch an approved Campaign | SquadOps | No | A | #3525 (closed) | independent | not exercised |
-| 6 | Monitor cycles, tasks, gates and evidence | SquadOps | **Yes**, for a play's state and every log | Graduation; C first | #3536 | guided | served surfaces work; partial |
+| 6 | Monitor cycles, tasks, gates and evidence | SquadOps | **Yes**, for a container's log and the worker's | Graduation; C first | #3536 | guided | served surfaces work; partial |
 | 7 | Approve, return or reject a proposal | none | No | No | none | independent | not exercised |
 | 8 | Handle retries, repairs and recoverable failures | SquadOps | **Yes**, for the tool's own failures | C | #3536, #3533 | guided | partial |
 | 9 | Pause, resume and abort | none | No | No | none | independent | not exercised |
@@ -213,7 +216,7 @@ can be read by no operator role.
 | Accountable | The Spark lane |
 | Stage | Guided: the crew monitors what the routes serve, and a lane reads the rest |
 | Operator side | **The served surfaces work; partial overall.** Through the evidence client: status, progress, the control log, the ledger, escalations, the cycle, the run, checkpoints, the artifact list, and artifact bytes whose hashes match. `progress` says the current task isn't exposed. Gap: task state and logs (#3536) |
-| Since revision 5 | `docs/ops/evidence_sources.md` (2026-12-10, after the reading) lists every evidence source a diagnosis reads, with the route or command for each. The routes are still #3536's |
+| Since revision 5 | `docs/ops/evidence_sources.md` (2026-12-10, after the reading) lists every evidence source a diagnosis reads, with the route or command for each. #3644 (2026-12-21) serves a cycle's plays (each one's state, claims, result and evidence), its tasks with the one running now, and a Campaign's model use, all to scopes the triage role holds. **A container's log is still read from a shell:** it can carry held-out detail, so its route waits for the reviewing scope (#3534). The crew's client hasn't read the new routes yet |
 
 ### Row 7. Approve, return or reject a proposal
 
@@ -491,7 +494,7 @@ remediation, #3532.
 | Accountable | The Spark lane |
 | Stage | Foundation |
 | Operator side | **Partial.** The artifact list, and complete bytes whose SHA-256 match, through the evidence client. No logs. Gap: #3536 |
-| Since revision 5 | `docs/ops/evidence_sources.md`, as in row 6 |
+| Since revision 5 | `docs/ops/evidence_sources.md`, and #3644's routes, as in row 6 |
 
 ### Row 24. Durable recovery of the crew's context
 
@@ -567,9 +570,25 @@ supervision for the most part. None is a bound: the gate sets those.
 
 **A play:** 316 settled since 2026-11-28, half inside 83 seconds, nine in ten inside 98.
 
+**Model use, the same Campaigns** (read 2026-12-21; tokens are prompt and completion together, every cycle a Campaign
+launched counted):
+
+| product kind | how it ended | Campaigns | accepted increments | model calls | tokens | tokens per accepted increment |
+|---|---|---|---|---|---|---|
+| played | success | 30 | 39 | 598 | 10.55 M | 270 k |
+| played | aborted | 29 | 9 | 652 | 10.13 M | 1.13 M |
+| played | failure | 5 | 1 | 312 | 4.73 M | 4.73 M |
+| web | success | 8 | 38 | 882 | 7.34 M | 193 k |
+| web | aborted | 23 | 17 | 719 | 7.80 M | 459 k |
+| web | failure | 5 | 6 | 365 | 4.23 M | 705 k |
+
+- **This corrects the reading of 2026-12-10,** which said the squad's token counts weren't in the registry. Each run's
+  stored summary holds them (SIP-0108 §4.1), and every run counted here has one. Since #3644 a route serves a
+  Campaign's total.
+- **It is the squad's own model on the box,** so no provider's money. §7.2's row stands as approved: no bound until
+  exercise A is read.
+
 **What has no baseline, and why:**
-- **Model consumption per accepted outcome.** The squad's token counts are in the observability service, not in
-  the registry, and no route serves a Campaign's total. It is one of #3536's reads.
 - **The crew's own spending.** It is read by the owner from the providers' records, as the plan says. The
   operator's accounting of what it reserved is in §7.4, and it isn't a provider's bill.
 - **The crew's review latency on an engineering change.** No such review has happened. Rung 1 is the first
@@ -678,7 +697,7 @@ Each is set from §5's baseline, or it is named as having none.
 | Hours of the box per accepted increment | No more than twice the successful baseline for the product's kind: 1.1 hours played, 1.3 hours web | 0.55 and 0.67 hours in the record |
 | A play | Nine in ten inside 2 minutes | Nine in ten inside 98 seconds |
 | Review latency on an engineering change | **No bound yet.** Read on rungs 1 to 3, and set at the 2.11.0 floor | No such review has happened |
-| Model consumption per accepted outcome | **No bound yet.** Read in exercise A, once a Campaign's total is served (#3536) | Not in the registry |
+| Model consumption per accepted outcome | **No bound yet.** Read in exercise A, once a Campaign's total is served (#3536) | Not in the registry. (It is: §5's model use, read 2026-12-21, after this was approved) |
 | The crew's spending | The owner's ceiling, read by the owner | The plan |
 
 ### 7.3 Item 5, approved 2026-12-21: the exercises' scopes
