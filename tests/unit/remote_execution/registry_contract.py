@@ -1112,7 +1112,15 @@ class WorkerRegistryContract:
 
         kept = await registry.operation(first.fence.operation_id)
         assert changed == [True, False]
-        assert kept.request == leasing.scenario_withheld(first.request)
+        held = first.request.scenario
+        assert vars(kept.request.scenario) == {
+            "scenario_id": held.digest,
+            "digest": held.digest,
+            "assertions": (),
+            "named_assertion": held.digest,
+            "document": held.digest,
+        }
+        assert replace(kept.request, scenario=held) == first.request
         assert kept.result == leasing.result_withheld(as_served(passing()))
         assert await registry.operation(second.fence.operation_id) == before
         with pytest.raises(UnknownOperation):

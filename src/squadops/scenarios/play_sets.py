@@ -27,7 +27,8 @@ if TYPE_CHECKING:
 
 SCHEMA = "squadops.play-set/1"
 MAX_SCENARIOS = 64
-_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+#: A code, never a word: an id is shown with its outcome and is in the worker's log (#3662).
+_ID = re.compile(r"(?!.*[A-Za-z]{3})[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 _SCENARIO_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -110,7 +111,8 @@ def play_set(project_id: str, scenarios: Mapping[str, str]) -> PlaySet:
     for number, (scenario_id, digest) in enumerate(scenarios.items(), start=1):
         if not _ID.fullmatch(scenario_id):
             problems.append(
-                f"scenario {number}: an id is 1 to 100 letters, digits, dots, dashes or underscores"
+                f"scenario {number}: an id is a code that says nothing of the scenario, such as s-1: "
+                "1 to 100 letters, digits, dots, dashes or underscores, with no three letters together"
             )
         if not _SCENARIO_DIGEST.fullmatch(digest):
             problems.append(f"scenario {number}: a digest is 'sha256:' and 64 hex digits")

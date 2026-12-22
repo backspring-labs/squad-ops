@@ -5,10 +5,12 @@
 
 A reviewer's play leaves only a digest in the queue once it is settled (SIP-0113 §10aj). A play
 queued before that rule keeps its whole scenario and result. This applies the same rule to the
-operations named, by the registry's own code. It prints ids, never what a play holds.
+operations named, by the registry's own code, and takes the scenario's id as well: nothing held
+an id to be a code then (#3662). It prints operation ids, never what a play holds.
 
-**It can't be undone from the database.** Only a backup taken before it still has the content. It
-previews unless it is given ``--apply``.
+**It can't be undone from the database.** Only a backup taken before it still has the content, so
+it is run again after every restore (``docs/ops/database_restore.md`` §5). It previews unless it
+is given ``--apply``.
 
     docker cp scripts/dev/withhold_stored_plays.py squadops-runtime-api:/tmp/
     docker exec -w /app squadops-runtime-api python /tmp/withhold_stored_plays.py <operation id>...

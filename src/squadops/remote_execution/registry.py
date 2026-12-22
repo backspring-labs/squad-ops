@@ -433,7 +433,8 @@ class WorkerRegistry:
     async def withhold_operation(self, operation_id: str) -> bool:
         """Take one settled operation's scenario and findings out of the registry, whoever owns it,
         and say whether anything changed: for a held-out play stored before an evaluation could own
-        one (#3535). What is taken out isn't kept anywhere else."""
+        one (#3535). Its id goes too, since nothing held one to be a code then (#3662). What is taken
+        out isn't kept anywhere else."""
         async with self._store.exclusive() as tx:
             operation = await tx.operation(operation_id)
             if operation is None:
@@ -442,8 +443,10 @@ class WorkerRegistry:
                 raise ValueError(
                     f"operation {operation_id} is {operation.state.value}, not settled"
                 )
+            request = leasing.scenario_withheld(operation.request)
+            unnamed = replace(request.scenario, scenario_id=request.scenario.digest)
             withheld = _results_withheld(
-                replace(operation, request=leasing.scenario_withheld(operation.request))
+                replace(operation, request=replace(request, scenario=unnamed))
             )
             if withheld == operation:
                 return False

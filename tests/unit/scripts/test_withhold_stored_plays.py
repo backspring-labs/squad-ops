@@ -52,10 +52,13 @@ async def test_a_preview_changes_nothing_and_an_apply_changes_each_play_named(ca
     printed = capsys.readouterr().out
     assert (previewed, applied, unchanged) == (0, 0, before)
     assert all(o.result.records == () and o.request.scenario.assertions == () for o in after)
+    ids_before = {o.request.scenario.scenario_id for o in before}
+    assert not ids_before & {o.request.scenario.scenario_id for o in after}
     assert printed.count("would be withheld") == 2 and printed.count("  withheld") == 2
     for operation in before:
         assert operation.request.task_id not in printed
         assert operation.request.scenario.document not in printed
+        assert operation.request.scenario.scenario_id not in printed
 
 
 async def test_one_play_that_cant_be_withheld_stops_them_all_before_any_is_changed(capsys):

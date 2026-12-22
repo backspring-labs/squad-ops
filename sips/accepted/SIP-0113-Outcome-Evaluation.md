@@ -3093,3 +3093,21 @@ previews first, prints ids only, and changes none when one it was given can't be
 
 **What remains of #3535:** running that on the eight stored plays (the design's §7, row 4a: the owner has approved three),
 and the acceptance on the deploy, which starts once #3642's fix is deployed and shown.
+
+### 10al. A held-out scenario's id is a code, and the plays stored before the rule are emptied (2026-12-22; §10ai, §10aj, §10ak; #3662; the owner's approval of the removal, 2026-12-22)
+
+**An id can't be made of words.** §10ai let an id be any letters, digits, dots, dashes and underscores, so that it couldn't
+be a sentence of its scenario. It could still be the words of one. An id is shown with its outcome, and it is in the
+worker's log. So a set refuses an id with three letters together, both when it is checked and when it is registered. The
+refusal names the scenario by its place, and doesn't repeat the id.
+
+**The eight plays stored before #3535 were emptied on 2026-12-22,** with `scripts/dev/withhold_stored_plays.py`. The owner
+approved it that day, on the condition that the inventory was read again and matched, that every play was settled, and
+that a recovery backup was in place. All three held.
+- Their steps, checks, findings and evidence are gone. Who asked, when, the scenario's digest and whether it ran are kept.
+- No other table held their words (101 searched), and the other 521 stored plays are unchanged.
+- **The first run left three ids that describe what they check.** Those three were played before there was a rule for ids.
+  The removal takes the id too now, and leaves the digest in its place.
+- **Restoring an older backup brings the content back,** so the removal is a step of every restore
+  (`docs/ops/database_restore.md` §5). No copy of the content is kept, and the backups that hold it expire as they
+  always do.
