@@ -18,6 +18,20 @@ beside it. Run the doctor before a counted window and after a line's last deploy
 1. **The Docker reclaim:** `./scripts/dev/ops/prune_docker.sh` (`--dry-run` first). It removes dangling images and
    build cache above its cap, and nothing else. A weekly timer runs it. Any operator may run it at any time, a
    counted window included.
+
+   **The cap,** 20 GB unless `CACHE_CAP` says otherwise, counts every byte of build cache, the records it shares
+   included, in decimal units as `docker buildx du` prints them. Docker's own option counts a record's private
+   bytes only, so the script gives it the cap less the shared bytes (#3634). A run that leaves the cache over its
+   cap fails and says by how much. When the shared bytes alone are over it, every private byte goes and the run
+   still fails: what holds the rest is then a decision, not a reclaim.
+
+   **The total is approximate.** Docker prints each record's size rounded to four significant digits, and the script
+   adds those up. Over 560 records on 2026-12-22 the total was 0.26 MB from Docker's own byte count of 22 GB. So a
+   cache that close to its cap can read as either side of it.
+
+   **An input it can't read stops the run:** a `CACHE_CAP` that isn't exactly one size, or a record that isn't exactly
+   a size and `true` or `false`. Both are read before anything is pruned. The records are read again after the images
+   go, and one that has become unreadable then stops the run before the cache is pruned.
 2. **If the box is still under the floor,** the reclaim has nothing left to take, and the space is held by what the
    doctor names. Removing any of it is the owner's decision. Nobody else removes a checkpoint, an image with a tag,
    a log directory or a backup.
