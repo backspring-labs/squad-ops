@@ -12,8 +12,9 @@ original_filename: "SIP-Deploy-Route.md"
 
 # SIP: Deploy Route
 
-**Status:** Proposed. **Nothing in it is built before the owner approves it** at the 2.11 gap assessment's gate
-(`docs/plans/2-11-0-plan.md` §1, §6; the owner's D7 of 2026-12-10).
+**Status:** Proposed, and **approved by the owner on 2026-12-21** at the 2.11 gap assessment's gate, with one correction
+(`docs/plans/2-11-0-plan.md` §1, §6; the owner's D7 of 2026-12-10). Its acceptance, which gives it a number, is the
+maintainer's step and hasn't been taken.
 
 **Revised on 2026-12-20,** after the worker's lifecycle design (#3637) and both lanes' readings of it that day:
 `/health/deploy` serves the latest record's verification and its outcome (§3.2, §3.6). The worker's design read it then.
@@ -42,6 +43,10 @@ verified history and the hold with no expiry stand. What changed:
 | Hung and interrupted operations in the overdue report | §3.5, "overdue" |
 | A rehearsal authorized, and its copy of the data isolated | §3.4, §3.8 |
 | The decision the worker follows, authenticated and in sequence | §3.9 |
+
+**Corrected on 2026-12-21, by the owner's ruling:** "Maintain writer quiescence throughout database recovery, including
+protection against reconnecting writers." The design read that nothing was writing once, before it began. Now a
+fence keeps every writer out until the target's own runtime starts (§3.5, "Nothing may be writing").
 
 **Targets:** 2.11, as operational hardening: the owner's ruled exception to an odd minor's feature-free rule.
 
@@ -268,17 +273,36 @@ when it doesn't answer. A rollback isn't: a runtime that fails to start is the p
   the Campaign, and its next launch waits in `launch_blocked` once the runtime answers.
 - The hold stops what would start. What the runtime does at its start with a run that was under way is unchanged.
 
-**Nothing may be writing** when a rollback begins, or when a backup that a restore would use is taken. A service that
-doesn't answer isn't a service that has stopped. So the service does this, in order, and records each reading:
+**Nothing may be writing,** from before a rollback begins, or a backup that a restore would use is taken, until the
+target's own runtime starts. A service that doesn't answer isn't a service that has stopped. And one that has stopped
+can come back: started by hand, or by whatever still retries. So the service does this, in order, and records each
+reading:
 1. It ends the step an overdue or interrupted deploy left running, and reads that its processes are gone.
-2. It stops the runtime, the Prefect server, the agents and the sandbox service, and reads each one's state from the
+2. **It raises the fence:** the database role the writers use is denied login. The runtime and the Prefect server share
+   one role, and it is a superuser, which a connection limit doesn't stop. The service works under a recovery role of
+   its own. That role has no password, so it is reached only through the database container's own socket.
+3. It stops the runtime, the Prefect server, the agents and the sandbox service, and reads each one's state from the
    container engine. The Prefect server keeps its state in the same database (`docs/ops/database_restore.md` §2).
-3. It reads that no session but its own is open on the `squadops` database (`pg_stat_activity`). On 2026-12-21 the
-   runtime held four and the Prefect server five.
-4. It names each queue that still holds messages. They stay where they are, and the record lists them.
+4. It reads that no session but its own is open on the `squadops` database (`pg_stat_activity`). This comes after the
+   fence, because a session that was already open outlives it. On 2026-12-21 the runtime held four and the Prefect
+   server five.
+5. It names each queue that still holds messages. They stay where they are, and the record lists them.
 
-- Anything still running or connected refuses the rollback (`writers_active`), and names what it is. The service
-  doesn't end a database session it can't account for.
+- **The fence stays up for all of it:** the backup, the rename of the database that is kept, the restore, and the hold's
+  row. Before each one the service reads the fence and the sessions again.
+- **It comes down once,** when every writer still reads as stopped, the restored database reads as the backup does, and
+  the hold is written. Then the target's runtime starts, already held. Each session has to belong to a container the
+  service has just started. One that doesn't puts the fence back and stops the runtime.
+- **The database server keeps it, and not the service.** The journal names it before it is raised. So it is still up
+  after the service stops or the server restarts, and `current` says that it is. That is the safe side to fail on.
+- Anything still running or connected refuses the step (`writers_active`), and names what it is. The service doesn't
+  end a database session it can't account for. The fence and the hold stay, and the rollback is asked for again. A
+  deploy that is refused while its backup is taken has changed nothing, so its fence comes down and its services start.
+- **The identity provider and the observability service aren't fenced.** Each has a role and a database of its own. The
+  nightly backup uses the writers' role, so one that falls inside a recovery fails, and says so.
+- **Tried on 2026-12-21** on a throwaway server of the deploy's version, with a writer that reconnected about twenty
+  times a second. Without the fence, the restored database held 14 rows its backup didn't. With it, none, across a
+  restart of the server.
 - **The Studio worker writes only through the runtime,** so it can't write once the runtime has stopped. A result it
   brings back later carries a session and a lease the restored database doesn't know, and is refused.
 
@@ -377,7 +401,7 @@ before it.
    deploy the images carry them;
 5. the revision's loaded checks. Then it waits for its verification with the box held, as a deploy does.
 
-Nothing is put back until nothing is writing (§3.5).
+Nothing is put back until nothing is writing, and the fence of §3.5 stays up until the target's runtime starts.
 
 **What it doesn't put back:** what a deploy added to the realm and to the environment file. The deploy script adds what
 is missing from each and removes nothing.
@@ -493,7 +517,8 @@ run has to be the service's word, and has to be the latest one (the worker's des
 | An approved, immutable revision | Refusals `not_on_main` and `not_authorized`, each shown. The authorization the deploy relied on is read before the request, by the deployer |
 | A durable record | Step 3 of the demonstration |
 | Independent verification | The deployer's own verification refused. A candidate whose own checks always pass and whose files differ from its commit reads `not_matched`, by a test with a built image. A removed check row is on the authorization |
-| Nothing writing before a rollback | The runtime is made unresponsive while its process and its database sessions live: the rollback stops it and reads zero sessions. A session the service can't account for refuses it (`writers_active`) |
+| Nothing writing, throughout | The runtime is made unresponsive while its process and its database sessions live: the rollback stops it and reads zero sessions. A session the service can't account for refuses it (`writers_active`) |
+| No writer coming back | A writer that keeps reconnecting is left running through a whole restore, a writer's container is started by hand in the middle, and the database server is restarted: the restored database equals the backup at the moment the runtime starts. The service is killed in the middle, and the fence is still up when it returns |
 | The owner's say over lost writes | A rollback across a `restore` migration refused without its authorization, with the loss named; the same authorization refused a second time |
 | Images that can't be swapped | A `known-good` tag moved to another image refuses the rollback (`image_changed`). After a rehearsal, no tag or record names its images |
 | A rehearsal kept apart | Refused without its authorization. From inside its runtime, each of the deploy's services, the internet and the vault are tried and none is reached. From another account on the box, the scratch database refuses. Nothing of it is left afterwards |
@@ -509,7 +534,8 @@ run has to be the service's word, and has to be the latest one (the worker's des
 
 ## 5. What the gate is asked to approve
 
-Each is one recommendation.
+**The owner approved these on 2026-12-21,** as recommended, with the correction to §3.5. On rows 4 and 7 the owner ruled
+apart: "Allow database-preserving rollback to a previously verified revision without fresh authorization."
 
 | # | decision | recommended |
 |---|---|---|
@@ -519,7 +545,7 @@ Each is one recommendation.
 | 4 | What the owner authorizes | Each revision, for a rehearsal or for a rehearsal and a deploy, until graduation. Each restore, always |
 | 5 | When a deploy may run | Between Campaigns only, a paused one included. The deploy then holds the box, with no expiry, until its revision is verified or rolled back |
 | 6 | What a deploy covers | Everything, every time |
-| 7 | How a rollback works | It returns only to a verified revision: the last one, or the one before it when the last is what went wrong. Everything that writes is shown stopped first. The directory goes back with the images, kept by id, by a declared rule for each migration. It works with the runtime down and over a hung deploy |
+| 7 | How a rollback works | It returns only to a verified revision: the last one, or the one before it when the last is what went wrong. Everything that writes is shown stopped first, and is kept out until the target's runtime starts. The directory goes back with the images, kept by id, by a declared rule for each migration. It works with the runtime down and over a hung deploy |
 | 8 | How a revision is tried first | A rehearsal the owner authorizes, against an isolated copy of the data. A second deploy beside the first is left unplaced |
 | 9 | Whose the deploy's directory is | The service's. Nobody works in it, and the lanes move to a clone of their own first |
 | 10 | How long a failed, unverified or hung deploy may hold the box before it reads overdue | 30 minutes, and a bound for each step. Both are provisional: they are set from the rehearsal's own timings before the route's first use |

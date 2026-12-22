@@ -1,7 +1,11 @@
 # 2.11 design: the Studio worker's lifecycle
 
-**Status: PROPOSED, revision 2, 2026-12-21. For the owner's approval at the gap assessment's gate.** Nothing in it
-is built before that.
+**Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, with one correction. Revision 3.**
+
+- **Revision 3** makes that correction. The owner: "Immediately before activating a prepared revision, obtain and
+  validate a fresh signed deployment decision. Discard any superseded decision." It is in §2.2's switch, and §2.5
+  tests it. In revision 2 a launcher that had waited hours for the Mac to be idle would have started what it had
+  prepared, whatever the deploy had done since.
 
 - **Revision 2** takes the outside review of 2026-12-21 (changes requested; the packet and its answer are on #3531):
   - the decision the worker follows is signed by the deploy service and in sequence (§2.2);
@@ -86,8 +90,9 @@ unauthenticated, and the runtime is itself what a deploy replaces.
 - **A decision is judged by its sequence number and its verification together, never by its commit alone.** Revision 1
   refused a deploy that wasn't verified yet, and didn't try again until the commit changed. The commit doesn't
   change when a deploy is verified, so that deploy would never have been followed.
-- **A decision accepted and not yet acted on is still acted on after a restart.** So an older commit is compared with
-  the decision the running revision came from, and not with the last one read.
+- **What the launcher remembers is never enough to act on.** After a restart it may hold a prepared revision, and it asks
+  for the decision again and judges it from the start. An older commit is compared with the decision the running
+  revision came from, and not with the last one read, so a rollback read before a restart is still followed after it.
 - **A revision that failed to prepare or to start isn't tried again on the same decision.** A new decision, for the
   same commit or another, is a new try. Verifying the deploy again makes one.
 
@@ -96,14 +101,22 @@ environment installed from that commit's locks, while the old worker still serve
 worker goes on serving.
 
 **The switch, and the way back:**
-1. The launcher asks the worker to drain (SIGUSR1). The worker finishes the claim it holds, submits it, sends its last
-   heartbeat (§2.4) and exits.
-2. The launcher waits for the Mac unlocked and idle at or over the worker's idle threshold, as the hand script does
-   today, and starts the new revision's worker.
-3. **The new worker has to register and have a heartbeat accepted** inside a bound, five minutes to begin with. When it
+1. The launcher waits for the Mac unlocked and idle at or over the worker's idle threshold, as the hand script does
+   today. The old worker keeps running meanwhile. This can take hours.
+2. It asks the worker to drain (SIGUSR1). The worker finishes the claim it holds, submits it, sends its last heartbeat
+   (§2.4) and exits. When the Mac has been used since, the launcher waits again.
+3. **As the last thing before the start, it asks for the decision again,** with a new nonce, and starts the prepared
+   revision only when the answer is signed, fresh, `matched`, and has the same sequence number and commit as the one it
+   was prepared for. The answer is used within ten seconds or asked for again.
+   - **Any other valid answer supersedes the one it prepared for.** The prepared revision isn't started, the reading
+     says so, and the new decision is judged from the start by the table above.
+   - **No answer, or one that isn't valid,** starts nothing new.
+   - In both cases the worker that was running starts again. That isn't following a decision: it takes no work that
+     needs Studio while the revisions differ (§2.7).
+4. **The new worker has to register and have a heartbeat accepted** inside a bound, five minutes to begin with. When it
    doesn't, or exits first, the launcher stops it and starts the revision before it, and reports `failed_to_start`
    with the worker's last lines.
-4. A worker that was put back runs an older revision than the deploy, so it takes no work that needs Studio (§2.7),
+5. A worker that was put back runs an older revision than the deploy, so it takes no work that needs Studio (§2.7),
    and the reading says why. Nobody finds out from a silence.
 
 - **SIGTERM stays a stop:** the claim in flight is abandoned, as today, and the last heartbeat says so.
@@ -125,6 +138,7 @@ worker goes on serving.
 |---|---|---|
 | The window | The registration carries the four settings as written, beside the tool versions. `GET /api/v1/workers` shows them | Absent |
 | A connection gap | The first heartbeat that gets through carries the gap: when the first failure was, when the last was, how many, and the last error's kind | Only in the Mac's log |
+| A decision superseded | The next heartbeat carries the prepared revision that was discarded, and the sequence number of the decision that replaced it | Absent |
 | A stop | A last heartbeat with `stopping` and its reason: `deploy_moved` (to which commit), `drained`, `signal` or `window_ended` | Silence |
 | A decision refused | The next heartbeat carries its sequence number, its commit and why: not signed, not fresh, out of sequence, older without a rollback, not on main, not verified, failed to prepare (with the step that failed) or failed to start | Absent |
 | The running revision | The registration carries the full commit the worker runs from, and the last sequence number accepted | Absent |
@@ -149,6 +163,10 @@ Nothing is assumed.
 | An older commit named by a `deploy`, then by a `rollback` | The first is refused (`older_without_rollback`), the second is followed |
 | A deploy read as `pending`, then verified with the same commit | It is followed once it reads `matched` |
 | A revision whose worker exits at once, and one that starts and never registers | The revision before it serves again inside the bound, with nobody at the Mac, and the reading says `failed_to_start` |
+| **The Mac in use, a revision prepared and waiting, and the deploy rolls back.** Then the Mac falls idle | The prepared revision never starts. It is reported superseded, and the worker runs the revision the rollback returned to |
+| The same, with the launcher restarted while it waits: once before the rollback, and once after it | The same. Nothing is started from what the launcher remembered |
+| The same, with the rollback not yet verified when the Mac falls idle | The prepared revision never starts. The rollback is followed once it reads `matched` |
+| The deploy service unreachable when the Mac falls idle | Nothing new starts, and the worker that was running serves on |
 | A launcher replaced by one that can't start | The install puts the old launcher back by itself |
 | A play asked for while the worker is on another revision than the deploy | It is refused `worker_revision_mismatch`, and a cycle that needs no Studio launches in the same minute |
 | The Mac asleep outside the window | The worker reads `offline` and the reading shows the window, so the silence is expected, not a gap |
@@ -217,7 +235,7 @@ that a lane's session picks the moment.
 
 ## 5. What the gate is asked to approve
 
-Each is one recommendation.
+**The owner approved these on 2026-12-21,** as recommended, with the correction to row 6.
 
 | # | decision | recommended |
 |---|---|---|
@@ -226,7 +244,7 @@ Each is one recommendation.
 | 3 | What the worker follows | The deploy service's signed decision for a verified deploy of a commit on main, fresh and in sequence (§2.2) |
 | 4 | When it follows an older revision | Only on a rollback's own decision, newer than the one the running revision came from (§2.2) |
 | 5 | Where a revision runs from | Its own directory and virtual environment in the launcher's directory. The lane's checkouts are never the worker's |
-| 6 | When a switch happens, and what if it fails | After the claim in flight is submitted, with the Mac unlocked and idle at or over its threshold. A worker that doesn't register inside the bound is replaced by the revision before it |
+| 6 | When a switch happens, and what if it fails | After the claim in flight is submitted, with the Mac unlocked and idle at or over its threshold, and on a decision read again at that moment. A worker that doesn't register inside the bound is replaced by the revision before it |
 | 7 | While the worker and the deploy differ | Work that needs Studio is refused, and nothing else is (§2.7) |
 | 8 | What keeps the Mac awake | The declared window, held by the launcher. `run-window` stays for a one-off |
 | 9 | The worker outside its window | `offline`, with the reason `outside_window` |
