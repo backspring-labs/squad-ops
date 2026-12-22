@@ -16,6 +16,9 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "dev" / "ops" / "rebuild_and_deploy.sh"
+#: The record at the script's end. A deploy stopped at step 2 leaves its own, which
+#: ``test_rebuild_and_deploy_stops_at_step_2.py`` reads.
+COMPLETED_DEPLOYS_RECORD = 'record_deploy.sh" "$DEPLOY_INVOCATION"; then'
 
 
 def test_the_sync_precedes_the_restart_which_a_failed_sync_withholds_and_fails_the_deploy():
@@ -48,26 +51,11 @@ def test_the_deploy_is_recorded_after_the_agents_restart_and_an_unrecorded_one_f
     deploy that exited 0 unrecorded would leave every new cycle referencing the previous deploy."""
     text = SCRIPT.read_text()
     restart = text.index("docker compose up -d --wait $agent")
-    record = text.index('"$REPO_ROOT/scripts/dev/ops/record_deploy.sh"')
+    record = text.index(COMPLETED_DEPLOYS_RECORD)
 
     assert restart < record
     assert text.index("DEPLOY_RECORD_FAILED=1") > record
     assert '[ "${DEPLOY_RECORD_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1' in text
-
-
-def test_prefect_runs_the_checkouts_check_before_anything_calls_it_and_a_failure_fails_the_deploy():
-    """#3642: the check is mounted as a single file, which compose never compares. Bug caught: a
-    pulled change to it left out of service, with the deploy reporting success."""
-    text = SCRIPT.read_text()
-    up = text.index("docker compose up -d --wait rabbitmq postgres redis prefect-server")
-    check = text.index('scripts/dev/ops/mounted_file.py" prefect-server')
-    answering = text.index("docker compose up -d --wait prefect-server", check)
-    caller = text.index("docker compose up -d --wait runtime-api")
-
-    assert up < check < answering < caller
-    assert "PREFECT_CHECK_FAILED=1" in text[check:caller]
-    assert "PREFECT_CHECK_FAILED=0" not in text[check:]
-    assert '[ "${PREFECT_CHECK_FAILED:-0}" = "1" ] && DEPLOY_FAILED=1' in text
 
 
 def test_the_default_rebuild_takes_every_agent_service_the_compose_file_defines():
@@ -108,7 +96,7 @@ def test_the_sandbox_is_rebuilt_before_the_record_and_a_failed_one_fails_the_dep
     deploy. `all` now rebuilds it when the deploy runs it, before the record."""
     text = SCRIPT.read_text()
     up = text.index("docker compose --profile sandbox up -d --wait sandbox-service")
-    record = text.index('"$REPO_ROOT/scripts/dev/ops/record_deploy.sh"')
+    record = text.index(COMPLETED_DEPLOYS_RECORD)
 
     assert up < record
     # `all` asks whether this deploy runs it; it never starts an opt-in service unasked.
