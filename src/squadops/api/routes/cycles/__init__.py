@@ -13,6 +13,7 @@ from squadops.api.routes.cycles.plays import router as plays_router
 from squadops.api.routes.cycles.profiles import router as profiles_router
 from squadops.api.routes.cycles.projects import router as projects_router
 from squadops.api.routes.cycles.runs import router as runs_router
+from squadops.api.routes.cycles.tasks import router as cycle_tasks_router
 
 __all__ = [
     "projects_router",
@@ -20,6 +21,7 @@ __all__ = [
     "cycles_router",
     "runs_router",
     "plays_router",
+    "cycle_tasks_router",
     "profiles_router",
     "artifacts_router",
     "cycle_request_profiles_router",

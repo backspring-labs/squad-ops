@@ -1,7 +1,8 @@
 # Where a diagnosis's evidence lives, and what serves it (#3536)
 
 Every source a diagnosis of a cycle or a Campaign has read, and the route or command that serves
-it. Read at `54d908e6` on 2026-12-10, with a cycle's plays added on 2026-12-21. The scopes are `squadops.auth.models`'; the read-only triage
+it. Read at `54d908e6` on 2026-12-10, with a cycle's plays and tasks and a Campaign's
+model use added on 2026-12-21. The scopes are `squadops.auth.models`'; the read-only triage
 role holds `cycles:read`, `campaigns:read`, `memory:read`, `scenarios:read` and `workers:read`.
 
 **How to use it.** Find the question in section 1. If its source is in section 2, a route serves
@@ -14,6 +15,8 @@ the box or on the worker's host today, and section 4 says what would close that.
 |---|---|---|
 | How did the cycle end, and why? | the cycle's assessment and its runs | 2 |
 | What did a gate decide, and who decided? | the run, and the Campaign's ledger | 2 |
+| What is the cycle running now, and since when? | the cycle's tasks | 2 |
+| What did the Campaign cost in model calls and tokens? | its model use | 2 |
 | What did each task produce, and what did its typed checks read? | the run's artifacts | 2 |
 | What did the Campaign do, in order? | the control log | 2 |
 | What was asked of the owner or the supervisor, and what was answered? | escalations, the ledger, the intervention ledger | 2 |
@@ -44,11 +47,13 @@ Each needs only the scope named. The triage role reads every row but the last tw
 | The squad profile and request profile a cycle ran under, and the model registry | `GET /api/v1/squad-profiles`, `/cycle-request-profiles`, `/models` | `cycles:read` |
 | A Campaign and its control log | `GET /api/v1/campaigns/{campaign}`, `…/control-log` | `campaigns:read` |
 | A Campaign's proposal ledger, escalations, backlog and assessments | `GET /api/v1/campaigns/{campaign}/ledger`, `/escalations`, `/backlog`, `/assessments` | `campaigns:read` |
+| A Campaign's model use so far, by task type and by cycle, naming each run it has no record of | `GET /api/v1/campaigns/{campaign}/model-use` | `campaigns:read` |
 | A Campaign's evidence package: its identity and digest | `GET /api/v1/campaigns/{campaign}/package` | `campaigns:read` |
 | The intervention ledger | `GET /api/v1/intervention-ledgers/{campaign}` | `campaigns:read` |
 | The box lease and its last handovers | `GET /api/v1/box/lease` | `campaigns:read` |
 | Lessons, observations, a run's exposures, a unit's snapshot | `GET /api/v1/projects/{project}/lessons`, `/observations`, `/exposures?run_id=`, `/snapshots/…` | `memory:read` |
 | Scenario suites, by summary: counts and digests | `GET /api/v1/scenario-suites`, `…/{digest}` | `scenarios:read` |
+| A cycle's tasks, newest first: each one's type, agent, state, start and end | `GET /api/v1/projects/{project}/cycles/{cycle}/tasks` | `cycles:read` |
 | A cycle's plays: each one's state, scenario, claims, refused results, and its result with each assertion's expected and observed value and the script errors | `GET /api/v1/projects/{project}/cycles/{cycle}/remote-operations`, `…/{operation}` | `cycles:read` |
 | A play's evidence: its log, its console, its stages, its screenshots | `GET …/remote-operations/{operation}/evidence/{name}` | `cycles:read` |
 | Live worker sessions | `GET /api/v1/workers`, `…/{worker}` | `workers:read` |

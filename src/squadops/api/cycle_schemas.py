@@ -1149,6 +1149,19 @@ class RunResumeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class CycleTaskResponse(BaseModel):
+    """One task of a cycle, as the runtime recorded its dispatch (#3536)."""
+
+    #: ``None`` when what the agent ran named no task.
+    task_id: str | None
+    task_type: str
+    agent_id: str
+    #: ``running`` while its reply is out, then ``completed``, ``failed`` or ``aborted``.
+    state: str
+    started_at: datetime | None
+    ended_at: datetime | None
+
+
 class CheckpointSummaryResponse(BaseModel):
     """Checkpoint summary for list endpoint (SIP-0079)."""
 

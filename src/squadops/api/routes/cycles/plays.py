@@ -12,7 +12,8 @@ serve it to a reader, afterwards and while a play is in flight:
 They need ``cycles:read``, as the cycle's artifacts do. All three read only.
 
 **Only a cycle the runtime holds, and only its own plays.** The cycle is read first, under its
-Project, and an operation another owner asked for is not found. A held-out evaluation belongs to no
+Project, and an operation another owner asked for is not found. An operation can name any owner, and
+some name one no cycle ever had, so the owner's name alone is no authority. A held-out evaluation belongs to no
 cycle, so none is reachable here, by its id or in a list.
 """
 
@@ -28,7 +29,8 @@ from fastapi import APIRouter, Depends, Request, Response
 from squadops.api.errors import http_error
 from squadops.api.middleware.auth import require_scopes
 from squadops.api.paging import Page, page
-from squadops.api.runtime.deps import get_cycle_registry, get_worker_registry
+from squadops.api.routes.cycles.ownership import require_cycle
+from squadops.api.runtime.deps import get_worker_registry
 from squadops.api.worker_schemas import (
     PlayAttemptDTO,
     PlayEvidenceDTO,
@@ -38,7 +40,6 @@ from squadops.api.worker_schemas import (
     PlaySummaryResponse,
 )
 from squadops.auth.models import Scope
-from squadops.cycles.models import CycleNotFoundError
 from squadops.remote_execution.models import EvidenceItem, RemoteOperationResult
 from squadops.remote_execution.registry import WorkerRegistry
 from squadops.remote_execution.wire import ERROR_OPERATION_NOT_FOUND, result_to_wire
@@ -69,18 +70,10 @@ def _registry(request: Request) -> WorkerRegistry:
     return registry
 
 
-async def _require_cycle(request: Request, project_id: str, cycle_id: str) -> None:
-    """Refuse a cycle the runtime doesn't hold under this Project. An operation can name any
-    owner, and some name one no cycle ever had, so the owner's name alone is no authority."""
-    cycle = await get_cycle_registry(request).get_cycle(cycle_id)
-    if cycle.project_id != project_id:
-        raise CycleNotFoundError(f"Cycle not found: {cycle_id}")
-
-
 async def _play(
     request: Request, project_id: str, cycle_id: str, operation_id: str
 ) -> OperationHistory:
-    await _require_cycle(request, project_id, cycle_id)
+    await require_cycle(request, project_id, cycle_id)
     try:
         history = await _registry(request).history(operation_id)
     except UnknownOperation:
@@ -156,7 +149,7 @@ async def list_plays(
     request: Request, project_id: str, cycle_id: str, page: Page = Depends(page)
 ) -> list[PlaySummaryResponse]:
     """A page of the cycle's plays, newest first."""
-    await _require_cycle(request, project_id, cycle_id)
+    await require_cycle(request, project_id, cycle_id)
     plays = await _registry(request).operations_owned(
         ORIGIN_CYCLE, cycle_id, limit=page.limit, offset=page.offset
     )

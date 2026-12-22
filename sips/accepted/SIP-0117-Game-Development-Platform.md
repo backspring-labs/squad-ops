@@ -233,7 +233,7 @@ phases are in its own ledger.
 | A played failure that repeats is repaired again until the attempt cap, not ended as a plan defect (R5.54) | **shipped** | 2.11 (PR #3556, closing #3520) |
 | A refused play repair's own play is stored, and shown to the next round (R5.56) | **shipped** | 2.11 (PR #3561, closing #3557) |
 | A text value carries what it read at each state, redacted for the player's account and display names, and shown to the proposer by state (R5.57; #3480's first part) | **shipped** | 2.11 (PR #3616; #3480 stays open for its second and third parts) |
-| A cycle's plays are readable by a person and by the triage role: a list, one play with its result and every claim of it, and each evidence item (R5.58; #3536's first part) | **shipped** | 2.11 (PR #@PR@; #3536 stays open for the logs and a run's current task) |
+| A cycle's plays are readable by a person and by the triage role: a list, one play with its result and every claim of it, and each evidence item (R5.58; #3536's first part) | **shipped** | 2.11 (PR #3644; #3536 stays open for the logs) |
 | The Studio worker runs under its service definition and follows a deploy, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; its R5 amendment is written where it is built) | **placed** | 2.11, #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
@@ -4528,4 +4528,4 @@ compared with the whole rows: 313 plays, none different. The slowest list took 0
 **Tests.** `tests/unit/api/test_play_reading_routes.py` enters at the routes, as the triage role.
 `tests/unit/remote_execution/registry_contract.py` holds the memory and Postgres stores to one answer.
 
-**Not built here:** a container's log and a run's current task. #3536 stays open for them.
+**Not built here:** a container's log. #3536 stays open for it.

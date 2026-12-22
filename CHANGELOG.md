@@ -6,7 +6,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
-- **A cycle's plays are readable without a shell** (#3536's first part, SIP-0117 R5.58).
+- **A cycle's tasks and a Campaign's model use are readable** (#3536).
+  `GET /api/v1/projects/{project}/cycles/{cycle}/tasks` lists what the cycle ran, newest first, so the task it is
+  running now and since when are at the top. `GET /api/v1/campaigns/{campaign}/model-use` gives the calls and tokens of
+  every cycle the Campaign launched, by task type and by cycle. It is the sum the Campaign's token budget acts on, and
+  it names each run it has no record of.
+- **A cycle's plays are readable without a shell** (#3536, SIP-0117 R5.58).
   `GET /api/v1/projects/{project}/cycles/{cycle}/remote-operations` lists them, `…/{operation}` gives one with its
   scenario, every claim of it and its result, and `…/{operation}/evidence/{name}` gives an evidence item's bytes. They
   need `cycles:read`, which the triage role holds. A play that no cycle of the Project owns isn't found, so a held-out
