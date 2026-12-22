@@ -104,8 +104,8 @@ contribution separates from acceptance.
 | the inference behind each unit as an experiment input: the engine, model, checkpoint, quantization, drafter, recipe and the effective configuration the engine reports serving (§10af, ruled 2026-11-29 by the owner's D8) | **shipped** | 2.10 (PR #3363, part 1; PR #3368, part 2, closing #3340) |
 | the reviewing role and scope, its reads of a suite's steps and an evaluation's evidence, and the refusals that keep it apart from the work (§10ah) | **shipped** | 2.11, PR #3646 |
 | held-out material out of every implementing identity's reach, with the held-out text scan run under the reviewing identity (§10ag; designed and approved 2026-12-21) | **placed** | 2.11, #3534 |
-| a held-out play set, registered by digest, approved by the owner for one Campaign, and protected until the exercise is ruled on (§10ai) | **shipped** | 2.11, PR #PRNUM |
-| an evaluation owns a remote operation, and a held-out play's scenario and findings leave the queue (§10aj) | **shipped** | 2.11, PR #PRNUM |
+| a held-out play set, registered by digest, approved by the owner for one Campaign, and protected until the exercise is ruled on (§10ai) | **shipped** | 2.11, PR #3647 |
+| an evaluation owns a remote operation, and a held-out play's scenario and findings leave the queue (§10aj) | **shipped** | 2.11, PR #3647 |
 | a reviewing identity requests a held-out play of a played product against an exact commit, and retrieves its evidence: the minimum of #3477 (§10ag; designed and approved 2026-12-21) | **placed** | 2.11, #3535 |
 | a surface kind for a played product in the suite model: the suite's approval, content addressing and pin, and its evaluation at each cycle's end (§10ag) | **deferred to 3.x** (ruled 2026-12-10): the owner's D5 on the 2.11 plan | #3477, kept open as the 3.0 backlog's entry |
 
