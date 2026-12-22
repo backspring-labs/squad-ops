@@ -609,7 +609,8 @@ the review packet."
 - **Items 4 to 6 stand as §7.2 to §7.4 give them.** The groundwork exercise A needs may start on them (#3536).
 - **Items 1 to 3 are not approved.** The packet is on #3531. The review asked for changes (below), and the owner rules
   on the revised designs.
-- **§8's three placements weren't in the question,** so they stay recommendations.
+- **§8's three placements weren't in the question,** so they stay recommendations. Revision 9 adds one: #3642, the
+  workflow server and Redis answering with no credential, before exercise C's separation is read.
 
 **Where item 1's two designs meet** (revision 9). The deploy service signs a decision: the revision, its record, its
 verification and a number that only rises (the deploy route's §3.9). The worker's launcher follows that and nothing

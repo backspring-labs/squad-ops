@@ -113,6 +113,8 @@ without a lane, and a change that fails can't be undone without one.
   (`scripts/dev/ops/install_host_unit.sh`, `infra/systemd/`). It is long-running and has no timer.
 - **Its own checkout and environment,** apart from the deploy's. A deploy changes the deploy's directory and never
   the service's. The service's own revision moves only by the owner's hand.
+- **Its checkout, its journal, its two secrets and its copies of a backup sit in its account's home directory,** which
+  no other account on the box can enter. The service reads that at its start, and doesn't start without it.
 - **The deploy's directory becomes the service's.** Today it is the main checkout on the box, which holds the
   deploy's environment file, its volumes and its records. From the route's first use nobody works in it: it sits
   detached at the revision in service, and a tree that differs from that revision refuses a deploy.
@@ -436,10 +438,11 @@ and every host port, and the box has one engine. That is the unplaced row.
   | The scratch runtime | On an internal Docker network with only that database. It has no way out, no container socket, none of the deploy's secrets, and no access to the managed clones. The vault isn't mounted |
   | What it would act on | The queue, the model server, the identity provider and the rest are names that don't resolve, as in the rehearsal of 2026-12-16 (`docs/ops/database_restore.md` §9) |
   | Who can read it | The service alone. A rehearsal's result carries counts and check results, and never a row |
+  | Another account on the box | No port is published. The box can still reach a container by its address, so the scratch database asks for the rehearsal's password, which is in a file only the service reads |
   | The end of it | The container, the volume and the network are removed when it ends, or at the service's next start if it was cut short. The record says so |
 
   - The copy holds whatever the database holds, a private product's text and held-out evidence included. That is why
-    it isn't reachable, and why nothing of it is in the result.
+    nothing else may read it, and why nothing of it is in the result.
 - **A rehearsal takes the deploy's hold too,** because it builds on the box, and gives it back when it ends, whatever
   it found. Nothing in service changed. A service that stopped in the middle of one gives it back at its next
   start.
@@ -493,7 +496,7 @@ run has to be the service's word, and has to be the latest one (the worker's des
 | Nothing writing before a rollback | The runtime is made unresponsive while its process and its database sessions live: the rollback stops it and reads zero sessions. A session the service can't account for refuses it (`writers_active`) |
 | The owner's say over lost writes | A rollback across a `restore` migration refused without its authorization, with the loss named; the same authorization refused a second time |
 | Images that can't be swapped | A `known-good` tag moved to another image refuses the rollback (`image_changed`). After a rehearsal, no tag or record names its images |
-| A rehearsal kept apart | Refused without its authorization. From inside its runtime, each of the deploy's services, the internet and the vault are tried and none is reached. Nothing of it is left afterwards |
+| A rehearsal kept apart | Refused without its authorization. From inside its runtime, each of the deploy's services, the internet and the vault are tried and none is reached. From another account on the box, the scratch database refuses. Nothing of it is left afterwards |
 | A decision that can't be forged or replayed | The worker's design, §2.5 |
 | A known-good target and a written procedure | Steps 1, 4 and 5. A test in which a deploy is made, never verified and followed by another request: the request is refused, and a rollback returns the last verified revision |
 | No launch on an unverified revision | Step 3's refused launches, a verification that reads `not_matched` because one service runs another revision, and a test with the clock moved past an operator lease's hour |
@@ -525,8 +528,11 @@ Each is one recommendation.
 
 **What remains at risk, and isn't closed by this design:**
 - **The service's account controls the container engine,** which is close to root on the box. A lane has that account's
-  shell until the handover, and could sign, deploy or change the journal by hand. The controls hold against the
-  crew's identities, which have no shell.
+  shell until the handover, and could sign, deploy or change the journal by hand.
+- **The crew's identities have accounts on the same box.** Read on 2026-12-21: none is in the container engine's group,
+  none has an administrator's right, and none can enter the deploy account's home, where the service keeps its files
+  (§3.1). They can reach every port the deploy publishes, so what this service offers is held by its scopes
+  alone.
 - **A revision's own deploy script runs with that account's rights** (step 10). So the baseline catches a mistake, a stale
   image or a weakened check. It doesn't catch a revision written to attack the service. The merge's review and the
   owner's authorization are what stand before that.

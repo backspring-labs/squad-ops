@@ -297,7 +297,7 @@ Nothing here is replaced.
 | Studio's output on the worker's host | Its logs, the play console's record and its saved places |
 | The worker | Its log, and its staging directory after the play |
 | The runtime | The stored operation (request and result), every read of a play under the agent's, the supervisor's and the triage role's scopes, and the audit log |
-| Logs | Every container's, and the workflow server's |
+| Logs | Every container's, and the workflow server's, which answers with no credential today (#3642) |
 | Artifacts | The vault, the Campaign's package and the records under `var/` |
 | Shared context | The squad's memory, the stored authoring envelopes and prompts, the agents' task log and the model traces |
 | The crew's side | The threads its roles read, and its reviewing role's own context. The operator reads this half |
@@ -312,7 +312,11 @@ Nothing here is replaced.
 
 **What remains at risk, and isn't closed by this design:**
 - **The database's backups hold the evidence,** and a queued play's scenario when one is taken then. They sit on the
-  deploy's box under the account the lanes share until the handover. No crew identity reaches them.
+  deploy's box under the account the lanes share until the handover. The crew's accounts on that box can't enter its
+  home directory (read 2026-12-21).
+- **The workflow server asks for no credential** (#3642), so any account on the box can read a task's log, whatever its
+  scopes. Nothing held-out was found there on 2026-12-10. The lane recommends closing it before the separation is
+  read.
 - **The scenario passes through the worker's host while it is played.** That is the owner's Mac, where a lane also
   works until the handover.
 - **The operator's own separation is the operator's to show** (§2).
