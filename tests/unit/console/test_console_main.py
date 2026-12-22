@@ -10,6 +10,7 @@ import importlib
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -240,13 +241,19 @@ async def test_the_console_logs_where_its_sessions_are_and_never_the_password(
     """#3642, entered at the console's start. Bug caught: the address logged whole. It carries the
     password now, and the console's log is read by more than whoever holds that."""
     import main as console_main
-    import redis.asyncio
-    from redis.exceptions import AuthenticationError
+
+    class AuthenticationError(Exception):
+        """The client library's own name for a refused password."""
 
     class Redis:
         async def ping(self):
             if refusal:
                 raise AuthenticationError(refusal)
+
+    # A stand-in for the library, which only the console's image has to hold.
+    library = SimpleNamespace(asyncio=SimpleNamespace(from_url=lambda url, **kwargs: Redis()))
+    monkeypatch.setitem(sys.modules, "redis", library)
+    monkeypatch.setitem(sys.modules, "redis.asyncio", library.asyncio)
 
     class Started(Exception):
         pass
@@ -260,7 +267,6 @@ async def test_the_console_logs_where_its_sessions_are_and_never_the_password(
     monkeypatch.setattr(console_main, "REDIS_URL", "redis://:only-this-test@redis:6379/1")
     monkeypatch.setattr(console_main, "_api_client", None)
     monkeypatch.setattr(console_main, "configure_auth", configure)
-    monkeypatch.setattr(redis.asyncio, "from_url", lambda url, **kwargs: Redis())
     caplog.set_level("INFO")
 
     with pytest.raises(Started):
