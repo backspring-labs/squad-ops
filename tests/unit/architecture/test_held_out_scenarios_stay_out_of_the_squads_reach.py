@@ -35,11 +35,14 @@ HELD_OUT_TABLES = (
     "scenario_evidence",
     "scenario_play_sets",
     "scenario_play_approvals",
+    "scenario_play_evaluations",
+    "scenario_held_out_plays",
 )
 _HELD_OUT_MIGRATIONS = (
     "1900_scenario_suites.sql",
     "1970_scenario_evidence.sql",
     "1991_scenario_play_sets.sql",
+    "1992_scenario_play_evaluations.sql",
 )
 
 

@@ -106,6 +106,7 @@ contribution separates from acceptance.
 | held-out material out of every implementing identity's reach, with the held-out text scan run under the reviewing identity (§10ag; designed and approved 2026-12-21) | **placed** | 2.11, #3534 |
 | a held-out play set, registered by digest, approved by the owner for one Campaign, and protected until the exercise is ruled on (§10ai) | **shipped** | 2.11, PR #3647 |
 | an evaluation owns a remote operation, and a held-out play's scenario and findings leave the queue (§10aj) | **shipped** | 2.11, PR #3647 |
+| a reviewer asks for a held-out set's plays, the runtime counts them, and their outcomes are withheld until the Campaign has ended (§10ak) | **shipped** | 2.11, PR #3648 |
 | a reviewing identity requests a held-out play of a played product against an exact commit, and retrieves its evidence: the minimum of #3477 (§10ag; designed and approved 2026-12-21) | **placed** | 2.11, #3535 |
 | a surface kind for a played product in the suite model: the suite's approval, content addressing and pin, and its evaluation at each cycle's end (§10ag) | **deferred to 3.x** (ruled 2026-12-10): the owner's D5 on the 2.11 plan | #3477, kept open as the 3.0 backlog's entry |
 
@@ -3050,6 +3051,45 @@ The second part of the reviewer's play (the design's §3 and §4.2). Nothing ask
 **Where the content rests until then,** which the acceptance sweep has to read: the queue's table while a play is queued
 or running, its result until the evaluation records it, and a backup taken in either time.
 
-**What remains of #3535:** the play itself and its record; the refusal of a standalone evaluation while a set is
-protected, and of an approval while an evaluation of the Project is queued or running; the withheld outcomes; the eight
-plays stored before this rule (the design's row 4a); and the acceptance on the deploy, which #3642 comes before.
+**What remains of #3535** is at the end of §10ak.
+
+### 10ak. A reviewer's held-out play as built: asked for, played, counted, and withheld until the Campaign ends (2026-12-22; §10ag, §10ai, §10aj; SIP-0117 R5.60; #3535; the owner's approval of the design, 2026-12-21)
+
+`POST /api/v1/scenario-evaluations` takes a registered set's scenarios, whole, from a reviewing identity. It is the
+design's §4.2 to §4.6 (`docs/plans/2-11-held-out-evaluation-design.md`), and these are the parts building it settled.
+
+- **What is played** is what a Campaign's own play is: the same operation, the place the Project's record pins, and the
+  tree less the product's tests. An accepted increment's commit and tree identity come from its promotion's row. A
+  request that sends a commit beside an increment is refused.
+- **Who supplies the operation** is read from this deployment's catalog. A Campaign's play reads its cycle's record, and
+  an evaluation has no cycle.
+- **What a play used** is read from the worker's result. An interrupted result can't carry records, so the provider now
+  says how many it had made (SIP-0117 R5.60). **A play whose worker went silent says nothing, and is read as the
+  machine's:** nothing of it reached the runtime, so nothing was learned from it. Three such plays are the most a
+  scenario gets at an increment.
+- **One evaluation of a Project runs at a time.** An approval is refused while one does. Both are held by the store, under
+  a lock on the Project, so two requests can't be counted against the same reading.
+- **A set nobody has approved may be tried once:** each scenario, with the machine's three. A set whose exercise has been
+  ruled on is free.
+- **Only the owner asks for the repeat,** and the route refuses anyone else. When the two plays disagree the scenario
+  reads as not passed.
+- **While its Campaign runs, a reviewer reads** which scenarios ran and which the machine didn't run, and why, from a
+  closed list. What a play found is withheld, and so is its evidence.
+- **A scenario the provider can't read is named by its id.** The reader's reason quotes the scenario, so it is given by
+  `squadops scenarios plays check`, where the file is.
+- **The runtime holds the waiting scenarios in memory.** One that restarts reads the play it had asked for from the queue,
+  and records the others as the machine's. A crash leaves that play running, and its result is waited for. An orderly stop,
+  such as a deploy, asks it to stop, and it is counted by the same rule as any interrupted play.
+- **An answer that comes after the evaluation has ended is stored withheld.** The runtime stops waiting for a play after
+  a time, and its worker can still answer. §10aj withheld a result only when the evaluation asked, and by then nobody does.
+- **A repeat's reason is hidden from the reviewer while the outcomes are,** since it says what the first play found.
+
+**It has tables of its own** (migration `1992`), where the design said the suites' store would hold it. A row there is a
+suite's reading of a cycle, and every release package built from those rows would have read a play as one. The evidence
+is purged with the suites' at the cut.
+
+**The plays stored before this rule** are withheld by operation id, with `scripts/dev/withhold_stored_plays.py`. It
+previews first, prints ids only, and changes none when one it was given can't be changed. It can't be undone.
+
+**What remains of #3535:** running that on the eight stored plays (the design's §7, row 4a: the owner has approved three),
+and the acceptance on the deploy, which #3642 comes before.

@@ -1069,6 +1069,55 @@ class WorkerRegistryContract:
             await registry.operation(waiting.operation.operation_id)
         ).state is OperationState.QUEUED
 
+    async def test_an_answer_that_comes_after_its_evaluation_ended_is_stored_withheld(
+        self, registry
+    ):
+        """Bug caught: a play its requester had stopped waiting for, answered once nobody was left
+        to record it, so what it found rests in the queue and in every backup."""
+        queued = await registry.enqueue(
+            request(), {"evaluation_id": "evl_1"}, max_attempts=1, only_with_worker=False
+        )
+        session = await registry.register(registration("macbook", PLAY))
+        claim = await registry.claim(session.session_id)
+        await registry.cancel_owned(
+            ORIGIN_EVALUATION, "evl_1", because="its evaluation ended", final=True
+        )
+
+        await registry.submit_result(claim.fence, passing())
+
+        kept = await registry.operation(queued.operation.operation_id)
+        assert kept.late_result == leasing.result_withheld(as_served(passing()))
+        assert kept.result == leasing.result_withheld(kept.result)
+        assert kept.request == leasing.scenario_withheld(claim.request)
+
+    async def test_one_settled_play_is_withheld_by_its_id_whoever_owns_it(self, registry):
+        """Bug caught: a held-out play stored under a cycle's kind of owner left whole; its
+        neighbour emptied with it; or one a worker still runs losing what it is to play."""
+        settled = []
+        for task in ("task-a", "task-b"):
+            queued = await registry.enqueue(
+                request(task_id=task), {"cycle_id": "set-1"}, max_attempts=1, only_with_worker=False
+            )
+            settled.append(queued.operation.operation_id)
+        session = await registry.register(registration("macbook", PLAY))
+        first = await registry.claim(session.session_id)
+        with pytest.raises(ValueError, match="not settled"):
+            await registry.withhold_operation(first.fence.operation_id)
+        await registry.submit_result(first.fence, passing())
+        second = await registry.claim(session.session_id)
+        await registry.submit_result(second.fence, passing())
+        before = await registry.operation(second.fence.operation_id)
+
+        changed = [await registry.withhold_operation(first.fence.operation_id) for _ in range(2)]
+
+        kept = await registry.operation(first.fence.operation_id)
+        assert changed == [True, False]
+        assert kept.request == leasing.scenario_withheld(first.request)
+        assert kept.result == leasing.result_withheld(as_served(passing()))
+        assert await registry.operation(second.fence.operation_id) == before
+        with pytest.raises(UnknownOperation):
+            await registry.withhold_operation("rop-none")
+
     async def test_an_evaluations_end_stops_its_plays_and_its_owner_is_it_alone(self, registry):
         """Bug caught: a play left running for an evaluation that ended; or an owner that names a
         cycle too, whose cancel would stop a reviewer's play and tell the squad one exists."""

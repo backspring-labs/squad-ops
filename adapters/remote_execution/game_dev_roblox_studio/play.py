@@ -151,13 +151,16 @@ async def run_scenario(
     clock: Callable[[], float] = time.monotonic,
     before_input: Callable[[str], Awaitable[None]] | None = None,
     after_input: Callable[[str], Awaitable[None]] | None = None,
+    recorded: Callable[[int], None] | None = None,
 ) -> tuple[tuple[AssertionRecord, ...], PlayLog]:
     """The declaration run in the play session that is running now: its records and its log.
     ``timed`` is told each action's name and how long it took (#3250), whether it held or not.
 
     ``before_input`` is awaited immediately before each input action, and ``after_input`` as
     soon as a held key ends (R5.37). Whatever they raise stops the scenario and is raised from
-    here: nothing more is sent, and no record is made."""
+    here: nothing more is sent, and no record is made.
+
+    ``recorded`` is told how many assertions have been recorded, as each one is (#3535)."""
     log = PlayLog(session_id=uuid.uuid4().hex, started=clock())
     readings: dict[str, _Reading] = {}
     stopped = await _ready(session, studio_id)
@@ -187,6 +190,8 @@ async def run_scenario(
                 break
     if stopped:
         log.stopped = stopped
+        if recorded is not None:
+            recorded(len(declaration.assertions))
         return tuple(
             AssertionRecord(
                 a.assertion_id,
@@ -197,7 +202,10 @@ async def run_scenario(
             )
             for a in declaration.assertions
         ), log
-    return await _assertions(session, studio_id, declaration, readings, log, clock), log
+    return (
+        await _assertions(session, studio_id, declaration, readings, log, clock, recorded),
+        log,
+    )
 
 
 #: R5.43: a screenshot is re-encoded to fit the evidence limit: its longest side and quality.
@@ -357,10 +365,13 @@ async def _assertions(
     readings: dict[str, _Reading],
     log: PlayLog,
     clock: Callable[[], float],
+    recorded: Callable[[int], None] | None,
 ) -> tuple[AssertionRecord, ...]:
     """Each declared assertion read now, a comparison against its reading (R5.41)."""
-    records = []
+    records: list[AssertionRecord] = []
     for declared in declaration.assertions:
+        if records and recorded is not None:
+            recorded(len(records))
         if declared.expect.op in COMPARISONS:
             records.append(await _compared(session, studio_id, declared, readings, log, clock))
             continue
@@ -384,6 +395,8 @@ async def _assertions(
                 context=declared.observe.context,
             )
         )
+    if recorded is not None:
+        recorded(len(records))
     return tuple(records)
 
 

@@ -424,20 +424,32 @@ class WorkerRegistry:
         reached = 0
         async with self._store.exclusive() as tx:
             for operation in await tx.settled_operations_owned(ORIGIN_EVALUATION, evaluation_id):
-                if operation.result is None:
-                    raise ValueError(
-                        f"operation {operation.operation_id} is settled with no result"
-                    )
-                late = operation.late_result
-                withheld = replace(
-                    operation,
-                    result=leasing.result_withheld(operation.result),
-                    late_result=leasing.result_withheld(late) if late is not None else None,
-                )
+                withheld = _results_withheld(operation)
                 if withheld != operation:
                     await tx.save_operation(withheld)
                     reached += 1
         return reached
+
+    async def withhold_operation(self, operation_id: str) -> bool:
+        """Take one settled operation's scenario and findings out of the registry, whoever owns it,
+        and say whether anything changed: for a held-out play stored before an evaluation could own
+        one (#3535). What is taken out isn't kept anywhere else."""
+        async with self._store.exclusive() as tx:
+            operation = await tx.operation(operation_id)
+            if operation is None:
+                raise UnknownOperation(operation_id)
+            if operation.state is not OperationState.SETTLED:
+                raise ValueError(
+                    f"operation {operation_id} is {operation.state.value}, not settled"
+                )
+            withheld = _results_withheld(
+                replace(operation, request=leasing.scenario_withheld(operation.request))
+            )
+            if withheld == operation:
+                return False
+            await tx.save_operation(withheld)
+            await tx.replace_request(withheld)
+            return True
 
     async def no_worker_for(
         self, provider: str, operation: str, *, place: str = ""
@@ -516,11 +528,18 @@ class WorkerRegistry:
     ) -> QueuedOperation:
         """Store an operation on a path that may have settled it, and return it as stored. A
         held-out play's scenario rests here only while a worker may still have to be given it:
-        with its result, it is replaced by its digest, in the same transaction (#3535)."""
+        with its result, it is replaced by its digest, in the same transaction (#3535). A result
+        that comes once the evaluation has ended is nobody's to record, so it is withheld as it is
+        stored: a worker can answer after its requester stopped waiting."""
         if not operation.held_out or operation.state is not OperationState.SETTLED:
             await tx.save_operation(operation)
             return operation
         stored = replace(operation, request=leasing.scenario_withheld(operation.request))
+        evaluation_id = OperationOwner.from_origin(operation.origin).evaluation_id
+        if evaluation_id is not None and await tx.owner_cancelled_at(
+            ORIGIN_EVALUATION, evaluation_id
+        ):
+            stored = _results_withheld(stored)
         await tx.save_operation(stored)
         await tx.replace_request(stored)
         return stored
@@ -556,6 +575,17 @@ def _owner_keys(owner: OperationOwner) -> list[tuple[str, str]]:
     if owner.campaign_id is not None:
         keys.append((ORIGIN_CAMPAIGN, owner.campaign_id))
     return keys
+
+
+def _results_withheld(operation: QueuedOperation) -> QueuedOperation:
+    if operation.result is None:
+        raise ValueError(f"operation {operation.operation_id} is settled with no result")
+    late = operation.late_result
+    return replace(
+        operation,
+        result=leasing.result_withheld(operation.result),
+        late_result=leasing.result_withheld(late) if late is not None else None,
+    )
 
 
 def _as_stored(request: RemoteOperationRequest, earlier: QueuedOperation) -> RemoteOperationRequest:

@@ -465,6 +465,8 @@ async def test_a_place_changed_through_play_proves_nothing(tmp_path):
 
     assert result.status is OperationStatus.NOT_EXECUTED
     assert "Workspace/Baseplate: CFrame" in result.reason and result.records == ()
+    # #3535: its records are gone, and it still says it had made them.
+    assert result.ran_with["assertions_recorded"] == str(len(_request().scenario.assertions))
 
 
 async def test_a_session_that_fails_after_play_began_is_interrupted_and_play_is_stopped(tmp_path):
@@ -476,6 +478,22 @@ async def test_a_session_that_fails_after_play_began_is_interrupted_and_play_is_
 
     assert result.status is OperationStatus.INTERRUPTED
     assert json.loads(world.read_text())["mode"] == "Edit"
+    assert result.ran_with == {"assertions_recorded": "0"}
+
+
+async def test_each_assertion_is_counted_as_it_is_recorded(tmp_path, monkeypatch):
+    """#3535 (SIP-0113 §10ak). Bug caught: the count kept until the scenario ends, so a play stopped
+    between two assertions reads as one that had recorded none, and is free to be asked again."""
+    runner, seen = _runner(_played(tmp_path)), []
+    kept = runner._recorded
+    monkeypatch.setattr(runner, "_recorded", lambda n: (seen.append(n), kept(n)))
+
+    result = await runner.run(_request())
+
+    total = len(result.records)
+    assert total > 1
+    assert seen == list(range(total + 1))
+    assert result.ran_with["assertions_recorded"] == str(total)
 
 
 async def test_a_console_that_cant_be_read_before_play_runs_nothing_and_is_the_macs(tmp_path):

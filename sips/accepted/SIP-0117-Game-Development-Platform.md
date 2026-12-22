@@ -4544,3 +4544,17 @@ evaluation's keeps neither its scenario once it is settled nor its findings once
 **The evidence.** The registry's contract suite, over the memory store and a real Postgres: each way a play ends leaves
 no scenario, a second attempt is still given it whole, and another owner's result isn't touched. Postgres keeps a saved
 operation's request as it was queued, so the redaction replaces the request in a write of its own.
+
+## R5.60 A play that ends without completing says how many assertions it had recorded (#3535, 2026-12-22; R3.7, R5.30; SIP-0113 §10ak)
+
+**Under the owner's approval of the held-out design (2026-12-21),** which lets a held-out play be asked for again only
+when it was interrupted before any assertion was recorded.
+
+**The evidence.** A result that didn't complete can't carry records: `result_defects` refuses one that does, and the
+Studio provider drops them. So nothing in the result told a play stopped before its first assertion from one stopped after
+its last. The provider also reads `not_executed` when the place or a script changed during play, and by then every
+assertion had been recorded.
+
+**What changed.** `ran_with` names `assertions_recorded`: `0` when play begins, and one more as each is recorded. It is
+on every result of a play that began, a cancelled one's too. No status, record or wire shape changes, and a worker built
+before it leaves the fact out. No requalification is needed: the provider's version and its harness are the same.

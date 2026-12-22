@@ -31,6 +31,14 @@ _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 _SCENARIO_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
+def evaluation_running(project_id: str) -> PlaySetRefused:
+    return PlaySetRefused(
+        "EVALUATION_RUNNING",
+        f"a held-out evaluation of Project {project_id} is running, or has just run: ask again "
+        "once it has ended",
+    )
+
+
 class PlaySetRefused(Exception):
     """A request the rules refuse, with the code the route answers with."""
 

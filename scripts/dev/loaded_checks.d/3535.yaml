@@ -37,3 +37,25 @@ checks:
           os.path.exists("infra/migrations/2303_remote_operation_evaluation_owner.sql"),
       )
     expect: "True True True True True True"
+  - id: "3535-a-reviewers-plays-are-counted-and-withheld"
+    what: the deploy serves a reviewer's held-out evaluations, with the operation and vocabulary its catalog holds, and its runtime holds the service that plays them (SIP-0113 §10ak)
+    container: squadops-runtime-api
+    code: |
+      import inspect, os
+      from squadops.api.routes.scenario_play_evaluations import router
+      from squadops.api.runtime import main
+      from squadops.capabilities.operation_supply import catalog_scenario_operation
+      from squadops.capabilities.skillsets import packaged_skillsets
+      from squadops.cycles.skillset_replay import supplied_vocabulary
+      from squadops.remote_execution.models import RAN_WITH_ASSERTIONS_RECORDED
+      catalog = packaged_skillsets()
+      operation = catalog_scenario_operation(catalog)
+      print(
+          sorted(r.path.removeprefix("/api/v1/scenario-evaluations") for r in router.routes),
+          supplied_vocabulary(catalog, operation.skillset, operation.contract).reader,
+          "held_out_evaluations" in main._STATE_SLOTS,
+          "_resume_held_out(state)" in inspect.getsource(main._start_subsystems),
+          RAN_WITH_ASSERTIONS_RECORDED,
+          os.path.exists("infra/migrations/1992_scenario_play_evaluations.sql"),
+      )
+    expect: "['', '', '/{evaluation_id}', '/{evaluation_id}/plays'] roblox-studio/1 True True assertions_recorded True"

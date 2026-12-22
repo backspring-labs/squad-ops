@@ -39,13 +39,13 @@ class ReviewRefused(Exception):
         super().__init__(message)
 
 
-def _is_the_owner(identity: Identity) -> bool:
+def is_the_owner(identity: Identity) -> bool:
     return Role.ADMIN in identity.roles and Role.OUTCOME_REVIEWER not in identity.roles
 
 
 def refuse_an_implementing_role(identity: Identity | None) -> None:
     """Refuse a token that carries a role that implements beside its right to review."""
-    if identity is None or _is_the_owner(identity):
+    if identity is None or is_the_owner(identity):
         return
     implementing = sorted(set(identity.roles) & (set(ROLE_SCOPES) - MAY_ACCOMPANY_REVIEW))
     if implementing:
@@ -67,7 +67,7 @@ async def refuse_a_campaigns_actor(
     Two records name who acted. The control log has whoever created, steered or ruled on the
     Campaign. A decision at a gate of one of its cycles' runs, the plan gate's among them, is on
     the run and writes no control-log row."""
-    if identity is None or campaign_id is None or _is_the_owner(identity):
+    if identity is None or campaign_id is None or is_the_owner(identity):
         return
     acted = {
         entry.actor

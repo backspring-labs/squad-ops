@@ -14,6 +14,7 @@ from squadops.api.runtime.deps import (
 )
 from squadops.auth.models import AuditEvent, Identity
 from squadops.ports.scenarios import ScenarioStorePort
+from squadops.scenarios.play_sets import PlaySetRefused
 from squadops.scenarios.separation import (
     ReviewRefused,
     refuse_a_campaigns_actor,
@@ -28,11 +29,11 @@ def scenario_store(request: Request) -> ScenarioStorePort:
     return store
 
 
-def _audit_review(
+def audit_review(
     request: Request,
     identity: Identity | None,
     resource: tuple[str, str],
-    refused: ReviewRefused | None = None,
+    refused: ReviewRefused | PlaySetRefused | None = None,
 ) -> None:
     """A reviewing act or its refusal, to the security audit: who, what and which rule, and never
     anything held out. Fail-open, as the port's contract says."""
@@ -70,6 +71,6 @@ async def admit_reviewer(
                 identity, campaign_id, get_campaign_registry(request), get_cycle_registry(request)
             )
     except ReviewRefused as e:
-        _audit_review(request, identity, resource, e)
+        audit_review(request, identity, resource, e)
         raise http_error(403, e.code, str(e)) from e
-    _audit_review(request, identity, resource)
+    audit_review(request, identity, resource)

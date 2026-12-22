@@ -1,7 +1,12 @@
 # 2.11 design: held-out evaluation kept apart, and a reviewer's held-out play
 
 **Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, on two acceptance conditions.
-Revision 5.**
+Revision 6.**
+
+- **Revision 6** (2026-12-22) corrects readings, from building §4. No approved row changes. An interrupted result can't
+  carry the records it had made, so the provider says how many there were, and a play whose worker went silent is the
+  machine's (§4.4). An evaluation has tables of its own in the store (§4.3). What a Campaign's cycle would say of who
+  supplies the operation is read from the deployment's catalog (§4.2). SIP-0113 §10ak and SIP-0117 R5.60 record each.
 
 - **Revision 5** (2026-12-21) corrects readings, from building §2. No approved row changes. The stored plays that hold a
   scenario are eight, not three (§7). The control log doesn't name everyone who ruled at a gate (§2). The owner's own
@@ -217,10 +222,11 @@ a cycle or an evaluation, so that an evaluation's cancel reaches its plays the w
 
 ### 4.3 What is recorded
 
-- **The evaluation** goes in the store evaluations already use (`scenario_evaluations`): its kind, the Project, the
+- **The evaluation** goes in the store the suites' evaluations use, in tables of its own (`scenario_play_evaluations`):
+  its kind, the Project, the
   Campaign and the increment when it has them, the commit and the tree's identity, the set's digest, each scenario's
   outcome, the plays used and left, and the time.
-- **Its evidence** goes in `scenario_evidence`: each assertion's record, and the play's own account of what it ran
+- **Its evidence** goes beside each play (`scenario_held_out_plays`): each assertion's record, and the play's own account of what it ran
   on: the tool's version and its qualification, the place's baseline, the source revision and the harness (the
   result's `ran_with`, #3243).
 - **Who asked,** and each refusal, are on the evaluation's audit.

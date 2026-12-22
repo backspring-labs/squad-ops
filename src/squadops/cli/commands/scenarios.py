@@ -21,9 +21,13 @@ from pathlib import Path
 import typer
 import yaml
 
+from squadops.capabilities.operation_supply import catalog_scenario_operation
+from squadops.capabilities.skillsets import packaged_skillsets
 from squadops.cli.client import CLIError
 from squadops.cli.client import get_client as _get_client
 from squadops.cli.output import print_error, print_json, print_success, print_table
+from squadops.cycles.skillset_replay import supplied_vocabulary
+from squadops.remote_execution.scenario import ScenarioRefused, frozen_scenario
 from squadops.scenarios.play_sets import PlaySet, PlaySetRefused, play_set_of
 
 app = typer.Typer(
@@ -31,7 +35,8 @@ app = typer.Typer(
 )
 
 plays_app = typer.Typer(
-    name="plays", help="Held-out play sets, by digest: register, approve, rule on the exercise"
+    name="plays",
+    help="Held-out play sets: check, register, approve, evaluate, rule on the exercise",
 )
 app.add_typer(plays_app, name="plays")
 
@@ -311,3 +316,86 @@ def ruled_plays(
         print_json(data)
         return
     print_success(f"{digest} is no longer protected: {campaign} ruled on by {data['ruled_by']}")
+
+
+@plays_app.command("check")
+def check_plays(files: list[Path] = _FILES):
+    """Whether this version's provider can read each scenario, and why not. It is read here, and
+    nothing is sent: a reader's refusal quotes the scenario."""
+    catalog = packaged_skillsets()
+    operation = catalog_scenario_operation(catalog)
+    vocabulary = supplied_vocabulary(catalog, operation.skillset, operation.contract)
+    unread = False
+    for path in files:
+        try:
+            frozen_scenario(_held_out_file(path), vocabulary)
+        except ScenarioRefused as e:
+            unread = True
+            print_error(f"{path}: " + "; ".join(e.defects))
+        else:
+            print_success(f"{path}: {vocabulary.reader} reads it")
+    if unread:
+        raise typer.Exit(code=1)
+
+
+@plays_app.command("evaluate")
+def evaluate_plays(
+    ctx: typer.Context,
+    project: str = _PROJECT,
+    files: list[Path] = _FILES,
+    campaign: str | None = typer.Option(None, "--campaign", help="The set's exercise's Campaign"),
+    increment: str | None = typer.Option(None, "--increment", help="Its accepted increment"),
+    commit: str | None = typer.Option(
+        None,
+        "--commit",
+        help="In place of both: a whole commit id, for a trial, which never counts",
+    ),
+    retry_of: str | None = typer.Option(None, "--retry-of", help="The owner's one repeat, of this"),
+    reason: str = typer.Option("", "--reason", help="Why it is repeated"),
+):
+    """Ask for the plays of a registered set (``scenarios:review``). The scenarios are sent for the
+    worker to play, and the runtime doesn't keep them."""
+    asked = _play_set(project, files)
+    body = {
+        "project_id": project,
+        "set_digest": asked.digest,
+        "scenarios": [_held_out_file(path) for path in files],
+        "campaign_id": campaign,
+        "increment_id": increment,
+        "commit": commit,
+        "retry_of": retry_of,
+        "reason": reason,
+    }
+    data = _call(ctx, "post", _EVALUATIONS, json=body)
+    if _json(ctx):
+        print_json(data)
+        return
+    print_success(
+        f"{data['evaluation_id']}: {len(data['scenarios'])} plays asked for at "
+        f"{data['commit'][:12]} ({data['kind']}). `squadops scenarios plays evaluation "
+        f"{data['evaluation_id']}` reads how they stand"
+    )
+
+
+@plays_app.command("evaluation")
+def show_evaluation(ctx: typer.Context, evaluation_id: str = typer.Argument(...)):
+    """How a held-out evaluation stands: each scenario's id and outcome, with no step or value."""
+    data = _call(ctx, "get", f"{_EVALUATIONS}/{evaluation_id}")
+    if _json(ctx):
+        print_json(data)
+        return
+    counts = "counts for its exercise" if data["counts"] else "never counts for an exercise"
+    print_success(f"{evaluation_id} at {data['commit'][:12]}: {data['state']}, {counts}")
+    if data["withheld"]:
+        print_success("its outcomes are the owner's alone until the Campaign has ended")
+    rows = [
+        [
+            s["scenario_id"],
+            s["not_run"] or s["state"],
+            s["outcome"] or "",
+            s["reads_as"] or "",
+            f"{s['plays']} + {s['repeats']} repeat, {s['machine_plays']} the machine failed",
+        ]
+        for s in data["scenarios"]
+    ]
+    print_table(["Scenario", "State", "This play", "Reads as", "Plays so far"], rows)

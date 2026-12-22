@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from squadops.scenarios.evaluation import EvaluationRecord, QualityRemeasure
 from squadops.scenarios.evidence import ScenarioEvidence
+from squadops.scenarios.held_out import HeldOutPlay, PlayEvaluation
 from squadops.scenarios.models import CampaignSuitePin, SuiteRecord
 from squadops.scenarios.play_sets import PlayApproval, PlaySetRecord
 from squadops.scenarios.runner import DeclaredStart, RouteRequest, TreeEvaluation
@@ -78,8 +79,8 @@ class ScenarioStorePort(ABC):
 
     @abstractmethod
     async def purge_evidence(self, before: datetime) -> int:
-        """Delete the evidence of every evaluation made before ``before``, and say how many
-        scenarios' it was: the line's cut purges what the line kept (§10p ruling 8, cut step 8)."""
+        """Delete the evidence of every evaluation made before ``before``, held-out plays'
+        included, and say how many scenarios' it was: the line's cut purges what the line kept (§10p ruling 8, cut step 8)."""
 
     @abstractmethod
     async def save_play_set(self, record: PlaySetRecord) -> PlaySetRecord:
@@ -96,7 +97,10 @@ class ScenarioStorePort(ABC):
     @abstractmethod
     async def save_play_approval(self, approval: PlayApproval) -> PlayApproval:
         """Write the owner's approval of a set for a Campaign, and return the one the Campaign
-        holds: this one, or the one it already had, unchanged. A Campaign has one."""
+        holds: this one, or the one it already had, unchanged. A Campaign has one.
+
+        Raises ``PlaySetRefused`` (``EVALUATION_RUNNING``) for a new one while an evaluation of its
+        Project runs, so none crosses into the protected period (§10ak)."""
 
     @abstractmethod
     async def get_play_approval(self, campaign_id: str) -> PlayApproval | None: ...
@@ -111,6 +115,36 @@ class ScenarioStorePort(ABC):
     ) -> PlayApproval:
         """Record that the owner has ruled on the Campaign's exercise, once: a second ruling
         returns the first. Raises ``ValueError`` for a Campaign with no approval."""
+
+    @abstractmethod
+    async def begin_play_evaluation(self, evaluation: PlayEvaluation, *, counted: int) -> None:
+        """Record an admitted held-out evaluation as running (§10ak). ``counted`` is how many of its
+        Project's evaluations its admission read.
+
+        Raises ``PlaySetRefused`` when that has changed since: ``EVALUATION_RUNNING`` for one that
+        runs now or has run meanwhile, ``SET_PROTECTED`` for a standalone one when an approval of
+        the Project has begun to protect a set."""
+
+    @abstractmethod
+    async def save_held_out_play(
+        self, evaluation_id: str, play: HeldOutPlay, evidence: Mapping[str, Any] | None
+    ) -> None:
+        """Record one of the evaluation's plays and its evidence, once: a second write of the same
+        play is left out."""
+
+    @abstractmethod
+    async def end_play_evaluation(self, evaluation_id: str, ended_at: datetime) -> None: ...
+
+    @abstractmethod
+    async def get_play_evaluation(self, evaluation_id: str) -> PlayEvaluation | None: ...
+
+    @abstractmethod
+    async def play_evaluations(self, project_id: str | None = None) -> list[PlayEvaluation]:
+        """Every held-out evaluation, or one Project's, the earliest first."""
+
+    @abstractmethod
+    async def held_out_evidence(self, evaluation_id: str) -> dict[str, dict[str, Any]]:
+        """Each play's evidence, by scenario id. A purge takes it (``purge_evidence``)."""
 
 
 class ScenarioRunnerPort(ABC):

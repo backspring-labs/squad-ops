@@ -60,8 +60,8 @@ async def store():
     async with pool.acquire() as conn:
         await conn.execute(
             "TRUNCATE TABLE scenario_evidence, quality_remeasures, scenario_evaluations, "
-            "campaign_scenario_suites, scenario_suites, scenario_play_approvals, "
-            "scenario_play_sets"
+            "campaign_scenario_suites, scenario_suites, scenario_held_out_plays, "
+            "scenario_play_evaluations, scenario_play_approvals, scenario_play_sets"
         )
     yield PostgresScenarioStore(pool=pool), pool
     await pool.close()
@@ -413,3 +413,88 @@ async def test_a_play_set_and_its_one_approval_hold_in_the_migrations_tables(sto
         )
     with pytest.raises(ValueError, match="no longer hashes to its key"):
         await scenarios.get_play_set(held.digest)
+
+
+async def test_a_held_out_evaluation_reads_back_whole_and_holds_its_project(store):
+    """SIP-0113 §10ak (#3535). Bugs caught: an approval slipping in beside a trial still being
+    played, a second evaluation counted against what the first is changing, a play recorded twice,
+    or a purge that leaves what a play saw."""
+    from squadops.scenarios.held_out import (
+        EvaluationKind,
+        HeldOutPlay,
+        NotRun,
+        PlannedPlay,
+        PlayEvaluation,
+        PlayOutcome,
+    )
+    from squadops.scenarios.play_sets import (
+        PlayApproval,
+        PlaySetRecord,
+        PlaySetRefused,
+        play_set,
+    )
+
+    scenarios, _pool = store
+    digests = {"s-1": "sha256:" + "1" * 64, "s-2": "sha256:" + "2" * 64}
+    held = play_set("prj-one", digests)
+    await scenarios.save_play_set(PlaySetRecord(held, "custodian", T0))
+    approval = PlayApproval("cmp_plays0000001", held.digest, "prj-one", "C", "owner", T0)
+    trial = PlayEvaluation(
+        evaluation_id="hev-trial",
+        project_id="prj-one",
+        kind=EvaluationKind.STANDALONE,
+        set_digest=held.digest,
+        commit="a" * 40,
+        tree_identity="tree",
+        planned=tuple(PlannedPlay(i, d, 2) for i, d in digests.items()),
+        requested_by="custodian",
+        requested_at=T0,
+    )
+    first = replace(
+        trial,
+        evaluation_id="hev-first",
+        kind=EvaluationKind.COMMISSIONING,
+        campaign_id=approval.campaign_id,
+        increment_id="prop_1",
+    )
+
+    await scenarios.begin_play_evaluation(trial, counted=0)
+    for refused in (
+        scenarios.save_play_approval(approval),
+        scenarios.begin_play_evaluation(first, counted=1),
+    ):
+        with pytest.raises(PlaySetRefused) as running:
+            await refused
+        assert running.value.code == "EVALUATION_RUNNING"
+
+    ran = HeldOutPlay("s-1", PlayOutcome.PASSED, T0)
+    stopped = HeldOutPlay("s-2", PlayOutcome.NOT_RUN, T0, NotRun.NO_WORKER)
+    await scenarios.save_held_out_play("hev-trial", ran, {"assertions": [{"observed": 3}]})
+    await scenarios.save_held_out_play(
+        "hev-trial", replace(ran, outcome=PlayOutcome.NOT_PASSED), {"assertions": []}
+    )
+    await scenarios.save_held_out_play("hev-trial", stopped, None)
+    await scenarios.end_play_evaluation("hev-trial", T0)
+    ended = replace(trial, plays=(ran, stopped), ended_at=T0)
+    assert await scenarios.get_play_evaluation("hev-trial") == ended
+    assert await scenarios.held_out_evidence("hev-trial") == {
+        "s-1": {"assertions": [{"observed": 3}]}
+    }
+
+    assert await scenarios.save_play_approval(approval) == approval
+    for late, counted, code in (
+        (replace(trial, evaluation_id="hev-late"), 1, "SET_PROTECTED"),
+        (first, 0, "EVALUATION_RUNNING"),
+    ):
+        with pytest.raises(PlaySetRefused) as stale:
+            await scenarios.begin_play_evaluation(late, counted=counted)
+        assert stale.value.code == code
+    await scenarios.begin_play_evaluation(first, counted=1)
+    # The approval the Campaign already has is still answered while its plays run.
+    assert await scenarios.save_play_approval(approval) == approval
+    assert await scenarios.play_evaluations("prj-one") == [ended, first]
+    assert await scenarios.play_evaluations("prj-two") == []
+
+    assert await scenarios.purge_evidence(datetime(2027, 1, 1, tzinfo=UTC)) == 1
+    assert await scenarios.held_out_evidence("hev-trial") == {}
+    assert await scenarios.get_play_evaluation("hev-trial") == ended
