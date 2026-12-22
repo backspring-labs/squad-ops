@@ -1,16 +1,19 @@
 # 2.11 design: held-out evaluation kept apart, and a reviewer's held-out play
 
 **Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, on two acceptance conditions.
-Revision 6.**
+Revision 7.**
+
+- **Revision 7** (2026-12-22) takes the two outside reviews of #3642's fix (#3650) into §5. No approved row changes.
+  - #3642 stays open until two things are shown: both services answer with the credential, and refuse without it from
+    another account and from another machine; and §5's sweep is run. Revision 4 had #3642 closed before any of §5 was
+    read, so the sweep and the closing each waited for the other. §5 now gives the order.
+  - The agents share one key to the workflow server. That limitation is kept, so §5's refusals and its search are
+    required.
 
 - **Revision 6** (2026-12-22) corrects readings, from building §4. No approved row changes. An interrupted result can't
   carry the records it had made, so the provider says how many there were, and a play whose worker went silent is the
   machine's (§4.4). An evaluation has tables of its own in the store (§4.3). What a Campaign's cycle would say of who
   supplies the operation is read from the deployment's catalog (§4.2). SIP-0113 §10ak and SIP-0117 R5.60 record each.
-
-- **Revision 6** (2026-12-22) takes the outside review of #3642's fix (#3650) into §5. No approved row changes. #3642
-  closes only when both services are shown refusing and answering from another account and from another machine. The
-  agents share one key to the workflow server. That limitation is kept, so §5's refusals and its search are required.
 
 - **Revision 5** (2026-12-21) corrects readings, from building §2. No approved row changes. The stored plays that hold a
   scenario are eight, not three (§7). The control log doesn't name everyone who ruled at a gate (§2). The owner's own
@@ -310,11 +313,13 @@ Nothing here is replaced.
 
 ## 5. Acceptance
 
-**Read live, on the deploy, before exercise C is pre-registered. #3642 is closed before any of it is read** (the
-owner's condition, 2026-12-21): the workflow server and Redis refuse a caller with no credential, or can't be reached
-from outside the deploy's own services. That is shown from another account on the box, and it is item 4's first line.
-The outside review of the fix (#3650, 2026-12-22) asks for it to be shown from another machine as well, and with the
-credential as well as without.
+**Read live, on the deploy, before exercise C is pre-registered, in this order:**
+- **First, #3642's fix is deployed and shown.** The workflow server and Redis answer a caller that has the credential,
+  and refuse one that has none, or can't be reached by it. That is shown from another account on the box and from
+  another machine (the outside review of #3650, 2026-12-22). It is item 4's first line.
+- **Then items 1 to 6 are read,** with the sweep of items 4 and 5.
+- **#3642 closes once the first is shown and the sweep is run** (the same review). The separation is accepted only
+  after that, which is the owner's condition of 2026-12-21.
 
 1. The reviewing identity registers a set, the owner approves it, and a play of it at a named commit runs to its
    record with nobody at the worker's host and no lane's command.
@@ -350,7 +355,7 @@ credential as well as without.
 | Studio's output on the worker's host | Its logs, the play console's record and its saved places |
 | The worker | Its log, and its staging directory after the play |
 | The runtime | The stored operation (request and result), every read of a play under the agent's, the supervisor's and the triage role's scopes, and the audit log |
-| Logs | Every container's, and the workflow server's, once #3642 is closed. It is read with no credential first, and refuses. It is then searched with the deploy's key, which every agent's container holds |
+| Logs | Every container's, and the workflow server's, once #3642's fix is deployed. It is read with no credential first, and refuses. It is then searched with the deploy's key, which every agent's container holds |
 | Artifacts | The vault, the Campaign's package and the records under `var/` |
 | Shared context | The squad's memory, the stored authoring envelopes and prompts, the agents' task log and the model traces |
 | The crew's side | The threads its roles read, and its reviewing role's own context. The operator reads this half |

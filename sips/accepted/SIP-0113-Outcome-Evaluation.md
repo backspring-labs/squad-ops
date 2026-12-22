@@ -3092,4 +3092,4 @@ is purged with the suites' at the cut.
 previews first, prints ids only, and changes none when one it was given can't be changed. It can't be undone.
 
 **What remains of #3535:** running that on the eight stored plays (the design's §7, row 4a: the owner has approved three),
-and the acceptance on the deploy, which #3642 comes before.
+and the acceptance on the deploy, which starts once #3642's fix is deployed and shown.
