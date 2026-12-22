@@ -348,6 +348,12 @@ operation.
 - **The end:** `squadops campaigns abort <id> --reason …` is terminal, and it cancels the running
   cycle. Abort only when the campaign cannot continue by its own rules. Shakeout 3 was aborted on
   #1887: a partial accepted tree that no later cycle could converge on.
+- **A campaign's cycle is ended through the campaign.** `squadops cycles cancel` on a cycle a
+  campaign owns reaches the campaign only when a run was queued or running at that moment. A
+  cancel that lands between workloads ends no run, so the campaign stays `running` with a
+  cancelled cycle, and no reading names it (#3568). `abort` ends the campaign first and then
+  cancels its cycle. After a direct cancel, the cycle's own record says what ended it
+  (`cycle_cancelled`, SIP-0109 §24ey); what the campaign does next in that state is untraced.
 
 ### After a repository-backed campaign closes
 A close opens nothing (SIP-0109 §24dc, §24ci (b)). Its closing row records `contribution`, and the
