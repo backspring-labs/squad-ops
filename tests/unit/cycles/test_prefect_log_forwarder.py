@@ -49,6 +49,7 @@ def _build_forwarder(
 ) -> PrefectLogForwarder:
     return PrefectLogForwarder(
         api_url=PREFECT_URL,
+        headers={},
         flush_interval=flush_interval,
         batch_max_size=batch_max_size,
         queue_max_size=queue_max_size,

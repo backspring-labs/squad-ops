@@ -14,7 +14,7 @@ flowchart LR
 
 | Surface | Answers | Where |
 |---|---|---|
-| **Prefect** | What is running, what failed, how long each task took | `:4200` |
+| **Prefect** | What is running, what failed, how long each task took | `:4200`, with any user name and `SQUADOPS_PREFECT_API_KEY` from `.env` as the password |
 | **LangFuse** | What the model was sent and what it returned | `:3001` |
 | **Grafana / Prometheus** | Is the stack healthy over time | `:3000` |
 | **Cycle outcome** | What was actually verified — the evidence record | CLI / API |

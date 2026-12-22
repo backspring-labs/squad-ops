@@ -960,7 +960,9 @@ class PrefectConfig(BaseModel):
 
     api_url: str = Field(default="http://prefect-server:4200/api", description="Prefect API URL")
     api_key: str | None = Field(
-        default=None, description="Prefect API key (use secret:// reference)"
+        default=None,
+        description="The deploy's Prefect key, which its server asks of every caller (#3642; use "
+        "secret:// reference)",
     )
     timeout: int = Field(default=30, ge=1, description="Prefect API timeout in seconds")
     log_forwarding: bool = Field(
@@ -971,6 +973,11 @@ class PrefectConfig(BaseModel):
         default="INFO",
         description="Minimum log level forwarded to Prefect (SIP-0087)",
     )
+
+    def request_headers(self) -> dict[str, str]:
+        """What a request to Prefect carries: the deploy's key, as Prefect's own client sends one
+        (#3642). Nothing when none is set, and the deploy's server refuses that request."""
+        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
 
 
 class LLMConfig(BaseModel):

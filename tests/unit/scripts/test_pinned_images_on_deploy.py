@@ -26,6 +26,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.scripts.test_rebuild_and_deploy_order import COMPLETED_DEPLOYS_RECORD
+
 ROOT = Path(__file__).resolve().parents[3]
 DEV = ROOT / "scripts" / "dev"
 DEPLOY = DEV / "ops" / "rebuild_and_deploy.sh"
@@ -152,7 +154,7 @@ def test_the_deploy_builds_each_image_only_if_absent_after_the_sandbox_and_befor
     text = DEPLOY.read_text()
     sandbox_build = text.index("docker compose --profile sandbox build sandbox-service")
     started = text.index("docker compose --profile sandbox up -d --wait sandbox-service")
-    record = text.index('"$REPO_ROOT/scripts/dev/ops/record_deploy.sh"')
+    record = text.index(COMPLETED_DEPLOYS_RECORD)
 
     for script, flag in (
         ("build_evaluator_image.sh", "EVALUATOR_FAILED"),

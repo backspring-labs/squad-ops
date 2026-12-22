@@ -62,10 +62,13 @@ squadops runs assemble play_game <cycle-id> <run-id> --out ./output
 
 | Surface | URL |
 |---|---|
-| Prefect — task orchestration | `http://localhost:4200` |
+| Prefect — task orchestration | `http://localhost:4200`, with any user name and `SQUADOPS_PREFECT_API_KEY` from `.env` as the password |
 | LangFuse — LLM traces | `http://localhost:3001` |
 | Runtime API | `http://localhost:8001` |
 | Grafana | `http://localhost:3000` |
+
+From another machine, open Prefect only over a VPN or an SSH tunnel. It doesn't
+encrypt its traffic, so on an open network the password can be read on the way.
 
 ## Worked examples
 

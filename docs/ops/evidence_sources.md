@@ -80,7 +80,7 @@ token also carries a role that implements is refused, and so is one that acted i
 | Each container's log for one cycle's window, kept past a rebuild | `var/campaigns/<campaign>/logs/<cycle>/` | `scripts/dev/campaign_log_archive.py` writes it; a shell reads it |
 | The worker's own log | the worker's host | `STUDIO_WORKER_RUNBOOK.md` |
 | The prompt a model was given | the LLM observability service, on the box | its own API and keys; the stored prompt is capped at 10,000 characters |
-| A task's log lines as it ran | the workflow server, on the box | its own UI and API (SIP-0087) |
+| A task's log lines as it ran | the workflow server, on the box | its own UI and API (SIP-0087). Both need `SQUADOPS_PREFECT_API_KEY` from `.env` (#3642): a browser asks for it as the password, with any user name, and the API takes it as a bearer token |
 | Verification-set rolls, shakeouts, windows and chains | `var/verification_sets/` | the driver writes them; a shell reads them |
 | Engine switches, and a memory kill's restoration | `var/engine_switch/` | `engine_switch.py` writes them; a shell reads them |
 | Recovery diagnostics and lease proofs for a Campaign | `var/campaigns/<campaign>/diagnostics/`, `…/proofs/` | their scripts write them; a shell reads them |

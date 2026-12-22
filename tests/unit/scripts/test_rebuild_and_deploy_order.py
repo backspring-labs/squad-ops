@@ -16,6 +16,9 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "dev" / "ops" / "rebuild_and_deploy.sh"
+#: The record at the script's end. A deploy stopped at step 2 leaves its own, which
+#: ``test_rebuild_and_deploy_stops_at_step_2.py`` reads.
+COMPLETED_DEPLOYS_RECORD = 'record_deploy.sh" "$DEPLOY_INVOCATION"; then'
 
 
 def test_the_sync_precedes_the_restart_which_a_failed_sync_withholds_and_fails_the_deploy():
@@ -48,7 +51,7 @@ def test_the_deploy_is_recorded_after_the_agents_restart_and_an_unrecorded_one_f
     deploy that exited 0 unrecorded would leave every new cycle referencing the previous deploy."""
     text = SCRIPT.read_text()
     restart = text.index("docker compose up -d --wait $agent")
-    record = text.index('"$REPO_ROOT/scripts/dev/ops/record_deploy.sh"')
+    record = text.index(COMPLETED_DEPLOYS_RECORD)
 
     assert restart < record
     assert text.index("DEPLOY_RECORD_FAILED=1") > record
@@ -93,7 +96,7 @@ def test_the_sandbox_is_rebuilt_before_the_record_and_a_failed_one_fails_the_dep
     deploy. `all` now rebuilds it when the deploy runs it, before the record."""
     text = SCRIPT.read_text()
     up = text.index("docker compose --profile sandbox up -d --wait sandbox-service")
-    record = text.index('"$REPO_ROOT/scripts/dev/ops/record_deploy.sh"')
+    record = text.index(COMPLETED_DEPLOYS_RECORD)
 
     assert up < record
     # `all` asks whether this deploy runs it; it never starts an opt-in service unasked.

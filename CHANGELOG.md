@@ -200,6 +200,24 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **Prefect and Redis answer only a caller that presents the deploy's credential** (#3642). Both answered whoever
+  reached the box: Prefect with every task's log lines, through its own port, its container's address and the console's
+  `/prefect/*` route.
+  - Two values are new in `.env`: `REDIS_PASSWORD` and `SQUADOPS_PREFECT_API_KEY`. The next bootstrap or deploy
+    generates them (`deploy_credentials.py ensure`), and nothing needs filling in by hand.
+  - **To open Prefect's page, give any user name, and the key as the password.** Prefect's own client takes it as
+    `PREFECT_API_KEY`.
+  - Prefect 2 can't ask for a credential, so the check runs inside its server's process
+    (`infra/prefect/require_credential.py`) and every way in meets it. `GET /api/health` stays open and says `true`.
+  - **From another machine, open Prefect only over an encrypted private network,** because it doesn't encrypt its
+    traffic (`docs/ops/credential_lifetimes.md` §5). Redis's port is now published on the box itself only.
+  - **Deploy it with `rebuild_and_deploy.sh all`.** Any deploy recreates Redis and Prefect, and a service still running
+    the older definition is then refused by both.
+  - **A deploy stops before it starts anything that calls them** when Postgres, RabbitMQ, Redis or Prefect isn't
+    healthy, or Prefect isn't shown to run the checkout's check. It prints why, and writes no deploy record.
+  - The platform's health reads Prefect with the key. A refused key reads `offline` and says so.
+  - The integration tests no longer use a deploy's Redis: one that asks for a password is left alone, and they start
+    their own.
 - **The evaluator image runs Node 24, and an install whose packages exclude its Node fails the build** (#3630). The
   base ran Node 20, which reached its end of life on 2026-04-30, and five of the lock's packages declare a later one
   (Lighthouse 13.5 `>=22.19`; `@axe-core/puppeteer`, `puppeteer-core`, `puppeteer` and `@puppeteer/browsers`

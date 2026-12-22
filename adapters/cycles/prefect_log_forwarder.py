@@ -21,6 +21,7 @@ import asyncio
 import logging
 import threading
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -58,6 +59,7 @@ class PrefectLogForwarder:
         self,
         api_url: str,
         *,
+        headers: Mapping[str, str],
         flush_interval: float = 1.0,
         batch_max_size: int = 50,
         queue_max_size: int = 2000,
@@ -65,6 +67,8 @@ class PrefectLogForwarder:
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self._api_url = api_url.rstrip("/")
+        # The key the deploy's server asks for (#3642, ``PrefectConfig.request_headers``).
+        self._headers = dict(headers)
         self._flush_interval = flush_interval
         self._batch_max_size = batch_max_size
         self._queue_max_size = queue_max_size
@@ -111,7 +115,9 @@ class PrefectLogForwarder:
         if not batch:
             return
         try:
-            resp = await self._client.post(f"{self._api_url}/logs/", json=batch)
+            resp = await self._client.post(
+                f"{self._api_url}/logs/", json=batch, headers=self._headers
+            )
             resp.raise_for_status()
             self._stats.posted += len(batch)
             if self._in_outage:

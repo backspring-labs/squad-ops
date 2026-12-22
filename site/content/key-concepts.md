@@ -101,7 +101,8 @@ envelope carries every input the handler needs.
 **Prefect provides the view.** Each run opens a flow run and every dispatched
 task nests inside it, so `http://localhost:4200` shows the run as a graph with
 per-task logs. The executor makes the orchestration decisions; Prefect renders
-them.
+them. Its page asks for a user name and a password: any user name works, and
+the password is `SQUADOPS_PREFECT_API_KEY` in `.env`.
 
 ## Gates
 

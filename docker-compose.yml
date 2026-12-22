@@ -56,17 +56,33 @@ services:
     image: redis:7-alpine
     container_name: squadops-redis
     restart: unless-stopped
+    # On the box itself only (#3642): the deploy's services reach Redis on their own network, and no
+    # other machine calls it.
     ports:
-    - 6379:6379
+    - 127.0.0.1:6379:6379
+    secrets:
+    - redis_password
+    # #3642: Redis answers only with the deploy's password. It is given on standard input, read from
+    # its file: every account on the host can read a process's arguments. `exec` keeps Redis the
+    # container's first process, so a stop still saves its data.
+    command:
+    - sh
+    - -ec
+    - |
+      password="$$(cat /run/secrets/redis_password)"
+      : "$${password:?/run/secrets/redis_password holds no password}"
+      exec docker-entrypoint.sh redis-server - <<CONF
+      requirepass $$password
+      CONF
     volumes:
     - redis_data:/data
     networks:
     - squadnet
     healthcheck:
+      # The reply is what is read: `redis-cli` exits 0 on a refusal.
       test:
-      - CMD
-      - redis-cli
-      - ping
+      - CMD-SHELL
+      - REDISCLI_AUTH="$$(cat /run/secrets/redis_password)" redis-cli ping | grep -qx PONG
       interval: 30s
       timeout: 10s
       retries: 5
@@ -88,15 +104,27 @@ services:
       # unresolvable host. Off. The others (scheduler, late runs, cancellation cleanup)
       # stay on; the driver now reads their overruns per cycle (`prefect_loop_overruns`).
       PREFECT_API_SERVICES_FLOW_RUN_NOTIFICATIONS_ENABLED: 'false'
+    secrets:
+    - prefect_api_key
+    volumes:
+    # Mounted singly, so a pulled change reaches it at a restart: the deploy compares and restarts
+    # (scripts/dev/ops/mounted_file.py).
+    - ./infra/prefect/require_credential.py:/opt/squadops/require_credential.py:ro
     depends_on:
       postgres:
         condition: service_healthy
     networks:
     - squadnet
+    # #3642: Prefect 2 asks no caller for a credential. This is the server `prefect server start`
+    # runs, behind a check for the deploy's key in the same process.
     command:
-    - prefect
-    - server
-    - start
+    - python
+    - -m
+    - uvicorn
+    - --app-dir
+    - /opt/squadops
+    - --factory
+    - require_credential:create_app
     - --host
     - 0.0.0.0
     - --port
@@ -187,7 +215,9 @@ services:
     - 8001:8001
     secrets:
       - db_password
+      - prefect_api_key
       - rabbitmq_password
+      - redis_password
     environment:
       POSTGRES_URL: postgresql://squadops:secret://db_password@postgres:5432/squadops
       RABBITMQ_URL: amqp://squadops:secret://rabbitmq_password@rabbitmq:5672/
@@ -195,7 +225,8 @@ services:
       SQUADOPS__SECRETS__PROVIDER: docker_secret
       SQUADOPS__DB__URL: postgresql://squadops:secret://db_password@postgres:5432/squadops
       SQUADOPS__COMMS__RABBITMQ__URL: amqp://squadops:secret://rabbitmq_password@rabbitmq:5672/
-      SQUADOPS__COMMS__REDIS__URL: redis://redis:6379/0
+      SQUADOPS__COMMS__REDIS__URL: redis://:secret://redis_password@redis:6379/0
+      SQUADOPS__PREFECT__API_KEY: secret://prefect_api_key
       # Auth (SIP-0062)
       SQUADOPS__AUTH__ENABLED: "true"
       SQUADOPS__AUTH__PROVIDER: keycloak
@@ -267,14 +298,17 @@ services:
     restart: unless-stopped
     secrets:
       - agent_client_secret
+      - prefect_api_key
       - rabbitmq_password
+      - redis_password
     environment:
       SQUADOPS__AGENT__ID: max
       SQUADOPS_AGENT_ROLE: lead
       SQUADOPS_PROFILE: "${SQUADOPS_PROFILE:?Run bootstrap first}"
       SQUADOPS__SECRETS__PROVIDER: docker_secret
       SQUADOPS__COMMS__RABBITMQ__URL: amqp://squadops:secret://rabbitmq_password@rabbitmq:5672/
-      SQUADOPS__COMMS__REDIS__URL: redis://redis:6379/0
+      SQUADOPS__COMMS__REDIS__URL: redis://:secret://redis_password@redis:6379/0
+      SQUADOPS__PREFECT__API_KEY: secret://prefect_api_key
       SQUADOPS__TELEMETRY__BACKEND: otel
       SQUADOPS__TELEMETRY__OTLP_ENDPOINT: http://otel-collector:4317
       SQUADOPS__LANGFUSE__ENABLED: "true"
@@ -326,14 +360,17 @@ services:
     restart: unless-stopped
     secrets:
       - agent_client_secret
+      - prefect_api_key
       - rabbitmq_password
+      - redis_password
     environment:
       SQUADOPS__AGENT__ID: nat
       SQUADOPS_AGENT_ROLE: strat
       SQUADOPS_PROFILE: "${SQUADOPS_PROFILE:?Run bootstrap first}"
       SQUADOPS__SECRETS__PROVIDER: docker_secret
       SQUADOPS__COMMS__RABBITMQ__URL: amqp://squadops:secret://rabbitmq_password@rabbitmq:5672/
-      SQUADOPS__COMMS__REDIS__URL: redis://redis:6379/0
+      SQUADOPS__COMMS__REDIS__URL: redis://:secret://redis_password@redis:6379/0
+      SQUADOPS__PREFECT__API_KEY: secret://prefect_api_key
       SQUADOPS__TELEMETRY__BACKEND: otel
       SQUADOPS__TELEMETRY__OTLP_ENDPOINT: http://otel-collector:4317
       SQUADOPS__LANGFUSE__ENABLED: "true"
@@ -406,14 +443,17 @@ services:
     restart: unless-stopped
     secrets:
       - agent_client_secret
+      - prefect_api_key
       - rabbitmq_password
+      - redis_password
     environment:
       SQUADOPS__AGENT__ID: neo
       SQUADOPS_AGENT_ROLE: dev
       SQUADOPS_PROFILE: "${SQUADOPS_PROFILE:?Run bootstrap first}"
       SQUADOPS__SECRETS__PROVIDER: docker_secret
       SQUADOPS__COMMS__RABBITMQ__URL: amqp://squadops:secret://rabbitmq_password@rabbitmq:5672/
-      SQUADOPS__COMMS__REDIS__URL: redis://redis:6379/0
+      SQUADOPS__COMMS__REDIS__URL: redis://:secret://redis_password@redis:6379/0
+      SQUADOPS__PREFECT__API_KEY: secret://prefect_api_key
       SQUADOPS__TELEMETRY__BACKEND: otel
       SQUADOPS__TELEMETRY__OTLP_ENDPOINT: http://otel-collector:4317
       SQUADOPS__LANGFUSE__ENABLED: "true"
@@ -468,14 +508,17 @@ services:
     restart: unless-stopped
     secrets:
       - agent_client_secret
+      - prefect_api_key
       - rabbitmq_password
+      - redis_password
     environment:
       SQUADOPS__AGENT__ID: eve
       SQUADOPS_AGENT_ROLE: qa
       SQUADOPS_PROFILE: "${SQUADOPS_PROFILE:?Run bootstrap first}"
       SQUADOPS__SECRETS__PROVIDER: docker_secret
       SQUADOPS__COMMS__RABBITMQ__URL: amqp://squadops:secret://rabbitmq_password@rabbitmq:5672/
-      SQUADOPS__COMMS__REDIS__URL: redis://redis:6379/0
+      SQUADOPS__COMMS__REDIS__URL: redis://:secret://redis_password@redis:6379/0
+      SQUADOPS__PREFECT__API_KEY: secret://prefect_api_key
       SQUADOPS__TELEMETRY__BACKEND: otel
       SQUADOPS__TELEMETRY__OTLP_ENDPOINT: http://otel-collector:4317
       SQUADOPS__LANGFUSE__ENABLED: "true"
@@ -527,14 +570,17 @@ services:
     restart: unless-stopped
     secrets:
       - agent_client_secret
+      - prefect_api_key
       - rabbitmq_password
+      - redis_password
     environment:
       SQUADOPS__AGENT__ID: data
       SQUADOPS_AGENT_ROLE: data
       SQUADOPS_PROFILE: "${SQUADOPS_PROFILE:?Run bootstrap first}"
       SQUADOPS__SECRETS__PROVIDER: docker_secret
       SQUADOPS__COMMS__RABBITMQ__URL: amqp://squadops:secret://rabbitmq_password@rabbitmq:5672/
-      SQUADOPS__COMMS__REDIS__URL: redis://redis:6379/0
+      SQUADOPS__COMMS__REDIS__URL: redis://:secret://redis_password@redis:6379/0
+      SQUADOPS__PREFECT__API_KEY: secret://prefect_api_key
       SQUADOPS__TELEMETRY__BACKEND: otel
       SQUADOPS__TELEMETRY__OTLP_ENDPOINT: http://otel-collector:4317
       SQUADOPS__LANGFUSE__ENABLED: "true"
@@ -588,14 +634,17 @@ services:
     restart: unless-stopped
     secrets:
       - agent_client_secret
+      - prefect_api_key
       - rabbitmq_password
+      - redis_password
     environment:
       SQUADOPS__AGENT__ID: han
       SQUADOPS_AGENT_ROLE: generalist
       SQUADOPS_PROFILE: "${SQUADOPS_PROFILE:?Run bootstrap first}"
       SQUADOPS__SECRETS__PROVIDER: docker_secret
       SQUADOPS__COMMS__RABBITMQ__URL: amqp://squadops:secret://rabbitmq_password@rabbitmq:5672/
-      SQUADOPS__COMMS__REDIS__URL: redis://redis:6379/0
+      SQUADOPS__COMMS__REDIS__URL: redis://:secret://redis_password@redis:6379/0
+      SQUADOPS__PREFECT__API_KEY: secret://prefect_api_key
       SQUADOPS__TELEMETRY__BACKEND: otel
       SQUADOPS__TELEMETRY__OTLP_ENDPOINT: http://otel-collector:4317
       SQUADOPS__LANGFUSE__ENABLED: "true"
@@ -647,14 +696,17 @@ services:
     restart: unless-stopped
     secrets:
       - agent_client_secret
+      - prefect_api_key
       - rabbitmq_password
+      - redis_password
     environment:
       SQUADOPS__AGENT__ID: bob
       SQUADOPS_AGENT_ROLE: builder
       SQUADOPS_PROFILE: "${SQUADOPS_PROFILE:?Run bootstrap first}"
       SQUADOPS__SECRETS__PROVIDER: docker_secret
       SQUADOPS__COMMS__RABBITMQ__URL: amqp://squadops:secret://rabbitmq_password@rabbitmq:5672/
-      SQUADOPS__COMMS__REDIS__URL: redis://redis:6379/0
+      SQUADOPS__COMMS__REDIS__URL: redis://:secret://redis_password@redis:6379/0
+      SQUADOPS__PREFECT__API_KEY: secret://prefect_api_key
       SQUADOPS__TELEMETRY__BACKEND: otel
       SQUADOPS__TELEMETRY__OTLP_ENDPOINT: http://otel-collector:4317
       SQUADOPS__LANGFUSE__ENABLED: "true"
@@ -729,7 +781,9 @@ services:
     restart: unless-stopped
     secrets:
       - agent_client_secret
+      - prefect_api_key
       - rabbitmq_password
+      - redis_password
     environment:
       SQUADOPS__AGENT__ID: joi
       SQUADOPS_AGENT_ROLE: comms
@@ -747,7 +801,8 @@ services:
       SQUADOPS__SANDBOX__PROVIDER: ${SQUADOPS__SANDBOX__PROVIDER:?set it in .env (see .env.example) — required, never defaulted (#1568)}
       SQUADOPS__REMOTE_EXECUTION__PROVIDER: ${SQUADOPS__REMOTE_EXECUTION__PROVIDER:?set it in .env (see .env.example) — required, never defaulted (SIP-0117 R5.3); `none` runs no remote execution}
       SQUADOPS__COMMS__RABBITMQ__URL: amqp://squadops:secret://rabbitmq_password@rabbitmq:5672/
-      SQUADOPS__COMMS__REDIS__URL: redis://redis:6379/0
+      SQUADOPS__COMMS__REDIS__URL: redis://:secret://redis_password@redis:6379/0
+      SQUADOPS__PREFECT__API_KEY: secret://prefect_api_key
       SQUADOPS__TELEMETRY__BACKEND: otel
       SQUADOPS__TELEMETRY__OTLP_ENDPOINT: http://otel-collector:4317
       SQUADOPS__LANGFUSE__ENABLED: "true"
@@ -843,7 +898,7 @@ services:
       KEYCLOAK_PUBLIC_URL: http://${SQUADOPS_HOST:-localhost}:8180/realms/${SQUADOPS_REALM:-squadops-dev}
       CONSOLE_CLIENT_ID: squadops-console
       CONSOLE_REDIRECT_URI: http://${SQUADOPS_HOST:-localhost}:4040/auth/callback
-      REDIS_URL: redis://redis:6379/1
+      REDIS_URL: redis://:${REDIS_PASSWORD:?required, written by scripts/dev/ops/deploy_credentials.py ensure (#2006)}@redis:6379/1
     env_file:
       - .env.console
     depends_on:
@@ -1024,6 +1079,10 @@ secrets:
     file: ./secrets/db_password.txt
   rabbitmq_password:
     file: ./secrets/rabbitmq_password.txt
+  redis_password:
+    file: ./secrets/redis_password.txt
+  prefect_api_key:
+    file: ./secrets/prefect_api_key.txt
   keycloak_admin_password:
     file: ./secrets/keycloak_admin_password.txt
   keycloak_db_dsn:

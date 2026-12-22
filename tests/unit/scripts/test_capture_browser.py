@@ -12,9 +12,11 @@ whose missing screenshot the capture blamed on snap confinement.
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -32,6 +34,15 @@ def _load(name: str):
 browser = _load("capture_browser")
 delivered = _load("capture_delivered_app")
 prefect = _load("capture_prefect_run")
+
+_KEY = "the-deploys-prefect-key"
+_RUN = {"id": "f1d2", "name": "group_run/cyc_78515574/run_41a819d3"}
+
+
+@pytest.fixture(autouse=True)
+def _the_deploys_key(monkeypatch):
+    monkeypatch.setattr(prefect, "prefect_key", lambda: _KEY)
+
 
 _ERROR_PAGE = (
     '<html dir="ltr" lang="en"><head><title>127.0.0.1</title></head>'
@@ -102,7 +113,7 @@ def test_the_prefect_capture_refuses_an_error_page_before_photographing_it(tmp_p
     dest = tmp_path / "assets" / "prefect-flow-run.png"
 
     with pytest.raises(SystemExit, match="ERR_ACCESS_DENIED"):
-        prefect.shoot("chromium", "f1d2", dest, 1600, 520)
+        prefect.shoot("chromium", _RUN, dest, 1600, 520)
 
     assert (shots, dest.exists()) == ([], False)
 
@@ -111,13 +122,77 @@ def test_the_prefect_capture_drives_the_browser_it_is_given(tmp_path, monkeypatc
     """The setting reaches the screenshot: 1.9.0 needed a PATH shim to get past the snap."""
     monkeypatch.setattr(prefect.Path, "home", lambda: tmp_path)
     shots: list[str] = []
-    monkeypatch.setattr(subprocess, "run", _fake_browser("<body><main></main></body>", shots))
+    page = f"<body><main>{_RUN['name']}</main></body>"
+    monkeypatch.setattr(subprocess, "run", _fake_browser(page, shots))
     dest = tmp_path / "assets" / "prefect-flow-run.png"
 
-    prefect.shoot("/snap/chromium/current/usr/lib/chromium-browser/chrome", "f1d2", dest, 1600, 520)
+    prefect.shoot("/snap/chromium/current/usr/lib/chromium-browser/chrome", _RUN, dest, 1600, 520)
 
     assert shots == ["/snap/chromium/current/usr/lib/chromium-browser/chrome"]
     assert dest.read_bytes() == b"png"
+
+
+def test_the_prefect_capture_signs_in_with_no_key_on_a_command_line(tmp_path, monkeypatch):
+    """#3642. Bug caught: the key in the address the browser is given, which every account on the
+    host can read while the browser runs. The page that carries it is this account's alone, and
+    is gone when the capture ends."""
+    monkeypatch.setattr(prefect.Path, "home", lambda: tmp_path)
+    answer = _fake_browser(f"<body>{_RUN['name']}</body>", [])
+    calls: list[tuple[str, str, int]] = []
+
+    def run(cmd, **kwargs):
+        page = Path(urlsplit(cmd[-1]).path)
+        calls.append((" ".join(cmd), page.read_text(), page.stat().st_mode & 0o777))
+        return answer(cmd, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    prefect.shoot("chromium", _RUN, tmp_path / "assets" / "run.png", 1600, 520)
+
+    assert len(calls) == 2  # the page read, then photographed
+    for command, page, mode in calls:
+        assert _KEY not in command
+        assert f"http://squadops:{_KEY}@localhost:4200/flow-runs/flow-run/f1d2" in page
+        assert mode == 0o600
+    assert list(tmp_path.rglob("open.html")) == []
+
+
+def test_the_prefect_capture_refuses_a_page_that_isnt_the_flow_run(tmp_path, monkeypatch):
+    """#3642. Bug caught: a blank picture on the release page. This is what Chromium 158 gives for
+    a page whose key Prefect refused: it loaded, no error is reported, and nothing is on it."""
+    monkeypatch.setattr(prefect.Path, "home", lambda: tmp_path)
+    shots: list[str] = []
+    empty = "<html><head></head><body></body></html>"
+    monkeypatch.setattr(subprocess, "run", _fake_browser(empty, shots))
+    dest = tmp_path / "assets" / "run.png"
+
+    with pytest.raises(SystemExit, match=f"doesn't name {_RUN['name']}: Prefect refused"):
+        prefect.shoot("chromium", _RUN, dest, 1600, 520)
+
+    assert (shots, dest.exists()) == ([], False)
+
+
+@pytest.mark.parametrize(
+    ("body", "method"), [(None, "GET"), ({"limit": 1}, "POST")], ids=["a read", "a filter"]
+)
+def test_the_prefect_capture_asks_prefect_with_the_key(body, method, tmp_path, monkeypatch):
+    asked = []
+
+    def urlopen(request, timeout):
+        asked.append(request)
+        answer = tmp_path / "answer.json"
+        answer.write_text("[]")
+        return answer.open("rb")
+
+    monkeypatch.setattr(prefect.urllib.request, "urlopen", urlopen)
+
+    assert prefect.api("/flow_runs/filter", body) == []
+    (request,) = asked
+    assert (request.get_method(), request.full_url) == (
+        method,
+        "http://localhost:4200/api/flow_runs/filter",
+    )
+    assert request.get_header("Authorization") == f"Bearer {_KEY}"
+    assert request.data == (None if body is None else json.dumps(body).encode())
 
 
 def test_a_browser_that_outlives_its_budget_is_stopped_and_named(tmp_path, monkeypatch):
@@ -202,7 +277,7 @@ def test_the_prefect_capture_refuses_a_load_failure_only_its_stderr_names(tmp_pa
     dest = tmp_path / "assets" / "prefect-flow-run.png"
 
     with pytest.raises(SystemExit) as refused:
-        prefect.shoot(str(exe), "f1d2", dest, 1600, 520)
+        prefect.shoot(str(exe), _RUN, dest, 1600, 520)
 
     said = str(refused.value)
     assert "could not load http://localhost:4200/flow-runs/flow-run/f1d2: net::" in said
@@ -228,11 +303,11 @@ def test_confinement_is_named_only_when_the_browser_reported_no_load_failure(tmp
 
 
 def _prefect_main(monkeypatch, tmp_path, state: str) -> list[str]:
-    run = {"id": "f1d2", "name": "group_run/cyc_78515574/run_41a819d3", "state": {"type": state}}
+    run = _RUN | {"state": {"type": state}}
     shot: list[str] = []
 
-    def _shoot(browser_, flow_run_id, dest, width, height):
-        shot.append(flow_run_id)
+    def _shoot(browser_, run_, dest, width, height):
+        shot.append(run_["id"])
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(b"png")
 

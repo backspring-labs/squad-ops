@@ -216,6 +216,38 @@ if ! ensure_deploy_credentials; then
     exit 1
 fi
 
+# #3642: the runtime API, the console and the agents all call what step 2 starts. When any of it
+# isn't up, or Prefect isn't shown to run the checkout's credential check, the deploy stops there:
+# none of them is started or recreated. It prints the reason, each service's state and the last lines
+# of one that isn't healthy.
+#
+# A stopped deploy writes no deploy record (#1720). Nothing has been built from this checkout yet, and
+# a record taken now would leave out a service that is down, so it would be wrong once that one is
+# back. The latest record stands, and the deploy says whether it still describes what runs.
+stop_at_step_2() {
+    local service state said
+    echo ""
+    echo -e "${RED}❌ $1${NC}"
+    for service in rabbitmq postgres redis prefect-server; do
+        state=$(docker compose ps --all --format '{{.State}} {{.Health}}' "$service") || state=""
+        echo "   $service: ${state:-no container}"
+        if [ "$state" != "running healthy" ]; then
+            # Redis prints a configuration line it can't read, and the only one it has is its password.
+            docker compose logs --no-color --no-log-prefix --tail 20 "$service" 2>&1 \
+                | sed -e 's/requirepass.*/requirepass (not shown)/' -e 's/^/      /'
+        fi
+    done
+    echo ""
+    echo -e "${BLUE}🧾 This deploy writes no record (#1720). A new cycle references the latest one until a deploy completes:${NC}"
+    said=$("$REPO_ROOT/scripts/dev/ops/record_deploy.sh" --check 2>&1) || true
+    printf '%s\n' "$said" | grep -v '^[[:space:]]*$' | tail -1 | sed 's/^/   /'
+    echo ""
+    echo -e "${RED}⚠️  Deploy STOPPED at step 2. The runtime API, the console and the agents were not started or recreated.${NC}"
+    echo -e "${YELLOW}   One that doesn't hold this deploy's credentials is refused by Redis and Prefect until a deploy completes.${NC}"
+    echo -e "${YELLOW}   Fix the reason above, then run it again: ./scripts/dev/ops/${DEPLOY_INVOCATION}${NC}"
+    exit 1
+}
+
 # Step 2: Ensure Docker Compose infrastructure is running
 echo ""
 echo -e "${BLUE}📊 Step 2: Ensuring Docker Compose infrastructure is running...${NC}"
@@ -225,7 +257,17 @@ echo "Starting infrastructure services (rabbitmq, postgres, redis, prefect)..."
 # #581: `--wait` blocks until every started service reports healthy (compose
 # healthchecks on the infra services), so the fixed sleeps and the hand-rolled
 # pg_isready / rabbitmq-diagnostics / redis-cli polling below them are gone.
-docker compose up -d --wait rabbitmq postgres redis prefect-server
+docker compose up -d --wait rabbitmq postgres redis prefect-server \
+    || stop_at_step_2 "The infrastructure services didn't all become healthy (see above)"
+
+# #3642: Prefect's check for the deploy's key is mounted as a single file, which compose never
+# compares, so a pulled change to it would leave the older check running. Before anything that
+# calls Prefect starts, and `--wait` again because a restarted server is not yet answering.
+echo "Checking that Prefect runs the checkout's credential check (#3642)..."
+python3 "$REPO_ROOT/scripts/dev/ops/mounted_file.py" prefect-server \
+    || stop_at_step_2 "Prefect isn't shown to run the checkout's credential check (see above)"
+docker compose up -d --wait prefect-server \
+    || stop_at_step_2 "Prefect didn't become ready with the checkout's credential check (see above)"
 
 # #2433: the host's exporters, which the host dashboards and the Spark's board-thermal alert read.
 # Nothing started them: a `docker compose down` and a deploy left them stopped, and the MacBook
@@ -571,7 +613,7 @@ fi
 # the checkout's and restarts Caddy when they differ.
 echo ""
 echo -e "${BLUE}🔀 Caddy's Caddyfile (#2960)...${NC}"
-if python3 "$REPO_ROOT/scripts/dev/ops/caddy_config.py"; then
+if python3 "$REPO_ROOT/scripts/dev/ops/mounted_file.py" caddy; then
     CADDY_FAILED=0
 else
     CADDY_FAILED=1

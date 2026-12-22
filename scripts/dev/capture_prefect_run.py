@@ -37,6 +37,10 @@ window height.
 when it is the browser's own error page (``capture_browser.py``, #1793): only a written file
 was checked before, so a browser that loads nothing would have put its error page on the release
 as the timeline. ``--browser`` names the binary.
+
+**It signs in with the deploy's key** (#3642), read from ``.env``, which never reaches a command
+line. Prefect answers a wrong key with an empty page, so a page that doesn't name the flow run is
+refused too.
 """
 
 from __future__ import annotations
@@ -49,7 +53,13 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from capture_browser import add_browser_argument, loaded_dom, screenshot  # noqa: E402
+from capture_browser import (  # noqa: E402
+    add_browser_argument,
+    loaded_dom,
+    page_that_opens,
+    screenshot,
+)
+from prefect_key import prefect_key  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 RELEASES = REPO / "site/content/releases"
@@ -65,13 +75,10 @@ FINISHED = frozenset({"COMPLETED", "FAILED", "CRASHED", "CANCELLED"})
 
 
 def api(path: str, body: dict | None = None):
-    if body is None:
-        return json.load(urllib.request.urlopen(f"{PREFECT}/api{path}", timeout=30))
     req = urllib.request.Request(
         f"{PREFECT}/api{path}",
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {prefect_key()}"},
     )
     return json.load(urllib.request.urlopen(req, timeout=30))
 
@@ -110,17 +117,24 @@ def repair_tasks(flow_run_id: str) -> list[str]:
     ]
 
 
-def shoot(browser: str, flow_run_id: str, dest: Path, width: int, height: int) -> None:
-    url = f"{PREFECT}/flow-runs/flow-run/{flow_run_id}"
-    loaded_dom(browser, url, 30000)  # refused when the page is the browser's own error page
+def shoot(browser: str, run: dict, dest: Path, width: int, height: int) -> None:
+    url = f"{PREFECT}/flow-runs/flow-run/{run['id']}"
     # Snap-confined chromium cannot write to /tmp/claude-* or to dot-directories: permission
     # denied, no file, and no message on stdout. Stage in a plain $HOME directory and move.
     staging = Path.home() / "squadops-capture-staging"
-    staging.mkdir(exist_ok=True)
+    staging.mkdir(mode=0o700, exist_ok=True)
     try:
+        opener = page_that_opens(url, prefect_key(), staging)
+        # Refused when the page is the browser's own error page.
+        dom = loaded_dom(browser, url, 30000, open_with=opener)
+        if run["name"] not in dom:
+            raise SystemExit(
+                f"the page at {url} doesn't name {run['name']}: Prefect refused the browser, or "
+                "the page didn't load. Nothing was photographed"
+            )
         tmp = staging / dest.name
         # Refused unless a file is written, naming the browser's own load error (#2713).
-        screenshot(browser, url, tmp, width, height, 30000)
+        screenshot(browser, url, tmp, width, height, 30000, open_with=opener)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(tmp), dest)
     finally:
@@ -169,7 +183,7 @@ def main() -> int:
         print("  no correction tasks — a clean run's timeline shows no repair to look at")
 
     dest = RELEASES / f"v{args.version}" / "assets" / f"{args.label}.png"
-    shoot(args.browser, run["id"], dest, args.width, args.height)
+    shoot(args.browser, run, dest, args.width, args.height)
     print(f"\n  {dest.relative_to(REPO)} ({dest.stat().st_size} bytes)")
     return 0
 

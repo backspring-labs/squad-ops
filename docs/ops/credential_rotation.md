@@ -18,6 +18,8 @@ restart, and the Keycloak admin password changes before the realm sync signs in 
 | `POSTGRES_PASSWORD` | `ALTER ROLE squadops` (step 3), then every service recreated (step 8) |
 | `POSTGRES_TEST_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 3) |
 | `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 4) |
+| `REDIS_PASSWORD` | Redis takes it at start, and so does everything that calls it: step 8 recreates Redis first, then the console, the runtime API and the agents. Redis saves its data as it stops |
+| `SQUADOPS_PREFECT_API_KEY` | Prefect reads it from its file at start: step 8 recreates Prefect, the runtime API and the agents. A browser that had the old value asks again |
 | `KEYCLOAK_ADMIN_PASSWORD` | `kcadm.sh set-password`, signed in with the old one (step 5) |
 | `SQUADOPS_AGENT_CLIENT_SECRET`, `SQUADOPS_RUNTIME_CLIENT_SECRET` | the realm sync sets each client's secret from `.env` (step 6) |
 | `SQUADOPS_WORKER_CLIENT_SECRET` | the realm sync sets the `squadops-worker` client's secret from `.env` (step 6). **The worker runs on another host and isn't told:** the owner copies the new value to that host and restarts the worker (`credential_lifetimes.md` §4). Until then its grant is refused and it stops |
@@ -68,7 +70,10 @@ val() { grep "^$1=" "${2:-.env}" | tail -1 | cut -d= -f2-; }
 python3 scripts/dev/ops/deploy_credentials.py ensure                    # secrets/ from the new .env
 ```
 
-`rotate` changes `.env` only. Nothing running has the new values yet.
+`rotate` changes `.env` only. Nothing running has the new values yet. If `REDIS_PASSWORD` is one of
+them, Redis turns `unhealthy` about two minutes from here and stays so until step 8: its health
+check reads the new file, and the running server still has the old password. The services hold
+the old one too, so they go on working.
 
 ## 3. Postgres roles
 
@@ -115,6 +120,7 @@ docker exec squadops-grafana grafana cli admin reset-admin-password "$(val GRAFA
 ## 8. Recreate every service that reads one
 
 ```bash
+docker compose up -d --force-recreate redis prefect-server              # they read theirs at start, and the console asks Redis once, at its own start
 docker compose up -d                                                    # recreates what the new .env changes
 docker compose up -d --force-recreate runtime-api max neo nat bob eve data han joi   # secrets are read at start
 docker compose --profile sandbox up -d sandbox-service                  # when the sandbox profile is in use
@@ -137,7 +143,9 @@ The old API keys no longer verify. Sign in to the Langfuse UI (`http://localhost
 ```
 
 Then one smoke cycle, read to its end. Agents that cannot authenticate show as `unhealthy` within a
-minute, and the runtime API's log names a refused client-credentials grant.
+minute, and the runtime API's log names a refused client-credentials grant. The doctor doesn't see a
+refused Redis password or Prefect key. `GET /health/infra` does: it reads that service `offline` and
+says why (#3642).
 
 ## Operator keys on TensorFold (#2286)
 

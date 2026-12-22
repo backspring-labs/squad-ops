@@ -444,7 +444,7 @@ fix was refused (#1259). The table goes in the PR's Evidence section.
 |---------|------|---------|
 | rabbitmq | 5672, 15672 | Message queue (inter-agent comms) |
 | postgres | 5432 | Database (cycle registry, task logging) |
-| redis | 6379 | Cache |
+| redis | 6379 (loopback) | Cache |
 | runtime-api | 8001 | Cycle execution API (SIP-0048/0064) |
 | prefect-server | 4200 | Workflow orchestration |
 | squadops-keycloak | 8180 | OIDC identity provider (SIP-0062) |
