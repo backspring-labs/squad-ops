@@ -19,7 +19,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from squadops.remote_execution.models import RemoteOperationRequest, RemoteOperationResult
+from squadops.remote_execution.models import (
+    AssertionOutcome,
+    OperationStatus,
+    RemoteOperationRequest,
+    RemoteOperationResult,
+)
 from squadops.runtime.models import RuntimeStatus
 
 
@@ -222,6 +227,63 @@ class QueuedOperation:
         if self.lease_id is None or self.session_id is None:
             raise ValueError(f"operation {self.operation_id} is claimed and holds no lease")
         return Fence(self.operation_id, self.attempt, self.session_id, self.lease_id)
+
+
+@dataclass(frozen=True)
+class OperationSummary:
+    """One operation without its bulk (#3536): the candidate's files and the evidence's content
+    are left out, so a cycle's plays are listed without moving either. Read-only, and never what
+    a claim or a result is decided against."""
+
+    operation_id: str
+    task_id: str
+    provider: str
+    operation: str
+    source_revision: str
+    scenario_id: str
+    scenario_digest: str
+    state: OperationState
+    attempt: int
+    max_attempts: int
+    cancel_requested: bool
+    created_at: datetime
+    settled_at: datetime | None
+    #: The result's status and reason, or ``None`` and ``""`` while there is no result.
+    status: OperationStatus | None
+    reason: str
+    #: Each assertion's outcome, in the result's order.
+    outcomes: tuple[AssertionOutcome, ...]
+
+    @classmethod
+    def of(cls, operation: QueuedOperation) -> OperationSummary:
+        request, result = operation.request, operation.result
+        return cls(
+            operation_id=operation.operation_id,
+            task_id=request.task_id,
+            provider=request.provider,
+            operation=request.operation,
+            source_revision=request.source_revision,
+            scenario_id=request.scenario.scenario_id,
+            scenario_digest=request.scenario.digest,
+            state=operation.state,
+            attempt=operation.attempt,
+            max_attempts=operation.max_attempts,
+            cancel_requested=operation.cancel_requested,
+            created_at=operation.created_at,
+            settled_at=operation.settled_at,
+            status=result.status if result is not None else None,
+            reason=result.reason if result is not None else "",
+            outcomes=tuple(r.outcome for r in result.records) if result is not None else (),
+        )
+
+
+@dataclass(frozen=True)
+class OperationHistory:
+    """One operation with every claim of it and every result refused for it (#3536)."""
+
+    operation: QueuedOperation
+    attempts: tuple[Attempt, ...]
+    refusals: tuple[RecordedRefusal, ...]
 
 
 @dataclass(frozen=True)

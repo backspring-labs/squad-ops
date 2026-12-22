@@ -107,6 +107,13 @@ class RuntimeActivityPort(ABC):
         `conn` (§4.5/D25): read on the caller's unit-of-work connection when given."""
 
     @abstractmethod
+    async def list_cycle_activities(
+        self, cycle_id: str, *, limit: int, offset: int
+    ) -> tuple[RuntimeActivity, ...]:
+        """A page of the cycle's activities in every state, newest first (#3536): what each of
+        its tasks did, and the one running now."""
+
+    @abstractmethod
     async def list_active_activities(
         self, *, cycle_id: str | None = None, conn: Any = None
     ) -> tuple[RuntimeActivity, ...]:

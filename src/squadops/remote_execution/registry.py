@@ -42,8 +42,10 @@ from squadops.remote_execution.workers import (
     FenceRefusal,
     LeaseReading,
     NoWorker,
+    OperationHistory,
     OperationOwner,
     OperationState,
+    OperationSummary,
     OwnerCancelled,
     QueuedOperation,
     RecordedRefusal,
@@ -324,6 +326,30 @@ class WorkerRegistry:
             if leasing.lease_ran_out(operation, now):
                 return await self._end_attempt(tx, operation, now)
             return operation
+
+    async def operations_owned(
+        self, key: str, value: str, *, limit: int, offset: int
+    ) -> list[OperationSummary]:
+        """A page of the owner's operations, newest first, each without its bulk (#3536). A lease
+        that ran out is ended first, as every reader's is."""
+        if key not in OWNER_KEYS:
+            raise ValueError(f"an operation is owned by one of {OWNER_KEYS}, not {key!r}")
+        now = self._clock()
+        async with self._store.exclusive() as tx:
+            await self._end_lapsed_attempts(tx, now)
+            return await tx.operations_owned(key, value, limit=limit, offset=offset)
+
+    async def history(self, operation_id: str) -> OperationHistory:
+        """The operation as ``operation`` returns it, with every claim of it and every result
+        refused for it (#3536). Raises ``UnknownOperation``."""
+        operation = await self.operation(operation_id)
+        async with self._store.exclusive() as tx:
+            attempts = [await tx.attempt(operation_id, n + 1) for n in range(operation.attempt)]
+            return OperationHistory(
+                operation,
+                tuple(a for a in attempts if a is not None),
+                tuple(await tx.refusals(operation_id)),
+            )
 
     async def cancel(self, operation_id: str) -> QueuedOperation:
         """Ask for the operation to stop (``leasing.cancelled``)."""

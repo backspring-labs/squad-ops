@@ -33,6 +33,7 @@ from squadops.remote_execution.workers import (
     FenceRefusal,
     NoWorker,
     OperationState,
+    OperationSummary,
     OwnerCancelled,
     SendConflict,
     ServedOperation,
@@ -728,6 +729,68 @@ class WorkerRegistryContract:
         assert (macbook.held, mini.held) == ((), ())
         assert (await registry.operation(queued.operation_id)).state is OperationState.QUEUED
         assert [r.fence for r in newest[0].refusals] == [early.fence]
+
+    async def test_an_owners_plays_are_a_page_newest_first_without_their_bulk(
+        self, registry, clock
+    ):
+        """#3536, on every store: what a cycle's list route returns. Bug caught: another cycle's
+        play listed; the page taken before the order; a settled play's outcomes lost on the way
+        out of the store's columns; or a play shown held by a worker whose lease ran out."""
+        first = await owned(registry, "cyc_a", max_attempts=2)
+        clock.advance(1)
+        await owned(registry, "cyc_b")
+        clock.advance(1)
+        second = await owned(registry, "cyc_a", max_attempts=2)
+        session = await registry.register(registration())
+        claim = await registry.claim(session.session_id)
+        await registry.submit_result(claim.fence, passing())
+        await registry.claim(session.session_id)  # cyc_b's
+        clock.advance(leasing.LEASE_SECONDS + 1)
+
+        plays = await registry.operations_owned(ORIGIN_CYCLE, "cyc_a", limit=10, offset=0)
+
+        assert [p.operation_id for p in plays] == [second.operation_id, first.operation_id]
+        waiting, settled = plays
+        assert (waiting.state, waiting.status, waiting.outcomes) == (
+            OperationState.QUEUED,
+            None,
+            (),
+        )
+        assert settled == OperationSummary.of(await registry.operation(first.operation_id))
+        assert settled.outcomes == (AssertionOutcome.PASSED, AssertionOutcome.FAILED)
+        assert (settled.status, settled.scenario_id) == (
+            OperationStatus.COMPLETED,
+            first.request.scenario.scenario_id,
+        )
+        [older] = await registry.operations_owned(ORIGIN_CYCLE, "cyc_a", limit=1, offset=1)
+        assert older.operation_id == first.operation_id
+        [lapsed] = await registry.operations_owned(ORIGIN_CYCLE, "cyc_b", limit=10, offset=0)
+        assert (lapsed.state, lapsed.attempt) == (OperationState.QUEUED, 1)
+        with pytest.raises(ValueError, match="requested_by"):
+            await registry.operations_owned("requested_by", "agent", limit=1, offset=0)
+
+    async def test_a_plays_history_is_every_claim_and_every_refused_result(self, registry, clock):
+        """#3536. Bug caught: only the last claim shown, so a play that lapsed on one worker and
+        passed on another reads as one clean attempt."""
+        queued = await owned(registry, "cyc_a", max_attempts=2)
+        lost = await registry.register(registration("macbook"))
+        early = await registry.claim(lost.session_id)
+        clock.advance(leasing.LEASE_SECONDS + 1)
+        late = await registry.submit_result(early.fence, passing())
+        other = await registry.register(registration("mac-mini"))
+        again = await registry.claim(other.session_id)
+        await registry.submit_result(again.fence, passing())
+
+        history = await registry.history(queued.operation_id)
+
+        assert [(a.attempt, a.worker_id, a.outcome) for a in history.attempts] == [
+            (1, "macbook", AttemptOutcome.EXPIRED),
+            (2, "mac-mini", AttemptOutcome.ACCEPTED),
+        ]
+        assert [(r.fence, r.refusal) for r in history.refusals] == [(early.fence, late.refusal)]
+        assert history.operation.result == as_served(passing(), "mac-mini")
+        with pytest.raises(UnknownOperation):
+            await registry.history("rop_none")
 
     # ------------------------------------------------------------------ an owner's cancel (#3236)
 

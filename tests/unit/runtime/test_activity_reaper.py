@@ -91,6 +91,9 @@ class _FakeActivityPort(RuntimeActivityPort):
     async def get_current_activity(self, agent_id, *, conn=None):  # unused here
         raise NotImplementedError
 
+    async def list_cycle_activities(self, cycle_id, *, limit, offset):  # unused here
+        raise NotImplementedError
+
     async def list_active_activities(self, *, cycle_id=None, conn=None):
         self.list_calls.append(cycle_id)
         active = [a for a in self._activities if is_active_activity_state(a.state)]

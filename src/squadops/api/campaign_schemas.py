@@ -396,6 +396,44 @@ class BacklogResponse(BaseModel):
     items: list[BacklogItemResponse]
 
 
+class ModelUseDTO(BaseModel):
+    """Calls and tokens over some set of model calls (``cycles.llm_usage.UsageTotals``)."""
+
+    calls: int
+    failed_calls: int
+    prompt_tokens: int
+    completion_tokens: int
+    reasoning_tokens: int
+    duration_ms: float
+    #: Successful calls whose provider gave no figure for that kind of token.
+    unreported_prompt: int
+    unreported_completion: int
+    unreported_reasoning: int
+    #: Calls that used their whole output budget, and calls that wrote no text. A run recorded
+    #: before 2.11 counts none, so a zero over old runs says "none recorded".
+    ended_at_budget: int
+    wrote_nothing: int
+
+
+class CycleModelUseResponse(BaseModel):
+    cycle_id: str
+    cycle_kind: str
+    total: ModelUseDTO
+    #: Its runs with no record, a run still going among them: nothing of theirs is counted.
+    runs_without_a_record: list[str]
+    #: Tasks whose reply carried no usage.
+    tasks_unreported: int
+
+
+class CampaignModelUseResponse(BaseModel):
+    """What the Campaign's cycles used of the model, by task type and by cycle (#3536)."""
+
+    campaign_id: str
+    total: ModelUseDTO
+    by_task_type: dict[str, ModelUseDTO]
+    cycles: list[CycleModelUseResponse]
+
+
 class PackageMaterializedResponse(BaseModel):
     """The evidence package and digest a materialization stored (§14, #1710)."""
 
