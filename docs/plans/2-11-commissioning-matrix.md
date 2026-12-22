@@ -1,9 +1,10 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 11, 2026-12-21. Both halves: SquadOps's, with the worker's host read, and the
+**Status: DRAFT, revision 12, 2026-12-22. Both halves: SquadOps's, with the worker's host read, and the
 operator's, from its readings of 2026-12-16. Each of the gate's six items has its recommendation (§7).**
 The owner approved the gate's items 4 to 6 as written on 2026-12-21, and items 1 and 2 the same day after an outside
-review, with corrections. Item 3 waits for one ruling, on who may publish a release.
+review, with corrections. On 2026-12-22, after another, the owner approved item 3's release architecture, which was its
+one open ruling. One separate decision is left: who merges the crew's routine changes after graduation (§7).
 
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
   reading of its code for rows 7, 21 and 22, the two designs' paths, the held-out sweep, and the lanes' draft
@@ -33,6 +34,9 @@ review, with corrections. Item 3 waits for one ruling, on who may publish a rele
 
 - **Revision 9** (2026-12-21) takes the outside review of items 1 to 3 (§7). It gives item 3 a design of its own, in
   place of §7.1's table. Items 4 to 6 are unchanged.
+
+- **Revision 12** (2026-12-22) records the owner's rulings of that day (§7), and that #3642's fix is deployed and the
+  eight stored held-out plays are emptied.
 
 - **Revision 11** (2026-12-21) reads rows 6 and 23 again after #3644, and adds model use to §5's baselines. It corrects
   §5, which said the registry held no token counts. No ruling changes.
@@ -619,7 +623,7 @@ recommendation (the plan's §1).
 |---|---|---|---|
 | 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, twelve rows, and `docs/plans/2-11-worker-lifecycle-design.md` §5, thirteen rows. Both revised 2026-12-21 | **Approved** by the owner, 2026-12-21, each with one correction, made the same day |
 | 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, fifteen rows, revised 2026-12-21. It and the deploy route's design took the operator-repository lane's reading from the crew's side on 2026-12-10 | **Approved** by the owner, 2026-12-21, on two acceptance conditions |
-| 3 | The crew's identities on this repository, and main's protection | `docs/plans/2-11-change-control-design.md` §5, eleven rows, and §7.1 below | **Pending one ruling:** release authority (that design's §2.7). The lanes' own merges are ruled |
+| 3 | The crew's identities on this repository, and main's protection | `docs/plans/2-11-change-control-design.md` §5, twelve rows, and §7.1 below | **Release architecture approved** by the owner, 2026-12-22, which was the one correction it waited for. Its row 12, the crew's merges after graduation, is new and pending |
 | 4 | The scorecard's bounds | §7.2 below | **Approved** by the owner, 2026-12-21. Three bounds have no baseline yet |
 | 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | **Approved** by the owner, 2026-12-21. Both items it promotes closed on 2026-12-12 |
 | 6 | Size and cost against the owner's ceiling | §7.4 below, both halves | **Approved** by the owner, 2026-12-21, on the crew's figures. A provider's bill stays the owner's reading |
@@ -642,11 +646,26 @@ the packet at `be435471`):
 | "Approve the revised deploy and rollback design", with quiescence kept through the whole of a recovery and writers kept from reconnecting | `sips/proposed/SIP-Deploy-Route.md` §3.5 |
 | "Approve the worker lifecycle", with a fresh signed decision read immediately before a prepared revision starts | `docs/plans/2-11-worker-lifecycle-design.md` §2.2, tested in §2.5 |
 | "Approve held-out evaluation", with #3642 closed before exercise C's separation is accepted, and standalone evaluations shown to be no way round the limits | `docs/plans/2-11-held-out-evaluation-design.md` §4.6 and §5 |
-| "Change control remains pending one focused correction": who may tag, publish and manage releases | `docs/plans/2-11-change-control-design.md` §2.7. Its one decision is with the owner |
+| "Change control remains pending one focused correction": who may tag, publish and manage releases | `docs/plans/2-11-change-control-design.md` §2.7. Ruled on 2026-12-22 (below) |
 | Lanes may merge their own pull requests on unprotected paths, under separate identities, with every required check, until the handover. This doesn't pass to the operator's crew | That design's §5, row 3 |
 | A rollback that preserves the database needs no fresh authorization | The deploy route's §3.4, as it stands |
 | Exercise C's fresh set is written by the owner, or by an independent person the owner designates | The held-out design's §4.1, as it stands |
 
+**What the owner ruled on 2026-12-22** (revision 12; in the Spark session, after an outside review of the revised
+designs):
+
+| the ruling | what follows |
+|---|---|
+| Database recovery "accepted in principle, one correction required": no unauthorized write while the fence comes down, and every identity that can write accounted for | `sips/proposed/SIP-Deploy-Route.md` §3.5 and §4. **Made, and back for final review** |
+| The prepared worker revision "accepted with a clarification": the ten seconds that are left are documented, and a superseded worker gets no Studio work and goes promptly | `docs/plans/2-11-worker-lifecycle-design.md` §2.2, §2.5 and §2.7. **Made, and back for final review** |
+| The protected commissioning set "approved at design level", with its tests and the live sweep kept as acceptance requirements, in the order already set | `docs/plans/2-11-held-out-evaluation-design.md` §5 |
+| Official releases from a separate repository the owner controls. Publishing stays the owner's alone, after graduation too | `docs/plans/2-11-change-control-design.md` §2.7 |
+| Merging and publishing stay separate decisions | That design's §2.8 and row 12. **Pending** |
+| The full deployment of #3642's fix | Done the same day, with the readings on #3642 |
+| The removal of the eight stored held-out plays' content | Done the same day (the held-out design's §7) |
+| The read-only mount of the Campaign logs, with its conditions | #3536. Its pull request goes to an independent review before it merges |
+
+- **The deploy service's code also goes to an independent review before it merges** (the same ruling).
 - **"Proceed with the approved design groundwork."** Items 1 and 2 may be built, in the plan's order.
 - **"Repository and host settings still require my explicit authorization."** Each one is asked for when it is reached.
 
@@ -680,7 +699,7 @@ leaned on a fork, a code-owners file and a setting that lets workflows open pull
 | A crew pull request | The reviewing identity's approval and the owner's, on the exact commit |
 | A lane's pull request | The lane's to merge under its own identity until the handover, and the owner's approval on a protected path (ruled, 2026-12-21) |
 | Who may update main | The owner, and the lanes until the handover. No App of the operator's, no vendor's App and no workflow |
-| Who may tag and publish a release | **The owner alone.** Tags by a ruleset, and official releases from a repository only the owner can write to, because GitHub can't keep a release from an identity that can push a branch. **The owner's to rule** |
+| Who may tag and publish a release | **The owner alone.** Tags by a ruleset, and official releases from a repository only the owner can write to, because GitHub can't keep a release from an identity that can push a branch. **Ruled by the owner, 2026-12-22** |
 | Workflows opening pull requests | Off, as it is. #3526 is met by an issue and the crew's own identity |
 | Before anything changes here | The permissions and the refusals are shown on a scratch repository |
 
@@ -791,8 +810,8 @@ one closing analysis and no intervention:
   2026-10 and 2026-11.
 - **Exercise B's length has one precedent in the record, on a web product, and none on a played one** (§5).
 - **A new owner's grant is needed for isolation:** a client of the crew's holding `box:operate` (row 22).
-- **Held-out material is in three places it shouldn't rest:** a lane-readable directory on the box, a copy on the
-  worker's host, and three stored play requests.
+- **Held-out material is in two places it shouldn't rest:** a lane-readable directory on the box, and a copy on the
+  worker's host. The eight stored play requests that also held it were emptied on 2026-12-22.
 - **The worker has never run across a reboot of its host, and its service definition isn't loaded.**
 - **The 2.10 rehearsal's stored rounds show the last analysis reading the play before it** (#3557). It bears on
   the plan's §2: two of the repair fixes assume the repeat was real. Traced and fixed since: a refused play
