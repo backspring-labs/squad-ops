@@ -11,6 +11,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   running now and since when are at the top. `GET /api/v1/campaigns/{campaign}/model-use` gives the calls and tokens of
   every cycle the Campaign launched, by task type and by cycle. It is the sum the Campaign's token budget acts on, and
   it names each run it has no record of.
+- **A Campaign's reviewer reads its container logs without a shell** (#3536, SIP-0109 §24fg).
+  `GET /api/v1/campaigns/{campaign}/logs` lists them by cycle, and `…/logs/{cycle}/{container}` gives one. They need
+  `scenarios:review`, and refuse whoever implements or acted in the Campaign.
+  - `campaign_log_archive.py` now writes `var/campaign_logs/<campaign>/<cycle>/`, which the runtime API mounts read-only.
+    It leaves out every entry that names other work or a held-out evaluation, and every one that names nothing if
+    another cycle ran just then. It takes every credential out.
+  - The scan of a release's records also looks for GitHub tokens.
+  - `--open --follow` keeps every Campaign's logs, and `squadops-campaign-logs` is its host unit
+    (`install_host_unit.sh`).
+  - A deploy that runs before this has no `var/campaign_logs`. `rebuild_and_deploy.sh` and the bootstrap make it.
 - **A held-out play set is registered by digest and approved for one Campaign** (#3535, SIP-0113 §10ai).
   `squadops scenarios plays register`, `approve`, `list` and `ruled`, over `/api/v1/scenario-play-sets`. The scenarios
   are never sent. The owner's approval is of the files they give the command, names one Campaign of one exercise, and

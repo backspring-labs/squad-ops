@@ -53,7 +53,8 @@ goal must also be found there at least once (``goals_not_found_in_proposals``): 
 no goal where the proposal was shown them didn't search for what it claims.
 
 **Beyond the deploy,** ``--host-root`` walks a directory on the host with the same walker: the
-campaign's log archive (``var/campaigns/<campaign>/``), which a Release attaches.
+campaign's log archive (``var/campaign_logs/<campaign>/``), which its reviewer reads through the
+runtime API (#3536) and a Release attaches.
 """
 
 from __future__ import annotations
@@ -439,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         "--host-root",
         action="append",
         default=[],
-        help="a host directory to walk too: the campaign's log archive (var/campaigns/<campaign>)",
+        help="a host directory to walk too: the campaign's log archive (var/campaign_logs/<campaign>)",
     )
     p.add_argument(
         "--goals",

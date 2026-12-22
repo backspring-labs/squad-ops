@@ -33,13 +33,14 @@ campaign in success, §24ah) and every `policy` limit. Each limit is required, n
 (SIP-0109 §9.5). `max_cycles` counts every cycle the campaign launches: the calibration, each
 increment, each repair and each retry. The campaigns SquadOps runs to verify itself are tracked with
 their project: `examples/03_group_run/campaigns/` (its README states the rule, #1941). Its
-`shakeout-7.yaml` is a working example. A campaign's outputs (log windows, records) go under the main
-checkout's `var/campaigns/<campaign>/`, which is not tracked.
+`shakeout-7.yaml` is a working example. A campaign's records go under the main checkout's
+`var/campaigns/<campaign>/`, and its log windows under `var/campaign_logs/<campaign>/`. Neither is tracked.
 
 ```bash
 squadops campaigns create --file examples/<project>/campaigns/<name>.yaml --reason "<why>"
 squadops campaigns start <campaign_id> --reason "<why>"      # the calibration cycle launches
-python scripts/dev/campaign_log_archive.py <campaign_id> --follow   # beside it, until it closes
+python scripts/dev/campaign_log_archive.py <campaign_id> --follow   # beside it, until it closes; not needed
+                                                             # where the host unit runs (below)
 ```
 
 **A Campaign the operator should curate needs the owner's grant** (SIP-0115 Q41, §10c). On a Campaign that names a goal
@@ -75,9 +76,18 @@ version names its backlog item and carries the goal and expected results it is j
 
 **Start the log archive with the campaign** (#1710). The containers' logs are the triage
 evidence, and the next rebuild destroys them. The archive keeps each cycle's window under
-`var/campaigns/<campaign_id>/logs/<cycle_id>/`, with a manifest naming its window, each file's
+`var/campaign_logs/<campaign_id>/<cycle_id>/`, with a manifest naming its window, each file's
 sha256, and any window already lost to a rebuild. A run's revision forms do not depend on it: they
 are kept on the run's summary and carried in the evidence package.
+
+- **The host unit does this for every campaign,** once it is installed on the box:
+  `scripts/dev/ops/install_host_unit.sh squadops-campaign-logs` (it needs sudo). Without it, somebody with a shell on
+  the box starts the archive beside each campaign, as above.
+- **The campaign's reviewer reads the logs without a shell** (#3536): `GET /api/v1/campaigns/{campaign}/logs` lists
+  them, and `…/logs/{cycle}/{container}` gives one. It needs `scenarios:review`, and refuses whoever acted in the
+  campaign.
+- **They hold the campaign's own lines, with every credential taken out.** When the script finds one in a log, it says
+  so and names where the value came from. Rotate it (`credential_rotation.md`), and fix what logged it.
 
 ---
 

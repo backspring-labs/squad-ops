@@ -218,6 +218,9 @@ start_docker_services() {
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
         info "[dry-run] docker compose up -d"
     else
+        # #3536: mounted read-only by the runtime API. Docker makes a missing one as root, and the
+        # host's log archive then can't write to it.
+        mkdir -p var/campaign_logs
         docker compose up -d
     fi
 }

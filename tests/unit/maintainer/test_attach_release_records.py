@@ -26,6 +26,7 @@ _spec = importlib.util.spec_from_file_location("attach_release_records", _SCRIPT
 attach = importlib.util.module_from_spec(_spec)
 sys.modules["attach_release_records"] = attach
 _spec.loader.exec_module(attach)
+deploy_secrets = sys.modules["deploy_secrets"]  # the module the script reads the list from
 
 _DB_PASSWORD = "s3cret-db-pass"
 #: An invented held-out suite's step value and goal: never a real suite's (#2830).
@@ -84,7 +85,7 @@ def box(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(attach, "main_checkout", lambda _p: main)
     # The box's own TensorFold key is never read by a test: absent unless a test writes it.
-    monkeypatch.setattr(attach, "TENSORFOLD_KEY", tmp_path / "tensorfold" / "api_key")
+    monkeypatch.setattr(deploy_secrets, "TENSORFOLD_KEY", tmp_path / "tensorfold" / "api_key")
     _suite(tmp_path / "heldout" / "suite.yaml")
     return main
 
@@ -258,7 +259,7 @@ def test_env_values_are_scanned_only_for_secret_names_and_never_for_references()
         ("POSTGRES_PASSWORD", "hunter22"),
         ("SQUADOPS__LANGFUSE__PUBLIC_KEY", "pk-lf-abc"),
     ]
-    assert [s.source for s in attach._env_secrets(pairs, "env")] == [
+    assert [s.source for s in deploy_secrets._env_secrets(pairs, "env")] == [
         "env POSTGRES_PASSWORD",
         "env SQUADOPS__LANGFUSE__PUBLIC_KEY",
     ]
@@ -305,13 +306,13 @@ def campaigns(box, monkeypatch):
             }
         ),
     )
-    runs = box / "var" / "campaigns"
-    _write(runs / "cmp_line" / "logs" / "cyc_1" / "runtime-api.log", "a window\n")
+    runs, logs = box / "var" / "campaigns", box / "var" / "campaign_logs"
+    _write(logs / "cmp_line" / "cyc_1" / "squadops-neo.log", "a window\n")
     _write(runs / "cmp_line" / "proofs" / "1802-live-lease-proof.log", "5 of 5\n")
     _write(runs / "cmp_line.archive.log", "cyc_1: 10 bytes\n")
     _write(runs / "cmp_prior" / "logs" / "x.log", "an earlier line's\n")
     _write(runs / "cmp_next" / "logs" / "x.log", "a later line's\n")
-    _write(runs / "cmp_operator" / "logs" / "y.log", "an operator's own\n")
+    _write(logs / "cmp_operator" / "cyc_9" / "squadops-neo.log", "an operator's own\n")
     window = (datetime.fromisoformat(_SINCE), datetime.fromisoformat(_UNTIL))
     monkeypatch.setattr(attach, "tag_window", lambda _main, _tag: window)
     return box
@@ -336,9 +337,9 @@ def test_the_lines_campaigns_are_carried_and_every_other_is_left_and_named(
 
     with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
         names = sorted(n.removeprefix("squadops-1.8.1-records/") for n in tar.getnames())
-    assert [n for n in names if n.startswith("var/campaigns/")] == [
+    assert [n for n in names if n.startswith("var/campaign")] == [
+        "var/campaign_logs/cmp_line/cyc_1/squadops-neo.log",
         "var/campaigns/cmp_line.archive.log",
-        "var/campaigns/cmp_line/logs/cyc_1/runtime-api.log",
         "var/campaigns/cmp_line/proofs/1802-live-lease-proof.log",
     ]
     package = yaml.safe_load((campaigns / "site/content/releases/v1.8.1/package.yaml").read_text())
@@ -355,13 +356,14 @@ def test_a_credential_in_a_campaigns_log_refuses_the_upload(
     """Bug this catches: the campaigns' log windows (container logs, the likeliest place for a
     token) added to a public tarball outside the scan."""
     jwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.c2lnbmF0dXJlLXZhbHVl"
-    _write(campaigns / "var/campaigns/cmp_line/logs/cyc_1/runtime-api.log", f"ok\nBearer {jwt}\n")
+    log = "var/campaign_logs/cmp_line/cyc_1/squadops-neo.log"
+    _write(campaigns / log, f"ok\nBearer {jwt}\n")
     monkeypatch.setattr(attach.subprocess, "run", lambda *a, **k: pytest.fail("uploaded"))
 
     assert _run(campaigns, tmp_path, "--upload", "--expect-sha256", "any") == 1
 
     out = capsys.readouterr().out
-    assert "var/campaigns/cmp_line/logs/cyc_1/runtime-api.log:2  jwt" in out
+    assert f"{log}:2  jwt" in out
     assert jwt not in out
 
 

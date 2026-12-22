@@ -171,6 +171,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a plan whose every proposal failed is not the tier's: its fifth condition, `squad_authored`, fails on it and on merge decisions it can't read (§24ff) | **shipped** | 2.11 (PR #3626; closes #3618) |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
 | a cycle cancelled between workloads records `cycle_cancelled`, and a Campaign isn't told it (§24ey) | **shipped** | 2.11 (PR #3567, closing #3265) |
+| a Campaign's container logs read by its reviewer through the runtime API: the archive holds the Campaign's own lines with every credential taken out, and the runtime mounts it read-only (§24fg) | **shipped** | 2.11 (PR #PRNUM; refs #3536) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -8797,3 +8798,54 @@ replay's reading of Luau specs (`run_authoring_replay.py`) names no footprint an
 holds, and the pass-through now approves less: neither approves a plan every proposal failed for.
 
 **Who ruled.** The owner, 2026-12-13, in the MacBook lane's session ("Good with your recommendations", answering #3618).
+
+### 24fg. A Campaign's reviewer reads its container logs, and they hold that Campaign's lines only (2026-12-22, §14, §24ak; SIP-0113 §10ah; #3536; the owner's approval)
+
+**What was missing.** §24ak keeps each cycle's log windows on the box, and only a shell read them. A Campaign's
+independent reviewer has no shell there, so a diagnosis could not cite a log.
+
+**What changes.**
+- **Two reads.** `GET /api/v1/campaigns/{campaign}/logs` lists each of the Campaign's cycles with its archived logs, and
+  names each cycle that has none. `…/logs/{cycle}/{container}` gives one log as text.
+- **Who reads them.** They need `scenarios:review`, which the owner's role and `outcome-reviewer` hold. A token that also
+  carries a role that implements is refused, and so is a reviewer that acted in the Campaign (SIP-0113 §10ah). Each read
+  is audited, and so are those two refusals. A token without the scope gets the API's plain 403, which no route audits
+  (#3665). The triage role is one of these: a log can repeat what a role that implements must not see.
+- **Which logs.** The registry says which cycles are the Campaign's. The folders don't, and neither does the caller. A
+  container is found only by the name the cycle's manifest gives it.
+- **The archive is written ready to be served,** in a directory of its own (`var/campaign_logs/<campaign>/<cycle>/`):
+  - **Only the Campaign's own lines.** A window is a span of time, so a container's log for it also holds whatever else
+    was written then. What an entry names decides:
+    - an entry that names another Campaign, cycle, run, play or Project is left out. So is one about a held-out
+      evaluation, whichever Campaign it is of. A task's id names its run, by the run's first eight digits;
+    - one that names only an artifact or a proposal is kept when it is the Campaign's;
+    - one that names nothing is kept only when no other cycle ran at that moment. 99% of the agents' entries name
+      nothing, so leaving them all out would leave no log.
+  - **No credential.** Every value the deploy holds is replaced, as it is or as a URL or JSON holds it. So is every
+    string that has a credential's shape or stands beside its name. A private key goes whole, not its header alone. When
+    the deploy's list can't be read, nothing is written.
+  - The manifest counts both, by file, and the list shows the counts.
+- **The runtime mounts that directory, and only that one, read-only.** It has no Docker socket and no view of the host's
+  logs. It serves a file only when its sha256 is the manifest's, and it follows no link.
+- **One service can keep every Campaign's logs** (`infra/systemd/squadops-campaign-logs.service`), in place of a script
+  started beside each one. Installing it on a box is that box's owner's.
+
+**Measured on 2026-12-22,** over the 118 windows of 43 Campaigns the deploy had kept (826 files, 12.8 MB). 12,549 entries
+were left out and 108,485 kept. All but 208 of those left out were the runtime API's, most of them the access lines of
+whoever was reading other Campaigns. No credential was in them. In 481 windows, no two cycles ran at once: what a
+neighbouring cycle wrote was in the two minutes kept at each end of a window, and nowhere else. A second reading, by
+rules that share nothing with the archive's, found no other work's id, no other Project's name and no credential.
+
+**What it doesn't do.**
+- Work that is no cycle, such as a chat, isn't known to the rule for an entry that names nothing. A chat's entries can
+  be among the Campaign's. They hold the event's name, and no word of the chat.
+- A reviewer isn't assigned to a Campaign. Whoever holds the role may read any Campaign it didn't act in, as with
+  held-out evidence (SIP-0113 §10ah).
+- A credential of no known shape that the deploy doesn't hold is not recognised.
+- The logs kept before this, under `var/campaigns/<campaign>/logs/`, are as the containers wrote them. They stay on the
+  box and are not served.
+- A cycle no Campaign launched has no such read, because a reviewer is admitted for a Campaign.
+
+**Who ruled.** The owner approved the mount on 2026-12-22, with these conditions: least-privilege access,
+reviewer-only authorization, Campaign-scoped access, credential protection and held-out separation, no Docker socket, no
+general access to the host's logs, and an independent review before the merge.

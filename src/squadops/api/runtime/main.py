@@ -41,7 +41,7 @@ from squadops.api.routes.agent_status import router as agent_status_router
 from squadops.api.routes.assignments import router as assignments_router
 from squadops.api.routes.auth import router as auth_router
 from squadops.api.routes.box import router as box_router
-from squadops.api.routes.campaigns import campaigns_router
+from squadops.api.routes.campaigns import campaign_logs_router, campaigns_router
 from squadops.api.routes.chat import agents_router as chat_agents_router
 from squadops.api.routes.chat import chat_router
 from squadops.api.routes.cycles import (
@@ -183,6 +183,7 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(cycle_tasks_router)  # #3536: what a cycle ran, and is running
     app.include_router(plays_router)  # #3536: a cycle's plays, for a reader
     app.include_router(campaigns_router)  # SIP-0109 §13
+    app.include_router(campaign_logs_router)  # §24fg (#3536): the containers' logs, for a reviewer
     app.include_router(profiles_router)
     app.include_router(artifacts_router)
     app.include_router(cycle_request_profiles_router)  # SIP-0074
@@ -496,6 +497,7 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
     """
     from adapters.cycles.factory import (
         create_artifact_vault,
+        create_campaign_logs,
         create_campaign_registry,
         create_cycle_registry,
         create_deploy_registry,
@@ -865,6 +867,8 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
     state.cycle_registry = cycle_registry
     state.deploy_registry = deploy_registry
     state.campaign_registry = campaign_registry
+    if config.cycles.campaign_logs_dir is not None:
+        state.campaign_logs = create_campaign_logs(config.cycles.campaign_logs_dir)
     state.intervention_ledger = intervention_ledger
     state.sandbox_client = sandbox_client
     state.scenario_store = scenario_store

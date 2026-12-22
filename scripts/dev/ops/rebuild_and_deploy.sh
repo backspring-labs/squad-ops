@@ -211,6 +211,10 @@ if ! ensure_deploy_credentials; then
     exit 1
 fi
 
+# #3536: the runtime API mounts this one read-only. Docker makes a missing mount's directory as
+# root, and the host's log archive then can't write to it.
+mkdir -p var/campaign_logs
+
 # Step 1: Check the engine (external service)
 echo ""
 echo -e "${BLUE}📊 Step 1: Checking infrastructure prerequisites...${NC}"

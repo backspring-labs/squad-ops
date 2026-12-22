@@ -434,6 +434,38 @@ class CampaignModelUseResponse(BaseModel):
     cycles: list[CycleModelUseResponse]
 
 
+class ArchivedLogResponse(BaseModel):
+    """One container's log for one cycle's window, by its size and digest."""
+
+    service: str
+    bytes: int
+    sha256: str
+    #: The container was recreated after the window opened, so its earlier lines are gone.
+    lost: bool
+    #: Entries left out: they name other work, or name nothing and another cycle ran just then.
+    left_out: int
+    credentials_removed: int
+
+
+class LogWindowResponse(BaseModel):
+    cycle_id: str
+    since: datetime
+    until: datetime | None
+    ended: bool
+    archived_at: datetime
+    logs: list[ArchivedLogResponse]
+
+
+class CampaignLogsResponse(BaseModel):
+    """The archived container logs of a Campaign's cycles (#3536), and the cycles with none."""
+
+    campaign_id: str
+    windows: list[LogWindowResponse]
+    not_archived: list[str]
+    #: Cycles whose window is there and isn't one the archive writes today.
+    unreadable: list[str]
+
+
 class PackageMaterializedResponse(BaseModel):
     """The evidence package and digest a materialization stored (§14, #1710)."""
 
