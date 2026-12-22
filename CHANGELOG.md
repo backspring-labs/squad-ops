@@ -218,6 +218,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - The platform's health reads Prefect with the key. A refused key reads `offline` and says so.
   - The integration tests no longer use a deploy's Redis: one that asks for a password is left alone, and they start
     their own.
+- **A deploy says it is complete only when what it started is healthy** (#3653). `rebuild_and_deploy.sh` ended
+  "complete" with exit 0 when the rebuilt runtime API or console never became healthy: it started each and read neither.
+  - It now waits for each, and reads everything it started once more at its end: the runtime API, the console, the
+    agents and the sandbox service. One that isn't healthy fails the deploy, which names it and shows the end of its log.
+  - One that crashed after it was started fails the deploy too. It can come back and read as healthy.
+  - The other services are still deployed, and the deploy is still recorded, as after a failed build.
+- **A setting that is refused is named in the log, and no value is printed** (#3653). The error printed the settings
+  around it as well, which could hold a password or a token.
 - **The evaluator image runs Node 24, and an install whose packages exclude its Node fails the build** (#3630). The
   base ran Node 20, which reached its end of life on 2026-04-30, and five of the lock's packages declare a later one
   (Lighthouse 13.5 `>=22.19`; `@axe-core/puppeteer`, `puppeteer-core`, `puppeteer` and `@puppeteer/browsers`
