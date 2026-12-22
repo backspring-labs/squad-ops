@@ -5,6 +5,9 @@ operator's, from its readings of 2026-12-16. Each of the gate's six items has it
 The owner approved the gate's items 4 to 6 as written on 2026-12-21, and items 1 and 2 the same day after an outside
 review, with corrections. Item 3 waits for one ruling, on who may publish a release.
 
+- **Pointers updated 2026-12-22,** with no new revision: the backlog reconciliation for the handover folded
+  #3548 into #3526 (row 25) and closed #3581 (row 22). No reading, recommendation or ruling changed.
+
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
   reading of its code for rows 7, 21 and 22, the two designs' paths, the held-out sweep, and the lanes' draft
   recommendations for the gate's items 3 to 5.
@@ -108,7 +111,7 @@ read-only limits forbade, and is not called working; **not certified** is a gran
 | 22 | Budget and resource enforcement | SquadOps | **Yes**: a counted window is a habit | C | #3541, #3530 (closed) | foundation | partial |
 | 23 | Campaign evidence access | SquadOps | **Yes** | Graduation; C first | #3536 | foundation | partial |
 | 24 | Durable recovery of the crew's context | the operator's | Not yet shown | B | none on this side | guided | partial |
-| 25 | Dependency maintenance | SquadOps | **Yes** | Graduation | #3526, #3548 | foundation | not verified |
+| 25 | Dependency maintenance | SquadOps | **Yes** | Graduation | #3526 (holds #3548) | foundation | not verified |
 
 **Counted on 2026-12-10:** 5 rows are at the independent stage, 5 are guided and 15 are at foundation. 18 of the 25
 need a lane today for at least part of the operation.
@@ -471,7 +474,7 @@ remediation, #3532.
 | Needs a lane today | **Yes.** A busy engine still counts as quiet (SIP-0109 §24cu), so nothing keeps another client off the engine while a counted Campaign runs. The window has been kept by a lane asking |
 | Live reading | 200 on the lease's reading as the supervisor. Taking it isn't probed |
 | Remediation | #3541 (isolation enforced), #3530 (two runbooks say something enforces it). **Found here:** the crew's roles hold no scope that takes the lease, so "the lease is the interface both will use" needs a role granted `box:operate`, which is the owner's to grant. The operator-repository lane proposes a new client for it, apart from its three. The crew's side has its own part under this row too: its admission and transition checks |
-| The disk floor (#3581) | 150 GB free. `squadops doctor local-spark --check disk` fails under it and names what holds the space, and `/health/host` reports it. **Recommended: reported, not refused.** A launch under the floor goes ahead. The floor is a margin a Campaign's own writes don't cross, and what restores it (removing a model checkpoint) is the owner's, so a refusal would stop every Campaign on a decision no crew can make. The procedure is `docs/ops/host_disk.md` |
+| The disk floor (#3581, closed 2026-12-22) | 150 GB free. `squadops doctor local-spark --check disk` fails under it and names what holds the space, and `/health/host` reports it. **Recommended: reported, not refused.** A launch under the floor goes ahead. The floor is a margin a Campaign's own writes don't cross, and what restores it (removing a model checkpoint) is the owner's, so a refusal would stop every Campaign on a decision no crew can make. The procedure is `docs/ops/host_disk.md` |
 | Closed when | During exercise C, a request to the engine from a client outside the counted Campaign is refused or held, and the record shows it |
 | Blocks | C |
 | Accountable | The Spark lane; the owner (the grant) |
@@ -521,12 +524,12 @@ remediation, #3532.
 | Identity | Write access, to open and merge the refresh |
 | Needs a lane today | **Yes.** The refresh is taken when a lane remembers. The evaluator's lock is never refreshed. Nobody is named as the audit's reader |
 | Live reading | The refresh of 2026-12-07 is open as a pull request a lane opened by hand, green, unmerged: 32 pins. `requirements/audit-ignore.txt` accepts no advisory |
-| Remediation | #3526, #3548 |
+| Remediation | #3526, which holds #3548's parts since 2026-12-22 |
 | Closed when | The crew takes one weekly refresh from its branch to a merged pull request |
 | Blocks | Graduation |
 | Accountable | The Spark lane (the workflow); the crew (taking it) |
 | Stage | Foundation |
-| Operator side | **Not verified.** The engineering lead's App listed this repository's nine registered workflows, its eight files and `_genlock`, with `deps-refresh.yml` among them (as corrected on the comment, 2026-12-20). No refresh run, branch or audit-reader evidence was read on the operator's side. Gap: #3526 and #3548 |
+| Operator side | **Not verified.** The engineering lead's App listed this repository's nine registered workflows, its eight files and `_genlock`, with `deps-refresh.yml` among them (as corrected on the comment, 2026-12-20). No refresh run, branch or audit-reader evidence was read on the operator's side. Gap: #3526, which holds #3548's parts |
 | Since revision 5 | An advisory in the evaluator's npm lock (GHSA-rfgr-cjwv-66j6) turned main's audit red, and a lane fixed it (#3629, 2026-12-16). The evaluator moved to Node 24, an install whose packages exclude its Node fails, and CI runs its tests on that Node (#3632, #3633). Node 20 remains in the console's build, the dev, qa and sandbox images, and CI (#3631). The rules are `docs/ops/ENGINEERING_RUNBOOK.md` §10 (#3599). **Read on 2026-12-20:** the refresh of 2026-12-07 merged on 2026-12-11 (#3527), the refresh of 2026-12-15 is a branch with no pull request, and `requirements/audit-ignore.txt` accepts no advisory |
 
 ## 5. Baselines for the scorecard's bounds
