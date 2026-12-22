@@ -3108,6 +3108,9 @@ that a recovery backup was in place. All three held.
 - No other table held their words (101 searched), and the other 521 stored plays are unchanged.
 - **The first run left three ids that describe what they check.** Those three were played before there was a rule for ids.
   The removal takes the id too now, and leaves the digest in its place.
+- **The second run left words of those ids in names.** A play was queued under a name its operator gave it, and those
+  three were named after their scenarios. Reading the eight back found it. The removal now replaces those names with the
+  play's own operation id. A play that an evaluation owns keeps its names: the runtime makes them from codes.
 - **Restoring an older backup brings the content back,** so the removal is a step of every restore
   (`docs/ops/database_restore.md` §5). No copy of the content is kept, and the backups that hold it expire as they
   always do.
