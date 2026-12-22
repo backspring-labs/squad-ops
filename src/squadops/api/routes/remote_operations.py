@@ -13,6 +13,8 @@ runs the operation. These routes are how the one's request reaches the other's q
 Every route needs ``operations:request``, which the agent role alone holds. A worker's role
 doesn't, so a worker can't queue work for itself, and no person's role does.
 
+A person reads a cycle's plays under the cycle (``routes/cycles/plays.py``, #3536).
+
 **Only the task's current send** (R5.6). A request names its task and the send of it (the
 dispatch id the runtime minted, #2932). Every route answers only while that send is the one the
 runtime's reply router is waiting on for the task. One client identity serves all of the squad's

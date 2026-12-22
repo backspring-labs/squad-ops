@@ -34,6 +34,7 @@ from squadops.remote_execution.workers import (
     Fence,
     LeaseReading,
     OperationOwner,
+    OperationSummary,
     QueuedOperation,
     RecordedRefusal,
     ResultReading,
@@ -101,6 +102,13 @@ class WorkerRegistryTransaction(ABC):
     async def unsettled_operations_owned(self, key: str, value: str) -> list[QueuedOperation]:
         """Every operation with no result yet whose origin's ``key`` reads ``value``, oldest
         first (#3236). ``key`` is one of ``workers.OWNER_KEYS``."""
+
+    @abstractmethod
+    async def operations_owned(
+        self, key: str, value: str, *, limit: int, offset: int
+    ) -> list[OperationSummary]:
+        """A page of every operation whose origin's ``key`` reads ``value``, newest first, each
+        without its files or its evidence's content (#3536)."""
 
     @abstractmethod
     async def owner_cancelled_at(self, key: str, value: str) -> datetime | None:

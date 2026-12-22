@@ -14,6 +14,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from adapters.auth.keycloak.authz_adapter import KeycloakAuthzAdapter
 from adapters.remote_execution.memory_worker_registry_store import MemoryWorkerRegistryStore
 from squadops.api.error_handlers import register_domain_error_handlers
+from squadops.api.routes.cycles.plays import router as plays_router
 from squadops.api.routes.remote_operations import router as remote_operations_router
 from squadops.api.routes.worker_readings import router as readings_router
 from squadops.api.routes.workers import router
@@ -21,6 +22,9 @@ from squadops.auth.models import Identity, IdentityType, Role, scopes_for_roles
 from squadops.cycles.models import CycleNotFoundError
 from squadops.remote_execution.registry import WorkerRegistry
 from tests.unit.remote_execution.registry_contract import Clock, queue, request
+
+#: The Project every cycle the world holds belongs to.
+PROJECT = "prj_1"
 
 REGISTRATION = {
     "worker_id": "macbook",
@@ -60,7 +64,9 @@ class _Cycles:
     async def get_cycle(self, cycle_id: str):
         if cycle_id not in self._held:
             raise CycleNotFoundError(f"Cycle not found: {cycle_id}")
-        return SimpleNamespace(cycle_id=cycle_id, campaign_id=self._held[cycle_id])
+        return SimpleNamespace(
+            cycle_id=cycle_id, project_id=PROJECT, campaign_id=self._held[cycle_id]
+        )
 
 
 class World:
@@ -86,6 +92,7 @@ class World:
         app.include_router(router)
         app.include_router(remote_operations_router)
         app.include_router(readings_router)
+        app.include_router(plays_router)
         register_domain_error_handlers(app)
         app.state.worker_registry = self.registry if registry else None
         #: The cycles the runtime holds, each with its Campaign or ``None`` (#3236): the create

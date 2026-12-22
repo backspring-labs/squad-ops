@@ -50,6 +50,7 @@ from squadops.api.routes.cycles import (
     cycles_router,
     goal_sets_router,
     models_router,
+    plays_router,
     profiles_router,
     projects_router,
     runs_router,
@@ -172,6 +173,7 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(goal_sets_router)  # SIP-0115 §8.1 (#2884): a Project's goal set
     app.include_router(cycles_router)
     app.include_router(runs_router)
+    app.include_router(plays_router)  # #3536: a cycle's plays, for a reader
     app.include_router(campaigns_router)  # SIP-0109 §13
     app.include_router(profiles_router)
     app.include_router(artifacts_router)

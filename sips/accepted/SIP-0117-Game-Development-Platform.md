@@ -233,6 +233,7 @@ phases are in its own ledger.
 | A played failure that repeats is repaired again until the attempt cap, not ended as a plan defect (R5.54) | **shipped** | 2.11 (PR #3556, closing #3520) |
 | A refused play repair's own play is stored, and shown to the next round (R5.56) | **shipped** | 2.11 (PR #3561, closing #3557) |
 | A text value carries what it read at each state, redacted for the player's account and display names, and shown to the proposer by state (R5.57; #3480's first part) | **shipped** | 2.11 (PR #3616; #3480 stays open for its second and third parts) |
+| A cycle's plays are readable by a person and by the triage role: a list, one play with its result and every claim of it, and each evidence item (R5.58; #3536's first part) | **shipped** | 2.11 (PR #@PR@; #3536 stays open for the logs and a run's current task) |
 | The Studio worker runs under its service definition and follows a deploy, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; its R5 amendment is written where it is built) | **placed** | 2.11, #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
@@ -4500,3 +4501,31 @@ within its budget. The map itself is the product's and stays on the Mac.
 
 **Who ruled.** The owner: #3480's placement in the 2.11 plan (§3, P1, adopted 2026-12-10), and the build (2026-12-13, in
 the MacBook lane's session).
+
+## R5.58 A cycle's plays are readable without a shell (#3536 part 1, 2026-12-21; R5.6, R5.7)
+
+**What was found (the 2.11 gap assessment, rows 6 and 23).** What a play returned was served to the agent that waits
+on it, and only while it waits (R5.6). R5.7's read surface shows a worker and what it holds. So every diagnosis of a
+failed or stalled play read the operation's row from a shell on the deploy's box.
+
+**What changes.** Three reads under the cycle, `GET /api/v1/projects/{project}/cycles/{cycle}/remote-operations`:
+- **the list**, newest first and paged, each play with its state, status, reason and how many assertions had each
+  outcome;
+- **one play** (`/{operation_id}`): its scenario, every claim of it and by which worker, every refused result, and its
+  result: each assertion's expected and observed value, the script errors, and its evidence by name, size and digest;
+- **one evidence item** (`/{operation_id}/evidence/{name}`), as bytes. A screenshot is served as the picture.
+
+They need `cycles:read`, as the cycle's artifacts do. R5.6's routes and their scope are unchanged.
+
+**Held-out plays stay out of reach.** The cycle is read first, under its Project, and a play another owner asked for is
+not found. An owner's name is no authority: 131 of the 529 plays stored on 2026-12-21 were queued by a lane's tool
+under a name no cycle has, held-out ones among them. A held-out evaluation belongs to no cycle (SIP-0113 §10ag), so
+none is reachable here, in the list or by its id. The candidate's files, the lease and the session ids aren't served.
+
+**Read against the stored plays (2026-12-21).** For each of the 58 cycles the runtime holds with a play, the list was
+compared with the whole rows: 313 plays, none different. The slowest list took 0.08 seconds, under the registry's lock.
+
+**Tests.** `tests/unit/api/test_play_reading_routes.py` enters at the routes, as the triage role.
+`tests/unit/remote_execution/registry_contract.py` holds the memory and Postgres stores to one answer.
+
+**Not built here:** a container's log and a run's current task. #3536 stays open for them.

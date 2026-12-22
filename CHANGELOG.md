@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A cycle's plays are readable without a shell** (#3536's first part, SIP-0117 R5.58).
+  `GET /api/v1/projects/{project}/cycles/{cycle}/remote-operations` lists them, `…/{operation}` gives one with its
+  scenario, every claim of it and its result, and `…/{operation}/evidence/{name}` gives an evidence item's bytes. They
+  need `cycles:read`, which the triage role holds. A play that no cycle of the Project owns isn't found, so a held-out
+  play is never served.
 - **A procedure restores a backup into the deploy** (#3582): `docs/ops/database_restore.md`. The nightly backup was
   proven restorable into a scratch database, and nothing said how one goes back in service. The page says:
   - that a restore is the owner's word each time;

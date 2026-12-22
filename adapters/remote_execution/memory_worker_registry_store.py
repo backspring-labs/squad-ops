@@ -13,6 +13,7 @@ from squadops.ports.remote_execution import WorkerRegistryStorePort, WorkerRegis
 from squadops.remote_execution.workers import (
     Attempt,
     OperationState,
+    OperationSummary,
     QueuedOperation,
     RecordedRefusal,
     ServedOperation,
@@ -104,6 +105,13 @@ class _MemoryTransaction(WorkerRegistryTransaction):
             if o.origin.get(key) == value and o.state is not OperationState.SETTLED
         ]
         return sorted(owned, key=lambda o: (o.created_at, o.operation_id))
+
+    async def operations_owned(
+        self, key: str, value: str, *, limit: int, offset: int
+    ) -> list[OperationSummary]:
+        owned = [o for o in self._rows.operations.values() if o.origin.get(key) == value]
+        owned.sort(key=lambda o: (o.created_at, o.operation_id), reverse=True)
+        return [OperationSummary.of(o) for o in owned[offset : offset + limit]]
 
     async def owner_cancelled_at(self, key: str, value: str) -> datetime | None:
         return self._rows.cancelled_owners.get((key, value))
