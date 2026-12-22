@@ -19,6 +19,7 @@ squadops cycles create agent_chess \
   --request-profile examples/05_agent_chess/pcr.yaml
 
 # Monitor via Prefect UI at http://localhost:4200
+# (any user name; the password is SQUADOPS_PREFECT_API_KEY in .env)
 ```
 
 ## What to Observe

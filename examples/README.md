@@ -24,6 +24,7 @@ squadops cycles create <project_name> \
   --request-profile examples/<number>_<name>/pcr.yaml
 
 # 4. Monitor progress in Prefect UI
+#    (any user name; the password is SQUADOPS_PREFECT_API_KEY in .env)
 open http://localhost:4200
 ```
 

@@ -663,3 +663,14 @@ a failed or cancelled run, and read a paused one as completed: it gated it, reje
 and cancelled it with each framing re-roll, so `runs resume` had nothing to re-enter. A paused run
 now ends the sequence uncancelled, as `run_paused`. *Lives in:* `STOP_REASON_FOR_UNCOMPLETED_RUN`
 (`src/squadops/cycles/cycle_end.py`).
+
+## 65. Prefect's credential check is ours, and runs in Prefect's own process
+
+The stack's Prefect is 2.14, whose server has no credential to ask for: it answered whoever reached it with every
+task's log lines (#3642). So `infra/prefect/require_credential.py` wraps the server's own application, and one uvicorn
+serves the pair. A proxy beside the server is the usual shape, and it would leave the server's container address open:
+every account on the host reaches that address, whether or not a port is published.
+
+**It goes when the server moves to Prefect 3,** which asks for a credential itself (`PREFECT_SERVER_API_AUTH_STRING`).
+The move then replaces the module, its mount and the compose command, and keeps the secret. *Lives in:*
+`infra/prefect/require_credential.py`, `PrefectConfig.request_headers`.

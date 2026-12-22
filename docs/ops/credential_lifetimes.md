@@ -54,6 +54,8 @@ value gets after a rotation that missed it.
 | `KEYCLOAK_DB_PASSWORD` | Keycloak | The same refusal, for `keycloak`; Keycloak doesn't start, and every sign-in and every grant fails with it |
 | `LANGFUSE_DB_PASSWORD` | Langfuse | The same refusal, for `langfuse`; Langfuse doesn't start, and traces stop arriving |
 | `RABBITMQ_PASSWORD` | The runtime API and every agent | RabbitMQ refuses the login (`ACCESS_REFUSED`). An agent shows `unhealthy` within a minute |
+| `REDIS_PASSWORD` | Redis, the runtime API, every agent and the console | Redis refuses the login (`WRONGPASS`). An agent can't read a task's delivery record, so it fails a redelivered task unrun. The console keeps its sessions in memory, and its log says so. The platform's health reads Redis `offline` |
+| `SQUADOPS_PREFECT_API_KEY` | Prefect, the runtime API and every agent. A person needs it to open Prefect's page | Prefect answers `401`. Runs go on, and Prefect's page and task logs stop filling. The platform's health reads Prefect `offline`, "Prefect refused this deploy's key" |
 | `KEYCLOAK_ADMIN_PASSWORD` | The realm sync and the rotation's own steps | Keycloak answers the sign-in `401 invalid_grant`; the sync stops and says so |
 | `SQUADOPS_AGENT_CLIENT_SECRET` | Every agent container | The identity provider answers the agent's grant `401 unauthorized_client`. The agent shows `unhealthy` within a minute, and the runtime API's log names the refused grant |
 | `SQUADOPS_RUNTIME_CLIENT_SECRET` | The runtime API | The same refusal of the runtime's own grant; its calls under its service identity fail |

@@ -1,0 +1,45 @@
+# #3642: Prefect and Redis answer only a caller that presents the deploy's credential.
+checks:
+  - id: "3642-runtime"
+    what: Prefect and Redis refuse a caller with no credential, and answer the one the runtime loads
+    container: squadops-runtime-api
+    code: &asks_both_with_and_without |
+      import urllib.error
+      import urllib.request
+      from urllib.parse import urlsplit
+      import redis
+      from squadops.bootstrap.secrets import secret_provider_for
+      from squadops.config.loader import load_config
+      config = load_config(secret_provider_factory=secret_provider_for)
+      address = urlsplit(config.comms.redis.url)
+      def prefect(headers):
+          request = urllib.request.Request(config.prefect.api_url + "/version", headers=headers)
+          try:
+              return urllib.request.urlopen(request, timeout=10).status
+          except urllib.error.HTTPError as refused:
+              return refused.code
+      def answers(client):
+          try:
+              return client.ping()
+          except redis.AuthenticationError:
+              return "refused"
+      print(
+          prefect({}),
+          prefect(config.prefect.request_headers()),
+          answers(redis.Redis(host=address.hostname, port=address.port)),
+          answers(redis.from_url(config.comms.redis.url)),
+      )
+    expect: "401 200 refused True"
+  - id: "3642-agent"
+    what: Prefect and Redis refuse a caller with no credential, and answer the one an agent loads
+    container: squadops-neo
+    code: *asks_both_with_and_without
+    expect: "401 200 refused True"
+  - id: "3642-console-sessions"
+    what: the console's own Redis address is answered, so its sessions are in Redis and not in its memory
+    container: squadops-console
+    code: |
+      import os
+      import redis
+      print(redis.from_url(os.environ["REDIS_URL"]).ping())
+    expect: "True"

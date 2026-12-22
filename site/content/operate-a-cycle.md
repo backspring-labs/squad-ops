@@ -25,7 +25,9 @@ squadops runs list  play_game <cycle-id>
 ```
 
 The run graph and per-task logs are in Prefect at `http://localhost:4200`; what
-the model was sent and returned is in LangFuse at `http://localhost:3001`. See
+the model was sent and returned is in LangFuse at `http://localhost:3001`.
+Prefect asks for a user name and a password: any user name works, and the
+password is `SQUADOPS_PREFECT_API_KEY` in `.env`. See
 [observability](observability.md) for which surface answers which question.
 
 ## Decide a gate

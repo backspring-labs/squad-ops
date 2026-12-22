@@ -64,7 +64,7 @@ squadops doctor dev-mac --json            # Machine-readable output
    squadops cycles show <cycle-id>
    ```
 
-3. **Monitor**: Check Prefect UI at `http://localhost:4200` and LangFuse at `http://localhost:3001`
+3. **Monitor**: Check Prefect UI at `http://localhost:4200` and LangFuse at `http://localhost:3001`. Prefect asks for a user name and a password: any user name works, and the password is `SQUADOPS_PREFECT_API_KEY` in `.env`.
 
 ## Profiles
 

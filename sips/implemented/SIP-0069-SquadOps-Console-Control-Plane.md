@@ -806,6 +806,35 @@ drafting and the lease tools are kept off the console by an amendment to this SI
 
 ---
 
+## 15. Post-implementation amendment (2026-12-22): Prefect asks for a credential, and the console holds none for it (#3642)
+
+**What changed.** D8 assumes that Prefect "require[s] no additional interactive auth" from a browser on the same
+network. Prefect's server now answers only a caller that presents the deploy's key, `SQUADOPS_PREFECT_API_KEY`. The
+console's `/prefect/*` route meets the same check as the server's own port. Langfuse is unchanged: it has always had
+its own sign-in.
+
+1. **D8's proxy is not built.** D8 planned one for this case: the console's backend would attach the service's
+   credential server-side. No plugin calls Prefect, so it would serve nothing. It would also hand Prefect to anyone
+   who reaches the console, which is what the check ends.
+2. **The console holds no Prefect key.** A person opens Prefect's page at its own port, and the browser asks for a
+   user name and a password: any user name, and the key. The page doesn't work under `/prefect/`, and didn't before
+   this change: its scripts are addressed from the root, where the console answers 404. Prefect's API does answer
+   there, to a caller with the key.
+3. **A plugin that needs Prefect's data later is a new decision,** not D8's escape hatch. The runtime API already
+   serves a cycle's tasks to a signed-in caller under a scope (#3536).
+
+D8's degradation line stands: a plugin that gets a 401 shows the status, and the other plugins go on.
+
+**Evidence.** On 2026-12-22, with no credential, Prefect returned task log rows through its published port, its
+container's address and the console's `/prefect/*` route (#3642). A search of `console/continuum-plugins` finds no
+mention of Prefect. The check and its tests: `infra/prefect/require_credential.py`,
+`tests/unit/ops/test_prefect_answers_only_with_the_key.py`.
+
+**Who ruled.** The owner, 2026-12-21, made #3642 "a prerequisite for Exercise C's separation acceptance". Where the
+check stands, and leaving D8's proxy unbuilt, are this change's own, and the owner asked for an outside review of it.
+
+---
+
 ## Appendix A: Backend API Surface Assumptions
 
 Every Runtime API endpoint the console depends on, with provenance. Endpoints marked "new" must be implemented before the plugin that uses them.
