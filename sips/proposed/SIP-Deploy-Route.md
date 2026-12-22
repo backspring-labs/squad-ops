@@ -15,9 +15,9 @@ original_filename: "SIP-Deploy-Route.md"
 **Status:** Proposed. **Nothing in it is built before the owner approves it** at the 2.11 gap assessment's gate
 (`docs/plans/2-11-0-plan.md` §1, §6; the owner's D7 of 2026-12-10).
 
-**Revised on 2026-12-20,** after the worker's lifecycle design (#3637) and both lanes' readings of it that day: `/health/deploy`
-serves the latest record's verification and its outcome (§3.2, §3.6), which the worker's lifecycle design
-reads (`docs/plans/2-11-worker-lifecycle-design.md` §2.2, #3533). It adds no scope and no route.
+**Revised on 2026-12-20,** after the worker's lifecycle design (#3637) and both lanes' readings of it that day:
+`/health/deploy` serves the latest record's verification and its outcome (§3.2, §3.6). The worker's design read it then.
+Since 2026-12-21 it follows the signed decision instead (§3.9).
 
 **Revised on 2026-12-21,** before the owner's outside review, for faults the Spark lane found reading it against
 the code at `c642b999`. Each is fixed where it stood:
@@ -29,6 +29,19 @@ the code at `c642b999`. Each is fixed where it stood:
 - **What a rollback puts back** (§3.7). It named the images alone. The mounted configuration goes back with them.
 - **A paused Campaign refuses a deploy** (§3.5), and **the backup a rollback needs is kept** (§3.7). Neither
   followed from what the design leaned on.
+
+**Revised after the outside review of 2026-12-21** (changes requested; the packet and its answer are on #3531). The
+verified history and the hold with no expiry stand. What changed:
+
+| the review asked | where |
+|---|---|
+| The owner's authorization for a restore that discards later writes | §3.4, §3.7 |
+| Writers shown stopped before an offline rollback | §3.5, "Nothing may be writing" |
+| Verified images kept by immutable digest, apart from a rehearsal's | §3.6, §3.8 |
+| A verification baseline kept outside the candidate | §3.6 |
+| Hung and interrupted operations in the overdue report | §3.5, "overdue" |
+| A rehearsal authorized, and its copy of the data isolated | §3.4, §3.8 |
+| The decision the worker follows, authenticated and in sequence | §3.9 |
 
 **Targets:** 2.11, as operational hardening: the owner's ruled exception to an odd minor's feature-free rule.
 
@@ -46,8 +59,8 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
   - **SIP-0109 Campaign Orchestration §24dw, the box lease.** A deploy holds the box through its one lease and
     builds no second lock. The lease gains a fourth holder, the deploy's, whose hold doesn't expire (§3.5). The
     rules of the other three don't change. SIP-0109 gets its numbered amendment in the pull request that adds it.
-  - **SIP-0117 Game Development Platform.** A worker that follows a deploy reads the deployed revision. This SIP
-    serves that reading, with its verification's outcome, and says nothing else about the worker (#3533;
+  - **SIP-0117 Game Development Platform.** A worker that follows a deploy follows this service's signed decision
+    (§3.9). This SIP signs and serves it, and says nothing else about the worker (#3533;
     `docs/plans/2-11-worker-lifecycle-design.md`).
   - **The deploy record (#1720, #80).** Kept as it is, and referenced by the new journal.
 - **Conflicts:** none found.
@@ -56,7 +69,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 
 | part | status | where |
 |---|---|---|
-| The deploy service, its interface, its journal, its identities and its hold on the box (§3.1 to §3.6) | **placed** | 2.11, #3532 |
+| The deploy service, its interface, its journal, its identities, its hold on the box, its verification and its signed decision (§3.1 to §3.6, §3.9) | **placed** | 2.11, #3532 |
 | Rollback, with the rule for a migrated database (§3.7) | **placed** | 2.11, #3532 |
 | The rehearsal: a revision tried outside production (§3.8) | **placed** | 2.11, #3532 |
 | The demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
@@ -124,10 +137,11 @@ It conforms to the route-lane standard, on its own host and port.
 | `GET /api/v1/deploys/current` | What is in service: the revision, the record's id and its state; the known-good revision and the verified one before it; what a rollback would return to; whether recovery is needed, and whether it is overdue (§3.5) | `deploys:read` |
 | `GET /api/v1/deploys` and `/{id}` | The journal's records | `deploys:read` |
 | `GET /api/v1/deploys/procedure` | The written recovery procedure, served from the service's own checkout | `deploys:read` |
-| `POST /api/v1/deploy-authorizations` | Authorizes one revision | `deploys:authorize` |
+| `POST /api/v1/deploy-authorizations` | Authorizes one revision for a rehearsal, for a rehearsal and a deploy, or for one restore (§3.4) | `deploys:authorize` |
 | `GET /api/v1/deploy-authorizations` | The live authorizations: each one's revision, who gave it, when, and when it lapses | `deploys:read` |
 | `POST /api/v1/deploys` | `{action, revision, idempotency_key}`. The action is `rehearse`, `deploy` or `rollback` | `deploys:execute` |
 | `POST /api/v1/deploys/{id}/verifications` | The independent reading of what is running (§3.6) | `deploys:verify` |
+| `GET /health/decision?nonce=…` | The signed decision a worker follows (§3.9). It holds no secret and changes nothing | none |
 
 - **A revision is a full commit id.** A branch name, a tag or "latest" is refused.
 - **Nothing in a request is executed.** The body has three fields, and the service's steps are fixed.
@@ -136,10 +150,10 @@ It conforms to the route-lane standard, on its own host and port.
 verification: `matched`, `not_matched` or `none` yet, with the verifier's role (`deploy-verifier`) and the time.
 It sits in the unauthenticated probe lane beside `/health/agents`, which already gives each agent's revision, so it
 names no identity: which identity verified is on the authenticated record (`deploys:read`, §3.6). It is the
-runtime's own account of what it is, for the worker (#3533) and for verification to compare.
-- **The worker follows only `matched`** (its design's §2.2). A verification that ran and disagreed reads apart
-  from one not yet made, so a failed check is never followed as a pending one. A rollback writes its own
-  record, and is followed by the same rule.
+runtime's own account of what it is, for people, for an operator's client and for verification to compare. It also
+gives the deploy's hold: the record that holds the box, since when, and whether it is overdue (§3.5).
+- **Nothing acts on it.** It is unauthenticated, and the runtime that serves it is what a deploy replaces. The worker
+  follows the service's signed decision instead (§3.9).
 
 ### 3.3 Identities
 
@@ -148,7 +162,7 @@ runtime's own account of what it is, for the worker (#3533) and for verification
 | `deployer` | `deploys:read`, `deploys:execute` | The crew's deploying identity. It can do nothing else in SquadOps |
 | `deploy-verifier` | `deploys:read`, `deploys:verify` | An identity that isn't the deployer |
 | `admin` | adds `deploys:authorize` | The owner |
-| the service's own client | `box:deploy` | The service, to take and give back the deploy's hold on the box (§3.5). Nothing else |
+| the service's own client on the runtime | `box:deploy` | The service, to take and give back the deploy's hold on the box (§3.5). Nothing else |
 
 - **Separation is enforced per client.** The route refuses a verification from the client that deployed. It can't
   see who stands behind a client: an operator's service may hold both keys and bind each to a different caller.
@@ -159,6 +173,8 @@ runtime's own account of what it is, for the worker (#3533) and for verification
   on disk. The identity provider isn't rebuilt or restarted by a deploy.
 - **What that leaves:** while the identity provider is down no new token is issued, so nothing can be requested.
   That is a host failure, and it is the reboot runbook's (#3545).
+- **The service holds two secrets:** that client's, and the key it signs decisions with (§3.9). Both are files only
+  its account reads.
 - **The service runs as the Unix account that owns the deploy today,** with that account's rights over the
   container engine. The interface is what restricts it. A dedicated account would move the ownership of every
   volume, and isn't proposed.
@@ -168,7 +184,16 @@ runtime's own account of what it is, for the worker (#3533) and for verification
 - **Through the ladder and exercise D, the owner authorizes each named revision** (D10). The authorization is a
   record: the revision, who gave it, when, and when it lapses. A deploy with no live authorization for exactly that
   revision is refused.
-- **A rollback needs none.** It returns only to a revision that was authorized and verified in its turn (§3.7).
+- **An authorization names what it covers:** a rehearsal alone, or a rehearsal and a deploy. A rehearsal builds and
+  starts code on the box, beside a copy of production's data (§3.8), so it isn't run on the merge alone.
+- **A rollback that leaves the database alone needs none.** It returns only to a revision that was authorized and
+  verified in its turn (§3.7).
+- **A rollback that restores a backup needs the owner's, every time.** The refusal names the backup, its time, and what
+  would be lost by table and count. The authorization names that backup and is used once.
+  - It can't be given ahead with the deploy's. What would be lost isn't known then.
+  - Nothing narrower is safe to compute. The agents' status rows are written all the time, so "nothing was written
+    since" is never true, and a list of tables that don't count would be a list to get wrong.
+  - This narrows the 2.11 plan's D10 table, which says a rollback to the known-good revision needs no fresh approval.
 - **Putting back a revision that was rolled back is a deploy,** and needs an authorization given after the rollback.
 - **The live authorizations can be read** by the deployer and the verifier. A crew waits for the owner's act and
   records which authorization it relied on. It doesn't learn of one by asking for a deploy and being refused.
@@ -182,7 +207,7 @@ Each step is written to the journal before it starts.
 
 | step | refuses or fails with |
 |---|---|
-| 1. The request is well formed, and no other is in progress | `malformed`, `deploy_in_progress` |
+| 1. The request is well formed, and no other is in progress. A rollback isn't refused by one that is past its bound or interrupted | `malformed`, `deploy_in_progress` |
 | 2. The revision is on main, read fresh from the remote | `not_on_main` |
 | 3. A live authorization covers it | `not_authorized` |
 | 4. The revision is already in service and verified: answer with that record and stop | — |
@@ -191,15 +216,16 @@ Each step is written to the journal before it starts.
 | 7. Every model the revision's profiles name is already on the box | `model_missing` |
 | 8. A backup is taken and restored into a scratch database to prove it | `backup_unverified` |
 | 9. The deploy's directory is clean, and is moved to exactly the revision | `tree_dirty` |
-| 10. The revision's own deploy script runs | `build_failed`, `start_failed` |
-| 11. The revision's loaded checks run, and their rows are stored | `checks_failed` |
+| 10. The revision's own deploy script runs, and the image id of every service is recorded | `build_failed`, `start_failed` |
+| 11. The revision's own loaded checks run, and their rows are stored as the revision's own evidence (§3.6) | `checks_failed` |
 | 12. The record waits for its verification, and the deploy keeps the box | `not_matched` |
 | 13. A verification that reads `matched` makes the revision the known-good one, and gives the box back | — |
 
 - **A deploy starts only from a verified revision** (step 5). So there is always something verified to return to,
   and no deploy is ever put on top of one nobody verified.
-- **A refusal at steps 7 to 9 has changed nothing in service,** so it gives the box back. When the deploy is a second
-  try (below), an earlier try did change something, and the box stays held.
+- **A refusal at steps 7 to 9 has changed nothing in service,** so it gives the box back, once any service stopped for
+  step 8's backup is running again. When the deploy is a second try (below), an earlier try did change something, and
+  the box stays held.
 - **A deploy happens between Campaigns.** A Campaign that has started and hasn't completed refuses it, a paused or
   an escalated one included. To deploy under it, it is finished or aborted first. That is stricter than the
   operator's lease, which a paused or escalated Campaign doesn't refuse (`QUIESCENT_CAMPAIGN_STATES`,
@@ -233,15 +259,40 @@ supervisor and the operator (`LeaseHolder`, `src/squadops/campaigns/box.py`).
 
 **A rollback works with the runtime down.** The service asks the runtime for the hold, and a new deploy is refused
 when it doesn't answer. A rollback isn't: a runtime that fails to start is the plainest reason for one.
+- A runtime that doesn't answer may still be running and writing, so the service first shows that nothing is (below).
 - The service then writes the hold in the database itself, before it starts the runtime, so the runtime comes up
   already held.
 - It is the one case where a started Campaign doesn't refuse, because nobody can finish or abort it. The record names
   the Campaign, and its next launch waits in `launch_blocked` once the runtime answers.
 - The hold stops what would start. What the runtime does at its start with a run that was under way is unchanged.
 
-**A deploy nobody finishes is said to be overdue.** While the box is held the squad launches nothing, so the state
-can't be left to wait. `current` gives the time the record failed, or began to wait for its verification, and
-reports `recovery_overdue` once a bound has passed. The refusal of a launch names it too.
+**Nothing may be writing** when a rollback begins, or when a backup that a restore would use is taken. A service that
+doesn't answer isn't a service that has stopped. So the service does this, in order, and records each reading:
+1. It ends the step an overdue or interrupted deploy left running, and reads that its processes are gone.
+2. It stops the runtime, the Prefect server, the agents and the sandbox service, and reads each one's state from the
+   container engine. The Prefect server keeps its state in the same database (`docs/ops/database_restore.md` §2).
+3. It reads that no session but its own is open on the `squadops` database (`pg_stat_activity`). On 2026-12-21 the
+   runtime held four and the Prefect server five.
+4. It names each queue that still holds messages. They stay where they are, and the record lists them.
+
+- Anything still running or connected refuses the rollback (`writers_active`), and names what it is. The service
+  doesn't end a database session it can't account for.
+- **The Studio worker writes only through the runtime,** so it can't write once the runtime has stopped. A result it
+  brings back later carries a session and a lease the restored database doesn't know, and is refused.
+
+**A deploy nobody finishes is said to be overdue.** While the box is held the squad launches nothing, so no state may
+wait unseen. `recovery_overdue` is read from the time of the record's last line, against a bound:
+
+| the record | overdue when |
+|---|---|
+| `failed`, `not_matched`, or waiting for its verification | It has stood that way past the bound |
+| A step still running | The step has run past its own bound. That is a hung deploy: nothing has failed, and nothing will |
+| `interrupted` | At once |
+| The service itself is down | The runtime reads it from the hold, which carries the record's id, its step's bound and the time |
+
+- **A rollback is accepted once a step is past its bound,** and begins by ending that step. Before this, step 1 refused
+  it because a deploy was in progress, so a hung deploy blocked its own way out.
+- It is on `current`, on the runtime's `/health/deploy`, and in the refusal of every launch.
 - It is computed where it is read. No timer is added (the owner's ruling of 2026-11-08).
 - The service does nothing by itself at the bound. A rollback nobody asked for would be the service acting
   without a request.
@@ -254,23 +305,41 @@ reports `recovery_overdue` once a bound has passed. The refusal of a launch name
   line per step, synced before the step starts. The deploy record the runtime keeps (`deploy_records`) is written
   as now, and the journal names its id.
 - **A record holds:** the request and who made it; the authorization and who gave it; the revision and the
-  known-good revision; each step with its time and result; the backup's file and its proof; the loaded checks by
-  row; the engine and the models; the verification and who made it.
+  known-good revision; each step with its time and result; every running service's image id; the backup's file and its
+  proof; the revision's own checks by row; the baseline's readings; the engine and the models; the verification and
+  who made it.
 - **After a crash,** the service reads its journal at start. A record whose last line isn't an end is marked
   `interrupted`, what is actually running is read and written beside it, and `current` reports that recovery is
   needed.
-- **Verification is made by another identity.** On a verifier's request the service reads each running container's
-  revision, runs the loaded checks again, and compares both with `/health/deploy` and `/health/agents`. The result,
-  `matched` or `not_matched`, is recorded under the verifier's name in the journal and on the runtime's deploy
-  record. `/health/deploy` serves the outcome with the verifier's role, never the name. The deployer's own request
-  for it is refused.
+- **Verification is made by another identity.** On a verifier's request the service takes the baseline's readings. The
+  result, `matched` or `not_matched`, is recorded under the verifier's name in the journal and on the runtime's
+  deploy record. `/health/deploy` serves the outcome with the verifier's role, never the name. The deployer's own
+  request for it is refused.
+- **What decides is the baseline, and it isn't the candidate's.** It is code in the service's own checkout, which moves
+  only by the owner's hand (§3.1). A candidate that weakened its own checks would otherwise pass them. It runs
+  nothing the candidate wrote:
+  1. every running container is on the image id step 10 recorded, and the image's revision label is the revision;
+  2. the framework's files in each running container (`src/squadops`, `adapters`, `infra/migrations`, the
+     configuration) hash to the same files at that commit in the service's own clone. They are copied out and read,
+     never run. A file the commit doesn't hold is named, and only those the build is known to write (the prompt
+     pack's stamp) are allowed;
+  3. the migrations the database lists are that commit's files, and nothing else is newly applied;
+  4. each service is healthy, and `/health/deploy` and `/health/agents` name the same revision;
+  5. a launch is refused while the record is unverified.
+- **The candidate's own loaded checks are its own evidence.** They must pass (step 11), since they read behaviour the
+  baseline can't. They never make a verification `matched` by themselves.
+- **A check row the candidate changed or removed is listed,** against the known-good revision's rows, on the
+  authorization the owner reads and on the record.
 - **`matched` needs every service at the revision,** and a record's own revision can't stand in for that. Read on
   2026-12-21, the newest deploy record (`dep_a4c9c5c7ef7b`) names `c642b999e`, because a deploy of the console alone
   wrote it, while the runtime, the sandbox service and all eight agents run `7dd2c08ea`. The console's image
   carries no revision label at all, so nothing can read which revision it is: it gets one with this SIP's build.
-- **A revision becomes the known-good one only when it is verified,** at step 13 and nowhere else. Its images are
-  tagged by revision then. The weekly reclaim removes untagged images only (`scripts/dev/ops/prune_docker.sh`), so
-  the tag is also what keeps them.
+- **A revision becomes the known-good one only when it is verified,** at step 13 and nowhere else.
+- **Its images are kept by their id,** which is the digest of the image's content. The journal holds the id of every
+  service, those pulled and not built included, since the compose file names them by tags that can move. A tag,
+  `known-good-<revision>`, is put on each as well, because the weekly reclaim removes untagged images
+  (`scripts/dev/ops/prune_docker.sh`). A rollback starts a service only when the tag still resolves to the journal's
+  id. Otherwise it refuses (`image_changed`).
 
 ### 3.7 Rollback, and a migrated database
 
@@ -301,10 +370,12 @@ before it.
 1. the deploy's directory, moved to the revision. The compose file is in it, and so is the configuration that the
    proxy, the collector and the dashboards mount from it (`docker-compose.yml:865`, `:878`, `:906`, `:968`);
 2. the database, when the migration's rule below asks for it;
-3. the revision's images, from their tags;
+3. the revision's images, by the ids the journal holds (§3.6);
 4. on a deploy that reads its prompts from the registry, that revision's prompts, before the agents start. On this
    deploy the images carry them;
 5. the revision's loaded checks. Then it waits for its verification with the box held, as a deploy does.
+
+Nothing is put back until nothing is writing (§3.5).
 
 **What it doesn't put back:** what a deploy added to the realm and to the environment file. The deploy script adds what
 is missing from each and removes nothing.
@@ -316,14 +387,14 @@ is missing from each and removes nothing.
 - **Every new migration says which kind it is,** in its first lines:
   - `-- rollback: compatible`: the previous revision runs on the migrated database. A rollback leaves the database
     alone.
-  - `-- rollback: restore`: it doesn't. Before such a deploy the runtime and the agents are stopped and the backup
-    is taken with nothing writing. A rollback restores it, by the procedure in `docs/ops/database_restore.md`
-    (#3582). That page also names what a restore loses and what the runtime acts on when it starts on one.
-- **A restore loses what was written after the deploy.** So it is refused once a Campaign or a cycle has started on
-  the new revision: from there the way back is the owner's decision, with the record in hand. Neither can start
-  before the verification, so this is met only when a verified revision is rolled back.
-  - A person's writes in between (an approval, a goal, a lesson) don't refuse it. The record names what was lost, by
-    table and count.
+  - `-- rollback: restore`: it doesn't. Before such a deploy the backup is taken with nothing writing (§3.5). A
+    rollback restores it, by the procedure in `docs/ops/database_restore.md` (#3582), whose own rule is the same: a
+    restore into the deploy is the owner's word, each time. That page also names what a restore loses and what the
+    runtime acts on when it starts on one.
+- **A restore loses what was written after the backup,** so it needs the owner's authorization, whatever was written
+  (§3.4). The database in service is renamed and kept, never dropped, so what was lost can still be read.
+  - **The cost:** when such a deploy fails, the squad stays stopped until the owner answers. A migration that needs it
+    is rare. By a rough reading, five of the repository's 102 migrations drop, rename or rewrite something.
 - **The backup is kept for as long as a rollback could need it.** The nightly script keeps the seven newest dumps, and
   every deploy's own dump counts as one (`scripts/dev/ops/backup_db.sh:23`, `:54`), so a week of ordinary use
   removes it. The service keeps its own copy until the revision before the deploy is no longer a target.
@@ -335,7 +406,8 @@ is missing from each and removes nothing.
 and every host port, and the box has one engine. That is the unplaced row.
 
 **What is built instead is a rehearsal,** the `rehearse` action:
-1. the revision's images are built and tagged by revision, and nothing in service changes;
+1. the revision's images are built under a compose project and tags of the rehearsal's own (`rehearsal-<revision>`),
+   and nothing in service changes;
 2. the latest verified backup is restored into a scratch database, and the revision's migrations are applied to it;
 3. the revision's runtime image is started once against that database, and the loaded checks that need no agent
    are run in it.
@@ -351,11 +423,47 @@ and every host port, and the box has one engine. That is the unplaced row.
 
 - **Behaviour is still shown by replay on stored evidence or by a cycle after the deploy,** and a record says
   which, and what that proof can't reach.
+- **A rehearsal needs the owner's authorization** (§3.4). It is the first time the revision's code runs on the box, by
+  an account that controls the container engine.
+- **A rehearsal's artifacts can't become a rollback's.** Its images carry its own tags, are never tagged
+  `known-good`, and are in no deploy's record. They go when it ends. A deploy builds its own.
+- **How the copy of production's data is kept apart:**
+
+  | what | how |
+  |---|---|
+  | The build | Given no secret, no mount from the deploy and no route to its services. It reaches the package registries, as every build does |
+  | The scratch database | Its own Postgres container and volume, with a password made for that rehearsal. The deploy's Postgres never holds the copy |
+  | The scratch runtime | On an internal Docker network with only that database. It has no way out, no container socket, none of the deploy's secrets, and no access to the managed clones. The vault isn't mounted |
+  | What it would act on | The queue, the model server, the identity provider and the rest are names that don't resolve, as in the rehearsal of 2026-12-16 (`docs/ops/database_restore.md` §9) |
+  | Who can read it | The service alone. A rehearsal's result carries counts and check results, and never a row |
+  | The end of it | The container, the volume and the network are removed when it ends, or at the service's next start if it was cut short. The record says so |
+
+  - The copy holds whatever the database holds, a private product's text and held-out evidence included. That is why
+    it isn't reachable, and why nothing of it is in the result.
 - **A rehearsal takes the deploy's hold too,** because it builds on the box, and gives it back when it ends, whatever
   it found. Nothing in service changed. A service that stopped in the middle of one gives it back at its next
   start.
 - **It takes a revision on main only.** A change is tried after it merges and before it is in service; CI tries it
   before it merges.
+
+### 3.9 The signed decision a worker follows
+
+A worker runs the framework's code on another machine, under a person's login. So what tells it which revision to
+run has to be the service's word, and has to be the latest one (the worker's design, §2.2).
+
+- **A decision is one small document:** the record's id; a sequence number; the action, `deploy` or `rollback`; the
+  full commit; the verification, `pending`, `matched` or `not_matched`; what authorized it; and the time.
+- **What authorized a rollback** is the deploying identity's own request, under its scope, for a revision that was
+  authorized and verified before. When it restored a backup, it is the owner's authorization as well (§3.4). Each
+  rollback is a new record with a new number, so an old decision for the same revision can't stand in for one.
+- **The sequence number rises with every change:** a deploy in service, each verification, a rollback. It is
+  kept in the journal and never goes back, whatever happens to the database.
+- **The service signs it** with an Ed25519 key of its own. The library is already in the locks (`cryptography`). The
+  public half is put on the worker's machine by the owner's hand, and changing the key takes the same.
+- **It is signed when it is asked for,** with the nonce the worker sent in it. So an old answer can't be played back,
+  and no timer re-signs anything.
+- **It is asked of the service, not of the runtime.** While the service is down a worker stays on the revision it
+  runs.
 
 ## 4. Acceptance criteria
 
@@ -368,6 +476,7 @@ and every host port, and the box has one engine. That is the unplaced row.
 3. The service is stopped and started in the middle of a deploy. The record reads `interrupted`, and `current` says
    recovery is needed.
    - The failed record of step 2 is left past the bound first, and `current` reads `recovery_overdue`.
+   - A deploy step is made to hang. It reads overdue, with the service up and with it stopped, and a rollback ends it.
    - A cycle's launch is refused, naming the deploy, while the record reads `failed`, and again with the service
      stopped.
 4. A rollback returns the known-good revision, and it is verified. The launch refused before is then accepted.
@@ -380,7 +489,12 @@ and every host port, and the box has one engine. That is the unplaced row.
 |---|---|
 | An approved, immutable revision | Refusals `not_on_main` and `not_authorized`, each shown. The authorization the deploy relied on is read before the request, by the deployer |
 | A durable record | Step 3 of the demonstration |
-| Independent verification | The deployer's own verification refused |
+| Independent verification | The deployer's own verification refused. A candidate whose own checks always pass and whose files differ from its commit reads `not_matched`, by a test with a built image. A removed check row is on the authorization |
+| Nothing writing before a rollback | The runtime is made unresponsive while its process and its database sessions live: the rollback stops it and reads zero sessions. A session the service can't account for refuses it (`writers_active`) |
+| The owner's say over lost writes | A rollback across a `restore` migration refused without its authorization, with the loss named; the same authorization refused a second time |
+| Images that can't be swapped | A `known-good` tag moved to another image refuses the rollback (`image_changed`). After a rehearsal, no tag or record names its images |
+| A rehearsal kept apart | Refused without its authorization. From inside its runtime, each of the deploy's services, the internet and the vault are tried and none is reached. Nothing of it is left afterwards |
+| A decision that can't be forged or replayed | The worker's design, §2.5 |
 | A known-good target and a written procedure | Steps 1, 4 and 5. A test in which a deploy is made, never verified and followed by another request: the request is refused, and a rollback returns the last verified revision |
 | No launch on an unverified revision | Step 3's refused launches, a verification that reads `not_matched` because one service runs another revision, and a test with the clock moved past an operator lease's hour |
 | No deploy during a Campaign | `campaign_live`, shown against a live Campaign and against a paused one |
@@ -397,17 +511,30 @@ Each is one recommendation.
 | # | decision | recommended |
 |---|---|---|
 | 1 | Where the design is recorded | This SIP, accepted at the gate |
-| 2 | What the service is | A host unit with its own checkout, under the account that owns the deploy |
+| 2 | What the service is | A host unit with its own checkout, under the account that owns the deploy. It holds two secrets: its client's and its signing key |
 | 3 | How a caller is known | The deploy's realm, with five new scopes (four on the service, `box:deploy` on the runtime) and two new roles |
-| 4 | Who authorizes a revision | The owner, one revision at a time, until graduation |
+| 4 | What the owner authorizes | Each revision, for a rehearsal or for a rehearsal and a deploy, until graduation. Each restore, always |
 | 5 | When a deploy may run | Between Campaigns only, a paused one included. The deploy then holds the box, with no expiry, until its revision is verified or rolled back |
 | 6 | What a deploy covers | Everything, every time |
-| 7 | How a rollback works | It returns only to a verified revision: the last one, or the one before it when the last is what went wrong. The directory goes back with the kept images, by a declared rule for each migration, and it works with the runtime down |
-| 8 | How a revision is tried first | A rehearsal against a copy of the data. A second deploy beside the first is left unplaced |
+| 7 | How a rollback works | It returns only to a verified revision: the last one, or the one before it when the last is what went wrong. Everything that writes is shown stopped first. The directory goes back with the images, kept by id, by a declared rule for each migration. It works with the runtime down and over a hung deploy |
+| 8 | How a revision is tried first | A rehearsal the owner authorizes, against an isolated copy of the data. A second deploy beside the first is left unplaced |
 | 9 | Whose the deploy's directory is | The service's. Nobody works in it, and the lanes move to a clone of their own first |
-| 10 | How long a failed or unverified deploy may hold the box before it reads overdue | 30 minutes, which is provisional: it is set from the rehearsal's own timing of a rollback before the route's first use |
+| 10 | How long a failed, unverified or hung deploy may hold the box before it reads overdue | 30 minutes, and a bound for each step. Both are provisional: they are set from the rehearsal's own timings before the route's first use |
+| 11 | What decides a verification | A baseline in the service's own checkout, which runs nothing the candidate wrote. The candidate's own checks must pass too, and never decide it |
+| 12 | What a worker follows | The service's signed decision, in sequence. Never the runtime's word |
 
-**It adds a host unit and a stored credential,** so it goes to the owner's outside review before it merges, as
+**What remains at risk, and isn't closed by this design:**
+- **The service's account controls the container engine,** which is close to root on the box. A lane has that account's
+  shell until the handover, and could sign, deploy or change the journal by hand. The controls hold against the
+  crew's identities, which have no shell.
+- **A revision's own deploy script runs with that account's rights** (step 10). So the baseline catches a mistake, a stale
+  image or a weakened check. It doesn't catch a revision written to attack the service. The merge's review and the
+  owner's authorization are what stand before that.
+- **The baseline covers the framework's own files.** A package or a base image that the candidate's locks bring in is
+  covered by the merge's review and the dependency audit, and not by the verification.
+- **A verified revision can still behave wrongly.** Verification says what is running, not that it is good.
+
+**It adds a host unit and two stored secrets,** so it goes to the owner's outside review before it merges, as
 every such change does.
 
 ## 6. Post-acceptance amendments

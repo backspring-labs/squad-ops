@@ -1,9 +1,9 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 8, 2026-12-21. Both halves: SquadOps's, with the worker's host read, and the
+**Status: DRAFT, revision 9, 2026-12-21. Both halves: SquadOps's, with the worker's host read, and the
 operator's, from its readings of 2026-12-16. Each of the gate's six items has its recommendation (§7).**
-The owner approved the gate's items 4 to 6 as written on 2026-12-21. Items 1 to 3 go to an outside review first, and
-are then the owner's.
+The owner approved the gate's items 4 to 6 as written on 2026-12-21. Items 1 to 3 had an outside review the same day,
+their designs are revised to answer it, and they wait for the owner's ruling.
 
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
   reading of its code for rows 7, 21 and 22, the two designs' paths, the held-out sweep, and the lanes' draft
@@ -30,6 +30,9 @@ are then the owner's.
 - **Revision 8** (2026-12-21) records the owner's approval of the gate's items 4 to 6, and that items 1 to 3 go to
   an outside review before the owner rules on them (§7). It also takes the deploy route's design as revised that
   day, for what a rollback returns to and when a deploy gives the box back.
+
+- **Revision 9** (2026-12-21) takes the outside review of items 1 to 3 (§7). It gives item 3 a design of its own, in
+  place of §7.1's table. Items 4 to 6 are unchanged.
 
 - **Revision 4** adds what #2760 found about the crew's clients, read by the operator-repository lane from its
   code on 2026-12-10: one role to remove (row 21) and where the clients' definitions and keys are kept (row 14).
@@ -387,13 +390,13 @@ can be read by no operator role.
 | Identity | The crew has separate implementing and reviewing identities. The lanes share one account, so no review of theirs is recorded at all |
 | Needs a lane today | **Yes:** nothing requires a review, and an implementing identity with write access could merge a green pull request |
 | Live reading | The protection, read through the API. The crew's identities' access to this repository isn't probed: it is read from the repository's settings at the gate |
-| Remediation | #3538: a review by an identity that didn't write the change, bound to the exact commit, and who may merge. The settings are the owner's |
+| Remediation | #3538: a review by an identity that didn't write the change, bound to the exact commit, and who may merge. The design is `docs/plans/2-11-change-control-design.md`. The settings are the owner's |
 | Closed when | Rung 1 merges with a recorded review by the reviewing identity on the merged commit, and a push after the review is shown to void it |
 | Blocks | Rung 1 |
 | Accountable | The owner (the settings); the Spark lane (what the checks read) |
 | Stage | Foundation |
 | Operator side | **Refused in part.** GitHub answered 403 ("Resource not accessible by integration") to the App's read of branch protection. The repository and issue reads worked. Gap: protection is read under the owner's account. Both sides agree |
-| Since revision 5 | Main's protection, read again on 2026-12-20 under the owner's account: unchanged. Five required checks, no required review, a stale review not dismissed, no approval of the last push required, nobody restricted from merging, admins included, no code-owners file |
+| Since revision 5 | Main's protection, read again on 2026-12-20 under the owner's account: unchanged. Five required checks, no required review, a stale review not dismissed, no approval of the last push required, nobody restricted from merging, admins included, no code-owners file. **Read on 2026-12-21:** six Apps are installed on the organization, and five hold the write access that merging needs |
 
 ### Row 18. Deploy and roll back
 
@@ -428,7 +431,7 @@ remediation, #3532.
 | Identity | A shell on the host, today |
 | Needs a lane today | **Yes** |
 | Live reading | The worker stopped at the 2.10.0 cut and has stayed stopped: `health: offline` on 2026-12-10. **On its host** (the MacBook lane's reading): the service definition is installed and not loaded, and its settings are an older copy with no window. A play under a locked screen has not been tried since the idle lock was turned off on 2026-11-19. While a person uses the machine a play is refused, by design, and the refusal reaches the runtime. **A worker that stops tells the runtime nothing,** so a deliberate stop reads the same as a crash or a lost connection |
-| Remediation | #3533 for the worker. #3545 for the engine after a reboot. Switching engines stays a privileged act, and the gate says whose |
+| Remediation | #3533 for the worker, with its design in `docs/plans/2-11-worker-lifecycle-design.md`. #3545 for the engine after a reboot. Switching engines stays a privileged act, and the gate says whose |
 | Closed when | The worker returns after its host's reboot, with the host locked and with a person using it, and takes a play, with no session of a lane's open |
 | Blocks | Graduation |
 | Accountable | The MacBook lane (the worker); the Spark lane (the engine) |
@@ -592,9 +595,9 @@ recommendation (the plan's §1).
 
 | # | decision | where the recommendation is | ready |
 |---|---|---|---|
-| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, ten rows (revised 2026-12-21), and `docs/plans/2-11-worker-lifecycle-design.md` §5, twelve rows | At the outside review |
-| 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, twelve rows. Both designs took the operator-repository lane's reading from the crew's side on 2026-12-10 | At the outside review |
-| 3 | The crew's identities on this repository, and main's protection | §7.1 below | At the outside review. The settings are the owner's |
+| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, twelve rows, and `docs/plans/2-11-worker-lifecycle-design.md` §5, thirteen rows. Both revised 2026-12-21 | Reviewed and revised. The owner's to rule |
+| 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, fourteen rows, revised 2026-12-21. It and the deploy route's design took the operator-repository lane's reading from the crew's side on 2026-12-10 | Reviewed and revised. The owner's to rule |
+| 3 | The crew's identities on this repository, and main's protection | `docs/plans/2-11-change-control-design.md` §5, ten rows, and §7.1 below | Reviewed and revised. The owner's to rule, and the settings are the owner's |
 | 4 | The scorecard's bounds | §7.2 below | **Approved** by the owner, 2026-12-21. Three bounds have no baseline yet |
 | 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | **Approved** by the owner, 2026-12-21. Both items it promotes closed on 2026-12-12 |
 | 6 | Size and cost against the owner's ceiling | §7.4 below, both halves | **Approved** by the owner, 2026-12-21, on the crew's figures. A provider's bill stays the owner's reading |
@@ -604,40 +607,46 @@ one but the lanes and the operator's side had read those designs, and asked whet
 written and wanted the deploy design fixed and a review packet posted. The owner: "yes, fix the deploy design and post
 the review packet."
 - **Items 4 to 6 stand as §7.2 to §7.4 give them.** The groundwork exercise A needs may start on them (#3536).
-- **Items 1 to 3 are not approved.** The packet is on #3531, and what the review finds is answered there before the
-  owner rules.
+- **Items 1 to 3 are not approved.** The packet is on #3531. The review asked for changes (below), and the owner rules
+  on the revised designs.
 - **§8's three placements weren't in the question,** so they stay recommendations.
 
-**Where item 1's two designs meet** (revision 7). The worker follows `GET /health/deploy`, and only a revision
-whose record's independent verification reads `matched` (the worker's design, §2.2). The route's design had
-that read serve the record's id and revision alone, with the verification kept in the deploy service's journal.
-It now serves the verification's outcome as well: `matched`, `not_matched` or `none` yet, with the verifier's
-role and the time. Which identity verified stays on the authenticated record, since the probe lane needs no
-identity to read (the operator-repository lane's input, 2026-12-20). The service writes the outcome on the
-runtime's deploy record too (the route's §3.2 and §3.6). The worker keeps
-its one scope, `workers:serve`, and the route gains none. The Spark lane found the seam reading #3637, and
-both lanes agreed the fix on 2026-12-20.
+**Where item 1's two designs meet** (revision 9). The deploy service signs a decision: the revision, its record, its
+verification and a number that only rises (the deploy route's §3.9). The worker's launcher follows that and nothing
+else (the worker's design, §2.2). Revision 7 had the worker read `GET /health/deploy`, which anyone on the network path
+could have answered. That read stays, for people and for the operator's client. The worker keeps its one scope,
+`workers:serve`.
 
-### 7.1 Item 3, drafted: who may review and who may merge
+**What the outside review found** (2026-12-21; each finding and its answer are in the packet on #3531):
 
-**Read on 2026-12-10:** main asks for five checks and no review, keeps an approval after a later push, and
-restricts nobody from merging. The lanes work under the owner's account.
-
-**Recommended:**
-
-| setting | value | why |
+| item | verdict | what changed in the designs |
 |---|---|---|
-| The crew's implementing identity | No write access. It works from a fork | An identity that can't push to the repository can't merge, whatever a check misses |
-| The crew's reviewing identity | The least access under which its approval counts | A review by an identity that didn't write the change, on the record |
-| A pull request from the crew | Needs that approval on its last commit, and a later push voids it | The review is bound to the exact commit |
-| Who updates main | The owner's account alone, through the ladder and exercise D | The plan's D10: the owner approves each merge until graduation |
-| The lanes' own pull requests | Unchanged until the handover: the owner's account merges on green | The lanes can't review each other on the record, and the plan doesn't ask them to |
-| Changes to the checks, the workflows, the auth code and the deploy route | The owner's approval always, by a code-owners entry | These are what the other settings stand on |
-| Workflows may open pull requests ("Allow GitHub Actions to create and approve pull requests") | On. Read off on 2026-12-10 | #3526: the weekly dependency refresh pushes a branch and waits for someone to open it, and 13 went unopened in three months. With the setting on, the workflow opens the pull request and starts CI on it. It gives a workflow no way to merge: main's checks and the rows above still hold |
+| 1, deploy | Changes requested | A restore needs the owner's authorization each time. Nothing may be writing before a rollback begins. Images are kept by id. What decides a verification sits outside the candidate. A hung or interrupted deploy reads overdue. A rehearsal is authorized and isolated |
+| 1, worker | Changes requested | The signed decision above. An older revision only on a rollback's own decision. A launcher no deploy replaces, which puts the last worker back when a new one fails. A deploy read before its verification is read again. Studio work is refused while the revisions differ |
+| 2 | Approve with changes | Only an evaluation bound to the Campaign's accepted increment counts. The plays that count are capped. The purge stays the owner's. Exercise C needs a new set by an independent author. The separation is shown on eight named places |
+| 3 | Changes requested | §7.1 |
+
+**Two lines of the adopted plan change if the owner approves these** (`docs/plans/2-11-0-plan.md` §5): a rollback that
+restores a backup needs a fresh approval, where the authorizations table says none is needed; and the evidence purge
+stays the owner's, where row 19 puts it under the reviewing identity.
+
+### 7.1 Item 3: who may change this repository, and what checks them
+
+**The design is `docs/plans/2-11-change-control-design.md`** (revision 9). It replaces the table that stood here, which
+leaned on a fork, a code-owners file and a setting that lets workflows open pull requests. In short:
+
+| what | recommended |
+|---|---|
+| Identities | One for each lane, those the crew has, and the owner's account used by the owner alone |
+| What decides | One required check from its own App, on the exact commit: who wrote it, who pushed it, which paths, and which reviews. It can't merge, and its code, policy and key are where only the owner can write |
+| A crew pull request | The reviewing identity's approval and the owner's, on the exact commit |
+| A lane's pull request | The lane's to merge under its own identity until the handover, and the owner's approval on a protected path. **Whether the lanes keep merging is the owner's to rule** |
+| Who may update main | The owner, and the lanes if ruled so. No App of the operator's, no vendor's App and no workflow |
+| Workflows opening pull requests | Off, as it is. #3526 is met by an issue and the crew's own identity |
+| Before anything changes here | The permissions and the refusals are shown on a scratch repository |
 
 - **It is read live at rung 1:** a push after the review is shown to void it, and the implementing identity is
-  shown unable to merge. Nobody probes it before then.
-- **Who may move a SIP's status** is the same decision: the maintainer flag enforces nothing (row 16).
+  shown unable to merge. Nobody probes it here before then.
 
 ### 7.2 Item 4, approved 2026-12-21: the scorecard's bounds
 
