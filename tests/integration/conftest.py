@@ -595,11 +595,24 @@ def rabbitmq_container():
     yield MockRabbitMQ()
 
 
+def _redis_answers_anyone(host: str, port: int) -> bool:
+    """Whether the Redis there answers a caller with no password: CI's does, a deploy's doesn't."""
+    import redis
+
+    try:
+        return bool(redis.Redis(host=host, port=port, socket_timeout=5).ping())
+    except redis.RedisError:
+        return False
+
+
 @pytest.fixture(scope="session")
 def redis_container():
-    """Redis container for integration tests"""
-    # Use external Redis if available, otherwise use testcontainer
-    if check_service_health("Redis", "localhost", 6379, timeout=5):
+    """A Redis for the tests: one that answers anyone, or a container of their own.
+
+    Never a deploy's. That one asks for its password (#3642), and it holds the agents' delivery
+    records and the console's sessions, so the tests aren't given it.
+    """
+    if _redis_answers_anyone("localhost", 6379):
         print("📦 Using external Redis service")
 
         class ExternalRedis:
@@ -612,7 +625,7 @@ def redis_container():
         yield ExternalRedis()
     else:
         print("📦 Starting Redis testcontainer")
-        with RedisContainer() as redis:
+        with RedisContainer("redis:7-alpine") as redis:  # the image compose and CI run
             yield redis
 
 
@@ -812,17 +825,6 @@ async def clean_database(postgres_container):
             """)
     finally:
         await db_pool.close()
-
-
-@pytest_asyncio.fixture
-async def clean_redis(redis_container):
-    """Clean Redis state before each test"""
-    import redis
-
-    redis_client = redis.Redis.from_url(redis_container.get_connection_url())
-    redis_client.flushall()
-    yield
-    redis_client.flushall()
 
 
 @pytest_asyncio.fixture
