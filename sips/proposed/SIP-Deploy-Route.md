@@ -319,9 +319,11 @@ is missing from each and removes nothing.
   - `-- rollback: restore`: it doesn't. Before such a deploy the runtime and the agents are stopped and the backup
     is taken with nothing writing. A rollback restores it, by the procedure in `docs/ops/database_restore.md`
     (#3582). That page also names what a restore loses and what the runtime acts on when it starts on one.
-- **A restore loses what was written after the deploy.** So it is refused once a Campaign has started on the new
-  revision: from there the way back is the owner's decision, with the record in hand. No Campaign can start before
-  the verification, so this is met only when a verified revision is rolled back.
+- **A restore loses what was written after the deploy.** So it is refused once a Campaign or a cycle has started on
+  the new revision: from there the way back is the owner's decision, with the record in hand. Neither can start
+  before the verification, so this is met only when a verified revision is rolled back.
+  - A person's writes in between (an approval, a goal, a lesson) don't refuse it. The record names what was lost, by
+    table and count.
 - **The backup is kept for as long as a rollback could need it.** The nightly script keeps the seven newest dumps, and
   every deploy's own dump counts as one (`scripts/dev/ops/backup_db.sh:23`, `:54`), so a week of ordinary use
   removes it. The service keeps its own copy until the revision before the deploy is no longer a target.
