@@ -106,6 +106,9 @@ class LLMResponse:
     first_token_seconds: float | None = None
     #: SIP-0111 §5.2: a :class:`Termination`, or None when the provider reported none.
     termination: str | None = None
+    #: #3499: the output budget (``max_tokens``) the request carried, which its token count is read
+    #: against. ``None`` where it carried none, and the provider's own limit applied.
+    output_budget: int | None = None
 
 
 def queue_seconds(usage: object) -> float | None:
@@ -165,3 +168,4 @@ class ChatMessage:
     load_seconds: float | None = None  # see LLMResponse.load_seconds (#2204)
     first_token_seconds: float | None = None  # see LLMResponse.first_token_seconds (#3356)
     termination: str | None = None  # see LLMResponse.termination (SIP-0111 §5.2)
+    output_budget: int | None = None  # see LLMResponse.output_budget (#3499)

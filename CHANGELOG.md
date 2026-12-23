@@ -6,6 +6,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A stored model call says its output budget and how it ended** (#3499). The call's metadata in LangFuse holds
+  `output_budget`, what its request carried, and `termination`, `stop` or `length` as the engine reported it. A call cut
+  off at its budget read as one that finished there, and a second ask may have had twice the first's budget.
+  `scripts/dev/output_budget_reading.py --since <date>` reads them: how many tokens each task type's calls used, and how
+  many their budget cut off.
+- **A Campaign's definition is checked without creating the Campaign** (#3549, SIP-0109 §24fj).
+  `POST /api/v1/campaigns/validate` takes the creation's body, runs its checks and stores nothing. A definition the
+  creation refuses gets the creation's own refusal. One it would take comes back as SquadOps reads it, with each
+  omitted field at its value. `squadops campaigns create … --validate-only` does the same.
 - **A skill can hold a proposal to every sentence of its backlog item** (#3482, SIP-0116 §17ag). The scenario skill told
   a proposer to quote each sentence in a criterion or declare it as a gap, and only the ruling read whether it had.
   - A skill's front matter may declare `quotes_item_after`, the words that quotation opens with. The scenario skill
@@ -156,6 +165,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     it is refused, naming `reads_as`. A map stored before it is read again.
 
 ### Changed
+- **Every refusal of the runtime API is in the standard error body** (#3703). A request its route can't read was
+  answered in the framework's own list, which the CLI cut short and the console showed as a bare `422`. It is now
+  `VALIDATION_ERROR`, with every wrong field named in the message and in `details.fields`, and no value that was sent.
+  A path or method the API doesn't have gets the same body. **A client that read the framework's list must read
+  `detail.error`.**
+- **A misspelled field inside a Campaign's `policy` or `objective` is refused** (#3703, SIP-0109 §24fj). It was
+  dropped, and the Campaign created without it.
 - **A release cut looks for private products' names before its tag** (#3471). `scripts/dev/private_product_names_check.py`
   is step 5a of the cut in `CLAUDE.md` and in `docs/ops/ENGINEERING_RUNBOOK.md` §8. It runs where the product's
   repository is, since CI holds none, and the release's pull request and cut record carry its counts.
@@ -251,6 +267,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
+  version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
+  is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
+  unchanged version fails a test that says what to add. `roblox-luau-dev` is raised to 2 and `roblox-studio-qa` to 3,
+  with no change to their text. **Deploy with no Campaign live:** both digests move.
 - **A call that waits for one of the engine's lanes gets its answer** (#3695, SIP-0111 §9za). The production engine runs
   two requests at a time, and a third hears nothing until its turn. After two minutes the adapter gave up on it as a
   silent server, then failed the calls that followed without sending them. It now waits while the engine says requests

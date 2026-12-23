@@ -206,6 +206,7 @@ class OllamaAdapter(LLMPort):
                 tokens_per_second=tps,
                 prompt_eval_seconds=_seconds(data, "prompt_eval_duration"),
                 load_seconds=_seconds(data, "load_duration"),
+                output_budget=request.max_tokens,
             )
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(f"Ollama request timed out after {timeout}s") from e
@@ -348,6 +349,7 @@ class OllamaAdapter(LLMPort):
                 reasoning_text=message_data.get("thinking"),
                 prompt_eval_seconds=_seconds(data, "prompt_eval_duration"),
                 load_seconds=_seconds(data, "load_duration"),
+                output_budget=max_tokens,
             )
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(f"Ollama chat timed out after {timeout}s") from e
@@ -469,6 +471,7 @@ class OllamaAdapter(LLMPort):
                 prompt_eval_seconds=_seconds(usage_data, "prompt_eval_duration"),
                 load_seconds=_seconds(usage_data, "load_duration"),
                 first_token_seconds=first_token.seconds,
+                output_budget=max_tokens,
             )
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(

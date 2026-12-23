@@ -1,0 +1,12 @@
+# SIP-0116 §4.1 (#3690): a skillset's version moves when its text does.
+checks:
+  - id: "3690-each-skillset-is-the-text-its-version-names"
+    what: the runtime holds each packaged skillset as the text listed beside it under its version (SIP-0116 §4.1)
+    container: squadops-runtime-api
+    code: |
+      import yaml
+      from squadops.capabilities.skillsets import PACKAGED_SKILLSETS_DIR, load_skillsets
+      listed = yaml.safe_load((PACKAGED_SKILLSETS_DIR / "versions.yaml").read_text())
+      held = load_skillsets()
+      print(len(held), [s.id for s in held.values() if listed[s.id][s.version] != s.digest])
+    expect: "3 []"

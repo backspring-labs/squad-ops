@@ -1,0 +1,19 @@
+# SIP-0109 §24fj (#3549, #3703): a definition is checked without creating its Campaign, and a request
+# the route can't read is refused in the standard error body, with no value that was sent.
+checks:
+  - id: "3549-a-definition-is-checked-and-an-unreadable-one-refused-by-field"
+    what: the loaded runtime has the check's route, a misspelled policy field is refused by its name, and the answer doesn't repeat the value that was sent (SIP-0109 §24fj)
+    container: squadops-runtime-api
+    code: |
+      from pydantic import ValidationError
+      from squadops.api.campaign_schemas import CampaignPolicyDTO
+      from squadops.api.errors import unreadable_request
+      from squadops.api.routes.campaigns import campaigns_router
+      try:
+          CampaignPolicyDTO.model_validate({"unattended_resumes": ["a made-up value"]})
+      except ValidationError as refused:
+          body = unreadable_request([{**e, "loc": ("body", *e["loc"])} for e in refused.errors()])
+      named = "unattended_resumes: Extra inputs are not permitted" in body["error"]["message"]
+      routed = any(r.path == "/api/v1/campaigns/validate" for r in campaigns_router.routes)
+      print(routed, named, "made-up" in str(body))
+    expect: "True True False"

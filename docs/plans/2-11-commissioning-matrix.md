@@ -93,7 +93,7 @@ read-only limits forbade, and is not called working; **not certified** is a gran
 | # | operation | repository | needs a lane today | blocks | issue | stage today | operator side, 2026-12-16 |
 |---|---|---|---|---|---|---|---|
 | 1 | Discover Projects and accepted baselines | the operator's | No | B, if its product isn't the one registered | none | independent | partial |
-| 2 | Draft and validate a Campaign definition | SquadOps | No | No, unless A finds the two checks disagree | #3549 | independent | not exercised |
+| 2 | Draft and validate a Campaign definition | SquadOps | No | A's fifth reading: the two checks disagree (2026-12-23) | #3549 (closed) | independent | not exercised |
 | 3 | Check the deployed revisions | SquadOps | **Yes**, for the deploy record | Graduation | #3532 | foundation | partial |
 | 4 | Check model, worker and environment availability | SquadOps | **Yes**, for the worker's window | C | #3533 | guided | no operator reading |
 | 5 | Create and launch an approved Campaign | SquadOps | No | A | #3525 (closed) | independent | not exercised |
@@ -154,11 +154,12 @@ can be read by no operator role.
 | Needs a lane today | No. The crew validates on its own side, which is a second implementation of this side's rules |
 | Live reading | Not taken: a create is a write, and no Campaign is made for a reading. 56 Campaigns have been created under the role since 2026-10-24, by the control log |
 | Remediation | #3549: a validate-only form of the create route, or exercise A's showing that the two checks agree |
-| Closed when | Exercise A's record lists each definition the crew validated and the API's answer to the same definition, with no disagreement |
-| Blocks | No, unless A finds one |
-| Accountable | The Spark lane, if it is built |
+| Closed when | Exercise A's record lists each definition with the answer of SquadOps's own check, taken before the owner approved it |
+| Blocks | A's fifth reading |
+| Accountable | The Spark lane for the route, and the operator-repository lane for its use |
 | Stage | Independent |
-| Operator side | **Not exercised:** drafting was outside the read-only limits. Gap: that the operator's own check, which stores nothing, agrees with this side's is unshown. Exercise A shows it |
+| Operator side | **Not exercised:** drafting was outside the read-only limits. Gap: no client of the operator's calls the new route yet |
+| Since revision 5 | The two checks disagree, so #3549's second ending is built (2026-12-23). The operator-repository lane put eleven definitions to both: seven passed the operator's and are refused here (its report). `POST /api/v1/campaigns/validate` answers what a creation with the same body would and stores nothing, under the same scope |
 
 ### Row 3. Check the deployed framework and agent revisions
 

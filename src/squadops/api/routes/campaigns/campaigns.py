@@ -6,8 +6,8 @@ after its row commits. The scopes are the owner's ruling of 2026-10-02:
 - **supervise** (``campaigns:supervise``, the operator's supervisor): pause, classify, the box lease,
   and ruling at the increment gate;
 - **manage** (``campaigns:manage``, the supervisor and the owner; #1940, SIP-0109 §24az, revising
-  that ruling at the owner's request of 2026-10-03): create, start, abort, materialize the package,
-  and resume a pause the supervisor made;
+  that ruling at the owner's request of 2026-10-03): check a definition, create, start, abort,
+  materialize the package, and resume a pause the supervisor made;
 - **control** (``campaigns:control``, the owner alone): resume an escalation, a limit's pause or
   the owner's own pause. The resume route reads which one from the row that held the campaign.
 
@@ -31,6 +31,7 @@ from squadops.api.campaign_schemas import (
     AcceptedTreeDTO,
     BacklogItemResponse,
     BacklogResponse,
+    CampaignCheckResponse,
     CampaignContributionRequest,
     CampaignCreateRequest,
     CampaignGoalsDTO,
@@ -69,6 +70,11 @@ from squadops.api.cycle_schemas import (
 from squadops.api.errors import error_body, http_error
 from squadops.api.middleware.auth import holds_scopes, require_scopes
 from squadops.api.paging import Page, page
+from squadops.api.routes.campaigns.creation import (
+    checked_creation,
+    refused_as_422,
+    require_storable,
+)
 from squadops.api.routes.cycles.cancellation import (
     OwnedCancel,
     cancel_cycle_by_the_existing_path,
@@ -92,12 +98,10 @@ from squadops.api.runtime.deps import (
     get_project_registry,
     get_reference_resolvers,
     get_review_requests,
-    get_scenario_store,
     get_source_repository,
     get_squad_profile_port,
 )
 from squadops.auth.models import Identity, Role, Scope
-from squadops.campaigns import lifecycle
 from squadops.campaigns.backlog import campaign_backlog, gate_goal_evidence
 from squadops.campaigns.calibration_record import (
     CalibrationRecord,
@@ -121,7 +125,6 @@ from squadops.campaigns.escalation import (
     requested_move,
     spent_on_increment,
 )
-from squadops.campaigns.gate import increment_sequence_refusal
 from squadops.campaigns.goal_delegation import goal_delegation_transition
 from squadops.campaigns.launch_blocking import (
     escalated_by_a_blocked_launch,
@@ -132,11 +135,7 @@ from squadops.campaigns.ledger import ledger
 from squadops.campaigns.model_use import campaign_model_use, summed
 from squadops.campaigns.models import (
     Campaign,
-    CampaignDefinition,
-    CampaignGoals,
-    CampaignObjective,
     CampaignOutcome,
-    CampaignPolicy,
     CampaignState,
     CampaignTransition,
     ControlLogEntry,
@@ -149,7 +148,6 @@ from squadops.campaigns.models import (
     ResumeReservedToOwner,
     StopWhen,
     TransitionResult,
-    WorkClass,
 )
 from squadops.campaigns.progress import (
     EVIDENCE_ARTIFACT_TYPE,
@@ -158,30 +156,23 @@ from squadops.campaigns.progress import (
     owner_held,
 )
 from squadops.campaigns.projection import project
-from squadops.campaigns.repository_backed import creation_refusal
 from squadops.campaigns.review_push import ReviewPushRefused, push_review
-from squadops.capabilities.skillsets import packaged_skillsets
 from squadops.cycles.gate_attribution import compose_decided_by
 from squadops.cycles.llm_usage import UsageTotals
 from squadops.cycles.models import (
     CycleStatus,
-    GoalSetNotFoundError,
-    ProfileNotFoundError,
     ProjectNotFoundError,
-    ProjectNotReadyError,
 )
-from squadops.cycles.preflight import skillset_coverage_decision
 from squadops.execution.size_preflight import size_preflight
-from squadops.llm.script import LLMScriptError, ScriptLibrary, ScriptReference
 from squadops.memory.pinning import pin_campaign
 from squadops.ports.projects.review_request import ReviewRequestFailed
 from squadops.projects.contribution import ContributionRefused
 from squadops.projects.goal_set import surface_document
 from squadops.projects.goal_set_assessments import CampaignHasNoGoalSet, campaign_assessments
-from squadops.projects.models import ProjectLifecycleStatus, SourceUnavailable
+from squadops.projects.models import SourceUnavailable
 from squadops.remote_execution.leasing import owner_ended
 from squadops.remote_execution.workers import ORIGIN_CAMPAIGN
-from squadops.scenarios.suites import SuiteRefused, pin_campaign_suite, require_pinnable
+from squadops.scenarios.suites import SuiteRefused, pin_campaign_suite
 
 logger = logging.getLogger(__name__)
 
@@ -417,70 +408,25 @@ async def create_campaign(
 ) -> ControlResultResponse:
     actor, role = actor_from(identity)
     now = datetime.now(UTC)
-    try:
-        if body.objective.target_accepted_increments is None:
-            # §24ah: a new campaign's measurement has a reader, or row 3 can never stop it in
-            # success and it proposes past its objective until a limit stops it.
-            raise ValueError(
-                "objective.target_accepted_increments is required: the accepted increments "
-                "that meet the objective (§10 row 3)"
-            )
-        if body.objective.work_class is None:
-            # SIP-0113 §4.6: a campaign created without its class can never be grouped for AOR.
-            raise ValueError(
-                "objective.work_class is required: its prd_tier and its attendance, declared "
-                "(SIP-0113 §4.6)"
-            )
-        campaign = Campaign(
-            campaign_id=body.campaign_id or lifecycle.new_campaign_id(),
-            project_id=body.project_id,
-            objective=CampaignObjective(
-                statement=body.objective.statement,
-                allowed_scope=tuple(body.objective.allowed_scope),
-                measurement=body.objective.measurement,
-                target_accepted_increments=body.objective.target_accepted_increments,
-                work_class=WorkClass(**body.objective.work_class.model_dump()),
-                requirements=body.objective.requirements,
-                goals=(
-                    CampaignGoals(**body.objective.goals.model_dump())
-                    if body.objective.goals
-                    else None
-                ),
-                stop_when=body.objective.stop_when,
-            ),
-            policy=CampaignPolicy(**body.policy.model_dump()),
-            state=CampaignState.DRAFT,
-            created_at=now,
-            created_by=actor,
-            updated_at=now,
-        )
-        _require_profiles(campaign.policy)
-        _require_scripts(campaign.policy, ScriptLibrary.packaged())
-        await _require_skillsets(request, campaign.policy)
-        await _require_project_rules(request, campaign)
-        definition = CampaignDefinition(**body.definition.model_dump()) if body.definition else None
-        scenarios = await _pinnable_scenario_store(request, body.scenario_suite)
+    with refused_as_422():
+        checked = await checked_creation(request, body, actor=actor, now=now)
         result = await _registry(request).create_campaign(
-            campaign,
+            checked.campaign,
             actor=actor,
             actor_role=role,
             reason=body.reason,
             idempotency_key=body.idempotency_key,
-            definition=definition,
+            definition=checked.definition,
         )
-    except SuiteRefused as e:
-        raise HTTPException(422, error_body(e.code, f"scenario_suite: {e}")) from e
-    except ValueError as e:
-        raise HTTPException(422, _validation(str(e))) from e
     # Projected before the pin, so a refused pin leaves the created campaign projected: a replay
     # projects nothing (#2448's review).
     _project(request, result, identity)
-    if scenarios is not None and body.scenario_suite is not None:
+    if checked.scenarios is not None and body.scenario_suite is not None:
         # SIP-0113 §4.7 (§24bt): pinned after the creation, by the campaign it names, so a
         # replayed creation replays its pin and a different suite for the same one is refused.
         try:
             await pin_campaign_suite(
-                scenarios,
+                checked.scenarios,
                 result.campaign.campaign_id,
                 body.scenario_suite,
                 draft=result.campaign.state is CampaignState.DRAFT,
@@ -492,52 +438,24 @@ async def create_campaign(
     return _result(result)
 
 
-async def _require_project_rules(request: Request, campaign: Campaign) -> None:
-    """SIP-0109 §24bv point 5: what a Campaign must declare on its Project's kind, refused at
-    creation (422), naming the field. A Project the registry doesn't hold is refused at the
-    start, where its state is read (§24cc), and is not read here."""
-    try:
-        project = await get_project_registry(request).get_project(campaign.project_id)
-    except ProjectNotFoundError:
-        return
-    if project.lifecycle_status == ProjectLifecycleStatus.ARCHIVED:
-        # SIP-0112 FR-16 (E.4.5, #2709): an archived Project takes no new work, and a Campaign is
-        # refused at its creation, not only at its first launch.
-        raise ProjectNotReadyError(
-            f"Project {campaign.project_id} is archived: restore it before a Campaign is created"
-        )
-    refusal = creation_refusal(
-        campaign,
-        repository_backed=project.source is not None,
-        latest_goal_set_revision=(
-            await _latest_goal_set_revision(request, campaign.project_id)
-            if campaign.objective.goals is not None
-            else None
-        ),
+@router.post("/validate")
+async def validate_campaign(
+    request: Request,
+    body: CampaignCreateRequest,
+    identity: Identity | None = Depends(require_scopes(Scope.CAMPAIGNS_MANAGE)),
+) -> CampaignCheckResponse:
+    """What a creation with this body would answer, with nothing stored (§24fj, #3549): its own
+    refusals, or the definition as SquadOps reads it. Only the start refuses a Project the registry
+    doesn't hold and a calibration record that can't be written (§24cc)."""
+    actor, role = actor_from(identity)
+    now = datetime.now(UTC)
+    with refused_as_422():
+        checked = await checked_creation(request, body, actor=actor, now=now)
+        await require_storable(request, checked, body, actor=actor, actor_role=role, now=now)
+    read = _campaign(checked.campaign)
+    return CampaignCheckResponse(
+        project_id=read.project_id, objective=read.objective, policy=read.policy
     )
-    if refusal:
-        raise ValueError(refusal)
-
-
-async def _latest_goal_set_revision(request: Request, project_id: str) -> int | None:
-    """SIP-0115 §5.1: the Project's latest goal-set revision, or ``None`` when none is written."""
-    try:
-        return (await get_goal_set_registry(request).get_revision(project_id)).revision
-    except GoalSetNotFoundError:
-        return None
-
-
-async def _pinnable_scenario_store(request: Request, digest: str | None):
-    """The scenario store, when the creation names a suite that can be pinned: stored and
-    approved (the 2.4 plan's D2). Checked before the campaign exists, so a refused suite creates
-    nothing."""
-    if digest is None:
-        return None
-    store = get_scenario_store(request)
-    if store is None:
-        raise ValueError("scenario_suite: the scenario store is not configured on this deploy")
-    await require_pinnable(store, digest)
-    return store
 
 
 @router.get("")
@@ -1370,59 +1288,6 @@ async def _change_lease(
         replayed=result.replayed,
         lease=LeaseResponse.of(lease, datetime.now(UTC)),
     )
-
-
-def _require_profiles(policy: CampaignPolicy) -> None:
-    """Every request profile the policy names must exist, and the proposal profile must reach
-    the increment ruling: a campaign whose launches could never be built, or whose increments
-    could never be ruled, is refused at its creation, not discovered at its first launch."""
-    # deferred (pair): api and contracts would import each other at load
-    from squadops.contracts.cycle_request_profiles import load_profile
-
-    profiles = {}
-    for field in ("calibration_profile", "proposal_profile"):
-        try:
-            profiles[field] = load_profile(getattr(policy, field))
-        except FileNotFoundError as e:
-            raise ValueError(f"policy.{field}: {e}") from e
-    # The increments are launched from the proposal profile: one that never reaches the ruling
-    # would escalate every increment the campaign proposes.
-    refusal = increment_sequence_refusal(profiles["proposal_profile"].defaults)
-    if refusal:
-        raise ValueError(f"policy.proposal_profile {policy.proposal_profile!r}: {refusal}")
-
-
-def _require_scripts(policy: CampaignPolicy, library: ScriptLibrary) -> None:
-    """§24dt: every script a scripted campaign names is one this deploy holds, at the version the
-    campaign pins, so a campaign that could never answer a launch is refused at its creation and
-    not at its first cycle. Which squad reads them is the cycle-create preflight's check, at each
-    launch (``scripted_squad_decision``)."""
-    for position, named in enumerate(policy.llm_scripts, start=1):
-        try:
-            library.resolve(ScriptReference.parse(named))
-        except LLMScriptError as e:
-            raise ValueError(f"policy.llm_scripts entry {position}: {e}") from e
-
-
-async def _require_skillsets(request: Request, policy: CampaignPolicy) -> None:
-    """§24ed: the squad a campaign names carries the skillsets its development profile requires
-    (SIP-0116 §9), decided as each launch's own preflight decides it and refused in its words, so
-    a campaign whose every launch would be refused is refused at its creation. A policy naming no
-    development profile is left to its launches, as before."""
-    if policy.development_profile is None:
-        return
-    try:
-        squad = await get_squad_profile_port(request).get_profile(policy.squad_profile)
-    except ProfileNotFoundError as e:
-        raise ValueError(f"policy.squad_profile: {e}") from e
-    decision = skillset_coverage_decision(
-        squad, {"development_profile": policy.development_profile}, packaged_skillsets()
-    )
-    if decision.blocking:
-        raise ValueError(
-            f"policy.development_profile {policy.development_profile!r}: "
-            + " ".join(finding.message for finding in decision.blocking)
-        )
 
 
 async def _materialize_after_close(request: Request, campaign_id: str) -> None:

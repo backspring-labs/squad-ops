@@ -14,12 +14,30 @@ the request id finds the logged traceback.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from fastapi import HTTPException, Request
+from pydantic import BaseModel
 
 #: A domain error type, the status it answers with, and its code.
 ErrorRow = tuple[type[Exception], int, str]
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+    details: Any = None
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorDetail
+
+
+class RefusedResponse(BaseModel):
+    """The standard error body as it travels, for the API's own description (#3703)."""
+
+    detail: ErrorResponse
 
 
 def error_body(code: str, message: str, details: dict | None = None) -> dict:
@@ -37,6 +55,25 @@ def http_error(
     return HTTPException(
         status_code=status, detail=error_body(code, message, details), headers=headers
     )
+
+
+def unreadable_request(errors: Sequence[Mapping[str, Any]]) -> dict:
+    """The body for a request its route can't read (#3703): each field that is wrong and what is
+    wrong with it. ``errors`` is the framework's own list, whose entries also repeat the values that
+    were sent, a secret included; none of them is answered."""
+    fields = [_unreadable(e) for e in errors]
+    message = "; ".join(f"{f['field'] or f['in']}: {f['problem']}" for f in fields)
+    return error_body("VALIDATION_ERROR", message, {"fields": fields})
+
+
+def _unreadable(error: Mapping[str, Any]) -> dict[str, str | None]:
+    where, *path = error["loc"]
+    if error["type"] == "json_invalid":
+        # Its place is a position in the text, not a field.
+        problem = f"not JSON: {error['ctx']['error']} at character {path[0]}"
+        return {"in": where, "field": None, "problem": problem}
+    field = ".".join(str(part) for part in path)
+    return {"in": where, "field": field or None, "problem": error["msg"]}
 
 
 def note_refusal(request: Request, reason: str) -> None:
