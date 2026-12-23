@@ -245,11 +245,12 @@ wait_for_services() {
     local elapsed=0
     local interval=5
     while [[ $elapsed -lt $timeout ]]; do
-        # Check if all services are running
+        # Check if all services are running. BSD's wc pads its count with spaces, which the line
+        # below would print.
         local running
-        running=$(docker compose ps --services --filter "status=running" 2>/dev/null | wc -l)
+        running=$(docker compose ps --services --filter "status=running" 2>/dev/null | wc -l | tr -d ' ')
         local total
-        total=$(docker compose ps --services 2>/dev/null | wc -l)
+        total=$(docker compose ps --services 2>/dev/null | wc -l | tr -d ' ')
 
         if [[ "$running" == "$total" ]] && [[ "$total" -gt 0 ]]; then
             success "All ${total} services running"

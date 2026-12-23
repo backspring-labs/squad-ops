@@ -106,6 +106,7 @@ pull_model() {
 
 # Pull all models listed in a bootstrap profile YAML.
 # Uses read_profile_models.py (requires PyYAML, available after install_python_deps).
+# Every model is tried. Returns 1 when the list couldn't be read or a model couldn't be pulled.
 pull_models_from_profile() {
     local profile_yaml="$1"
     local reader
@@ -121,10 +122,19 @@ pull_models_from_profile() {
         return 1
     fi
 
-    local model
+    # Read whole before the loop. A loop fed by the reader itself never learns that the reader
+    # failed: it reads no line, and ends as if the profile named no model (#3707).
+    local models
+    if ! models="$(.venv/bin/python "$reader" "$profile_yaml")"; then
+        error "The models ${profile_yaml} names could not be read"
+        return 1
+    fi
+
+    local model failed=0
     while IFS= read -r model; do
-        [[ -n "$model" ]] && pull_model "$model"
-    done < <(.venv/bin/python "$reader" "$profile_yaml")
+        [[ -z "$model" ]] || pull_model "$model" || failed=1
+    done <<< "$models"
+    return "$failed"
 }
 
 # Check if a model is already pulled.
