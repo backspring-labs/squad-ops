@@ -4,10 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
+from squadops.capabilities.context_assembly import (
+    get_context_contract,
+    manifest_surface_fragments,
+)
 from squadops.capabilities.handlers.cycle_tasks import (
     DevelopmentDevelopHandler,
     QATestHandler,
 )
+from tests.unit.capabilities._stack_fixtures import manifest_for_stack
 
 # ---------------------------------------------------------------------------
 # DevelopmentDevelopHandler focused prompt (Phase 4a)
@@ -267,6 +274,43 @@ class TestDevFocusedPromptRendered:
         assert "MODEL SURFACE (authoritative" in prompt
         assert "pace_target" in prompt
         assert "run_event_store" in prompt
+
+    @pytest.mark.parametrize(
+        ("stack", "modules", "foreign"),
+        [
+            (
+                "nextjs_ts",
+                ("lib/models.ts", "lib/errors.ts"),
+                ("backend/", "HTTP 500", "TypeError"),
+            ),
+            (
+                "fullstack_fastapi_react",
+                ("backend/models.py", "errors.py"),
+                ("lib/models", "next build"),
+            ),
+        ],
+    )
+    async def test_the_developer_is_told_only_its_own_stacks_facts(self, stack, modules, foreign):
+        """Bug caught (#3722): 257 of the Next.js developer's calls were told that the frozen
+        ``backend/models.py`` holds their types and ``backend/errors.py`` their envelope. Entered at
+        the enrichment that puts a plan task's surfaces on its envelope, and read in the prompt the
+        real templates render."""
+        surfaces = manifest_surface_fragments(
+            get_context_contract("development.develop"), manifest_for_stack(stack)
+        )
+        handler = DevelopmentDevelopHandler()
+        handler._resolved_config = {"build_profile": stack}
+        inputs = self._inputs(
+            **surfaces,
+            expected_artifacts=[],
+            acceptance_criteria=[],
+            resolved_config={"build_profile": stack},
+        )
+        prompt = await handler._build_focused_prompt(inputs, self._renderer())
+
+        assert "MODEL SURFACE (authoritative" in prompt and "ERROR CONTRACT (auth" in prompt
+        assert [module for module in modules if f"`{module}`" not in prompt] == []
+        assert [word for word in foreign if word in prompt] == []
 
     async def test_testid_surface_lines_reach_the_initial_author(self):
         """#659 (fay-6/fay-12): the DOM anchor inventory must reach the view
