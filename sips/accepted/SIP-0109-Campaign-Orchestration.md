@@ -174,6 +174,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a cycle cancelled from outside its Campaign escalates the Campaign at row 21, for the owner; its gate takes no decision, and it records who cancelled it (§24fg) | **shipped** | 2.11 (PR #3694, closing #3568) |
 | a Campaign's scorecard tells its wait for a ruling from its other waiting; a run's summary holds its tasks' time added up, and its longest chain of tasks in turn; each model call has its time to first token and its wait for the engine (§24fh) | **shipped** | 2.11 (PR #3698; refs #3356) |
 | a Campaign's definition is checked without creating the Campaign, by the function the creation runs; a misspelled field inside `policy` or `objective` is refused by name (§24fj) | **shipped** | 2.11 (PR #3704, closing #3549 and #3703) |
+| an aborted Campaign's package is written again when its cycle has stopped, or when the reading it was taking is stored; packages are written one at a time (§24fk) | **shipped** | 2.11 (PR #3747) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -8975,3 +8976,42 @@ and a create answers 201 (the route standard's rule 6). `POST /api/v1/projects/{
 
 **Who ruled.** The Spark lane, under #3549's second ending. The issue records that no decision of the owner's was
 outstanding.
+
+### 24fk. An aborted Campaign's package is written again when its cycle has stopped (2026-12-23, §12a, §14)
+
+**What was wrong.** An abort completes the Campaign and then cancels its cycle, and it wrote the evidence package before
+that cycle had stopped. What a cycle records as it stops was in no package. Of the 178 Campaigns with a stored package on
+2026-12-23, 33 were aborted while a cycle ran, and each package was written before the cycle's end (5 seconds later at the
+median, 79 at most). Against the same cycles' assessments that day:
+- all 33 lack the cycle's model calls and tokens, 207 calls and 3,365,795 tokens in all;
+- 14 give its verdict as `accepted`, which was its plan's. Its build, stopped by the abort, had ended
+  `blocked_unverified` (12) or `rejected` (2). 18 give none, and one gives the right one.
+
+A reading that was being taken when the abort came, an increment's evaluation or a calibration record's baseline, was left
+out the same way.
+
+**What changes.**
+1. **A hearing that ends on a completed Campaign writes its package,** whoever completed it: the hearing's own decision, as
+   before, or an abort made before the hearing or during it. A cycle's end is heard after its last records are stored, so
+   the package written there has them. The abort still writes its own at once, so an aborted Campaign is never without one.
+2. **Packages are written one at a time.** The latest one stored is the one `GET /api/v1/campaigns/{id}/package` reads, so
+   it has to be the one that read the records last.
+3. **A package that can't be written is logged** (`campaign_package_not_materialized`), as an abort's is. It never fails the
+   hearing.
+
+**What stays.** The package's form and version, and what an abort decides: nothing follows it (§12a). A Campaign aborted
+before this keeps the package it has, and `POST /api/v1/campaigns/{id}/package` writes it anew from today's records. A
+runtime that stops between the abort and the cycle's end hears no end for that cycle, because only a live Campaign's cycles
+are taken up again. Nothing more is recorded for the cycle then either.
+
+**Tests.**
+- `tests/unit/campaigns/test_a_cancelled_cycle_reaches_its_campaign.py` enters at `POST /campaigns/{id}/abort` while a
+  scripted squad's build runs. The last package's assessment of the cycle is the one the API gives, and the abort's own
+  isn't.
+- `test_hearing_holds_the_owners_word.py` and `test_campaign_baseline_reading.py` abort while an increment, and a
+  calibration record, are read: the package holds the reading.
+- `test_evidence.py`: two packages written at once are stored in the order they read the records, and one that can't be
+  written changes no decision.
+
+**Who ruled.** The Spark lane. It is §14's own rule, a projection of the records at the close, kept for a close that comes
+before the records do.

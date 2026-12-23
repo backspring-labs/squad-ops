@@ -46,7 +46,7 @@ from squadops.campaigns.models import (
     ControlOutcome,
     CycleKind,
 )
-from squadops.campaigns.progress import CampaignProgress, decision_key
+from squadops.campaigns.progress import EVIDENCE_ARTIFACT_TYPE, CampaignProgress, decision_key
 from squadops.cycles.cycle_end import CycleStopReason
 from squadops.outcomes.campaign_package import NO_BASELINE_READING, campaign_outcomes
 from squadops.projects.development_configuration import EntryPoint
@@ -633,7 +633,7 @@ async def test_an_abort_during_the_reading_holds_and_the_start_never_raises(tmp_
         "abort-1",
         outcome=CampaignOutcome.ABORTED,
     )
-    world, _store_, _runner, record = await _heard(
+    world, store, _runner, record = await _heard(
         tmp_path, runner=lambda w: _MovedMeanwhile(w, abort)
     )
 
@@ -641,6 +641,15 @@ async def test_an_abort_during_the_reading_holds_and_the_start_never_raises(tmp_
     assert (await world.campaigns.get_campaign(CID)).state is CampaignState.COMPLETED
     assert (_rows(log, ControlOperation.PROMOTE), await _decided(world, record)) == ([], False)
     assert await world.progress.rehear_calibration_records() == []
+    # §24fk: the reading was stored after the abort's own package, so the hearing wrote one more.
+    [reading] = await store.evaluations_for_calibration_record(record.record_id)
+    refs = await world.vault.list_artifacts(
+        project_id=(await world.campaigns.get_campaign(CID)).project_id,
+        artifact_type=EVIDENCE_ARTIFACT_TYPE,
+    )
+    [stored] = [r for r in refs if r.metadata["part"] == "package"]
+    package = json.loads((await world.vault.retrieve(stored.artifact_id))[1])
+    assert package["outcomes"]["baseline"]["evaluation"] == reading.evaluation_id
 
 
 async def test_a_campaign_paused_before_its_record_is_heard_is_not_read_until_resumed(tmp_path):
