@@ -11,6 +11,7 @@ Run, not read, as for the PC. The profile is read by the project's own readers, 
 from __future__ import annotations
 
 import shutil
+import stat
 import sys
 from pathlib import Path
 
@@ -166,6 +167,22 @@ def test_a_model_that_is_not_pulled_is_said_and_the_others_are_tried(spark):
     assert (len(models) > 1, spark.log("docker exec")) == (True, asked)
     # Not the doctor's check: the switch that follows stops Ollama, and it would have nothing to ask.
     assert "Some models weren't pulled: the output above says which" in done.stdout
+
+
+def test_the_gpu_specs_refresh_is_installed_for_anyone_to_read_under_a_private_umask(spark):
+    """Bug caught: the drop-in's directory made with the caller's umask. Under 077 only root could
+    look inside it, and the doctor, which reads the drop-in without sudo, could not. It was made by
+    `install -D` before, which macOS's install doesn't have, so six of these tests failed there
+    (#3721)."""
+    shipped = REPO / "scripts/bootstrap/host/docker-nvidia-cdi.conf"
+
+    done = spark.bootstrap(skip=("--skip-models",), umask=0o077)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    installed = spark.root / "etc/systemd/system/docker.service.d/10-nvidia-cdi.conf"
+    assert installed.read_text() == shipped.read_text()
+    modes = [stat.S_IMODE(path.stat().st_mode) for path in (installed.parent, installed)]
+    assert modes == [0o755, 0o644]
 
 
 def test_a_dry_run_reaches_the_end_and_changes_nothing(spark):

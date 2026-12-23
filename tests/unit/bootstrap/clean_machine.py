@@ -98,9 +98,11 @@ class CleanMachine:
         broken: str = "nothing",
         skip: tuple = ("--skip-docker", "--skip-models"),
         yes: bool = True,
+        umask: int = -1,
     ) -> subprocess.CompletedProcess:
         """Run the checkout's ``bootstrap.sh`` on this machine. ``broken`` is refused by the tool
-        that would fetch or run it. Without ``yes`` nobody is there to answer a question."""
+        that would fetch or run it. Without ``yes`` nobody is there to answer a question. ``umask``
+        is the shell's that runs it, and the test's own when none is given."""
         script = self.checkout / "scripts/bootstrap/bootstrap.sh"
         command = [script, profile or self.PROFILE, *options]
         env = {
@@ -117,6 +119,7 @@ class CleanMachine:
             env=env,
             stdin=subprocess.DEVNULL,
             timeout=60,
+            umask=umask,
         )
 
     def log(self, start: str = "") -> list[str]:

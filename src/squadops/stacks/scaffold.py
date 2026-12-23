@@ -58,6 +58,9 @@ from squadops.stacks.stack_fastapi_react import (
     fill_slots_fullstack_fastapi_react as _fill_slots_fullstack_fastapi_react,
 )
 from squadops.stacks.stack_fastapi_react import (
+    model_brief_lines as _model_brief_lines_fastapi_react,
+)
+from squadops.stacks.stack_fastapi_react import (
     store_brief_lines as _store_brief_lines_fastapi_react,
 )
 from squadops.stacks.stack_nextjs_ts import APP_INVOCATION as _APP_INVOCATION_NEXTJS_TS
@@ -73,6 +76,9 @@ from squadops.stacks.stack_nextjs_ts import (
 from squadops.stacks.stack_nextjs_ts import expand_nextjs_ts as _expand_nextjs_ts
 from squadops.stacks.stack_nextjs_ts import (
     fill_slots_nextjs_ts as _fill_slots_nextjs_ts,
+)
+from squadops.stacks.stack_nextjs_ts import (
+    model_brief_lines_nextjs_ts as _model_brief_lines_nextjs_ts,
 )
 from squadops.stacks.success_status import (  # noqa: F401 — re-exported: the seam's home
     derived_success_status,
@@ -1288,73 +1294,36 @@ def _declared_message_instructions(
 
 
 def model_surface_instructions(manifest: InterfaceManifest | None) -> list[str]:
-    """Authoritative importable names from the frozen ``models.py`` (pf-41).
+    """What the stack's frozen data modules hold, for the developer and the failure analysis.
 
-    ``models.py`` is scaffold-frozen and its contents are fully determined by the
-    manifest's entities and request shapes — yet nothing puts those names in front of a
-    repair. So repairs guess them, and the guesses compound: on pf-41 the dev agent
-    imported the correct names, then three consecutive repairs replaced them with
-    ``Run``/``CreateRun``, then ``RunCreate``, then a five-name invention
-    (``RunCreate``, ``RunResponse``, ``RunJoin``, ``RunLeave``, ``RunDetailResponse``) —
-    none of which exist. Working code degraded into unimportable code across the
-    correction loop.
+    The models module is scaffold-frozen and its contents are fully determined by the
+    manifest's entities and request shapes — yet nothing put those names in front of a
+    repair. So repairs guessed them, and the guesses compounded: on pf-41 three consecutive
+    repairs replaced the right names with inventions, and working code became unimportable.
+    ``emission_integrity.unresolved_imports`` rejects such a patch, but never says what the
+    right names ARE. These lines do: same ``failure_evidence`` → authoritative-block
+    transport as the error seam and frozen ownership.
 
-    Detection already exists (``emission_integrity.unresolved_imports`` rejects a patch
-    whose intra-package imports do not resolve) and it works — on pf-40 it caught every
-    bad repair. But detection only throws the repair away; it never tells the model what
-    the right names ARE, so the next attempt guesses again. These lines close that: same
-    ``failure_evidence`` → authoritative-block transport as the error seam and frozen
-    ownership.
+    Field-level since pf-45: its dev wrote ``pace=data.pace`` against a model declaring
+    ``pace_target``, and every POST /runs raised into a 500.
 
-    Field-level since pf-45: class names alone did not carry the surface a fill body
-    actually touches. pf-45's dev wrote ``pace=data.pace`` against a model declaring
-    ``pace_target`` — a one-token invention this block could not have prevented, because
-    it named the classes and not their fields. Every POST /runs raised into a 500. The
-    signature form makes the field vocabulary exact for both consumers of this transport
-    (the initial fill prompt and the repair prompt).
-
-    Also names the frozen store, through the stack's own ``store_brief_lines``
-    declaration: pf-45's dev re-declared local store dicts in the fill slot, shadowing
-    ``backend/store.py`` — the scaffold's ``reset()`` then cleared the unused stores, so
-    test isolation silently broke. The paragraph is the stack's because its file names
-    are; a stack that declares none gets none.
+    Every line is the stack's own declaration (#1131, #3722): which module, what it holds,
+    what a name it lacks does. Until #3722 the models lines were written here, and told a
+    Next.js developer about ``backend/models.py``. They also listed four names that "do not
+    exist", from pf-41's product, on products that declare them: 445 of the 458 calls of
+    2026-10-19 to 2026-12-23 that carried the brief.
 
     Empty when there is no manifest (author mode, non-scaffold stacks) — additive, like
     every other entry on that transport.
     """
     if manifest is None:
         return []
-    signatures = [f"`{e.name}({', '.join(f.name for f in e.fields)})`" for e in manifest.entities]
-    signatures += [
-        f"`{s.name}({', '.join(dict.fromkeys(list(s.required) + list(s.optional)))})`"
-        for s in manifest.api.request_shapes
-    ]
-    if not signatures:
-        return []
-    lines = [
-        (
-            "`backend/models.py` is scaffold-frozen and defines EXACTLY these names: "
-            f"{', '.join(dict.fromkeys(signatures))}. Import only from this list — these "
-            "are the complete contents of that module"
-        ),
-        (
-            "field names are exact — construct and read models with the fields shown above; "
-            "a near-miss (`pace` for `pace_target`, `meeting_location` for `location`) raises "
-            "at request time and every affected endpoint returns HTTP 500"
-        ),
-        (
-            "do NOT invent model names or aliases (`Run`, `RunCreate`, `RunResponse`, "
-            "`RunJoin` and similar do not exist); an import of a name absent from the list "
-            "above fails at load, the app never starts, and the patch is rejected"
-        ),
-        (
-            "`models.py` is frozen — if a name you want is missing, use the declared names "
-            "and shape the response in the fill slot; do not edit or re-emit the model module"
-        ),
-    ]
     known = _STACKS.get(manifest.stack)
-    if known is not None and known.store_brief_lines is not None:
-        lines.extend(known.store_brief_lines(manifest))
+    if known is None or known.model_brief_lines is None:
+        return []
+    lines = known.model_brief_lines(manifest)
+    if lines and known.store_brief_lines is not None:
+        lines = [*lines, *known.store_brief_lines(manifest)]
     return lines
 
 
@@ -1980,6 +1949,11 @@ class ScaffoldStack:
     #: implementer. Default False — silently-wrong has no safe default, and an
     #: unregistered/unknown stack has no skeleton at all.
     skeleton_pins_success_status: bool = False
+    #: #3722: the lines the developer's model-surface brief says about this stack's frozen models
+    #: module: its path, each name it defines with its fields, which of them may hold no value, and
+    #: what a name it lacks does here. Held to the generated bytes by a test. Unset means the brief
+    #: is empty: a stack without lines of its own is told nothing, rather than another stack's.
+    model_brief_lines: Callable[[InterfaceManifest], list[str]] | None = None
     #: #1131: the lines the developer's model-surface brief adds about this stack's frozen
     #: store — the names it defines, how to import them, why not to shadow them (pf-45).
     #: A callable over the manifest because the names derive from the entities. Until the
@@ -2065,6 +2039,7 @@ _STACKS: dict[str, ScaffoldStack] = {
         # (``status_code=``, the pf-39 fix) — structural, fill-proof.
         skeleton_pins_success_status=True,
         development_profile=_FASTAPI_REACT_NAME,
+        model_brief_lines=_model_brief_lines_fastapi_react,
         store_brief_lines=_store_brief_lines_fastapi_react,
         client_surface_lines=_client_surface_lines_fastapi_react,
         client_surface=_CLIENT_SURFACE_FASTAPI_REACT,
@@ -2123,6 +2098,7 @@ _STACKS: dict[str, ScaffoldStack] = {
         # #1973 (SIP-0109 §24p): its pages are read from the app ``next start`` serves.
         render_profile="next_start",
         app_invocation=_APP_INVOCATION_NEXTJS_TS,
+        model_brief_lines=_model_brief_lines_nextjs_ts,
         # #2534's page suites mock or stub beneath the frozen client, so its author is shown it.
         client_surface_lines=_client_surface_lines_nextjs_ts,
         client_surface=_CLIENT_SURFACE_NEXTJS_TS,

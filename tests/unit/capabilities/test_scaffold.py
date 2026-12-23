@@ -23,6 +23,7 @@ from squadops.capabilities.handlers.build_profiles import get_profile
 from squadops.stacks import scaffold, stack_fastapi_react
 from squadops.stacks.baseline_stylesheet import BASELINE_CSS
 from squadops.stacks.scaffold import InterfaceManifest, expand
+from tests.unit.capabilities._stack_fixtures import manifest_dict_for_stack, manifest_for_stack
 
 pytestmark = [pytest.mark.domain_capabilities]
 
@@ -770,6 +771,43 @@ def test_success_status_moves_the_manifest_content_hash():
     assert InterfaceManifest.from_dict(changed).content_hash() != baseline
 
 
+def _frozen_types(source: str) -> dict[str, list[tuple[str, bool]]]:
+    """Each type a frozen models module declares, with its fields and whether each may hold no
+    value: read from the module's own text, Python or TypeScript."""
+    types: dict[str, list[tuple[str, bool]]] = {}
+    for line in source.splitlines():
+        if opened := re.match(r"(?:class (\w+)\(BaseModel\):|export interface (\w+) \{)", line):
+            fields = types.setdefault(opened[1] or opened[2], [])
+        elif field := re.match(r"\s+(\w+)(\??): (.+)", line):
+            fields.append((field[1], bool(field[2]) or "| None" in field[3]))
+    return types
+
+
+def _brief_types(line: str) -> dict[str, list[tuple[str, bool]]]:
+    """The same, read back from the brief's own line."""
+    return {
+        name: [(field.rstrip("?"), field.endswith("?")) for field in fields.split(", ")]
+        for name, fields in re.findall(r"`(\w+)\((.+?)\)`", line)
+    }
+
+
+def _brief_manifests() -> dict[str, InterfaceManifest]:
+    """The manifests real runs authored, for both stacks, and one no run has: an entity used as a
+    request, for which FastAPI's module holds a model of its own (#1128) and Next.js's doesn't."""
+    manifests = {
+        path.stem: InterfaceManifest.from_yaml(path.read_text(encoding="utf-8"))
+        for folder in ("roll_replays", "authored_v4", "campaigns")
+        for path in sorted((_REPO_ROOT / "tests/fixtures" / folder).glob("*interface_manifest*"))
+    }
+    for stack in scaffold._STACKS:
+        raw = manifest_dict_for_stack(stack)
+        for endpoint in raw["api"]["endpoints"]:
+            if endpoint.get("request") == "RunEventCreate":
+                endpoint["request"] = "RunEvent"
+        manifests[f"an-entity-as-a-request-{stack}"] = InterfaceManifest.from_dict(raw)
+    return manifests
+
+
 class TestModelSurfaceInstructions:
     """pf-41: repairs invent model names, and the guesses compound.
 
@@ -779,46 +817,59 @@ class TestModelSurfaceInstructions:
     patch but never says what the real names ARE, so the next attempt guesses again.
     """
 
-    def test_lines_name_every_model_the_scaffold_emits(self):
-        from squadops.stacks.scaffold import model_surface_instructions
+    @pytest.mark.parametrize("name", sorted(_brief_manifests()))
+    def test_the_brief_says_what_the_frozen_module_holds(self, name):
+        """Bug caught (#3722): a brief that lists an optional field like a required one, leaves
+        out a type the module defines, or names a field it doesn't (pf-45's ``pace`` for
+        ``pace_target``)."""
+        manifest = _brief_manifests()[name]
+        module = "lib/models.ts" if manifest.stack == "nextjs_ts" else "backend/models.py"
 
-        manifest = _group_run_manifest()
-        lines = model_surface_instructions(manifest)
-        blob = " ".join(lines)
+        types_line = scaffold.model_surface_instructions(manifest)[0]
 
-        # every class the frozen models.py actually defines must be named
-        emitted = next(f["content"] for f in expand(manifest) if f["name"] == "backend/models.py")
-        defined = [
-            ln.split("class ", 1)[1].split("(", 1)[0]
-            for ln in emitted.splitlines()
-            if ln.startswith("class ")
-        ]
-        assert defined, "fixture sanity: models.py should define classes"
-        for name in defined:
-            # field-level since pf-45: names render as signatures, `RunEvent(id, ...)`
-            assert f"`{name}(" in blob, (
-                f"{name} is defined in models.py but not named to the repair"
-            )
+        assert types_line.startswith(f"`{module}` ")
+        assert _brief_types(types_line) == _frozen_types(_by_name(expand(manifest))[module])
 
-    def test_field_names_are_exact_and_field_level(self):
-        """pf-45: class names alone did not carry the surface a fill body touches — the
-        dev wrote `pace=data.pace` against a model declaring `pace_target`, and every
-        POST /runs raised into a 500. The block must name the fields, not just the class."""
-        from squadops.stacks.scaffold import model_surface_instructions
+    def test_the_manifests_above_hold_the_cases_the_brief_got_wrong(self):
+        """The comparison is only as good as its manifests: on both stacks, a type named ``Run``
+        and an optional field, and on FastAPI the request model made from an entity."""
+        seen: dict[str, set] = {stack: set() for stack in scaffold._STACKS}
+        for manifest in _brief_manifests().values():
+            types = _brief_types(scaffold.model_surface_instructions(manifest)[0])
+            seen[manifest.stack] |= set(types)
+            seen[manifest.stack] |= {
+                "?" for fields in types.values() for _, empty in fields if empty
+            }
+        assert {"Run", "?"} <= seen["nextjs_ts"] and "RunEventBody" not in seen["nextjs_ts"]
+        assert {"Run", "?", "RunEventBody"} <= seen["fullstack_fastapi_react"]
 
-        blob = " ".join(model_surface_instructions(_group_run_manifest()))
+    @pytest.mark.parametrize("stack", sorted(scaffold._STACKS))
+    def test_every_file_and_type_the_brief_names_is_the_stacks_own(self, stack):
+        """Bug caught (#3722): 257 of the Next.js developer's calls were told about
+        ``backend/models.py``. And 445 calls on either stack listed ``Run`` among the module's
+        types, then said that ``Run``, ``RunCreate`` and two more "do not exist"."""
+        raw = yaml.safe_load(
+            yaml.safe_dump(manifest_dict_for_stack(stack)).replace("RunEventCreate", "RunCreate")
+        )
+        manifest = InterfaceManifest.from_dict(raw)
+        lines = scaffold.model_surface_instructions(manifest)
 
-        assert "pace_target" in blob
-        assert "`RunEvent(id, title, datetime, location, distance, pace_target" in blob
-        assert "`RunEventCreate(title, datetime, location" in blob
+        named = {
+            path
+            for line in lines
+            for path in re.findall(r"`([\w./]+\.[jt]?sx?|[\w./]+\.py)`", line)
+        }
+        assert named and named <= set(_by_name(expand(manifest)))
+        declared = set(_brief_types(lines[0]))
+        assert "RunCreate" in declared
+        said_after = {name for line in lines[1:] for name in re.findall(r"`([A-Z]\w+)`", line)}
+        assert said_after <= {entity.name for entity in manifest.entities}
 
     def test_the_frozen_store_is_named_with_its_actual_store_names(self):
         """pf-45's second defect: the dev re-declared local store dicts, shadowing
         backend/store.py — reset() then cleared the unused stores and test isolation
         silently broke. The block names the real stores so there is nothing to invent."""
-        from squadops.stacks.scaffold import model_surface_instructions
-
-        blob = " ".join(model_surface_instructions(_group_run_manifest()))
+        blob = " ".join(scaffold.model_surface_instructions(_group_run_manifest()))
 
         assert "`backend/store.py`" in blob
         assert "`run_event_store`" in blob
@@ -829,52 +880,42 @@ class TestModelSurfaceInstructions:
         assert "`Participant` have no store" in blob
 
     def test_non_memory_persistence_omits_the_store_line(self):
-        from squadops.stacks.scaffold import model_surface_instructions
-
         raw = _raw_manifest()
         raw["persistence"] = "external"
-        lines = model_surface_instructions(InterfaceManifest.from_dict(raw))
+        lines = scaffold.model_surface_instructions(InterfaceManifest.from_dict(raw))
 
         assert lines, "model lines still render"
         assert not any("store.py" in ln for ln in lines)
 
-    def test_the_names_pf41_invented_are_not_presented_as_valid(self):
-        """The five names pf-41's last repair imported do not exist. They may appear in
-        the do-not-invent warning, but never in the authoritative list of what exists."""
-        from squadops.stacks.scaffold import model_surface_instructions
-
-        available = next(
-            ln for ln in model_surface_instructions(_group_run_manifest()) if "EXACTLY these" in ln
-        )
-        for invented in ("RunResponse", "RunJoin", "RunLeave", "RunDetailResponse", "CreateRun"):
-            assert f"`{invented}`" not in available
-
-    def test_states_the_module_is_frozen(self):
-        """Without this a repair 'fixes' a missing name by editing models.py — which is
+    @pytest.mark.parametrize("stack", sorted(scaffold._STACKS))
+    def test_states_the_module_is_frozen(self, stack):
+        """Without this a repair 'fixes' a missing name by editing the module — which is
         restored by scaffold enforcement, so the repair silently accomplishes nothing."""
-        from squadops.stacks.scaffold import model_surface_instructions
+        lines = scaffold.model_surface_instructions(manifest_for_stack(stack))
 
-        assert any("frozen" in ln for ln in model_surface_instructions(_group_run_manifest()))
+        assert "is scaffold-frozen" in lines[0]
+        assert any("do not edit or re-emit" in line for line in lines)
+
+    def test_a_stack_with_no_lines_of_its_own_is_told_nothing(self, monkeypatch):
+        """Bug caught: a stack that declares no lines inheriting another's, which is how the
+        Next.js developer came to read stack #1's."""
+        manifest = manifest_for_stack("nextjs_ts")
+        silent = dc.replace(scaffold._STACKS["nextjs_ts"], model_brief_lines=None)
+        monkeypatch.setitem(scaffold._STACKS, "nextjs_ts", silent)
+
+        assert scaffold.model_surface_instructions(manifest) == []
 
     def test_absent_manifest_contributes_nothing(self):
         """Author mode and non-scaffold stacks inject nothing — additive, like every
         other entry on this transport."""
-        from squadops.stacks.scaffold import model_surface_instructions
+        assert scaffold.model_surface_instructions(None) == []
 
-        assert model_surface_instructions(None) == []
-
-    def test_manifest_without_entities_or_shapes_contributes_nothing(self):
-        from squadops.stacks.scaffold import model_surface_instructions
-
+    @pytest.mark.parametrize("stack", sorted(scaffold._STACKS))
+    def test_manifest_without_entities_or_shapes_contributes_nothing(self, stack):
         bare = InterfaceManifest.from_dict(
-            {
-                "version": 1,
-                "kind": "interface_manifest",
-                "project_id": "x",
-                "stack": "fullstack_fastapi_react",
-            }
+            {"version": 1, "kind": "interface_manifest", "project_id": "x", "stack": stack}
         )
-        assert model_surface_instructions(bare) == []
+        assert scaffold.model_surface_instructions(bare) == []
 
 
 class TestScaffoldOwnedStore:
