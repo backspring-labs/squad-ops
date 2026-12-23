@@ -531,18 +531,32 @@ async def test_a_state_read_that_doesnt_say_what_the_others_do_fails_as_infrastr
     assert vault.stored == []
 
 
+@pytest.mark.parametrize(
+    ("declared", "says"),
+    [
+        (
+            [{"observe": {"kind": "gui_state", "path": "PlayerGui.Deck"},
+              "value": {"kind": "property", "name": "Text"}}],
+            "place map: reads_as entry",
+        ),
+        # Text is a sequence too: made into a list it would be refused letter by letter.
+        ("gui_state", "place map: 'reads_as' is a list, empty when the reader names none"),
+        (None, "place map: 'reads_as' is a list, empty when the reader names none"),
+        ({"gui_state": "Text"}, "place map: 'reads_as' is a list, empty when the reader names none"),
+    ],
+    ids=["an-entry-that-names-a-path", "text", "nothing", "an-object"],
+)  # fmt: skip
 async def test_a_malformed_reads_as_from_a_worker_is_refused_when_the_map_is_assembled(
-    monkeypatch,
+    monkeypatch, declared, says
 ):
-    """Bug caught: a declaration the check can't apply stored in a map and handed to a proposal,
-    which then fails on it at every attempt."""
-    bad = {**HELD, "reads_as": [{"observe": {"kind": "gui_state", "path": "PlayerGui.Deck"},
-                                 "value": {"kind": "property", "name": "Text"}}]}  # fmt: skip
+    """Bugs caught: a declaration the check can't apply stored in a map and handed to a proposal,
+    which then fails on it at every attempt; one that isn't a list made into one, and read as a
+    reader that declares none or refused for something the worker never wrote."""
+    bad = {**HELD, "reads_as": declared}
     vault = _Vault()
 
     with pytest.raises(
-        _ExecutionError,
-        match=re.escape("the place's map can't be assembled: place map: reads_as entry"),
+        _ExecutionError, match=re.escape(f"the place's map can't be assembled: {says}")
     ):
         await _input(monkeypatch, port=_Port(held=[bad, bad]), vault=vault)
 

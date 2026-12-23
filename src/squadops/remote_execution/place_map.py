@@ -1228,8 +1228,9 @@ def assembled_map(
         "provenance": dict(provenance),
         "enumerates": list(enumerates),
         "controls": list(controls),
-        # As the reader declared it, whole: the read-back below refuses what isn't one.
-        "reads_as": list(reads_as),
+        # As the reader declared it, whole. The read-back below refuses what isn't a list of
+        # entries, so nothing but a caller's tuple is made into one here.
+        "reads_as": list(reads_as) if isinstance(reads_as, tuple) else reads_as,
         "states": [
             {
                 "id": state_id,

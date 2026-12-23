@@ -22,15 +22,15 @@ checks:
       from squadops.remote_execution.place_map import PlaceMap, PlaceMapError, place_findings
       from squadops.remote_execution.scenario import ScenarioVocabulary, read_declaration
       voc = ScenarioVocabulary.from_document({"reader": "r/1", "contexts": ["client"], "actions": {"click_gui": {"path": "text"}}, "observations": {"gui_state": {"path": "text", "state": "text"}}})
-      panel, gold = "PlayerGui.HUD.Panel", "PlayerGui.HUD.Panel.Gold"
-      doc = {"schema": "squadops.place_map/1", "reader": "r/1", "baseline_tree": "f" * 64, "provenance": {}, "enumerates": [], "controls": [], "reads_as": [{"observe": {"kind": "gui_state", "state": "text"}, "value": {"kind": "property", "name": "Text"}}], "states": [{"id": "start", "reading": None, "route": [], "instances": [{"path": panel, "class": "Frame", "context": "client"}, {"path": gold, "class": "TextLabel", "context": "client"}], "values": [{"kind": "property", "path": gold, "name": "Text", "type": "text", "context": "client", "text": "0 / 100"}]}]}
+      panel, count = "PlayerGui.Deck.Tally", "PlayerGui.Deck.Tally.Count"
+      doc = {"schema": "squadops.place_map/1", "reader": "r/1", "baseline_tree": "f" * 64, "provenance": {}, "enumerates": [], "controls": [], "reads_as": [{"observe": {"kind": "gui_state", "state": "text"}, "value": {"kind": "property", "name": "Text"}}], "states": [{"id": "start", "reading": None, "route": [], "instances": [{"path": panel, "class": "Frame", "context": "client"}, {"path": count, "class": "TextLabel", "context": "client"}], "values": [{"kind": "property", "path": count, "name": "Text", "type": "text", "context": "client", "text": "0 / 100"}]}]}
       def reads(path):
-          return read_declaration({"schema": "squadops.scenario/1", "scenario_id": "C-1", "reader": "r/1", "setup": [], "steps": [], "assertions": [{"id": "gold", "observe": {"kind": "gui_state", "path": path, "state": "text", "context": "client"}, "expect": {"op": "equals", "value": "1 / 100"}}], "named_assertion": "gold"}, voc)
+          return read_declaration({"schema": "squadops.scenario/1", "scenario_id": "C-1", "reader": "r/1", "setup": [], "steps": [], "assertions": [{"id": "count", "observe": {"kind": "gui_state", "path": path, "state": "text", "context": "client"}, "expect": {"op": "equals", "value": "1 / 100"}}], "named_assertion": "count"}, voc)
       place = PlaceMap.from_document(doc)
       [finding] = place_findings(reads(panel), place)
       try:
           PlaceMap.from_document({k: v for k, v in doc.items() if k != "reads_as"}); refused = False
       except PlaceMapError:
           refused = True
-      print(finding.kind, "|", finding.detail.split("Under it, ")[1], "|", place_findings(reads(gold), place), refused)
-    expect: "unmapped | this holds one: PlayerGui.HUD.Panel.Gold. | [] True"
+      print(finding.kind, "|", finding.detail.split("Under it, ")[1], "|", place_findings(reads(count), place), refused)
+    expect: "unmapped | this holds one: PlayerGui.Deck.Tally.Count. | [] True"

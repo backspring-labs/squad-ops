@@ -247,38 +247,34 @@ async def _read(
             # and which observation reads a value listed under another (#3480).
             enumerates=_declared(reads, "enumerates"),
             controls=_declared(reads, "controls"),
-            reads_as=_declared_reads_as(reads),
+            reads_as=_declared(reads, "reads_as"),
             reads=reads,
         )
     except PlaceMapError as e:
         raise _ExecutionError(f"the place's map can't be assembled: {e}") from e
 
 
-def _declared(reads: list, key: str) -> list[str]:
+def _declared(reads: list, key: str) -> Any:
     """What every state read declares under ``key``, or ``_ExecutionError`` as infrastructure
-    when two reads disagree: one map can't hold two readers' rules."""
-    said = {tuple(sorted(held[key])) for *_rest, held in reads}
+    when two reads disagree: one map can't hold two readers' rules. A list of names
+    (``enumerates``, ``controls``) is read in any order and comes back sorted. ``reads_as``
+    holds objects (#3480), so it is read whole and comes back in the reader's own order. What a
+    declaration holds is read strictly when the map is assembled."""
+    said = {canonical_json(_in_one_order(held[key])) for *_rest, held in reads}
     if len(said) != 1:
         raise _ExecutionError(
             f"the place's state reads disagree on {key} ({sorted(said)}), so they weren't one "
             "reader's",
             terminal=_INFRASTRUCTURE,
         )
-    return list(next(iter(said)))
-
-
-def _declared_reads_as(reads: list) -> list:
-    """What every state read declares as ``reads_as``, in the reader's own order, or
-    ``_ExecutionError`` as infrastructure when two reads disagree. Its entries are read strictly
-    when the map is assembled."""
-    said = {canonical_json(held["reads_as"]) for *_rest, held in reads}
-    if len(said) != 1:
-        raise _ExecutionError(
-            f"the place's state reads disagree on reads_as ({sorted(said)}), so they weren't one "
-            "reader's",
-            terminal=_INFRASTRUCTURE,
-        )
     return json.loads(next(iter(said)))
+
+
+def _in_one_order(declared: Any) -> Any:
+    """A list of names, sorted; anything else as the reader wrote it."""
+    if isinstance(declared, list) and all(isinstance(name, str) for name in declared):
+        return sorted(declared)
+    return declared
 
 
 def _state_read(
