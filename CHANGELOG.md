@@ -282,6 +282,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The delivered application's capture takes the form its procedure shows.** `--id-from /runs` was refused for an
+  application behind a base path, as 243 of the example's 449 FastAPI runs are. A Next.js run got the same reason, and is
+  now refused as a stack this capture doesn't boot.
 - **A chat reply is said once, and a failed turn is an error** (#3737). The agent streams a reply and then sends the whole of
   it again with its last event, and the runtime took the text of both: every reply was shown, stored and handed to the
   next turn twice. A turn that the agent couldn't answer ended as done, with the failure's sentence stored as its reply.
