@@ -388,7 +388,7 @@ async def test_a_map_page_that_cant_be_read_interrupts_the_read_and_stops_play(
 
 async def test_a_whole_places_state_read_travels_within_the_evidence_limit(tmp_path):
     """The wiring a worker's result goes through. Bug caught: a whole place's state read
-    returned as one JSON item of about 4 MB (Tower Ascension's, read live), which
+    returned as one JSON item of about 4 MB (a played product's, read live), which
     ``result_defects`` refuses at the requester past the 256 KiB limit (#3049). So no map
     could be read through a worker, only by hand."""
     import hashlib
