@@ -295,6 +295,19 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - A step that fails is named and stops it, and its Python packages are the versions CI runs. A model that couldn't be
     pulled is said, and the others are still tried.
   - Its dry run changes nothing. It used to install Lune, and to wait a minute for a LangFuse nobody had started.
+- **The developer's brief of the frozen models says what its own stack's module holds** (#3722). It named
+  `backend/models.py` to a Next.js product, whose module is `lib/models.ts`. It listed `Run` and `RunCreate` among a
+  product's types and then said that they don't exist, in 445 of the 458 calls that carried it since 2026-10-19. It showed
+  an optional field like a required one, and left out the request models FastAPI makes from an entity.
+  - Each stack now writes its own lines. A test holds them to the file the scaffold generates, on 19 manifests real runs
+    authored. `?` marks an optional field.
+  - The error contract beside it no longer names `backend/errors.py` to a Next.js product.
+  - The analysis of a failed task reads the same lines.
+- **The Spark's bootstrap tests pass on a Mac, and a shared script may not use `install -D`** (#3721). The step that
+  installs the GPU spec's refresh made its directory with `install -D`, which only GNU's `install` has, in a library every
+  profile loads. It makes the directory first, for anyone to read whatever the caller's umask, since the doctor reads the
+  refresh without sudo. A Spark gets the same file at the same path. The portability guard refuses the flag from now on,
+  so the Linux CI says it.
 - **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
   is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
