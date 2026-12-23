@@ -94,13 +94,73 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 24,
+        "w": 16,
         "h": 3
       },
       "options": {
         "mode": "markdown",
         "content": "Every model call the agents make during a cycle, as each agent reports it (OpenTelemetry → the collector → Prometheus), labelled with the engine that served it. Engine replays, such as the TensorFold comparison, call the engine directly and are not here. These are exact counts, sums and averages. Calls recorded before the engine label existed (#2260) show as \"unlabelled\": every one of them was served by Ollama."
       }
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "Engine in service",
+      "description": "The engine, its recipe and how many calls it serves at once, from the deploy's record. Empty when the deploy records none.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "name",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "A",
+          "expr": "squadops_inference_engine_info == 1",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{engine}} · {{recipe}} · {{streams}} at once"
+        }
+      ]
     },
     {
       "id": 2,
@@ -288,7 +348,7 @@
       "id": 5,
       "type": "stat",
       "title": "Time to first token",
-      "description": "Average prefill (reading the prompt) plus model load, per call: what a call waits before its first token. On long prompts this is the larger cost, and the decode rate hides it.",
+      "description": "Average time from sending a call to its first token back, of the reasoning or the answer: its wait for the engine, any model load, and the reading of its prompt. The decode rate hides all three.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -339,7 +399,7 @@
             "uid": "PBFA97CFB590B2093"
           },
           "refId": "A",
-          "expr": "(sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__range)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) * 0))\n/ (sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__range)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) * 0)) > 0))\n+ (sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__range)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) * 0))\n/ (sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__range)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) * 0)) > 0))",
+          "expr": "sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__range)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) * 0))\n/ (sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__range)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) * 0)) > 0)",
           "instant": true,
           "range": false
         }
@@ -907,8 +967,8 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Time to first token",
-      "description": "Average prefill and model-load time per call in each 10-minute bucket, one colour per engine: their sum is the wait before the first token. Model load is dashed, and shows up as a spike on one call. An engine that reports no timing has no line.",
+      "title": "What the time to first token went on",
+      "description": "Average seconds per call in each 10-minute bucket, from sending the call to its first token back. Waiting for the engine is the time its own reading of the prompt doesn't account for: another call had the engine. An engine that times no prefill shows nothing here.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -929,14 +989,14 @@
             "mode": "palette-classic"
           },
           "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "always",
+            "lineWidth": 0,
+            "fillOpacity": 80,
+            "showPoints": "never",
             "pointSize": 6,
             "spanNulls": false,
-            "drawStyle": "line",
+            "drawStyle": "bars",
             "stacking": {
-              "mode": "none",
+              "mode": "normal",
               "group": "A"
             },
             "barAlignment": -1
@@ -945,53 +1005,46 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byRegexp",
-              "options": "^ollama,? "
+              "id": "byName",
+              "options": "waiting for the engine"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#1F78C1"
+                  "fixedColor": "#e76624"
                 }
               }
             ]
           },
           {
             "matcher": {
-              "id": "byRegexp",
-              "options": "^tensorfold,? "
+              "id": "byName",
+              "options": "loading the model"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#E0B400"
+                  "fixedColor": "#9887ef"
                 }
               }
             ]
           },
           {
             "matcher": {
-              "id": "byRegexp",
-              "options": " model load$"
+              "id": "byName",
+              "options": "reading the prompt"
             },
             "properties": [
               {
-                "id": "custom.lineStyle",
+                "id": "color",
                 "value": {
-                  "fill": "dash",
-                  "dash": [
-                    10,
-                    10
-                  ]
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
                 }
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 1
               }
             ]
           }
@@ -1015,8 +1068,8 @@
             "uid": "PBFA97CFB590B2093"
           },
           "refId": "A",
-          "expr": "label_replace(sum by (engine) (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__interval)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) * 0))\n/ (sum by (engine) (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__interval)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) * 0)) > 0), \"engine\", \"unlabelled\", \"engine\", \"\")",
-          "legendFormat": "{{engine}} prefill",
+          "expr": "sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_queue_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_queue_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__interval)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_queue_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) * 0))\n/ (sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__interval)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) * 0)) > 0)",
+          "legendFormat": "waiting for the engine",
           "range": true
         },
         {
@@ -1025,8 +1078,18 @@
             "uid": "PBFA97CFB590B2093"
           },
           "refId": "B",
-          "expr": "label_replace(sum by (engine) (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__interval)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) * 0))\n/ (sum by (engine) (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__interval)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) * 0)) > 0), \"engine\", \"unlabelled\", \"engine\", \"\")",
-          "legendFormat": "{{engine}} model load",
+          "expr": "sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__interval)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_load_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) * 0))\n/ (sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__interval)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) * 0)) > 0)",
+          "legendFormat": "loading the model",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "C",
+          "expr": "sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__interval)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_prefill_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) * 0))\n/ (sum (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__interval)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__interval])) * 0)) > 0)",
+          "legendFormat": "reading the prompt",
           "range": true
         }
       ]
@@ -1422,6 +1485,28 @@
           "instant": true,
           "range": false,
           "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "G",
+          "expr": "label_replace(sum by (engine, role, task_type) (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__range)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) * 0))\n/ (sum by (engine, role, task_type) (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__range)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_first_token_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) * 0)) > 0), \"engine\", \"unlabelled\", \"engine\", \"\")",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "H",
+          "expr": "label_replace(sum by (engine, role, task_type) (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_queue_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_queue_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__range)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_queue_seconds_sum{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) * 0))\n/ (sum by (engine, role, task_type) (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_queue_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) - (sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_queue_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[10m] offset $__range)) or sum by (exported_instance, role, task_type, model, engine, long) (last_over_time(squadops_llm_queue_seconds_count{model=~\"$model\", role=~\"$role\", engine=~\"$engine\"}[$__range])) * 0)) > 0), \"engine\", \"unlabelled\", \"engine\", \"\")",
+          "instant": true,
+          "range": false,
+          "format": "table"
         }
       ],
       "transformations": [
@@ -1443,8 +1528,10 @@
               "Value #B": 4,
               "Value #C": 5,
               "Value #D": 6,
-              "Value #E": 7,
-              "Value #F": 8
+              "Value #G": 7,
+              "Value #H": 8,
+              "Value #E": 9,
+              "Value #F": 10
             },
             "renameByName": {
               "task_type": "task type",
@@ -1453,7 +1540,9 @@
               "Value #C": "avg decode",
               "Value #D": "avg prompt",
               "Value #E": "avg prefill",
-              "Value #F": "tokens generated"
+              "Value #F": "tokens generated",
+              "Value #G": "avg first token",
+              "Value #H": "avg wait"
             }
           }
         },
@@ -1569,6 +1658,38 @@
               {
                 "id": "decimals",
                 "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "avg first token"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "avg wait"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 1
               }
             ]
           }

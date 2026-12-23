@@ -111,6 +111,7 @@ from squadops.remote_execution.registry import WorkerRegistry
 from squadops.scenarios.campaign_cycles import CampaignCycleEvaluator
 from squadops.scenarios.declared_routes import DeclaredStartRoutes
 from squadops.scenarios.held_out_evaluations import HeldOutEvaluations
+from squadops.telemetry.engine_info import EngineInfo
 
 from .deps import PORT_SLOTS
 from .logging_setup import configure_logging, quiet_routine_successes
@@ -227,6 +228,8 @@ _STATE_SLOTS = (
     "memory_records",  # SIP-0110 Appendix A (#2177): notes, preferences and instructions
     "reference_resolvers",  # SIP-0110 Appendix A §3.7 (#2179 T16): @current, bound at admission
     "memory_reconcile_task",  # SIP-0110 §0.3: the observation passes; cancelled on shutdown
+    "engine_info",  # #3356: the gauge that names the deploy's engine, recipe and streams
+    "engine_info_task",  # and the loop that keeps it true; cancelled on shutdown
     "replay_runner",  # SIP-0110 §5av (#3205): replays an API client asked for; stopped on shutdown
     "held_out_evaluations",  # SIP-0113 §10ak (#3535): reviewers' plays; stopped on shutdown
 )
@@ -650,6 +653,7 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         config.telemetry.backend, otlp_endpoint=config.telemetry.otlp_endpoint
     )
     metrics.gauge("runtime_started_timestamp_seconds", time.time())
+    state.engine_info = EngineInfo(metrics)
     event_bus = create_cycle_event_bus(
         "in_process",
         source_service="runtime-api",
@@ -1094,6 +1098,7 @@ async def _start_subsystems(app: FastAPI) -> None:
     state.campaign_launch_task = asyncio.create_task(_resume_campaigns(state))
     state.campaign_sweep_task = asyncio.create_task(_sweep_campaigns(state))
     state.memory_reconcile_task = asyncio.create_task(_reconcile_memory(state))
+    state.engine_info_task = asyncio.create_task(_report_engine(state))
     await _resume_held_out(state)
 
 
@@ -1189,6 +1194,23 @@ async def _reconcile_memory(state) -> None:
                 logger.info("memory_observations_recorded new=%d", new)
         except Exception:
             logger.exception("memory_reconcile_failed")
+
+
+#: How often the engine's gauge is set from the latest deploy record.
+_ENGINE_INFO_INTERVAL_S = 60
+
+
+async def _report_engine(state) -> None:
+    """#3356: name the engine the deploy serves on. Read again every interval and not at the start
+    alone, because a deploy or an engine switch is recorded once the runtime is already up. A
+    reading that fails is logged and the next one runs."""
+    while True:
+        try:
+            record = await state.deploy_registry.latest()
+            state.engine_info.report(record.engine if record is not None else None)
+        except Exception:
+            logger.exception("engine_info_failed")
+        await asyncio.sleep(_ENGINE_INFO_INTERVAL_S)
 
 
 #: How often the campaign sweep reads the gates waiting on a ruling. A bound is recorded at most
@@ -1293,6 +1315,8 @@ async def _stop_work(state) -> None:
         state.campaign_sweep_task.cancel()
     if state.memory_reconcile_task:
         state.memory_reconcile_task.cancel()
+    if state.engine_info_task:
+        state.engine_info_task.cancel()
     if getattr(state, "loop_watchdog", None) is not None:
         state.loop_watchdog.stop()
 

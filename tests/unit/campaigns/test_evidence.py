@@ -7,6 +7,7 @@ call — where a rejected calibration closes the campaign, and reads the vault a
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -26,7 +27,7 @@ from squadops.campaigns.progress import (
 )
 from squadops.cycles.cycle_assessment import AssessorIdentity, CycleEvidence, RunRecord, assess
 from squadops.cycles.cycle_end import CycleStopReason
-from squadops.cycles.models import Cycle, Run, TaskFlowPolicy
+from squadops.cycles.models import Cycle, GateDecision, Run, TaskFlowPolicy
 from squadops.cycles.verification_integrity import CycleOutcome, RunVerdict
 from tests.unit.campaigns.builders import campaign, move, policy
 
@@ -207,7 +208,45 @@ async def test_the_package_carries_each_runs_lint_reading_from_its_persisted_sum
     assert after["cycles"][0]["lint_findings"] == [
         {"run_id": "run_impl", "workload_type": "implementation", "findings": found}
     ]
-    assert after["package_version"] == 9
+    assert after["package_version"] == 10
+
+
+async def test_the_package_carries_how_long_each_runs_gate_waited_to_be_decided(closed):
+    """#3356, entered at ``materialize_package``. Bugs caught: the wait kept nowhere a reader of
+    the package can find it; a gate decided inside its run counted, though the run's own time
+    holds it; or a run with no end (cancelled, or still running) failing the whole package."""
+    progress, _campaigns, vault = closed
+    ended = NOW + timedelta(minutes=10)
+    decisions = tuple(
+        GateDecision(name, "approved", "owner", NOW + timedelta(minutes=after))
+        for name, after in (("inside_the_run", 5), ("progress_plan_review", 34))
+    )
+    for run in (
+        Run("run_plan", "cyc_cal", 2, "completed", "system", "cfg", workload_type="planning"),
+        Run("run_open", "cyc_cal", 3, "cancelled", "system", "cfg", workload_type="planning"),
+    ):
+        finished = ended if run.run_id == "run_plan" else None
+        await progress._cycles.create_run(
+            replace(run, started_at=NOW, finished_at=finished, gate_decisions=decisions)
+        )
+
+    identity, _package_id, _digest_id = await progress.materialize_package(CID)
+
+    [doc] = [
+        json.loads(c)
+        for r, c in vault.stored.values()
+        if r.metadata["part"] == "package" and json.loads(c)["identity"] == identity
+    ]
+    [cycle] = doc["cycles"]
+    assert cycle["gate_waits"] == [
+        {
+            "run_id": "run_plan",
+            "workload_type": "planning",
+            "gate_name": "progress_plan_review",
+            "waited_from": ended.isoformat(),
+            "decided_at": (NOW + timedelta(minutes=34)).isoformat(),
+        }
+    ]
 
 
 async def test_the_digest_says_how_the_campaign_ended_and_what_failed(closed):
@@ -455,7 +494,7 @@ async def test_the_package_and_digest_carry_the_campaigns_outcome_readings(close
     doc = json.loads(vault.stored[package_id][1])
     text = vault.stored[digest_id][1].decode()
     [cal] = doc["outcomes"]["cycles"]
-    assert (doc["package_version"], cal["contribution"]["reading"]) == (9, "contributed")
+    assert (doc["package_version"], cal["contribution"]["reading"]) == (10, "contributed")
     assert "- `cyc_cal`: **contributed**; 1 passed" in text
     assert "  - newly passing: capacity" in text
     assert GOAL not in vault.stored[package_id][1].decode() and GOAL not in text
@@ -617,7 +656,7 @@ async def test_the_package_and_digest_carry_each_expected_results_latest_assessm
     doc = json.loads(vault.stored[package_id][1])
     text = vault.stored[digest_id][1].decode()
     section = text.split("## Assessments\n\n")[1].split("\n\n## ")[0].splitlines()
-    assert doc["package_version"] == 9
+    assert doc["package_version"] == 10
     if store == "unreadable":
         assert doc["assessments"] == {"unreadable": "ConnectionError: the goal-set store is down"}
         assert section == [

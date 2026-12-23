@@ -260,11 +260,11 @@ class TestTheRuntimeSideSumsEveryDispatch:
             await dispatcher.dispatch_task(_envelope("t-a"), "run_a")
             await dispatcher.dispatch_task(_envelope("t-b"), "run_b")
 
-        run_a = dispatcher.take_run_usage("run_a")
+        run_a = dispatcher.take_run_facts("run_a").usage
         assert run_a.total == UsageTotals(calls=2, failed_calls=1)
-        assert dispatcher.take_run_usage("run_b").tasks_unreported == ("t-b",)
+        assert dispatcher.take_run_facts("run_b").usage.tasks_unreported == ("t-b",)
         # Taken once: a second take is an empty run, not the same sum again.
-        assert dispatcher.take_run_usage("run_a").total == UsageTotals()
+        assert dispatcher.take_run_facts("run_a").usage.total == UsageTotals()
 
     async def test_a_reply_wait_that_raises_is_named_unreported(self, dispatcher, monkeypatch):
         async def _raises(envelope, run_id):
@@ -273,7 +273,7 @@ class TestTheRuntimeSideSumsEveryDispatch:
         monkeypatch.setattr(dispatcher, "_publish_and_await", _raises)
         with pytest.raises(RuntimeError):
             await dispatcher.dispatch_task(_envelope("t-x"), "run_x")
-        assert dispatcher.take_run_usage("run_x").tasks_unreported == ("t-x",)
+        assert dispatcher.take_run_facts("run_x").usage.tasks_unreported == ("t-x",)
 
 
 class TestASelfEvaluationPassIsBookedUnderItsOwnKey:

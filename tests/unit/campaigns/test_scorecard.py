@@ -86,6 +86,88 @@ def test_an_open_increment_has_no_elapsed_time_yet():
     assert (last["outcome"], last["elapsed_s"], last["waiting_s"]) == ("open", None, None)
 
 
+def _day(clock: str) -> str:
+    return f"2026-10-04T{clock}+00:00"
+
+
+def _with_waits(gates: dict[str, list[tuple[str, str]]], *escalated: tuple[str, str]) -> dict:
+    """The set's package as version 10 writes it: every cycle's record holds its gates' waits,
+    ``gates`` giving a cycle's as (run ended, decided). ``escalated`` puts the Campaign in that
+    state from one row of its log to another, and every row between them says so, as a stored
+    log's does."""
+    doc = copy.deepcopy(_PACKAGE)
+    for cyc in doc["cycles"]:
+        cyc["gate_waits"] = [
+            {"run_id": "r", "gate_name": "g", "waited_from": _day(a), "decided_at": _day(b)}
+            for a, b in gates.get(cyc["cycle_id"], [])
+        ]
+    log = doc["control_log"]
+    for a, b in escalated:
+        for row in log:
+            if _day(a) < row["committed_at"] < _day(b):
+                row["next_state"] = "escalated"
+        moved = {**log[0], "operation": "resume", "binding": {}}
+        log += [
+            {**moved, "committed_at": _day(a), "next_state": "escalated"},
+            {**moved, "committed_at": _day(b), "next_state": "building"},
+        ]
+    log.sort(key=lambda r: r["committed_at"])
+    return doc
+
+
+#: The set's first increment, from its launch (17:18:31.205815) to its last decision
+#: (18:04:53.382872). The second was launched at 18:04:53.397431.
+_FIRST = "cyc_359d44170982"
+_TWO_GATES = {_FIRST: [("17:21:00", "17:23:30"), ("17:24:30", "17:25:15")]}
+
+
+@pytest.mark.parametrize(
+    ("doc", "ruling_s"),
+    [
+        (_with_waits({}), [0, 0, 0]),
+        (_with_waits(_TWO_GATES), [195, 0, 0]),
+        (_with_waits(_TWO_GATES, ("17:23:00", "17:24:00")), [225, 0, 0]),
+        (_with_waits({}, ("17:00:00", "17:20:31.205815")), [120, 0, 0]),
+        (_with_waits({}, ("18:03:53.382872", "18:05:53.397431")), [60, 60, 0]),
+        (_PACKAGE, [None, None, None]),
+    ],
+    ids=["none", "two-gates", "overlapping", "began-before", "across-two", "an-older-package"],
+)
+def test_the_wait_for_a_ruling_is_told_apart_from_the_rest(doc, ruling_s):
+    """#3356. Bugs caught: a moment that waited on two things counted twice, a wait that began
+    before the increment or outlasted it counted whole (more ruling than waiting), or a package
+    from before the times read as increments whose rulings took none."""
+    rows = increment_scorecards(doc)
+
+    assert [r["ruling_s"] for r in rows] == [s if s is None else pytest.approx(s) for s in ruling_s]
+    stored = increment_scorecards(_PACKAGE)
+    assert [r["waiting_s"] for r in rows] == [r["waiting_s"] for r in stored]
+
+
+def _table(text: str) -> list[dict[str, str]]:
+    """The digest's rows, each cell under its own heading."""
+    lines = text.split("## Per increment")[1].split("\n## ")[0].strip().splitlines()
+    heads, _rule, *rows = (
+        [cell.strip() for cell in line.strip("|").split("|")] for line in lines if line[:1] == "|"
+    )
+    return [dict(zip(heads, row, strict=True)) for row in rows]
+
+
+def test_the_digest_shows_the_wait_for_a_ruling_beside_the_whole():
+    """At the caller the Campaign's close uses. Bugs caught: a cell under the wrong heading, or a
+    night the Campaign stood escalated between two increments shown nowhere, since each
+    increment's time ends at its last decision."""
+    gates = {_FIRST: [("17:21:00", "17:33:00")]}
+
+    text = digest(_with_waits(gates, ("18:04:53.390000", "18:04:53.396000")))
+    overnight = digest(_with_waits(gates, ("19:15:19.450000", "23:15:19.450000")))
+
+    assert [r["of it, for a ruling"] for r in _table(text)] == ["12 min", "0 min", "0 min"]
+    assert "outside the increments above" not in text
+    assert "stood escalated for 240 min outside the increments above" in overnight
+    assert [r["of it, for a ruling"] for r in _table(digest(_PACKAGE))] == ["—"] * 3
+
+
 def test_the_digest_carries_the_table_from_the_package_alone():
     """Wiring: the digest renders it, at the caller the campaign's close uses."""
     text = digest(_PACKAGE)
