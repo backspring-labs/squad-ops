@@ -12,8 +12,8 @@ restore has been run into the deployment database.
 
 **A restore into the deploy is the owner's word, each time.** The request says what is damaged, since when, and what
 still answers (`GET /health/infra`, `squadops campaigns list`), with section 2's choice of backup. No route names the
-backups, so whoever has no shell on the box asks for that choice too. A rehearsal (section 9) needs no word, since it
-touches nothing in service.
+backups, so whoever doesn't have the deploy account's rights on the box asks for that choice too. A rehearsal (section 9)
+needs no word, since it touches nothing in service.
 
 **Section 5's readings exist only once the backup is restored.** They go to the owner before section 7 starts the
 runtime, because the second of them asks the owner to decide each launch. A rehearsal gives them before the request.

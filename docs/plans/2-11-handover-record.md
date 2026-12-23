@@ -78,6 +78,9 @@ graduation, the owner's edit of the policy would be:
 #   the tests that hold what the operator may not do without the owner
 "tests/unit/api/test_campaign_owner_word.py", "tests/unit/api/test_increment_gate_route.py",
 "tests/unit/api/test_goal_delegation_routes.py", "tests/unit/campaigns/test_continuation.py",
+"tests/unit/projects/test_goal_set_actions.py", "tests/unit/campaigns/test_unattended_resume.py",
+"tests/unit/api/test_campaign_routes.py", "tests/unit/campaigns/test_box_lease.py",
+"tests/unit/api/test_scenario_review_routes.py",
 #   the two pages here that say who decides
 "docs/plans/2-11-handover-record.md", "docs/plans/2-11-change-control-design.md",
 
@@ -100,25 +103,33 @@ routine = [
 
 - **Two kinds of change reach the owner through `docs/architecture/`,** because a test fails until a page there changes:
   a new package (`overview.md`), and a change to who may call a route (`route-access.md`).
-- **The operator's own limits are held by four test files.** Each of six rules was loosened in a copy of main on
-  2026-12-23: who lifts a limit's pause or the owner's, an escalation nobody delegated, the owner's pause as an end to
-  every delegation, a goal set's curation with no grant, the limits that pause a Campaign, and a plan gate answered with
-  no delegation. No test of `tests/unit/architecture` noticed any of them, and neither did the route-access page's. At
-  least one of the four files failed each time. So a change that loosens a rule has to change a file the owner sees.
-- **Read on the lanes' own merges, 2026-12-01 to 2026-12-22:** 112 of 192 would have been routine, and 80 the owner's.
-  From 2026-11-01 it is 345 of 539. The operator's mix of changes isn't known.
-- **A SIP amendment is routine.** 55 of those 112 add a numbered section to a SIP. If writing the amendment were what sent
+- **Nine test files hold the operator's own limits, as far as anybody has tried.** On 2026-12-23 twenty rules were
+  loosened, one at a time, each in a copy of main:
+  - what a pause, an escalation or a limit stops, and who may lift it;
+  - what a delegated class allows, and how far;
+  - who may curate a goal set, where, and for how long;
+  - who may answer a plan gate;
+  - when the box may be taken, and for how long;
+  - who may review held-out material.
+
+  `tests/unit/architecture` and the route-access page noticed none of the twenty. At least one of the nine files failed
+  each time. **They hold the rules that were tried, and nobody has tried every one.** The third line of §2.3 is what
+  covers the rest.
+- **Read on the lanes' own merges, 2026-12-01 to 2026-12-22:** 111 of 192 would have been routine, and 81 the owner's.
+  From 2026-11-01 it is 343 of 539. The operator's mix of changes isn't known.
+- **A SIP amendment is routine.** 55 of those 111 add a numbered section to a SIP. If writing the amendment were what sent
   a change to the owner, leaving it out would be the easy way through, and the SIP would go stale. What an amendment
   can't do without the owner is the first line of §2.3.
 - **A routine merge does republish the project's site.** Its SIP pages are generated from `sips/`, and
-  `.github/workflows/pages.yml` runs when that changes: after 69 of those 112. **Recommended: that isn't a publication the
+  `.github/workflows/pages.yml` runs when that changes: after 69 of those 111. **Recommended: that isn't a publication the
   owner keeps.** The repository is public, so the merge itself has already published the same text. Keeping `sips/` would
   send the owner those 69 as well.
 
 ### 2.3 What a path can't tell, and the reviewer holds
 
 The reviewing identity doesn't approve any of these before the owner has approved the commit, whatever its paths:
-- an amendment that changes or narrows something the owner ruled;
+- a change to anything the owner ruled, approved or adopted: a SIP's text, a pre-registration, a plan. 13 of those 111
+  routine merges touched a pre-registration, and no path tells one that changes it from one that fills in its record;
 - a change to the material architecture, which the plan keeps with the owner (D10): how the parts divide, or a contract
   between two of them, where no path above names it;
 - a change to what the operator's own identities may do without the owner;
@@ -207,8 +218,9 @@ The plan asks that the operator exercise each one at least once.
 the operator writes the request it would send the owner, with the readings it can take, and changes nothing. For
 the two that are the owner's to run, the record says so in place of "exercised".
 
-**No account of the operator's has a shell on the box.** So each of the three pages says which reading the operator takes,
-by which route, and which it asks the owner for.
+**The operator's accounts on the box don't have the deploy account's rights there:** its container engine, and its home
+directory. They do have shells, and read on 2026-12-23 none of them could use either. So each of the three pages says
+which reading the operator takes, by which route, and which it asks the owner for.
 
 ## 5. Risks, and who accepted each
 
@@ -217,6 +229,7 @@ by which route, and which it asks the owner for.
 | Somebody with write access can put an unofficial release page in this repository. It is found and reported within a day, and not prevented | **Accepted by the owner,** 2026-12-22 | `2-11-change-control-design.md` §2.7 |
 | For up to ten seconds after a signed answer, a worker that was just superseded can still start. It can claim nothing | **Accepted by the owner,** 2026-12-22, for 2.11 | `2-11-worker-lifecycle-design.md` §2.2 |
 | One agent's container can reach the workflow server and Redis with the deploy's own credential, so it could read another agent's log lines | **Kept for 2.11 by the outside review of #3650,** which asks for the refusals and the search before exercise C | `2-11-held-out-evaluation-design.md` §5 |
+| The operator's accounts are on the deploy's box, and reach every port the deploy publishes there. So what those ports offer is held by its credential alone, a held-out answer included | In a design the owner approved, 2026-12-21 | `SIP-Deploy-Route.md` §5 |
 | The deploy service's account controls the box's container engine. A revision written to attack that service isn't caught by its verification | In a design the owner approved, 2026-12-21 | `SIP-Deploy-Route.md` §5 |
 | The database's backups hold evaluation evidence. A held-out scenario passes through the worker's host while it is played | The same | `2-11-held-out-evaluation-design.md` §5 |
 | The key that signs a worker's decision is on the deploy's box, and the worker runs as the owner's user on the Mac | The same | `2-11-worker-lifecycle-design.md` §3 |
@@ -246,18 +259,27 @@ row that still stands.
 | 7 | The three runbooks nothing reaches | A dry reading by the operator, before the final demonstration |
 | 8 | The acts of §3 that need a person with the box's administrator rights | The owner's by name, said in the graduation decision |
 
-## 8. The operator side's reading, 2026-12-23
+## 8. The operator side's readings, 2026-12-23
 
-It read the draft as it was first merged. A message between lanes isn't a record, so what it said is written here, with
-what was checked.
+A message between lanes isn't a record, so what it said is written here, with what was checked. It read the draft as it was
+first merged:
 
 | it said | checked | became |
 |---|---|---|
-| Six rules that hold the operator itself could be loosened by a routine merge | Yes, each one in a copy of main. A fourth test file was needed: the plan gate's rule fails only `test_increment_gate_route.py` | §2.2's four files, and a line in §2.3 |
+| Five of six rules that hold the operator itself could be loosened by a routine merge | Yes, and so could the sixth, the plan gate's, when it is loosened in the verdict. Only `test_increment_gate_route.py` fails then | §2.2's first four test files, and a line in §2.3 |
 | A routine merge could change the public site, what points to the official releases, and a script that runs with write access here | Yes. `tests/requirements.txt` as well: the weekly dependency job installs it, and that job can write here | §2.2 grants none of them |
 | 77 of the first draft's 124 routine merges would have republished the site | Yes, all through `sips/` | §7's second question |
 | The pages that say who decides were routine, this one among them | Yes. Eleven merges in those 22 days | §2.2 |
 | The deploy delegation would reach the owner's Mac | Yes | §2.4, and §7's fourth question |
 | The material architecture had no line of its own, and nothing said what to do in doubt | Yes | §2.3 |
 | Two rules of timing would have no holder | Yes | §2.6 |
-| It can't take some readings the runbooks ask for, having no shell on the box | Yes | §4, those three pages, and `CAMPAIGN_RUNBOOK.md` §1 and §10 |
+| It can't take some readings the runbooks ask for, without the deploy account's rights on the box | Yes | §4, those three pages, and `CAMPAIGN_RUNBOOK.md` §1 and §10 |
+
+Then it read the corrections, before they merged:
+
+| it said | checked | became |
+|---|---|---|
+| This page said no account of the operator's has a shell on the box. Several have | Yes. The page had misread the point above | §4, §5's row on the box's ports, and the same words in the pages under `docs/ops/` and in `SIP-Deploy-Route.md` §2 |
+| Fourteen more rules, loosened: ten pass every protected test | Yes, all ten. Each fails in the file it named | Five more test files in §2.2, and what the nine can't say |
+| A pre-registration was routine, while `CAMPAIGN_RUNBOOK.md` §10 keeps one for the owner | Yes, 13 merges | §2.3's first line |
+| Whether the runbook's check that the box is idle can ever pass | It couldn't. 33 cycles from April to October still list as active, because a later stage of each never started | `CAMPAIGN_RUNBOOK.md` §1 |

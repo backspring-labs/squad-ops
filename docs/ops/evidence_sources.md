@@ -8,6 +8,8 @@ role holds `cycles:read`, `campaigns:read`, `memory:read`, `scenarios:read` and 
 **How to use it.** Find the question in section 1. If its source is in section 2, a route serves
 it and a client with the scope reads it from any host. If it is in section 3, it needs a shell on
 the box or on the worker's host today, and section 4 says what would close that.
+**A shell on the box is the deploy account's,** with its container engine and its home directory. Another account's shell
+there reaches neither.
 
 ## 1. The questions a diagnosis asks
 
