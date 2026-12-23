@@ -11,6 +11,10 @@ Postgres adapter directly (D26 forbidden-imports), so the ``squadops assignment
 Serialization lives here in the DTO layer (DTO-purity): timedeltas cross the
 wire as integer seconds (`*_seconds`), `DutyWindow` as a nested object, and the
 `allowed_off_window_modes` tuple as a list.
+
+A window takes an agent away from cycles, so creating one is an administrator's act
+(``admin:write``). It isn't ``agents:write``, which every agent's own account holds: an agent
+would then set its own hours. Reading them is ``agents:read`` (#3679).
 """
 
 from __future__ import annotations
@@ -18,10 +22,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 
+from squadops.api.middleware.auth import require_scopes
 from squadops.api.runtime.deps import get_assignment_port
+from squadops.auth.models import Scope
 from squadops.runtime.models import (
     Assignment,
     AssignmentType,
@@ -183,7 +189,11 @@ class AssignmentCreate(BaseModel):
         )
 
 
-@router.get("/agents/{agent_id}/assignments", response_model=list[AssignmentResponse])
+@router.get(
+    "/agents/{agent_id}/assignments",
+    response_model=list[AssignmentResponse],
+    dependencies=[Depends(require_scopes(Scope.AGENTS_READ))],
+)
 async def list_agent_assignments(request: Request, agent_id: str) -> list[AssignmentResponse]:
     """List every assignment held by an agent (active and inactive), window-start order."""
     port = _get_assignment_port(request)
@@ -191,7 +201,11 @@ async def list_agent_assignments(request: Request, agent_id: str) -> list[Assign
     return [AssignmentResponse.from_domain(a) for a in assignments]
 
 
-@router.get("/assignments/{assignment_id}", response_model=AssignmentResponse)
+@router.get(
+    "/assignments/{assignment_id}",
+    response_model=AssignmentResponse,
+    dependencies=[Depends(require_scopes(Scope.AGENTS_READ))],
+)
 async def get_assignment(request: Request, assignment_id: str) -> AssignmentResponse:
     """Show one assignment by id; 404 if no row exists."""
     port = _get_assignment_port(request)
@@ -201,7 +215,12 @@ async def get_assignment(request: Request, assignment_id: str) -> AssignmentResp
     return AssignmentResponse.from_domain(assignment)
 
 
-@router.post("/assignments", response_model=AssignmentResponse, status_code=201)
+@router.post(
+    "/assignments",
+    response_model=AssignmentResponse,
+    status_code=201,
+    dependencies=[Depends(require_scopes(Scope.ADMIN_WRITE))],
+)
 async def create_assignment(request: Request, body: AssignmentCreate) -> AssignmentResponse:
     """Create (upsert) an assignment. EXPERIMENTAL/INTERNAL in v1.1 — not a
     public operator command. Applies the D7/§11.4 reserve-buffer defaults when

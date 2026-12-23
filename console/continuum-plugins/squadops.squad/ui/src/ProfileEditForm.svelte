@@ -1,15 +1,14 @@
 <script>
+  import { onMount } from 'svelte';
+  import { errorFromText } from '../../../shared/errors.js';
+  import { agentIsComplete, agentsFrom, profileRequest } from './profile.js';
+
   let { profile = null, onSave = null, onCancel = null } = $props();
 
   const apiBase = '';
-  let profileId = $state(profile?.profile_id || '');
   let name = $state(profile?.name || '');
   let description = $state(profile?.description || '');
-  let agents = $state(
-    profile?.agents
-      ? profile.agents.map((a) => ({ ...a, config_overrides: { ...(a.config_overrides || {}) } }))
-      : [{ agent_id: '', role: '', model: '', enabled: true, config_overrides: {} }]
-  );
+  let agents = $state(agentsFrom(profile));
   let pulledModels = $state([]);
   let submitting = $state(false);
   let error = $state(null);
@@ -35,7 +34,7 @@
   }
 
   function addAgent() {
-    agents = [...agents, { agent_id: '', role: '', model: '', enabled: true, config_overrides: {} }];
+    agents = [...agents, ...agentsFrom(null)];
   }
 
   function removeAgent(index) {
@@ -54,31 +53,21 @@
     agents = updated;
   }
 
+  function toggleServes(agentIndex, role, serves) {
+    const updated = [...agents];
+    const others = updated[agentIndex].serves_roles.filter((r) => r !== role);
+    updated[agentIndex] = { ...updated[agentIndex], serves_roles: serves ? [...others, role] : others };
+    agents = updated;
+  }
+
   let canSubmit = $derived(
-    profileId.trim() &&
-    name.trim() &&
-    agents.length > 0 &&
-    agents.every((a) => a.agent_id && a.role && a.model) &&
-    !submitting
+    name.trim() && agents.length > 0 && agents.every(agentIsComplete) && !submitting
   );
 
   async function handleSubmit() {
     submitting = true;
     error = null;
     try {
-      const body = {
-        profile_id: profileId,
-        name,
-        description,
-        agents: agents.map((a) => ({
-          agent_id: a.agent_id,
-          role: a.role,
-          model: a.model,
-          enabled: a.enabled,
-          config_overrides: Object.keys(a.config_overrides).length > 0 ? a.config_overrides : undefined,
-        })),
-      };
-
       const url = isEditing
         ? `${apiBase}/api/v1/squad-profiles/${profile.profile_id}`
         : `${apiBase}/api/v1/squad-profiles`;
@@ -87,12 +76,11 @@
       const resp = await apiFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(profileRequest({ name, description, agents })),
       });
 
       if (!resp.ok) {
-        const text = await resp.text();
-        throw new Error(text || `Request failed (${resp.status})`);
+        throw new Error(errorFromText(await resp.text(), resp.status).message);
       }
 
       onSave?.();
@@ -103,7 +91,6 @@
     }
   }
 
-  import { onMount } from 'svelte';
   onMount(fetchModels);
 </script>
 
@@ -118,17 +105,12 @@
 
   <div class="form-body">
     <div class="field-row">
-      <div class="field-group">
-        <label for="profile-id">Profile ID</label>
-        <input
-          id="profile-id"
-          type="text"
-          class="field-input"
-          bind:value={profileId}
-          disabled={isEditing}
-          placeholder="e.g. full-squad"
-        />
-      </div>
+      {#if isEditing}
+        <div class="field-group">
+          <label for="profile-id">Profile ID</label>
+          <input id="profile-id" type="text" class="field-input" value={profile.profile_id} disabled />
+        </div>
+      {/if}
       <div class="field-group">
         <label for="profile-name">Name</label>
         <input
@@ -138,6 +120,7 @@
           bind:value={name}
           placeholder="e.g. Full Squad"
         />
+        {#if !isEditing}<span class="overrides-label">The profile's ID is made from its name.</span>{/if}
       </div>
     </div>
 
@@ -194,6 +177,23 @@
               </label>
             </div>
             <button class="btn btn-sm btn-danger" onclick={() => removeAgent(i)}>X</button>
+          </div>
+
+          <div class="overrides-row">
+            <span class="overrides-label">Serves:</span>
+            {#each ROLES as role}
+              <label class="overrides-label">
+                <input
+                  type="checkbox"
+                  checked={agent.serves_roles.includes(role)}
+                  onchange={(e) => toggleServes(i, role, e.target.checked)}
+                />
+                {role}
+              </label>
+            {/each}
+            {#if agent.skillsets.length > 0}
+              <span class="overrides-label">Skillsets: {agent.skillsets.join(', ')}</span>
+            {/if}
           </div>
 
           <div class="overrides-row">

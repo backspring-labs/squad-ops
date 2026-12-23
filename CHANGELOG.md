@@ -225,6 +225,26 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The console creates and edits a squad profile** (#3681). The API refused everything the form sent: it named a
+  `profile_id` the routes don't take, and left out the roles each agent serves, which they require. It also left out
+  an agent's skillsets, so an edit would have taken them away. The form now shows and sends all of it, says a refusal
+  in the API's words, and so do the two other actions on that tab.
+- **Chat answers on the production engine** (#3680). An agent's call that names no model asked for the agent's own
+  entry's (`agents/instances/instances.yaml`), an Ollama name, over the one the deploy sets. TensorFold refuses that
+  name, so no chat turn could be answered since production moved to it. The deploy's setting now wins when it is
+  given. On Ollama an agent's service sets none, and nothing changes.
+- **An agent running a task reads as busy** (#3682). `squadops agent state` said `idle` in the middle of a cycle,
+  because the route answered from a column nothing writes. It reads the agent's active activity instead.
+- **Only an administrator puts an agent on duty** (#3679). `POST /api/v1/assignments` asked for a token and no
+  scope, so any signed-in account, a read-only one included, could create a duty window, and a run that needs that
+  agent is paused. It now asks for `admin:write`, and the two reads for `agents:read`. A test over every registered
+  route refuses one that asks for no scope, unless it is listed with what it checks instead.
+- **A proposal's request asks for what its checks read** (#3672, #3675). Each mismatch cost a proposal one of its three
+  attempts.
+  - **A goal-set proposal was told to leave `prd_delta` out,** and a feature without one has been refused since 2.10. It's
+    now asked for one that says what the request delivers of its item (SIP-0115 §10i).
+  - **An endpoint has to be named with its method,** as `GET /entries`, and only the refusal said so. A third of first
+    answers that named an endpoint were refused for it. The request's own example now shows the form.
 - **A caller refused for what it may not do is in the security audit** (#3665). A valid token without a route's scope got
   its 403, and nothing recorded that it had asked. Now every 403 of the runtime API leaves an `auth.access_denied` record:
   who asked, the method and path, and the missing scope, or the code of the route's own refusal. It never holds the
