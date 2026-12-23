@@ -282,6 +282,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **Restoring a backup by the page stops when Postgres refuses the first step.** `docs/ops/database_restore.md`'s block went
+  on after a refused rename and restored the backup into the database still in service. It also gave the kept database a
+  name its own later command couldn't use. The way back, and a backup older than the deployed image, are now tried.
 - **An aborted Campaign's evidence package holds what its last cycle recorded as it stopped** (#3747, SIP-0109 §24fk). An abort
   wrote the package before the cycle it cancels had stopped, so the package had none of that cycle's tokens or model calls,
   and could name the plan's `accepted` as the verdict of a build that was rejected. The cycle's end now writes the package

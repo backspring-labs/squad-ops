@@ -5,8 +5,8 @@ the database was lost or damaged, and for a rollback whose migration the older c
 route's design, `sips/proposed/SIP-Deploy-Route.md` §3.7). It doesn't cover the artifact vault, which no backup copies
 (#3627).
 
-**Rehearsed, not yet run on the deploy.** Section 9 records a rehearsal of 2026-12-16 against a scratch deploy. No
-restore has been run into the deployment database.
+**Rehearsed, not yet run on the deploy.** Section 9 records two rehearsals against a scratch deploy, of 2026-12-16 and
+2026-12-23. No restore has been run into the deployment database.
 
 ## 1. Who decides
 
@@ -60,15 +60,21 @@ docker exec squadops-postgres psql -U squadops -d postgres -Atc \
 ## 4. Keep what is there, then restore
 
 ```bash
-STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+STAMP=$(date -u +%Y%m%dt%H%M%Sz)
 DUMP=~/squadops-backups/squadops-<the chosen time>.dump
-docker exec squadops-postgres psql -U squadops -d postgres \
+docker exec squadops-postgres psql -v ON_ERROR_STOP=1 -U squadops -d postgres \
   -c "alter database squadops rename to squadops_before_restore_$STAMP" \
   -c "create database squadops owner squadops" \
-  -c "revoke connect on database squadops from public"
+  -c "revoke connect on database squadops from public" &&
 docker exec -i squadops-postgres pg_restore -U squadops -d squadops --no-owner < "$DUMP"; echo "exit $?"
 ```
 
+- **A refused rename ends the block, and nothing has changed.** Postgres refuses it while anything is connected. Find what
+  is (`select pid, usename, application_name from pg_stat_activity where datname = 'squadops'`), stop it, and run the block
+  again. Until 2026-12-23 the block went on to `pg_restore`. Tried on a throwaway server with one session open and one table
+  emptied, that put 529 of the backup's rows into the database still in service, and kept nothing under another name.
+- **The stamp is in lower case.** Postgres makes an unquoted name lower case, and section 8's `pg_dump` takes the name as it
+  is typed.
 - **The database in service is renamed, never dropped.** Section 6 reads it, and it is section 8's way back. It
   doubles the database's room on disk: 1.6 GB on 2026-12-16, with the disk's floor at #3581.
 - **The other roles are shut out of it again.** A new database lets every role connect, the integration tests' among them,
@@ -160,7 +166,7 @@ docker logs squadops-runtime-api 2>&1 | grep -E 'Applied migration|Failed to app
   ~/squadops-backups/before-restore-<stamp>.dump`. Section 6's record survives in that dump, and the nightly
   prune leaves it alone, since the prune deletes only `squadops-*.dump` files.
 
-## 9. A rehearsal, and the one of 2026-12-16
+## 9. A rehearsal, and the two so far
 
 **A rehearsal restores a backup into a scratch deploy and starts the runtime against it, touching nothing in
 service.** It is how a backup, a revision's migrations or this page are tried. The deploy route's `rehearse` action
@@ -180,7 +186,9 @@ The scratch deploy of 2026-12-16:
 it reaches the queue, the cache and the model server. A scratch runtime pointed at the live ones would act on the
 deploy's.
 
-**Its readings.** The backup was 2026-12-16 04:00 US Eastern, 952 MB, under the deploy of `e07f8251`.
+### 2026-12-16
+
+The backup was 2026-12-16 04:00 US Eastern, 952 MB, under the deploy of `e07f8251`.
 
 | read | result |
 |---|---|
@@ -192,11 +200,21 @@ deploy's.
 | Its log | No migration applied, none failed. One cycle named stranded between workloads, the same one the deploy's own start named on 2026-12-13. 93 errors, each `campaign_branch_resync_failed`: the managed clones weren't mounted, and their remotes didn't resolve |
 | Section 5's row 2, on the same data | Nothing to launch: the 6 pending intents all belong to completed Campaigns |
 
-**Not yet read:**
-- a restore into the deployment database itself;
-- a backup older than the image, which applies migrations at start, since no kept backup predated the newest
-  migration on 2026-12-16;
-- the way back (section 8).
+### 2026-12-23: the way back, and a backup older than the image
+
+On a throwaway Postgres 15 with no network and its data in memory. The backup of 2026-12-23 was in service, with one table
+added after it. The backup of 2026-12-21 was restored over it by this page's own commands.
+
+| read | result |
+|---|---|
+| Section 4 | Exit 0 in 54 s, nothing on stderr. The kept database held what had been in service: every row of 103 tables, compared by hash |
+| Who may connect | The integration tests' role and another service's are refused by both databases |
+| Section 8's dump of the kept database | Exit 0 in 80 s, 948 MB |
+| **The way back** | Its two renames, and the 103 tables read as before the restore, the added one among them. The other roles are still refused |
+| **A backup older than the image** | 102 migrations in it and 105 in the deployed image (`5e7b0a4ae`). The runtime answered `/health` 3 s after its start, applied the three, and logged no error |
+| Through its API | The projects, the newest cycle, its 2 runs, its 37 artifacts, one artifact's record and its download: 200 each |
+
+**Not yet read:** a restore into the deployment database itself, with the services stopped and started around it.
 
 ## 10. What this page leaves to others
 
