@@ -12,18 +12,17 @@ starts with are the ones Ubuntu has.
 from __future__ import annotations
 
 import os
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[3]
-#: What a clean Ubuntu has, and all this machine has of the one the test runs on.
-BASE = (
-    "awk basename bash cat chmod cp cut dirname env grep head install ls mkdir mv rm sed sh sort "
-    "tail tee touch tr true uname"
-).split()
+from tests.unit.bootstrap.clean_machine import (
+    NEW_PYTHON,
+    OLD_PYTHON,
+    PYENV_INSTALLER,
+    CleanMachine,
+    program,
+)
 
 #: Ubuntu's archive. ``docker.io`` brings docker without Compose, which is another package, and
 #: ``docker-compose-plugin`` isn't there: that is the name Docker's own archive uses.
@@ -45,7 +44,8 @@ echo "docker: 'compose' is not a docker command." >&2
 exit 1
 """
 #: The two installers that come from the network, each with the refusal it is known for.
-CURL = """#!/bin/sh
+CURL = (
+    """#!/bin/sh
 for url; do :; done
 echo "curl $url" >> "$MACHINE/log"
 [ "$url" != "$BROKEN" ] || exit 22
@@ -57,13 +57,13 @@ touch "$MACHINE/systemd/ollama.service"
 SCRIPT
 ;;
 *pyenv*) cat <<'SCRIPT'
-[ ! -d "$HOME/.pyenv" ] || { echo "Kindly remove the '$HOME/.pyenv' directory first." >&2; exit 1; }
-mkdir -p "$HOME/.pyenv/bin" "$HOME/.pyenv/shims"
-cp "$MACHINE/tools/pyenv" "$HOME/.pyenv/bin/pyenv"
-SCRIPT
+"""
+    + PYENV_INSTALLER
+    + """SCRIPT
 ;;
 esac
 """
+)
 #: Its questions change nothing, so they aren't logged. Docker is on once it is installed.
 SYSTEMCTL = """#!/bin/sh
 case "$1" in is-*) grep -qx docker.io "$MACHINE/installed"; exit ;; esac
@@ -79,71 +79,36 @@ install)
     cp "$MACHINE/tools/python3.12" "$PYENV_ROOT/shims/python3.12" ;;
 esac
 """
-PYTHON = """#!/bin/sh
-echo "python3.12 $*" >> "$MACHINE/log"
-mkdir -p .venv/bin && cp "$MACHINE/tools/pip" .venv/bin/pip && cp "$MACHINE/tools/venv-python" .venv/bin/python
-"""
-PIP = """#!/bin/sh
-echo "pip $*" >> "$MACHINE/log"
-case "$*" in *"$BROKEN"*) echo "ERROR: no matching distribution" >&2; exit 1 ;; esac
-"""
-VENV_PYTHON = '#!/bin/sh\n[ "$1" = -c ] || echo "python $*" >> "$MACHINE/log"\n'
-#: The machine's own python3, which reads and writes the credentials: it asks docker about the deploy.
-OWN_PYTHON = """#!/bin/sh
-[ "$1" != -c ] || exit 0
-command -v docker > /dev/null || { echo "FileNotFoundError: No such file or directory: 'docker'" >&2; exit 1; }
-[ "$BROKEN" != credentials ] || exit 1
-echo "POSTGRES_PASSWORD: generated into .env"
-"""
-#: Ubuntu 22.04's, which is 3.10.
-OLD_PYTHON = """#!/bin/sh
-echo "ImportError: cannot import name 'UTC' from 'datetime'" >&2
-exit 1
-"""
+#: The machine's own python3. Ubuntu 24.04's is new enough for the script that reads and writes
+#: the credentials.
+OWN_PYTHON = NEW_PYTHON
 
 
-def _program(path: Path, text: str) -> None:
-    path.write_text(text)
-    path.chmod(0o755)
-
-
-class CleanPC:
+class CleanPC(CleanMachine):
     """A clean Ubuntu with a checkout on it."""
 
+    PROFILE = "dev-pc"
+
     def __init__(self, root: Path) -> None:
-        self.root, self.home, self.checkout = root, root / "home", root / "squad-ops"
+        super().__init__(root)
         self.units = root / "systemd"
-        checkout_scripts = self.checkout / "scripts/dev"
-        for folder in (self.home, root / "bin", root / "tools", self.units, checkout_scripts):
-            folder.mkdir(parents=True)
-        shutil.copytree(REPO / "scripts/bootstrap", self.checkout / "scripts/bootstrap")
-        shutil.copytree(REPO / "scripts/dev/ops", self.checkout / "scripts/dev/ops")
-        shutil.copy(REPO / ".env.example", self.checkout / ".env.example")
+        self.units.mkdir()
         # The machine's own systemd, and never the one the test runs on: the Ollama step writes there.
         ollama = self.checkout / "scripts/bootstrap/lib/ollama_setup.sh"
         assert "/etc/systemd/system" in ollama.read_text()
         ollama.write_text(ollama.read_text().replace("/etc/systemd/system", str(self.units)))
-        for name in BASE:
-            (root / "bin" / name).symlink_to(shutil.which(name))
-        _program(root / "bin/sudo", '#!/bin/sh\n[ "$1" != -n ] || shift\nexec "$@"\n')
-        _program(root / "bin/apt-get", APT_GET)
-        _program(root / "bin/apt-cache", APT_CACHE)
-        _program(root / "bin/dpkg", DPKG)
-        _program(root / "bin/curl", CURL)
-        _program(root / "bin/systemctl", SYSTEMCTL)
-        _program(root / "bin/python3", OWN_PYTHON)
-        _program(root / "bin/groups", "#!/bin/sh\necho dev\n")
-        _program(root / "bin/id", '#!/bin/sh\n[ "$1" = -u ] && echo 1000 || echo dev\n')
-        for name, text in {
-            "docker": DOCKER,
-            "pyenv": PYENV,
-            "python3.12": PYTHON,
-            "pip": PIP,
-            "venv-python": VENV_PYTHON,
-        }.items():
-            _program(root / "tools" / name, text)
+        program(root / "bin/sudo", '#!/bin/sh\n[ "$1" != -n ] || shift\nexec "$@"\n')
+        program(root / "bin/apt-get", APT_GET)
+        program(root / "bin/apt-cache", APT_CACHE)
+        program(root / "bin/dpkg", DPKG)
+        program(root / "bin/curl", CURL)
+        program(root / "bin/systemctl", SYSTEMCTL)
+        program(root / "bin/python3", OWN_PYTHON)
+        program(root / "bin/groups", "#!/bin/sh\necho dev\n")
+        program(root / "bin/id", '#!/bin/sh\n[ "$1" = -u ] && echo 1000 || echo dev\n')
+        program(root / "tools/docker", DOCKER)
+        program(root / "tools/pyenv", PYENV)
         (root / "installed").touch()
-        (root / "log").touch()
         self.archive(
             "docker.io docker-compose-v2 git curl zstd build-essential libbz2-dev libffi-dev "
             "liblzma-dev libncurses-dev libreadline-dev libsqlite3-dev libssl-dev xz-utils zlib1g-dev"
@@ -152,34 +117,8 @@ class CleanPC:
     def archive(self, packages: str) -> None:
         (self.root / "archive").write_text("\n".join(packages.split()) + "\n")
 
-    def bootstrap(
-        self,
-        *options: str,
-        broken: str = "nothing",
-        skip: tuple = ("--skip-docker", "--skip-models"),
-    ) -> subprocess.CompletedProcess:
-        command = [self.checkout / "scripts/bootstrap/bootstrap.sh", "dev-pc", "--yes", *options]
-        env = {
-            "PATH": str(self.root / "bin"),
-            "HOME": str(self.home),
-            "USER": "dev",
-            "MACHINE": str(self.root),
-            "BROKEN": broken,
-        }
-        return subprocess.run(
-            [shutil.which("bash"), *map(str, command), *skip],
-            capture_output=True,
-            text=True,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            timeout=60,
-        )
-
     def installed(self) -> list[str]:
         return (self.root / "installed").read_text().split()
-
-    def log(self, start: str = "") -> list[str]:
-        return [x for x in (self.root / "log").read_text().splitlines() if x.startswith(start)]
 
 
 @pytest.fixture
@@ -260,9 +199,9 @@ def test_a_dry_run_reaches_the_end_and_changes_nothing(pc, own_python, has_docke
     python3 is older than the project's or isn't there."""
     (pc.root / "bin/python3").unlink()
     if own_python:
-        _program(pc.root / "bin/python3", own_python)
+        program(pc.root / "bin/python3", own_python)
     if has_docker:
-        _program(pc.root / "bin/docker", DOCKER)
+        program(pc.root / "bin/docker", DOCKER)
 
     done = pc.bootstrap("--dry-run", skip=())
 
@@ -281,7 +220,7 @@ def test_a_dry_run_reaches_the_end_and_changes_nothing(pc, own_python, has_docke
 
 def test_a_dry_run_lists_the_credentials_where_the_machine_can_read_them(pc):
     """Bug caught: a dry run that never lists them, on the machines that have what it needs."""
-    _program(pc.root / "bin/docker", DOCKER)
+    program(pc.root / "bin/docker", DOCKER)
 
     done = pc.bootstrap("--dry-run")
 
@@ -291,7 +230,7 @@ def test_a_dry_run_lists_the_credentials_where_the_machine_can_read_them(pc):
 
 def test_a_dry_run_stops_where_the_credentials_step_fails(pc):
     """Bug caught: a real refusal of that step read as a machine that isn't set up yet."""
-    _program(pc.root / "bin/docker", DOCKER)
+    program(pc.root / "bin/docker", DOCKER)
 
     done = pc.bootstrap("--dry-run", broken="credentials")
 

@@ -12,6 +12,10 @@ cd squad-ops
 ./scripts/bootstrap/bootstrap.sh dev-mac
 ```
 
+A Docker Desktop that is already on the Mac is used as it is. Without one, bootstrap asks before it
+installs it. Answer no, and it sets up the Python environment and says that `.env`, the services
+and the models wait for a run that has Docker.
+
 ### Windows / WSL2 (dev-pc)
 
 ```bash
@@ -43,6 +47,10 @@ value it is missing, because compose requires values that bootstrap writes.
 - **Models.** The Ollama models the profile lists.
 - **The doctor.** `squadops doctor <profile>` runs at the end, and bootstrap prints the sign-in
   line.
+
+On `dev-mac` and `dev-pc`, a tool, Python or credentials step that fails stops the bootstrap, and
+its name is the last line printed. Fix what it printed above and run the same command again. A
+service or a model that fails is named by the doctor at the end.
 
 ## Verify Your Environment
 
