@@ -21,8 +21,18 @@ print(engine if engine == "ollama" else f"{engine} {block.get('recipe') or ''}".
 PY
 }
 
+# In a dry run, whether the profile's engine can't be read yet: it is read with .venv, which a dry
+# run has only said it would create.
+_engine_is_unread() {
+    [[ "${DRY_RUN:-0}" == "1" && ! -f ".venv/bin/python" ]]
+}
+
 install_inference_engine() {
     local profile_yaml="$1" engine recipe
+    if _engine_is_unread; then
+        info "[dry-run] install the inference engine ${profile_yaml} declares (reading it needs .venv)"
+        return 0
+    fi
     read -r engine recipe < <(inference_engine_of "$profile_yaml")
     [[ "$engine" == "tensorfold" ]] || return 0
     info "=== TensorFold (${recipe}) ==="
@@ -31,6 +41,10 @@ install_inference_engine() {
 
 select_inference_engine() {
     local profile_yaml="$1" engine recipe
+    if _engine_is_unread; then
+        info "[dry-run] switch the deploy to that engine"
+        return 0
+    fi
     read -r engine recipe < <(inference_engine_of "$profile_yaml")
     [[ "$engine" == "tensorfold" ]] || return 0
     info "Switching the deploy to TensorFold: the engine, then every model client"

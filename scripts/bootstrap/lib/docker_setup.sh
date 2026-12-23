@@ -190,15 +190,15 @@ ensure_gpu_cdi_spec() {
         exit 1
     fi
     info "Writing the GPU's CDI spec (/etc/cdi/nvidia.yaml)..."
-    run_or_dry sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+    run_or_dry sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml || return 1
     success "GPU CDI spec written"
     if [[ ! -f "$GPU_CDI_DROPIN_SOURCE" ]]; then
         error "$GPU_CDI_DROPIN_SOURCE not found — run the bootstrap from the repository's root"
         exit 1
     fi
     info "Installing the spec's refresh at Docker's start ($GPU_CDI_DROPIN)..."
-    run_or_dry sudo install -D -m 644 -o root -g root "$GPU_CDI_DROPIN_SOURCE" "$GPU_CDI_DROPIN"
-    run_or_dry sudo systemctl daemon-reload
+    run_or_dry sudo install -D -m 644 -o root -g root "$GPU_CDI_DROPIN_SOURCE" "$GPU_CDI_DROPIN" || return 1
+    run_or_dry sudo systemctl daemon-reload || return 1
     success "GPU CDI spec is refreshed whenever Docker starts"
 }
 

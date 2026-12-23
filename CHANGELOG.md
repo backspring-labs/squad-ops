@@ -285,6 +285,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - A model list that can't be read is said, on every profile: it was taken for a profile that names no model. On
     `dev-mac` a model that couldn't be pulled is said too. The count of running services is printed without the spaces
     macOS's `wc` pads it with.
+- **`bootstrap.sh local-spark` protects a clean Spark's memory on its first run** (#3707, #1178). It read the
+  protection's settings with `.venv` before `.venv` was made, took the unread profile for one that declares none, and
+  ended with "Bootstrap complete".
+  - A step that fails is named and stops it, and its Python packages are the versions CI runs. A model that couldn't be
+    pulled is said, and the others are still tried.
+  - Its dry run changes nothing. It used to install Lune, and to wait a minute for a LangFuse nobody had started.
 - **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
   is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
