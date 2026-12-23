@@ -344,6 +344,32 @@ async def test_a_run_that_stopped_waiting_with_no_decision_supersedes_it():
     assert not parked_run(await campaigns.control_log(CID), "run_f")
 
 
+async def test_a_cancelled_cycles_escalation_ends_when_its_campaign_hears_the_cancel():
+    """§24fg (#3568), entered at the hearing the runtime's sweep repeats. The campaign escalates,
+    and an escalated campaign's own escalations aren't swept. Bugs caught: this one left
+    ``pending`` until the owner's resume, asking for an answer its gate no longer takes; or the
+    framing summary's vacuous ``accepted`` promoting what was never built."""
+    from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
+
+    campaigns, cycles, progress, _now, cycle_id = await _world()
+    progress._assess = AsyncMock(return_value=_framing_summary(cycle_id))
+    await cycles.cancel_cycle(cycle_id)
+    await cycles.record_cycle_end(
+        RecordedEnd(cycle_id, "run_f", CycleStopReason.CYCLE_CANCELLED, "cancelled after run_f")
+    )
+
+    heard = await progress.rehear_ended([cycle_id])
+    again = await progress.rehear_ended([cycle_id])
+
+    log = await campaigns.control_log(CID)
+    assert (heard, again) == ([cycle_id], [])
+    assert _closings(log) == [("superseded", "squadops")]
+    assert (log[-1].binding["row"], log[-1].binding["verdict"]) == (21, None)
+    assert log[-1].binding["ending_detail"] == "cancelled after run_f"
+    assert [e for e in log if e.operation is ControlOperation.PROMOTE] == []
+    assert (await campaigns.get_campaign(CID)).state is S.ESCALATED
+
+
 async def test_an_escalation_ends_exactly_once():
     """Every ending shares one key, so a second ending of one escalation is a conflicting key:
     refused, recorded, and never applied. Bug caught: a late resolution un-parking a parked cycle

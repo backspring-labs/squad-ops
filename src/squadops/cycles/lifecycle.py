@@ -225,6 +225,13 @@ _STATUS_OF_ENDED_RUN: dict[str, CycleStatus] = {
 }
 
 
+def cancelled_cycle_refusal(cycle_id: str) -> str:
+    """Why a gate decision on a cancelled cycle is refused (#3568, SIP-0109 §24fg). The run at the
+    gate has completed, so its own status takes a decision still, while nothing runs after that
+    gate again: an approval recorded there left its campaign ``building`` with nothing running."""
+    return f"Cannot record gate decision: cycle {cycle_id} was cancelled, and nothing runs after it"
+
+
 def ending_owed_at_cancel(
     cycle_id: str, runs: Sequence[Run], end: RecordedEnd | None
 ) -> RecordedEnd | None:

@@ -24,9 +24,18 @@ from squadops.cycles.cycle_end import (
     declared_detail,
     declared_stop_reason,
 )
+from squadops.cycles.lifecycle import ending_owed_at_cancel
+from squadops.cycles.models import RunStatus
 from squadops.execution.cycle_evidence import record_cycle_failures
 
 logger = logging.getLogger(__name__)
+
+#: The stops a cycle's cancel gives a loop between two workloads (#3568, SIP-0109 §24fg): its wait
+#: at the gate ended by the cancel, or the registry refused, in a cancelled cycle, the decision the
+#: gate went on to record (``gate_failed``) or the next run (``run_failed``).
+_STOPS_A_CANCEL_GIVES = frozenset(
+    {CycleStopReason.RUN_CANCELLED, CycleStopReason.GATE_FAILED, CycleStopReason.RUN_FAILED}
+)
 
 
 class CycleCompletion:
@@ -53,6 +62,8 @@ class CycleCompletion:
         """``detail`` is what the stop names beyond its reason (#3128: the artifact a gate
         couldn't read). It is recorded with the ending, before the campaign is told. An ending
         the run declared names its own (#3496: the skill and the line a run was stopped on)."""
+        if await self._ended_by_its_cancel(cycle_id, last_run, stopped_because):
+            return await self._end_cancelled(cycle_id, last_run)
         summary = await self._cycle_registry.get_run_loop_summary(last_run.run_id)
         terminal = getattr(summary, "terminal", None)
         # #2890: a failed run whose raise site declared the cycle's own ending (a criterion already
@@ -68,6 +79,38 @@ class CycleCompletion:
             last_run_status=last_run.status,
             last_run_terminal=getattr(summary, "terminal", None),
             stopped_because=stopped_because,
+        )
+
+    async def _ended_by_its_cancel(
+        self, cycle_id: str, last_run: Any, stopped_because: CycleStopReason
+    ) -> bool:
+        """Whether the cycle's cancel stopped the loop after ``last_run`` had completed. A run that
+        failed or was cancelled has an ending of its own, and so has a cycle that ran to its last
+        workload or was stopped by a gate's decision, whenever the cancel came."""
+        if last_run.status != RunStatus.COMPLETED.value:
+            return False
+        if stopped_because not in _STOPS_A_CANCEL_GIVES:
+            return False
+        return (await self._cycle_registry.get_cycle(cycle_id)).cancelled
+
+    async def _end_cancelled(self, cycle_id: str, last_run: Any) -> CycleEnd:
+        """End a cycle its cancel stopped between two workloads. The ending is the cancel's, which
+        records it (``cancel_cycle_by_the_existing_path``, #3265): it is recorded here only when
+        this comes first. The campaign is told either way."""
+        registry = self._cycle_registry
+        await self._record_failures(cycle_id, last_run.run_id)
+        owed = ending_owed_at_cancel(
+            cycle_id, await registry.list_runs(cycle_id), await registry.get_cycle_end(cycle_id)
+        )
+        if owed is not None:
+            await self._record_end(cycle_id, owed.last_run_id, owed.stopped_because, owed.detail)
+        await self._hear_campaign(cycle_id, last_run, CycleStopReason.CYCLE_CANCELLED)
+        return CycleEnd(
+            cycle_id=cycle_id,
+            last_run_id=last_run.run_id,
+            last_run_status=last_run.status,
+            last_run_terminal=None,
+            stopped_because=CycleStopReason.CYCLE_CANCELLED,
         )
 
     async def _hear_campaign(

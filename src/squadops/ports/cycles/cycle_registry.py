@@ -195,13 +195,16 @@ class CycleRegistryPort(ABC):
         - gate_name must exist in the Cycle's TaskFlowPolicy.gates
         - Run must not be in a gate-rejected state, i.e. FAILED or CANCELLED
           (RunTerminalError). COMPLETED runs accept gate decisions (SIP-0083 D15).
+        - The run's Cycle must not be cancelled (RunTerminalError, #3568): nothing runs after
+          its gate, whatever is decided there
         - Conflicting decision raises GateAlreadyDecidedError
         - Same decision is idempotent (no-op, return current Run)
 
         Raises:
             RunNotFoundError: If the run_id is not found.
             ValidationError: If gate_name is not in the policy.
-            RunTerminalError: If the run is in a gate-rejected state (FAILED/CANCELLED).
+            RunTerminalError: If the run is in a gate-rejected state (FAILED/CANCELLED), or its
+                cycle was cancelled.
             GateAlreadyDecidedError: If a conflicting decision exists.
         """
 

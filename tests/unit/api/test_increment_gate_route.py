@@ -197,6 +197,49 @@ async def test_a_stale_ruling_is_refused_recorded_and_decides_nothing(world):
     assert await world.gate_decisions() == []
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {
+            "decision": "rejected",
+            "classification": "scope_too_large",
+        },
+    ],
+    ids=["approved", "rejected"],
+)
+async def test_a_ruling_on_a_cancelled_cycle_is_refused_before_its_row(world, body):
+    """#3568 (§24fg): the ruling's control-log row comes before the run's gate decision, so a
+    refusal of the second alone left the campaign ``building`` with nothing running, or
+    ``at_proposal`` for a launch nobody asked for. The cycle was cancelled and its campaign hasn't
+    heard yet, which is when a ruling can still arrive."""
+    await world.cycles.cancel_cycle("cyc_inc")
+
+    resp = world.rule(**body)
+
+    error = resp.json()["detail"]["error"]
+    assert (resp.status_code, error["code"]) == (409, "RUN_TERMINAL")
+    assert "cycle cyc_inc was cancelled" in error["message"]
+    log = await world.campaigns.control_log(CID)
+    assert [e for e in log if e.operation is ControlOperation.RULE] == []
+    assert await world.gate_decisions() == []
+    assert (await world.campaigns.get_campaign(CID)).state is CampaignState.AWAITING_RULING
+
+
+async def test_a_ruling_repeated_after_its_cycle_was_cancelled_replays(world):
+    """A client that lost its answer asks again with the same key. Bug caught: the cancel turning
+    a ruling already made into a refusal, so the client believes nothing was ruled."""
+    first = world.rule()
+    await world.cycles.cancel_cycle("cyc_inc")
+
+    again = world.rule()
+
+    rules = [e for e in await world.campaigns.control_log(CID) if e.operation == "rule"]
+    assert (first.status_code, again.status_code) == (200, 200)
+    assert len(rules) == 1
+    assert await world.gate_decisions() == [(INCREMENT_RULING_GATE, "approved")]
+
+
 async def test_an_approval_records_one_row_and_one_decision_and_a_repeat_neither(world):
     first = world.rule()
     again = world.rule()

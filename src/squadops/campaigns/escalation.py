@@ -629,6 +629,8 @@ _LIMITS: dict[DelegatedMove, tuple[CycleKind, str]] = {
 #: An escalating decision row's class, by the ending it recorded. ``assessed`` is the cycle's own
 #: failure (§10 rows 9, 11 and 14: unverified, an environment failure, no verdict); ``held_input``
 #: (row 17) is an operator's input that can't be bound, and is nobody's to resume but the owner's.
+#: ``cycle_cancelled`` (row 21, §24fg) is somebody's act and no failure of the cycle's, so no
+#: delegate undoes it: a retry of a cycle a person cancelled is the owner's word too.
 _DECISION_CLASSES: dict[str, ResumableClass] = {
     CycleEnding.ASSESSED.value: ResumableClass.IN_CYCLE_FAILURE,
 }

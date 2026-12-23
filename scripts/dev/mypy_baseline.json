@@ -178,7 +178,7 @@
 "src/squadops/execution/dispatched_flow_executor.py\tunion-attr\tItem \"None\" of \"CycleRegistryPort | None\" has no attribute \"create_run\"": 1,
 "src/squadops/execution/dispatched_flow_executor.py\tunion-attr\tItem \"None\" of \"CycleRegistryPort | None\" has no attribute \"get_cycle\"": 3,
 "src/squadops/execution/dispatched_flow_executor.py\tunion-attr\tItem \"None\" of \"CycleRegistryPort | None\" has no attribute \"get_latest_checkpoint\"": 1,
-"src/squadops/execution/dispatched_flow_executor.py\tunion-attr\tItem \"None\" of \"CycleRegistryPort | None\" has no attribute \"get_run\"": 9,
+"src/squadops/execution/dispatched_flow_executor.py\tunion-attr\tItem \"None\" of \"CycleRegistryPort | None\" has no attribute \"get_run\"": 8,
 "src/squadops/execution/dispatched_flow_executor.py\tunion-attr\tItem \"None\" of \"CycleRegistryPort | None\" has no attribute \"list_checkpoints\"": 2,
 "src/squadops/execution/dispatched_flow_executor.py\tunion-attr\tItem \"None\" of \"CycleRegistryPort | None\" has no attribute \"list_runs\"": 4,
 "src/squadops/execution/dispatched_flow_executor.py\tunion-attr\tItem \"None\" of \"CycleRegistryPort | None\" has no attribute \"save_checkpoint\"": 1,

@@ -164,6 +164,16 @@ async def test_the_sweep_bounds_a_plan_gate_once_and_answers_nothing():
     assert (await cycles.get_run("run_f")).gate_decisions == ()
 
 
+async def test_a_cancelled_cycles_plan_gate_is_owed_no_overdue_row():
+    """#3568: nothing runs after that gate, whatever is decided there. Bug caught: the owner asked
+    in the digest to answer a gate that takes no answer."""
+    campaigns, cycles, progress, _now = await _world()
+    [intent] = await campaigns.launch_intents(CID)
+    await cycles.cancel_cycle(intent.cycle_id)
+
+    assert await progress.sweep_ruling_bounds() == []
+
+
 async def test_the_digest_asks_for_the_answer_until_the_campaign_moves_on():
     """The row's reader is the owner's morning digest. Bugs caught: a bound recorded where nobody
     reads it; or an ask that outlives the answer."""

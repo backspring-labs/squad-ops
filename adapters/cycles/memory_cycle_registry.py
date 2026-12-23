@@ -18,6 +18,7 @@ from squadops.cycles.failure_records import FailureRecord
 from squadops.cycles.lifecycle import (
     GATE_REJECTED_STATES,
     TERMINAL_STATES,
+    cancelled_cycle_refusal,
     validate_run_transition,
 )
 from squadops.cycles.models import (
@@ -263,6 +264,8 @@ class MemoryCycleRegistry(CycleRegistryPort):
         # Check gate_name exists in policy
         if cycle_id not in self._cycles:
             raise CycleNotFoundError(f"Cycle not found: {cycle_id}")
+        if cycle_id in self._cancelled_cycles:
+            raise RunTerminalError(cancelled_cycle_refusal(cycle_id))
         policy = self._cycles[cycle_id]["_policy_obj"]
         gate_names = {g.name for g in policy.gates}
         if decision.gate_name not in gate_names:

@@ -28,6 +28,7 @@ from squadops.cycles.models import (
     IllegalStateTransitionError,
     Run,
     RunStatus,
+    RunTerminalError,
     TaskFlowPolicy,
     ValidationError,
 )
@@ -830,6 +831,29 @@ class TestGateDecisionFlow:
         )
         with pytest.raises(ValidationError):
             await registry.record_gate_decision(created.run_id, unknown)
+
+    async def test_a_cancelled_cycles_gate_takes_no_decision(self, registry):
+        """#3568: a completed run at its gate takes a decision until its cycle is cancelled. The
+        one already recorded stands, and even the same one again is refused."""
+        cycle = _make_cycle()
+        await registry.create_cycle(cycle)
+        decided = await registry.create_run(_make_run(cycle.cycle_id))
+        waiting = await registry.create_run(_make_run(cycle.cycle_id))
+        approval = GateDecision(
+            gate_name="qa-review",
+            decision=GateDecisionValue.APPROVED,
+            decided_by="tester",
+            decided_at=_NOW,
+        )
+        await registry.record_gate_decision(decided.run_id, approval)
+        await registry.cancel_cycle(cycle.cycle_id)
+
+        for run in (decided, waiting):
+            with pytest.raises(RunTerminalError, match=f"cycle {cycle.cycle_id} was cancelled"):
+                await registry.record_gate_decision(run.run_id, approval)
+
+        stored = [await registry.get_run(r.run_id) for r in (decided, waiting)]
+        assert [len(r.gate_decisions) for r in stored] == [1, 0]
 
 
 class TestArtifactRefAccumulation:
