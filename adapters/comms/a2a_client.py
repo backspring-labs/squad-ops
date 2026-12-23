@@ -14,6 +14,8 @@ from typing import Any
 
 import httpx
 
+from squadops.comms.models import AgentTurnFailedError
+
 _request_id_counter = itertools.count(1)
 
 logger = logging.getLogger(__name__)
@@ -21,6 +23,11 @@ logger = logging.getLogger(__name__)
 # #158: default timeout for the agent-card discovery fetch
 # (GET /.well-known/agent.json), separate from the main request timeout.
 _DEFAULT_AGENT_CARD_TIMEOUT = 10.0
+
+#: A2A's ``TaskState`` on the wire: a turn that was answered, and one that ended without an answer.
+#: The SDK that defines it is in the agents' images only, and this client runs in the runtime's.
+_ANSWERED = "completed"
+_NOT_ANSWERED = frozenset({"failed", "rejected", "canceled"})
 
 
 class A2AClientAdapter:
@@ -115,6 +122,9 @@ class A2AClientAdapter:
 
         Yields:
             Text content chunks from the agent's streaming response.
+
+        Raises:
+            AgentTurnFailedError: The agent ended the turn without answering it (#3737).
         """
         client = await self._get_client()
         payload = self._build_payload(
@@ -133,6 +143,7 @@ class A2AClientAdapter:
             timeout=self._timeout,
         ) as response:
             response.raise_for_status()
+            said = False
             async for line in response.aiter_lines():
                 if not line or not line.startswith("data:"):
                     continue
@@ -145,8 +156,15 @@ class A2AClientAdapter:
                     logger.debug("Skipping malformed SSE data: %s", data_str[:200])
                     continue
                 # Extract text from A2A message parts
-                text = self._extract_text(data)
-                if text:
+                text, state = self._extract_text(data), self._state(data)
+                if "error" in data or state in _NOT_ANSWERED:
+                    logger.warning(
+                        "a2a_turn_not_answered: state=%s error=%s", state, data.get("error")
+                    )
+                    raise AgentTurnFailedError(text or "The agent couldn't answer.")
+                # The last event holds the whole reply again, for a caller that didn't stream.
+                if text and not (said and state == _ANSWERED):
+                    said = True
                     yield text
 
     @staticmethod
@@ -180,6 +198,12 @@ class A2AClientAdapter:
             "method": method,
             "params": params,
         }
+
+    @staticmethod
+    def _state(data: dict[str, Any]) -> str | None:
+        """The task state an event carries, or ``None`` when it carries none."""
+        status = data.get("result", data).get("status", {})
+        return status.get("state") if isinstance(status, dict) else None
 
     @staticmethod
     def _extract_text(data: dict[str, Any]) -> str:

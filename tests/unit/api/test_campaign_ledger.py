@@ -126,16 +126,34 @@ async def test_the_ledger_holds_each_version_its_ruling_its_outcome_and_its_clas
     on no version."""
     client, _campaigns, _role = world
 
-    assert _classify(client, 1).status_code == 200
+    assert _classify(client, 1, "criteria_not_checkable").status_code == 200
     v1, v2 = client.get(f"/api/v1/campaigns/{CID}/ledger").json()
 
     assert (v1["version"], v1["content_hash"], v1["run_id"]) == (1, "hash-v1", "r1")
     assert v1["ruling"]["decision"] == "returned_for_revision"
     assert v1["outcome"] is None
-    assert v1["classification"]["classification"] == "scope_too_large"
+    # The later reading replaces the class its ruling carried (``scope_too_large``).
+    assert v1["classification"]["classification"] == "criteria_not_checkable"
+    assert v1["classification"]["reason"] == "the delta reaches three views"
     assert (v2["ruling"]["decision"], v2["ruling"]["actor"]) == ("approved", "operator-sup")
     assert v2["outcome"] == {"row": 14, "ending": "assessed", "action": "escalate"}
     assert v2["classification"] is None
+
+
+async def test_a_return_is_listed_with_the_class_its_ruling_carried(world):
+    """#3749. Bug caught: the class every return has carried since §24bi left on its row in the
+    control log, so the ledger reads each returned proposal as one nobody classified."""
+    client, _campaigns, _role = world
+
+    v1, v2 = client.get(f"/api/v1/campaigns/{CID}/ledger").json()
+
+    assert v1["classification"] == {
+        "classification": "scope_too_large",
+        "reason": "returned_for_revision on v1",
+        "actor": "operator-sup",
+        "at": v1["ruling"]["at"],
+    }
+    assert (v2["ruling"]["decision"], v2["classification"]) == ("approved", None)
 
 
 @pytest.mark.parametrize(

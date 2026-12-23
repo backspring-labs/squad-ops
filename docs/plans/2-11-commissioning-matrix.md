@@ -785,6 +785,17 @@ reason stands. Two things follow for B's pre-registration:
 - **B's pass line and the scorecard's bound ask for different things.** B passes with two accepted increments. Inside
   §7.2's bound, eight hours needs seven at 1.3 hours each, or eight at 1.1.
 
+**C's first draft** is `verification-sets/2-11-exercise-c-preregistration.md`, written on 2026-12-23. What it needs from
+people takes longest to prepare: two goal sets, a held-out set for each by somebody who is no lane, and three play
+windows.
+
+**D's first draft** is `verification-sets/2-11-exercise-d-preregistration.md`, written on the same day. One of its choices
+has to be made before exercise A starts: the lanes file every fault the day they find it, so D would have little left to
+find. It proposes that a lane lists, and doesn't file, what it finds in the evidence of A, B and C (its §3).
+
+**The final demonstration's first draft** is `verification-sets/2-11-final-demonstration-preregistration.md`, of the same
+day. It is exercise A's counted Campaign again, on the revision that is handed over, with nothing prepared by a lane.
+
 ### 7.4 Item 6, the SquadOps half: what the commissioning asks of the box and of a supervisor
 
 **What costs money, and what doesn't.**

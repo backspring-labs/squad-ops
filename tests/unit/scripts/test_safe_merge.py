@@ -35,7 +35,11 @@ MERGE = f"pr merge 3249 --squash --delete-branch --match-head-commit {HEAD}"
 _FAKE_GH = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_LOG"
 case "$*" in
-  "pr view "*"state,isDraft,headRefOid"*) printf '%s\\n' "$FAKE_PR" ;;
+  "pr view "*"state,isDraft,headRefOid"*)
+    n=$(grep -c "state,isDraft,headRefOid" "$FAKE_LOG")
+    [ "$n" != "${FAKE_PR_UNREAD:-}" ] || exit 1
+    printf '%s\\n' "$FAKE_PR"
+    ;;
   "run list --workflow CI --commit "*) printf '%s\\n' "$FAKE_HEAD_RUN" ;;
   "pr view "*"statusCheckRollup"*) printf '%s\\n' "$FAKE_CHECKS" ;;
   "run list --branch main "*)
@@ -225,6 +229,32 @@ def test_wait_takes_a_failed_reading_again_and_merges_when_it_comes_back(tmp_pat
     assert calls.count(MERGE) == 1
 
 
+def test_wait_takes_a_failed_reading_of_the_pr_again_once_it_has_read_it(tmp_path):
+    """2026-12-23: one call for the PR failed 13 minutes into a wait, and the waiter exited. Bug
+    caught: the PR's reading left out when the three others were made to be taken again (#3589)."""
+    running = f"{TIP}\tin_progress\t"
+    result, calls = _run(
+        tmp_path,
+        "3249",
+        HEAD,
+        "--wait",
+        main_runs=(running, running, f"{TIP}\tcompleted\tsuccess"),
+        FAKE_PR_UNREAD="2",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert calls.count(MERGE) == 1
+
+
+def test_a_pr_that_was_never_read_isnt_waited_for(tmp_path):
+    """Bug caught: a mistyped number, or nobody signed in, waited on until the deadline."""
+    result, calls = _run(tmp_path, "3249", HEAD, "--wait", FAKE_PR_UNREAD="1")
+
+    assert result.returncode == 1
+    assert "PR #3249 couldn't be read" in result.stderr
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize(
     ("args", "fetch_fails", "readings", "said"),
     [
@@ -289,6 +319,17 @@ def test_a_malformed_call_is_a_usage_error_before_anything_is_read(tmp_path, arg
     assert result.returncode == 2
     assert message in result.stderr
     assert calls == []
+
+
+def test_the_help_is_the_whole_header(tmp_path):
+    """Bug caught: a fixed count of lines, so when the header grew the help lost its last options and
+    the exit codes."""
+    result, calls = _run(tmp_path, "--help")
+
+    said = result.stderr.splitlines()
+    assert said[0].startswith("Merge a pull request only when")
+    assert [line for line in said if line.startswith("  --clear-lock")]
+    assert said[-1].startswith("bash 3.2") and calls == []
 
 
 def test_a_merge_whose_local_branch_gh_couldnt_delete_still_counts(tmp_path):

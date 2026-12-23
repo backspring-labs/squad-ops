@@ -6,6 +6,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Two scripts for a long window with nobody there** (#3540).
+  - `campaign_recovery_diagnostics.py next:<project> restart-squad:<from>-<to>` is armed before its Campaign exists. It
+    restarts the runtime and the squad's agents at once, while a run is going, at a moment drawn between two hours of the
+    Campaign, and records what the run lost. It prints the moment only after it has acted.
+  - `chat_turns.py` asks an agent that takes messages one short question each half hour, and lists how long each answer
+    took and every turn that got none.
+  - The recovery diagnostics look for a Campaign's flow runs under its own Project. They looked under one fixed name, so
+    another Project's read as none left open. A database query that fails is asked again.
 - **The box lease's reading names each agent held now** (#3536): `GET /api/v1/box/lease` lists the agents a run or a duty
   holds, with the run's cycle and status, and `squadops box lease show` prints them. A run that needs a held agent pauses
   with `focus_lease_conflict`, and finding the cycle to cancel took SQL on the box.
@@ -63,6 +71,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **A reviewer can have a held-out set played on what a Campaign accepted** (#3535, SIP-0113 §10ak, SIP-0117 R5.60):
   `squadops scenarios plays check|evaluate|evaluation`, over `/api/v1/scenario-evaluations`. The runtime reads the commit
   from the promotion and counts the plays, and nobody but the owner reads an outcome until the Campaign has ended.
+- **A reviewer has a page to follow, and a command for what a held-out play recorded** (#3535):
+  `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md`, from the author of a play set to the owner's ruling, with every refusal and what to
+  do about it. `squadops scenarios plays evidence` writes each play's record outside every repository. The evidence had a
+  route and no command. A test runs the page's commands, in its order, against the runtime's own routes.
 - **Held-out material is read under a reviewing scope of its own** (#3534, SIP-0113 §10ah). `scenarios:review` reads a
   suite's steps and an evaluation's evidence, which needed `scenarios:approve`. A new role, `outcome-reviewer`, holds it
   with `scenarios:read` and nothing else, and no realm export gives that role to anyone. Approving a suite and purging
@@ -255,6 +267,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   run a skill stops names no backlog item, so the item read `pending` with nothing said. The decision's row now
   names the item the run was written for, and `squadops campaigns backlog` and its route show how many runs in a
   row were stopped and on what line. The item stays pending, and what a proposal is shown doesn't change.
+- **The analysis of a failed test suite says which side is wrong, and the repair follows it** (#3488, SIP-0079 §20).
+  It answers `tests`, `application` or `undetermined`. The route was read off the files it listed and the decision's
+  free labels, so a round labelled with the analyst's own role went to the developer. Of 107 stored rounds whose
+  analysis listed only the suite, 49 did, and six of those repairs changed a working application to suit a wrong test.
+  Asked again on 195 stored rounds, 37 change hands: 30 to the side at fault, five to the wrong one, and two can't be
+  told.
 - **The seeded rule-number fault is wrong only where the engine runs it** (#3491, SIP-0109 §24ez). The 2.10
   certification's seeded-defect rehearsal raised a rule's number outright; a headless criterion on the same number
   failed first, the line was repaired there, and no play ever read the seeded value. The fault now writes the
@@ -274,6 +292,27 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
+  the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
+  named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
+- **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
+  names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
+  49 returns since then showed none. A later `campaigns classify` still replaces it.
+- **An aborted Campaign's evidence package holds what its last cycle recorded as it stopped** (#3747, SIP-0109 §24fk). An abort
+  wrote the package before the cycle it cancels had stopped, so the package had none of that cycle's tokens or model calls,
+  and could name the plan's `accepted` as the verdict of a build that was rejected. The cycle's end now writes the package
+  again. So does a reading that finishes after an abort. `POST /api/v1/campaigns/{id}/package` renews an older one.
+- **The stored reason a run's correction ended is read back as that run's own.** The record's id was made from the end of
+  the task's id, which every run's suite task shares, and an artifact is found by its id alone. So the newest run's record
+  answered for the others: 84 of the 92 stored, 47 of them with a record from another project. The id is now the record's
+  own, and the vault refuses an id that already names another artifact.
+- **The delivered application's capture takes the form its procedure shows.** `--id-from /runs` was refused for an
+  application behind a base path, as 243 of the example's 449 FastAPI runs are. A Next.js run got the same reason, and is
+  now refused as a stack this capture doesn't boot.
+- **A chat reply is said once, and a failed turn is an error** (#3737). The agent streams a reply and then sends the whole of
+  it again with its last event, and the runtime took the text of both: every reply was shown, stored and handed to the
+  next turn twice. A turn that the agent couldn't answer ended as done, with the failure's sentence stored as its reply.
+  Now it ends as an error, which the console shows as one, and nothing is stored.
 - **`bootstrap.sh dev-pc` sets up a clean Ubuntu** (#3707). It stopped at the Python step: the pyenv it had just
   installed wasn't on its PATH, and the packages a Python build needs were missing.
   - It installs those packages, `docker compose` by the name Ubuntu's archive has for it, and the `zstd` that Ollama's
@@ -305,6 +344,19 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - A step that fails is named and stops it, and its Python packages are the versions CI runs. A model that couldn't be
     pulled is said, and the others are still tried.
   - Its dry run changes nothing. It used to install Lune, and to wait a minute for a LangFuse nobody had started.
+- **The developer's brief of the frozen models says what its own stack's module holds** (#3722). It named
+  `backend/models.py` to a Next.js product, whose module is `lib/models.ts`. It listed `Run` and `RunCreate` among a
+  product's types and then said that they don't exist, in 445 of the 458 calls that carried it since 2026-10-19. It showed
+  an optional field like a required one, and left out the request models FastAPI makes from an entity.
+  - Each stack now writes its own lines. A test holds them to the file the scaffold generates, on 19 manifests real runs
+    authored. `?` marks an optional field.
+  - The error contract beside it no longer names `backend/errors.py` to a Next.js product.
+  - The analysis of a failed task reads the same lines.
+- **The Spark's bootstrap tests pass on a Mac, and a shared script may not use `install -D`** (#3721). The step that
+  installs the GPU spec's refresh made its directory with `install -D`, which only GNU's `install` has, in a library every
+  profile loads. It makes the directory first, for anyone to read whatever the caller's umask, since the doctor reads the
+  refresh without sudo. A Spark gets the same file at the same path. The portability guard refuses the flag from now on,
+  so the Linux CI says it.
 - **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
   is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
@@ -315,6 +367,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
   are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
   longer reads as refused.
+- **A Next.js request type takes the types its entity declares** (#3727). The frozen `lib/models.ts` typed every request
+  field `string`, so `RunCreate.capacity` was text beside a `Run.capacity` and a contract that say a number. FastAPI's
+  models had the same fault until #1876. Of 36 delivered apps with such a field, four had a form that posts the number as
+  text, and `next build` now says so.
 - **A Campaign hears that its cycle was cancelled from outside it** (#3568, SIP-0109 §24fg). `squadops cycles cancel` on
   a Campaign's cycle that waited at a gate told the Campaign nothing. It waited there for good, an approval given
   afterwards left it `building` with nothing running, and a rejection launched the next cycle.
@@ -347,6 +403,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     now asked for one that says what the request delivers of its item (SIP-0115 §10i).
   - **An endpoint has to be named with its method,** as `GET /entries`, and only the refusal said so. A third of first
     answers that named an endpoint were refused for it. The request's own example now shows the form.
+- **A check that raises no longer ends the doctor** (#3724). Its category is a failed row naming the error and the line,
+  and the categories after it still answer. `--check` refuses a category the doctor doesn't have: a misspelled one ran
+  nothing and read as "0/0 checks passed", exit 0.
 - **A caller refused for what it may not do is in the security audit** (#3665). A valid token without a route's scope got
   its 403, and nothing recorded that it had asked. Now every 403 of the runtime API leaves an `auth.access_denied` record:
   who asked, the method and path, and the missing scope, or the code of the route's own refusal. It never holds the
@@ -550,6 +609,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `python3.11 -m venv .venv` as a fix it could run. Both profiles now declare 3.12, as their scripts have installed
   since #217. A test reads every shipped profile through the doctor's own checks against `requires-python`, and holds
   each profile's script to the version its profile declares. `CONTRIBUTING.md` said 3.11 too.
+- **A waiting merge survives one failed call for its pull request.** `safe_merge.sh --wait` read main and the checks again
+  after a failed call, and gave up when the pull request's own reading failed. Its help prints every option again.
 
 ## [2.10.0] — 2026-12-08
 

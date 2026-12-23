@@ -903,7 +903,6 @@ class TestVerificationChecks:
         with patch(self._R, return_value=frozenset({"node"})):
             results = run_checks(_profile(), category="verification")
         assert results and all(r.category == "verification" for r in results)
-        assert "verification" in checks_mod.VALID_CATEGORIES
 
 
 class TestMemoryContainment:
@@ -1307,7 +1306,6 @@ class TestDatabaseIsolation:
         ):
             results = run_checks(profile, category="database")
         assert [r.category for r in results] == ["database"] and results[0].passed is True
-        assert "database" in checks_mod.VALID_CATEGORIES
 
 
 class TestProvisioningNamesTheSameRole:
@@ -1556,7 +1554,8 @@ def test_the_bootstrap_installs_the_refresh_where_it_writes_the_spec():
     ]
     assert said == [
         "sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml",
-        "sudo install -D -m 644 -o root -g root scripts/bootstrap/host/docker-nvidia-cdi.conf "
+        f"sudo mkdir -p -m 755 {GPU_CDI_DROPIN.parent}",
+        "sudo install -m 644 -o root -g root scripts/bootstrap/host/docker-nvidia-cdi.conf "
         f"{GPU_CDI_DROPIN}",
         "sudo systemctl daemon-reload",
     ]

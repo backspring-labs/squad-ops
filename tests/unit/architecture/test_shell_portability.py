@@ -35,6 +35,15 @@ REFUSED = (
     (re.compile(r"\bstat\s+-c\b"), "stat -c (GNU)"),
     (re.compile(r"\bsort\s+-[a-zA-Z]*V"), "sort -V (GNU)"),
     (re.compile(r"\bfind\b.*\s-printf\b"), "find -printf (GNU)"),
+    # The file-copying install, with the flag alone or in a cluster (`-Dm644`), and never the
+    # `install -D` of a JavaScript package manager.
+    (
+        re.compile(
+            r"(?<![\w-])(?<!npm )(?<!pnpm )(?<!yarn )(?<!bun )"
+            r"install\s+(?:[^\s;&|]+\s+)*?-[a-zA-Z]*D"
+        ),
+        "install -D (GNU)",
+    ),
 )
 #: A header line naming the one box a script is for. Only its first lines are read.
 PLATFORM = re.compile(r"^#\s*Platform:\s*\S", re.IGNORECASE)
@@ -78,9 +87,13 @@ def test_every_shared_script_runs_on_every_profile():
         ("uid=$(stat -c %u dir)\n", ["s.sh:1: stat -c (GNU)"]),
         ("# mapfile is bash 4, so this reads a loop\nwhile read -r f; do :; done\n", []),
         ('echo "${name,,}"\n', ["s.sh:1: a case-changing expansion (bash 4)"]),
+        ("run_or_dry sudo install -m 644 -D conf /etc/d/conf\n", ["s.sh:1: install -D (GNU)"]),
+        ('required_step "The unit" sudo -n install -Dm644 u /etc/d/u\n', ["s.sh:1: install -D (GNU)"]),
+        ("install -d -m 700 dir && npm install -D typescript\n", []),
     ],
     ids=["mapfile-undeclared", "mapfile-declared", "bare-sed-i", "sed-i-with-suffix", "stat-c",
-         "a-comment-naming-it", "lowercase-expansion"],
+         "a-comment-naming-it", "lowercase-expansion", "install-D", "install-D-in-a-cluster",
+         "install-d-and-npms-D"],
 )  # fmt: skip
 def test_the_rule_refuses_and_accepts_by_the_construct_and_the_header(text, found):
     """The issue's accepted and refused cases. Bug caught: a declared script refused, so a Spark-only

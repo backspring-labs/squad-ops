@@ -197,7 +197,11 @@ ensure_gpu_cdi_spec() {
         exit 1
     fi
     info "Installing the spec's refresh at Docker's start ($GPU_CDI_DROPIN)..."
-    run_or_dry sudo install -D -m 644 -o root -g root "$GPU_CDI_DROPIN_SOURCE" "$GPU_CDI_DROPIN" || return 1
+    # Its directory is made first: `install -D` would make it, and only GNU's install has that flag
+    # (#2402). `-m` gives a directory this makes its mode whatever the caller's umask, since the
+    # doctor reads the drop-in without sudo. One that is already there is left as it is.
+    run_or_dry sudo mkdir -p -m 755 "$(dirname "$GPU_CDI_DROPIN")" || return 1
+    run_or_dry sudo install -m 644 -o root -g root "$GPU_CDI_DROPIN_SOURCE" "$GPU_CDI_DROPIN" || return 1
     run_or_dry sudo systemctl daemon-reload || return 1
     success "GPU CDI spec is refreshed whenever Docker starts"
 }

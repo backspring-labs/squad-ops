@@ -41,15 +41,16 @@ from squadops.cycles.deletions import DELETIONS_KEY, DELETIONS_REFUSED_KEY
 from squadops.cycles.failure_evidence import (
     OWN_ARTIFACT_FROM_TESTS_PASS_ROW,
     FailureLocus,
+    WrongSide,
     _locus_from_scaffold_classification,
     absent_anchor_cases,
+    answered_wrong_side,
     classify_failure_locus,
     criteria_passing_on_head,
-    decision_disputes_own_artifact,
     failing_cases_from_evidence,
     own_artifact_signal,
     qa_owned_suite_defects,
-    suite_files_named_unanimously,
+    suite_files_at_fault,
 )
 from squadops.cycles.patch_verification import rebase_artifact_paths
 from squadops.cycles.scaffold_enforcement import name_producer
@@ -612,7 +613,6 @@ def _locus_and_repair_target(
     failure_evidence: Any,
     failed_inputs: dict[str, Any],
     failure_analysis: dict[str, Any] | None = None,
-    decision_outputs: dict[str, Any] | None = None,
 ) -> tuple[str, list[str], str | None, str | None]:
     """#568: classify the failure locus and choose the repair target for it.
 
@@ -749,32 +749,28 @@ def _locus_and_repair_target(
             failed_inputs.get("subtask_focus"),
             failed_inputs.get("subtask_description"),
         )
-    # #1581: the classifier read the failure as the app's (a failing assertion, exit 1) or
-    # could not read it, no machine signal named the app either, and BOTH model readings
-    # named only the failed qa task's own suite. The mirror of #1054's dispute below: there,
-    # unanimity demotes a suite-side read to the dev chain; here it promotes an unread
-    # assertion failure to the suite's own author. Deploy C's React shakeout: the dev was
-    # dispatched to repair a routes.py everyone had agreed was correct, and said so in prose.
+    # #3488: the classifier read the failure as the app's (a failing assertion, exit 1) or could not
+    # read it, no machine signal named the app either, and the analysis was asked which side is
+    # wrong and answered the tests. A dev sent here could only dispute, or change the application
+    # until the wrong test passed.
     if (
         failure_locus in (FailureLocus.UNKNOWN, FailureLocus.SUBJECT)
         and authors_qa_suite(failed_task_type)
         and isinstance(failure_evidence, dict)
         and _locus_from_scaffold_classification(failure_evidence) is None
     ):
-        unanimous = suite_files_named_unanimously(failure_analysis, decision_outputs, own_expected)
-        if unanimous:
+        at_fault = suite_files_at_fault(failure_analysis, own_expected)
+        if at_fault:
             logger.info(
-                "correction_repair_locus: own_artifact — analyzer_and_decision_unanimous: the "
-                "analyzer implicated only %s and the decision named only %s; %s re-authors "
-                "%s (#1581)",
-                ", ".join(unanimous),
-                ", ".join(str(t) for t in (decision_outputs or {}).get("affected_task_types", [])),
+                "correction_repair_locus: own_artifact — analysis_says_tests: the analysis "
+                "answered that the tests are wrong, in %s; %s re-authors %s (#3488)",
+                ", ".join(at_fault),
                 failed_task_type,
-                ", ".join(unanimous),
+                ", ".join(at_fault),
             )
             return (
                 FailureLocus.OWN_ARTIFACT,
-                unanimous,
+                at_fault,
                 failed_inputs.get("subtask_focus"),
                 failed_inputs.get("subtask_description"),
             )
@@ -788,15 +784,16 @@ def _locus_and_repair_target(
         #
         # Arm A of the 2026-08-23 pair is the case. Its decision named route handlers and
         # a store module; all three repairs re-authored the same suite file; the shadow
-        # store survived. When the decision mentions the suite NOWHERE, that unanimity is
-        # the one signal available here that the generic read is wrong, and the target
+        # store survived. When the analysis answers that the application is wrong, that answer
+        # is the one signal available here that the generic read is wrong, and the target
         # falls through to the dev chain below.
         #
-        # The evidence-backed branches above are deliberately NOT overridable this way:
-        # `affected_task_types` is model-authored (#968/#788), and the test-gaming guard
-        # must keep every seam where a machine signal actually named the suite.
-        if own_artifact_signal(failure_evidence) == OWN_ARTIFACT_FROM_TESTS_PASS_ROW and (
-            decision_disputes_own_artifact(decision_outputs)
+        # The evidence-backed branches above are deliberately NOT overridable this way: the
+        # answer is a model's (#968/#788), and the test-gaming guard must keep every seam where
+        # a machine signal actually named the suite.
+        if (
+            own_artifact_signal(failure_evidence) == OWN_ARTIFACT_FROM_TESTS_PASS_ROW
+            and answered_wrong_side(failure_analysis) == WrongSide.APPLICATION
         ):
             # The LOCUS is what routes — `repair_steps_for` reads it to choose the role,
             # and the target follows from that. Returning the same locus with a different
@@ -804,10 +801,9 @@ def _locus_and_repair_target(
             # exactly. Disputed, the read falls back to the classifier's own documented
             # ambiguity default: UNKNOWN, which routes to the dev chain.
             logger.warning(
-                "correction_repair_locus: own_artifact DISPUTED — the decision names %s "
-                "and mentions the suite nowhere, so %s does not re-author its own %s; the "
-                "read falls back to the dev chain (#1054)",
-                ", ".join(str(t) for t in (decision_outputs or {}).get("affected_task_types", [])),
+                "correction_repair_locus: own_artifact DISPUTED — the analysis answered that the "
+                "application is wrong, so %s does not re-author its own %s; the read falls back "
+                "to the dev chain (#1054)",
                 failed_task_type,
                 ", ".join(own_expected),
             )
@@ -1133,11 +1129,8 @@ class CorrectionRepair:
                 envelope.task_type,
                 failure_evidence,
                 failed_inputs,
+                # #3488: the analysis answered which side of a failed suite is wrong.
                 analysis_outputs,
-                # #1054: the decision's own account of what is affected. Read AGAINST the
-                # conservative locus default, never as authority — see
-                # `decision_disputes_own_artifact`.
-                decision_outputs,
             )
 
             for step_idx, (task_type, role) in enumerate(

@@ -1,0 +1,22 @@
+# #3752: a cycle's artifact listing holds what names the cycle and no run.
+checks:
+  - id: "3752-a-cycles-listing-is-whole"
+    what: the runtime's loaded vault lists an artifact that names a cycle and no run under that cycle, and not under a run of it or another cycle; and its run report takes the cycle's project (#3752)
+    container: squadops-runtime-api
+    code: |
+      import asyncio, datetime, inspect, tempfile
+      from adapters.cycles.filesystem_artifact_vault import FilesystemArtifactVault
+      from squadops.cycles.models import ArtifactRef
+      from squadops.execution.run_completion import RunCompletion
+      def ref(id, cycle, run):
+          return ArtifactRef(artifact_id=id, project_id="p", artifact_type="document", filename=id, content_hash="", size_bytes=1,
+                             media_type="text/plain", created_at=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC), cycle_id=cycle, run_id=run)
+      async def main():
+          with tempfile.TemporaryDirectory() as d:
+              vault = FilesystemArtifactVault(d)
+              for id, cycle, run in (("art_run", "c1", "r1"), ("art_none", "c1", None), ("art_other", "c2", None)):
+                  await vault.store(ref(id, cycle, run), b"x")
+              names = lambda refs: ",".join(sorted(r.artifact_id for r in refs))
+              return (names(await vault.list_artifacts(project_id="p", cycle_id="c1")), names(await vault.list_artifacts(project_id="p", cycle_id="c1", run_id="r1")))
+      print(*asyncio.run(main()), '"unknown"' in inspect.getsource(RunCompletion.generate_run_report))
+    expect: "art_none,art_run art_run False"

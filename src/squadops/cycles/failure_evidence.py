@@ -38,7 +38,7 @@ from squadops.remote_execution.models import (
     OPERATION_EVIDENCE_ARTIFACT_TYPE,
     reading_for_diagnosis,
 )
-from squadops.tasks.task_types import runs_an_operation
+from squadops.tasks.task_types import authors_qa_suite, runs_an_operation
 
 #: Check rows whose failure means the suite contradicts a declaration (the contract's
 #: pinned statuses, the manifest's field kinds, the manifest's DOM anchors — #668) — the
@@ -521,6 +521,36 @@ class FailureLocus:
     UNKNOWN = "unknown"
 
 
+class WrongSide:
+    """Which side of a failed suite is wrong, as the failure analysis answers it (#3488).
+
+    A closed question, asked only when the failed task wrote tests. ``FailureLocus`` is what the
+    machine's evidence says; this is the model's reading, for the failures that evidence can't
+    settle: the suite ran, and a test and the application disagree.
+    """
+
+    TESTS = "tests"
+    APPLICATION = "application"
+    UNDETERMINED = "undetermined"
+
+
+WRONG_SIDES = (WrongSide.TESTS, WrongSide.APPLICATION, WrongSide.UNDETERMINED)
+
+
+def suite_failed(failure_evidence: Any) -> bool:
+    """Whether the failed task wrote tests and they failed or didn't load: the failure with two
+    sides, the tests' and the application's."""
+    if not isinstance(failure_evidence, dict) or not authors_qa_suite(
+        failure_evidence.get("failed_task_type")
+    ):
+        return False
+    rows = (failure_evidence.get("validation_result") or {}).get("checks") or []
+    return any(
+        isinstance(row, dict) and row.get("check") == "tests_pass" and row.get("passed") is False
+        for row in rows
+    )
+
+
 # pytest exit codes that mean the SUITE ITSELF is the defect — collection
 # errors in the test files (2), no tests collected (5). Exit 1 (tests ran,
 # some failed) is the subject's failure. Exit 3 (pytest internal error) stays
@@ -533,75 +563,32 @@ class FailureLocus:
 _SUITE_DEFECT_EXIT_CODES = frozenset({2, 5})
 
 
-#: Tokens that mark a label as naming the SUITE's side of the work. Matched as substrings
-#: on a lowercased label, because the field is model-authored prose-ish data: the lead
-#: writes `testing`, `qa_test_authoring`, `test_suite_isolation` — never a `TaskType`
-#: value. #1054's own arm A wrote `backend_route_implementation` and
-#: `store_module_integration`, and the 1.7.4 React checkpoint wrote `frontend`, `testing`.
-# #1596: "verification" is this platform's own word for the qa role's work (the verification
-# contract, verification-only tasks, the verification scaffold), and the lead uses it as such —
-# 1.8.0 React roll 6 named a test-isolation defect `["test", "verification"]` and the branch
-# below abstained on the second label, sending the suite's defect to the dev.
-_SUITE_SIDE_TOKENS = ("test", "spec", "qa", "suite", "assertion", "fixture", "mock", "verif")
+def answered_wrong_side(failure_analysis: Any) -> str:
+    """The analysis's answer to which side is wrong, or ``undetermined`` when it holds none: it was
+    never asked, or it is a stored analysis from before the question."""
+    side = failure_analysis.get("wrong_side") if isinstance(failure_analysis, dict) else None
+    return side if side in WRONG_SIDES else WrongSide.UNDETERMINED
 
 
-def decision_disputes_own_artifact(decision_outputs: Any) -> bool:
-    """True when the correction decision names work that is UNANIMOUSLY not the suite's.
+def suite_files_at_fault(failure_analysis: Any, own_files: Iterable[str]) -> list[str]:
+    """The failed qa task's own files for its author to re-author, when the analysis answered that
+    the tests are wrong; ``[]`` (abstain) otherwise (#3488).
 
-    #1054: arm A of the 2026-08-23 paired validation exhausted its budget without the
-    application ever being repaired. Round 0's decision was unambiguous — *"route handlers
-    instantiating a local shadow store instead of importing the scaffold-provided global"*,
-    `affected_task_types: ["backend_route_implementation", "store_module_integration"]` —
-    and all three repairs dispatched `qa.test_repair` against the same suite file. The
-    route handlers were never emitted; the suite was rewritten three times; the real,
-    correctly diagnosed application defect survived the whole arc.
+    The classifier can't take this direction on its own: a suite that ran and failed reads as the
+    application's failure (exit 1), because a qa repair must never "fix" an application's fault by
+    rewriting the tests (#568). So the analysis is asked.
 
-    **Unanimity is the whole safety argument.** `affected_task_types` is model-authored,
-    which is why #1015 part A was deferred on the #968/#788 caveat, and the locus
-    classifier is conservative BY DESIGN so a qa repair can never "fix" an app bug by
-    rewriting the tests. A single suite-side token is enough to abstain: the 1.7.4 React
-    checkpoint's decision wrote `["frontend", "testing"]` for a genuine test-mock defect,
-    and a rule that fired on "any non-suite label" would have misrouted it. Only a decision
-    that mentions the suite NOWHERE disputes a suite-side read.
+    Until #3488 it wasn't asked. The rule (#1581) read its verdict from two fields that never
+    carried one: every file the analysis listed had to be the suite's, and every label in the
+    decision's ``affected_task_types`` had to name testing. Of 107 stored rounds (2026-10-19 to
+    2026-12-13) whose analysis listed only the suite's files, 49 went to the developer, 23 of them
+    on the label ``data``, the analyst's own role. 24 of those 49 repairs changed nothing, and six
+    changed a working application to suit a wrong test.
 
-    Empty or unparseable input disputes nothing — absence is not disagreement.
+    An answer that also names a file the task doesn't own contradicts itself, and abstains.
     """
-    if not isinstance(decision_outputs, dict):
-        return False
-    labels = [str(t).strip().lower() for t in (decision_outputs.get("affected_task_types") or [])]
-    labels = [label for label in labels if label]
-    if not labels:
-        return False
-    return not any(token in label for label in labels for token in _SUITE_SIDE_TOKENS)
-
-
-def suite_files_named_unanimously(
-    failure_analysis: Any, decision_outputs: Any, own_files: Iterable[str]
-) -> list[str]:
-    """The failed qa task's own suite files that BOTH model readings name, and nothing else —
-    or ``[]`` (abstain). The mirror of :func:`decision_disputes_own_artifact` (#1054), in the
-    one direction the classifier's conservative default cannot take on its own (#1581).
-
-    #1581: deploy C's React shakeout failed one assertion — the suite read ``participants``
-    off a 409 error envelope. The analyzer wrote "the backend behavior is correct; the test's
-    assertion logic is wrong", ``implicated_files: ["tests/test_runs.py"]``; the lead chose
-    ``patch`` with ``affected_task_types: ["testing"]``. The ``tests_pass`` row's exit code 1
-    is the classifier's default guess that the app is wrong, so the round went to the dev
-    chain, the suite was vetoed off the target (#884), and the dev was dispatched to repair a
-    file everyone had just agreed was correct. It said so, in prose nothing reads.
-
-    **Unanimity is the safety argument, as in #1054, doubled.** The analyzer's implicated
-    files must all be the failed task's own files, and every label the lead wrote must carry
-    a suite-side token: one app file, or one non-suite label, and this abstains. Both fields
-    are model-authored, which is why the classifier ignores them alone (#568's test-gaming
-    guard); two independent readings agreeing, a target limited to the files the analyzer
-    named, and the retest of the rewritten suite against the unchanged app under the
-    contract-binding suite checks (#629, #668, #1153) that did not exist when #568 chose its
-    default, are what make this route safe to take. Empty or unparseable input abstains.
-    """
-    if not isinstance(failure_analysis, dict) or not isinstance(decision_outputs, dict):
+    if answered_wrong_side(failure_analysis) != WrongSide.TESTS:
         return []
-
     implicated = [
         normalize_ws_path(str(f)) for f in (failure_analysis.get("implicated_files") or []) if f
     ]
@@ -621,14 +608,7 @@ def suite_files_named_unanimously(
             resolved.append(by_basename[f][0])
         else:
             return []
-    implicated = resolved
-    if not implicated:
-        return []
-    labels = [str(t).strip().lower() for t in (decision_outputs.get("affected_task_types") or [])]
-    labels = [label for label in labels if label]
-    if not labels or not all(any(tok in label for tok in _SUITE_SIDE_TOKENS) for label in labels):
-        return []
-    named = set(implicated)
+    named = set(resolved)
     return [original for key, original in own.items() if key in named]
 
 

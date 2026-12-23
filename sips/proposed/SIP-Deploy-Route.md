@@ -116,9 +116,10 @@ own restart and is readable while the runtime is down.
 | No rollback is written down | `docs/ops/` |
 | Who authorized a deploy is recorded nowhere | — |
 
-**Why it matters now.** From 3.0 an operator's crew builds SquadOps as well as running it (the 2.11 plan's §0). It
-has no shell on the box, and the plan's rule is that it isn't given one. So a change it makes can't reach service
-without a lane, and a change that fails can't be undone without one.
+**Why it matters now.** From 3.0 an operator's crew builds SquadOps as well as running it (the 2.11 plan's §0). Its
+accounts on the box have no right to the container engine or to the deploy's files (§5), and the plan asks for a deploy
+that isn't a shell. So a change it makes can't reach service without a lane, and a change that fails can't be undone
+without one.
 
 ## 3. Design
 

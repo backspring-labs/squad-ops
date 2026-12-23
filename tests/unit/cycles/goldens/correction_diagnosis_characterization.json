@@ -17,7 +17,7 @@
       }
     ],
     "raised": {
-      "error": "contested_check: correction ended at round 0 \u2014 the analyzer confirmed the producer's dispute of endpoint_defined; the check, not the work product, is the defect, and the operator decides (see term_.develop_00)",
+      "error": "contested_check: correction ended at round 0 \u2014 the analyzer confirmed the producer's dispute of endpoint_defined; the check, not the work product, is the defect, and the operator decides (see term_000000000000)",
       "terminal": {
         "contested_checks": [
           "endpoint_defined"
@@ -793,10 +793,10 @@
             "failed_task_type": "development.develop",
             "failure_category": "executed_and_failed",
             "model_surface": [
-              "`backend/models.py` is scaffold-frozen and defines EXACTLY these names: `Participant(id, name)`, `RunEvent(id, title, datetime, location, distance, pace_target, route_notes, participants)`, `RunEventCreate(title, datetime, location, distance, pace_target, route_notes)`, `ParticipantName(name)`. Import only from this list \u2014 these are the complete contents of that module",
-              "field names are exact \u2014 construct and read models with the fields shown above; a near-miss (`pace` for `pace_target`, `meeting_location` for `location`) raises at request time and every affected endpoint returns HTTP 500",
-              "do NOT invent model names or aliases (`Run`, `RunCreate`, `RunResponse`, `RunJoin` and similar do not exist); an import of a name absent from the list above fails at load, the app never starts, and the patch is rejected",
-              "`models.py` is frozen \u2014 if a name you want is missing, use the declared names and shape the response in the fill slot; do not edit or re-emit the model module",
+              "`backend/models.py` is scaffold-frozen and defines exactly these models: `Participant(id, name)`, `RunEvent(id, title, datetime, location, distance?, pace_target?, route_notes?, participants)`, `RunEventCreate(title, datetime, location, distance?, pace_target?, route_notes?)`, `ParticipantName(name)`. A field marked `?` is optional and may be `None`",
+              "reading a field a model doesn't show raises at request time, and the endpoint returns HTTP 500; a model constructed with one drops its value and says nothing",
+              "an import of a name the module doesn't define fails at load: the app never starts, and the patch is rejected",
+              "if a name you want is missing, use the declared names and shape the response in the fill slot; do not edit or re-emit `backend/models.py`",
               "`backend/store.py` is scaffold-frozen and already defines the in-memory stores: `run_event_store` (plus `reset()` for test isolation). Import them (`from .store import ...`); do NOT declare your own store dicts \u2014 a shadow store is invisible to `reset()`, so state leaks between tests and the suite fails on isolation. `Participant` have no store \u2014 they are shapes embedded in or projected from those rows; build them from a stored entity, never keep a parallel store."
             ],
             "outcome_class": "SEMANTIC_FAILURE",
@@ -894,10 +894,10 @@
             "failed_task_type": "development.develop",
             "failure_category": "executed_and_failed",
             "model_surface": [
-              "`backend/models.py` is scaffold-frozen and defines EXACTLY these names: `Participant(id, name)`, `RunEvent(id, title, datetime, location, distance, pace_target, route_notes, participants)`, `RunEventCreate(title, datetime, location, distance, pace_target, route_notes)`, `ParticipantName(name)`. Import only from this list \u2014 these are the complete contents of that module",
-              "field names are exact \u2014 construct and read models with the fields shown above; a near-miss (`pace` for `pace_target`, `meeting_location` for `location`) raises at request time and every affected endpoint returns HTTP 500",
-              "do NOT invent model names or aliases (`Run`, `RunCreate`, `RunResponse`, `RunJoin` and similar do not exist); an import of a name absent from the list above fails at load, the app never starts, and the patch is rejected",
-              "`models.py` is frozen \u2014 if a name you want is missing, use the declared names and shape the response in the fill slot; do not edit or re-emit the model module",
+              "`backend/models.py` is scaffold-frozen and defines exactly these models: `Participant(id, name)`, `RunEvent(id, title, datetime, location, distance?, pace_target?, route_notes?, participants)`, `RunEventCreate(title, datetime, location, distance?, pace_target?, route_notes?)`, `ParticipantName(name)`. A field marked `?` is optional and may be `None`",
+              "reading a field a model doesn't show raises at request time, and the endpoint returns HTTP 500; a model constructed with one drops its value and says nothing",
+              "an import of a name the module doesn't define fails at load: the app never starts, and the patch is rejected",
+              "if a name you want is missing, use the declared names and shape the response in the fill slot; do not edit or re-emit `backend/models.py`",
               "`backend/store.py` is scaffold-frozen and already defines the in-memory stores: `run_event_store` (plus `reset()` for test isolation). Import them (`from .store import ...`); do NOT declare your own store dicts \u2014 a shadow store is invisible to `reset()`, so state leaks between tests and the suite fails on isolation. `Participant` have no store \u2014 they are shapes embedded in or projected from those rows; build them from a stored entity, never keep a parallel store."
             ],
             "outcome_class": "SEMANTIC_FAILURE",
@@ -1051,10 +1051,10 @@
             "failed_task_type": "development.develop",
             "failure_category": "executed_and_failed",
             "model_surface": [
-              "`backend/models.py` is scaffold-frozen and defines EXACTLY these names: `Participant(id, name)`, `RunEvent(id, title, datetime, location, distance, pace_target, route_notes, participants)`, `RunEventCreate(title, datetime, location, distance, pace_target, route_notes)`, `ParticipantName(name)`. Import only from this list \u2014 these are the complete contents of that module",
-              "field names are exact \u2014 construct and read models with the fields shown above; a near-miss (`pace` for `pace_target`, `meeting_location` for `location`) raises at request time and every affected endpoint returns HTTP 500",
-              "do NOT invent model names or aliases (`Run`, `RunCreate`, `RunResponse`, `RunJoin` and similar do not exist); an import of a name absent from the list above fails at load, the app never starts, and the patch is rejected",
-              "`models.py` is frozen \u2014 if a name you want is missing, use the declared names and shape the response in the fill slot; do not edit or re-emit the model module",
+              "`backend/models.py` is scaffold-frozen and defines exactly these models: `Participant(id, name)`, `RunEvent(id, title, datetime, location, distance?, pace_target?, route_notes?, participants)`, `RunEventCreate(title, datetime, location, distance?, pace_target?, route_notes?)`, `ParticipantName(name)`. A field marked `?` is optional and may be `None`",
+              "reading a field a model doesn't show raises at request time, and the endpoint returns HTTP 500; a model constructed with one drops its value and says nothing",
+              "an import of a name the module doesn't define fails at load: the app never starts, and the patch is rejected",
+              "if a name you want is missing, use the declared names and shape the response in the fill slot; do not edit or re-emit `backend/models.py`",
               "`backend/store.py` is scaffold-frozen and already defines the in-memory stores: `run_event_store` (plus `reset()` for test isolation). Import them (`from .store import ...`); do NOT declare your own store dicts \u2014 a shadow store is invisible to `reset()`, so state leaks between tests and the suite fails on isolation. `Participant` have no store \u2014 they are shapes embedded in or projected from those rows; build them from a stored entity, never keep a parallel store."
             ],
             "outcome_class": "SEMANTIC_FAILURE",
@@ -1124,10 +1124,10 @@
           ],
           "max_correction_attempts": 3,
           "model_surface": [
-            "`backend/models.py` is scaffold-frozen and defines EXACTLY these names: `Participant(id, name)`, `RunEvent(id, title, datetime, location, distance, pace_target, route_notes, participants)`, `RunEventCreate(title, datetime, location, distance, pace_target, route_notes)`, `ParticipantName(name)`. Import only from this list \u2014 these are the complete contents of that module",
-            "field names are exact \u2014 construct and read models with the fields shown above; a near-miss (`pace` for `pace_target`, `meeting_location` for `location`) raises at request time and every affected endpoint returns HTTP 500",
-            "do NOT invent model names or aliases (`Run`, `RunCreate`, `RunResponse`, `RunJoin` and similar do not exist); an import of a name absent from the list above fails at load, the app never starts, and the patch is rejected",
-            "`models.py` is frozen \u2014 if a name you want is missing, use the declared names and shape the response in the fill slot; do not edit or re-emit the model module",
+            "`backend/models.py` is scaffold-frozen and defines exactly these models: `Participant(id, name)`, `RunEvent(id, title, datetime, location, distance?, pace_target?, route_notes?, participants)`, `RunEventCreate(title, datetime, location, distance?, pace_target?, route_notes?)`, `ParticipantName(name)`. A field marked `?` is optional and may be `None`",
+            "reading a field a model doesn't show raises at request time, and the endpoint returns HTTP 500; a model constructed with one drops its value and says nothing",
+            "an import of a name the module doesn't define fails at load: the app never starts, and the patch is rejected",
+            "if a name you want is missing, use the declared names and shape the response in the fill slot; do not edit or re-emit `backend/models.py`",
             "`backend/store.py` is scaffold-frozen and already defines the in-memory stores: `run_event_store` (plus `reset()` for test isolation). Import them (`from .store import ...`); do NOT declare your own store dicts \u2014 a shadow store is invisible to `reset()`, so state leaks between tests and the suite fails on isolation. `Participant` have no store \u2014 they are shapes embedded in or projected from those rows; build them from a stored entity, never keep a parallel store."
           ],
           "prd": "PRD-CONTENT",
@@ -1774,7 +1774,7 @@
       }
     ],
     "raised": {
-      "error": "reserved_for_required: correction ended at round 2, the run's last attempt, which is held for a required check; this round failed only endpoint_defined (#414, see term_.develop_02)",
+      "error": "reserved_for_required: correction ended at round 2, the run's last attempt, which is held for a required check; this round failed only endpoint_defined (#414, see term_000000000000)",
       "terminal": {
         "contested_checks": [],
         "failure_classification": null,
