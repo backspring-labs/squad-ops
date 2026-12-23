@@ -225,6 +225,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **Two edits of a squad profile made at once are two versions.** Each read the version and then wrote it, so both took
+  the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
+  records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty
+  since SIP-0075).
 - **The console creates and edits a squad profile** (#3681). The API refused everything the form sent: it named a
   `profile_id` the routes don't take, and left out the roles each agent serves, which they require. It also left out
   an agent's skillsets, so an edit would have taken them away. The form now shows and sends all of it, says a refusal

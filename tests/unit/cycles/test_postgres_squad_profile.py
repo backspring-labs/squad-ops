@@ -175,7 +175,7 @@ class TestCreateProfile:
 class TestUpdateProfile:
     async def test_updates_version(self, adapter, mock_pool):
         conn = _setup_conn(mock_pool)
-        conn.fetchrow = AsyncMock(side_effect=[_make_row(), _make_row(version=2)])
+        conn.fetchrow = AsyncMock(return_value=_make_row(version=2))
         result = await adapter.update_profile("full", name="Updated Name")
         assert result.version == 2
 

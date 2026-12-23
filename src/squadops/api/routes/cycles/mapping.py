@@ -393,6 +393,7 @@ def profile_to_response(
             for a in profile.agents
         ],
         created_at=profile.created_at,
+        updated_at=profile.updated_at,
         is_active=is_active,
         warnings=warnings or [],
     )
