@@ -225,6 +225,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **Two edits of a squad profile made at once are two versions.** Each read the version and then wrote it, so both took
+  the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
+  records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty
+  since SIP-0075).
 - **Only an administrator puts an agent on duty** (#3679). `POST /api/v1/assignments` asked for a token and no
   scope, so any signed-in account, a read-only one included, could create a duty window, and a run that needs that
   agent is paused. It now asks for `admin:write`, and the two reads for `agents:read`. A test over every registered
