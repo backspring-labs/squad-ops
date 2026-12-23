@@ -6,6 +6,8 @@ D7/§11.4 reserve-buffer defaults applied at create time. The HTTP wiring itself
 (routing, 404 envelope) is exercised by the CLI command tests via an injected
 client.
 
+Who may call each route is asked at the route itself, with the deploy's own role map (#3679).
+
 Each test answers: what bug would it catch?
 """
 
@@ -14,12 +16,17 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from adapters.auth.keycloak.authz_adapter import KeycloakAuthzAdapter
 from squadops.api.routes.assignments import (
     AssignmentCreate,
     AssignmentResponse,
+    router,
 )
+from squadops.auth.models import Identity, Role, scopes_for_roles
 from squadops.runtime.models import Assignment, DutyWindow
 
 pytestmark = [pytest.mark.domain_api]
@@ -174,3 +181,92 @@ def test_create_rejects_negative_reserve():
             window_end=WIN_END,
             reserve_before_window_seconds=-60,
         )
+
+
+class _Windows:
+    """The assignments a deploy holds: one, and whatever a route saves."""
+
+    def __init__(self) -> None:
+        self.saved: list[Assignment] = []
+
+    async def list_assignments_for_agent(self, agent_id: str) -> list[Assignment]:
+        return [_assignment()]
+
+    async def get_assignment(self, assignment_id: str) -> Assignment:
+        return _assignment()
+
+    async def upsert_assignment(self, assignment: Assignment) -> Assignment:
+        self.saved.append(assignment)
+        return assignment
+
+
+def _as(role: str) -> tuple[TestClient, _Windows]:
+    """The routes as an account of ``role`` meets them: the real check, and the real role map."""
+    app, windows = FastAPI(), _Windows()
+    app.state.authz_port, app.state.assignment_port = KeycloakAuthzAdapter(), windows
+
+    @app.middleware("http")
+    async def _signed_in(request: Request, call_next):
+        request.state.identity = Identity(
+            user_id=f"the-{role}",
+            display_name=role,
+            roles=(role,),
+            scopes=tuple(sorted(scopes_for_roles((role,)))),
+        )
+        return await call_next(request)
+
+    app.include_router(router)
+    return TestClient(app), windows
+
+
+A_WINDOW = {
+    "agent_id": "max",
+    "assigned_role": "support",
+    "window_start": WIN_START.isoformat(),
+    "window_end": WIN_END.isoformat(),
+}
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        Role.OPERATOR,
+        Role.VIEWER,
+        Role.AGENT,
+        Role.WORKER,
+        Role.CAMPAIGN_SUPERVISOR,
+        Role.OUTCOME_REVIEWER,
+    ],
+)
+def test_only_an_administrator_puts_an_agent_on_duty(role):
+    """Bug caught: any signed-in account could create a hard duty window, and a run that needs
+    that agent is paused. An agent's own account holds ``agents:write``, so that scope would have
+    let an agent set its own hours."""
+    client, windows = _as(role)
+    refused = client.post("/api/v1/assignments", json=A_WINDOW)
+    assert refused.status_code == 403
+    assert "admin:write" in refused.json()["detail"]["error"]["message"]
+    assert windows.saved == []
+
+    client, windows = _as(Role.ADMIN)
+    assert client.post("/api/v1/assignments", json=A_WINDOW).status_code == 201
+    assert [(a.agent_id, a.strictness) for a in windows.saved] == [("max", "hard")]
+
+
+@pytest.mark.parametrize("path", ["/api/v1/agents/max/assignments", "/api/v1/assignments/a-1"])
+@pytest.mark.parametrize(
+    ("role", "status"),
+    [
+        (Role.ADMIN, 200),
+        (Role.OPERATOR, 200),
+        (Role.VIEWER, 200),
+        (Role.AGENT, 403),
+        (Role.WORKER, 403),
+        (Role.OUTCOME_REVIEWER, 403),
+    ],
+)
+def test_who_reads_an_agents_windows(role, status, path):
+    """Bug caught: the reads asked for nothing either. They are part of an agent's readings, so
+    whoever reads agents reads them, and a service account that doesn't is refused."""
+    client, _ = _as(role)
+    assert client.get(path).status_code == status

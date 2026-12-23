@@ -385,6 +385,7 @@ v1.6.0 could record zero code drift; v1.6.2 could not, and said so.
 - A new prefix/variant is a deliberate, justified decision, never a default. "It doesn't collide" is not a justification.
 - Known route deviations: none recorded (`test_route_lanes.py`'s `KNOWN_DEVIATIONS` is empty; #219 closed). Every error body is the standard envelope, built by `squadops.api.errors`; a server failure gives the request id, never the exception's text (#1976). `test_route_lanes.py` refuses a plain string.
 - Every route declares its response: a model (its return annotation), or a `response_class` for a body that isn't JSON. A create answers 201 and a delete 204 with no body (the standard's rule 6, #1976). `test_route_lanes.py` refuses an undeclared body.
+- Every `/api/v1` route asks for a scope, the narrowest whose holders should have it (the standard's rule 7, #3679). A route that reads who may call from the thing itself is on `test_route_lanes.py`'s list with its reason.
 
 **Typed checks (adding or binding one)**: a criterion is evaluated in more places than the
 one you are adding it for. Before binding a check onto a task's artifacts, table every seam
