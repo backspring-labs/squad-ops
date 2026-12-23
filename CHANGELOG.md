@@ -564,6 +564,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `python3.11 -m venv .venv` as a fix it could run. Both profiles now declare 3.12, as their scripts have installed
   since #217. A test reads every shipped profile through the doctor's own checks against `requires-python`, and holds
   each profile's script to the version its profile declares. `CONTRIBUTING.md` said 3.11 too.
+- **A waiting merge survives one failed call for its pull request.** `safe_merge.sh --wait` read main and the checks again
+  after a failed call, and gave up when the pull request's own reading failed. Its help prints every option again.
 
 ## [2.10.0] — 2026-12-08
 
