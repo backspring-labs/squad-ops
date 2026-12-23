@@ -7,6 +7,8 @@ overrun is a fault, never a refusal, and a family that overran fails fast for on
 What bugs would these catch?
 - a call with no bound, so a hung family holds every launch behind it;
 - a hung family costing one bound per call, so a drain over many launches holds the lock for many;
+- the registry keeping its clock to itself, so a family's refusal is read on the real one and a test
+  of it passes or fails with the machine's speed (#3418);
 - an overrun read as a refusal, so the reference is kept unbound where a launch would repeat it;
 - a resolver's own ``TimeoutError``, or a cancellation, reported as the bound's;
 - a family registered without the bound, at the composition root or anywhere else;
@@ -86,6 +88,16 @@ def _call(resolver: ReferenceResolverPort, call: str):
     return resolver.binds_nothing_for("group_run")
 
 
+def _built_directly(inner: ReferenceResolverPort, clock) -> ReferenceResolverPort:
+    return TimeBoundResolver(inner, BOUND_S, clock=clock)
+
+
+def _registered(inner: ReferenceResolverPort, clock) -> ReferenceResolverPort:
+    resolvers = ReferenceResolvers(BOUND_S, clock=clock)
+    resolvers.register(inner)
+    return resolvers[inner.family]
+
+
 def _pinned(*refs: str) -> PinnedInstruction:
     where = InstructionApplicability(("development.design_plan",), ("*",), ("*",))
     references = tuple(Reference(r, True) for r in refs or (REF,))
@@ -102,13 +114,18 @@ async def test_a_hung_call_overruns_its_bound_as_a_fault_not_a_refusal(call):
         await asyncio.wait_for(_call(bounded, call), timeout=5)
 
 
-async def test_a_family_that_overran_fails_fast_for_one_bound_then_is_called_again():
+@pytest.mark.parametrize(
+    "bounded_by", [_built_directly, _registered], ids=["built directly", "registered"]
+)
+async def test_a_family_that_overran_fails_fast_for_one_bound_then_is_called_again(bounded_by):
     """The second read of #2579. Bug caught: a hung family costing one bound for every call, so a
     drain over many pending launches, or the sweep over many cycles, holds the launch lock for one
-    bound each and leaves a thread behind for each."""
+    bound each and leaves a thread behind for each. Registered, the bug is the registry keeping its
+    clock to itself: the family is then refused until the real clock passes the bound, whatever the
+    caller's clock reads (#3418)."""
     now = [100.0]
     inner = _Hung()
-    bounded = TimeBoundResolver(inner, BOUND_S, clock=lambda: now[0])
+    bounded = bounded_by(inner, lambda: now[0])
 
     with pytest.raises(ResolverTimedOut, match="overran"):
         await asyncio.wait_for(bounded.bind(REF, CTX), timeout=5)
@@ -124,9 +141,13 @@ async def test_a_family_that_overran_fails_fast_for_one_bound_then_is_called_aga
 
 async def test_two_references_of_a_hung_family_cost_one_bound_not_two():
     """Entered where admission binds (``bound_instruction``, as ``pin_unit`` calls it). Bug caught:
-    each reference of a hung family waiting out its own bound."""
+    each reference of a hung family waiting out its own bound.
+
+    The family's refusal is read on a clock that stands still (#3418). On the real one, a second
+    bind that began more than a bound after the first overran called the family again, so the test
+    failed on a loaded machine with nothing wrong in the code."""
     inner = _Hung()
-    resolvers = ReferenceResolvers(BOUND_S)
+    resolvers = ReferenceResolvers(BOUND_S, clock=lambda: 100.0)
     resolvers.register(inner)
 
     admitted = await asyncio.wait_for(

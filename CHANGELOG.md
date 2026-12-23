@@ -384,6 +384,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   the template's instruction led nowhere. It now prints digits through the indexer's own function (`new_sip_uid`),
   checked against every uid in `sips/registry.yaml`, and it refuses a registry it can't read.
   `scripts/dev/requirements.txt` is removed: its one line asked for a `ulid-py` that the project's own pin excludes.
+- **The fail-fast test of a hung reference family reads the refusal on its own clock** (#3418). It read the
+  family's refusal window, 0.05 s, on the real clock. On a loaded machine a second bind that began later than that
+  called the family again, and a required check went red with nothing wrong in the code. `ReferenceResolvers` now
+  takes the clock its families fail fast on, as `TimeBoundResolver` already did, and the test's stands still.
+- **The doctor's Python floor on a MacBook or a PC is the project's** (#3660). The `dev-mac` and `dev-pc` bootstrap
+  profiles declared Python 3.11, which the project hasn't installed on since #237. `squadops doctor` reads that value
+  twice: it passed a 3.11 interpreter, and in a checkout with no venv, a new worktree for one, it offered
+  `python3.11 -m venv .venv` as a fix it could run. Both profiles now declare 3.12, as their scripts have installed
+  since #217. A test reads every shipped profile through the doctor's own checks against `requires-python`, and holds
+  each profile's script to the version its profile declares. `CONTRIBUTING.md` said 3.11 too.
 
 ## [2.10.0] — 2026-12-08
 
