@@ -25,7 +25,7 @@ and lose nothing when something is interrupted.
 | Finding the Project through the API, and drafting the definition from it | The matrix's row 1 |
 | Recovery and restart; accepted increments independently verified; earlier criteria run again; throughput and model use for each accepted outcome; ordinary use of the shared engine | The plan's §10 |
 
-**It isn't evidence for** a played product, a deploy by the operator, or a rate of any kind.
+**It isn't evidence for** a played product, a web product's pages (§2.1), a deploy by the operator, or a rate of any kind.
 
 ## 2. What must be true first
 
@@ -33,7 +33,7 @@ and lose nothing when something is interrupted.
 |---|---|---|
 | Exercise A has passed, and its consumption for each ruling and each hour is read | Both sides | Not run |
 | The deploy route (#3532) and the worker's lifecycle (#3533), which the plan puts before B | The lanes | Designed and approved, not built. B's product needs no Studio worker |
-| **A goal set of about 20 items,** none of them delivered already (#3613) | A lane writes the items as outcomes, with no method. The owner is shown them | **Not written.** The largest goal set of a registered web product has 10 items |
+| **A goal set of about 20 items,** none of them delivered already (#3613) | A lane writes the items as outcomes, with no method. The owner is shown them | **Drafted, not registered** (§2.1). The owner hasn't been shown it yet |
 | **A held-out suite with at least one scenario for each item** | §7, choice 3. The owner approves it by its digest | **Not written.** The product's approved suite has 9 scenarios, from 2026-10-29 |
 | **A rehearsal on a copy of the product:** two or three increments, with a held-out suite pinned and both of §4's interruptions | The operator, with lanes helping | **Not run.** No Campaign has pinned an approved web suite since 2026-11-10, and the evaluator moved to Node 24 on 2026-12-17 (#3632) |
 | The Node a product's build and tests run on (#3631) is moved before the rehearsal, or stays as it is until B has ended | The Spark lane | Open. Recommended before (§7, choice 6) |
@@ -44,6 +44,31 @@ and lose nothing when something is interrupted.
 **Why about 20 items.** A Campaign ends when it meets its target or finishes its backlog. A real squad has taken about
 half an hour for each accepted increment of a web product, so eight hours takes about 15 of them. At the fastest pace
 recorded on a registered one, six in 2.4 hours, 20 items still take eight.
+
+### 2.1 The goals, first draft
+
+**20 items, 47 sentences, each an outcome with no method.** The product is private, so the goals are kept outside the
+repository and the owner is shown them there. This draft's digest is
+`62337a2acc6465ca8a4f83e35abfb83884b565f32fdd9f035ecdce5c8498b28f`. They were written by these rules:
+
+| | Rule | What it rests on |
+|---|---|---|
+| 1 | **No sentence holds already** | On the product's accepted baseline 0 of the 47 hold, read by one probe for each. In the Campaign the 2.7 line recorded on this product (2026-11-09, `2-7-0-cut-record.md` §4) two of ten items did. The proposals for them asked for another shape of answer, which the product's own tests refused, and neither was accepted |
+| 2 | **Each item has one result of its own,** on a route or a parameter of its own | In that Campaign an item shared an earlier one's result and route. Its build broke the earlier one's tests, and it wasn't accepted |
+| 3 | **The result names the route, and the names a reader sends or gets** | The held-out scenarios are written before the squad chooses. One that asks for a route the delivery doesn't declare reads as unverified, neither passed nor failed. A result says nothing of how anything is built |
+| 4 | **One sentence says one thing that can be seen there** | A sentence can then be a criterion, and a scenario |
+| 5 | **No item needs another first** | One that isn't accepted holds nothing else up |
+| 6 | **The two that change what the product does today come first** | Every later item is then built, and judged, on the behaviour that stays |
+| 7 | **No item is about a page** | The product's registered goal set keeps its pages out of scope, and all three are empty (§7, choice 8) |
+| 8 | **No item is left out, or placed later, for looking hard** | Exercise C's sixth rule, for the same reason |
+
+- **They can be met together.** A private build of the product meets all 47, and the product's own 58 tests still pass on
+  it. It is never shown to a squad or to the operator. It can be offered to whoever writes the held-out suite, as a build
+  that suite should pass.
+- **Seven of the 20 aren't new.** Earlier Campaigns on this product were asked for them, and none of that work is on the
+  baseline. B reads whether a Campaign runs unattended, and not whether a squad can do something for the first time.
+- **What the draft doesn't show** is how hard the items are for a squad. The rehearsal uses two or three that aren't
+  among them.
 
 ## 3. The Campaign
 
@@ -125,6 +150,7 @@ next attempt says what changed.
 | 5 | Does the abort at the cutoff fail the attempt? | No, when readings 1 to 7 hold | It is the end the definition orders. Any other abort does |
 | 6 | Does Node 24 come before B (#3631)? | Yes, before the rehearsal | B is the first exercise on a web product. Moving it later would change what B measured |
 | 7 | Do the interruptions come at times nobody knows? | Yes | A supervisor that waits for one isn't unattended |
+| 8 | Do the product's pages stay out of B? | Yes | The product's registered goal set keeps them out of scope, and they are empty today. B then reads the product's API alone, and says so. Pages were read on a copy on 2026-12-13 (`2-11-0-inherited-pages-demonstration-record.md`) |
 
 ## 8. Filled at registration
 
