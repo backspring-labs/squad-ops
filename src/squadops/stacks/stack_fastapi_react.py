@@ -24,6 +24,7 @@ comments below are the same decisions in place; the register is the durable reco
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from squadops.stacks.app_invocation import (
@@ -42,10 +43,16 @@ from squadops.stacks.npm_resolution import NPMRC, npmrc_content
 from squadops.stacks.rendered_packaging import render_packaging
 from squadops.stacks.route_paths import path_segments
 from squadops.stacks.success_status import derived_success_status
-from squadops.stacks.type_tokens import base_type_name
+from squadops.stacks.type_tokens import base_type_name, model_signatures
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only, avoids a scaffold import cycle
-    from squadops.stacks.scaffold import Endpoint, InterfaceManifest, QueryParam, Route
+    from squadops.stacks.scaffold import (
+        Endpoint,
+        InterfaceManifest,
+        ManifestField,
+        QueryParam,
+        Route,
+    )
 
 STACK_NAME = "fullstack_fastapi_react"
 
@@ -85,6 +92,18 @@ def _py_type(type_str: str) -> str:
     return _PY_PRIMITIVES.get(t, t)
 
 
+def _nullable(f: ManifestField) -> bool:
+    """Whether the frozen model lets an entity's field hold ``None``.
+
+    #1125: a declared ``default: null`` and an optional field with no default mean the same
+    thing — the value may be absent — and both freeze nullable. ``default: null`` used to emit
+    ``str = None``: a non-nullable annotation with a None default, which pydantic v2 rejects
+    (``string_type``) the moment a route forwards the request's None into the model. Five of six
+    1.6.5 FastAPI+React rolls paid that as a round-0 500.
+    """
+    return f.default is None if f.has_default else not f.required
+
+
 def _model_source(manifest: InterfaceManifest) -> str:
     lines = [
         '"""Pydantic models — scaffold-owned interface (entities + request shapes).',
@@ -112,20 +131,14 @@ def _model_source(manifest: InterfaceManifest) -> str:
             lines.append("    pass")
         for f in entity.fields:
             ann = _py_type(f.type)
-            if f.required and not f.has_default:
-                lines.append(f"    {f.name}: {ann}")
-            elif f.has_default and isinstance(f.default, list):
-                lines.append(f"    {f.name}: {ann} = Field(default_factory=list)")
-            elif f.has_default and f.default is not None:
-                lines.append(f"    {f.name}: {ann} = {f.default!r}")
-            else:
-                # #1125: a declared ``default: null`` and an optional field with no default
-                # mean the same thing — the value may be absent — and both freeze nullable.
-                # ``default: null`` used to take the branch above and emit ``str = None``:
-                # a non-nullable annotation with a None default, which pydantic v2 rejects
-                # (``string_type``) the moment a route forwards the request's None into the
-                # model. Five of six 1.6.5 FastAPI+React rolls paid that as a round-0 500.
+            if _nullable(f):
                 lines.append(f"    {f.name}: {ann} | None = None")
+            elif not f.has_default:
+                lines.append(f"    {f.name}: {ann}")
+            elif isinstance(f.default, list):
+                lines.append(f"    {f.name}: {ann} = Field(default_factory=list)")
+            else:
+                lines.append(f"    {f.name}: {ann} = {f.default!r}")
         lines.append("")
 
     for shape in manifest.api.request_shapes:
@@ -148,16 +161,27 @@ def _entity_body_model_lines(manifest: InterfaceManifest) -> list[str]:
     requires its generated ``id`` and could never accept the body the contract sends.
     """
     lines: list[str] = []
-    for entity_name in manifest.entity_typed_requests():
-        entity = next(e for e in manifest.entities if e.name == entity_name)
-        required = manifest.request_body_fields(entity_name)
-        optional = [f.name for f in entity.fields if not f.generated and f.name not in required]
-        lines.append(f"class {manifest.request_model_name(entity_name)}(BaseModel):")
+    for name, required, optional in _entity_body_models(manifest):
+        lines.append(f"class {name}(BaseModel):")
         if not required and not optional:
             lines.append("    pass")
         lines.extend(_request_field_lines(manifest, required, optional))
         lines.append("")
     return lines
+
+
+def _entity_body_models(
+    manifest: InterfaceManifest,
+) -> list[tuple[str, Sequence[str], Sequence[str]]]:
+    """Each request model #1128 generates: its name, its required fields and its optional ones."""
+    models: list[tuple[str, Sequence[str], Sequence[str]]] = []
+    for entity_name in manifest.entity_typed_requests():
+        entity = next(e for e in manifest.entities if e.name == entity_name)
+        required = manifest.request_body_fields(entity_name)
+        optional = [f.name for f in entity.fields if not f.generated and f.name not in required]
+        # An entity-typed request always has a model, so its name is never None.
+        models.append((str(manifest.request_model_name(entity_name)), required, optional))
+    return models
 
 
 def _request_field_lines(manifest: InterfaceManifest, required, optional) -> list[str]:
@@ -905,6 +929,34 @@ def fill_slots_fullstack_fastapi_react(manifest: InterfaceManifest) -> tuple[str
     """The route bodies, plus one component per declared route."""
     views = tuple(f"frontend/src/views/{r.view}.jsx" for r in manifest.frontend.routes)
     return ("backend/routes.py", *dict.fromkeys(views))
+
+
+def model_brief_lines(manifest: InterfaceManifest) -> list[str]:
+    """What the developer's model-surface brief says about ``backend/models.py`` (pf-41, #3722).
+
+    Each class ``_model_source`` writes, with its fields; ``?`` marks the ones it freezes
+    nullable. The names come from the same manifest by the same rules, so the brief and the
+    module can't disagree.
+    """
+    models = [
+        (e.name, [f.name for f in e.fields], {f.name for f in e.fields if _nullable(f)})
+        for e in manifest.entities
+    ]
+    requests = [(s.name, s.required, s.optional) for s in manifest.api.request_shapes]
+    for name, required, optional in [*requests, *_entity_body_models(manifest)]:
+        models.append((name, [*required, *optional], set(optional)))
+    if not models:
+        return []
+    return [
+        f"`backend/models.py` is scaffold-frozen and defines exactly these models: "
+        f"{model_signatures(models)}. A field marked `?` is optional and may be `None`",
+        "reading a field a model doesn't show raises at request time, and the endpoint returns "
+        "HTTP 500; a model constructed with one drops its value and says nothing",
+        "an import of a name the module doesn't define fails at load: the app never starts, and "
+        "the patch is rejected",
+        "if a name you want is missing, use the declared names and shape the response in the "
+        "fill slot; do not edit or re-emit `backend/models.py`",
+    ]
 
 
 def store_brief_lines(manifest: InterfaceManifest) -> list[str]:
