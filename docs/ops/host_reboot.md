@@ -5,7 +5,7 @@ runbook (`STUDIO_WORKER_RUNBOOK.md`), and its recovery after a reboot is #3533.
 
 **Not yet read live.** Sections 2 to 4 are written from the box's last boot (2026-12-06) and from
 the code. The issue closes when a planned reboot has been followed from this page alone and what
-the page missed is corrected.
+the page missed is corrected. Section 6, on a stop nobody planned, is written from one that happened.
 
 ## 1. Before a planned reboot
 
@@ -33,6 +33,7 @@ section 4 reads; it doesn't reboot the box.
 | The engine the deploy serves on | the deploy's `.env` records it, and the same engine's container restarts | the model server returned and the fallback engine stayed stopped |
 | The box lease, every Campaign's state, every ruling | they are rows in Postgres, on a volume | |
 | A Campaign's next step | on startup the runtime API launches pending launch intents, starts a launched cycle's first run, and re-hears cycles that ended with no decision (SIP-0109 §12a, §12b) | |
+| A cycle that was mid-task | the runtime API takes its run up again from the last checkpoint (SIP-0109 §12a) | none was running; section 6 |
 | The nightly backup and the weekly Docker reclaim | host timers, enabled; a run missed while the box was down fires after the boot | |
 | The memory watchdog | a host service, enabled once installed | not installed on that boot (#3578) |
 
@@ -44,7 +45,6 @@ which is what keeps the fallback engine down beside the serving one.
 | what | who brings it back | how |
 |---|---|---|
 | Anything started from a shell: a verification-set driver, a merge waiter, a capture | whoever started it | start it again; the driver re-attaches to its set (`docs/plans/verification-sets/README.md`) |
-| A cycle that was mid-task at an unplanned reboot | nobody, at first: read it | section 5 |
 | The remote-execution worker's session, when the worker's host stayed up | the worker's host | `STUDIO_WORKER_RUNBOOK.md`; #3533 |
 | A CLI login older than the realm's session limit | the person or client | `squadops login`; a client with its own secret takes a new token by itself |
 | Files under `/tmp` | nobody | they are gone; nothing the deploy needs lives there |
@@ -75,7 +75,8 @@ systemctl is-active squadops-campaign-logs.service                        # wher
 ```
 
 **The deploy is healthy when** rows 1 to 5 read as the table says, `verify_loaded.py` passes, and
-the doctor fails nothing it passed before the reboot.
+the doctor fails nothing it passed before the reboot. While TensorFold serves, two of the doctor's
+lines are warnings on a healthy box: Ollama is stopped, so its models and its GPU access aren't read.
 
 **A model server loads its model after its container starts.** Until it has, row 2's `engines`
 lists the engine with nothing loaded. Read it again before calling it a fault; how long the load
@@ -88,22 +89,77 @@ the boot (`uptime -s`), and the output of the host commands in section 4.
 
 | what is read | what it means | who acts |
 |---|---|---|
-| The box doesn't answer on the network | nothing can be read from outside | **the owner** (physical access) |
+| The box doesn't answer on the network | nothing can be read from outside. It isn't always down: from 2026-11-24 to 11-26 it ran with its network cable half out at the switch | **the owner** (physical access) |
 | Row 1: a component isn't `online` | its container didn't start or isn't ready | whoever has a shell: `docker compose up -d`, then its log |
 | Row 2: the engine isn't listed, or the model server's container exited | the GPU's device spec is wrong, or the model didn't load | whoever has a shell reads `squadops doctor local-spark --check gpu`; its fix rewrites a file under `/etc`, which is **the owner's** (sudo) |
 | Row 2: the fallback engine is resident beside or in place of the recorded one | a memory kill restored it | read `var/engine_switch/` for the record; switching back is `engine_switch.py`, outside every Campaign |
 | Row 2: `disk` is `below_floor` | the box is short of disk (#3581) | `scripts/dev/ops/prune_docker.sh`; what else goes is **the owner's** |
 | Row 3: an agent's revision doesn't match the deploy's | an old image started | `./scripts/dev/ops/rebuild_and_deploy.sh agents`, outside every Campaign |
-| Row 5: a Campaign waits on a cycle that isn't moving | the cycle was mid-task at the reboot | `CAMPAIGN_RUNBOOK.md` §5: read the cycle's runs before any pause or abort |
+| Row 5: a Campaign waits on a cycle that isn't moving | the cycle was mid-task when the box stopped | section 6, then `CAMPAIGN_RUNBOOK.md` §5: read the cycle's runs before any pause or abort |
 | A host unit isn't active | it was never installed, or it failed | `install_host_unit.sh <unit> --status` to read it; installing it is **the owner's** (sudo) |
 
-**A cycle that was mid-task at an unplanned reboot has not been read live.** SIP-0109 §12a says
-the Campaign waits on the cycle and the run recovers by its ordinary path. What that path does to
-a task whose agent container restarted under it is the part the planned reboot doesn't exercise,
-since it runs outside every Campaign.
+## 6. After a stop nobody planned
 
-## 6. What this page leaves to others
+Sections 2 to 5 hold, and there is more to read.
 
+**Which kind of stop it was,** on the host:
+
+```bash
+last -x -F | grep -E '^(reboot|shutdown)' | head -2   # planned: `reboot`, then `shutdown`; not planned: `reboot` twice
+journalctl --list-boots | tail -2                      # the older boot's last entry is when the box stopped
+```
+
+**What it can take with it:**
+- **What was written in the last seconds.** The database recovers by itself. The artifact vault puts a
+  file on the disk before anything names it (#2931). `.venv/bin/python scripts/dev/vault_integrity.py`
+  reads every record and names one it can't read: exit 0 is none, in about half a minute.
+- **The end of a container's log.** A log can be torn where the box stopped, and `docker logs --since`
+  then shows nothing past the tear. `docker logs --tail <N>` does, for as many lines as were written
+  since the start.
+
+**A cycle that was mid-task** is taken up again when the runtime API starts. The API's log says
+`campaign_cycle_reattached` with the run's id, and the run goes on from its last checkpoint. A run
+that can't go on ends `run_failed`, saying why, and its Campaign goes on by its own rules (SIP-0109
+§24dn). **A run that still reads `running` and starts no task is a fault:** leave it as it is, and
+escalate it with the runtime API's log.
+
+**It has happened once, on 2026-11-05,** before the fixes named below:
+- The power failed at 08:39 ET while a Campaign's run was repairing a failed test. The box was back at
+  08:44.
+- The runtime API took the run up by itself, and stopped 32 seconds later on a file the power cut had
+  left empty. The run still read `running`, and the model server hadn't started.
+- A person started the model server, moved three empty artifacts aside, and restarted the runtime API.
+  The run went on from its last checkpoint and ended at 08:58, and its Campaign opened the next proposal.
+
+The model server returns at boot since 2.6.1 (#2932). In 2.7 the vault's writes became durable, a run
+that can't go on says so (#2931), and a reply left from before the stop is dropped (#2932). Read live
+with those fixes: the runtime API and all six agents restarted together under a running cycle. The run
+was taken up again and no work was done twice (the 2.7 soak's record, §6.3a). **No stop of the whole
+box has met a cycle since then.**
+
+**This box has stopped by itself before.** Its login record holds 13 starts with no shutdown before
+them, from 2026-03-21 to 2026-11-05. One was a power cycle by hand, when the box had run out of memory
+(2026-08-29, #1178), and one was the power failure above. The journals of five others were read
+(2026-07-04, 07-11, 07-15, 08-20 and 09-28). Each ends among ordinary lines, with no error from the
+kernel. The box was idle in the first three, and the model was at work in the other two.
+- **It has been on a UPS since 2026-11-23,** and ran through a power failure of about 90 seconds on
+  2026-11-26. It hasn't stopped by itself since. That proves nothing yet: it had run for up to 49 days
+  between two of the earlier stops.
+- **If it stops now, the supply at the wall is ruled out.** Escalate to the owner with the time, what
+  was running, and the journal's last lines. The next step is the vendor's.
+- **A box that is up and lets nobody in is out of memory, not stopped** (#1178). `earlyoom` is there to
+  prevent it, and `squadops doctor local-spark --check memory` reads that it runs.
+
+## 7. What this page leaves to others
+
+- **A box set up again from nothing:** `./scripts/bootstrap/bootstrap.sh local-spark`, which has been
+  tried on a stand-in and not on a new Spark. It doesn't do these two:
+  - **The host units,** installed one at a time with sudo: `scripts/dev/ops/install_host_unit.sh` for
+    `squadops-backup`, `squadops-docker-prune` and `squadops-memory-watchdog`. The doctor reads the
+    third alone.
+  - **Tailscale's port,** when the worker's host is behind the same router. The two must not share one
+    (`PORT=` in `/etc/default/tailscaled`). They did until 2026-12-20, and the path between them kept
+    lapsing (#3554).
 - **The worker's host:** `STUDIO_WORKER_RUNBOOK.md` and #3533.
 - **Installing the watchdog and reading whether it runs:** `inference_engine.md` and #3578.
 - **A box that lost its database:** `database_restore.md`, which restores a backup into the deploy on the

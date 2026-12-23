@@ -259,7 +259,9 @@ def test_a_file_that_holds_no_definition_is_refused_before_the_api_is_called(tmp
     result = runner.invoke(app, ["campaigns", "create", "-f", str(spec), "--reason", "r"])
 
     assert result.exit_code == 2
-    assert "is not a definition" in result.output
+    # The refusal starts with the file's path, and the console wraps at 80 columns. A long
+    # temporary directory, as macOS's is under a parallel worker, breaks the line inside the phrase.
+    assert "is not a definition" in " ".join(result.output.split())
 
 
 @patch("squadops.cli.commands.campaigns._get_client")
