@@ -263,9 +263,11 @@ class TestReportFailureNoStatusChange:
 
 class TestReportWithoutCycleOrPlan:
     async def test_report_without_cycle_or_plan(self, completion):
-        """Report works with minimal data (no cycle, no plan)."""
+        """#3752: with no cycle in hand, the report reads the run's own. Bug caught: a run that ended
+        before its cycle was loaded filed its report under a project named ``unknown``."""
         run = _make_run()
         completion._cycle_registry.get_run = AsyncMock(return_value=run)
+        completion._cycle_registry.get_cycle = AsyncMock(return_value=_make_cycle())
 
         await completion.generate_run_report(
             "cyc_001",
@@ -279,9 +281,11 @@ class TestReportWithoutCycleOrPlan:
         ref = call_args[0][0]
         content = call_args[0][1].decode()
 
-        assert ref.project_id == "unknown"
+        assert ref.project_id == "play_game"
         assert "FAILED" in content
         assert "cyc_001" in content
+        assert "- **Project ID:** play_game" in content
+        completion._cycle_registry.get_cycle.assert_awaited_once_with("cyc_001")
 
 
 # ---------------------------------------------------------------------------

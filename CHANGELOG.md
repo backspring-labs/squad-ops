@@ -285,6 +285,23 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
+  the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
+  named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
+- **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
+  names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
+  49 returns since then showed none. A later `campaigns classify` still replaces it.
+- **An aborted Campaign's evidence package holds what its last cycle recorded as it stopped** (#3747, SIP-0109 §24fk). An abort
+  wrote the package before the cycle it cancels had stopped, so the package had none of that cycle's tokens or model calls,
+  and could name the plan's `accepted` as the verdict of a build that was rejected. The cycle's end now writes the package
+  again. So does a reading that finishes after an abort. `POST /api/v1/campaigns/{id}/package` renews an older one.
+- **The stored reason a run's correction ended is read back as that run's own.** The record's id was made from the end of
+  the task's id, which every run's suite task shares, and an artifact is found by its id alone. So the newest run's record
+  answered for the others: 84 of the 92 stored, 47 of them with a record from another project. The id is now the record's
+  own, and the vault refuses an id that already names another artifact.
+- **The delivered application's capture takes the form its procedure shows.** `--id-from /runs` was refused for an
+  application behind a base path, as 243 of the example's 449 FastAPI runs are. A Next.js run got the same reason, and is
+  now refused as a stack this capture doesn't boot.
 - **A chat reply is said once, and a failed turn is an error** (#3737). The agent streams a reply and then sends the whole of
   it again with its last event, and the runtime took the text of both: every reply was shown, stored and handed to the
   next turn twice. A turn that the agent couldn't answer ended as done, with the failure's sentence stored as its reply.

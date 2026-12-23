@@ -23,8 +23,8 @@ install-time copy and is used only when no source tree is present — #1089)
 ./scripts/dev/run_affected_tests.sh --branch  # All changes vs main
 
 # Run a single test file or test function
-pytest tests/unit/agents/test_base_agent.py -v
-pytest tests/unit/agents/test_base_agent.py::TestBaseAgent::test_init -v
+pytest tests/unit/agents/test_agent_readiness.py -v
+pytest tests/unit/agents/test_agent_readiness.py::test_a_looping_agent_marks_itself_ready -v
 
 # Run domain-specific tests
 pytest tests/unit/agents/ -v          # Agent tests

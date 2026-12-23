@@ -288,6 +288,11 @@ class FilesystemArtifactVault(ArtifactVaultPort):
     def _store(self, artifact: ArtifactRef, content: bytes) -> ArtifactRef:
         art_dir = self._artifact_dir_for_ref(artifact)
         content_path = self._contained_content_path(art_dir, artifact.filename)
+        rel_path = str(art_dir.relative_to(self._base_dir))
+        held = self._lookup(artifact.artifact_id)
+        if held not in (None, rel_path) and (self._base_dir / held / "metadata.json").exists():
+            # Every read is by id alone, so the second one stored would answer for the first.
+            raise ValueError(f"artifact id {artifact.artifact_id!r} already names {held}")
         art_dir.mkdir(parents=True, exist_ok=True)
 
         content_hash = hashlib.sha256(content).hexdigest()
@@ -307,7 +312,6 @@ class FilesystemArtifactVault(ArtifactVaultPort):
         meta_path = art_dir / "metadata.json"
         self._write_metadata(meta_path, updated)
 
-        rel_path = str(art_dir.relative_to(self._base_dir))
         self._update_index(artifact.artifact_id, rel_path)
         self._record_in_listing(art_dir)
 
@@ -477,16 +481,16 @@ class FilesystemArtifactVault(ArtifactVaultPort):
     def _walk_listing(self, filters: _Filters, limit: int | None, offset: int) -> list[ArtifactRef]:
         """A listing by walking every metadata file under its narrowest directory: the listing
         before #2973, kept for a scope the layout can't name (an id spelled ``_unattached``)."""
+        project = self._base_dir / filters.project_id if filters.project_id else self._base_dir
         if filters.project_id and filters.cycle_id and filters.run_id:
-            scan_dir = self._base_dir / filters.project_id / filters.cycle_id / filters.run_id
+            scanned = [project / filters.cycle_id / filters.run_id]
         elif filters.project_id and filters.cycle_id:
-            scan_dir = self._base_dir / filters.project_id / filters.cycle_id
-        elif filters.project_id:
-            scan_dir = self._base_dir / filters.project_id
+            scanned = [project / filters.cycle_id, project / UNATTACHED]
         else:
-            scan_dir = self._base_dir
+            scanned = [project]
         results: list[ArtifactRef] = []
-        self._collect_artifacts(scan_dir, results, *filters)
+        for scan_dir in dict.fromkeys(scanned):  # a cycle spelled ``_unattached`` is one directory
+            self._collect_artifacts(scan_dir, results, *filters)
         results.sort(key=lambda r: r.artifact_id)
         results.sort(key=lambda r: str(r.created_at), reverse=True)
         return results[offset:] if limit is None else results[offset : offset + limit]
@@ -494,8 +498,9 @@ class FilesystemArtifactVault(ArtifactVaultPort):
     def _listing_groups(self, filters: _Filters) -> list[Path] | None:
         """Every directory of artifacts a listing with ``filters`` must read, by the layout: each
         run directory its project, cycle and run filters allow, and each project's unattached
-        directory, unless the listing names both a project and a cycle (as the walk scanned only
-        that cycle's directory). ``None`` for a scope the layout can't name."""
+        directory, unless the listing names both a cycle and a run: what names both is in its run's
+        directory, and what names a cycle alone is one of that cycle's (#3752). ``None`` for a scope
+        the layout can't name."""
         if UNATTACHED in (filters.project_id, filters.cycle_id, filters.run_id):
             return None
         projects = (
@@ -503,7 +508,7 @@ class FilesystemArtifactVault(ArtifactVaultPort):
             if filters.project_id
             else _subdirectories(self._base_dir)
         )
-        with_unattached = not (filters.project_id and filters.cycle_id)
+        with_unattached = not (filters.cycle_id and filters.run_id)
         groups: list[Path] = []
         for project in projects:
             if with_unattached and (project / UNATTACHED).is_dir():

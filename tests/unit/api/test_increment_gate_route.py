@@ -24,6 +24,7 @@ from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.cycles import runs_router
 from squadops.auth.models import Identity, IdentityType, Role, scopes_for_roles
 from squadops.campaigns.gate import INCREMENT_RULING_GATE, submission
+from squadops.campaigns.ledger import ledger
 from squadops.campaigns.models import (
     AcceptedTree,
     CampaignState,
@@ -315,15 +316,19 @@ async def test_a_malformed_ruling_is_a_422_and_records_nothing(world, gate, body
     ],
 )
 async def test_a_returns_classification_rides_its_ruling_row(world, body, recorded):
-    """§24bi, entered at the gate route. Bug caught: the class accepted and then dropped, so the
-    ledger and Cross-Cycle Memory read the return as unclassified."""
+    """§24bi, entered at the gate route. Bugs caught: the class accepted and then dropped, so the
+    ledger and Cross-Cycle Memory read the return as unclassified; or kept on the row and never
+    read into the ledger (#3749)."""
     resp = world.rule(**body)
 
-    [row] = [
-        e for e in await world.campaigns.control_log(CID) if e.operation is ControlOperation.RULE
-    ]
+    log = await world.campaigns.control_log(CID)
+    [row] = [e for e in log if e.operation is ControlOperation.RULE]
     assert resp.status_code == 200
     assert {k: v for k, v in row.binding.items() if k.startswith("classification")} == recorded
+    listed = ledger(log)[-1].classification or {}
+    assert listed.get("classification") == recorded.get("classification")
+    if "classification_rationale" in recorded:
+        assert listed["reason"] == recorded["classification_rationale"]
 
 
 async def test_the_supervisor_answers_no_plan_gate_outside_a_campaign(world):
