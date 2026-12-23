@@ -225,6 +225,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A call that waits for one of the engine's lanes gets its answer** (#3695, SIP-0111 §9za). The production engine runs
+  two requests at a time, and a third hears nothing until its turn. After two minutes the adapter gave up on it as a
+  silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
+  are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
+  longer reads as refused.
 - **A Campaign hears that its cycle was cancelled from outside it** (#3568, SIP-0109 §24fg). `squadops cycles cancel` on
   a Campaign's cycle that waited at a gate told the Campaign nothing. It waited there for good, an approval given
   afterwards left it `building` with nothing running, and a rejection launched the next cycle.

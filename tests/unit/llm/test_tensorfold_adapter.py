@@ -12,13 +12,17 @@ What bug would these catch?
   model, or the frozen recipe and the adapter's table drifting apart.
 - A call that sets no seed left to the server, which keys it to the prompt, so a repeated prompt
   repeats its answer (#2281). Or the seed drawn and never named, so the call cannot be replayed.
+- A call that waits for one of the server's lanes failed as a silent server, and the calls after it
+  failed unsent (#3695). Or a server that really went silent waited on until the deadline.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
+import re
 from pathlib import Path
 
 import httpx
@@ -35,6 +39,7 @@ from adapters.llm.tensorfold import (
 from squadops.llm.exceptions import (
     LLMConnectionError,
     LLMContextOverflowError,
+    LLMError,
     LLMModelNotFoundError,
     LLMTimeoutError,
 )
@@ -62,13 +67,23 @@ _OVERFLOW_MESSAGE = (
 @pytest.fixture(autouse=True)
 def _fast_release_polls(monkeypatch):
     monkeypatch.setattr(tensorfold, "_RELEASE_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(tensorfold, "_LANE_POLL_SECONDS", 0.02)
 
 
 class _Frames(httpx.AsyncByteStream):
-    """A stream that sends ``frames`` one at a time; ``forever`` repeats the last with a pause."""
+    """A stream that sends ``frames`` one at a time; ``forever`` repeats the last with a pause, and
+    ``silent`` stays open after it and says nothing more."""
 
-    def __init__(self, frames: list[bytes], *, forever: bool = False, pause: float = 0.0):
+    def __init__(
+        self,
+        frames: list[bytes],
+        *,
+        forever: bool = False,
+        silent: bool = False,
+        pause: float = 0.0,
+    ):
         self._frames, self._forever, self._pause = frames, forever, pause
+        self._silent = silent
 
     async def __aiter__(self):
         for frame in self._frames:
@@ -77,6 +92,19 @@ class _Frames(httpx.AsyncByteStream):
         while self._forever:
             await asyncio.sleep(self._pause or 0.01)
             yield self._frames[-1]
+        if self._silent:
+            await asyncio.sleep(_FOR_EVER)
+
+
+#: Longer than any limit here: what never happens.
+_FOR_EVER = 3600.0
+#: The answer of a server that takes the request and sends nothing back, its headers included.
+_NOTHING_AT_ALL = object()
+
+
+def _gauges(read: int | tuple[int, int]) -> str:
+    running, waiting = read if isinstance(read, tuple) else (read, 0)
+    return f"tensorfold:requests_running {running}\ntensorfold:requests_waiting {waiting}\n"
 
 
 def _data(frame: dict | str) -> bytes:
@@ -86,7 +114,10 @@ def _data(frame: dict | str) -> bytes:
 
 class _Server:
     """One TensorFold server for one test: what each generation answers, in order, what its
-    gauges read on each scrape (the last repeats), and every request it received, in order."""
+    gauges read on each scrape (the last repeats), and every request it received, in order.
+
+    A scrape is the requests running, or ``(running, waiting)``, or ``None`` for one it fails. An
+    answer is a stream, a whole response, or ``_NOTHING_AT_ALL``."""
 
     def __init__(self, *answers, in_flight=(0,), window: int = 65536, models=TENSORFOLD_MODELS):
         self.answers = list(answers)
@@ -105,10 +136,10 @@ class _Server:
                 },
             )
         if request.url.path == "/metrics":
-            n = self.in_flight.pop(0) if len(self.in_flight) > 1 else self.in_flight[0]
-            return httpx.Response(
-                200, text=f"tensorfold:requests_running {n}\ntensorfold:requests_waiting 0\n"
-            )
+            read = self.in_flight.pop(0) if len(self.in_flight) > 1 else self.in_flight[0]
+            if read is None:
+                return httpx.Response(500)
+            return httpx.Response(200, text=_gauges(read))
         if request.url.path == "/tokenize":
             return httpx.Response(
                 200, json={"count": 1, "tokens": [87], "max_model_len": self.window}
@@ -116,6 +147,8 @@ class _Server:
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"data": [{"id": m} for m in self.models]})
         answer = self.answers.pop(0) if self.answers else _complete()
+        if answer is _NOTHING_AT_ALL:
+            return asyncio.sleep(_FOR_EVER)
         return answer if isinstance(answer, httpx.Response) else httpx.Response(200, stream=answer)
 
     def generations(self) -> int:
@@ -128,7 +161,7 @@ def _complete() -> _Frames:
 
 def _adapter(**kwargs) -> TensorFoldAdapter:
     return TensorFoldAdapter(
-        base_url="http://tensorfold:8080",
+        base_url=kwargs.pop("base_url", "http://tensorfold:8080"),
         default_model=TENSORFOLD_SERVED,
         timeout_seconds=kwargs.pop("timeout_seconds", 5.0),
         api_key=kwargs.pop("api_key", TENSORFOLD_KEY),
@@ -141,6 +174,8 @@ def _adapter(**kwargs) -> TensorFoldAdapter:
 #: workers) 0.2 s of wall clock for its release polls and its stream was not always enough.
 _UNHURRIED = 30.0
 
+#: What the server sends a request at once, one that has to wait for a lane included.
+_ROLE = {"choices": [{"index": 0, "delta": {"role": "assistant"}}]}
 _CONTENT = {"choices": [{"index": 0, "delta": {"content": "def create(): "}}]}
 _FINISH = {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
 _USAGE = {"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}}
@@ -255,6 +290,138 @@ async def test_a_call_cancelled_while_reasoning_is_confirmed_released_before_the
     assert message.reasoning_text == "thought through, in reasoning_content"
     second = server.log.index(_GENERATION, server.log.index(_GENERATION) + 1)
     assert server.log[second - 2 : second] == ["GET /metrics", "GET /metrics"]
+
+
+@contextlib.asynccontextmanager
+async def _a_real_server(*, held_seconds: float):
+    """TensorFold's wire on a real socket, with both lanes busy: a generation gets its role frame at
+    once and the rest after ``held_seconds``, and the gauges say it waits until then."""
+    held = False
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal held
+        head = (await reader.readuntil(b"\r\n\r\n")).decode()
+        if sent := re.search(r"content-length: (\d+)", head, re.IGNORECASE):
+            await reader.readexactly(int(sent.group(1)))
+        writer.write(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+        path = head.split(" ")[1]
+        if path == "/metrics":
+            writer.write(_gauges((2, 1) if held else (2, 0)).encode())
+        elif path == "/tokenize":
+            writer.write(json.dumps({"max_model_len": 65536}).encode())
+        else:
+            held = True
+            writer.write(_data(_ROLE))
+            await writer.drain()
+            await asyncio.sleep(held_seconds)
+            held = False
+            writer.write(b"".join(_data(f) for f in _tf_frames()) + _data("[DONE]"))
+        with contextlib.suppress(ConnectionError):
+            await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    async with server:
+        yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+
+
+async def test_a_call_that_waits_for_a_lane_past_the_silence_limit_gets_its_answer():
+    """#3695, SIP-0111 §9za. The engine runs two requests at a time and is shared, so a third waits,
+    and hears nothing until its turn. Bug caught: the call failed as "a silent server" while the
+    server was only busy, in a replay where three-minute answers held both lanes.
+
+    Over a real socket, because a mock transport enforces no timeout: the limit that failed the
+    live calls was httpx's own."""
+    async with _a_real_server(held_seconds=0.9) as url:
+        adapter = _adapter(base_url=url, inactivity_seconds=0.3)
+        message = await adapter.chat_stream_with_usage(_MESSAGES)
+
+    assert message.content == "the assembled answer"
+
+
+@pytest.mark.parametrize(
+    ("answer", "in_flight"),
+    [
+        (_Frames([_data(_ROLE)], silent=True), [(2, 0)]),
+        (_Frames([_data(_ROLE)], silent=True), [(2, 0)] + [(2, 1)] * 5 + [(2, 0)]),
+        (_Frames([_data(_ROLE), _data(_CONTENT)], silent=True), [(2, 1)]),
+        (_Frames([_data(_ROLE)], silent=True), [(2, 0), None]),
+        (_NOTHING_AT_ALL, [(2, 1)]),
+    ],
+    ids=[
+        "it has its lane and never starts",
+        "it waited, got its lane, and never starts",
+        "it started and stopped, while others wait",
+        "the server can't say whether requests wait",
+        "not even the headers",
+    ],
+)
+async def test_any_other_silence_is_still_a_silent_servers(answer, in_flight):
+    """The edges of the same rule (§5.4). Bug caught: a server that went silent waited on until the
+    call's deadline, half an hour on the deploy, because requests may wait for a lane."""
+    adapter = _adapter(timeout_seconds=_UNHURRIED, inactivity_seconds=0.2)
+    with wire(_Server(answer, in_flight=in_flight)):
+        with pytest.raises(LLMTimeoutError, match="a silent server"):
+            await asyncio.wait_for(adapter.chat_stream_with_usage(_MESSAGES), _UNHURRIED / 3)
+
+
+async def _plain_stream(adapter: TensorFoldAdapter, **kwargs) -> str:
+    return "".join([piece async for piece in adapter.chat_stream(_MESSAGES, **kwargs)])
+
+
+async def _whole_message(adapter: TensorFoldAdapter, **kwargs) -> str:
+    return (await adapter.chat_stream_with_usage(_MESSAGES, **kwargs)).content
+
+
+#: The two ways a call reaches the stream. Only the second has a timeout of its own around it.
+_BOTH_WAYS = pytest.mark.parametrize("ask", [_plain_stream, _whole_message])
+
+
+@_BOTH_WAYS
+async def test_a_call_that_never_gets_a_lane_ends_at_its_deadline(ask):
+    """Bug caught: a wait nothing bounds, on an engine whose lanes never come free."""
+    server = _Server(_Frames([_data(_ROLE)], silent=True), in_flight=[(2, 0), (2, 1)])
+    adapter = _adapter(timeout_seconds=0.3, inactivity_seconds=0.1)
+    with wire(server):
+        with pytest.raises(LLMTimeoutError, match="deadline"):
+            await asyncio.wait_for(ask(adapter), _UNHURRIED / 3)
+
+
+async def _abandon_a_call_that_waits(adapter: TensorFoldAdapter) -> None:
+    call = asyncio.create_task(adapter.chat_stream_with_usage(_MESSAGES))
+    await asyncio.sleep(0.1)
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+
+
+async def test_the_call_after_one_abandoned_in_the_queue_waits_until_that_one_has_gone():
+    """#3695, §9za. TensorFold drops a request whose client has gone only once it has a lane, so
+    one abandoned while it waited stays in the count for longer than the release window. Bug
+    caught: every call after it refused, unsent, as "the server's state is unknown"."""
+    waiting = [(2, 1)] * 60
+    server = _Server(_Frames([_data(_ROLE)], silent=True), in_flight=[(2, 0), *waiting, (2, 0)])
+    adapter = _adapter(timeout_seconds=_UNHURRIED, release_seconds=0.1)
+    with wire(server):
+        await _abandon_a_call_that_waits(adapter)
+        message = await adapter.chat_stream_with_usage(_MESSAGES)
+
+    assert message.content == "the assembled answer"
+    assert server.generations() == 2
+
+
+@_BOTH_WAYS
+async def test_a_call_that_waits_for_a_release_ends_at_its_deadline_unsent(ask):
+    """The edge: the queue never moves. Bug caught: a call that outlives its own deadline before
+    it is even sent."""
+    server = _Server(_Frames([_data(_ROLE)], silent=True), in_flight=[(2, 0), (2, 1)])
+    adapter = _adapter(timeout_seconds=_UNHURRIED, release_seconds=0.1)
+    with wire(server):
+        await _abandon_a_call_that_waits(adapter)
+        with pytest.raises(LLMError, match="deadline"):
+            await asyncio.wait_for(ask(adapter, timeout_seconds=0.3), _UNHURRIED / 3)
+
+    assert server.generations() == 1
 
 
 @pytest.mark.parametrize(

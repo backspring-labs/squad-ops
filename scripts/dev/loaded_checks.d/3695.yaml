@@ -1,0 +1,29 @@
+# #3695: a call that waits for one of the engine's lanes isn't a silent server's (SIP-0111 §9za).
+checks:
+  - id: "3695"
+    what: an agent's call to the engine has no read timeout of the wire's, and asks whether requests wait
+    container: squadops-neo
+    code: |
+      import asyncio
+      import httpx
+      from adapters.llm.tensorfold import TensorFoldAdapter
+      from squadops.llm.exceptions import LLMError
+      from squadops.llm.models import ChatMessage
+      limits = []
+      def server(request):
+          if request.url.path == "/metrics":
+              return httpx.Response(200, text="tensorfold:requests_running 2\ntensorfold:requests_waiting 1\n")
+          if request.url.path == "/tokenize":
+              return httpx.Response(200, json={"max_model_len": 65536})
+          limits.append(request.extensions["timeout"]["read"])
+          return httpx.Response(200, text="data: [DONE]\n\n")
+      async def main():
+          adapter = TensorFoldAdapter(base_url="http://e", default_model="qwen3.8-27b-tf-nvfp4", api_key="k")
+          adapter._client = httpx.AsyncClient(base_url="http://e", transport=httpx.MockTransport(server))
+          try:
+              await adapter.chat_stream_with_usage([ChatMessage(role="user", content="x")])
+          except LLMError:
+              pass
+          print(limits, await adapter._requests_wait())
+      asyncio.run(main())
+    expect: "[None] True"
