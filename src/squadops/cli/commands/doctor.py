@@ -12,15 +12,24 @@ import json
 
 import typer
 
-from squadops.bootstrap.setup.checks import CheckResult, run_checks
+from squadops.bootstrap.setup.checks import VALID_CATEGORIES, CheckResult, run_checks
 from squadops.bootstrap.setup.profile import BootstrapProfileError, load_bootstrap_profile
+
+
+def _category(value: str | None) -> str | None:
+    """A category the doctor has. One it doesn't would run no check and read as all passed."""
+    if value is not None and value not in VALID_CATEGORIES:
+        raise typer.BadParameter(f"{value!r} is none of {', '.join(VALID_CATEGORIES)}")
+    return value
 
 
 def doctor(
     profile_name: str = typer.Argument(
         ..., help="Bootstrap profile name (dev-mac, dev-pc, local-spark)"
     ),
-    check: str | None = typer.Option(None, "--check", help="Run checks for a single category only"),
+    check: str | None = typer.Option(
+        None, "--check", help="Run checks for a single category only", callback=_category
+    ),
     json_output: bool = typer.Option(False, "--json", help="Machine-readable JSON output"),
 ):
     """Validate that the current machine satisfies a bootstrap profile."""
