@@ -110,10 +110,42 @@ Each rule names its guard, or says that nothing but review holds it.
 | Lint and format | `ruff check . --fix`, `ruff format .` | |
 | The whole regression | `./scripts/dev/run_regression_tests.sh` | every unit test but the directories the script names. A targeted run misses the architecture guards |
 | The type ratchet | `python scripts/dev/mypy_ratchet.py` | no new type error against its baseline. CI runs it as its own job |
-| The integration suite | `python -m pytest tests/integration -v` with Postgres reachable, as CI's `integration` job runs it; `SKIP_AGENT_CHECK=1` where no agent container runs | required on main since 2026-09-07 |
+| The integration suite | `python -m pytest tests/integration -v` with Postgres reachable, as CI's `integration` job runs it (the commands are below); `SKIP_AGENT_CHECK=1` where no agent container runs | required on main since 2026-09-07 |
 | A prose-only change | `scripts/dev/run_prose_lane.sh` | every path under `docs/` or `sips/`, a site page or a root `.md`. A `.md` anywhere else is code |
 | The pull request's body | `scripts/dev/check_pr_closure.sh`, run from the branch | it reads the working directory's diff |
 | A loaded check | a file under `scripts/dev/loaded_checks.d/`, named for the issue | read by `verify_loaded.py` after the deploy. Add to an issue's file when it exists |
+
+**A fresh clone, ready to run them** (each step tried on a clean Ubuntu 24.04 on 2026-12-23, #3601). The machine needs
+`git` and Python 3.12 with its `venv` module (`python3-venv` on Ubuntu). No step after that needs an administrator, a
+`.env` or a secret:
+
+```bash
+git clone https://github.com/backspring-labs/squad-ops.git && cd squad-ops
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -e .
+pip install -r tests/requirements.txt -c ci-constraints.txt
+python scripts/dev/install_lune.py       # into ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+- **The constraints file is what makes the tools CI's.** Without it mypy is a newer one, and the type ratchet reports
+  errors the change didn't make.
+- **What the machine lacks, a test skips and names.** The tests that run Node 20, or the npm packages that
+  `agents/instances/qa/npm-global-packages.txt` lists, skip without them, and CI runs them. Three tests don't follow this
+  yet and fail: one without Docker, and two without Lune (#3706).
+
+**The integration suite on that clone** needs Docker, and ports 5432, 6379, 5672 and 15672 free:
+
+```bash
+export POSTGRES_TEST_PASSWORD=squadops-test SKIP_AGENT_CHECK=1 SQUADOPS_REQUIRE_SERVICES=1
+./scripts/dev/ci_integration_services.sh                          # Postgres, Redis and RabbitMQ, throwaway
+CONTAINER=ci-postgres ./scripts/dev/ops/ensure_test_database.sh   # the test role and its database
+python -m pytest tests/integration
+docker rm -f ci-postgres ci-redis ci-rabbitmq
+```
+
+`SQUADOPS_REQUIRE_SERVICES=1` makes a missing service a failure. Without it the tests that need one skip, and a run that
+reached nothing reads as passed.
 
 **A pipe hides a failing exit code.** A verification command whose exit is acted on runs bare, or
 under `set -o pipefail`. On 2026-12-10 the type ratchet piped through `tail` let a new type error
