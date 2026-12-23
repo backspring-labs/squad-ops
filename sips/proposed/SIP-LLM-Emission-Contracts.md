@@ -8,7 +8,7 @@ created_at: '2026-07-25T00:00:00Z'
 ---
 # SIP-0XXX: LLM Emission Contracts — Typed Response Handling with Provider-Agnostic Structured Output
 
-> **Placement and delivery (2026-10-04: the owner's rulings on the SIP-portfolio audit, `sips/PORTFOLIO.md`).** **Amended placement.** Its P3 (CommonMark recognition) is **#567, 2.1.0**, gated on replaying every stored emission. Its P4 is **owned by SIP-0107** (accepted, §27). **P1 and P2 are unplaced, deliberately.** The "P1–P3 in 1.5" targets are superseded.
+> **Placement and delivery (2026-10-04: the owner's rulings on the SIP-portfolio audit, `sips/PORTFOLIO.md`).** **Amended placement.** Its P3 (CommonMark recognition) was **#567, 2.1.0**, gated on replaying every stored emission. **P3 isn't to be built** (the owner, 2026-10-05, on that replay): over 7,468 stored emissions the specification's engine cut 426 of 9,605 files short. The parser departs from the specification in two places on purpose (#430, a fence inside a fence; #431, a file still open where the output ends), and #567 is closed as not planned. Its P4 is **owned by SIP-0107** (accepted, §27). **P1 and P2 are unplaced, deliberately.** The "P1–P3 in 1.5" targets are superseded.
 
 
 **Status:** Proposed
