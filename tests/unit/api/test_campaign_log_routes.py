@@ -1,4 +1,4 @@
-"""A Campaign's container logs, read by its reviewer and by nobody else (#3536; SIP-0109 §24fg).
+"""A Campaign's container logs, read by its reviewer and by nobody else (#3536; SIP-0109 §24fi).
 
 Entered at the routes, over the reader the runtime uses, on a directory in the shape the archive
 script writes. Every name, id and line here is invented.

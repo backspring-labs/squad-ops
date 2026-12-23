@@ -179,12 +179,6 @@ _REPAIR_CHAIN_LIMIT = 8
 #: Stops after which the cycle can still continue: a paused run resumes, and a run still
 #: queued or running was not an ending at all (#1754).
 _NOT_ENDED = frozenset({CycleStopReason.RUN_PAUSED, CycleStopReason.RUN_NOT_TERMINAL})
-#: Endings a campaign isn't told (§24ey, #3265). ``cycle_cancelled`` is recorded by the cancel
-#: path, not reached by the cycle: a campaign's own abort, which ended the campaign before it
-#: cancelled the cycle, or an operator's cancel of the cycle, which is the operator's act and is
-#: on the record as theirs. Before it was recorded the campaign heard nothing of either, and it
-#: hears nothing still: a decision would read the cycle's last completed run as assessed.
-_NOT_HEARD = frozenset({CycleStopReason.CYCLE_CANCELLED})
 
 #: Stops at an inter-workload gate. After a framing run, each one stops the cycle before its build
 #: (§24cb, #2704).
@@ -222,6 +216,7 @@ def cycle_ending(
     last_run: Run,
     *,
     parked: bool,
+    cycle_cancelled: bool,
     held: binding_hold.HoldClass | None = None,
 ) -> CycleEnding:
     """How the cycle ended, for the decision. The increment gate's rejection — and a proposal
@@ -236,7 +231,9 @@ def cycle_ending(
     because a criterion's test already passes on the head is ``criteria_not_checkable`` (§24cz,
     #2890; the completion boundary reads it from the run's terminal decision); any run, a
     proposal's included, that a task's skill stopped is ``skill_stopped`` (§24dz, SIP-0116 §17o;
-    read the same way); everything else reached its assessment."""
+    read the same way); a cycle somebody cancelled is ``cycle_cancelled`` (§24fg, #3568), whether
+    the cancel landed between two runs or ended one. ``cycle_cancelled`` is the cycle's own flag:
+    a run cancelled alone doesn't carry it. Everything else reached its assessment."""
     if parked and last_run.status == RunStatus.CANCELLED.value:
         return CycleEnding.PARKED
     if held is not None and last_run.status == RunStatus.CANCELLED.value:
@@ -245,6 +242,10 @@ def cycle_ending(
             if held is binding_hold.HoldClass.STORE
             else CycleEnding.HELD_INPUT
         )
+    if stopped_because is CycleStopReason.CYCLE_CANCELLED or (
+        stopped_because is CycleStopReason.RUN_CANCELLED and cycle_cancelled
+    ):
+        return CycleEnding.CYCLE_CANCELLED
     declared = _ENDING_DECLARED_BY_STOP.get(stopped_because)
     if declared is not None:
         return declared
@@ -397,9 +398,9 @@ def _decided(
     return binding, _LAUNCH_STATES[decision.action], None
 
 
-#: The endings whose recorded detail a decision row carries (§24ei, §24ew).
+#: The endings whose recorded detail a decision row carries (§24ei, §24ew, §24fg).
 _ENDINGS_THAT_NAME_SOMETHING = frozenset(
-    {CycleEnding.GATE_INPUT_UNAVAILABLE, CycleEnding.SKILL_STOPPED}
+    {CycleEnding.GATE_INPUT_UNAVAILABLE, CycleEnding.SKILL_STOPPED, CycleEnding.CYCLE_CANCELLED}
 )
 
 
@@ -552,6 +553,11 @@ def rejected_only_as_already_met(evaluation: dict | None) -> bool:
         return False
     unmet = [d for d in evaluation.get("discriminations") or () if not d.get("met")]
     return bool(unmet) and len(unmet) == len(already_met(evaluation))
+
+
+def _asserted(criterion: Mapping[str, Any]) -> dict[str, Any]:
+    """The part of a criterion's record a later prompt shows: what it states, and where."""
+    return {k: criterion[k] for k in ("statement", "surface") if criterion.get(k)}
 
 
 def frozen_criteria(log: list) -> tuple[dict, ...]:
@@ -793,11 +799,7 @@ class CampaignProgress:
         """Decide the campaign's next step for an ended cycle. ``None`` when the cycle did not
         end, the campaign has completed, the decision was already recorded, or the cycle is being
         heard already (#1972: the hook and the sweep, at once)."""
-        if (
-            stopped_because in _NOT_ENDED
-            or stopped_because in _NOT_HEARD
-            or cycle.cycle_id in self._hearing
-        ):
+        if stopped_because in _NOT_ENDED or cycle.cycle_id in self._hearing:
             return None
         self._hearing.add(cycle.cycle_id)
         try:
@@ -835,9 +837,9 @@ class CampaignProgress:
             last_run,
             parked=parked_run(log, last_run.run_id),
             held=binding_hold.held_expiry(log, last_run.run_id),
+            cycle_cancelled=cycle.cancelled,
         )
-        if ending is CycleEnding.ASSESSED:
-            await self._outcome_evaluated(cycle)
+        await self._settle_before_deciding(campaign, cycle, ending)
         kind = CycleKind(cycle.kind)
         evaluation = None
         if kind in _INCREMENT_KINDS and ending is CycleEnding.ASSESSED:
@@ -921,6 +923,18 @@ class CampaignProgress:
         if decision.terminal:
             await self.materialize_package(campaign.campaign_id)
         return decision
+
+    async def _settle_before_deciding(
+        self, campaign: Campaign, cycle: Cycle, ending: CycleEnding
+    ) -> None:
+        """What the ending leaves to do before its decision is taken: a cycle that reached its
+        assessment has its outcome evaluated (SIP-0113 §4.1), and a cancelled one's waiting plan
+        gate escalation ends (§24fg). Its gate takes no answer now, and an escalated campaign's
+        escalations aren't swept, so it would read ``pending`` until the owner's resume."""
+        if ending is CycleEnding.ASSESSED:
+            await self._outcome_evaluated(cycle)
+        elif ending is CycleEnding.CYCLE_CANCELLED:
+            await self._end_escalations(campaign)
 
     async def _promoted_and_evaluating(
         self,
@@ -1177,9 +1191,9 @@ class CampaignProgress:
 
     async def _ending_detail(self, cycle_id: str, ending: CycleEnding) -> str | None:
         """What the cycle's recorded ending names beyond its reason, for the endings that name
-        something: the artifact a gate couldn't read (§24ei), and the skill and line a run was
-        stopped on (§24ew). Read from the record the completion boundary wrote before this
-        campaign was told (§12a)."""
+        something: the artifact a gate couldn't read (§24ei), the skill and line a run was
+        stopped on (§24ew), and who cancelled the cycle, and at which run (§24fg). Read from the
+        record written before this campaign was told (§12a)."""
         if ending not in _ENDINGS_THAT_NAME_SOMETHING:
             return None
         end = await self._cycles.get_cycle_end(cycle_id)
@@ -1607,7 +1621,8 @@ class CampaignProgress:
             logger.info("campaign_escalation_park_run_already_ended", extra={"run_id": run_id})
 
     async def _waiting_gate(self, campaign: Campaign):
-        """The gate the campaign's newest launched cycle waits at, if any."""
+        """The gate the campaign's newest launched cycle waits at, if any. A cancelled cycle
+        waits at none: nothing runs after its gate, whatever is decided there (§24fg)."""
         launched = [
             i
             for i in await self._campaigns.launch_intents(campaign.campaign_id)
@@ -1617,6 +1632,8 @@ class CampaignProgress:
             return None
         cycle_id = max(launched, key=lambda i: i.created_at).cycle_id
         cycle = await self._cycles.get_cycle(cycle_id)
+        if cycle.cancelled:
+            return None
         runs = await self._cycles.list_runs(cycle_id)
         return waiting_gate(cycle_id, cycle.resolved_config().get("workload_sequence") or [], runs)
 
@@ -1657,10 +1674,10 @@ class CampaignProgress:
             launch=built,
         )
 
-    async def _run_records(self, cycle_id: str) -> tuple[tuple, tuple]:
+    async def _run_records(self, cycle_id: str) -> tuple[tuple, tuple, tuple]:
         """Each run's revision forms (#1710) and lint reading (#1937), from its persisted
-        summary, in run order."""
-        forms, lint = [], []
+        summary, and how long its gates waited (#3356), in run order."""
+        forms, lint, waits = [], [], []
         for run in sorted(await self._cycles.list_runs(cycle_id), key=lambda r: r.run_number):
             summary = await self._cycles.get_run_loop_summary(run.run_id)
             forms.append(
@@ -1677,7 +1694,18 @@ class CampaignProgress:
                     "findings": None if summary is None else summary.lint_findings,
                 }
             )
-        return tuple(forms), tuple(lint)
+            waits += [
+                {
+                    "run_id": run.run_id,
+                    "workload_type": run.workload_type,
+                    "gate_name": decision.gate_name,
+                    "waited_from": run.finished_at,
+                    "decided_at": decision.decided_at,
+                }
+                for decision in run.gate_decisions
+                if run.finished_at is not None and decision.decided_at > run.finished_at
+            ]
+        return tuple(forms), tuple(lint), tuple(waits)
 
     async def materialize_package(self, campaign_id: str) -> tuple[str, str, str]:
         """Store the campaign's evidence package and its digest (§14, #1710): a projection of
@@ -1695,7 +1723,7 @@ class CampaignProgress:
                 assessment = await self._assess(intent.cycle_id)
             except Exception as e:  # noqa: BLE001 — the package says what it could not read
                 assessment = {"unreadable": f"{type(e).__name__}: {e}"}
-            revision_forms, lint_findings = await self._run_records(intent.cycle_id)
+            revision_forms, lint_findings, gate_waits = await self._run_records(intent.cycle_id)
             records.append(
                 CycleRecords(
                     cycle_id=intent.cycle_id,
@@ -1704,6 +1732,7 @@ class CampaignProgress:
                     failure_records=await self._cycles.get_failure_records(intent.cycle_id),
                     revision_forms=revision_forms,
                     lint_findings=lint_findings,
+                    gate_waits=gate_waits,
                 )
             )
         doc = package(
@@ -1938,16 +1967,17 @@ class CampaignProgress:
         if not ids:
             return []
         stated = await self._criteria_stated(cycle, last)
-        return [{"criterion_id": c, **stated.get(c, {})} for c in ids]
+        return [{"criterion_id": c, **_asserted(stated.get(c, {}))} for c in ids]
 
     async def _criteria_stated(self, cycle: Cycle, run: Run) -> dict[str, dict]:
-        """What each of the increment's criteria asserts (#1938): its statement and surface, from
-        the approved change request, frozen beside its bundle. Every later proposal is then told
-        what the application already does, not only the ids it may not reuse (a proposal told
-        "do not break T3" re-proposed T3's feature). Found through the increment's seed, as every
-        later workload finds it: the cycle row carries no plan refs, which ride each run's
-        forwarding. A repair or a retry, which reuses the seed and runs no proposal, finds it in
-        its own launch's plan refs.
+        """What each of the increment's criteria asserts (#1938): its statement, its surface and
+        what it observes, from the approved change request, frozen beside its bundle. Every later
+        proposal is then told what the application already does, not only the ids it may not reuse
+        (a proposal told "do not break T3" re-proposed T3's feature), and a sentence of its item a
+        frozen criterion quotes counts as read (SIP-0116 §17ag). Found through the increment's
+        seed, as every later workload finds it: the cycle row carries no plan refs, which ride
+        each run's forwarding. A repair or a retry, which reuses the seed and runs no proposal,
+        finds it in its own launch's plan refs.
 
         **A function of stored data alone (#1943).** The binding it feeds is part of the PROMOTE
         transition's replay identity, so a replay after a restart must compute the same binding.
@@ -1960,7 +1990,10 @@ class CampaignProgress:
         if document is None:
             return {}
         request = load_stored_change_request(document)
-        return {c.id: {"statement": c.statement, "surface": c.surface} for c in request.criteria}
+        return {
+            c.id: {"statement": c.statement, "surface": c.surface, "observable": c.observable}
+            for c in request.criteria
+        }
 
     async def _store_bundle(self, cycle: Cycle, run: Run, criterion_id: str, bundle: dict) -> str:
         content = json.dumps(
@@ -2211,11 +2244,12 @@ class CampaignProgress:
         block = cycle.resolved_config().get("campaign_proposal")
         frozen = block.get("frozen_criteria") if isinstance(block, dict) else None
         stated = {
-            str(c["criterion_id"]): {k: c[k] for k in ("statement", "surface") if c.get(k)}
+            str(c["criterion_id"]): _asserted(c)
             for c in frozen or ()
             if isinstance(c, dict) and c.get("criterion_id")
         }
-        return {**stated, **await self._criteria_stated(cycle, run)}
+        new = await self._criteria_stated(cycle, run)
+        return {**stated, **{c: _asserted(record) for c, record in new.items()}}
 
     async def _approved_plan(self, cycle: Cycle) -> str | None:
         """The implementation plan the failed cycle built under (§10a): its framing's approved

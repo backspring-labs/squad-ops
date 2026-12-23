@@ -7818,7 +7818,9 @@ class TestLoopFactsReachTheRunLedger:
             MovementRecord,
             RefundedRound,
             RoundFailure,
+            RunFacts,
         )
+        from squadops.cycles.task_times import TaskTimes
         from squadops.execution.run_completion import RunCompletion
 
         registry = AsyncMock()
@@ -7831,9 +7833,10 @@ class TestLoopFactsReachTheRunLedger:
         ledger.record_round_failure(RoundFailure("t", 0, "executed_and_failed", "subject"))
         ledger.record_absent_emission(AbsentEmission("t", ("empty",), attempt=1))
         usage = RunUsage(by_task_type={}, tasks_reported=0, tasks_unreported=())
+        facts = RunFacts(usage=usage, task_times=TaskTimes.of([]))
 
         await RunCompletion(cycle_registry=registry, artifact_vault=vault).finalize(
-            "cyc_001", "run_001", RunStatus.COMPLETED, None, None, ledger=ledger, usage=usage
+            "cyc_001", "run_001", RunStatus.COMPLETED, None, None, ledger=ledger, facts=facts
         )
 
         _, summary = registry.record_run_loop_summary.await_args.args

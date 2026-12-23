@@ -8,7 +8,7 @@ platform:
   distro_min_version: "22.04"
 
 python:
-  version: "3.11"
+  version: "3.12"
   manager: pyenv
   extras: []
   test_deps: "tests/requirements.txt"

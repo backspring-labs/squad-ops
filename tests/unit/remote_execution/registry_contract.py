@@ -1091,12 +1091,16 @@ class WorkerRegistryContract:
         assert kept.request == leasing.scenario_withheld(claim.request)
 
     async def test_one_settled_play_is_withheld_by_its_id_whoever_owns_it(self, registry):
-        """Bug caught: a held-out play stored under a cycle's kind of owner left whole; its
-        neighbour emptied with it; or one a worker still runs losing what it is to play."""
+        """Bug caught: a held-out play stored under a cycle's kind of owner left whole, or still
+        named after what it checks (#3662); its neighbour emptied with it; or one a worker still runs
+        losing what it is to play."""
         settled = []
         for task in ("task-a", "task-b"):
             queued = await registry.enqueue(
-                request(task_id=task), {"cycle_id": "set-1"}, max_attempts=1, only_with_worker=False
+                request(task_id=task),
+                {"cycle_id": "set-1", "requester": "a_script"},
+                max_attempts=1,
+                only_with_worker=False,
             )
             settled.append(queued.operation.operation_id)
         session = await registry.register(registration("macbook", PLAY))
@@ -1120,11 +1124,35 @@ class WorkerRegistryContract:
             "named_assertion": held.digest,
             "document": held.digest,
         }
-        assert replace(kept.request, scenario=held) == first.request
-        assert kept.result == leasing.result_withheld(as_served(passing()))
+        name = f"withheld-{first.fence.operation_id}"
+        assert kept.request == replace(
+            first.request, scenario=kept.request.scenario, task_id=name, dispatch_id=name
+        )
+        assert kept.result == replace(
+            leasing.result_withheld(as_served(passing())), dispatch_id=name
+        )
+        assert kept.origin == {"cycle_id": name, "requester": "a_script"}
         assert await registry.operation(second.fence.operation_id) == before
         with pytest.raises(UnknownOperation):
             await registry.withhold_operation("rop-none")
+
+    async def test_an_evaluations_play_withheld_by_its_id_keeps_its_owner_and_names(self, registry):
+        """Bug caught: a play renamed under its evaluation, which then finds it by neither."""
+        queued = await registry.enqueue(
+            request(), {"evaluation_id": "evl_1"}, max_attempts=1, only_with_worker=False
+        )
+        session = await registry.register(registration("macbook", PLAY))
+        claim = await registry.claim(session.session_id)
+        await registry.submit_result(claim.fence, passing())
+
+        await registry.withhold_operation(queued.operation.operation_id)
+
+        kept = await registry.operation(queued.operation.operation_id)
+        assert kept.origin == {"evaluation_id": "evl_1"}
+        assert (kept.request.task_id, kept.request.dispatch_id) == (
+            claim.request.task_id,
+            claim.request.dispatch_id,
+        )
 
     async def test_an_evaluations_end_stops_its_plays_and_its_owner_is_it_alone(self, registry):
         """Bug caught: a play left running for an evaluation that ended; or an owner that names a

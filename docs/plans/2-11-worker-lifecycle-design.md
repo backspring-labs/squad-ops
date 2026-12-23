@@ -1,6 +1,16 @@
 # 2.11 design: the Studio worker's lifecycle
 
-**Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, with one correction. Revision 3.**
+**Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, with one correction. Revision 4 makes the
+clarification the owner asked for on 2026-12-22, after the outside review, and was approved that evening.**
+
+- **Revision 4** documents what the correction leaves open. For up to ten seconds after the last signed answer, a rollback
+  can still be missed, so **a superseded worker can start.** The owner accepted that for 2.11 "provided a superseded
+  worker cannot claim or execute Studio work, including already queued work, and promptly converges to the current
+  decision."
+  - §2.2 says what is left, and what holds the superseded worker. §2.5 tests both, and no longer says that a prepared
+    revision never starts.
+  - Reading the code for it found one thing to change. Today a worker resets Studio before it registers, so a superseded
+    one would have acted in Studio before the runtime could refuse it. It registers first now (§2.2).
 
 - **Revision 3** makes that correction. The owner: "Immediately before activating a prepared revision, obtain and
   validate a fresh signed deployment decision. Discard any superseded decision." It is in §2.2's switch, and §2.5
@@ -107,7 +117,8 @@ worker goes on serving.
    (§2.4) and exits. When the Mac has been used since, the launcher waits again.
 3. **As the last thing before the start, it asks for the decision again,** with a new nonce, and starts the prepared
    revision only when the answer is signed, fresh, `matched`, and has the same sequence number and commit as the one it
-   was prepared for. The answer is used within ten seconds or asked for again.
+   was prepared for. The answer is used within ten seconds, counted from when it was asked for until the worker's
+   process exists, or it is asked for again.
    - **Any other valid answer supersedes the one it prepared for.** The prepared revision isn't started, the reading
      says so, and the new decision is judged from the start by the table above.
    - **No answer, or one that isn't valid,** starts nothing new.
@@ -120,6 +131,25 @@ worker goes on serving.
    and the reading says why. Nobody finds out from a silence.
 
 - **SIGTERM stays a stop:** the claim in flight is abandoned, as today, and the last heartbeat says so.
+
+**What the last answer leaves open.** The service can record a rollback just after it signed that answer, and the launcher
+can't know. For up to ten seconds it can still start the revision that was just superseded. This design doesn't prevent
+that. It holds what such a worker can do, and for how long:
+- **It gets no work.** The runtime gives a claim only to a worker on the revision in service, and gives none at all while
+  a deploy holds the box. That covers work already queued (§2.7). A rollback's decision can be read only once its hold is
+  on, or the runtime is shown stopped (the deploy route's §3.9), so a superseded worker never finds a runtime that would
+  give it work.
+- **It leaves Studio alone.** Today a worker resets the tool before it registers: it quits Studio and reopens it on the
+  baseline (`Worker.serve`, `src/squadops/remote_execution/serving.py`). Under the launcher it registers first, as not
+  ready, with the commit it runs from. It resets Studio only once the runtime has answered that it may take work.
+- **It is gone within about a minute.** The launcher asks again as soon as the worker's process exists, and every 60
+  seconds after that. The first answer that supersedes the one the worker started on stops it at once, a `pending` one
+  included. It holds no claim and has left Studio alone, so this doesn't wait for the Mac to be idle. The revision the
+  decision names is then followed by the rules above.
+- **While the deploy service can't be reached,** the superseded worker stays up, and the runtime still gives it nothing.
+
+A play already under way when a rollback begins isn't this case: the worker that claimed it was current then. It goes on
+until its lease runs out, a minute at most after the runtime is stopped, and is then stopped too. That is today's rule.
 
 ### 2.3 The window, as one declaration
 
@@ -163,9 +193,11 @@ Nothing is assumed.
 | An older commit named by a `deploy`, then by a `rollback` | The first is refused (`older_without_rollback`), the second is followed |
 | A deploy read as `pending`, then verified with the same commit | It is followed once it reads `matched` |
 | A revision whose worker exits at once, and one that starts and never registers | The revision before it serves again inside the bound, with nobody at the Mac, and the reading says `failed_to_start` |
-| **The Mac in use, a revision prepared and waiting, and the deploy rolls back.** Then the Mac falls idle | The prepared revision never starts. It is reported superseded, and the worker runs the revision the rollback returned to |
+| **The Mac in use, a revision prepared and waiting, and the deploy rolls back.** Then the Mac falls idle | The last answer reads the rollback, so the prepared revision isn't started. It is reported superseded, and the worker runs the revision the rollback returned to |
 | The same, with the launcher restarted while it waits: once before the rollback, and once after it | The same. Nothing is started from what the launcher remembered |
-| The same, with the rollback not yet verified when the Mac falls idle | The prepared revision never starts. The rollback is followed once it reads `matched` |
+| The same, with the rollback not yet verified when the Mac falls idle | The prepared revision isn't started. The rollback is followed once it reads `matched` |
+| **A rollback recorded in the last ten seconds:** the launcher is held after the signed answer and before the worker's process exists, and the deploy rolls back then | The superseded worker may start. It registers, gets no claim and leaves Studio as it was, read from Studio's own log and process. A play queued before the rollback and one asked for after it both go to the revision the rollback returned to, and never to it. The record gives the time from the rollback to its end |
+| **The launcher restarted between preparing a revision and starting it:** once before the last answer, and once between that answer and the start. Each is done with the decision unchanged, and with a rollback meanwhile | It asks again every time, with a new nonce. With the decision unchanged the prepared revision starts. With a rollback it isn't started |
 | The deploy service unreachable when the Mac falls idle | Nothing new starts, and the worker that was running serves on |
 | A launcher replaced by one that can't start | The install puts the old launcher back by itself |
 | A play asked for while the worker is on another revision than the deploy | It is refused `worker_revision_mismatch`, and a cycle that needs no Studio launches in the same minute |
@@ -192,6 +224,12 @@ between, a play would be run by one revision's worker for another revision's run
 
 - **Work that needs Studio is refused** (`worker_revision_mismatch`) while no worker that serves it runs the deployed
   revision. That covers a cycle's launch that needs the tool, a play asked for, and a claim of one already queued.
+- **The claim itself is where it's decided,** in the transaction that would grant it (`WorkerRegistry.claim`). It is
+  granted only when all three hold: the worker registered the runtime's own full commit, the deploy's record in service
+  reads `matched`, and no deploy holds the box. A worker that registered no commit is refused too. Otherwise the work
+  stays queued for a worker that is current.
+- **The worker is told.** The runtime's answers to a registration and to each heartbeat say whether it may take work, and
+  why not. Until one says that it may, the worker doesn't touch Studio (§2.2).
 - **Nothing else is held.** A cycle that needs no Studio launches as usual.
 - **It is the rule a missing worker already follows,** with one more reason. `no_worker_for` already narrows the workers
   that serve an operation to those that hold the right place, and says which don't

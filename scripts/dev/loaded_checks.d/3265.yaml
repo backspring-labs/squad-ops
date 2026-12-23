@@ -7,5 +7,5 @@ checks:
       from squadops.cycles.lifecycle import ending_owed_at_cancel
       from squadops.cycles.models import Run
       r = Run(run_id="run_1", cycle_id="c", run_number=1, status="completed", initiated_by="x", resolved_config_hash="h")
-      print(ending_owed_at_cancel("c", [r], None).stopped_because.value)
+      print(ending_owed_at_cancel("c", [r], None, by="human:op").stopped_because.value)
     expect: "cycle_cancelled"

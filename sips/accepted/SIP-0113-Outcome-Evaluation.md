@@ -1999,7 +1999,7 @@ further than §4.5 allows. These rulings settle the design before the first PR, 
    dispatched without its evidence: require, don't default.
 7. **Two channels that go round the boundary:**
    - **A change request that copies a goal's text into what every role sees** (its `prd_delta`, its criteria or its
-     statement) is refused at the rails, checked by the same markers: `goal_text_copied`.
+     statement) is refused at the rails, checked by the same markers: `goal_text_copied`. *Narrowed by §10am.*
    - **The supervisor's gate notes never quote a goal.** That is the ruling-notes rule already. Memory observations take
      ruling reasons, so a quoted goal would reach them.
    - The live reading measures both with a `--goals` mode of the sweep.
@@ -2888,7 +2888,7 @@ can't carry a step's values.
 **Who ruled.** The supervisor filed #2793 and assigned the fix. The field's shape, the bounds and the package's key are
 the implementer's choices, for the outside review.
 
-### 10af. The engine's and the model's identity are experiment inputs: ruled, not yet built (2026-11-29, §4.6; SIP-0111 §9m, §9o; #3340; the owner's ruling of the 2.10 plan's D8)
+### 10af. The engine's and the model's identity are experiment inputs: ruled, and built by #3340 (2026-11-29, §4.6; SIP-0111 §9m, §9o; #3340; the owner's ruling of the 2.10 plan's D8)
 
 **What changed.** §4.6 names one experiment input when units are compared: each unit's pinned project-instruction set.
 It now names the inference behind each unit too:
@@ -2913,10 +2913,9 @@ whose effective configuration differs aren't compared as one arm.
 **Who ruled.** The owner, adopting the 2.10 plan's D8 as the Spark recommended, on 2026-11-29: "Adopt with your
 recommendations".
 
-**Not yet built.** #3340 builds it before Phase 0's isolation work (the 2.10 plan's §0.2, package 0B). Its PR records
-what was built, beside this ruling.
+**Built before Phase 0's isolation work** (the 2.10 plan's §0.2, package 0B), in two parts.
 
-**Built so far (2026-11-30, part 1 of #3340):** the deploy record names the engine as it runs:
+**Part 1 (2026-11-30):** the deploy record names the engine as it runs:
 - its image and its whole command line;
 - the recipe whose command line and image are exactly those, and that recipe file's digest;
 - the ids the engine lists.
@@ -2926,7 +2925,7 @@ nothing else does), so **the container's command line is the effective configura
 checks the running command line exactly against the recipe's, and the deploy check calls a record stale when the
 running engine isn't the recorded one.
 
-**Built in part 2 (2026-11-30), which completes #3340:**
+**Part 2 (2026-11-30), which completes #3340:**
 - **Each replay arm records the engine's identity at its start** in its manifest, read from the container. An arm is
   refused when the engine isn't serving the recipe file its `--recipe` names, compared by digest.
 - **`engine_arms` names both arms' identities in a reading,** and refuses a streams reading of two arms on different
@@ -3108,6 +3107,22 @@ that a recovery backup was in place. All three held.
 - No other table held their words (101 searched), and the other 521 stored plays are unchanged.
 - **The first run left three ids that describe what they check.** Those three were played before there was a rule for ids.
   The removal takes the id too now, and leaves the digest in its place.
+- **The second run left words of those ids in names.** A play was queued under a name its operator gave it, and those
+  three were named after their scenarios. Reading the eight back found it. The removal now replaces those names with the
+  play's own operation id. A play that an evaluation owns keeps its names: the runtime makes them from codes.
 - **Restoring an older backup brings the content back,** so the removal is a step of every restore
   (`docs/ops/database_restore.md` §5). No copy of the content is kept, and the backups that hold it expire as they
   always do.
+
+### 10am. A goal in words the request has to quote is not a copy (2026-12-22; §10t ruling 7; SIP-0116 §17ag; #3482)
+
+**What changed.** §10t's ruling 7 refuses a change request that repeats a shown goal's statement. SIP-0116 §17ag
+requires one to quote each sentence of its backlog item. Where a goal and an expected result are the same words, no
+request could pass both. So a goal whose every sentence the request has to quote is passed over, and any other goal is
+refused as before.
+
+**Why nothing held out moves.** Those words are the owner's own expected result, in a goal set the proposal is shown
+whole. The goal's scenario, its steps and its values are read by neither rail and shown to no proposal (§10t ruling 2).
+
+**Who ruled.** The Spark lane, in building #3482. That issue asked for a rule telling a one-sentence item's quotation
+from a copy.

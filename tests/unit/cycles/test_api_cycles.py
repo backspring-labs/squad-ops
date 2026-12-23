@@ -562,7 +562,7 @@ class TestCancelCycle:
             "the worker registry couldn't be asked (ConnectionError): see the log"
         )
         # The rest of the cancel still ran: its flag, and the teardown the answer counts.
-        mock_cycle_registry.cancel_cycle.assert_awaited_once_with("cyc_001")
+        mock_cycle_registry.cancel_cycle.assert_awaited_once_with("cyc_001", by="unattributed")
         assert body["activities_ended"] == 0
 
     def test_cancel_success(self, client, mock_cycle_registry):
@@ -717,7 +717,7 @@ class TestCancelCycle:
             "cyc_001",
             last,
             CycleStopReason.CYCLE_CANCELLED,
-            f"cancelled after run {last} ended {statuses[-1]}",
+            f"cancelled by unattributed after run {last} ended {statuses[-1]}",
         )
 
     def test_cancel_releases_leases_across_every_run(
@@ -1312,7 +1312,7 @@ class TestTheStatusFilterAgreesWithEachCyclesOwnRow:
                 last = f"run_{cycle_id}_{len(run_statuses)}"
                 await registry.record_cycle_end(RecordedEnd(cycle_id, last, end))
             if cancel:
-                await registry.cancel_cycle(cycle_id)
+                await registry.cancel_cycle(cycle_id, by="human:op")
 
         await cycle("cyc_completed", "completed")
         await cycle("cyc_failed", "failed")

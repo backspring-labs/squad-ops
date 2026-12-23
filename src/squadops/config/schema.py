@@ -836,7 +836,7 @@ class CyclesConfig(BaseModel):
     #: Unset, no log is served, and the route says so.
     campaign_logs_dir: Path | None = Field(
         default=None,
-        description="Where the Campaign log archive is mounted, read-only (SIP-0109 §24fg)",
+        description="Where the Campaign log archive is mounted, read-only (SIP-0109 §24fi)",
     )
     inert_cycle_threshold: int = Field(
         default=3,
@@ -1008,8 +1008,8 @@ class LLMConfig(BaseModel):
     api_key: str | None = Field(
         default=None,
         description=(
-            "Bearer token for a provider that requires one (Atlas bound off localhost does; "
-            "Ollama does not). Write it as a secret:// reference — the loader resolves it."
+            "Bearer token for a provider that requires one (TensorFold does, and Atlas bound off "
+            "localhost; Ollama does not). Write it as a secret:// reference: the loader resolves it."
         ),
     )
     model: str | None = Field(default=None, description="Default LLM model name")

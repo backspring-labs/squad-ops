@@ -3,7 +3,7 @@
 # a hardcoded one would be wrong everywhere but here.
 #
 # Keeps every open Campaign's container logs (#1710), as its reviewer reads them through the
-# runtime API (#3536, SIP-0109 §24fg). Without it, somebody with a shell on the box has to start
+# runtime API (#3536, SIP-0109 §24fi). Without it, somebody with a shell on the box has to start
 # scripts/dev/campaign_log_archive.py beside each Campaign.
 #
 # It reads Docker's logs and Postgres as the deploy's own account, and its sandbox lets it write one

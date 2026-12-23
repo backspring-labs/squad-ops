@@ -159,7 +159,7 @@ async def test_a_cycle_cancelled_after_it_ended_is_listed_under_its_endings_stat
     """``cyc_929c449744f1``'s shape: the abort cancelled a cycle that had already ended. Its
     route reads the ending, with the conflict named, and the list returns it there."""
     cal = deploy.launched["calibration"]
-    await deploy.cycles.cancel_cycle(cal)
+    await deploy.cycles.cancel_cycle(cal, by="human:op")
 
     [seen] = [s for s in views.read_project(deploy.get, PROJECT) if s.cycle_id == cal]
 

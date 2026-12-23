@@ -165,6 +165,7 @@ async def test_every_seeded_profile_keeps_its_snapshot_hash_through_the_postgres
             # JSONB: what is written is what the codec reads back.
             "agents": json.loads(json.dumps(adapter._agents_to_dicts(profile.agents))),
             "created_at": profile.created_at,
+            "updated_at": profile.created_at,
         }
         seeded = adapter._row_to_profile(row)
 

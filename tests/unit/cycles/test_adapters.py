@@ -176,13 +176,13 @@ class TestMemoryCycleRegistry:
 
     async def test_cancel_cycle(self, registry, cycle):
         await registry.create_cycle(cycle)
-        await registry.cancel_cycle("cyc_001")
+        await registry.cancel_cycle("cyc_001", by="human:op")
         # Cancelling again is idempotent
-        await registry.cancel_cycle("cyc_001")
+        await registry.cancel_cycle("cyc_001", by="human:op")
 
     async def test_cancel_cycle_not_found(self, registry):
         with pytest.raises(CycleNotFoundError):
-            await registry.cancel_cycle("nonexistent")
+            await registry.cancel_cycle("nonexistent", by="human:op")
 
     # --- Run tests ---
 
@@ -246,7 +246,7 @@ class TestMemoryCycleRegistry:
 
     async def test_create_run_on_cancelled_cycle_rejected(self, registry, cycle, run):
         await registry.create_cycle(cycle)
-        await registry.cancel_cycle("cyc_001")
+        await registry.cancel_cycle("cyc_001", by="human:op")
         with pytest.raises(IllegalStateTransitionError, match="cancelled cycle"):
             await registry.create_run(run)
 

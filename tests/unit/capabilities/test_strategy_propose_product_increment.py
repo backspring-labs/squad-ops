@@ -10,6 +10,7 @@ invented changes to Tally.
 
 from __future__ import annotations
 
+import copy
 import re
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,6 +21,7 @@ from adapters.prompts.factory import create_prompt_asset_source, create_prompt_r
 from squadops.capabilities.handlers.planning.proposal import StrategyProposeIncrementHandler
 from squadops.execution.product_proposal import profile_view
 from squadops.llm.models import ChatMessage
+from squadops.outcomes.proposal_evidence import PROPOSAL_EVIDENCE_INPUT
 from squadops.projects.derived_profile import parse_profile
 from squadops.prompts.assembler import PromptAssembler
 from squadops.prompts.renderer import RequestTemplateRenderer
@@ -746,6 +748,52 @@ async def test_a_result_seen_in_play_is_shown_to_the_proposal_as_a_scenario_surf
     assert "- `ER-plain`: The report reads plainly (not observed: judged by the owner)" in prompt
 
 
+async def test_an_endpoint_written_as_the_request_shows_one_is_accepted():
+    """#3675, entered at ``handle()``. Bug caught: the request naming ``endpoint`` as a surface and
+    never its form, so 24 of 70 first answers gave a bare path or a URL and were refused for it."""
+    ctx = _ctx(_fenced(_REQUEST))
+    await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+    [prompt] = _prompts(ctx)
+    [shown] = re.findall(r'an endpoint is written with its method: "([^"]+)"', prompt)
+    asked = _REQUEST.replace("surface_kind: package", "surface_kind: endpoint")
+
+    def answered(surface: str) -> str:
+        return _fenced(asked.replace('surface: "tally.report"', f'surface: "{surface}"'))
+
+    result = await StrategyProposeIncrementHandler().handle(_ctx(answered(shown)), _inputs())
+    bare = await StrategyProposeIncrementHandler().handle(
+        _ctx(*[answered(shown.split()[-1])] * 2), _inputs()
+    )
+
+    assert result.success, result.error
+    assert not bare.success and "is no endpoint" in bare.error
+
+
+async def test_a_goal_set_request_never_says_to_leave_out_what_the_rails_ask_for():
+    """#3672, entered at ``handle()``: a request that leaves out exactly the keys its prompt says to
+    leave out is accepted. Bug caught: the goal set's section told every feature to leave its
+    ``prd_delta`` out after a rail began refusing one without it (§24ej), and 8 of 14 first
+    answers were refused for obeying."""
+    ctx = _ctx(_naming("B-3"))
+    await StrategyProposeIncrementHandler().handle(ctx, _on_goals())
+    [prompt] = _prompts(ctx)
+    told = {
+        key
+        for said in re.findall(r"\bLeave ([^.]*?) out\b", " ".join(prompt.split()))
+        for key in re.findall(r"`(\w+)`", said)
+    }
+    assert "content_hash" in told, "the prompt's own instruction is no longer found"
+    written = yaml.safe_load(_REQUEST) | {"backlog_item": "B-3"}
+    written["prd_delta"][0]["main"] = "B-3"
+    obeying = {key: value for key, value in written.items() if key not in told}
+
+    result = await StrategyProposeIncrementHandler().handle(
+        _ctx(_fenced(yaml.safe_dump(obeying, sort_keys=False))), _on_goals()
+    )
+
+    assert result.success, result.error
+
+
 async def test_a_goal_set_proposal_is_shown_the_goal_set_and_names_the_next_item():
     """Wiring (anti-pattern 6a), entered at ``handle()`` with the input the run composes. Bugs
     caught: the goal set composed and never rendered, so the proposer is shown no requirements at
@@ -898,6 +946,8 @@ async def test_a_scenario_proposal_emits_what_each_scenario_observes_for_its_rul
         "| `door-open` (named) | property (path=`Workspace.Door`, name=`CanCollide`) | server "
         "| equals `false` |"
     ) in review["content"]
+    # With no map of the place, nothing is said of what a readout holds.
+    assert "A number's digits in a readout" not in review["content"]
     assert "| `spawned` (precondition) |" in review["content"]
 
 
@@ -938,6 +988,203 @@ async def test_a_proposal_answered_with_its_skills_stop_is_not_asked_to_revise()
     assert ctx.skill_stop == SkillStop("fixture-design", "scenario-authoring", "no scenario:", line)
 
 
+# --- SIP-0116 §17ag: a skill's coverage rule, held to its letter (#3482) ---
+
+_TOTAL = "The report ends in the total of its amounts."
+_ABOVE = "Every line above the total is as it was."
+
+#: A skill that says a criterion quotes the item it reads, as the scenario-authoring skill does.
+_QUOTING_SKILL = [
+    {
+        **_SCENARIO_SKILL[0],
+        "files": {
+            "SKILL.md": (
+                '---\nname: scenario-authoring\ndescription: d\nquotes_item_after: "Reads:"\n---\n'
+                "Each criterion's `observable` quotes the sentence it reads after `Reads:`.\n"
+            )
+        },
+    }
+]
+
+
+def _on_its_own_result(skills: list | None = _QUOTING_SKILL) -> dict:
+    """The goal set's next item with a result only it serves, in two sentences: the change, and
+    what it leaves alone. ``ER-plain`` is its own too, and its owner says nothing observes it."""
+    inputs = copy.deepcopy(_on_goals())
+    goals = inputs["product_proposal"]["goals"]
+    goals["expected_results"].append(
+        {
+            "id": "ER-closing",
+            "statement": f"{_TOTAL} {_ABOVE}",
+            "surface": {"kind": "package_interface", "ref": "tally.report"},
+        }
+    )
+    goals["backlog"][2]["serves"] = ["ER-total", "ER-closing", "ER-plain"]
+    if skills is not None:
+        inputs["skills"] = skills
+    return inputs
+
+
+def _reading(*observables: str, **more) -> str:
+    """The request for B-3 with one criterion for each of ``observables``."""
+    request = yaml.safe_load(_REQUEST)
+    [criterion] = request["criteria"]
+    request["backlog_item"] = request["prd_delta"][0]["main"] = "B-3"
+    request["criteria"] = [
+        {**criterion, "id": f"R{n}", "observable": o} for n, o in enumerate(observables, start=1)
+    ]
+    return _fenced(yaml.safe_dump({**request, **more}, sort_keys=False))
+
+
+async def test_a_sentence_of_the_item_nothing_quotes_is_returned_by_name_and_folded_in():
+    """The issue's case, entered at ``handle()`` with the input the run composes. Bugs caught: a
+    request that leaves a sentence of its item out reaching the gate, where each miss costs a
+    ruling and a revision; the refusal naming the item and not the sentence, so the revision
+    guesses; the list the proposer is shown differing from the one the rail reads."""
+    ctx = _ctx(
+        _reading(f'the last line is "total 7". Reads: "{_TOTAL}"'),
+        _reading(f'the last line is "total 7", the first still "3". Reads: "{_TOTAL}" "{_ABOVE}"'),
+    )
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _on_its_own_result())
+
+    first, second = _prompts(ctx)
+    assert f"word for word:\n\n1. {_TOTAL}\n2. {_ABOVE}\n\nYour request reads each" in first
+    refusals = re.findall(r"^- \[(\w+)\] (.*)$", second, re.M)
+    assert [kind for kind, _ in refusals] == ["item_sentence_unread"]
+    [(_, detail)] = refusals
+    assert detail.startswith("no criterion quotes 1 of the 2 sentences of the item after `Reads:`")
+    assert _ABOVE in detail and _TOTAL not in detail
+    assert result.success, result.error
+    stored = yaml.safe_load(_named(result, "change_request.yaml")["content"])
+    assert _ABOVE in stored["criteria"][0]["observable"]
+
+
+_GAP = {
+    "id": "G1",
+    "requirement": "report-lines",
+    "effect": _ABOVE,
+    "why": "no check here compares two reports",
+}
+_LINES_KEPT = {"id": "report-lines", "op": "add", "text": _ABOVE}
+_FROZEN = {
+    "criterion_id": "K1",
+    "statement": "The lines are the ledger's",
+    "surface": "tally.report",
+    "observable": f'the lines are "3" and "4". Reads: "{_ABOVE}"',
+}
+
+
+@pytest.mark.parametrize(
+    ("observables", "more", "frozen", "refused"),
+    [
+        ([f"Reads: {_TOTAL}", f"Reads: {_ABOVE}"], {}, [], None),
+        ([f"Reads: {_TOTAL}"], {"gaps": [_GAP]}, [], None),
+        ([f"Reads: {_TOTAL}"], {}, [_FROZEN], None),
+        ([f"Reads: {_TOTAL}"], {"retires": [{"criterion_id": "K1", "reason": "r"}]}, [_FROZEN],
+         _ABOVE),
+        ([f"Reads: {_TOTAL}"], {}, [{**_FROZEN, "observable": f"it holds: {_ABOVE}"}], _ABOVE),
+        ([f"Reads: {_TOTAL} Every line above"], {}, [],
+         f"{_ABOVE} [quoted nowhere: 'the total is as it was']"),
+    ],
+    ids=[
+        "a criterion each",
+        "a gap quotes it",
+        "a frozen criterion quotes it",
+        "the frozen one is retired",
+        "a frozen one that quotes nothing",
+        "quoted in part",
+    ],
+)  # fmt: skip
+async def test_a_sentence_is_covered_by_a_criterion_a_frozen_one_or_a_gap(
+    observables, more, frozen, refused
+):
+    """§17ag's three readers, entered at ``handle()``. Bugs caught: a sentence an earlier
+    increment froze a criterion for asked for again, when no test of it can fail before the
+    change; a declared gap refused; the request retiring the one criterion that read a sentence;
+    and half a quotation passed, or refused without saying which half is missing."""
+    if "gaps" in more:
+        prd = yaml.safe_load(_REQUEST)["prd_delta"]
+        more = {**more, "prd_delta": [{**prd[0], "main": "B-3"}, _LINES_KEPT]}
+    ctx = _ctx(*[_reading(*observables, **more)] * 2)
+    inputs = _on_its_own_result()
+    block = inputs["resolved_config"]["campaign_proposal"]
+    block["frozen_criteria"] = frozen
+    block["prior_criteria"] = [c["criterion_id"] for c in frozen]
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    prompts = _prompts(ctx)
+    marked = f"2. {_ABOVE} (read already by `K1`)" in prompts[0]
+    assert marked is (bool(frozen) and "Reads:" in frozen[0]["observable"])
+    if refused is None:
+        assert result.success, result.error
+        return
+    assert re.findall(r"^- \[(\w+)\]", prompts[1], re.M) == ["item_sentence_unread"]
+    assert f": (1) {refused}. Quote each word for word" in prompts[1]
+
+
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        lambda: _on_its_own_result(skills=None),
+        lambda: _on_its_own_result(skills=_SCENARIO_SKILL),
+        lambda: {**_on_goals(), "skills": _QUOTING_SKILL},
+    ],
+    ids=["no skill", "a skill that declares no rule", "an item with no result of its own"],
+)
+async def test_a_proposal_taught_no_rule_or_given_no_list_is_held_to_none(inputs):
+    """The unchanged half. Bugs caught: the rule applied to every stack's proposals, though one
+    skill teaches it (a web request would be refused for a quotation nobody asked it for); and a
+    request held to a result three items serve, or refused for a list it was never shown."""
+    ctx = _ctx(_naming("B-3"))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs())
+
+    assert result.success, result.error
+    [prompt] = _prompts(ctx)
+    assert "**The item's sentences.**" not in prompt
+
+
+@pytest.mark.parametrize(
+    ("goal", "skills", "refused"),
+    [
+        (_TOTAL, _QUOTING_SKILL, []),
+        (f"{_TOTAL} {_ABOVE}", _QUOTING_SKILL, []),
+        (_TOTAL, None, ["goal_text_copied"]),
+        ("the last line is", _QUOTING_SKILL, ["goal_text_copied"]),
+    ],
+    ids=["the item's sentence", "all of the item", "no rule to quote", "another goal's words"],
+)
+async def test_quoting_the_item_is_no_copy_of_a_goal_that_says_the_same(goal, skills, refused):
+    """SIP-0113 §10am. Bugs caught: one rail refusing the quotation the other asks for, so no
+    request passes both and the proposal spends its budget; and the exemption reaching a goal
+    the item doesn't say, which stays the evaluator's."""
+    reply = _reading(f'the last line is "total 7". Reads: "{_TOTAL}" "{_ABOVE}"')
+    ctx = _ctx(reply, reply)
+    inputs = _on_its_own_result(skills)
+    inputs[PROPOSAL_EVIDENCE_INPUT] = {
+        "goals": [{"goal_id": "g_report", "statement": goal, "result": "failed"}]
+    }
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success is not bool(refused), result.error
+    *_, last = _prompts(ctx)
+    assert re.findall(r"^- \[(\w+)\]", last, re.M) == refused
+
+
+async def test_a_handed_skill_whose_header_cant_be_read_fails_the_task_by_name():
+    """The edge: a kept copy whose front matter doesn't parse. Bug caught: the rule silently
+    dropped, so the task's prompt reads as one that was held to it."""
+    broken = [{**_QUOTING_SKILL[0], "files": {"SKILL.md": "---\nname: [\n---\nBody.\n"}}]
+    ctx = _ctx(_naming("B-3"))
+
+    with pytest.raises(ValueError, match="skill fixture-design/scenario-authoring: SKILL.md"):
+        await StrategyProposeIncrementHandler().handle(ctx, _on_its_own_result(broken))
+    ctx.ports.llm.chat_stream_with_usage.assert_not_awaited()
+
+
 def _mapped_inputs(place_map: dict | None = None) -> dict:
     """``_inputs()`` with the fixture's scenario reader and the door place's map (SIP-0117
     R5.39), as a run composes them for a Campaign on a mapped place."""
@@ -970,6 +1217,8 @@ async def test_a_scenario_reaching_past_the_place_map_is_returned_and_revised_wi
 
     first, second = _prompts(ctx)
     assert "### The place's map, read on tree `" + "f" * 64 + "`" in first
+    # The door map's reader declares no observation that reads a listed value, so none is named.
+    assert "Read by another observation" not in first
     assert (
         "- `PlayerGui.Deck.Crate.Bench` TextButton, client: start not shown, not actionable; "
         "crate_open shown, actionable"
@@ -1016,6 +1265,113 @@ async def test_a_scenario_keyed_on_text_where_the_place_holds_a_number_is_return
         "number"
     ) in second
     assert result.success is False
+
+
+async def test_a_scenario_reading_a_containers_text_is_returned_naming_the_labels_under_it():
+    """#3480 part 2 (SIP-0117 R5.61), entered at ``handle()``. The 2026-12-06 Campaign's second
+    proposal named a panel and asked for its text; the reader answers that a panel has none, so
+    the check never ran and a gate ruling was spent. Bugs caught: the reader's declaration not
+    reaching the seam's check, so the read passes and a person returns it; the refusal not
+    naming the labels under the panel, so the revision guesses a second time; the proposer not
+    told what reads a label's text until it has been refused for it."""
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+    from tests.unit.remote_execution.place_map_fixture import (
+        TALLY,
+        TALLY_COUNT,
+        TALLY_TOTAL,
+        tally_map,
+    )
+    from tests.unit.remote_execution.scenario_fixture import DOOR_OPENS
+
+    def proposal(path: str) -> str:
+        scenario = {
+            **DOOR_OPENS,
+            "steps": [],
+            "assertions": [
+                DOOR_OPENS["assertions"][0],
+                {
+                    "id": "door-open",
+                    "observe": {"kind": "gui_state", "path": path, "state": "text",
+                                "context": "client"},
+                    "expect": {"op": "equals", "value": "1 / 3"},
+                },
+            ],
+        }  # fmt: skip
+        return _fenced(yaml.safe_dump(scenario_request(scenario, surface=path), sort_keys=False))
+
+    ctx = _ctx(proposal(TALLY), proposal(TALLY_COUNT))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs(tally_map()))
+
+    first, second = _prompts(ctx)
+    # The proposer is told before it writes, from the map's own declaration.
+    assert (
+        "**Read by another observation.** Each of these reads a value listed above, at the "
+        "path it names."
+    ) in first
+    assert "- `gui_state` with `state: text` reads what is listed as `property` `Text`" in first
+    assert (
+        f"[path_unmapped] criterion C-2: assertion door-open reads gui_state {TALLY} in client: "
+        "gui_state state 'text' reads what the map lists as property 'Text', and no state of "
+        "the place lists one at that path, which the map holds as Frame, and the proposal "
+        f"doesn't add one. Under it, these hold one: {TALLY_COUNT}, {TALLY_TOTAL}."
+    ) in second
+    assert result.success, result.error
+    stored = yaml.safe_load(result.outputs["artifacts"][0]["content"])
+    assert stored["criteria"][0]["surface"] == TALLY_COUNT
+
+
+@pytest.mark.parametrize(
+    ("expect", "named"),
+    [
+        ({"op": "contains", "value": "3"}, True),
+        # The exact check, which the map's text lets a proposer write.
+        ({"op": "equals", "value": "1 / 3"}, False),
+    ],
+    ids=["a-numbers-digits", "the-whole-text"],
+)
+async def test_the_ruler_is_shown_a_contains_on_a_readout_that_holds_more_than_one_number(
+    expect, named
+):
+    """#3480 part 3 (SIP-0117 R5.61), entered at ``handle()``. The 2026-12-07 shakeout's
+    proposal checked a readout of the form "N / M" for a number's digits, which also passes on a
+    total ten times too high. The seam accepts it: whether something else pins the number is
+    the ruling's to read, so the ruling is shown the check and the text the map read. Bugs
+    caught: the check refused at the seam, which the ruling's bar passes when another criterion
+    pins the number; the ruler left to find it in raw YAML; the note written for an exact check."""
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+    from tests.unit.remote_execution.place_map_fixture import TALLY_COUNT, tally_map
+    from tests.unit.remote_execution.scenario_fixture import DOOR_OPENS
+
+    scenario = {
+        **DOOR_OPENS,
+        "steps": [],
+        "assertions": [
+            DOOR_OPENS["assertions"][0],
+            {
+                "id": "door-open",
+                "observe": {"kind": "gui_state", "path": TALLY_COUNT, "state": "text",
+                            "context": "client"},
+                "expect": expect,
+            },
+        ],
+    }  # fmt: skip
+    request = scenario_request(scenario, surface=TALLY_COUNT)
+    ctx = _ctx(_fenced(yaml.safe_dump(request, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs(tally_map()))
+
+    assert result.success, result.error
+    assert len(_prompts(ctx)) == 1
+    review = _named(result, "scenario_review.md")["content"]
+    note = (
+        "- `door-open` checks for `3` in a text the map read as `0 / 3` at `start`, which "
+        "holds 2 numbers."
+    )
+    assert (note in review) is named
+    assert ("The bar: returned, unless the proposal says what else pins the number." in review) is (
+        named
+    )
 
 
 async def test_a_place_map_read_on_another_tree_fails_the_task_before_the_model_is_asked():

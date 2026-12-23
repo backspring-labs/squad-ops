@@ -8,8 +8,7 @@ data and imports neither the capability contracts nor the cycle models
 named here by their ids, and whether a named skillset really specializes that contract in that
 mode is cycle preflight's check (§9).
 
-Empty means the work requires nothing beyond the base set, which is every profile until a
-stack with requirements is switched on (§14).
+Empty means the work requires nothing beyond the base set.
 """
 
 from __future__ import annotations

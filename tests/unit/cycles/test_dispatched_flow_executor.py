@@ -263,6 +263,8 @@ class TestSequentialHappyPath:
         assert summary.usage.total == UsageTotals(calls=8, failed_calls=4, prompt_tokens=400)
         assert summary.usage.tasks_reported == 4
         assert list(summary.usage.tasks_unreported) == unreported_ids
+        # #3356: every one of them was timed, the one that reported no usage too.
+        assert summary.task_times.tasks == 5
         # SIP-0108 §4.1: a run that reached the end of its tasks records that it completed.
         assert summary.terminal == RunTerminalDecision(kind=TerminalKind.COMPLETED)
 

@@ -125,13 +125,15 @@ class WorkerRegistryTransaction(ABC):
 
     @abstractmethod
     async def save_operation(self, operation: QueuedOperation) -> None:
-        """Insert the operation, or replace the one with its id, all but its request: that is as
-        large as the candidate's tree, and a renewal writes the operation every few seconds."""
+        """Insert the operation, or replace the one with its id, all but its request and its origin:
+        the request is as large as the candidate's tree, and a renewal writes the operation every few
+        seconds."""
 
     @abstractmethod
     async def replace_request(self, operation: QueuedOperation) -> None:
-        """Replace the stored request with ``operation``'s: a held-out play's, once it has its
-        result, with its scenario withheld (#3535). Nothing else changes one."""
+        """Replace the stored request and origin with ``operation``'s: a held-out play's, once it has
+        its result, with its scenario withheld (#3535), and for one stored before an evaluation could
+        own it, with the names it was queued under (#3662). Nothing else changes them."""
 
     @abstractmethod
     async def attempt(self, operation_id: str, attempt: int) -> Attempt | None: ...

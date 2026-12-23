@@ -62,7 +62,7 @@ PORT_SLOTS = (
     "cycle_registry",
     "deploy_registry",  # #1720
     "campaign_registry",  # SIP-0109 §16
-    "campaign_logs",  # SIP-0109 §24fg (#3536): the log archive, mounted read-only
+    "campaign_logs",  # SIP-0109 §24fi (#3536): the log archive, mounted read-only
     "intervention_ledger",  # SIP-0113 §4.3 (#2417)
     "sandbox_client",  # #2451: the runtime API's client of the sandbox service
     "scenario_store",  # SIP-0113 §4.1 (#2413): held-out scenario suites
@@ -201,7 +201,7 @@ def get_sandbox_client(request: Request):
 
 
 def get_campaign_logs(request: Request) -> CampaignLogPort | None:
-    """SIP-0109 §24fg (#3536): the Campaign log archive, or None when the deploy mounts none."""
+    """SIP-0109 §24fi (#3536): the Campaign log archive, or None when the deploy mounts none."""
     return _slot(request, "campaign_logs")
 
 

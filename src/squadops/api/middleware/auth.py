@@ -14,7 +14,7 @@ from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse
 
-from squadops.api.errors import error_body, http_error
+from squadops.api.errors import error_body, http_error, note_refusal, refusal_noted
 from squadops.api.runtime.deps import get_audit_port, get_auth_port, get_authz_port
 from squadops.auth.models import AuditEvent, Identity, TokenExpiredError
 from squadops.ports.auth.authentication import AuthPort
@@ -112,6 +112,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         actor_type: str = "unknown",
         result: str = "success",
         denial_reason: str | None = None,
+        metadata: tuple[tuple[str, str], ...] = (),
     ) -> None:
         """Emit an audit event if audit_port is configured."""
         audit_port = self._audit_port
@@ -140,6 +141,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 resource_id=request.url.path,
                 result=result,
                 denial_reason=denial_reason,
+                metadata=metadata,
                 request_id=request_id,
                 ip_address=ip_address,
             )
@@ -250,7 +252,20 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 headers={"X-Request-ID": request_id, **challenge},
             )
 
-        return await call_next(request)
+        response = await call_next(request)
+        if response.status_code == 403:
+            # #3665: a valid token that may not do this. Whatever refused it, the answer passes
+            # here, and what refused it has left its reason (``note_refusal``).
+            self._emit_audit(
+                request,
+                action="auth.access_denied",
+                actor_id=identity.user_id,
+                actor_type=identity.identity_type,
+                result="denied",
+                denial_reason=refusal_noted(request),
+                metadata=(("method", request.method),),
+            )
+        return response
 
 
 def require_auth(auth_port_getter=None):
@@ -305,7 +320,9 @@ async def _enforce_access(
 
     ctx = authz.check_access(identity, required_roles=roles, required_scopes=scopes)
     if not ctx.granted:
-        raise http_error(403, "FORBIDDEN", ctx.denial_reason or "Forbidden")
+        reason = ctx.denial_reason or "Forbidden"
+        note_refusal(request, reason)
+        raise http_error(403, "FORBIDDEN", reason)
     return identity
 
 

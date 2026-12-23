@@ -1,6 +1,6 @@
 ---
 template_id: request.proposal_place_map
-version: "3"
+version: "4"
 required_variables:
   - baseline_tree
   - reader
@@ -8,6 +8,7 @@ required_variables:
   - instance_lines
   - value_lines
 optional_variables:
+  - reads_as_section
   - omitted_section
 ---
 ### The place's map, read on tree `{{baseline_tree}}`
@@ -33,7 +34,7 @@ state, so you can tell which label shows a number, and check a readout by its wh
 after your change, rather than by a number inside it. A value that moves, a timer or a count, read
 what it showed at that moment:
 
-{{value_lines}}{{omitted_section}}
+{{value_lines}}{{reads_as_section}}{{omitted_section}}
 
 **What your change adds.** A scenario may read an instance or a value your change adds, which the
 map can't hold yet. Name each one in `adds`, beside `footprint`: an instance by its path, a value by

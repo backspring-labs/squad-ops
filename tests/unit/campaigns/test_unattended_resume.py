@@ -70,6 +70,8 @@ _ESC = {"action": "escalate", "guard": None, "paused_by": None}
         (_row(ControlOperation.DECIDE, {**_ESC, "row": 11, "ending": "assessed"}), ResumableClass.IN_CYCLE_FAILURE),
         # Row 17: an operator's input that can't be bound.
         (_row(ControlOperation.DECIDE, {**_ESC, "row": 17, "ending": "held_input"}), None),
+        # Row 21: a cycle somebody cancelled (§24fg).
+        (_row(ControlOperation.DECIDE, {**_ESC, "row": 21, "ending": "cycle_cancelled"}), None),
         # A launch that couldn't be built (nothing pending, a refused promotion).
         (_row(ControlOperation.DECIDE, {"action": "propose", "guard": "proceed", "ending": "assessed", "unbuilt": "x"}), None),
         # A limit's pause holds an action; it escalates nothing.
@@ -83,14 +85,15 @@ _ESC = {"action": "escalate", "guard": None, "paused_by": None}
         (_row(ControlOperation.PAUSE, {}, next_state=CampaignState.PAUSED), None),
     ],
     ids=[
-        "plan-gate", "plan-gate-pre-kinds", "binding-hold", "in-cycle", "held-input", "unbuilt",
-        "limit-pause", "launch-blocked", "blocked-attempt", "launch-refused", "rebase-unbuilt",
-        "pause",
+        "plan-gate", "plan-gate-pre-kinds", "binding-hold", "in-cycle", "held-input",
+        "cycle-cancelled", "unbuilt", "limit-pause", "launch-blocked", "blocked-attempt",
+        "launch-refused", "rebase-unbuilt", "pause",
     ],
 )  # fmt: skip
 def test_each_escalating_row_reads_as_its_class(row, expected):
-    """Bug caught: a never-class (an upstream conflict, a limit's pause, an operator's input)
-    read as a delegable one, so the operator resumes what D6 keeps with the owner."""
+    """Bug caught: a never-class (an upstream conflict, a limit's pause, an operator's input, a
+    cycle a person cancelled) read as a delegable one, so the operator resumes what D6 keeps with
+    the owner."""
     assert resumable_class(row) is expected
 
 

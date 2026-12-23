@@ -1,5 +1,5 @@
 """``GET /api/v1/campaigns/{campaign}/logs``: what a Campaign's containers logged, for its reviewer
-(#3536; SIP-0109 §24fg).
+(#3536; SIP-0109 §24fi).
 
 - **the Campaign's cycles,** each with its archived window: which containers' logs there are, and
   what was left out of each;

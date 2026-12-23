@@ -73,6 +73,10 @@ HELD = {
     "skipped": [],
     "enumerates": ["attribute"],
     "controls": ["click_gui"],
+    "reads_as": [
+        {"observe": {"kind": "gui_state", "state": "text"},
+         "value": {"kind": "property", "name": "Text"}}
+    ],
 }  # fmt: skip
 
 
@@ -474,3 +478,116 @@ async def test_state_reads_that_disagree_on_the_readers_rules_fail_as_infrastruc
         await _input(monkeypatch, port=port)
 
     assert raised.value.terminal.kind is TerminalKind.INFRASTRUCTURE_FAILED
+
+
+# --- #3480 part 2 (SIP-0117 R5.61): the reader's ``reads_as`` -----------------------------------
+
+
+async def test_the_readers_reads_as_reaches_the_map_the_proposal_is_given_and_the_stored_one(
+    monkeypatch,
+):
+    """Entered at ``place_map_input``, as a proposal's run calls it. Bug caught: the declaration
+    dropped where the state reads are assembled, so the map says nothing reads a label's text
+    and the seam lets a panel's text through."""
+    vault = _Vault()
+
+    given = await _input(monkeypatch, vault=vault)
+
+    assert given["place_map"]["reads_as"] == HELD["reads_as"]
+    [entry] = PlaceMap.from_document(given["place_map"]).reads_as
+    assert (entry.kind, entry.arguments, entry.value_kind, entry.value_name) == (
+        "gui_state", (("state", "text"),), "property", "Text"
+    )  # fmt: skip
+    [(_ref, content)] = vault.stored
+    assert json.loads(content)["reads_as"] == HELD["reads_as"]
+
+
+@pytest.mark.parametrize(
+    ("held", "says"),
+    [
+        # A worker built before the declaration: its read is refused, and names what it lacks.
+        (
+            [{k: v for k, v in HELD.items() if k != "reads_as"}] * 2,
+            "the place's state start: the state read's evidence isn't a state's instances, "
+            "values, skipped paths and the reader's declarations: it lacks ['reads_as']",
+        ),
+        # Two states read by workers that say different things of one reader.
+        ([HELD, {**HELD, "reads_as": []}], "the place's state reads disagree on reads_as"),
+    ],
+    ids=["a-worker-built-before-it", "two-reads-that-disagree"],
+)
+async def test_a_state_read_that_doesnt_say_what_the_others_do_fails_as_infrastructure(
+    monkeypatch, held, says
+):
+    """Bugs caught: a read with no declaration assembled as a reader that declares none, so the
+    container check is off for that map and nothing says so; one map holding two readers'
+    rules. Neither is the squad's work, so neither is its failed attempt."""
+    vault = _Vault()
+
+    with pytest.raises(_ExecutionError, match=re.escape(says)) as raised:
+        await _input(monkeypatch, port=_Port(held=held), vault=vault)
+
+    assert raised.value.terminal.kind is TerminalKind.INFRASTRUCTURE_FAILED
+    assert vault.stored == []
+
+
+@pytest.mark.parametrize(
+    ("declared", "says"),
+    [
+        (
+            [{"observe": {"kind": "gui_state", "path": "PlayerGui.Deck"},
+              "value": {"kind": "property", "name": "Text"}}],
+            "place map: reads_as entry",
+        ),
+        # Text is a sequence too: made into a list it would be refused letter by letter.
+        ("gui_state", "place map: 'reads_as' is a list, empty when the reader names none"),
+        (None, "place map: 'reads_as' is a list, empty when the reader names none"),
+        ({"gui_state": "Text"}, "place map: 'reads_as' is a list, empty when the reader names none"),
+    ],
+    ids=["an-entry-that-names-a-path", "text", "nothing", "an-object"],
+)  # fmt: skip
+async def test_a_malformed_reads_as_from_a_worker_is_refused_when_the_map_is_assembled(
+    monkeypatch, declared, says
+):
+    """Bugs caught: a declaration the check can't apply stored in a map and handed to a proposal,
+    which then fails on it at every attempt; one that isn't a list made into one, and read as a
+    reader that declares none or refused for something the worker never wrote."""
+    bad = {**HELD, "reads_as": declared}
+    vault = _Vault()
+
+    with pytest.raises(
+        _ExecutionError, match=re.escape(f"the place's map can't be assembled: {says}")
+    ):
+        await _input(monkeypatch, port=_Port(held=[bad, bad]), vault=vault)
+
+    assert vault.stored == []
+
+
+async def test_a_map_stored_before_a_rule_of_the_maps_is_read_again_and_never_handed_on(
+    monkeypatch, caplog
+):
+    """A map is read back before it is stored, so a stored one the rules refuse was stored
+    before one of them: here, before the reader declared ``reads_as``. Bugs caught: that map
+    handed to the proposal, which refuses it at every attempt while the unchanged key keeps
+    finding it; or read as a map that declares nothing; or the place read again on every
+    proposal after the first."""
+    vault = _Vault()
+    await _input(monkeypatch, vault=vault)
+    [(ref, content)] = vault.stored
+    before = json.loads(content)
+    del before["reads_as"]
+    vault.stored[0] = (ref, json.dumps(before).encode())
+
+    again = _Port()
+    with caplog.at_level("WARNING", logger="squadops.execution.place_map_read"):
+        given = await _input(monkeypatch, vault=vault, port=again)
+    reused = _Port()
+    then = await _input(monkeypatch, vault=vault, port=reused)
+
+    assert len(again.requests) == 2
+    assert given["place_map"]["reads_as"] == HELD["reads_as"]
+    assert f"place_map_stored_before_a_rule artifact={ref.artifact_id}" in caplog.text
+    assert "missing keys ['reads_as']" in caplog.text
+    assert len(vault.stored) == 2
+    # The map just read is the one reused: the older one is passed over each time.
+    assert (reused.requests, then["place_map"]) == ([], given["place_map"])

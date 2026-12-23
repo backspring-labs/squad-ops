@@ -47,8 +47,9 @@ from typing import TYPE_CHECKING, Any
 from squadops.comms.run_cancellation import RUN_ID_METADATA_KEY
 from squadops.comms.task_delivery import DISPATCH_ID_METADATA_KEY
 from squadops.comms.task_replay import DISPATCH_BOOT_METADATA_KEY
-from squadops.cycles.llm_usage import RunUsage, RunUsageAccumulator
-from squadops.cycles.run_loop_summary import revision_forms_of
+from squadops.cycles.llm_usage import RunUsageAccumulator
+from squadops.cycles.run_loop_summary import RunFacts, revision_forms_of
+from squadops.cycles.task_times import TaskTimes
 from squadops.events.types import EventType
 from squadops.execution.execution_errors import _CancellationError
 from squadops.execution.task_naming import build_task_name
@@ -189,18 +190,18 @@ class TaskDispatcher:
         self._run_revision_forms: dict[str, list[dict]] = {}
         # #1937: the run's latest lint reading of the tree a qa task evaluated, with that task.
         self._run_lint_findings: dict[str, dict] = {}
+        # #3356: when each dispatch of the run began and ended, on this process's clock.
+        self._run_task_spans: dict[str, list[tuple[float, float]]] = {}
 
-    def take_run_usage(self, run_id: str) -> RunUsage:
-        """The run's LLM usage so far, released — called once, at run finalization."""
-        return self._run_usage.pop(run_id, RunUsageAccumulator()).summary()
-
-    def take_run_revision_forms(self, run_id: str) -> tuple[dict, ...]:
-        """The run's revision forms so far, released — called once, at run finalization."""
-        return tuple(self._run_revision_forms.pop(run_id, []))
-
-    def take_run_lint_findings(self, run_id: str) -> dict | None:
-        """The run's latest lint reading (#1937), released — called once, at run finalization."""
-        return self._run_lint_findings.pop(run_id, None)
+    def take_run_facts(self, run_id: str) -> RunFacts:
+        """What the run's dispatches left for its summary so far, released: called once, at run
+        finalization. A run re-attached after a restart has the facts of this process alone."""
+        return RunFacts(
+            usage=self._run_usage.pop(run_id, RunUsageAccumulator()).summary(),
+            task_times=TaskTimes.of(self._run_task_spans.pop(run_id, [])),
+            revision_forms=tuple(self._run_revision_forms.pop(run_id, [])),
+            lint_findings=self._run_lint_findings.pop(run_id, None),
+        )
 
     # SIP-0087: task-run lifecycle lives here (moved out of WorkflowTrackerBridge) so
     # the task_run_id is known before the agent starts producing logs.
@@ -357,6 +358,7 @@ class TaskDispatcher:
             # SIP-0089 §4.4: open a RuntimeActivity for this task (best-effort).
             activity_id = await self._start_task_activity(envelope)
             usage = self._run_usage.setdefault(run_id, RunUsageAccumulator())
+            started = time.monotonic()
             try:
                 result = await self._publish_and_await(envelope, run_id)
             except BaseException:
@@ -408,6 +410,7 @@ class TaskDispatcher:
                     await self._set_task_run_state(task_run_id, "FAILED", "Failed")
                 return result
             finally:
+                self._run_task_spans.setdefault(run_id, []).append((started, time.monotonic()))
                 heartbeat.cancel()
                 try:
                     await heartbeat

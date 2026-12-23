@@ -28,7 +28,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from squadops.cycles.gate_promotion import promote_run_artifacts
-from squadops.cycles.lifecycle import GATE_REJECTED_STATES
+from squadops.cycles.lifecycle import GATE_REJECTED_STATES, cancelled_cycle_refusal
 from squadops.cycles.models import (
     APPROVING_DECISIONS,
     GateAlreadyDecidedError,
@@ -76,6 +76,8 @@ async def refuse_undecidable(
             f"Cannot record gate decision on gate-rejected run (status={status.value})"
         )
     cycle = await registry.get_cycle(run.cycle_id)
+    if cycle.cancelled:
+        raise RunTerminalError(cancelled_cycle_refusal(cycle.cycle_id))
     if decision.gate_name not in {g.name for g in cycle.task_flow_policy.gates}:
         raise ValidationError(f"Gate {decision.gate_name!r} not found in TaskFlowPolicy")
     for existing in run.gate_decisions:

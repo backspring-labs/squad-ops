@@ -54,6 +54,8 @@ async def test_a_preview_changes_nothing_and_an_apply_changes_each_play_named(ca
     assert all(o.result.records == () and o.request.scenario.assertions == () for o in after)
     ids_before = {o.request.scenario.scenario_id for o in before}
     assert not ids_before & {o.request.scenario.scenario_id for o in after}
+    names = {n for o in before for n in (o.request.task_id, o.origin["cycle_id"])}
+    assert not [n for n in names for o in after if n in f"{o.origin} {o.request} {o.result}"]
     assert printed.count("would be withheld") == 2 and printed.count("  withheld") == 2
     for operation in before:
         assert operation.request.task_id not in printed

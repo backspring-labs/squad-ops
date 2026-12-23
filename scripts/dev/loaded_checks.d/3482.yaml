@@ -1,0 +1,14 @@
+# SIP-0116 §17ag (#3482): a skill declares that its request reads every sentence of its item.
+checks:
+  - id: "3482-the-scenario-skills-coverage-rule-is-read"
+    what: the strategy agent reads the words its scenario skill opens a quotation with, lists the item's sentences, and finds the one a request leaves unquoted (SIP-0116 §17ag)
+    container: squadops-nat
+    code: |
+      from squadops.capabilities.handlers.item_sentences import item_coverage, sentence_lines
+      from squadops.capabilities.skillsets import SKILLS_INPUT, load_skillsets
+      files = dict(load_skillsets()["roblox-increment-design"].skill_files["play-scenario-authoring"])
+      goals = {"next_item": "B-1", "backlog": [{"id": "B-1", "serves": ["E1"]}], "expected_results": [
+          {"id": "E1", "statement": "The gate opens at dusk. It stays shut otherwise.", "surface": {"kind": "scenario"}}]}
+      held = item_coverage({SKILLS_INPUT: [{"skillset": "s", "skill": "k", "files": files}], "product_proposal": {"goals": goals}})
+      print(held.openings, len(sentence_lines(held).splitlines()), [u.sentence for u in held.unread(['Reads: "The gate opens at dusk."'], [])])
+    expect: "('Reads:',) 2 ['It stays shut otherwise.']"

@@ -16,6 +16,8 @@ read from the server's source at the pinned commit (``tensorfold/server/http.py`
   key, and answer 401 with ``code: invalid_api_key`` without it (§5.5).
 - ``/metrics`` counts ``tensorfold:requests_running`` and ``tensorfold:requests_waiting``. The CUDA
   server counts no client disconnections, so a cancelled request's release is read from those two.
+- **A request that waits for a lane gets its role frame at once, and nothing more until its turn**
+  (``cuda/scheduler.py``). Nor does the server notice that its client has gone until then (§9za).
 
 **What it sends is G0's request** (§5.7), so the adapter is measured by the gates that passed:
 - the served id, the call's ``max_tokens`` (the registry's completion allowance where the call names
@@ -44,6 +46,7 @@ from typing import Any
 
 import httpx
 
+from adapters.llm.first_token import FirstToken
 from squadops.llm.exceptions import (
     LLMConnectionError,
     LLMContextOverflowError,
@@ -109,12 +112,15 @@ _SEED_BITS = 63
 _DEFAULT_INACTIVITY_SECONDS = 120.0
 _DEFAULT_RELEASE_SECONDS = 30.0
 _RELEASE_POLL_SECONDS = 0.5
+#: How often a call with no token yet asks the server whether requests wait for a lane (#3695).
+_LANE_POLL_SECONDS = 5.0
 _PROBE_TIMEOUT_SECONDS = 10.0
 
 
 class Residency:
-    """What the server is doing, read only from authenticated sources (§5.5). Only ``IDLE`` is
-    safe to launch on: the others are never quiet."""
+    """What the server is doing, read only from authenticated sources (§5.5). ``IDLE`` and ``BUSY``
+    are a healthy server's. Whether the box is quiet enough to launch on is ``campaigns.box``'s
+    decision, and a busy engine that holds only declared models is (SIP-0109 §24cu)."""
 
     IDLE = "idle"
     BUSY = "busy"
@@ -158,9 +164,14 @@ class _Reply:
     finish_reason: str | None = None
     timings: dict[str, Any] = field(default_factory=dict)
     usage: dict[str, Any] | None = None
+    #: Set again as the request is sent, after the checks that go before it (#3356).
+    first_token: FirstToken = field(default_factory=FirstToken)
 
     def partial(self) -> dict[str, str]:
         return {"content": "".join(self.content), "reasoning": "".join(self.reasoning)}
+
+    def has_a_token(self) -> bool:
+        return self.first_token.seconds is not None
 
     def fail(self, message: str) -> TensorFoldStreamError:
         return TensorFoldStreamError(
@@ -190,6 +201,7 @@ class _Reply:
             if thought is not None:
                 self.saw_reasoning = True
                 self.reasoning.append(thought)
+            self.first_token.saw(delta.get("content"), thought)
             if choice.get("finish_reason"):
                 self.finish_reason = choice["finish_reason"]
                 self.timings = frame.get("tensorfold") or {}
@@ -223,6 +235,7 @@ class _Reply:
             reasoning_tokens=details.get("reasoning_tokens"),
             reasoning_text="".join(self.reasoning) if self.saw_reasoning else None,
             prompt_eval_seconds=prefill if isinstance(prefill, int | float) else None,
+            first_token_seconds=self.first_token.seconds,
             termination=_TERMINATIONS.get(self.finish_reason or ""),
         )
 
@@ -248,6 +261,7 @@ class TensorFoldAdapter(LLMPort):
             api_key: the server's key. A missing or wrong key fails every call visibly (401),
                 and health reads ``unauthorized``.
             inactivity_seconds: how long a stream may send nothing before it is a silent server.
+                The time a request waits for one of the server's lanes isn't counted (§9za).
             release_seconds: how long the next call waits for an abandoned request's release.
         """
         self._base_url = base_url.rstrip("/")
@@ -375,11 +389,14 @@ class TensorFoldAdapter(LLMPort):
             return LLMConnectionError(f"TensorFold is at capacity (503): {message}")
         return LLMConnectionError(f"TensorFold refused the request ({status}): {message}")
 
+    def _silent(self, operation: str) -> LLMTimeoutError:
+        return LLMTimeoutError(
+            f"TensorFold {operation} sent nothing for {self._inactivity:.0f}s (a silent server)"
+        )
+
     def _translate(self, exc: Exception, operation: str) -> Exception:
         if isinstance(exc, httpx.TimeoutException):
-            return LLMTimeoutError(
-                f"TensorFold {operation} sent nothing for {self._inactivity:.0f}s (a silent server)"
-            )
+            return self._silent(operation)
         if isinstance(exc, httpx.ConnectError):
             return TensorFoldUnreachableError(
                 f"Failed to connect to TensorFold at {self._base_url}"
@@ -388,8 +405,9 @@ class TensorFoldAdapter(LLMPort):
 
     # ------------------------------------------------------------------ before a request
 
-    async def _in_flight(self) -> int:
-        """Requests the server is running or holding, from ``/metrics``. Raises when unreadable."""
+    async def _gauges(self) -> tuple[int, int]:
+        """The requests the server is running, and those that wait for one of its lanes, every
+        client's together, from ``/metrics``. Raises when unreadable."""
         client = await self._get_client()
         try:
             response = await client.get("/metrics", timeout=_PROBE_TIMEOUT_SECONDS)
@@ -400,9 +418,22 @@ class TensorFoldAdapter(LLMPort):
         gauges = {name: int(value) for name, value in _GAUGE.findall(response.text)}
         if len(gauges) != 2:
             raise LLMConnectionError("TensorFold's /metrics reports no request gauges")
-        return gauges["requests_running"] + gauges["requests_waiting"]
+        return gauges["requests_running"], gauges["requests_waiting"]
 
-    async def _confirm_released(self) -> None:
+    async def _in_flight(self) -> int:
+        """Requests the server is running or holding. Raises when unreadable."""
+        return sum(await self._gauges())
+
+    async def _requests_wait(self) -> bool:
+        """Whether the server says requests wait for a lane. One that can't be read says nothing,
+        so the call's silence keeps counting."""
+        try:
+            _, waiting = await self._gauges()
+        except LLMConnectionError:
+            return False
+        return waiting > 0
+
+    async def _confirm_released(self, deadline: float) -> None:
         """Wait, bounded, for an abandoned request to be gone before anything else is sent (§5.4).
         Unconfirmed is unknown, never quiet: the call raises and the next one waits again.
 
@@ -415,7 +446,12 @@ class TensorFoldAdapter(LLMPort):
           client, the count may never return to what it was before.
 
         A request still running on an engine with no other client shows neither, so it is still
-        unknown."""
+        unknown.
+
+        TensorFold looks for a closed connection only once the request runs. So one abandoned while
+        it waited for a lane is there until it gets one, and while requests wait the release window
+        isn't counted (§9za, #3695): this call would wait in the same queue. Its own ``deadline``
+        bounds it."""
         if self._unreleased is None:
             return
         allowed = max(self._unreleased, 0)
@@ -423,8 +459,10 @@ class TensorFoldAdapter(LLMPort):
         seen: int | None = None
         peak: int | None = None
         while True:
+            waiting = 0
             try:
-                seen = await self._in_flight()
+                running, waiting = await self._gauges()
+                seen = running + waiting
             except LLMConnectionError:
                 seen = None
             if seen is not None and (seen <= allowed or (peak is not None and seen < peak)):
@@ -432,10 +470,18 @@ class TensorFoldAdapter(LLMPort):
                 return
             if seen is not None:
                 peak = seen if peak is None else max(peak, seen)
-            if time.monotonic() >= give_up:
+            now = time.monotonic()
+            if waiting:
+                give_up = now + self._release_seconds
+            if now >= min(give_up, deadline):
+                limit = (
+                    "before the call's deadline"
+                    if now >= deadline
+                    else f"within {self._release_seconds:.0f}s"
+                )
                 raise LLMConnectionError(
-                    f"TensorFold did not release an abandoned request within "
-                    f"{self._release_seconds:.0f}s ({seen if seen is not None else 'unreadable'} "
+                    f"TensorFold did not release an abandoned request {limit} "
+                    f"({seen if seen is not None else 'unreadable'} "
                     f"in flight, {allowed} before it): the server's state is unknown"
                 )
             await asyncio.sleep(_RELEASE_POLL_SECONDS)
@@ -470,44 +516,99 @@ class TensorFoldAdapter(LLMPort):
     async def _frames(self, payload: dict[str, Any], reply: _Reply, deadline: float):
         """Each JSON frame of one streamed call, up to ``[DONE]``, checked as it ends. Anything but
         a complete reply marks the request unreleased, so the next call confirms it is gone."""
-        await self._confirm_released()
+        await self._confirm_released(deadline)
         await self._verify_window(reply.model)
         try:
             before = await self._in_flight()
         except LLMConnectionError:
             before = -1
-        client = await self._get_client()
         accepted = done = False
+        reply.first_token = FirstToken()
         try:
-            async with client.stream("POST", "/v1/chat/completions", json=payload) as response:
+            async with aclosing(await self._opened(payload)) as response:
                 if response.status_code != 200:
                     # Refused before it ran: nothing on the server to release.
                     await response.aread()
                     raise self._refusal(response, reply.model)
                 accepted = True
-                async for line in response.aiter_lines():
-                    if time.monotonic() > deadline:
-                        raise LLMTimeoutError(
-                            f"TensorFold's stream for '{reply.model}' passed its deadline"
-                        )
-                    if not line.startswith("data:"):
-                        continue
-                    body = line[5:].strip()
-                    if body == "[DONE]":
-                        reply.finished()
-                        done = True
-                        return
-                    try:
-                        frame = json.loads(body)
-                    except json.JSONDecodeError:
-                        raise reply.fail(f"a frame that is not JSON: {body[:120]!r}") from None
-                    yield frame
+                async with aclosing(self._lines(response, reply, deadline)) as lines:
+                    async for line in lines:
+                        if not line.startswith("data:"):
+                            continue
+                        body = line[5:].strip()
+                        if body == "[DONE]":
+                            reply.finished()
+                            done = True
+                            return
+                        try:
+                            frame = json.loads(body)
+                        except json.JSONDecodeError:
+                            raise reply.fail(f"a frame that is not JSON: {body[:120]!r}") from None
+                        yield frame
             raise reply.fail("the stream ended before [DONE]")
         except httpx.HTTPError as e:
             raise self._translate(e, "chat") from e
         finally:
             if accepted and not done:
                 self._unreleased = before
+
+    async def _opened(self, payload: dict[str, Any]) -> httpx.Response:
+        """The call sent, and its stream open. The server answers every request at once, one that
+        will wait for a lane included, so silence here is silence. After it the wire's own read
+        timeout is off: it can't tell a request that waits from a server gone silent, and
+        ``_lines`` can."""
+        client = await self._get_client()
+        limits = httpx.Timeout(self._inactivity, connect=_PROBE_TIMEOUT_SECONDS, read=None)
+        request = client.build_request("POST", "/v1/chat/completions", json=payload, timeout=limits)
+        try:
+            async with asyncio.timeout(self._inactivity):
+                return await client.send(request, stream=True)
+        except TimeoutError as e:
+            raise self._silent("chat") from e
+
+    async def _lines(self, response: httpx.Response, reply: _Reply, deadline: float):
+        """The stream's lines, within the call's two limits (§5.4): its deadline, and how long the
+        server may say nothing.
+
+        A request that waits for a lane isn't a silent server's (§9za, #3695). The server sends it
+        the role frame at once and nothing more until its turn, which on a shared engine can be
+        several whole answers away. So while no token has come and the server says requests wait,
+        the silence isn't counted. It is counted again from the last such answer, which leaves a
+        request that has just got its lane the whole limit to be read in.
+
+        The gauge can't name a request (§9p). One that hangs in its lane while others wait is held
+        to the deadline alone."""
+        lines = response.aiter_lines()
+        while (line := await self._next_line(lines, reply, deadline)) is not None:
+            yield line
+
+    async def _next_line(
+        self, lines: AsyncIterator[str], reply: _Reply, deadline: float
+    ) -> str | None:
+        """The stream's next line, or ``None`` at its end, within ``_lines``' two limits."""
+        heard = time.monotonic()
+        arriving = asyncio.ensure_future(anext(lines, None))
+        try:
+            while not arriving.done():
+                now = time.monotonic()
+                if now > deadline:
+                    raise LLMTimeoutError(
+                        f"TensorFold's stream for '{reply.model}' passed its deadline"
+                    )
+                silent_at = heard + self._inactivity
+                if now >= silent_at:
+                    raise self._silent("chat")
+                look = min(now + _LANE_POLL_SECONDS, silent_at, deadline) - now
+                await asyncio.wait({arriving}, timeout=look)
+                if not (arriving.done() or reply.has_a_token()) and await self._requests_wait():
+                    heard = time.monotonic()
+            return arriving.result()
+        finally:
+            if not arriving.done():
+                arriving.cancel()
+                await asyncio.wait({arriving})
+                if not arriving.cancelled():
+                    arriving.exception()  # read here, or asyncio logs it as never retrieved
 
     async def chat_stream_with_usage(
         self,
@@ -637,6 +738,7 @@ class TensorFoldAdapter(LLMPort):
             reasoning_tokens=message.reasoning_tokens,
             reasoning_text=message.reasoning_text,
             prompt_eval_seconds=message.prompt_eval_seconds,
+            first_token_seconds=message.first_token_seconds,
             termination=message.termination,
         )
 

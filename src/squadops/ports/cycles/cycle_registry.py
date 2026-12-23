@@ -84,8 +84,11 @@ class CycleRegistryPort(ABC):
         """
 
     @abstractmethod
-    async def cancel_cycle(self, cycle_id: str) -> None:
-        """Mark a cycle as cancelled (no further runs permitted).
+    async def cancel_cycle(self, cycle_id: str, *, by: str) -> None:
+        """Mark a cycle as cancelled (no further runs permitted), and record who cancelled it.
+
+        ``by`` names them as a gate decision names who decided it (``gate_attribution``). The
+        first cancel's is kept: cancelling a cancelled cycle changes nothing.
 
         Raises:
             CycleNotFoundError: If the cycle_id is not found.
@@ -195,13 +198,16 @@ class CycleRegistryPort(ABC):
         - gate_name must exist in the Cycle's TaskFlowPolicy.gates
         - Run must not be in a gate-rejected state, i.e. FAILED or CANCELLED
           (RunTerminalError). COMPLETED runs accept gate decisions (SIP-0083 D15).
+        - The run's Cycle must not be cancelled (RunTerminalError, #3568): nothing runs after
+          its gate, whatever is decided there
         - Conflicting decision raises GateAlreadyDecidedError
         - Same decision is idempotent (no-op, return current Run)
 
         Raises:
             RunNotFoundError: If the run_id is not found.
             ValidationError: If gate_name is not in the policy.
-            RunTerminalError: If the run is in a gate-rejected state (FAILED/CANCELLED).
+            RunTerminalError: If the run is in a gate-rejected state (FAILED/CANCELLED), or its
+                cycle was cancelled.
             GateAlreadyDecidedError: If a conflicting decision exists.
         """
 

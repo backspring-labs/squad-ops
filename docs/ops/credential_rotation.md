@@ -29,7 +29,7 @@ restart, and the Keycloak admin password changes before the realm sync signs in 
 | `LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_SALT` | compose recreates Langfuse with them (step 8). **A new `SALT` invalidates every Langfuse API key**: step 9 mints new ones |
 | `LANGFUSE_ADMIN_PASSWORD` | the Langfuse UI user's password, changed in the UI (step 9) |
 | `SQUADOPS_SANDBOX_SERVICE_TOKEN` | compose recreates the sandbox service with it (step 8) |
-| `SQUADOPS_TENSORFOLD_API_KEY` | while TensorFold serves, `engine_switch.py to-tensorfold` (after `to-ollama`) restarts it with the rewritten key file and recreates the model clients with the new value. While Ollama serves, nothing reads it until the next switch. Only the `squadops` line is rewritten: an operator's key on the same file is kept (see "Operator keys on TensorFold") |
+| `SQUADOPS_TENSORFOLD_API_KEY` | while TensorFold serves, it takes the new value within about a second of step 2, and refuses the model clients until they are recreated with it: by step 8, or by `engine_switch.py to-ollama` then `to-tensorfold` when this is the only one rotated. While Ollama serves, nothing reads it until the next switch. Only the `squadops` line is rewritten: an operator's key on the same file is kept (see "Operator keys on TensorFold") |
 
 All commands run from the repository root.
 
@@ -74,6 +74,11 @@ python3 scripts/dev/ops/deploy_credentials.py ensure                    # secret
 them, Redis turns `unhealthy` about two minutes from here and stays so until step 8: its health
 check reads the new file, and the running server still has the old password. The services hold
 the old one too, so they go on working.
+
+**`SQUADOPS_TENSORFOLD_API_KEY` is the exception, while TensorFold serves.** `ensure` rewrites the key
+file in place, and TensorFold re-reads it (see "Operator keys on TensorFold"). So within about a second
+the engine answers only the new key, and every model client still has the old one: each call ends in
+`401`, and no cycle starts, until the clients are recreated (the table says how).
 
 ## 3. Postgres roles
 
@@ -168,25 +173,48 @@ prints nothing. The client reads its key from the file:
 
 ```bash
 python3 - LABEL <<'PY'
-import os, secrets, sys, tempfile
-from pathlib import Path
+import re, secrets, sys
 
-label, path = sys.argv[1], Path("secrets/tensorfold_api_key.txt")
-assert label and label == label.strip() and label != "squadops" and ":" not in label
-lines = [l for l in path.read_text().splitlines() if l.partition(":")[0].strip() != label]
-lines.append(f"{label}: {secrets.token_urlsafe(32)}")
-fd, tmp = tempfile.mkstemp(dir=path.parent)  # created 0600
-with os.fdopen(fd, "w") as f:
-    f.write("\n".join(lines) + "\n")
-os.replace(tmp, path)
+label, path = sys.argv[1], "secrets/tensorfold_api_key.txt"
+assert re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", label) and label != "squadops", "not a label to write"
+with open(path, "r+b", buffering=0) as keys:  # this file, never another put in its place
+    held, at = keys.read(), 0
+    line = f"{label}: {secrets.token_urlsafe(32)}\n"
+    keys.write(line.encode() if held.endswith(b"\n") else b"\n" + line.encode())
+    for old in held.splitlines(keepends=True):
+        if old.partition(b":")[0].strip() == label.encode():
+            keys.seek(at)
+            keys.write(b"#" * len(old.rstrip()))  # the line it had becomes a comment
+        at += len(old)
 PY
 ```
 
-To remove a key, run the same program without its `lines.append` line.
+To remove a key, run the same program without its first `keys.write` line.
 
-**TensorFold reads the file only when it starts,** so a change takes effect at a restart. Make it
-when the box is idle, with no cycle in flight (`engine_switch.py status`), through the switch, as the
-deploy key's rotation does: `engine_switch.py to-ollama`, then `engine_switch.py to-tensorfold`.
+**A change takes effect in about a second, with no restart,** and no other client's request is
+refused meanwhile. TensorFold looks at the file at most once a second, when a request arrives
+(0.6.6, its `server/authentication.py`). What that means here, each tried on 2026-12-22 with the
+engine's own code, in a throwaway container:
+- **Write the file in place.** The engine's container has this one file mounted. A program that
+  writes a new file and renames it over this one changes nothing the engine sees until the container
+  starts again. This page's own program did that, so it said until 2026-12-22 that TensorFold reads
+  the file only when it starts.
+- **A line it can't read closes the engine to every client,** the deploy included, until the file is
+  right again. So the program refuses a label TensorFold would (letters, digits, dots, underscores
+  and hyphens, up to 64).
+- **Removing a key doesn't stop a reply already being served.** It runs to its end. Every later
+  request with that key gets `401`, on a connection already open too.
+
+Ask the engine whether it took the change. This prints `200` for a key it accepts and `401` for one it
+doesn't, and puts no key on a command line. For a removed key, ask with the copy the client holds:
+
+```bash
+sed -n 's/^LABEL: */Authorization: Bearer /p' secrets/tensorfold_api_key.txt \
+  | curl -s -o /dev/null -w '%{http_code}\n' -H @- http://127.0.0.1:8090/v1/models
+```
+
+`GET /metrics` with the deploy's key counts the engine's replies since it started, by label and status
+(`tensorfold:requests_total`). A refused request is counted under `unauthenticated`.
 
 **A request on an operator key doesn't hold a Campaign's run.** The launch gate reads the engine's
 requests in flight and reports them, and since the owner's ruling of 2026-11-01 (SIP-0109 §24cu) a

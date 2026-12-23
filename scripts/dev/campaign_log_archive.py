@@ -13,7 +13,7 @@ each file's window, size and sha256. A cycle whose runs have all ended is archiv
 running is re-archived on each pass, so ``--follow`` keeps the latest window.
 
 **The runtime API reads that directory, read-only, and serves it to the campaign's reviewer**
-(SIP-0109 §24fg). It holds nothing but these files, and each is written ready to be served:
+(SIP-0109 §24fi). It holds nothing but these files, and each is written ready to be served:
 
 - **only the campaign's own lines.** A window is a span of time, so a container's log for it also
   holds whatever else was written then. An entry that names another campaign, cycle, run, play or

@@ -1,5 +1,5 @@
 """What a Campaign's cycles wrote to their containers' logs, as the deploy's archive keeps it
-(#3536; SIP-0109 §24fg).
+(#3536; SIP-0109 §24fi).
 
 The host writes the archive (``scripts/dev/campaign_log_archive.py``), with every other work's line
 and every credential already taken out. The runtime only reads it.

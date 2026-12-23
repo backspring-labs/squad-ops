@@ -129,13 +129,15 @@ class _MemoryTransaction(WorkerRegistryTransaction):
 
     async def save_operation(self, operation: QueuedOperation) -> None:
         held = self._rows.operations.get(operation.operation_id)
-        if held is not None:  # as Postgres: a saved operation keeps the request it was queued with
-            operation = replace(operation, request=held.request)
+        if held is not None:  # as Postgres: it keeps the request and origin it was queued with
+            operation = replace(operation, request=held.request, origin=held.origin)
         self._rows.operations[operation.operation_id] = operation
 
     async def replace_request(self, operation: QueuedOperation) -> None:
         held = self._rows.operations[operation.operation_id]
-        self._rows.operations[operation.operation_id] = replace(held, request=operation.request)
+        self._rows.operations[operation.operation_id] = replace(
+            held, request=operation.request, origin=operation.origin
+        )
 
     async def attempt(self, operation_id: str, attempt: int) -> Attempt | None:
         return self._rows.attempts.get((operation_id, attempt))

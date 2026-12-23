@@ -517,6 +517,57 @@ async def test_a_text_value_carries_its_text_as_read_cut_and_marked_when_long(lu
     )
 
 
+async def test_the_map_lists_a_text_exactly_where_the_declared_observation_reads_one(
+    lune, tmp_path
+):
+    """#3480 part 2 (SIP-0117 R5.61). The reader declares that its ``gui_state`` ``text`` reads
+    what its map lists as the ``property`` ``Text`` (``place.MAP_READS_AS``), and the proposal
+    seam refuses such a read wherever the map lists none. That is true only while the observe
+    program and the map program agree, so each instance the map lists is asked for its text.
+    Bugs caught: the observe program reading a text off a class the map lists none for, so a
+    correct scenario is refused at the seam; the map listing a text the observation can't read;
+    the declaration naming another observation or value than the programs use."""
+    world = _session("client", "Ada")
+    hud = world["services"][0]["children"][0]["children"][0]["children"][0]
+    hud["children"] += [
+        _gui("TextLabel", "Gold", Visible=True, Text="Gold: 15 / 100"),
+        _gui("TextBox", "Name", Visible=True, Active=True, Text=""),
+        _gui("Frame", "Row", _gui("TextLabel", "Total", Visible=True, Text="3"), Visible=True),
+    ]
+    studio = LuneStudio(lune, tmp_path, Client=world)
+
+    read = place.map_entries({"client": await place.read_map(studio, "s1", "client")})
+
+    [declared] = read["reads_as"]
+    listed = {
+        v["path"]
+        for v in read["values"]
+        if (v["kind"], v["name"]) == (declared["value"]["kind"], declared["value"]["name"])
+    }
+    answers = {
+        i["path"]: await studio.run_program(
+            "observe",
+            "s1",
+            {**declared["observe"], "context": "client", "path": i["path"]},
+            datamodel="Client",
+        )
+        for i in read["instances"]
+    }
+    assert {path for path, answer in answers.items() if "value" in answer} == listed
+    assert listed == {
+        "@player.PlayerGui.HUD.Gold",
+        "@player.PlayerGui.HUD.Idle",
+        "@player.PlayerGui.HUD.Name",
+        "@player.PlayerGui.HUD.Open",
+        "@player.PlayerGui.HUD.Panel.Buy",
+        "@player.PlayerGui.HUD.Row.Total",
+    }
+    # Everything else the map holds, a panel, a screen, a part, has no text to read: the
+    # observation says so, and never reads it as absent, which an assertion could be met by.
+    assert {path for path, answer in answers.items() if "unsupported" not in answer} == listed
+    assert answers["@player.PlayerGui.HUD.Row"] == {"unsupported": "Frame has no text"}
+
+
 async def test_a_server_with_two_players_walks_neither_as_the_sessions_player(lune, tmp_path):
     """Bug caught: the server's map naming one of two players `@player`, so a scenario's path
     reads whichever joined first; or a character listed under Workspace by an account's name."""
