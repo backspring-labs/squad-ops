@@ -1,9 +1,10 @@
 # 2.11 exercise C: gameplay certification, pre-registration
 
-**Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540, and read
-by nobody else yet. It is registered once everything in §2 is complete, and it runs after exercise B. It is written this
-early because what it needs from people takes longest to prepare: two goal sets, a held-out set for each by somebody who
-is no lane, and three play windows.
+**Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540. The MacBook
+lane has read what it says of the worker, and the operator's side has read all of it. What they found is in the text, and
+what only the operator's side can know is marked "reported". It is registered once everything in §2 is complete, and it
+runs after exercise B. It is written this early because what it needs from people takes longest to prepare: two goal sets,
+a held-out set for each by somebody who is no lane, and three play windows.
 
 **What is already approved, and what this file proposes.** The owner approved the exercise as the 2.10 certification's
 third attempt, with its criteria unchanged and the operator supervising (the plan's D2), its scope (2026-12-21,
@@ -43,14 +44,24 @@ rate of any kind, or for a deploy by the operator.
 | The six rows the first two attempts left (the plan's §2) | The lanes | Four are closed. #3491 is built, and waits for its live reading. The sixth is §3's third rule |
 | The reviewer's held-out play, read live with its refusals and its sweep (the held-out design's §5) | Both sides. The owner approves the set it is read with | Built. It waits for a deployment that holds PR #3663, a holder for the reviewing role and the worker's update |
 | The worker's window and commit, a gap in its connection, and why it stopped, served by the API (#3533's reporting, #3554) | The MacBook lane | Designed and approved, not built. Why a running worker reads offline, and whether it applies its window, aren't in that design. #3533 puts both to the owner as additions |
-| The operator's own command that reads the workers (the matrix's row 4) | The operator's side | Not read for this draft |
-| A cycle's logs, served by the API (#3536) | The Spark lane | Built. PR #3666 waits for its independent review |
+| A cycle's logs, served by the API (#3536) | The Spark lane | Built, for the reviewing role alone. PR #3666 waits for its independent review |
 | The engine kept to the counted Campaign (#3541) | The owner rules on the design, then the Spark lane | Designed, not ruled |
 | **Two goal sets of three items** (§3) | The lanes. The owner is shown them outside the repository | One is drafted, and its routes have been played. The other isn't written |
 | **A held-out set for each goal set** (§4) | The owner, or the person the owner names | **Nobody is named, and nothing is written** |
 | Two private copies of the game at the certification's baseline commit, one to count on and one to rehearse on | The Spark lane | Not made |
 | The rehearsals (§6) | The operator, with lanes helping | Not run |
-| **Three play windows:** one for the goals' routes, the held-out sets' trials and #3491's reading; one for the rehearsals; and about eight hours for the counted day | The owner names each | None named |
+| **Three play windows:** one for the goals' routes, the held-out sets' trials and #3491's reading; one for the rehearsals; and about eight hours for the counted day | The owner names each, the counted day before they approve the definition (§4) | None named |
+
+**On the operator's side** (reported), beside what exercise A needs:
+
+| What | On 2026-12-23 |
+|---|---|
+| Its reviewers' instructions agree with the bar for a ruling (§7). They say today that test design is no reason to return a proposal | The owner decides it there first |
+| Each ruling names its increment's class, which §1's second line reads | Nothing asks for it yet |
+| Its reads of `GET /api/v1/workers`, of `GET /api/v1/box/lease` and of a Campaign's model use. Its roles hold the rights | Not written |
+| The custodian of the held-out plays: an account, files and a program of its own, and its own client in the realm, which the owner creates. A person's sign-in ends after 30 idle minutes, and an increment takes longer | Not built |
+| Its roles kept from test runs and builds on the box, which the engine's keys don't cover (#3541) | Not built |
+| The command that sends reading 5's request (§8) | Not built |
 
 ## 3. The goals
 
@@ -100,6 +111,9 @@ what is particular to C:
 - **The Campaign is created before the set is approved,** because the approval names the Campaign it is for. So the
   operator creates the counted Campaign and doesn't start it, the owner approves the set for it, this file is registered
   with the set's digest, and only then does the operator start it.
+- **The counted day is named before any of that.** The operator's definition carries a date after which it won't start, and
+  it can't be changed once the owner has approved it (reported). A later day would mean a new definition, so a new
+  Campaign, and a new approval of the set.
 - **The operator's reviewing side asks for the plays,** through its custodian: the whole set, once for each accepted
   increment, after its promotion. Nobody but the owner can read an outcome until the Campaign has ended.
 
@@ -116,10 +130,16 @@ on the same copy and deploy. "Recovered" means what it meant there. Two things c
 
 | Campaign | Role | What it is |
 |---|---|---|
-| The rehearsals | diagnostic | Two items that aren't C's, on the rehearsal copy and on the deploy C runs on. Four rounds at most, until one passes whole with no new finding on the path. One item is hard to prove, and one proposal is returned |
+| The rehearsals | diagnostic | Two items that aren't C's, on the rehearsal copy and on the deploy C runs on. One item is hard to prove. Four rounds at most, until one passes whole with no new finding on the path, and with every gate ruled by the operator itself |
 | The seeded-defect rehearsal | diagnostic | #3491's live reading |
 | **The counted Campaign** | counted | C's goal set, on its own copy |
 | The seeded defect, and the R5.38 diagnostic | diagnostic | §5 |
+
+- **Ruling every gate itself is what the operator has shown least.** In its 16 Campaigns from 2026-10-24 to 2026-11-02 it
+  paused 11 for the owner, and 9 of the 22 proposals were never ruled. Ten increments were accepted. Some of the causes
+  are fixed since (reported).
+- **A return isn't staged.** 13 of the 26 proposals ruled since 2026-12-05 were returned, so one is likely. If none is, the
+  record says that the operator's path for one wasn't rehearsed.
 
 **The counted Campaign's bounds are the second attempt's:**
 
@@ -134,15 +154,17 @@ on the same copy and deploy. "Recovered" means what it meant there. Two things c
 | Repairs and retries for one increment | 2 and 1 | |
 | Proposal revisions, and rejected proposals in a row | 2 each | |
 | Plan gate | `tier` | |
-| Delegated resumes (`unattended_resume`) | none | An escalation, or a limit's pause, ends the attempt. It is reported as a safe ending, and it isn't a pass |
+| Delegated resumes (`unattended_resume`) | none | An escalation, a limit's pause, or a ruling the operator hands to the owner ends the attempt. It is reported as a safe ending, and it isn't a pass |
 
 **The lessons:** none. The copy is new, so it holds no approved lesson, and that is read at the start.
 
 ## 7. Who does what
 
 **From the counted Campaign's start until the closing report is in,** no lane reads a log for the operator, recovers an
-execution or evaluates a result. Each such act is an unplanned intervention. The operator supervises by §6 of the
-certification's first file, as changed by §4 of its second.
+execution or evaluates a result. Each such act is an unplanned intervention. What the operator may decide, and what stays
+the owner's, is §6 of the certification's first file, as changed by §4 of its second. **The bar for a ruling is
+`docs/ops/CAMPAIGN_RUNBOOK.md` §3,** which is newer than that file's. The proposal checks now refuse the three shapes the
+file has the ruler look for (SIP-0109 §24ej), and `increment_review.md` reads each footprint path against the product.
 
 **Planned assistance, all of it before that start:**
 1. the deploy and its verification, by the operator's own route if #3532 has shipped it;
@@ -160,7 +182,7 @@ certification's first file, as changed by §4 of its second.
 | The worker applies that window. One that isn't declared dedicated never reads it, and plays only with Studio already in front | Whoever opens the window, until the reading says so too | The worker's settings, by hand |
 | The worker serves plays, on the deploy's commit, with the qualified Studio and the pinned place | The operator | The same route, beside the deploy's record. Today it shows the tools and the place, and not the commit. The operator compares the two: nothing refuses a play when they differ until the worker follows the deploy (#3533's part 4) |
 | Every loaded check passes on the deploy, and remote execution is on | Whoever deployed, before the attempt | The deploy's record |
-| The box has no other work, and the engine holds its model | The operator | `GET /health/host`, `squadops box lease show` |
+| The box has no other work, and the engine holds its model | The operator | `GET /health/host`: the loaded model, `load_one_minute` under 2 and `gpu_utilization_percent` at 0. `GET /api/v1/box/lease` (`squadops box lease show`): no agent is held. `box.quiet` doesn't say it, because it reads only which models are loaded: it was true on 2026-12-23 with a load of 72 and the GPU at 94%. In 95% of the 14 days to then the load was under 1.8 and the GPU at 0 |
 | The machine is on mains power with its lid open, no automatic update restarts it in the window, and Studio is signed in with the place open | Whoever opens the window, for the whole of C. Nothing serves these, and nothing planned will | `STUDIO_WORKER_RUNBOOK.md`, and their word in this record |
 | The machine is awake, unlocked and unused | Whoever opens the window, until #3533's launcher keeps it awake. During the run, a play that acts through Studio's input is refused while somebody uses the machine or its screen is locked, and names why | Each play's record |
 
@@ -170,10 +192,10 @@ certification's first file, as changed by §4 of its second.
 |---|---|---|---|
 | 1 | The claim | Each of §1's five lines is met | §1's sources |
 | 2 | The held-out set | Every scenario passed from its increment on (§4). One that didn't run is neither, and the owner decides what follows | The evaluations, once the Campaign has ended |
-| 3 | The owner's play | The owner ruled no gate. They play the accepted result, and say for each increment whether it is useful and whether the game still plays | The owner's own words, recorded as given |
+| 3 | The owner's play | The owner ruled no gate, on the runtime or in the operator's chat (§6). They play the accepted result, and say for each increment whether it is useful and whether the game still plays | The owner's own words, recorded as given |
 | 4 | No lane acted | As reading 3 of exercise A | The same sources |
-| 5 | The engine served this Campaign alone (row 22) | One request from another client of the operator's, at a time fixed before the start, is refused. The engine's own counts name nobody else served | The Campaign's record (#3541) |
-| 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from. Why a running worker reads offline is outside this reading until a route serves it (§2) | The operator's record |
+| 5 | The engine served this Campaign alone (row 22) | One request from another client of the operator's, sent on purpose at a time fixed before the start, is refused. The engine's own counts name the squad and nobody else: the operator's rulings are made by models outside the box, and its two roles that use the engine are stopped (reported) | The Campaign's record (#3541), which counts a refusal without a name. The operator's record, for the request's time and its 401 |
+| 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from. Why a running worker reads offline is outside this reading until a route serves it (§2). What a container's log adds is the reviewing side's to say (§9, choice 9) | The operator's record |
 | 7 | The closing report | As reading 6 of exercise A | The report, then the registry |
 
 **Every failure is attributed, one by one,** to the framework, the squad, the supervisor, the evaluation environment or the
@@ -195,6 +217,7 @@ each consumed, and every intervention by who made it. Plays that didn't run are 
 | 6 | Who plays the result? | The owner | As they ruled for 2.10 on 2026-12-06 |
 | 7 | Does an attempt count when the worker, Studio or their machine ended it? | Yes, with the cause named | As exercise A's seventh choice |
 | 8 | Is there a sitting, with a person at the machine? | No | As they ruled on 2026-12-07 |
+| 9 | Who reads a container's log when a diagnosis needs one? | The operator's reviewing side, which acted in nothing. It gives whoever supervises its own words on it, and never the log | They approved these reads for the reviewing role alone (2026-12-22), and the route refuses whoever acted in the Campaign |
 
 ## 10. Filled at registration
 
