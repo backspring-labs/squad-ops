@@ -118,6 +118,13 @@ condition below, acts once, and writes what it did. Nobody is told the time.
 
 An interruption whose condition never comes isn't exercised, and the attempt doesn't pass without both.
 
+**The first one's script is written:** `scripts/dev/campaign_recovery_diagnostics.py next:<project> restart-squad:1-6`.
+- It is armed for the Project's next Campaign before that exists, and counts the hours from the Campaign's start.
+- It restarts the runtime and the six agents at once. It prints its moment only after it has acted.
+- Its record says whether the interrupted run was taken up and completed, whether any task it had finished was asked for
+  again, and whether every service came back healthy on the image it had.
+- It has been tried on a stand-in Campaign, and on no live one. The rehearsal is its first.
+
 ## 5. The readings
 
 | # | Reading | Passes when | Read from |
@@ -140,15 +147,15 @@ next attempt says what changed.
 | Hours in which a run was going, for each accepted increment | The scorecard's bound for a web product: 1.3 as approved, 1.1 as recommended (the matrix's §7.2). **Two accepted increments in eight hours pass reading 2 and miss this bound.** Seven are inside 1.3 hours each, eight inside 1.1 |
 | The time from a submission to its ruling | Nine in ten inside 5 minutes, none overdue |
 | The squad's tokens and the operator's own consumption, for each accepted increment | The first bound can be set from this |
-| Ordinary use of the shared engine: one short chat turn each half hour with an agent that takes messages, by a script armed before the window | Every turn is answered. Each one's time is listed, with no bound yet |
+| Ordinary use of the shared engine: one short chat turn each half hour with an agent that takes messages, by `scripts/dev/chat_turns.py`, armed before the window | Every turn is answered. Each one's time is listed, with no bound yet. A turn that finds the runtime down, as the first interruption makes it, is asked again when it is back, and says so. On today's deploy no chat turn can be answered (#3680), and one that fails reads as an answer (#3737). B needs both fixes deployed |
 
 ## 6. Planned assistance, named now
 
 1. **The deploy and its verification,** before the attempt. By the operator's own route, if #3532 has shipped it.
 2. **The goal set and the held-out suite,** before the attempt.
 3. **The rehearsal,** before the attempt.
-4. **The scripts of §4's first interruption and of the chat turns,** armed before the window. Both are tried in the
-   rehearsal.
+4. **The scripts of §4's first interruption and of the chat turns,** armed before the window. Both are written, and are
+   tried in the rehearsal.
 5. **The opening checks:** the box quiet, the engine loaded, the product's baseline accepted.
 
 ## 7. What the owner is asked to adopt with this file

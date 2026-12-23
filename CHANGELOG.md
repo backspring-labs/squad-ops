@@ -6,6 +6,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Two scripts for a long window with nobody there** (#3540).
+  - `campaign_recovery_diagnostics.py next:<project> restart-squad:<from>-<to>` is armed before its Campaign exists. It
+    restarts the runtime and the squad's agents at once, while a run is going, at a moment drawn between two hours of the
+    Campaign, and records what the run lost. It prints the moment only after it has acted.
+  - `chat_turns.py` asks an agent that takes messages one short question each half hour, and lists how long each answer
+    took and every turn that got none.
+  - The recovery diagnostics look for a Campaign's flow runs under its own Project. They looked under one fixed name, so
+    another Project's read as none left open. A database query that fails is asked again.
 - **The box lease's reading names each agent held now** (#3536): `GET /api/v1/box/lease` lists the agents a run or a duty
   holds, with the run's cycle and status, and `squadops box lease show` prints them. A run that needs a held agent pauses
   with `focus_lease_conflict`, and finding the cycle to cancel took SQL on the box.
