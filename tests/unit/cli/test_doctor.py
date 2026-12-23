@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from typer.testing import CliRunner
 
+from squadops.bootstrap.setup import checks
 from squadops.bootstrap.setup.checks import CheckResult
 from squadops.cli.main import app
 
@@ -146,3 +147,33 @@ class TestDoctorCLI:
         """Heuristic warnings use ~ marker in output."""
         result = runner.invoke(app, ["doctor", "dev-mac"])
         assert "~" in result.output
+
+    def test_a_check_that_raises_fails_by_name_and_the_rest_still_answer(self):
+        """An error no check expected ended the doctor in a traceback, on the box it was asked
+        to explain, and every later category's result was lost (#3724)."""
+        refused = PermissionError(13, "Permission denied", "/etc/systemd/system/docker.service.d")
+        free = CheckResult("disk:floor", "disk", True, "100 GB free")
+        registry = [("gpu", checks._collect_gpu_checks), ("disk", lambda _profile: [free])]
+        with (
+            patch.object(checks, "_CHECK_REGISTRY", registry),
+            patch.object(checks, "check_nvidia_gpu", return_value=[]),
+            patch.object(checks, "check_gpu_cdi", side_effect=refused),
+        ):
+            result = runner.invoke(app, ["doctor", "local-spark", "--json"])
+
+        rows = json.loads(result.output)["checks"]
+        assert result.exit_code == 1
+        assert [(r["name"], r["passed"]) for r in rows] == [
+            ("gpu:stopped", False),
+            ("disk:floor", True),
+        ]
+        assert "PermissionError" in rows[0]["message"]
+        assert "/etc/systemd/system/docker.service.d" in rows[0]["message"]
+        assert rows[0]["detail"].startswith("in _collect_gpu_checks, ")
+
+    @patch("squadops.cli.commands.doctor.load_bootstrap_profile")
+    def test_a_category_the_doctor_does_not_have_is_refused(self, mock_load):
+        """A misspelled category ran no check and read as "0/0 checks passed", exit 0."""
+        result = runner.invoke(app, ["doctor", "dev-mac", "--check", "memroy"])
+        assert result.exit_code == 2
+        assert "memroy" in result.output and "memory" in result.output

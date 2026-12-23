@@ -67,6 +67,18 @@ def _working_tree(path: Path) -> Path | None:
     return None
 
 
+def _outside_every_repository(out: Path) -> None:
+    """Refuse to write what a held-out scenario asked or saw where it can be committed, or reach
+    the line's public Release with a checkout's ``var/``."""
+    tree = _working_tree(out / "evidence")
+    if tree is not None:
+        print_error(
+            f"{out} is inside the Git working tree {tree}: evidence shows held-out values, so it "
+            "is written outside every repository"
+        )
+        raise typer.Exit(code=2)
+
+
 def _held_out_file(path: Path) -> dict:
     tree = _working_tree(path)
     if tree is not None:
@@ -194,13 +206,7 @@ def evidence(
     per scenario, with its screenshot and its details. Refused inside a Git working
     tree: a screenshot shows the scenario's held-out values, and evidence written into a checkout's
     ``var/`` would reach the line's public Release with its records."""
-    tree = _working_tree(out / "evidence")
-    if tree is not None:
-        print_error(
-            f"{out} is inside the Git working tree {tree}: evidence shows held-out values, so it "
-            "is written outside every repository"
-        )
-        raise typer.Exit(code=2)
+    _outside_every_repository(out)
     data = _call(ctx, "get", f"{_EVALUATIONS}/{evaluation_id}/evidence")
     written = []
     for item in data:
@@ -399,3 +405,28 @@ def show_evaluation(ctx: typer.Context, evaluation_id: str = typer.Argument(...)
         for s in data["scenarios"]
     ]
     print_table(["Scenario", "State", "This play", "Reads as", "Plays so far"], rows)
+
+
+@plays_app.command("evidence")
+def plays_evidence(
+    ctx: typer.Context,
+    evaluation_id: str = typer.Argument(...),
+    out: Path = typer.Option(..., "--out", help="A directory outside every repository"),
+):
+    """What each play of an evaluation recorded and ran on (``scenarios:review``), a file for each
+    scenario under ``--out``. Held out, as the scenarios are."""
+    _outside_every_repository(out)
+    data = _call(ctx, "get", f"{_EVALUATIONS}/{evaluation_id}/plays")
+    if data["withheld"]:
+        print_error("withheld: only the owner reads it until the Campaign has ended")
+        raise typer.Exit(code=1)
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for scenario_id, play in sorted(data["plays"].items()):
+        path = out / f"{scenario_id}.json"
+        path.write_text(json.dumps(play, indent=2, ensure_ascii=False), encoding="utf-8")
+        written.append(str(path))
+    if _json(ctx):
+        print_json({"evaluation_id": evaluation_id, "written": written})
+        return
+    print_success(f"what {len(written)} plays recorded is under {out}")

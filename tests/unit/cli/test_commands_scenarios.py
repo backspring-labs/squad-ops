@@ -138,9 +138,12 @@ _EVIDENCE = [
 ]
 
 
+@pytest.mark.parametrize("command", [["evidence"], ["plays", "evidence"]], ids=["suite", "plays"])
 @pytest.mark.parametrize("inside", ["a-folder-in-a-checkout", "a-checkout-itself"])
 @patch("squadops.cli.commands.scenarios._get_client")
-def test_evidence_is_never_written_inside_a_git_working_tree(mock_get_client, tmp_path, inside):
+def test_evidence_is_never_written_inside_a_git_working_tree(
+    mock_get_client, tmp_path, inside, command
+):
     """SIP-0113 §10p ruling 8. Bug caught: a screenshot of a held-out step written into a
     checkout's ``var/``, which reaches the line's public Release with its records; or an ``--out``
     that is a checkout's own root let through, because only its parents were read."""
@@ -151,7 +154,7 @@ def test_evidence_is_never_written_inside_a_git_working_tree(mock_get_client, tm
         else tmp_path / "repo"
     )
 
-    result = runner.invoke(app, ["scenarios", "evidence", "evl_x", "--out", str(out)])
+    result = runner.invoke(app, ["scenarios", *command, "evl_x", "--out", str(out)])
 
     assert result.exit_code == 2
     assert "inside the Git working tree" in " ".join(result.output.split())

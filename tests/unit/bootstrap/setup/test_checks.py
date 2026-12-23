@@ -903,7 +903,6 @@ class TestVerificationChecks:
         with patch(self._R, return_value=frozenset({"node"})):
             results = run_checks(_profile(), category="verification")
         assert results and all(r.category == "verification" for r in results)
-        assert "verification" in checks_mod.VALID_CATEGORIES
 
 
 class TestMemoryContainment:
@@ -1307,7 +1306,6 @@ class TestDatabaseIsolation:
         ):
             results = run_checks(profile, category="database")
         assert [r.category for r in results] == ["database"] and results[0].passed is True
-        assert "database" in checks_mod.VALID_CATEGORIES
 
 
 class TestProvisioningNamesTheSameRole:
