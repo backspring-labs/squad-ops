@@ -95,18 +95,24 @@ class TimeBoundResolver(ReferenceResolverPort):
 class ReferenceResolvers(Mapping[str, ReferenceResolverPort]):
     """The runtime's resolvers, by family. Read as the mapping every binder takes, and filled only
     through ``register``, which puts each family under the bound. It takes no item assignment, so a
-    family can't be registered without its bound."""
+    family can't be registered without its bound. ``clock`` is the one every family's fail-fast
+    window is read on."""
 
-    def __init__(self, timeout_seconds: float) -> None:
+    def __init__(
+        self, timeout_seconds: float, *, clock: Callable[[], float] = time.monotonic
+    ) -> None:
         if timeout_seconds <= 0:
             raise ValueError(f"a resolver's time bound must be positive, not {timeout_seconds}")
         self._seconds = timeout_seconds
+        self._clock = clock
         self._families: dict[str, ReferenceResolverPort] = {}
 
     def register(self, resolver: ReferenceResolverPort) -> None:
         if resolver.family in self._families:
             raise ValueError(f"the {resolver.family} family has a resolver registered already")
-        self._families[resolver.family] = TimeBoundResolver(resolver, self._seconds)
+        self._families[resolver.family] = TimeBoundResolver(
+            resolver, self._seconds, clock=self._clock
+        )
 
     def __getitem__(self, family: str) -> ReferenceResolverPort:
         return self._families[family]
