@@ -28,6 +28,7 @@ roll.
 ## Step 1 — verdict, then immediately past it
 
 ```bash
+squadops cycles show <project> <cycle>        # its status first: was it stopped, or did it fail?
 squadops cycles assess <project> <cycle>      # the verdict, the failed checks, how each correction round moved
 squadops runs list <project> <cycle>          # its runs: framing plans, implementation builds
 squadops runs show <project> <cycle> <run>    # the failed run's reason, in its own words
@@ -37,6 +38,9 @@ squadops --format json artifacts list --project <project> --cycle <cycle> --run 
 `run.json` is the run's artifacts, and steps 2, 3 and 6 read it. A page holds 50 unless a limit is
 given, and only the table form says that there may be more. The run's `run_report.md` is among them,
 and it gives each failed criterion with what was observed.
+
+**A cancelled cycle has no failure of its own to trace.** Its assessment can read `blocked_unverified`
+with nothing failed, and only `cycles show` says that it was `cancelled`.
 
 Read the four outcome states as genuinely different things. Conflating them is how you get a
 wrong answer fast:
@@ -56,6 +60,11 @@ Then read `criteria_coverage`, the criteria verified against all of them. **A bu
 has a gap to explain,** even an accepted one. This page said to ignore it: until #597 was fixed on
 2026-07-30, a fully verified run could show three of six. A framing run builds nothing and verifies
 none.
+
+**A scenario criterion is explained by its play,** never by the build's own checks.
+`GET /api/v1/projects/<project>/cycles/<cycle>/remote-operations` lists the cycle's plays, and
+`…/remote-operations/<operation>` gives, for one, each assertion's expected and observed value and
+each script error with its file and line. No CLI command reads them.
 
 ## Step 2 — rule out silent non-execution
 
