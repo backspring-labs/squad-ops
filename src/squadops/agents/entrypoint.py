@@ -260,14 +260,15 @@ class AgentRunner:
             )
 
         self._display_name = self._instance_config.get("display_name", self.agent_id)
-        self._llm_model = self._instance_config.get("model")
         self._description = self._instance_config.get("description", "")
 
-        if not self._llm_model:
+        model = self._instance_config.get("model")
+        if not model:
             raise ValueError(
                 f"No model configured for agent '{self.agent_id}' in instances.yaml. "
                 "Each agent must have a 'model' field specified."
             )
+        self._llm_model: str = model
 
         logger.info(
             "Loaded instance config",
