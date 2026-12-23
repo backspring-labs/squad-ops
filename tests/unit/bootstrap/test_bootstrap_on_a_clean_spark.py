@@ -164,7 +164,8 @@ def test_a_model_that_is_not_pulled_is_said_and_the_others_are_tried(spark):
     assert done.returncode == 0, done.stdout + done.stderr
     asked = [f"docker exec squadops-ollama ollama pull {model}" for model in models]
     assert (len(models) > 1, spark.log("docker exec")) == (True, asked)
-    assert "Some models weren't pulled" in done.stdout
+    # Not the doctor's check: the switch that follows stops Ollama, and it would have nothing to ask.
+    assert "Some models weren't pulled: the output above says which" in done.stdout
 
 
 def test_a_dry_run_reaches_the_end_and_changes_nothing(spark):

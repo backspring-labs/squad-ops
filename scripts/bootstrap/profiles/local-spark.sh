@@ -88,7 +88,7 @@ run_bootstrap() {
     info "=== Ollama Models ==="
 
     pull_models_from_profile "config/profiles/bootstrap/local-spark.yaml" \
-        || warn "Some models weren't pulled: 'squadops doctor local-spark --check models' names each one that is missing"
+        || warn "Some models weren't pulled: the output above says which, and running this bootstrap again tries them again"
 
     # ── The inference engine (SIP-0111) ─────────────────────────────
     # Last, with every service up and the Ollama models pulled: Ollama is the rollback.
