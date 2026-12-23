@@ -53,6 +53,10 @@ def _args(**change) -> Namespace:
             "seed": 7,
             "rubric": "r@1",
             "framework_git_sha": "99d4a11e",
+            "case": [],
+            "source_tree": None,
+            "records_dir": None,
+            "add_input": [],
             **change,
         }
     )
@@ -519,19 +523,24 @@ def test_a_repository_with_no_skills_has_no_finding(product, tmp_path):
     assert runner.skill_fact_findings(tmp_path, runner.product_facts(product)) == []
 
 
+@pytest.mark.parametrize("holds_the_skill", ["the repository", "the source tree"])
 def test_a_skills_replay_stops_before_anything_runs_when_a_skill_names_the_product(
-    cases_dir, product, tmp_path, monkeypatch
+    cases_dir, product, tmp_path, monkeypatch, holds_the_skill
 ):
-    """Wiring, entered at the skills replay's main path, with cases that name nothing. Bug
+    """Wiring, entered at the skills replay's main path, with cases that name nothing. Bugs
     caught: the skills' check written and never called, so a skill's example lifted from the
-    product is replayed against that same product and read as the skill working."""
-    monkeypatch.setattr(runner, "_REPO", tmp_path)
+    product is replayed against that same product and read as the skill working; and a changed
+    skill replayed from its checkout (#3674) with the repository's text checked in its place."""
+    repo, tree = tmp_path / "repo", tmp_path / "tree"
+    monkeypatch.setattr(runner, "_REPO", repo)
     ran = []
     monkeypatch.setattr(runner, "_run_in", lambda container, payload: ran.append(container) or [])
-    _skill(tmp_path, "tests", "A worked spec requires `Shared.TideRules`.")
+    replayed = repo if holds_the_skill == "the repository" else tree
+    _skill(replayed, "tests", "A worked spec requires `Shared.TideRules`.")
     args = _args(
         skill_cases="fixture-skills@2",
         private_skill_cases=None,
+        source_tree=None if replayed is repo else tree,
         product_checkout=product,
         spec_argv=[],
         validity_only=False,
@@ -545,7 +554,7 @@ def test_a_skills_replay_stops_before_anything_runs_when_a_skill_names_the_produ
     assert "the repository's skills carry the product's own structure" in str(stopped.value)
     assert "fixture-qa/skills/tests/SKILL.md: 1 of its modules" in str(stopped.value)
     assert "TideRules" not in str(stopped.value)
-    assert ran == [] and not (tmp_path / "var").exists()
+    assert ran == [] and not (repo / "var").exists()
 
 
 def test_a_skills_replay_given_private_cases_freezes_both_files_in_its_manifest(

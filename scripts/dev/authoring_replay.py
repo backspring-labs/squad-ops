@@ -13,7 +13,9 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from pathlib import Path
 
+import squadops
 from squadops.capabilities.handlers.authoring_reconstruct import (  # noqa: F401
     _Captured,
     _StopAtTheCall,
@@ -27,6 +29,14 @@ from squadops.capabilities.handlers.authoring_replay import (  # noqa: F401
 )
 
 
+def tree_refusal(source_tree: str | None, package: str) -> str | None:
+    """Why this process may not replay ``source_tree``: it loaded another copy's code (#3674). Said
+    before any model call, since the image's own skills would otherwise be read as the tree's."""
+    if not source_tree or Path(source_tree) in Path(package).parents:
+        return None
+    return f"loaded {package}, not the source tree laid at {source_tree}; no model was called"
+
+
 async def _main() -> int:
     from adapters.llm.factory import create_llm_provider
     from adapters.prompts.factory import create_prompt_asset_source, create_prompt_repository
@@ -37,6 +47,10 @@ async def _main() -> int:
     from squadops.prompts.renderer import RequestTemplateRenderer
 
     payload = json.load(sys.stdin)
+    refusal = tree_refusal(payload.get("source_tree"), str(Path(squadops.__file__).parent))
+    if refusal:
+        print(refusal, file=sys.stderr)
+        return 1
     # The agent's config resolves its secret:// references as the entrypoint does.
     config = load_config(secret_provider_factory=secret_provider_for)
     llm = create_llm_provider(

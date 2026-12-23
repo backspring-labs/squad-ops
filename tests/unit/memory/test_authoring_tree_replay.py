@@ -515,3 +515,204 @@ def test_a_source_tree_replay_takes_no_other_experiments_options(
 
     assert says in capsys.readouterr().err
     assert wired.calls == []
+
+
+# --- a skills replay on a checkout's code and skills (SIP-0116 §17af, #3674) --------------------
+
+_CASES = """\
+# Skill cases `fixture-skills@1`
+cases:
+  - id: propose-a-chime
+    task_type: strategy.propose_increment
+    skillset: fixture-design
+    expect: {stop: "no scenario:"}
+  - id: propose-a-door
+    task_type: strategy.propose_increment
+    skillset: fixture-design
+    expect: {accepted: true}
+  - id: test-the-door
+    task_type: qa.test
+    skillset: fixture-qa
+    expect: {accepted: true}
+"""
+
+
+@pytest.fixture
+def skilled(monkeypatch, checkout, tmp_path):
+    """``main()`` on a skills replay, with the store and ``docker`` stood in: every command the
+    runner would run, and what it pipes to the entry point."""
+    held = tmp_path / "skill_replay_cases"
+    held.mkdir()
+    (held / "fixture-skills.yaml").write_text(_CASES)
+    commands: list[list[str]] = []
+    piped: list[dict] = []
+    answer = SimpleNamespace(returncode=0, stdout="", stderr="")
+    really = subprocess.run
+
+    def run(command, **kwargs):
+        if command[0] != "docker":
+            return really(command, **kwargs)
+        commands.append(command)
+        if "stdin" in kwargs:
+            piped.append(json.load(kwargs["stdin"]))
+            return answer
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    envelopes = [
+        {
+            **_envelope("env_s", "a proposal"),
+            "role": "strat",
+            "task_type": "strategy.propose_increment",
+        },
+        {**_envelope("env_q", "a suite"), "role": "qa", "task_type": "qa.test"},
+    ]
+    for envelope in envelopes:
+        envelope.setdefault("seam", "s")
+        envelope.setdefault("captured_at", "2026-12-08T01:00:00+00:00")
+    monkeypatch.setattr(runner, "_SKILL_CASES", held)
+    monkeypatch.setattr(runner, "_envelopes", lambda args: envelopes)
+    monkeypatch.setattr(runner, "_container_for", lambda role: f"squadops-{role}")
+    monkeypatch.setattr(runner, "_framework_sha", lambda container: "f" * 40)
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    argv = ["run_authoring_replay.py", "--experiment", "skill-v1", "--envelope", "env_s"]
+    argv += ["--envelope", "env_q", "--skill-cases", "fixture-skills@1", "--generations", "1"]
+    argv += ["--source-tree", str(checkout), "--records-dir", str(tmp_path / "records")]
+    return SimpleNamespace(
+        argv=argv,
+        commands=commands,
+        piped=piped,
+        answer=answer,
+        checkout=checkout,
+        directory=tmp_path / "records" / "skill-v1",
+    )
+
+
+def test_a_changed_skill_is_replayed_from_its_checkout_on_the_cases_named(skilled, monkeypatch):
+    """Bugs caught: the checkout accepted and never run, so the image's own skills are read as the
+    changed ones; the whole file run where one role's cases were asked for; and a tree left in the
+    agent's container."""
+    monkeypatch.setattr(sys, "argv", [*skilled.argv, "--case", "propose-a-door"])
+
+    assert runner.main() == 0
+
+    tree = "/tmp/replay-trees/skill-v1"
+    [payload] = skilled.piped
+    assert payload["source_tree"] == tree
+    assert [e["envelope_id"] for e in payload["cases"]] == ["env_s#propose-a-door"]
+    assert payload["arms"] == ["baseline", "skills"]
+    [entry_call] = [c for c in skilled.commands if "/tmp/authoring_replay.py" in c]
+    assert entry_call[:6] == ["docker", "exec", "-i", "-e", f"PYTHONPATH={tree}/src:{tree}"] + [
+        "squadops-strat"
+    ]
+    laid = [
+        c for c in skilled.commands if c[1] == "cp" and c[-1].startswith(f"squadops-strat:{tree}")
+    ]
+    assert [c[2] for c in laid] == [str(skilled.checkout / p) for p in ("src", "adapters")]
+    assert skilled.commands[-1] == ["docker", "exec", "squadops-strat", "rm", "-rf", tree]
+    assert not [c for c in skilled.commands if "squadops-qa" in " ".join(c)]
+    manifest = json.loads((skilled.directory / "manifest.json").read_text())
+    assert manifest["source_tree_git_sha"] == _git(skilled.checkout, "rev-parse", "HEAD")
+    assert [c["case"] for c in manifest["cases"]] == ["propose-a-door"]
+    assert manifest["rubric_sha256"] == hashlib.sha256(_CASES.encode()).hexdigest()
+
+
+def test_a_tree_the_entry_point_refused_ends_the_replay_and_is_taken_out(skilled, monkeypatch):
+    skilled.answer.returncode = 1
+    skilled.answer.stderr = "loaded /app/src/squadops, not the source tree laid at /tmp/x"
+    monkeypatch.setattr(sys, "argv", skilled.argv)
+
+    with pytest.raises(SystemExit, match="not the source tree laid at"):
+        runner.main()
+
+    assert skilled.commands[-1][-3:] == ["rm", "-rf", "/tmp/replay-trees/skill-v1"]
+    assert not (skilled.directory / "results.jsonl").exists()
+
+
+@pytest.mark.parametrize("ran_from", ["the tree", "another copy"])
+def test_the_entry_point_replays_a_tree_only_from_that_trees_own_code(tmp_path, ran_from):
+    """The entry point itself, as the container runs it. Bug caught: a tree the interpreter never
+    imported, whose cases the image's own skills then answer under the tree's commit."""
+    root = _DEV.parents[1]
+    tree = str(root) if ran_from == "the tree" else str(tmp_path)
+
+    done = subprocess.run(
+        [sys.executable, str(_DEV / "authoring_replay.py")],
+        input=json.dumps({"source_tree": tree}),
+        env={"PYTHONPATH": f"{root}/src:{root}", "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+    )
+
+    refused = f"loaded {root}/src/squadops, not the source tree laid at {tmp_path}"
+    assert (refused in done.stderr) is (ran_from == "another copy")
+    assert done.returncode == 1 and done.stdout == ""
+
+
+@pytest.mark.parametrize(
+    ("extra", "says"),
+    [
+        (["--prompts-only"], "a skills replay's no-model pass is --validity-only"),
+        (["--rubric", "lesson.x@1"], "--skill-cases is its own experiment"),
+        (["--case", "propose-a-lamp"], "propose-a-lamp: fixture-skills@1 holds no such case"),
+    ],
+)
+def test_a_skills_replay_on_a_checkout_refuses_what_it_cant_run(
+    skilled, monkeypatch, capsys, extra, says
+):
+    monkeypatch.setattr(sys, "argv", [*skilled.argv, *extra])
+
+    with pytest.raises(SystemExit) as stopped:
+        runner.main()
+
+    assert says in capsys.readouterr().err + str(stopped.value)
+    assert skilled.piped == [] and not skilled.directory.exists()
+
+
+def test_an_input_the_code_requires_is_given_to_a_capture_that_lacks_it(wired, monkeypatch):
+    """Entered at ``main()``. Bugs caught: an old capture's missing input given to one arm and not
+    the other; one the capture recorded written over; and a record that doesn't say it was given."""
+    given = [*wired.argv, "--add-input", 'launch.pages=["/a"]', "--add-input", "launch.unread=0"]
+    recorded = {"launch": {"pages": ["/b"], "scope": "x"}}
+    lacking = [
+        {**e, "inputs": {**e["inputs"], "launch": {"scope": "x"}}} for e in runner._envelopes(None)
+    ]
+    monkeypatch.setattr(runner, "_envelopes", lambda args: lacking)
+    monkeypatch.setattr(sys, "argv", given)
+
+    assert runner.main() == 0
+
+    launches = [case["inputs"]["launch"] for call in wired.calls for case in call["cases"]]
+    assert launches == [{"scope": "x", "pages": ["/a"], "unread": 0}] * 8
+    assert lacking[0]["inputs"]["launch"] == {"scope": "x"}
+    manifest = json.loads((wired.directory / "manifest.json").read_text())
+    assert manifest["added_inputs"] == {"launch.pages": ["/a"], "launch.unread": 0}
+    wired.calls.clear()
+
+    monkeypatch.setattr(runner, "_envelopes", lambda args: [{**lacking[0], "inputs": recorded}])
+    with pytest.raises(SystemExit, match="launch.pages: env_changed holds it already"):
+        runner.main()
+    monkeypatch.setattr(runner, "_envelopes", lambda args: [{**lacking[0], "inputs": {}}])
+    with pytest.raises(SystemExit, match="launch.pages: env_changed has no such place"):
+        runner.main()
+    assert wired.calls == []
+
+
+@pytest.mark.parametrize("given", ["launch.pages", "launch.pages=", "=1", "launch..pages=[]"])
+def test_an_added_input_that_isnt_a_path_and_a_value_is_refused(wired, monkeypatch, capsys, given):
+    monkeypatch.setattr(sys, "argv", [*wired.argv, "--add-input", given])
+
+    with pytest.raises(SystemExit):
+        runner.main()
+
+    assert "is not <path>=<json>" in capsys.readouterr().err
+    assert wired.calls == []
+
+
+def test_cases_are_named_only_for_a_skills_replay(wired, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", [*wired.argv, "--case", "propose-a-door"])
+
+    with pytest.raises(SystemExit):
+        runner.main()
+
+    assert "--case names cases of a --skill-cases file" in capsys.readouterr().err
+    assert wired.calls == []
