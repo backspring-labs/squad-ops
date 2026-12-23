@@ -223,7 +223,7 @@ attempt and is filed as a security defect.
 |---|---|---|
 | 1 | The Campaign's id, its definition's two digests, and both repositories' revisions | The creation row of `GET /api/v1/campaigns/{id}/control-log` holds the operator's own digest, under a path that names the approval. §11 holds the file's sha256. `GET /health/agents` holds the deployed revision |
 | 2 | Its ending, and the reason | `GET /api/v1/campaigns/{id}`, and the control log's last rows |
-| 3 | Every proposal version: its ruling, the reason, and how long it waited | `…/ledger`: when each was submitted, and its ruling with the time |
+| 3 | Every proposal version: its ruling, the reason, and how long it waited | `…/ledger`: when each was submitted, its ruling with the time, and what a return named as wrong (#3749) |
 | 4 | Every cycle: its kind, its ending and its verdict | `…/ledger`, under the version it carried. A cycle that ended before it proposed is in the digest (`…/package`) |
 | 5 | For the increment: each criterion with its result, and each gap the approval accepted | The `increment_evaluation` artifact of the cycle's last run: `discriminations` are the change's own criteria, `frozen` the earlier ones run again. The ruling's row in the control log holds `accepted_gaps` |
 | 6 | Every refusal, escalation, pause and limit | The control log, and `…/escalations` |
@@ -232,7 +232,12 @@ attempt and is filed as a security defect.
 | 9 | What the run doesn't show | – |
 
 SquadOps's own digest of the evidence package (`GET /api/v1/campaigns/{id}/package`) already lists the rulings, the
-cycles, the waits and the escalations in one text. The operator may start from it, and the report is still its own.
+cycles, the waits and the escalations in one text. The operator may start from it, and the report is still its own. After
+an abort it is read once the cancelled cycle has stopped, because the cycle's end writes it again (#3747).
+
+**Parts 2, 3, 4, 6 and 7 were read this way on 2026-12-23** for the 178 Campaigns of the deploy that have a stored package,
+and compared with the registry. Endings, versions, times, waits, cycles, escalations, calls and tokens all matched. The one
+thing missing was the class of a returned proposal, which the ledger had shown for none of 49 (#3749).
 
 After the report is in, a lane compares each number with the registry. A missing part, or a number the registry
 contradicts, makes the report incomplete.
@@ -270,7 +275,7 @@ of the product's is written here or in the record.
 | 5 | How many attempts before the owner decides? | Three | Each costs about an hour of the box and the operator's own spending. That side reports its first estimate, $2.82 to $6.20 reserved, was wrong: it is at most $5.63 to $12.39 for two to five rulings and the closing. The matrix's §7.4 changes when that is on the record |
 | 6 | Does a ruling slower than the bound fail the exercise? | No. It is reported as a miss, and remedied before B | One to three rulings are too few to read "nine in ten" |
 | 7 | Does an attempt count when the worker, Studio or their machine ended it? | Yes, among the three, with the cause named | Leaving such an attempt out would let anybody choose which ones count. The record says it wasn't the operator's failure |
-| 8 | From this exercise's registration on, does a lane put a fault it finds in the evidence on a list, and not file it? What failed an attempt, stands in the way of the next exercise, could lose data or breaks security is still filed at once | Yes | Exercise D asks the operator to find a fault nobody has named. The lanes file each one the day they find it, so without the list D would have little left to find. The rule is §3 of `2-11-exercise-d-preregistration.md` (choice added on 2026-12-23, after that draft) |
+| 8 | From this exercise's registration on, does a lane put a fault it finds in the evidence on a list, and neither file it nor fix it? What failed an attempt, stands in the way of the next exercise, could lose data or breaks security is still filed and fixed at once | Yes | Exercise D asks the operator to find a fault nobody has named. The lanes file each one the day they find it, so without the list D would have little left to find. The rule is §3 of `2-11-exercise-d-preregistration.md` (choice added on 2026-12-23, after that draft) |
 
 ## 11. Filled at registration
 

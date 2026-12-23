@@ -26,6 +26,7 @@ there reaches neither.
 | What holds an agent, when a run pauses with `focus_lease_conflict`? | the box lease's reading | 2 |
 | Is a worker attached, and to which place? | the worker readings | 2 |
 | What was the squad shown from memory? | exposures, lessons, snapshots | 2 |
+| Which skills was the squad given, word for word? | the cycle's record, and its artifacts | 2 |
 | What did an agent emit, parse and decide, line by line? | the agent's container log | 3 |
 | What did the runtime decide between tasks? | the runtime API's container log | 3 |
 | What did a play return, and which worker ran it? | the cycle's remote operations | 2 |
@@ -46,6 +47,7 @@ Each needs only the scope named. The triage role reads every row but the last tw
 | A run: status, failure reason, gate decisions, binding holds, halt | `GET …/cycles/{cycle}/runs`, `…/runs/{run}` | `cycles:read` |
 | A run's checkpoints | `GET …/runs/{run}/checkpoints` | `cycles:read` |
 | A run's artifacts and their bytes, each task's typed-check evaluation among them | `GET …/runs/{run}/artifacts`, `GET /api/v1/artifacts/{id}`, `…/{id}/download` | `cycles:read` |
+| Everything a cycle left, what no run of it wrote included: the text of each skill its squad was given (`skillset_content.json`), and the map of the place its proposal was shown (#3752) | `GET /api/v1/projects/{project}/cycles/{cycle}/artifacts` (`squadops artifacts list --project <project> --cycle <cycle>`) | `cycles:read` |
 | A file of the product at the integrated commit | `GET /api/v1/projects/{project}/source-file?path=` | `cycles:read` |
 | The Project's Development Configuration, baseline, derived profile, syncs and contributions | `GET /api/v1/projects/{project}/…` | `cycles:read` |
 | The squad profiles and request profiles as they are now, and the model registry. What a cycle ran under is on its own record: its squad profile's id and hash, never the agents (#3686), and its resolved request | `GET /api/v1/squad-profiles`, `/cycle-request-profiles`, `/models` | `cycles:read` |

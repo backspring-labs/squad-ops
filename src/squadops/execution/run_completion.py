@@ -512,8 +512,15 @@ class RunCompletion:
         Best-effort: called from finalize's try/except, failures are logged
         but never affect the run's terminal status.
         """
+        if self._cycle_registry is None:
+            raise RuntimeError(
+                "a run's report is read through the cycle registry, and none was given"
+            )
         # Fetch latest run state for gate decisions and artifact refs
         run = await self._cycle_registry.get_run(run_id)
+        if cycle is None:
+            # A run the box refused ends before its cycle is loaded (#3752).
+            cycle = await self._cycle_registry.get_cycle(cycle_id)
 
         content = build_run_report(
             cycle_id,
@@ -532,7 +539,7 @@ class RunCompletion:
         # outside of any task context (no TaskEnvelope).
         ref = ArtifactRef(
             artifact_id=f"art_{uuid4().hex[:12]}",
-            project_id=cycle.project_id if cycle else "unknown",
+            project_id=cycle.project_id,
             artifact_type="document",
             filename="run_report.md",
             content_hash=sha256(content_bytes).hexdigest(),

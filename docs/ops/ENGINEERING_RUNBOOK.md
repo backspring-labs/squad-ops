@@ -136,7 +136,9 @@ export PATH="$HOME/.local/bin:$PATH"
   `agents/instances/qa/npm-global-packages.txt` lists, skip without them, and CI runs them. Three tests don't follow this
   yet and fail: one without Docker, and two without Lune (#3706).
 
-**The integration suite on that clone** needs Docker, and ports 5432, 6379, 5672 and 15672 free:
+**The integration suite on that clone** needs Docker, and ports 5432, 6379, 5672 and 15672 free. On the deploy's own host
+those ports are the deploy's, so it isn't run there: read CI's `integration` job, which runs it on each push to a pull
+request that holds more than documents.
 
 ```bash
 export POSTGRES_TEST_PASSWORD=squadops-test SKIP_AGENT_CHECK=1 SQUADOPS_REQUIRE_SERVICES=1

@@ -288,6 +288,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **The identity provider's page no longer gives a command that deletes accounts.** Its import replaced a realm in use, with
   every client and account made by hand. Its export wrote the clients' secrets into the checkout. `keycloak-operations.md` is
   written again from a trial: what a realm holds, its backup, the way back, and a new signing key.
+- **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
+  the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
+  named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
+- **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
+  names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
+  49 returns since then showed none. A later `campaigns classify` still replaces it.
 - **An aborted Campaign's evidence package holds what its last cycle recorded as it stopped** (#3747, SIP-0109 §24fk). An abort
   wrote the package before the cycle it cancels had stopped, so the package had none of that cycle's tokens or model calls,
   and could name the plan's `accepted` as the verdict of a build that was rejected. The cycle's end now writes the package
