@@ -196,6 +196,8 @@ async def test_a_cycle_cancelled_at_a_gate_escalates_its_campaign_and_takes_no_r
     assert end.stopped_because is CycleStopReason.CYCLE_CANCELLED
     read = (await running.http.get(f"/api/v1/projects/{PROJECT}/cycles/{run.cycle_id}")).json()
     assert (read["status"], read["cancelled_by"]) == ("cancelled", "human:owner")
+    # Its failures are read and there were none, which isn't the same as never having looked.
+    assert await running.world.registry.get_failure_records(run.cycle_id) == ()
     assert await running.launched() == [run.cycle_id]
     assert ruled.status_code == 409
     stored = await running.world.registry.get_run(run.run_id)

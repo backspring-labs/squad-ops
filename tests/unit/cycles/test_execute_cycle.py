@@ -2708,7 +2708,8 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
 
         escapes = case == "its next run refused"
         with pytest.raises(IllegalStateTransitionError) if escapes else contextlib.nullcontext():
-            await executor.execute_cycle("cyc_001", "run_001")
+            # A wait that doesn't end is the first bug above: it fails here, never hangs the suite.
+            await asyncio.wait_for(executor.execute_cycle("cyc_001", "run_001"), timeout=20)
 
         recorded = [c.args[0] for c in mock_registry.record_cycle_end.await_args_list]
         if cancel_recorded and escapes:
