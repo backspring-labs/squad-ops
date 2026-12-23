@@ -499,15 +499,13 @@ class AgentRunner:
         )
         from adapters.tools.factory import create_filesystem_provider
 
-        # Create LLM adapter. The model is the instance's (instances.yaml), else the config's
-        # (SQUADOPS__LLM__MODEL). #1991: an ``LLM_MODEL`` override sat between them, set by
-        # nothing in the repository and invisible to the deploy record; it is gone.
-        llm_model = self._llm_model or config.llm.model
-        if not llm_model:
-            raise ValueError(
-                f"No LLM model configured for agent '{self.agent_id}'. "
-                "Set model in instances.yaml or config.llm.model (SQUADOPS__LLM__MODEL)"
-            )
+        # Create LLM adapter. The model is the deploy's (SQUADOPS__LLM__MODEL) when it sets one, else
+        # the instance's (instances.yaml). An engine's overlay sets it with the provider, the URL and
+        # the key, because an engine answers to its own names: the instance's is Ollama's, which
+        # TensorFold refuses, so every chat turn failed there (#3680). #1991: an ``LLM_MODEL``
+        # override sat between them, set by nothing in the repository and invisible to the deploy
+        # record; it is gone.
+        llm_model = config.llm.model or self._llm_model
         # #930: this is the adapter's FALLBACK, not the model the agent will use. Cycle
         # tasks carry a model from the squad profile and every handler resolves
         # `agent_model or context.ports.llm.default_model`, so the profile wins and this
@@ -1033,7 +1031,7 @@ class AgentRunner:
                         agent_role=self.role,
                     )
                     record = build_generation_record(
-                        model=self._llm_model,
+                        model=self.system.ports.llm.default_model,
                         prompt_text=full_prompt,
                         response_text=response_text,
                         latency_ms=latency_ms,

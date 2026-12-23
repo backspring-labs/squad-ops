@@ -362,12 +362,15 @@ class HealthChecker:
         state = await self._runtime_state.get_state(agent_id)
         if state is None:
             return None
+        activity = await self.get_current_activity(agent_id)
         return {
             "agent_id": state.agent_id,
             "mode": state.mode,
             "runtime_status": state.runtime_status,
             "focus": state.focus,
-            "current_runtime_activity_id": state.current_runtime_activity_id,
+            # Read from the activities' own table (#3682). Nothing writes the state row's column
+            # after its default, so an agent running a task read as idle.
+            "current_runtime_activity_id": activity["runtime_activity_id"] if activity else None,
             "interruptibility": state.interruptibility,
             "last_heartbeat_at": (
                 state.last_heartbeat_at.isoformat() if state.last_heartbeat_at else None
