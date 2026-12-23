@@ -4,7 +4,7 @@
 
 ### Python Version Requirements
 
-SquadOps requires **Python 3.11 or higher**. Production containers run Python 3.11, but **local development and CI standardize on Python 3.12** — the pinned test constraints (`ci-constraints.txt`) require 3.12, so use 3.12 locally to reproduce the CI gate.
+SquadOps requires **Python 3.12** (`requires-python = ">=3.12"` in `pyproject.toml`). The containers, CI and local development all run 3.12, and the pinned test constraints (`ci-constraints.txt`) require it, so use 3.12 locally to reproduce the CI gate.
 
 ### Setting Up Python with pyenv (Recommended)
 
