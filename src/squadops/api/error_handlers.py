@@ -12,8 +12,12 @@ status — is unchanged. A test that mounts a router on its own app calls
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+from starlette.responses import Response
 
+from squadops.api.errors import note_refusal
 from squadops.api.routes.campaigns.errors import campaign_error_envelope
 from squadops.api.routes.chat.errors import chat_error_envelope
 from squadops.api.routes.cycles.errors import cycle_error_envelope
@@ -22,19 +26,33 @@ from squadops.comms.models import ChatError
 from squadops.cycles.models import CycleError
 
 
-async def cycle_error_to_response(request: Request, exc: CycleError) -> JSONResponse:
-    status, detail = cycle_error_envelope(exc)
+def _answer(request: Request, status: int, detail: dict) -> JSONResponse:
+    _note_code(request, status, detail)
     return JSONResponse(status_code=status, content={"detail": detail})
+
+
+def _note_code(request: Request, status: int, detail: object) -> None:
+    """A refusal's code, for the audit. Its message can quote the request, so it isn't kept."""
+    if status == 403 and isinstance(detail, dict) and "error" in detail:
+        note_refusal(request, detail["error"]["code"])
+
+
+async def cycle_error_to_response(request: Request, exc: CycleError) -> JSONResponse:
+    return _answer(request, *cycle_error_envelope(exc))
 
 
 async def campaign_error_to_response(request: Request, exc: CampaignError) -> JSONResponse:
-    status, detail = campaign_error_envelope(exc)
-    return JSONResponse(status_code=status, content={"detail": detail})
+    return _answer(request, *campaign_error_envelope(exc))
 
 
 async def chat_error_to_response(request: Request, exc: ChatError) -> JSONResponse:
-    status, detail = chat_error_envelope(exc)
-    return JSONResponse(status_code=status, content={"detail": detail})
+    return _answer(request, *chat_error_envelope(exc))
+
+
+async def http_error_to_response(request: Request, exc: HTTPException) -> Response:
+    """FastAPI's own answer, unchanged."""
+    _note_code(request, exc.status_code, exc.detail)
+    return await http_exception_handler(request, exc)
 
 
 def register_domain_error_handlers(app: FastAPI) -> FastAPI:
@@ -42,4 +60,5 @@ def register_domain_error_handlers(app: FastAPI) -> FastAPI:
     app.add_exception_handler(CycleError, cycle_error_to_response)
     app.add_exception_handler(ChatError, chat_error_to_response)
     app.add_exception_handler(CampaignError, campaign_error_to_response)  # SIP-0109
+    app.exception_handler(HTTPException)(http_error_to_response)  # #3665
     return app

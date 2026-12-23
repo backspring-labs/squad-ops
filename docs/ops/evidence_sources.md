@@ -27,6 +27,7 @@ the box or on the worker's host today, and section 4 says what would close that.
 | What did the runtime decide between tasks? | the runtime API's container log | 3 |
 | What did a play return, and which worker ran it? | the cycle's remote operations | 2 |
 | What happened on the worker's host? | the worker's own log | 3 |
+| Which identity asked for something it may not have? | the security audit | 3 |
 | What prompt did a model get? | the LLM observability service | 3 |
 | What did a task log as it ran? | the workflow server's task logs | 3 |
 | What did a verification set, an engine switch or a recovery diagnostic record? | the records under `var/` | 3 |
@@ -79,6 +80,7 @@ token also carries a role that implements is refused, and so is one that acted i
 | The runtime API's container log: repair targets, refunds, patch verification, retries | the container, until the next rebuild | `docker logs squadops-runtime-api` on the box |
 | Each container's log for one cycle's window, kept past a rebuild | `var/campaigns/<campaign>/logs/<cycle>/` | `scripts/dev/campaign_log_archive.py` writes it; a shell reads it |
 | The worker's own log | the worker's host | `STUDIO_WORKER_RUNBOOK.md` |
+| The security audit: each token accepted or rejected, and each caller refused for what it may not do (`auth.access_denied`: who, the method and path, and the missing scope or the refusal's code) | `data/audit/runtime-api.jsonl` on the box | a shell reads it, one JSON record a line |
 | The prompt a model was given | the LLM observability service, on the box | its own API and keys; the stored prompt is capped at 10,000 characters |
 | A task's log lines as it ran | the workflow server, on the box | its own UI and API (SIP-0087). Both need `SQUADOPS_PREFECT_API_KEY` from `.env` (#3642): a browser asks for it as the password, with any user name, and the API takes it as a bearer token |
 | Verification-set rolls, shakeouts, windows and chains | `var/verification_sets/` | the driver writes them; a shell reads them |
