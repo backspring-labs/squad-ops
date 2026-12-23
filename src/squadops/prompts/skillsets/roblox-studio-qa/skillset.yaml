@@ -1,7 +1,7 @@
 api_version: squadops.skillset/v1
 skillset:
   id: roblox-studio-qa
-  version: 2
+  version: 3
   description: Writes a Roblox game's headless Luau tests for the product's own runner, and plays its frozen scenarios in Studio on the worker
   roles: [qa]
   platform: {id: roblox, variants: [studio-place]}
