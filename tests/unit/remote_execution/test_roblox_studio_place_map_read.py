@@ -23,9 +23,10 @@ from squadops.remote_execution.place_map import (
     PlaceMap,
     PlaceStates,
     assembled_map,
+    place_findings,
     state_from_evidence,
 )
-from squadops.remote_execution.scenario import frozen_scenario
+from squadops.remote_execution.scenario import frozen_scenario, read_declaration
 from squadops.remote_execution.wire import request_from_wire, request_to_wire
 from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
     PLAY_BUTTON,
@@ -184,19 +185,89 @@ async def test_a_state_read_assembles_into_a_map_the_seam_reads(tmp_path):
     that ran writes no map."""
     world = _played(tmp_path)
     result = await _runner(world).run(_state_request(0))
+    held = _held(result)
 
     document = assembled_map(
         reader=VOCABULARY.reader,
         baseline_tree="f" * 64,
         provenance={"place_baseline": result.ran_with["place_baseline"]},
-        enumerates=("attribute", "value"),
-        controls=("click_gui",),
-        reads=[("start", None, [], _held(result))],
+        enumerates=held["enumerates"],
+        controls=held["controls"],
+        reads_as=held["reads_as"],
+        reads=[("start", None, [], held)],
     )
 
     place_map = PlaceMap.from_document(document)
     assert [s.state_id for s in place_map.states] == ["start"]
     assert {i.path for i in place_map.states[0].instances} >= {PLAY_BUTTON, "Workspace.Door"}
+    assert (place_map.enumerates, place_map.controls) == (
+        frozenset({"attribute", "value"}),
+        frozenset({"click_gui"}),
+    )
+
+
+async def test_the_workers_state_read_says_what_reads_a_labels_text_and_the_seam_holds_it(
+    tmp_path,
+):
+    """#3480 part 2 (SIP-0117 R5.61), entered at ``RobloxStudioRunner.run`` and read by the
+    check the proposal seam runs. The 2026-12-06 proposal asked a panel for its text. Bugs
+    caught: the worker's read leaving its declaration out, or writing it in a shape the map's
+    reader refuses; the check not reading the Studio reader's own vocabulary, so a panel's text
+    passes the seam and a label's own is refused."""
+    panel, label = "@player.PlayerGui.HUD.Panel", "@player.PlayerGui.HUD.Panel.Gold"
+    world = _played(
+        tmp_path,
+        play={
+            "client": {
+                "@player": {"properties": {"Character": "Workspace.PlayerOne", "Name": "PlayerOne",
+                                           "DisplayName": "PlayerOne"}},
+                PLAY_BUTTON: {"class": "TextButton", "gui": {"visible": True}, "actionable": True},
+                panel: {"class": "Frame", "gui": {"visible": True}},
+                label: {"class": "TextLabel", "gui": {"visible": True},
+                        "properties": {"Text": "15 / 100"}},
+            },
+            "server": {"Workspace.Door": {"class": "Part", "properties": {"CanCollide": True}}},
+        },
+    )  # fmt: skip
+    result = await _runner(world).run(_state_request(1))
+    assert result.status is OperationStatus.COMPLETED, result.reason
+    held = _held(result)
+    place_map = PlaceMap.from_document(
+        assembled_map(
+            reader=VOCABULARY.reader,
+            baseline_tree="f" * 64,
+            provenance={},
+            enumerates=held["enumerates"],
+            controls=held["controls"],
+            reads_as=held["reads_as"],
+            reads=[("start", None, [], held)],
+        )
+    )
+
+    def reads_text_of(path: str):
+        observe = {"kind": "gui_state", "path": path, "state": "text", "context": "client"}
+        return read_declaration(
+            {
+                "schema": "squadops.scenario/1",
+                "scenario_id": "C-1",
+                "reader": VOCABULARY.reader,
+                "setup": [],
+                "steps": [],
+                "assertions": [
+                    {"id": "gold", "observe": observe, "expect": {"op": "equals", "value": "16 / 100"}}
+                ],
+                "named_assertion": "gold",
+            },
+            VOCABULARY,
+        )  # fmt: skip
+
+    [refused] = place_findings(reads_text_of(panel), place_map)
+    assert refused.kind == "unmapped"
+    assert refused.detail.endswith(
+        "which the map holds as Frame, and the proposal doesn't add one. Under it, this holds "
+        f"one: {label}."
+    )
+    assert place_findings(reads_text_of(label), place_map) == []
 
 
 async def test_a_play_of_a_scenario_reads_no_map(tmp_path):

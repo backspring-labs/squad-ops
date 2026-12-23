@@ -8,7 +8,8 @@ proposal is given the place's map of the tree it changes:
   start of a play and nothing past it, and the provider's own start of a play is its condition.
 - **A stored map** is reused when it was read on the same tree, from the same states, by a worker
   with the same tools: its key is (project, tree, the states' digest, the serving worker's tool
-  digest). Undeclared states key as ``start-only/1``. Anything else is read again.
+  digest). Undeclared states key as ``start-only/1``. Anything else is read again, and so is a
+  stored map the map's rules no longer read (one stored before a rule, #3480).
 - **Each state is read** by the runtime's own remote-execution port, as a baseline's scenario is
   (``ScenarioRuns``), owned by the cycle and its Campaign. A read that doesn't complete, or whose
   reading didn't hold after its route, fails the run as infrastructure, never the squad's work:
@@ -21,6 +22,7 @@ proposal is given the place's map of the tree it changes:
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -46,6 +48,7 @@ from squadops.remote_execution.place_map import (
     START,
     START_ONLY,
     STARTED_BY,
+    PlaceMap,
     PlaceMapError,
     PlaceStates,
     assembled_map,
@@ -58,6 +61,8 @@ from squadops.remote_execution.scenario import (
     staged_revision,
 )
 from squadops.remote_execution.workers import OperationOwner, ServedOperation
+
+logger = logging.getLogger(__name__)
 
 PLACE_MAP_ARTIFACT_TYPE = "place_map"
 PLACE_MAP_FILENAME = "place_map.json"
@@ -153,13 +158,25 @@ async def _serving_tools(worker_registry: Any, provider: str, operation: str) ->
 
 
 async def _cached(vault: Any, project_id: str, key: Mapping[str, str]) -> dict | None:
+    """The newest stored map of ``key`` that the map's rules read today, or ``None``. A map is
+    read back before it is stored, so a stored one the rules refuse was stored before one of
+    them (#3480: the reader's ``reads_as``). It isn't reused, and the place is read again."""
     refs = await vault.list_artifacts(project_id=project_id, artifact_type=PLACE_MAP_ARTIFACT_TYPE)
     for ref in sorted(refs, key=lambda r: r.created_at, reverse=True):
         if all((ref.metadata or {}).get(k) == v for k, v in key.items()):
             _ref, content = await retrieve_recorded(
                 vault, ref.artifact_id, what="the place's stored map"
             )
-            return json.loads(content)
+            document = json.loads(content)
+            try:
+                PlaceMap.from_document(document)
+            except PlaceMapError as e:
+                # Said aloud: the read that follows costs a play of each state.
+                logger.warning(
+                    "place_map_stored_before_a_rule artifact=%s reason=%s", ref.artifact_id, e
+                )
+                continue
+            return document
     return None
 
 
@@ -226,9 +243,11 @@ async def _read(
                     "read_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 },
             },  # fmt: skip
-            # The reader says which kinds its read lists whole and which actions act on a control.
+            # The reader says which kinds its read lists whole, which actions act on a control,
+            # and which observation reads a value listed under another (#3480).
             enumerates=_declared(reads, "enumerates"),
             controls=_declared(reads, "controls"),
+            reads_as=_declared_reads_as(reads),
             reads=reads,
         )
     except PlaceMapError as e:
@@ -246,6 +265,20 @@ def _declared(reads: list, key: str) -> list[str]:
             terminal=_INFRASTRUCTURE,
         )
     return list(next(iter(said)))
+
+
+def _declared_reads_as(reads: list) -> list:
+    """What every state read declares as ``reads_as``, in the reader's own order, or
+    ``_ExecutionError`` as infrastructure when two reads disagree. Its entries are read strictly
+    when the map is assembled."""
+    said = {canonical_json(held["reads_as"]) for *_rest, held in reads}
+    if len(said) != 1:
+        raise _ExecutionError(
+            f"the place's state reads disagree on reads_as ({sorted(said)}), so they weren't one "
+            "reader's",
+            terminal=_INFRASTRUCTURE,
+        )
+    return json.loads(next(iter(said)))
 
 
 def _state_read(

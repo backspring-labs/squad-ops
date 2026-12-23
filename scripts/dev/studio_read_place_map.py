@@ -151,6 +151,7 @@ async def read_map(repo: Path, states_file: Path) -> tuple[dict, list[str]]:
             provenance={k: v for k, v in provenance.items() if v},
             enumerates=reads[0][3]["enumerates"],
             controls=reads[0][3]["controls"],
+            reads_as=reads[0][3]["reads_as"],
             reads=reads,
         )
     except PlaceMapError as e:
