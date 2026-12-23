@@ -498,6 +498,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
   read memory's budget as nothing and hold the repair. The count and the handler's rendering now read one property,
   `TaskType.repairs_qa_suite`.
+- **The doctor says when it couldn't ask Ollama, and no longer calls its models missing** (#3545). The Spark serves on
+  TensorFold with Ollama stopped on purpose, and there every run failed three models as "not found" and said to pull
+  them. It now warns that they weren't read. Where Ollama is the engine that serves, no answer is one failure that says
+  so. A pull it suggests is one the machine can run: a Spark set up from nothing has `ollama` only in its container.
+  `docs/ops/host_reboot.md` now covers a stop nobody planned, from the one that met a running cycle (2026-11-05).
 - **The doctor reads the box's disk floor** (#3581). `/health/host` reported the Spark under its 150 GB floor and
   nothing read it. `squadops doctor local-spark --check disk` now fails under the floor and names the directories
   that hold the space, largest first: the ones the weekly Docker reclaim never touches. A launch isn't refused
