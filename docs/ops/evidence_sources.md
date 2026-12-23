@@ -54,7 +54,7 @@ Each needs only the scope named. The triage role reads every row but the last tw
 | A Campaign and its control log | `GET /api/v1/campaigns/{campaign}`, `…/control-log` | `campaigns:read` |
 | A Campaign's proposal ledger, escalations, backlog and assessments | `GET /api/v1/campaigns/{campaign}/ledger`, `/escalations`, `/backlog`, `/assessments` | `campaigns:read` |
 | A Campaign's model use so far, by task type and by cycle, naming each run it has no record of | `GET /api/v1/campaigns/{campaign}/model-use` | `campaigns:read` |
-| A Campaign's evidence package: its identity and digest | `GET /api/v1/campaigns/{campaign}/package` | `campaigns:read` |
+| A Campaign's evidence package: its identity and digest. After an abort, read it once the cancelled cycle has stopped: its end writes the package again | `GET /api/v1/campaigns/{campaign}/package` | `campaigns:read` |
 | The intervention ledger | `GET /api/v1/intervention-ledgers/{campaign}` | `campaigns:read` |
 | The box lease, its last handovers, and each agent held now, with the run that holds it: its cycle and its status. A run that has ended should hold none, and cancelling its cycle frees them | `GET /api/v1/box/lease` (`squadops box lease show`) | `campaigns:read` |
 | Lessons, observations, a run's exposures, a unit's snapshot | `GET /api/v1/projects/{project}/lessons`, `/observations`, `/exposures?run_id=`, `/snapshots/…` | `memory:read` |
