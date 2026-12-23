@@ -195,7 +195,7 @@ file has the ruler look for (SIP-0109 §24ej), and `increment_review.md` reads e
 | 3 | The owner's play | The owner ruled no gate, on the runtime or in the operator's chat (§6). They play the accepted result, and say for each increment whether it is useful and whether the game still plays | The owner's own words, recorded as given |
 | 4 | No lane acted | As reading 3 of exercise A | The same sources |
 | 5 | The engine served this Campaign alone (row 22) | One request from another client of the operator's, sent on purpose at a time fixed before the start, is refused. The engine's own counts name the squad and nobody else: the operator's rulings are made by models outside the box, and its two roles that use the engine are stopped (reported) | The Campaign's record (#3541), which counts a refusal without a name. The operator's record, for the request's time and its 401 |
-| 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from. Why a running worker reads offline is outside this reading until a route serves it (§2). What a container's log adds is the reviewing side's to say (§9, choice 9) | The operator's record |
+| 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from. Why a running worker reads offline is outside this reading until a route serves it (§2). So is what only a container's log would show, unless choice 9 of §9 gives the operator a reader for it | The operator's record |
 | 7 | The closing report | As reading 6 of exercise A | The report, then the registry |
 
 **Every failure is attributed, one by one,** to the framework, the squad, the supervisor, the evaluation environment or the
@@ -217,7 +217,7 @@ each consumed, and every intervention by who made it. Plays that didn't run are 
 | 6 | Who plays the result? | The owner | As they ruled for 2.10 on 2026-12-06 |
 | 7 | Does an attempt count when the worker, Studio or their machine ended it? | Yes, with the cause named | As exercise A's seventh choice |
 | 8 | Is there a sitting, with a person at the machine? | No | As they ruled on 2026-12-07 |
-| 9 | Who reads a container's log when a diagnosis needs one? | The operator's reviewing side, which acted in nothing. It gives whoever supervises its own words on it, and never the log | They approved these reads for the reviewing role alone (2026-12-22), and the route refuses whoever acted in the Campaign |
+| 9 | Who reads a container's log when a diagnosis needs one? | Nobody in C, unless a rehearsal shows a diagnosis that needed one. Then the operator is given a reader that neither rules nor implements, before the counted run | They approved these reads for the reviewing role alone (2026-12-22), and the route refuses whoever acted in the Campaign. On the operator's side that right will be a program's, and the role that reviews also checks each ruling, so nobody there could read a log and answer from it today (reported). The owner could read it themselves, and then the matrix's row 6 stays open |
 
 ## 10. Filled at registration
 
