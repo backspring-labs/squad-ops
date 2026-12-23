@@ -789,6 +789,13 @@ reason stands. Two things follow for B's pre-registration:
 people takes longest to prepare: two goal sets, a held-out set for each by somebody who is no lane, and three play
 windows.
 
+**D's first draft** is `verification-sets/2-11-exercise-d-preregistration.md`, written on the same day. One of its choices
+has to be made before exercise A starts: the lanes file every fault the day they find it, so D would have little left to
+find. It proposes that a lane lists, and doesn't file, what it finds in the evidence of A, B and C (its §3).
+
+**The final demonstration's first draft** is `verification-sets/2-11-final-demonstration-preregistration.md`, of the same
+day. It is exercise A's counted Campaign again, on the revision that is handed over, with nothing prepared by a lane.
+
 ### 7.4 Item 6, the SquadOps half: what the commissioning asks of the box and of a supervisor
 
 **What costs money, and what doesn't.**

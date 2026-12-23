@@ -52,7 +52,7 @@
 
 ### Services
 - **Runtime API** – FastAPI service with cycle execution, auth middleware, and Postgres migrations (SIP-0048)
-- **CLI** – Typer-based CLI for cycle management (`squadops cycles create/show/list/gate`) (SIP-0065)
+- **CLI** – Typer-based CLI for cycle management (`squadops cycles create/show/list`, `squadops runs gate`) (SIP-0065)
 - **PostgreSQL** – Cycle registry, task logging, and state persistence
 - **Redis** – Caching and performance optimization
 - **RabbitMQ** – Inter-agent message queue

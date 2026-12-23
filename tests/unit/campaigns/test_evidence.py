@@ -6,6 +6,7 @@ call — where a rejected calibration closes the campaign, and reads the vault a
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -138,6 +139,56 @@ async def test_a_closed_campaign_leaves_its_package_and_digest_once(closed):
     assert [c["cycle_id"] for c in doc["cycles"]] == ["cyc_cal"]
     assert doc["cycles"][0]["decision"]["row"] == 2  # a rejected calibration stops the campaign
     assert all(r.artifact_type == EVIDENCE_ARTIFACT_TYPE for r, _ in vault.stored.values())
+
+
+async def test_the_last_package_stored_is_the_one_that_read_the_records_last(closed):
+    """§24fk: an abort's package and the one its cancelled cycle's end writes come seconds apart,
+    and the latest stored is the one read. Bug caught: the first, slow to read its records, stored
+    after the second, so the Campaign's package is the one without the cycle's last records."""
+    progress, _campaigns, vault = closed
+    slow, release = asyncio.Event(), asyncio.Event()
+
+    async def before(_cycle_id):
+        slow.set()
+        await release.wait()
+        return {"read": "before the cycle stopped"}
+
+    progress._assess = before
+    first = asyncio.create_task(progress.materialize_package(CID))
+    await slow.wait()
+    progress._assess = AsyncMock(return_value={"read": "after it stopped"})
+    second = asyncio.create_task(progress.materialize_package(CID))
+    for _ in range(50):  # the second has every chance to finish first
+        await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(first, second)
+
+    packages = [json.loads(c) for r, c in vault.stored.values() if r.metadata["part"] == "package"]
+    assert [doc["cycles"][0]["assessment"] for doc in packages[1:]] == [
+        {"read": "before the cycle stopped"},
+        {"read": "after it stopped"},
+    ]
+
+
+async def test_a_package_that_cant_be_written_leaves_the_decision_as_it_was_taken(closed, caplog):
+    """§24fk: the close is committed whatever happens to its package. Bugs caught: the failure
+    raised out of the hearing, which the completion boundary logs as the Campaign's; or lost, with
+    nothing that says the package is missing."""
+    progress, campaigns, vault = closed
+    rows, stored = await campaigns.control_log(CID), len(vault.stored)
+    progress._assess = AsyncMock(return_value={"read": "a later record"})
+    vault.store = AsyncMock(side_effect=OSError("no space left"))
+    [cycle] = await progress._cycles.list_cycles("group_run")
+    [run] = await progress._cycles.list_runs(cycle.cycle_id)
+
+    with caplog.at_level("ERROR", logger="squadops.campaigns.progress"):
+        assert await progress.cycle_ended(cycle, run, CycleStopReason.RUN_CANCELLED) is None
+
+    assert [(r.getMessage(), r.campaign_id) for r in caplog.records] == [
+        ("campaign_package_not_materialized", CID)
+    ]
+    assert await campaigns.control_log(CID) == rows
+    assert len(vault.stored) == stored
 
 
 async def test_the_package_carries_each_runs_revision_forms_from_its_persisted_summary(closed):
@@ -408,6 +459,32 @@ def test_the_digest_says_what_each_increment_shipped_and_how_each_proposal_was_r
         "- `prop_a9de76329e08` v1: approved\n"
         "- `prop_af32087c5b6e` v1: approved\n"
     ) in text
+
+
+@pytest.mark.parametrize(
+    ("carried", "said"),
+    [
+        ({"classification": "criteria_not_checkable"}, "classified `criteria_not_checkable`"),
+        (
+            {"classification": "unclassified", "classification_rationale": "none fits"},
+            "unclassified",
+        ),
+    ],
+)
+def test_the_digest_names_the_class_a_returning_ruling_carried(carried, said):
+    """#3749, from a real package whose ruling is given what every return has carried since §24bi.
+    Bug caught: the digest reading a class from ``classify`` rows alone, which nobody writes now, so
+    no returned proposal shows one."""
+    doc = _real_package()
+    returned = next(r for r in doc["control_log"] if r["binding"].get("version") == 1
+                    and r["operation"] == "rule")  # fmt: skip
+    returned["binding"] = {**returned["binding"], **carried}
+    doc["control_log"] = [r for r in doc["control_log"] if r["operation"] != "classify"]
+
+    text = digest(doc)
+
+    assert f"- `prop_450986544201` v1: returned_for_revision; {said}\n" in text
+    assert "- `prop_450986544201` v2: approved\n" in text
 
 
 def test_a_version_at_the_gate_with_no_ruling_reads_as_waiting():

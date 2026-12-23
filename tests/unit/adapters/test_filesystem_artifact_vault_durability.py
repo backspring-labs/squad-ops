@@ -160,6 +160,22 @@ async def test_content_that_isnt_what_its_metadata_records_is_unreadable(tmp_pat
         await vault.retrieve(ref.artifact_id)
 
 
+async def test_an_id_names_one_artifact(tmp_path):
+    """Bug caught: a second artifact stored under an id already taken. Every read is by id alone, so
+    the first was answered with the second's content and nothing said so. The same artifact stored
+    again is a rewrite, as a resumed run makes."""
+    vault = FilesystemArtifactVault(base_dir=tmp_path)
+    await vault.store(_ref(1, "run_1", aid="art_shared"), b"first")
+
+    with pytest.raises(ValueError, match="'art_shared' already names proj/cyc_1/run_1/art_shared"):
+        await vault.store(_ref(1, "run_2", aid="art_shared"), b"second")
+
+    assert (await vault.retrieve("art_shared"))[1] == b"first"
+    assert [r.run_id for r in await vault.list_artifacts()] == ["run_1"]
+    await vault.store(_ref(1, "run_1", aid="art_shared"), b"again")
+    assert (await vault.retrieve("art_shared"))[1] == b"again"
+
+
 async def test_an_unreadable_index_is_rebuilt_and_an_unreadable_baselines_file_refuses(tmp_path):
     """Bug caught: an empty index after a power loss failing every lookup, though the tree holds
     every id; or an empty baselines file read as "no baseline"."""
