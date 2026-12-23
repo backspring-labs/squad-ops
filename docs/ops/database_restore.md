@@ -163,9 +163,11 @@ docker logs squadops-runtime-api 2>&1 | grep -E 'Applied migration|Failed to app
   `alter database squadops rename to squadops_restored_<stamp>` and
   `alter database squadops_before_restore_<stamp> rename to squadops`, and start them again.
 - **The kept database is dropped on the owner's word,** once the restore is accepted, and after it is dumped:
-  `docker exec squadops-postgres pg_dump -U squadops -d squadops_before_restore_<stamp> -Fc --no-owner >
-  ~/squadops-backups/before-restore-<stamp>.dump`. Section 6's record survives in that dump, and the nightly
+  `( umask 077; docker exec squadops-postgres pg_dump -U squadops -d squadops_before_restore_<stamp> -Fc --no-owner >
+  ~/squadops-backups/before-restore-<stamp>.dump )`. Section 6's record survives in that dump, and the nightly
   prune leaves it alone, since the prune deletes only `squadops-*.dump` files.
+- **A dump is for the deploy's account alone.** It holds what the routes withhold, a held-out scenario's steps among it.
+  `umask 077` lets no other account on the box read the file.
 
 ## 9. A rehearsal, and the two so far
 
