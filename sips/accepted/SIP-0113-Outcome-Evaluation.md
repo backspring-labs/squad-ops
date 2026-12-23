@@ -2888,7 +2888,7 @@ can't carry a step's values.
 **Who ruled.** The supervisor filed #2793 and assigned the fix. The field's shape, the bounds and the package's key are
 the implementer's choices, for the outside review.
 
-### 10af. The engine's and the model's identity are experiment inputs: ruled, not yet built (2026-11-29, §4.6; SIP-0111 §9m, §9o; #3340; the owner's ruling of the 2.10 plan's D8)
+### 10af. The engine's and the model's identity are experiment inputs: ruled, and built by #3340 (2026-11-29, §4.6; SIP-0111 §9m, §9o; #3340; the owner's ruling of the 2.10 plan's D8)
 
 **What changed.** §4.6 names one experiment input when units are compared: each unit's pinned project-instruction set.
 It now names the inference behind each unit too:
@@ -2913,10 +2913,9 @@ whose effective configuration differs aren't compared as one arm.
 **Who ruled.** The owner, adopting the 2.10 plan's D8 as the Spark recommended, on 2026-11-29: "Adopt with your
 recommendations".
 
-**Not yet built.** #3340 builds it before Phase 0's isolation work (the 2.10 plan's §0.2, package 0B). Its PR records
-what was built, beside this ruling.
+**Built before Phase 0's isolation work** (the 2.10 plan's §0.2, package 0B), in two parts.
 
-**Built so far (2026-11-30, part 1 of #3340):** the deploy record names the engine as it runs:
+**Part 1 (2026-11-30):** the deploy record names the engine as it runs:
 - its image and its whole command line;
 - the recipe whose command line and image are exactly those, and that recipe file's digest;
 - the ids the engine lists.
@@ -2926,7 +2925,7 @@ nothing else does), so **the container's command line is the effective configura
 checks the running command line exactly against the recipe's, and the deploy check calls a record stale when the
 running engine isn't the recorded one.
 
-**Built in part 2 (2026-11-30), which completes #3340:**
+**Part 2 (2026-11-30), which completes #3340:**
 - **Each replay arm records the engine's identity at its start** in its manifest, read from the container. An arm is
   refused when the engine isn't serving the recipe file its `--recipe` names, compared by digest.
 - **`engine_arms` names both arms' identities in a reading,** and refuses a streams reading of two arms on different

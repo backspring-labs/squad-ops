@@ -13,7 +13,8 @@ models and decisions around them, and `adapters/` implements the ports against r
 
 - **Only the composition roots import `adapters.*`** (#154, `test_forbidden_imports.py`): the runtime
   API's wiring (`squadops.api.runtime`), the agent container's (`squadops.agents.entrypoint`), the
-  sandbox service's (`squadops.sandbox.main`) and the bootstrap package (`squadops.bootstrap`). Every
+  sandbox service's (`squadops.sandbox.main`), the remote worker's
+  (`squadops.remote_execution.worker_main`) and the bootstrap package (`squadops.bootstrap`). Every
   other domain module receives its ports by injection. `docs/architecture/composition-roots.md` is
   the full standard: a root delegates each binding to the adapter package's factory, with typed
   configuration and a required selector.
@@ -69,8 +70,9 @@ Task contracts and their handlers: the per-task-type handlers the agents run, ty
 qa suite's fill merge (`verification_scaffold_fill`, which opens SIP-0107's revision transaction and
 so stays beside the handlers rather than in `squadops.stacks`), the context-assembly
 contracts that decide what each task is handed (with the supply of Cross-Cycle Memory's approved
-lessons to the four authoring seams they declare, `lesson_supply`), and the workload runner. "Capability" here means a
-task contract, keyed by `task_type` (#922); the package keeps the name (PORTFOLIO Q23).
+lessons to the four authoring seams they declare, `lesson_supply`), and the workload runner. Also what a skillset is:
+its spec, its catalog and the contracts one may specialize (`skillsets`, `capability_contracts`, SIP-0116).
+"Capability" here means a task contract, keyed by `task_type` (#922); the package keeps the name (PORTFOLIO Q23).
 
 ### `squadops.cli`
 The `squadops` command (Typer): login, cycles, runs, gates, artifacts and campaigns against the
@@ -149,7 +151,8 @@ the cycle domain. The writable registry behind `ProjectRegistryPort` is
 ### `squadops.prompts`
 Deterministic, versioned prompt assembly: fragments and request templates through `PromptService`
 and the request renderer. Prompt content lives here as managed assets, never as handler literals
-(#448; `docs/PROMPT_AUTHORING_STANDARD.md`).
+(#448; `docs/PROMPT_AUTHORING_STANDARD.md`). The packaged skillsets are here too, under `skillsets/`:
+declarations and skill text, read by `squadops.capabilities.skillsets` (SIP-0116 §4, Q61).
 
 ### `squadops.runtime`
 Agent runtime state (SIP-0089): runtime modes, activity, focus leases, assignments and duty windows.
@@ -222,9 +225,9 @@ with the ports a root has bound.
 Cycle event buses: in-process and NoOp, the runtime event publisher, and their factory.
 
 ### `adapters.llm`
-Model servers: Ollama, vLLM's OpenAI-compatible API, and Atlas (SIP-0106). Also the scripted
-provider (#2495), which answers the model `scripted` from a recorded script, and the port every
-root builds that serves it beside the engine.
+Model servers: Ollama, vLLM's OpenAI-compatible API, Atlas (SIP-0106) and TensorFold (SIP-0111),
+which serves production. Also the scripted provider (#2495), which answers the model `scripted` from
+a recorded script, and the port every root builds that serves it beside the engine.
 
 ### `adapters.memory`
 Cross-Cycle Memory's store (Postgres beside the cycle registry, and in memory for tests) with the

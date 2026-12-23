@@ -48,7 +48,8 @@ UNATTRIBUTED = "unattributed"
 
 
 def compose_decided_by(identity: Any, declared_actor: str | None = None) -> str:
-    """``{actor}:{principal}`` for a gate decision, or ``unattributed``.
+    """``{actor}:{principal}`` for a gate decision, or a cycle's cancel (#3568), or
+    ``unattributed``.
 
     ``declared_actor`` wins over the identity's own type, and is the whole point: an agent
     authenticating as a person is invisible to the token, so the only way the record can be

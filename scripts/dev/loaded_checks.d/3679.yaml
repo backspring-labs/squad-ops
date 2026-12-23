@@ -1,0 +1,14 @@
+# #3679: only an administrator puts an agent on duty.
+checks:
+  - id: "3679"
+    what: creating a duty window asks for admin:write, and each read for agents:read
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.routes.assignments import router
+      print(sorted(
+          (next(iter(route.methods)), *inspect.getclosurevars(needed.call).nonlocals["scopes"])
+          for route in router.routes
+          for needed in route.dependant.dependencies
+      ))
+    expect: "[('GET', 'agents:read'), ('GET', 'agents:read'), ('POST', 'admin:write')]"

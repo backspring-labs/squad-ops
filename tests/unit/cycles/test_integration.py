@@ -234,7 +234,7 @@ class TestCycleLifecycleFlow:
         cycle = _make_cycle()
         await cycle_registry.create_cycle(cycle)
 
-        await cycle_registry.cancel_cycle("cyc_001")
+        await cycle_registry.cancel_cycle("cyc_001", by="human:op")
 
         # Attempting to create a new run on a cancelled cycle must fail
         run = _make_run()

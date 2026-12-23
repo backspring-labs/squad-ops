@@ -24,8 +24,8 @@ Resolution is the chain every other generation knob already uses (SIP-0075 §3.2
 #1011): the capability's declaration, then the agent's ``config_overrides``, then
 the model spec's clamp — a model with no reasoning channel gets no level at all,
 because Ollama answers ``think: true`` for such a model with a 400 and the port says a level is a
-request. A cycle-level (CRP) override is not wired here; the CRP applied-defaults
-carry no per-agent LLM knobs today, and adding one is a contract-pack change.
+request. A cycle-level level wins over the agent's: the task plan layers it on the agent's
+overrides (``cycles.task_plan``), so it arrives here as one of them.
 """
 
 from __future__ import annotations

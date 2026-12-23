@@ -176,10 +176,25 @@ async def test_gate_decision_lifecycle(registry):
 async def test_cancel_cycle_blocks_new_runs(registry):
     """Cancelling a cycle prevents creation of new runs."""
     await registry.create_cycle(_make_cycle())
-    await registry.cancel_cycle("cyc_001")
+    await registry.cancel_cycle("cyc_001", by="human:op")
 
     with pytest.raises(IllegalStateTransitionError):
         await registry.create_run(_make_run())
+
+
+async def test_a_cancelled_cycle_keeps_who_cancelled_it_first(registry):
+    """#3568: the Campaign's row and the owner's question name them. Bugs caught: a second cancel,
+    an abort's say, taking the first one's act as its own; or a cycle nobody cancelled naming
+    somebody."""
+    await registry.create_cycle(_make_cycle())
+    before = await registry.get_cycle("cyc_001")
+
+    await registry.cancel_cycle("cyc_001", by="human:op")
+    await registry.cancel_cycle("cyc_001", by="human:somebody-else")
+
+    after = await registry.get_cycle("cyc_001")
+    assert (before.cancelled, before.cancelled_by) == (False, None)
+    assert (after.cancelled, after.cancelled_by) == (True, "human:op")
 
 
 async def test_append_artifact_refs_dedup_and_order(registry):
