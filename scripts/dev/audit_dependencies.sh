@@ -33,7 +33,9 @@ if command -v npm >/dev/null 2>&1; then
   npm_audit=(npm audit --package-lock-only --omit=dev --json)
   report="$(cd infra/evaluator && "${npm_audit[@]}" || true)"
 elif command -v docker >/dev/null 2>&1; then
-  report="$(docker run --rm -v "$REPO_ROOT/infra/evaluator:/w:ro" -w /w node:20-bookworm-slim \
+  # The evaluator image's own base, read from its Dockerfile, so npm here is the npm it installs with.
+  node_image="$(sed -n 's/^FROM \(node:[^ ]*\).*/\1/p' infra/evaluator/Dockerfile | head -1)"
+  report="$(docker run --rm -v "$REPO_ROOT/infra/evaluator:/w:ro" -w /w "$node_image" \
     npm audit --package-lock-only --omit=dev --json || true)"
 else
   echo "ERROR: neither npm nor docker found: the evaluator's npm lock can't be audited" >&2

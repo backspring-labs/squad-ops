@@ -170,7 +170,23 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `node:24.24.0-bookworm-slim` by digest, so the images this repository builds from a Node base run one Node. CI's
   `console plugins compile` job moves with them, and `test_console_image.py` fails when the stages or the job
   disagree. Built from the branch on 2026-12-20: the shell and all 11 plugins, as in the deployed image. The dev,
-  qa and sandbox images' Node is what a product's build check runs on, so it stays for its own placement and replay.
+  qa and sandbox images are the next entry.
+- **A product is built, tested and judged on one Node, 24.24.0** (#3631). The dev and qa agent images took Debian's
+  Node 20 and the sandbox's image NodeSource's, a release upstream stopped fixing on 2026-04-30. Both now copy Node,
+  npm, npx and corepack from the official image the evaluator and the console build on, by release and digest. CI's
+  regression job and skeleton gate run the same one, and `tests/unit/architecture/test_one_node.py` fails when any of
+  them moves alone.
+  - **It changes what a product's checks run on.** Replayed on stored rounds of web products, in today's images and in
+    the new ones: every verdict, failing case, type error, lint finding and rendered page is the same. The replay is in
+    the pull request.
+  - **`node --check` is stricter and looser.** It now refuses a broken ES module `.js` that Node 20 passed. It passes a
+    broken `.ts` in an ES module package, so the plan rule that refuses it on TypeScript stays, with that reason.
+  - A role names `node` in its `pinned-tools.txt`, and no longer `nodejs` and `npm` in `system-packages.txt`.
+  - **A sample application ships on it too.** Its rendered `Dockerfile` names Node 24 from its next increment, and the
+    reference contract is at v18 for that one hash. Eight stored applications' containers build, start and answer the
+    same on both.
+  - **On deploy:** the sandbox's image has a new tag (`squadops-sandbox-env:py3.12-node24-1.4`), which moves every
+    stack's environment contract id. So rebuild everything, with no Campaign live.
 - **A plan whose every proposal failed waits for a person at the plan gate** (#3618, SIP-0093 §15i, SIP-0109 §24ff; the
   owner's ruling). A plan one role wrote because every other role's proposal failed was approved by the plan-review
   tier, or by the pass-through when the design asked nothing, and its warning reached no person. The tier gains a
@@ -352,8 +368,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   invented page and lint tree, the old and new images read the same: every page field but the timings, the route's
   ids, and ruff's and ESLint's findings. The evaluator's tag moves to `…-eslint10.12-14`, and a baseline taken on an
   older tag stays that tag's. The evaluator's own `.mjs` tests also run in CI on Node 24.24.0, in a job of their own,
-  and a test keeps that job's Node the Dockerfile's (#3631). The regression job runs them too, on its Node 20, which
-  the console's build and the dev and qa images match (#3631's remainder).
+  and a test keeps that job's Node the Dockerfile's (#3631). The regression job runs the two that a Python test
+  wraps.
 - **A held-out scenario's id says nothing of what it checks** (#3662, SIP-0113 §10al). An id is shown with its outcome, and
   registering a set took any word for one. A set now refuses an id with three letters together, and doesn't repeat it.
   - Removing a stored held-out play's content takes its id too, and the names it was queued under

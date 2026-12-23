@@ -1590,7 +1590,7 @@ def _collect_verification_checks(profile: BootstrapProfile) -> list[CheckResult]
 
     Deployment-scoped (not per cycle-request profile): for each framework check
     that needs external tooling, is that tooling provisioned in this deployment
-    (``agents/instances/*/system-packages.txt``)? This is the same resolution the
+    (``agents/instances/*/pinned-tools.txt``)? This is the same resolution the
     create-time preflight parity uses, so doctor's report agrees with the runtime
     reject (§8 parity). Checks with no external tooling are always executable and
     reported only implicitly (nothing to verify). Unresolvable provisioning →
@@ -1624,8 +1624,8 @@ def _collect_verification_checks(profile: BootstrapProfile) -> list[CheckResult]
                         f"{check.check_id} requires {', '.join(missing)}, not provisioned — "
                         f"a profile requiring it is rejected at create-time preflight"
                     ),
-                    detail="Provisioned via agents/instances/<role>/system-packages.txt",
-                    fix_command="Declare the package in the role's system-packages.txt and rebuild",
+                    detail="Provisioned via agents/instances/<role>/pinned-tools.txt",
+                    fix_command="Name the tool in the role's pinned-tools.txt and rebuild",
                 )
             )
         else:

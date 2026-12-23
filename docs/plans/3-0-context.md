@@ -11,7 +11,8 @@ which says what is wrong, what shipped, what remains, what it waits for and when
 was filed on 2026-12-22 or later, and its text is its state. Nothing here needs a lane's private notes.
 
 **When it is final.** At 2.11's last cut. Until then an item can leave the list by shipping, and §3 is settled only then.
-It was read at main `0d5bfe029`: every issue open on that day is in §2 to §5 or in §8.
+It was read at main `0d5bfe029`: every issue open on that day is in §2 to §5 or in §8. One has shipped since and left
+it: #3631, the Node a product's build and tests run on.
 
 ## 1. The five pillars' documents
 
@@ -87,7 +88,6 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | item | what it is | what stands with it |
 |---|---|---|
 | #3627 | The artifact vault has no backup, and a database restore leaves it ahead of the rows | Recommended for 2.11 with the deploy route's build. Where an off-box copy lives is the owner's |
-| #3631 | Node 20 is still what a product's build and tests run on | Recommended for 2.11 before exercise B is registered. It changes what a Campaign measures |
 | #3651 | An unused console route to the workflow server | Nothing. The size of an early change on the engineering ladder (#3539) |
 | #3652 | Prometheus and the telemetry collector answer any caller on the network | The owner's word: it changes `docker-compose.yml` |
 | #3655 | A deploy script that always exits, which another one replaced long ago | Nothing. The size of an early change on the ladder |
@@ -172,7 +172,7 @@ Gathered from the issues and SIPs above, each with the recommendation on record 
 |---|---|
 | Whether #3474 moves from 2.11 to the second game | Yes: built now, its only proof would be that nothing changed |
 | The three rulings of #3471 | Leave the recorded definitions, the history and the product's name in records as they are |
-| Placement of #3627 and #3631 | 2.11: the first with the deploy route's build, the second before exercise B is registered |
+| Placement of #3627 | 2.11, with the deploy route's build |
 | Placement of #3297's other asks | None |
 | #3652's change to `docker-compose.yml` | Yes, in the shape PR #3650 used for Redis |
 | Where an off-box copy of the vault and the database lives (#3627) | None |

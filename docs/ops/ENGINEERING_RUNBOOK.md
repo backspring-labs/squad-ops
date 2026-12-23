@@ -132,7 +132,7 @@ export PATH="$HOME/.local/bin:$PATH"
   errors the change didn't make.
 - **An older `git` fails the tests that rebase a Campaign's branch.** Ubuntu 22.04's is 2.34, and 24 of them fail there
   (#3707).
-- **What the machine lacks, a test skips and names.** The tests that run Node 20, or the npm packages that
+- **What the machine lacks, a test skips and names.** The tests that run Node, or the npm packages that
   `agents/instances/qa/npm-global-packages.txt` lists, skip without them, and CI runs them. Three tests don't follow this
   yet and fail: one without Docker, and two without Lune (#3706).
 

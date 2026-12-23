@@ -828,7 +828,7 @@ class TestVerificationChecks:
             results = checks_mod._collect_verification_checks(_profile())
         frontend = next(r for r in results if r.name == "check_tooling:frontend_build")
         assert frontend.passed is False
-        assert frontend.fix_command and "system-packages.txt" in frontend.fix_command
+        assert frontend.fix_command and "pinned-tools.txt" in frontend.fix_command
 
     def test_unresolved_provisioning_is_heuristic_pass_not_red(self):
         """Can't resolve provisioning → heuristic pass, never a false red (the

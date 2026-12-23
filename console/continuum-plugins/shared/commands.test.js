@@ -1,5 +1,5 @@
 // #2903/#2904: what `executeCommand` sends to the pinned shell's command route and how it reads
-// the answer. Node's own runner (`npm test` here; the console image's node 20 has it), no
+// the answer. Node's own runner (`npm test` here; the console image's node has it), no
 // dependencies. Bugs caught: the body keyed `params` again; `resp.ok` read as success; the bus's
 // `pending` or `failed` read as success; `confirmed: true` sent before the bus asked, or not sent
 // after the user said yes; a handler's relayed refusal read as success.

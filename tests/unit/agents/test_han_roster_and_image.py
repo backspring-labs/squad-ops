@@ -73,6 +73,11 @@ def test_hans_image_installs_the_union_of_every_served_roles_tooling():
     measured. The union is computed from the served roles, so a new role-specific list
     fails this the day it is added."""
     served = _roster_entry("han")["serves_roles"]
-    for filename in ("system-packages.txt", "npm-global-packages.txt", "requirements.txt"):
+    for filename in (
+        "system-packages.txt",
+        "pinned-tools.txt",
+        "npm-global-packages.txt",
+        "requirements.txt",
+    ):
         union = set().union(*(_packages(role, filename) for role in served))
         assert _packages("generalist", filename) == union, filename
