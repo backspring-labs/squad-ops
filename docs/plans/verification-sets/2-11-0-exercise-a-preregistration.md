@@ -270,6 +270,7 @@ of the product's is written here or in the record.
 | 5 | How many attempts before the owner decides? | Three | Each costs about an hour of the box and the operator's own spending. That side reports its first estimate, $2.82 to $6.20 reserved, was wrong: it is at most $5.63 to $12.39 for two to five rulings and the closing. The matrix's §7.4 changes when that is on the record |
 | 6 | Does a ruling slower than the bound fail the exercise? | No. It is reported as a miss, and remedied before B | One to three rulings are too few to read "nine in ten" |
 | 7 | Does an attempt count when the worker, Studio or their machine ended it? | Yes, among the three, with the cause named | Leaving such an attempt out would let anybody choose which ones count. The record says it wasn't the operator's failure |
+| 8 | From this exercise's registration on, does a lane put a fault it finds in the evidence on a list, and not file it? What failed an attempt, stands in the way of the next exercise, could lose data or breaks security is still filed at once | Yes | Exercise D asks the operator to find a fault nobody has named. The lanes file each one the day they find it, so without the list D would have little left to find. The rule is §3 of `2-11-exercise-d-preregistration.md` (choice added on 2026-12-23, after that draft) |
 
 ## 11. Filled at registration
 
