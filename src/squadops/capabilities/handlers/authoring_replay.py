@@ -14,7 +14,7 @@ baseline, and the task handed the skills its cycle would hand it if its developm
 required the case's skillset. Its equipment is built here, from the image's own packaged
 skillsets. A case with swaps has no capture behind its prompt, so only an unswapped case is
 checked against one; every case's skills arm must differ from its baseline by the skills'
-section alone, with the list of its item's sentences where a skill declares that rule (§17af).
+section alone, with the list of its item's sentences where a skill declares that rule (§17ag).
 Each authoring records the declared stop its model answered with, if any.
 
 **A capture taken with the equipment** (§17ac, #3435: every capture since the skillsets shipped)
@@ -204,7 +204,7 @@ async def _skill_case(
         )
     except ValueError as exc:
         return {**record, "valid": False, "reason": str(exc)}, {}
-    # A skill that declares a coverage rule adds the item's sentences too (§17af), higher up in
+    # A skill that declares a coverage rule adds the item's sentences too (§17ag), higher up in
     # the prompt than its own section.
     section = await item_sentences_section(renderer, inputs[Arm.SKILLS.value])
     section += await skills_section(renderer, inputs[Arm.SKILLS.value])

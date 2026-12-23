@@ -1,4 +1,4 @@
-"""Which sentences of its backlog item a proposal's criteria quote (SIP-0116 §17af; #3482).
+"""Which sentences of its backlog item a proposal's criteria quote (SIP-0116 §17ag; #3482).
 
 The product, its goal set and every sentence here are invented."""
 

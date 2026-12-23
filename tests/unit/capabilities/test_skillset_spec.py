@@ -304,7 +304,7 @@ def test_a_skills_declared_stops_are_read_from_its_text(root):
     ids=["a-list", "no-colon", "nothing-before-colon", "backticks", "unshown"],
 )
 def test_a_coverage_rule_declared_wrongly_refuses_the_skillset_by_name(root, declared, says):
-    """SIP-0116 §17af. Bug caught: a rule the rails would hold every request to that no request
+    """SIP-0116 §17ag. Bug caught: a rule the rails would hold every request to that no request
     can meet: opening words nothing can match, or ones the skill's own text never taught."""
     (root / "fixture-qa/skills/play-scenario/SKILL.md").write_text(
         f"---\nname: play-scenario\ndescription: d\nquotes_item_after: {declared}\n---\n"

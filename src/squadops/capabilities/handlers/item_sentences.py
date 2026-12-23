@@ -1,4 +1,4 @@
-"""The backlog item's sentences a proposal is held to, and their one rendering (SIP-0116 §17af;
+"""The backlog item's sentences a proposal is held to, and their one rendering (SIP-0116 §17ag;
 #3482).
 
 One reading of the task's inputs for everything that needs it: the proposal's handler, which shows

@@ -555,7 +555,7 @@ def _is_opening(words: str) -> bool:
 
 def declared_item_quotes(handed: Any) -> tuple[str, ...]:
     """The opening words after which a criterion quotes the item it reads, as each of the task's
-    handed skills declares them (§17af): its front matter's ``quotes_item_after``, each once, in
+    handed skills declares them (§17ag): its front matter's ``quotes_item_after``, each once, in
     the skills' order. ``()`` when none does, so no proposal is held to a rule its skills never
     taught. The skillset's load refused any other value, so a kept copy's text reads here as it
     was checked.

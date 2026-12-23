@@ -181,7 +181,7 @@ def skills_framing_tokens(envelope: TaskEnvelope) -> int:
 
 
 def _item_sentence_tokens(envelope: TaskEnvelope) -> int:
-    """SIP-0116 §17af (#3482): a goal-set proposal's item, shown a second time as the sentences
+    """SIP-0116 §17ag (#3482): a goal-set proposal's item, shown a second time as the sentences
     its skills' coverage rule holds it to. Nothing for every other task."""
     coverage = item_coverage(envelope.inputs or {})
     return _tokens(sentence_lines(coverage)) if coverage else 0

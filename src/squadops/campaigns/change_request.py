@@ -365,7 +365,7 @@ class RefusalKind(StrEnum):
     #: SIP-0117 R5.42 (#3336): a criterion whose effect needs more than one client, which no
     #: vocabulary can play yet.
     MULTI_CLIENT_CRITERION = "multi_client_criterion"
-    #: SIP-0116 §17af (#3482): a sentence of the request's backlog item that no criterion and no
+    #: SIP-0116 §17ag (#3482): a sentence of the request's backlog item that no criterion and no
     #: gap quotes, on a proposal shown a skill that declares the rule.
     ITEM_SENTENCE_UNREAD = "item_sentence_unread"
 
@@ -1378,7 +1378,7 @@ class ProposalContext:
     #: SIP-0115 §5.3 (§24cy): a goal-set Campaign's backlog, as its proposal was shown it. ``None``
     #: on every other Campaign.
     backlog: BacklogRail | None = None
-    #: SIP-0116 §17af (#3482): the item's sentences the request's criteria have to quote, when a
+    #: SIP-0116 §17ag (#3482): the item's sentences the request's criteria have to quote, when a
     #: skill the proposal was shown declares that rule. ``None`` holds the request to none.
     coverage: ItemCoverage | None = None
 
@@ -2234,7 +2234,7 @@ def _backlog_refusals(request: ChangeRequest, context: ProposalContext) -> list[
 def _item_sentence_refusals(
     request: ChangeRequest, context: ProposalContext
 ) -> list[ProposalRefusal]:
-    """SIP-0116 §17af (#3482): the coverage rule a skill declares, held to its letter. Each
+    """SIP-0116 §17ag (#3482): the coverage rule a skill declares, held to its letter. Each
     sentence of the item is quoted after the skill's opening words by a criterion of the request
     or by a frozen one it keeps, or is quoted by a gap. One refusal names every sentence that
     isn't. A refactor adds no criteria, so it reads none."""
@@ -2296,7 +2296,7 @@ def _goal_copy_refusals(request: ChangeRequest, context: ProposalContext) -> lis
     held-out goal the proposal was shown. Each copy is refused by the goal's id and where it is,
     never by its text.
 
-    A goal whose every sentence is one the request has to quote (SIP-0116 §17af) is passed over:
+    A goal whose every sentence is one the request has to quote (SIP-0116 §17ag) is passed over:
     the owner's goal set says those words to every role already, and refusing the quotation the
     other rail asks for would leave no request that passes both (§10am)."""
     asked = {_normalized(s) for s in context.coverage.sentences} if context.coverage else set()

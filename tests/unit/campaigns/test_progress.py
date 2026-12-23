@@ -1196,7 +1196,7 @@ async def test_a_frozen_criterion_carries_what_it_asserts_to_the_next_proposal(c
     told only the frozen criteria's ids. Shakeout 6's strategy role, told "do not break T3",
     re-proposed the feature T3 froze. The promotion freezes each criterion's statement and surface
     from the approved change request, and the next increment's launch carries them. And what it
-    observes (SIP-0116 §17af): without it, a sentence of the item the criterion quotes is asked
+    observes (SIP-0116 §17ag): without it, a sentence of the item the criterion quotes is asked
     for again, when no test of it can fail before the change.
 
     The live shape matters: an increment cycle's row carries no plan refs, which ride each run's

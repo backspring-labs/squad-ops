@@ -988,7 +988,7 @@ async def test_a_proposal_answered_with_its_skills_stop_is_not_asked_to_revise()
     assert ctx.skill_stop == SkillStop("fixture-design", "scenario-authoring", "no scenario:", line)
 
 
-# --- SIP-0116 §17af: a skill's coverage rule, held to its letter (#3482) ---
+# --- SIP-0116 §17ag: a skill's coverage rule, held to its letter (#3482) ---
 
 _TOTAL = "The report ends in the total of its amounts."
 _ABOVE = "Every line above the total is as it was."
@@ -1099,7 +1099,7 @@ _FROZEN = {
 async def test_a_sentence_is_covered_by_a_criterion_a_frozen_one_or_a_gap(
     observables, more, frozen, refused
 ):
-    """§17af's three readers, entered at ``handle()``. Bugs caught: a sentence an earlier
+    """§17ag's three readers, entered at ``handle()``. Bugs caught: a sentence an earlier
     increment froze a criterion for asked for again, when no test of it can fail before the
     change; a declared gap refused; the request retiring the one criterion that read a sentence;
     and half a quotation passed, or refused without saying which half is missing."""

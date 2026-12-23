@@ -205,7 +205,7 @@ async def test_the_composers_count_covers_the_increment_proposal():
 
 
 async def test_the_composers_count_covers_the_items_sentences_a_proposal_is_held_to():
-    """SIP-0116 §17af (#3482), entered at the increment proposer's ``handle`` on a goal set: its
+    """SIP-0116 §17ag (#3482), entered at the increment proposer's ``handle`` on a goal set: its
     item is shown in the goal set and again as the sentences its skill's coverage rule holds it
     to. Bug caught: the list rendered and never counted, so a proposal for a long item that the
     composer admits is refused at the guard."""

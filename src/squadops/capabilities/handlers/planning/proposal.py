@@ -425,7 +425,7 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
             assert isinstance(product, dict)
             variables.pop("baseline_manifest")
             variables.update(await product_sections(renderer, inputs, product))
-            # SIP-0116 §17af (#3482): the sentences its skills hold it to, as the rails read them.
+            # SIP-0116 §17ag (#3482): the sentences its skills hold it to, as the rails read them.
             variables["item_sentences_section"] = await item_sentences_section(renderer, inputs)
             template_id = PRODUCT_REQUEST_TEMPLATE
         # SIP-0110 §0.9: the lessons approved for this task, in a slot of their own, apart from a

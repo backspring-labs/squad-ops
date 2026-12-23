@@ -1,4 +1,4 @@
-"""Which sentences of its backlog item a proposal's criteria quote (SIP-0116 §17af; #3482).
+"""Which sentences of its backlog item a proposal's criteria quote (SIP-0116 §17ag; #3482).
 
 A skill may say that a criterion quotes the item it reads after fixed opening words
 (``quotes_item_after``, ``capabilities.skillsets``). Its coverage rule is then mechanical: each

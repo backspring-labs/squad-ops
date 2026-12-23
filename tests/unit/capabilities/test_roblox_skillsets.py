@@ -202,7 +202,7 @@ def test_the_strategy_skills_coverage_table_and_its_examples_quote_the_items_sen
 
 
 def test_the_strategy_skills_examples_pass_the_coverage_rule_it_declares(catalog):
-    """SIP-0116 §17af (#3482): the rails hold a request to the rule by the opening words the skill
+    """SIP-0116 §17ag (#3482): the rails hold a request to the rule by the opening words the skill
     declares. Bugs caught: the declared opening differing from the one the examples teach, so a
     request copied from them is refused for every sentence; an example that quotes a sentence in
     words the rails don't read as it; and the skill's own claim about its second criterion, that

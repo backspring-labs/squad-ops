@@ -1950,7 +1950,7 @@ class CampaignProgress:
         what it observes, from the approved change request, frozen beside its bundle. Every later
         proposal is then told what the application already does, not only the ids it may not reuse
         (a proposal told "do not break T3" re-proposed T3's feature), and a sentence of its item a
-        frozen criterion quotes counts as read (SIP-0116 §17af). Found through the increment's
+        frozen criterion quotes counts as read (SIP-0116 §17ag). Found through the increment's
         seed, as every later workload finds it: the cycle row carries no plan refs, which ride
         each run's forwarding. A repair or a retry, which reuses the seed and runs no proposal,
         finds it in its own launch's plan refs.
