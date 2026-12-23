@@ -72,6 +72,7 @@ Checked 2026-10-30 against `sips/PORTFOLIO.md`. **Conflicts:** none found. **Ove
 | slice 5: the crew's surface: the goal set and its derived backlog readable by the supervisor and triage principals, the backlog item and its expected results in each gate's evidence, and the assessment record (§5.7), shown in the console (as built: §10d) | **shipped** | 2.6.0, PR #2927, closes #2888 |
 | an operator's assessment shown in the Campaign digest and the next proposal (as built: §10g) | **shipped** | 2.8, PR #3098, closes #2954 |
 | a result seen in play is observed on a `scenario` surface (§10h) | **shipped** | 2.8, PR #3166 (#3042 tracks the goal set's registration) |
+| a goal-set proposal is asked for its `prd_delta`, as the rails read it (§10i) | **shipped** | 2.11, PR #PRNUM, closes #3672 |
 | an item ended at §10 row 19 gets one automatic re-proposal, shown the abandonment's reason (the 2.7 plan's R3) | **dropped** (§10f): after SIP-0109 §24do no path ends an item at row 19 | — |
 | slice 6: the repository export | **unplaced**, deliberately: not in 2.6 (the plan's D1, ruled 2026-11-03) | — |
 
@@ -451,7 +452,7 @@ the owner reviews it in the slice's PR.
   only by removals is not stopped there. A goal-set Campaign with nothing pending escalates instead of proposing,
   stop rule or not (SIP-0109 §24cy item 7).
 - **No requirements document.** A goal-set Campaign's proposal is told to leave `prd_delta` out: the backlog item is
-  what its request delivers. A `prd_delta` it writes anyway is not refused.
+  what its request delivers. A `prd_delta` it writes anyway is not refused. *Replaced by §10i.*
 - **Not built: `accepted (carried)`** (§4: an item accepted in another Campaign, read as accepted here only when the
   criterion bundle frozen at its acceptance passes on this Campaign's calibration tree). It needs that calibration
   run and a cross-Campaign read. Neither exists, and slice 2's brief left it out. The ledger lists it as unplaced. Until
@@ -767,3 +768,26 @@ each seen on the HUD while the game is played. None of the kinds fits:
 
 **Who ruled.** The MacBook lane found the gap drafting the goal set and recommended the kind (#3042). The owner
 approved the goal set and the kind on 2026-11-17 ("use recommendations on the others as well").
+
+### 10i. A goal-set proposal writes its `prd_delta` (2026-12-22, §10b; SIP-0109 §24ej; #3672; the Spark lane)
+
+**What changed.** §10b told a goal-set Campaign's proposal to leave `prd_delta` out, and refused none for writing one.
+SIP-0109 §24ej has refused a feature without one since 2026-11-30, "on a goal set too". It changed the rail and not
+the words the proposer is shown, so a proposal was told to leave out what it was then returned for. The goal set's
+section now ends by saying that the goal set is the product's requirements, and that `prd_delta` says what the request
+delivers of them: a section for each thing the item asks for, in the item's own words.
+
+**The evidence.**
+- **All 138 goal-set proposals** since 2026-11-04 were shown the old words.
+- **First answers for a feature:** 84 left `prd_delta` out and 13 wrote it before the rail. Since the rail, 8 left it
+  out and 6 wrote it. All 17 later answers wrote it, since the refusal had just asked for it.
+- **Eleven rulings returned a proposal and named an empty one:** ten on 2026-11-27 and 28, which §24ej was built from,
+  and one on 2026-12-07 for a `fix`, which the rail doesn't cover. None of those readings found the words that caused
+  them.
+- **A replay of two stored proposals** in both texts, six generations each on the same seeds: REPLAY
+
+**What didn't change.** The rail, and what it covers: a `fix` or a `refactor` with no `prd_delta` is still accepted.
+The request still names its backlog item, and §5.3's rail still reads that name.
+
+**Who ruled it.** The owner adopted the 2.10 plan on 2026-11-29, whose item 10 (D6) is the rail. Asking for what the
+rail reads is the Spark lane's correction.
