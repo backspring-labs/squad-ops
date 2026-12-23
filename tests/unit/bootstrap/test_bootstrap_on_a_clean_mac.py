@@ -15,10 +15,13 @@ with Apple silicon and Homebrew 7.0.7 on 2026-12-23:
   (``Library/Homebrew/cask/artifact/moved.rb``).
 - The Docker Desktop cask links ``docker`` into ``/usr/local/bin``, which a stock shell searches.
 - macOS's own ``python3`` is 3.9.6, and ``deploy_credentials.py`` stops at its imports under it.
+- Homebrew's pyenv is on PATH in a shell that never ran ``pyenv init``, and the ``python3.12`` it
+  built isn't: that is under ``~/.pyenv/shims``.
 """
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -86,15 +89,17 @@ SCRIPT
 esac
 """
 )
-#: pyenv, which gives the Python it builds two names: ``python3.12`` and ``python3``.
+#: pyenv, which gives the Python it builds two names, ``python3.12`` and ``python3``, under its
+#: shims. They are in the user's home wherever pyenv itself was installed.
 PYENV = """#!/bin/sh
 echo "pyenv $*" >> "$MACHINE/log"
 [ "pyenv $*" != "$BROKEN" ] || { echo "pyenv: version '3.12' is not installed" >&2; exit 1; }
+shims=${PYENV_ROOT:-$HOME/.pyenv}/shims
 case "$1" in
-versions) ls "$PYENV_ROOT/shims" | grep -q . && echo 3.12.9 ;;
+versions) ls "$shims" 2> /dev/null | grep -q . && echo 3.12.9 ;;
 install)
-    cp "$MACHINE/tools/python3.12" "$PYENV_ROOT/shims/python3.12"
-    cp "$MACHINE/tools/python3" "$PYENV_ROOT/shims/python3" ;;
+    mkdir -p "$shims"
+    cp "$MACHINE/tools/python3.12" "$MACHINE/tools/python3" "$shims" ;;
 esac
 """
 
@@ -133,6 +138,17 @@ class Mac(CleanMachine):
         self.homebrew.mkdir(parents=True)
         program(self.homebrew / "brew", BREW)
         self.path.append(self.homebrew)
+        return self
+
+    def with_homebrews_pyenv(self, built: bool) -> Mac:
+        """``brew install pyenv`` some time ago, in a shell that never ran ``pyenv init``.
+        ``built`` says whether that pyenv has built the project's Python yet."""
+        program(self.homebrew / "pyenv", PYENV)
+        if built:
+            shims = self.home / ".pyenv/shims"
+            shims.mkdir(parents=True)
+            for name in ("python3.12", "python3"):
+                shutil.copy(self.root / "tools" / name, shims / name)
         return self
 
     def with_docker_desktop_by_hand(self) -> Mac:
@@ -245,6 +261,29 @@ def test_a_second_run_finds_the_homebrew_the_first_one_installed(mac):
     assert done.returncode == 0, done.stdout + done.stderr
     assert mac.log("curl ") == [f"curl {HOMEBREW_INSTALLER}", "curl https://pyenv.run"]
     assert mac.brewed() == ["docker", "ollama", "git"]
+
+
+@pytest.mark.parametrize(
+    ("built", "asked"),
+    [
+        (False, ["pyenv versions --bare", "pyenv install 3.12", "pyenv local 3.12"]),
+        (True, ["pyenv versions --bare", "pyenv local 3.12"]),
+    ],
+    ids=["Python not built yet", "Python already built"],
+)
+def test_homebrews_pyenv_reaches_its_python_in_a_shell_that_never_ran_pyenv_init(mac, built, asked):
+    """Bug caught: stopping at the virtual environment for want of ``python3.12`` on a Mac whose
+    pyenv is Homebrew's. That pyenv is on PATH in every shell, and what it builds is reached
+    through its shims, which only a shell that ran ``pyenv init`` searches. The credentials step
+    needs the same Python under the name ``python3``."""
+    mac.with_homebrew().with_homebrews_pyenv(built)
+
+    done = mac.bootstrap()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (mac.log("curl "), mac.log("pyenv ")) == ([], asked)
+    assert mac.log("python3.12 ") == ["python3.12 -m venv .venv"]
+    assert "Deploy credentials in .env and secrets/" in done.stdout
 
 
 def test_a_mac_whose_user_declines_docker_desktop_ends_with_its_python_environment(mac):

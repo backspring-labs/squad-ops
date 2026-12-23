@@ -2,11 +2,23 @@
 # Python setup functions for bootstrap (SIP-0081).
 # Sourced by bootstrap.sh — not executed directly.
 
+# Puts pyenv's shims on this shell's PATH when they aren't there. The Python pyenv builds is
+# reached through them, and only a shell that ran `pyenv init` searches them. Homebrew's pyenv is
+# on PATH without it (#3707).
+_pyenv_shims_onto_path() {
+    local shims="${PYENV_ROOT:-${HOME}/.pyenv}/shims"
+    case ":${PATH}:" in
+        *":${shims}:"*) ;;
+        *) export PATH="${shims}:${PATH}" ;;
+    esac
+}
+
 # Install pyenv if not present.
 setup_pyenv() {
     local python_version="$1"
     if check_command pyenv; then
         success "pyenv already installed"
+        _pyenv_shims_onto_path
     else
         export PYENV_ROOT="${PYENV_ROOT:-${HOME}/.pyenv}"
         # Its installer refuses a directory that is already there, as on a second run.
