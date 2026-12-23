@@ -1002,8 +1002,8 @@ class LLMConfig(BaseModel):
     api_key: str | None = Field(
         default=None,
         description=(
-            "Bearer token for a provider that requires one (Atlas bound off localhost does; "
-            "Ollama does not). Write it as a secret:// reference — the loader resolves it."
+            "Bearer token for a provider that requires one (TensorFold does, and Atlas bound off "
+            "localhost; Ollama does not). Write it as a secret:// reference: the loader resolves it."
         ),
     )
     model: str | None = Field(default=None, description="Default LLM model name")

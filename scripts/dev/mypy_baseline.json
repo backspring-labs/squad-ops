@@ -45,7 +45,6 @@
 "adapters/sandbox/http_client.py\treturn-value\tIncompatible return value type (got \"OperationResult\", expected \"TestRunResult\")": 1,
 "adapters/telemetry/factory.py\tassignment\tIncompatible types in assignment (expression has type \"ConsoleAdapter\", variable has type \"OTelAdapter\")": 1,
 "adapters/telemetry/factory.py\tassignment\tIncompatible types in assignment (expression has type \"NullAdapter\", variable has type \"OTelAdapter\")": 1,
-"src/squadops/agents/entrypoint.py\targ-type\tArgument \"model\" to \"build_generation_record\" has incompatible type \"Any | None\"; expected \"str\"": 1,
 "src/squadops/agents/entrypoint.py\targ-type\tArgument \"timeout_seconds\" to \"submit_task\" of \"AgentOrchestrator\" has incompatible type \"float\"; expected \"int | None\"": 2,
 "src/squadops/agents/entrypoint.py\tassignment\tIncompatible types in assignment (expression has type \"AppConfig\", variable has type \"None\")": 2,
 "src/squadops/agents/entrypoint.py\tassignment\tIncompatible types in assignment (expression has type \"QueuePort\", variable has type \"None\")": 1,

@@ -229,6 +229,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
   records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty
   since SIP-0075).
+- **The console creates and edits a squad profile** (#3681). The API refused everything the form sent: it named a
+  `profile_id` the routes don't take, and left out the roles each agent serves, which they require. It also left out
+  an agent's skillsets, so an edit would have taken them away. The form now shows and sends all of it, says a refusal
+  in the API's words, and so do the two other actions on that tab.
+- **Chat answers on the production engine** (#3680). An agent's call that names no model asked for the agent's own
+  entry's (`agents/instances/instances.yaml`), an Ollama name, over the one the deploy sets. TensorFold refuses that
+  name, so no chat turn could be answered since production moved to it. The deploy's setting now wins when it is
+  given. On Ollama an agent's service sets none, and nothing changes.
+- **An agent running a task reads as busy** (#3682). `squadops agent state` said `idle` in the middle of a cycle,
+  because the route answered from a column nothing writes. It reads the agent's active activity instead.
 - **Only an administrator puts an agent on duty** (#3679). `POST /api/v1/assignments` asked for a token and no
   scope, so any signed-in account, a read-only one included, could create a duty window, and a run that needs that
   agent is paused. It now asks for `admin:write`, and the two reads for `agents:read`. A test over every registered

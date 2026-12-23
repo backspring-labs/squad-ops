@@ -12,13 +12,19 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from squadops.api.routes.platform_health import router as platform_health
+from squadops.api.runtime.health_checker import HealthChecker
 from squadops.cli.commands.agent import _derived_availability
 from squadops.cli.main import app
+from squadops.runtime.models import AgentRuntimeState, RuntimeActivity
 
 pytestmark = [pytest.mark.domain_cli]
 
@@ -115,3 +121,64 @@ def test_state_command_propagates_404_as_nonzero_exit():
         result = runner.invoke(app, ["agent", "state", "ghost"], catch_exceptions=False)
 
     assert result.exit_code == exit_codes.NOT_FOUND
+
+
+def _runtime_whose_agent_is_doing(activity: RuntimeActivity | None) -> SimpleNamespace:
+    """The client the command asks, over the runtime's own route and health checker. The agent's
+    state row is as every deploy's is: nothing has written its activity since its default."""
+    row = AgentRuntimeState(
+        agent_id="max",
+        mode="cycle",
+        runtime_status="online",
+        focus="",
+        current_runtime_activity_id=None,
+        interruptibility="high",
+        last_heartbeat_at=datetime(2026, 5, 17, 12, 0, tzinfo=UTC),
+        current_assignment_ref=None,
+    )
+    runtime = FastAPI()
+    runtime.include_router(platform_health)
+    runtime.state.health_checker = HealthChecker(
+        pg_pool=MagicMock(),
+        config=MagicMock(),
+        deploy_registry=MagicMock(),
+        runtime_state=SimpleNamespace(get_state=AsyncMock(return_value=row)),
+        activity=SimpleNamespace(get_current_activity=AsyncMock(return_value=activity)),
+    )
+    http = TestClient(runtime)
+    return SimpleNamespace(get=lambda path: http.get(path).json(), close=lambda: None)
+
+
+A_TASK = RuntimeActivity(
+    runtime_activity_id="act-7",
+    agent_id="max",
+    mode="cycle",
+    activity_type="governance.review_plan",
+    goal="governance.review_plan (cyc_1)",
+    priority=0,
+    state="running",
+    source_kind="cycle_task",
+    source_ref="task_1",
+    cycle_id="cyc_1",
+    workload_id=None,
+    task_id="task_1",
+    can_pause=False,
+    can_resume=False,
+    can_abort=True,
+)
+
+
+@pytest.mark.parametrize(
+    ("doing", "availability", "activity_id"),
+    [(A_TASK, "busy", "act-7"), (None, "idle", None)],
+)
+def test_an_agent_running_a_task_reads_busy(doing, availability, activity_id):
+    """Bug caught (#3682): the command read `idle` for an agent in the middle of a cycle's task,
+    because the route answered from a column nothing writes."""
+    client = _runtime_whose_agent_is_doing(doing)
+    with patch("squadops.cli.commands.agent._get_client", return_value=client):
+        shown = CliRunner().invoke(app, ["agent", "state", "max"])
+        as_json = CliRunner().invoke(app, ["--format", "json", "agent", "state", "max"])
+    assert shown.exit_code == 0
+    assert availability in shown.stdout
+    assert json.loads(as_json.stdout)["current_runtime_activity_id"] == activity_id

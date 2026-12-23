@@ -38,7 +38,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | packs / plugin loading | **dropped** by §A2: moved to a successor SIP, not yet drafted | none |
 | `check_stack` split (dialect vs framework) | **unplaced, deliberately** (§A2); its "1.7" deferral superseded | none |
 | delete the four falsified fields | **shipped**: `artifact_output_mode`, `validation_rules`, `default_task_tags` (and its reader's merge) and `expected_extensions`, with the QA-workspace guard that read the last one rewritten to name its exceptions | 2.1.0, PR #2037, issue #1975 |
-| typed checks on the declared source language (sequencing step 3) | **unplaced**: whether it shipped is unverified (the 2026-10-04 audit could not read it); read before promotion | — |
+| typed checks on the declared source language (sequencing step 3) | **unplaced**: read on 2026-12-23, and not built as written. No stack declares a source language. What the step wanted is met another way: each typed check names the file types it applies to, and a language it leaves uncovered is declared with its reason, held by a test and listed in the generated check menu (`applicable_extensions` and `DECLARED_COVERAGE_GAPS` in `src/squadops/cycles/acceptance_check_spec.py`). An amendment that drops the row would record that | — (what was built: v1.7.0, #1216) |
 | the S5 gate's blind spot: a string field empty on one stack reads as set | **shipped** | 2.1.0, PR #2017, issue #1967 |
 
 **What closes this SIP:** #1975 and #1967 shipped; packs moved to a successor (§A2). Ruled 2026-10-04.
