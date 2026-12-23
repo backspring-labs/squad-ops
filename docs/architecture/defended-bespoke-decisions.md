@@ -387,7 +387,7 @@ maximum budget is honoured. Either order inverted loses something that cannot be
 terminate first and the round's reasoning is gone; dispatch first and the budget is spent on
 a chain already known not to be progressing (#687, #431). *Lives in:* protocol block 3.
 
-## 36. Repair-step selection is keyed on the failed task's type and the deterministic locus, never on the LLM's account
+## 36. Repair-step selection is keyed on the failed task's type and the deterministic locus, and on one closed answer where the evidence has two sides
 
 The LLM-emitted `affected_task_types` is free text and once routed a builder failure
 (`affected_task_types: ["QA Handoff"]`) silently to the dev repair handler. Selection is
@@ -395,14 +395,19 @@ keyed on the failed task's `task_type` (authoritative) plus the deterministic fa
 (#568): a task whose OWN artifact is missing or uncollectable is repaired by its own role
 re-producing that artifact (`qa.test` → `qa.test_repair`), and the repair target is the
 failed task's own contract rather than the subject-implementation surface — aiming a test
-re-author at app source files is what `_resolve_repair_target` would otherwise do. The
-decision's own account of what is affected is read **against** the conservative default,
-never as authority (#1054) — and, in the one direction the default cannot take alone, two
-model readings that agree the failed qa task's own suite is the defect and nothing else (the
-analyzer's implicated files all its own, every label the lead wrote suite-side) promote a
-failing assertion to the suite's author, with the target limited to the files named (#1581,
-deploy C's React shakeout: the dev was sent to repair a routes.py every party had agreed was
-correct). Two ownership vetoes ride the dispatch: a step under a foreign
+re-author at app source files is what `_resolve_repair_target` would otherwise do.
+
+One failure has two sides the evidence can't tell apart: a suite that ran and failed, or that
+didn't load. The failure analysis is asked which side is wrong and answers in a closed field,
+`wrong_side` (SIP-0079 §20, #3488). `tests`, naming only the failed task's own files, sends their
+author. `application` sends the developer, also where a suite that didn't load read as its author's
+fault (#1054). Any other answer keeps the deterministic default, and machine evidence that names
+the suite is never overridden. From #1054 and #1581 until #3488 the route was read off the
+decision's `affected_task_types`, by whether its labels held a word for testing. That is the free
+text this section keeps out: the label `data`, the analyst's own role, sent 23 stored rounds to the
+developer whose analysis listed only the suite's files.
+
+Two ownership vetoes ride the dispatch: a step under a foreign
 role must not receive the failed task's own artifacts (#884, pre-dispatch) and must not
 *land* them or anything on its test-collection surface (#1014, post-rebase). Both are
 failure-isolated — an unresolvable pattern surface weakens the veto rather than crashing the

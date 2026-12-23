@@ -42,6 +42,7 @@ from squadops.stacks.npm_resolution import NPMRC, npmrc_content
 from squadops.stacks.rendered_packaging import render_packaging
 from squadops.stacks.route_paths import path_segments
 from squadops.stacks.success_status import success_status_for
+from squadops.stacks.type_tokens import model_signatures
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only, avoids a scaffold import cycle
     from squadops.stacks.scaffold import InterfaceManifest
@@ -802,15 +803,43 @@ def _models_source(manifest: Any) -> str:
             lines.append(f"  {field.name}{optional}: {ts}")
         lines.append("}")
         lines.append("")
+    # A request shape is a projection of entity fields, so each of its fields takes the type its
+    # entity declares (#3727): the lookup the create probe's body reads. Typed ``string``, a
+    # numeric field told the developer to refuse the number the probe sends.
     for shape in shapes:
         lines.append(f"export interface {shape.name} {{")
         for name in shape.required:
-            lines.append(f"  {name}: string")
+            lines.append(f"  {name}: {_ts_type(manifest.field_type(name), declared)}")
         for name in getattr(shape, "optional", ()) or ():
-            lines.append(f"  {name}?: string")
+            lines.append(f"  {name}?: {_ts_type(manifest.field_type(name), declared)}")
         lines.append("}")
         lines.append("")
     return "\n".join(lines)
+
+
+def model_brief_lines_nextjs_ts(manifest: Any) -> list[str]:
+    """What the developer's model-surface brief says about ``lib/models.ts`` (#3722).
+
+    Each interface ``_models_source`` writes, with its fields; ``?`` marks the ones it declares
+    optional. The names come from the same manifest by the same rules, so the brief and the module
+    can't disagree.
+    """
+    models = [
+        (e.name, [f.name for f in e.fields], {f.name for f in e.fields if not f.required})
+        for e in manifest.entities
+    ]
+    for shape in manifest.api.request_shapes:
+        models.append((shape.name, [*shape.required, *shape.optional], set(shape.optional)))
+    if not models:
+        return []
+    return [
+        f"`lib/models.ts` is scaffold-frozen and exports exactly these interfaces: "
+        f"{model_signatures(models)}. A field marked `?` is optional and may be absent",
+        "using a field an interface doesn't show, or importing a name the module doesn't export, "
+        "is a type error, and `next build` fails on it",
+        "if a name you want is missing, use the declared names and shape the response in the "
+        "fill slot; do not edit or re-emit `lib/models.ts`",
+    ]
 
 
 def _errors_source(manifest: Any) -> str:

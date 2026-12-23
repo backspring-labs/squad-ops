@@ -23,8 +23,8 @@ install-time copy and is used only when no source tree is present — #1089)
 ./scripts/dev/run_affected_tests.sh --branch  # All changes vs main
 
 # Run a single test file or test function
-pytest tests/unit/agents/test_base_agent.py -v
-pytest tests/unit/agents/test_base_agent.py::TestBaseAgent::test_init -v
+pytest tests/unit/agents/test_agent_readiness.py -v
+pytest tests/unit/agents/test_agent_readiness.py::test_a_looping_agent_marks_itself_ready -v
 
 # Run domain-specific tests
 pytest tests/unit/agents/ -v          # Agent tests
@@ -411,8 +411,8 @@ fix was refused (#1259). The table goes in the PR's Evidence section.
   - **bash 3.2 is the floor:** no `mapfile`/`readarray`, associative arrays, case-changing expansions,
     namerefs, `wait -n`, `globstar` or `coproc`.
   - **Only flags BSD and GNU share:** no `grep -P`, bare `sed -i` (use `sed_in_place` in
-    `scripts/bootstrap/lib/common.sh`), `readlink -f`, `date -d`, `stat -c`, `sort -V` or `find -printf`.
-    When the portable form gets awkward, write it in Python; the venv is on every profile.
+    `scripts/bootstrap/lib/common.sh`), `readlink -f`, `date -d`, `stat -c`, `sort -V`, `find -printf` or
+    `install -D`. When the portable form gets awkward, write it in Python; the venv is on every profile.
   - **A newer tool is a declared requirement:** the bootstrap profile installs it and `squadops doctor`
     checks it.
   - **A script written for one box says so** in its header (`# Platform: local-spark`) and checks the

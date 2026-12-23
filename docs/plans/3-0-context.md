@@ -100,6 +100,7 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | #3706 | Three unit tests depend on the machine they run on | Nothing. Offered for the ladder's second rung |
 | #3707 | Of the bootstrap's repair: an old test runner to remove, and two profiles that go on after a step fails | The first follows #3708. Of the two profiles, the MacBook lane has `dev-mac` and the Spark lane has `local-spark` |
 | #3708 | `CONTRIBUTING.md`'s setup steps don't give a working checkout, and three old guides' commands fail | Nothing. Offered for the ladder's first rung |
+| #3740 | Evaluating an increment installs the product again for every criterion: about nine seconds each, and an evaluation that needs the network a hundred times | Nothing. Recommended for after exercises B and C, since it changes how acceptance's evidence is made |
 
 ## 6. The SIPs' ledgers: every row still open
 

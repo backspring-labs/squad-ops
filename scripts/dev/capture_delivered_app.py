@@ -312,6 +312,21 @@ def _endpoints(manifest: dict) -> dict[str, dict]:
     }
 
 
+def list_endpoint(id_from: str, manifest: dict) -> str:
+    """``--id-from`` as this run declares it: as it was given, or under the interface's base path,
+    the way the seed's own paths are taken (``/runs`` names ``/api/runs`` on an app behind
+    ``/api``)."""
+    endpoints = _endpoints(manifest)
+    base = (manifest.get("api") or {}).get("base_path") or ""
+    for candidate in _under_base([f"GET {id_from}"], base):
+        if _norm(candidate) in endpoints:
+            return candidate.partition(" ")[2]
+    declared = sorted(k.partition(" ")[2] for k in endpoints if k.startswith("GET "))
+    raise SystemExit(
+        f"--id-from {id_from} is not an endpoint this run declares: it GETs {declared}"
+    )
+
+
 def _pick(candidates: list[str], endpoints: dict[str, dict], what: str) -> tuple[str, dict]:
     for candidate in candidates:
         method, _, path = candidate.partition(" ")
@@ -393,6 +408,10 @@ def rendered_testids(browser: str, ui_port: int, route: str) -> set[str]:
     """The ``data-testid`` values the page at ``route`` actually rendered."""
     dom = loaded_dom(browser, f"http://localhost:{ui_port}{route}", 8000)
     return set(re.findall(r'data-testid="([^"]+)"', dom))
+
+
+#: The one stack ``boot`` knows how to run: a FastAPI backend and a Vite frontend, a port each.
+BOOTS = "fullstack_fastapi_react"
 
 
 def boot(app: Path, ui_port: int, api_port: int, wait_s: int) -> None:
@@ -569,11 +588,14 @@ def main() -> int:
     overrides = cycle_overrides(args.project, args.cycle)
     manifest = load_manifest(args.project, args.cycle, overrides.get("plan_artifact_refs"))
     built_on = built_on_cycle(overrides)
+    stack = manifest.get("stack") or BOOTS
+    if stack != BOOTS:
+        raise SystemExit(f"this run's app is {stack}, and this capture boots {BOOTS} only")
     # Resolved against the run's interface BEFORE anything boots: a mismatch is named here, not
     # discovered as a 422 halfway through seeding or a blank page on the release.
     route_testids = declared_routes(manifest, routes)
-    if args.id_from and f"GET {_norm(args.id_from)}" not in _endpoints(manifest):
-        raise SystemExit(f"--id-from {args.id_from} is not a GET endpoint this run declares")
+    if args.id_from:
+        args.id_from = list_endpoint(args.id_from, manifest)
     requests: list[dict] = []
     if args.seed_file:
         requests, notes = plan_seed(manifest, json.loads(args.seed_file.read_text()))

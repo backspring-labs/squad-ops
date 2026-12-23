@@ -5,14 +5,19 @@ Tests route logic, validation, and durability semantics using mock deps.
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from adapters.comms.a2a_client import A2AClientAdapter
+from adapters.comms.a2a_server import A2AServerAdapter, AgentCardConfig, build_agent_card
+from adapters.comms.chat_executor import ChatAgentExecutor
 from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.chat import routes as chat_routes_mod
 from squadops.api.routes.chat.routes import agents_router, router
@@ -107,6 +112,36 @@ def _make_a2a_client():
 
     client = MagicMock()
     client.send_message_stream = fake_stream
+    return client
+
+
+#: What an agent says of a turn it couldn't answer (``ChatAgentExecutor.execute``).
+_FAILED = "I encountered an error processing your request."
+
+
+def _client_of_an_agent(pieces: list[str], breaks: bool) -> A2AClientAdapter:
+    """The runtime's own client, in front of an agent's own server and executor in this process. The
+    agent's model says these pieces, and then breaks or doesn't."""
+
+    async def chat_stream(_messages):
+        for piece in pieces:
+            yield piece
+        if breaks:
+            raise RuntimeError("the engine refused the call")
+
+    prompts = SimpleNamespace(get_system_prompt=lambda _role: SimpleNamespace(content="You help."))
+    ports = SimpleNamespace(
+        prompt_service=prompts,
+        llm=SimpleNamespace(chat_stream=chat_stream, default_model="a-model"),
+        request_renderer=None,
+        llm_observability=None,
+    )
+    server = A2AServerAdapter(
+        agent_card=build_agent_card(AgentCardConfig("comms-agent", "Joi", "Communications", "1")),
+        executor=ChatAgentExecutor(ports=ports, role_id="comms"),
+    )
+    client = A2AClientAdapter()
+    client._client = httpx.AsyncClient(transport=httpx.ASGITransport(app=server._app.build()))
     return client
 
 
@@ -293,6 +328,30 @@ class TestSendChatMessage:
             assert len(done_events) == 1
         finally:
             _teardown(originals)
+
+    @pytest.mark.parametrize(
+        ("pieces", "breaks", "told", "ended", "stored"),
+        [
+            (["One ", "two."], False, "One two.", {"done": True}, ["hello", "One two."]),
+            (["One "], True, "One ", {"error": _FAILED}, ["hello"]),
+            ([], True, "", {"error": _FAILED}, ["hello"]),
+        ],
+        ids=["answered", "fails partway", "fails"],
+    )
+    def test_a_turn_through_the_agents_own_server(self, pieces, breaks, told, ended, stored):
+        """#3737, wiring: from the route a person's message comes in by, through the runtime's
+        client and the agent's server, to the executor, with a model stood in for. Bugs caught:
+        every reply said and stored twice, since the agent's last event holds the whole of it
+        again; and a failed turn that ends as done, with the failure stored as the reply."""
+        repo = _make_chat_repo()
+        app, _ = _setup_app(chat_repo=repo, a2a_client=_client_of_an_agent(pieces, breaks))
+
+        response = TestClient(app).post("/api/v1/chat/comms-agent", json={"message": "hello"})
+
+        events = [json.loads(x[5:]) for x in response.text.splitlines() if x.startswith("data:")]
+        assert "".join(e["text"] for e in events if "text" in e) == told
+        assert {k: v for k, v in events[-1].items() if k != "session_id"} == ended
+        assert [m.args[0].content for m in repo.store_message.await_args_list] == stored
 
     def test_caches_user_message_to_redis_when_wired(self):
         """When Redis cache is wired, user message is cached best-effort."""

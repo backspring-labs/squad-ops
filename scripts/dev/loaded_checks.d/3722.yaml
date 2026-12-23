@@ -1,0 +1,26 @@
+# #3722: the developer's model and error briefs say the product's own stack's facts.
+checks:
+  - id: "3722-each-stacks-models-module"
+    what: the runtime names each stack's own frozen models module in the developer's brief, marks an optional field, and denies no name it declares
+    container: squadops-runtime-api
+    code: |
+      from squadops.stacks.scaffold import InterfaceManifest, model_surface_instructions
+      raw = {"version": 1, "kind": "interface_manifest", "project_id": "x", "entities": [{"name": "Run", "fields": [{"name": "id", "type": "string", "required": True}, {"name": "capacity", "type": "integer", "required": False}]}]}
+      said = [model_surface_instructions(InterfaceManifest.from_dict({**raw, "stack": s})) for s in ("fullstack_fastapi_react", "nextjs_ts")]
+      print([lines[0].split("`")[1:4:2] for lines in said], any("do not exist" in line for lines in said for line in lines))
+    expect: "[['backend/models.py', 'Run(id, capacity?)'], ['lib/models.ts', 'Run(id, capacity?)']] False"
+  - id: "3722-the-developer-reads-its-own-stacks-facts"
+    what: the developer's prompt on a Next.js product carries both briefs and names no Python file in either
+    container: squadops-neo
+    code: |
+      import asyncio
+      from adapters.prompts.factory import DEFAULT_TEMPLATES_PATH, create_prompt_asset_source
+      from squadops.capabilities.handlers.cycle.develop import DevelopmentDevelopHandler
+      from squadops.prompts.renderer import RequestTemplateRenderer
+      source = create_prompt_asset_source(provider="filesystem", templates_path=DEFAULT_TEMPLATES_PATH)
+      task = {"prd": "p", "subtask_focus": "f", "expected_artifacts": [], "acceptance_criteria": [], "artifact_contents": {}, "model_surface": ["`lib/models.ts` holds `Run(id)`"], "error_contract": ["raise `ApiError(code, message)`"]}
+      developer = DevelopmentDevelopHandler()
+      developer._resolved_config = {"build_profile": "nextjs_ts"}
+      prompt = asyncio.run(developer._build_focused_prompt(task, RequestTemplateRenderer(asset_source=source)))
+      print("MODEL SURFACE" in prompt, "ERROR CONTRACT" in prompt, "backend/" in prompt or "HTTP 500" in prompt)
+    expect: "True True False"

@@ -5078,6 +5078,12 @@ class TestL7ReadsTheRoutingMechanismNotAMarker:
         "correction_repair_locus: own_artifact — qa_owned_routed: qa.test raised a defect in its "
         "own frame"
     )
+    # the branch that took the unanimity branch's place (#3488)
+    ANSWERED = (
+        "correction_repair_locus: own_artifact — analysis_says_tests: the analysis answered that "
+        "the tests are wrong, in __tests__/api.test.ts; qa.test re-authors __tests__/api.test.ts "
+        "(#3488)"
+    )
     APPLIED = [{"task": "task-run_e1546b2f-m006-qa.test", "handler": "qa_test_handler"}]
 
     def _rec(self, driver, loci, applied=None):
@@ -5092,17 +5098,14 @@ class TestL7ReadsTheRoutingMechanismNotAMarker:
             }
         }
 
-    def test_the_unanimity_branch_reads_the_routing_as_reached(self, driver):
-        """The bug: deploy A's run 1 read NO while the failure did route to the qa repair."""
-        reached, evidence = driver._qa_own_frame_routed_reading(self._rec(driver, [self.UNANIMITY]))
+    @pytest.mark.parametrize("branch", ["UNANIMITY", "QA_OWNED", "ANSWERED"])
+    def test_a_branch_that_routes_to_the_qa_repair_reads_as_reached(self, driver, branch):
+        """The bug: deploy A's run 1 read NO while the failure did route to the qa repair, by a
+        branch the predicate didn't name."""
+        line = getattr(self, branch)
+        reached, evidence = driver._qa_own_frame_routed_reading(self._rec(driver, [line]))
         assert reached is True
-        assert evidence == [self.UNANIMITY]
-
-    def test_the_qa_owned_branch_still_reads_as_reached(self, driver):
-        """No regression: the branch the old predicate named must keep reading YES."""
-        reached, evidence = driver._qa_own_frame_routed_reading(self._rec(driver, [self.QA_OWNED]))
-        assert reached is True
-        assert evidence == [self.QA_OWNED]
+        assert evidence == [line]
 
     def test_no_own_artifact_locus_still_reads_NOT_reached(self, driver):
         """The defect this seam exists to catch (#1130/#1270): the own-frame finding is
@@ -5112,14 +5115,21 @@ class TestL7ReadsTheRoutingMechanismNotAMarker:
         assert reached is False
         assert evidence == []
 
-    def test_a_disputed_own_artifact_line_reads_NOT_reached(self, driver):
+    @pytest.mark.parametrize(
+        "why",
+        [
+            "the decision names development.develop and mentions the suite nowhere",
+            "the analysis answered that the application is wrong",
+        ],
+        ids=["before #3488", "since"],
+    )
+    def test_a_disputed_own_artifact_line_reads_NOT_reached(self, driver, why):
         """#1054's branch logs `own_artifact DISPUTED`, sets the locus to UNKNOWN and falls
         through to the DEV CHAIN — the opposite of this seam's question. A prefix match on
         `correction_repair_locus: own_artifact` swallows it and reads YES on a routing that
         was explicitly refused, which is the #1130/#1270 defect reading as a pass."""
         disputed = (
-            "correction_repair_locus: own_artifact DISPUTED \u2014 the decision names "
-            "development.develop and mentions the suite nowhere, so qa.test does not "
+            f"correction_repair_locus: own_artifact DISPUTED \u2014 {why}, so qa.test does not "
             "re-author its own __tests__/api.test.ts; the read falls back to the dev chain "
             "(#1054)"
         )
