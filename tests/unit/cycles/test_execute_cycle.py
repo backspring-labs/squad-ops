@@ -10,12 +10,15 @@ on the executor instance to track calls without dispatching real tasks.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import dataclasses
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from adapters.noop.ports import NoOpFailurePatternRecall, NoOpProposalEvidence
+from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
 from squadops.cycles.failure_attribution import TerminalKind
 from squadops.cycles.models import (
     ArtifactRef,
@@ -1162,13 +1165,16 @@ class TestPollInterWorkloadGate:
     async def test_returns_decision_when_found(self, executor, mock_registry):
         """Returns the GateDecision when gate_name matches."""
         cycle = _make_cycle()
+        mock_registry.get_cycle.return_value = cycle
         decision = _gate_decision("progress_plan_review", GateDecisionValue.APPROVED)
         run_with_decision = _make_run(
             gate_decisions=(decision,),
         )
         mock_registry.get_run.return_value = run_with_decision
 
-        result = await executor._poll_inter_workload_gate("run_001", cycle, "progress_plan_review")
+        result = await executor._workload_gate._poll_inter_workload_gate(
+            "run_001", cycle, "progress_plan_review"
+        )
 
         assert result.gate_name == "progress_plan_review"
         assert result.decision == GateDecisionValue.APPROVED
@@ -1176,6 +1182,7 @@ class TestPollInterWorkloadGate:
     async def test_polls_until_decision_arrives(self, executor, mock_registry):
         """Polls repeatedly until a decision for the gate appears."""
         cycle = _make_cycle()
+        mock_registry.get_cycle.return_value = cycle
         run_no_decision = _make_run(gate_decisions=())
         decision = _gate_decision("progress_plan_review", GateDecisionValue.APPROVED)
         run_with_decision = _make_run(gate_decisions=(decision,))
@@ -1192,7 +1199,7 @@ class TestPollInterWorkloadGate:
         ]
 
         with patch.object(asyncio, "sleep", new_callable=AsyncMock):
-            result = await executor._poll_inter_workload_gate(
+            result = await executor._workload_gate._poll_inter_workload_gate(
                 "run_001", cycle, "progress_plan_review"
             )
 
@@ -1208,7 +1215,24 @@ class TestPollInterWorkloadGate:
         executor._cancelled.add("run_001")
 
         with pytest.raises(_CancellationError):
-            await executor._poll_inter_workload_gate("run_001", cycle, "progress_plan_review")
+            await executor._workload_gate._poll_inter_workload_gate(
+                "run_001", cycle, "progress_plan_review"
+            )
+
+    async def test_a_decision_on_a_cancelled_cycle_is_never_returned(self, executor, mock_registry):
+        """#3568: the run at the gate has completed, so the cycle's cancel leaves it as it was. The
+        wait read the run alone, and carried on with whatever was decided there afterwards."""
+        from squadops.execution.execution_errors import _CancellationError
+
+        cycle = _make_cycle()
+        mock_registry.get_cycle.return_value = dataclasses.replace(cycle, cancelled=True)
+        approved = _gate_decision("progress_plan_review", GateDecisionValue.APPROVED)
+        mock_registry.get_run.return_value = _make_run(gate_decisions=(approved,))
+
+        with pytest.raises(_CancellationError):
+            await executor._workload_gate._poll_inter_workload_gate(
+                "run_001", cycle, "progress_plan_review"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -2269,7 +2293,7 @@ class TestFramingReroll:
             side_effect=[["regex_match on source file 'x.py'"], []]
         )
         executor._create_next_workload_run = AsyncMock(side_effect=[run2, run3])
-        executor._poll_inter_workload_gate = AsyncMock(
+        executor._workload_gate._poll_inter_workload_gate = AsyncMock(
             return_value=_gate_decision("progress_plan_review", GateDecisionValue.APPROVED)
         )
 
@@ -2308,7 +2332,7 @@ class TestFramingReroll:
             side_effect=[["manifest↔plan contradiction on POST /x"], []]
         )
         executor._create_next_workload_run = AsyncMock(side_effect=[run2, run3])
-        executor._poll_inter_workload_gate = AsyncMock(
+        executor._workload_gate._poll_inter_workload_gate = AsyncMock(
             return_value=_gate_decision("progress_plan_review", GateDecisionValue.APPROVED)
         )
 
@@ -2348,7 +2372,7 @@ class TestFramingReroll:
         ]
         executor._reject_invalid_plan_before_workload_gate = AsyncMock(side_effect=[rejection, []])
         executor._create_next_workload_run = AsyncMock(side_effect=[run2, run3])
-        executor._poll_inter_workload_gate = AsyncMock(
+        executor._workload_gate._poll_inter_workload_gate = AsyncMock(
             return_value=_gate_decision("progress_plan_review", GateDecisionValue.APPROVED)
         )
         plan_ref = _MM()
@@ -2387,7 +2411,7 @@ class TestFramingReroll:
             side_effect=[["a teaching rejection"], []]
         )
         executor._create_next_workload_run = AsyncMock(side_effect=[run2, run3])
-        executor._poll_inter_workload_gate = AsyncMock(
+        executor._workload_gate._poll_inter_workload_gate = AsyncMock(
             return_value=_gate_decision("progress_plan_review", GateDecisionValue.APPROVED)
         )
 
@@ -2428,7 +2452,7 @@ class TestFramingReroll:
             ]
         )
         executor._create_next_workload_run = AsyncMock(side_effect=runs[1:])
-        executor._poll_inter_workload_gate = AsyncMock(
+        executor._workload_gate._poll_inter_workload_gate = AsyncMock(
             return_value=_gate_decision("progress_plan_review", GateDecisionValue.APPROVED)
         )
         plans = {"plan_1": b"plan: first\n", "plan_2": b"plan: second\n"}
@@ -2467,7 +2491,7 @@ class TestFramingReroll:
             return_value=["regex_match on source file 'x.py'"]
         )
         executor._create_next_workload_run = AsyncMock(side_effect=[run2])
-        executor._poll_inter_workload_gate = AsyncMock()
+        executor._workload_gate._poll_inter_workload_gate = AsyncMock()
 
         await executor.execute_cycle("cyc_001", "run_001")
 
@@ -2475,7 +2499,7 @@ class TestFramingReroll:
         assert executor.execute_run.await_count == 2
         mock_registry.cancel_run.assert_awaited_once_with("run_001")
         assert executor._create_next_workload_run.await_count == 1  # only the re-roll
-        executor._poll_inter_workload_gate.assert_not_awaited()
+        executor._workload_gate._poll_inter_workload_gate.assert_not_awaited()
 
     async def test_explicit_zero_disables_rerolls_deliberately(
         self, executor, mock_registry, mock_event_bus
@@ -2600,7 +2624,7 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
             "decision unrecognized": "deferred_by_a_future_policy",
         }.get(case)
         if decision:
-            executor._poll_inter_workload_gate = AsyncMock(
+            executor._workload_gate._poll_inter_workload_gate = AsyncMock(
                 return_value=_gate_decision("progress_plan_review", decision)
             )
         if case == "plan rejected, no re-roll left":
@@ -2614,6 +2638,92 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
         assert (end.stopped_because, end.last_run_id) == (reason, last_run)
         assert end.last_run_status == runs[last_run].status
         assert end.last_run_terminal == "the terminal"
+
+    @pytest.mark.parametrize(
+        ("case", "reason"),
+        [
+            ("cancelled while the gate waits", "cycle_cancelled"),
+            ("its decision refused", "cycle_cancelled"),
+            ("its next run refused", "cycle_cancelled"),
+            ("its run had failed", "run_failed"),
+            ("its gate had rejected", "gate_rejected"),
+        ],
+    )
+    @pytest.mark.parametrize("cancel_recorded", [False, True])
+    async def test_a_cycle_its_cancel_stopped_ends_as_the_cancels(
+        self, executor, mock_registry, case, reason, cancel_recorded
+    ):
+        """#3568, entered at ``execute_cycle`` with the cycle's cancel landing between two
+        workloads. Bugs caught: the wait at the gate never ending; the refusal a cancelled cycle
+        gives read as the gate's defect or a failed run, so the Campaign reads a failure where a
+        person cancelled; the cancel's ending recorded twice, or naming nobody; or a cycle that
+        had already ended read as cancelled (#3201), or its ending as one somebody cancelled."""
+        from squadops.cycles.models import IllegalStateTransitionError, RunTerminalError
+
+        status = "failed" if case == "its run had failed" else "completed"
+        runs = {
+            "run_001": _make_run("run_001", 1, status, "framing"),
+            "run_002": _make_run("run_002", 2, "completed", "implementation"),
+        }
+        ends = self._drive(executor, mock_registry, sequence=self._GATED, runs=runs)
+        live = mock_registry.get_cycle.return_value
+        cancelled = dataclasses.replace(live, cancelled=True, cancelled_by="human:ops")
+        ending = RecordedEnd("cyc_001", "run_001", CycleStopReason.CYCLE_CANCELLED)
+        mock_registry.get_cycle_end.return_value = None
+
+        async def cancel(*_args, raises=None, returns=None):
+            mock_registry.get_cycle.return_value = cancelled
+            if cancel_recorded:
+                mock_registry.get_cycle_end.return_value = ending
+            if raises is not None:
+                raise raises
+            return returns
+
+        gate, approved = executor._workload_gate, _gate_decision("progress_plan_review", "approved")
+        if case == "cancelled while the gate waits":
+            asked = executor._design_questions_for_gate
+
+            async def asks_as_it_is_cancelled(*args):
+                await cancel()
+                return await asked(*args)
+
+            executor._design_questions_for_gate = asks_as_it_is_cancelled
+        elif case == "its decision refused":
+            executor._design_questions_for_gate = AsyncMock(return_value=[])
+
+            async def refused(*_args):
+                await cancel(raises=RunTerminalError("cycle cyc_001 was cancelled"))
+
+            mock_registry.record_gate_decision.side_effect = refused
+        elif case == "its next run refused":
+            gate._poll_inter_workload_gate = AsyncMock(return_value=approved)
+            executor._create_next_workload_run = lambda *a, **kw: cancel(
+                raises=IllegalStateTransitionError("Cannot create run on cancelled cycle")
+            )
+        elif case == "its gate had rejected":
+            rejected = _gate_decision("progress_plan_review", "rejected")
+            gate._poll_inter_workload_gate = lambda *a: cancel(returns=rejected)
+        else:
+            await cancel()
+
+        escapes = case == "its next run refused"
+        with pytest.raises(IllegalStateTransitionError) if escapes else contextlib.nullcontext():
+            # A wait that doesn't end is the first bug above: it fails here, never hangs the suite.
+            await asyncio.wait_for(executor.execute_cycle("cyc_001", "run_001"), timeout=20)
+
+        recorded = [c.args[0] for c in mock_registry.record_cycle_end.await_args_list]
+        if cancel_recorded and escapes:
+            assert ends == []  # the escape found the cycle ended: its Campaign is told by the sweep
+        else:
+            assert [e.stopped_because for e in ends] == [reason]
+        if reason == "cycle_cancelled" and cancel_recorded:
+            assert recorded == []
+        else:
+            # Who cancelled it is said by the cancel's own ending, and by no other.
+            named = "cancelled by human:ops after run run_001 ended completed"
+            assert [(e.stopped_because, e.last_run_id, e.detail) for e in recorded] == [
+                (reason, "run_001", named if reason == "cycle_cancelled" else None)
+            ]
 
     @pytest.mark.parametrize(
         ("kind", "reason"),

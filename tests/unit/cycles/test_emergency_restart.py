@@ -236,13 +236,15 @@ async def test_a_cycle_cancelled_around_the_restart_starts_nothing(stubbed, canc
         )
         await registry.cancel_run(run_id)
         if cancelled == "after the halt":
-            await registry.cancel_cycle(cycle_id)
+            await registry.cancel_cycle(cycle_id, by="human:op")
 
     recorded = registry.record_restart
 
     async def record_then_cancel(run_id, restart_run_id):
         landed = await recorded(run_id, restart_run_id)
-        await registry.cancel_cycle("cyc_001")  # the cancel listed the runs before this one existed
+        await registry.cancel_cycle(
+            "cyc_001", by="human:op"
+        )  # the cancel listed the runs before this one existed
         return landed
 
     if cancelled == "after the restart is recorded":

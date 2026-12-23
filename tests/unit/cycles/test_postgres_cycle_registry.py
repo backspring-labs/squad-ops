@@ -143,6 +143,7 @@ def _cycle_row(**overrides):
         "skillset_record": None,  # SIP-0116 §10, migration 2200
         "notes": None,
         "cancelled": False,
+        "cancelled_by": None,
     }
     base.update(overrides)
     return base
@@ -572,12 +573,14 @@ class TestPostgresCycleRegistry:
         conn.fetchrow.side_effect = [
             {"status": "running", "cycle_id": "cyc_001"},  # run FOR UPDATE
             {
+                "cancelled": False,
+                "cancelled_by": None,
                 "task_flow_policy": {
                     "mode": "sequential",
                     "gates": [
                         {"name": "qa_gate", "description": "QA check", "after_task_types": ["dev"]}
                     ],
-                }
+                },
             },  # cycle policy
             None,  # no existing gate decision
             _run_row(status="running"),  # get_run row
@@ -614,12 +617,14 @@ class TestPostgresCycleRegistry:
         conn.fetchrow.side_effect = [
             {"status": "running", "cycle_id": "cyc_001"},  # run FOR UPDATE
             {
+                "cancelled": False,
+                "cancelled_by": None,
                 "task_flow_policy": {
                     "mode": "sequential",
                     "gates": [
                         {"name": "qa_gate", "description": "QA", "after_task_types": ["dev"]}
                     ],
-                }
+                },
             },  # cycle policy
             {"decision": "approved"},  # existing — same decision
             _run_row(status="running"),  # get_run row
@@ -646,12 +651,14 @@ class TestPostgresCycleRegistry:
         conn.fetchrow.side_effect = [
             {"status": "running", "cycle_id": "cyc_001"},  # run FOR UPDATE
             {
+                "cancelled": False,
+                "cancelled_by": None,
                 "task_flow_policy": {
                     "mode": "sequential",
                     "gates": [
                         {"name": "qa_gate", "description": "QA", "after_task_types": ["dev"]}
                     ],
-                }
+                },
             },  # cycle policy
             {"decision": "approved"},  # existing — different decision
         ]
@@ -674,12 +681,14 @@ class TestPostgresCycleRegistry:
         conn.fetchrow.side_effect = [
             {"status": "running", "cycle_id": "cyc_001"},  # run FOR UPDATE
             {
+                "cancelled": False,
+                "cancelled_by": None,
                 "task_flow_policy": {
                     "mode": "sequential",
                     "gates": [
                         {"name": "qa_gate", "description": "QA", "after_task_types": ["dev"]}
                     ],
-                }
+                },
             },  # cycle policy — does NOT contain "nonexistent_gate"
         ]
 
@@ -1171,7 +1180,7 @@ class TestGateWaiverSQL:
         conn.fetchrow = AsyncMock(
             side_effect=[
                 {"status": "paused", "cycle_id": "cyc_1"},  # run row
-                {"task_flow_policy": {"gates": [{"name": "g1"}]}},  # policy
+                {"cancelled": False, "task_flow_policy": {"gates": [{"name": "g1"}]}},  # policy
                 None,  # no existing decision
             ]
         )
@@ -1203,7 +1212,7 @@ class TestGateWaiverSQL:
         conn.fetchrow = AsyncMock(
             side_effect=[
                 {"status": "paused", "cycle_id": "cyc_1"},
-                {"task_flow_policy": {"gates": [{"name": "g1"}]}},
+                {"cancelled": False, "task_flow_policy": {"gates": [{"name": "g1"}]}},
                 None,
             ]
         )

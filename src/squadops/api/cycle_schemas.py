@@ -914,6 +914,9 @@ class CycleResponse(BaseModel):
     # #3201: two records of the cycle that disagree, named rather than resolved silently:
     # ``run_live_after_ending`` or ``cancelled_after_ending``.
     status_conflict: str | None = None
+    # #3568: who cancelled the cycle (``human:<id>``, ``service:<id>``, ``system:<what>``); null on
+    # one nobody cancelled, and on one cancelled before this was recorded.
+    cancelled_by: str | None = None
     runs: list[RunResponse] = Field(default_factory=list)
     workload_progress: list[WorkloadProgressEntry] = Field(default_factory=list)
     cycle_outcome: CycleOutcomeDTO | None = None  # SIP-0096 §10, derived on the detail GET

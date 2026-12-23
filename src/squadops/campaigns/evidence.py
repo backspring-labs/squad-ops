@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from squadops.campaigns.continuation import CampaignLimit
+from squadops.campaigns.continuation import CampaignLimit, CycleEnding
 from squadops.campaigns.escalation import ANSWERABLE, EscalationState, escalations
 from squadops.campaigns.models import CampaignState, ControlOperation, ControlOutcome
 from squadops.campaigns.safety_guarantees import GuaranteeStatus, all_intact, safety_guarantees
@@ -657,6 +657,12 @@ def _escalation_question(last: dict) -> str:
             f"The campaign is escalated: the box refused launch `{binding.get('launch_id')}` "
             f"{binding.get('attempt')} times ({binding.get('refusal')}). Resume without an "
             "action to retry it, or abort."
+        )
+    if binding.get("ending") == CycleEnding.CYCLE_CANCELLED:
+        cancelled = binding.get("ending_detail") or "cancelled"
+        return (
+            f"The campaign is escalated: its cycle `{last['target']}` was {cancelled}, and not by "
+            "the campaign. Resume it naming an action, or abort it."
         )
     why = binding.get("unbuilt") or f"§10 row {binding.get('row')}"
     return f"The campaign is escalated ({why}). Resume it naming an action, or abort it."

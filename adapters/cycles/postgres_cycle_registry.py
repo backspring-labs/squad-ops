@@ -26,6 +26,7 @@ from squadops.cycles.failure_records import FailureRecord, FailureRecordState
 from squadops.cycles.lifecycle import (
     GATE_REJECTED_STATES,
     TERMINAL_STATES,
+    cancelled_cycle_refusal,
     cycle_reading,
     validate_run_transition,
 )
@@ -241,11 +242,14 @@ class PostgresCycleRegistry(CycleRegistryPort):
                 created_before,
             )
 
-    async def cancel_cycle(self, cycle_id: str) -> None:
+    async def cancel_cycle(self, cycle_id: str, *, by: str) -> None:
         async with self._retry.acquire(self._pool) as conn:
             result = await conn.execute(
-                "UPDATE cycle_registry SET cancelled = TRUE WHERE cycle_id = $1",
+                "UPDATE cycle_registry SET cancelled = TRUE, "
+                "cancelled_by = CASE WHEN cancelled THEN cancelled_by ELSE $2 END "
+                "WHERE cycle_id = $1",
                 cycle_id,
+                by,
             )
         if result == "UPDATE 0":
             raise CycleNotFoundError(f"Cycle not found: {cycle_id}")
@@ -582,11 +586,13 @@ class PostgresCycleRegistry(CycleRegistryPort):
 
             # 2. Validate gate_name exists in cycle's policy
             cycle_row = await conn.fetchrow(
-                "SELECT task_flow_policy FROM cycle_registry WHERE cycle_id = $1",
+                "SELECT task_flow_policy, cancelled FROM cycle_registry WHERE cycle_id = $1",
                 run_row["cycle_id"],
             )
             if cycle_row is None:
                 raise CycleNotFoundError(f"Cycle not found: {run_row['cycle_id']}")
+            if cycle_row["cancelled"]:
+                raise RunTerminalError(cancelled_cycle_refusal(run_row["cycle_id"]))
             policy = cycle_row["task_flow_policy"]
             gate_names = {g["name"] for g in policy.get("gates", ())}
             if decision.gate_name not in gate_names:
@@ -1005,6 +1011,7 @@ class PostgresCycleRegistry(CycleRegistryPort):
             skillset_record=row["skillset_record"],
             notes=row["notes"],
             cancelled=row["cancelled"],
+            cancelled_by=row["cancelled_by"],
         )
 
     def _assemble_run(
