@@ -274,6 +274,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A chat reply is said once, and a failed turn is an error** (#3737). The agent streams a reply and then sends the whole of
+  it again with its last event, and the runtime took the text of both: every reply was shown, stored and handed to the
+  next turn twice. A turn that the agent couldn't answer ended as done, with the failure's sentence stored as its reply.
+  Now it ends as an error, which the console shows as one, and nothing is stored.
 - **`bootstrap.sh dev-pc` sets up a clean Ubuntu** (#3707). It stopped at the Python step: the pyenv it had just
   installed wasn't on its PATH, and the packages a Python build needs were missing.
   - It installs those packages, `docker compose` by the name Ubuntu's archive has for it, and the `zstd` that Ollama's
