@@ -72,7 +72,7 @@ Checked 2026-10-30 against `sips/PORTFOLIO.md`. **Conflicts:** none found. **Ove
 | slice 5: the crew's surface: the goal set and its derived backlog readable by the supervisor and triage principals, the backlog item and its expected results in each gate's evidence, and the assessment record (§5.7), shown in the console (as built: §10d) | **shipped** | 2.6.0, PR #2927, closes #2888 |
 | an operator's assessment shown in the Campaign digest and the next proposal (as built: §10g) | **shipped** | 2.8, PR #3098, closes #2954 |
 | a result seen in play is observed on a `scenario` surface (§10h) | **shipped** | 2.8, PR #3166 (#3042 tracks the goal set's registration) |
-| a goal-set proposal is asked for its `prd_delta`, as the rails read it (§10i) | **shipped** | 2.11, PR #PRNUM, closes #3672 |
+| a goal-set proposal is asked for its `prd_delta`, as the rails read it (§10i) | **shipped** | 2.11, PR #3678, closes #3672 |
 | an item ended at §10 row 19 gets one automatic re-proposal, shown the abandonment's reason (the 2.7 plan's R3) | **dropped** (§10f): after SIP-0109 §24do no path ends an item at row 19 | — |
 | slice 6: the repository export | **unplaced**, deliberately: not in 2.6 (the plan's D1, ruled 2026-11-03) | — |
 
