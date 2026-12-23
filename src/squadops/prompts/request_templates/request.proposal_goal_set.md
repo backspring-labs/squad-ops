@@ -1,6 +1,6 @@
 ---
 template_id: request.proposal_goal_set
-version: "3"
+version: "4"
 required_variables:
   - revision
   - goal
@@ -37,5 +37,6 @@ backlog in the owner's order, one item per increment.
 
 {{next_item_section}}
 
-There is no requirements document here: the goal set above is the product's requirements. Leave
-`prd_delta` out; the backlog item is what your request delivers.
+There is no requirements document here: the goal set above is the product's requirements. Your
+`prd_delta` says what this request delivers of them: a section for each thing the item asks for, in
+the item's own words.
