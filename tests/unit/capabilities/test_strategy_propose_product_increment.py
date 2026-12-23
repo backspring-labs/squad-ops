@@ -746,6 +746,31 @@ async def test_a_result_seen_in_play_is_shown_to_the_proposal_as_a_scenario_surf
     assert "- `ER-plain`: The report reads plainly (not observed: judged by the owner)" in prompt
 
 
+async def test_a_goal_set_request_never_says_to_leave_out_what_the_rails_ask_for():
+    """#3672, entered at ``handle()``: a request that leaves out exactly the keys its prompt says to
+    leave out is accepted. Bug caught: the goal set's section told every feature to leave its
+    ``prd_delta`` out after a rail began refusing one without it (§24ej), and 8 of 14 first
+    answers were refused for obeying."""
+    ctx = _ctx(_naming("B-3"))
+    await StrategyProposeIncrementHandler().handle(ctx, _on_goals())
+    [prompt] = _prompts(ctx)
+    told = {
+        key
+        for said in re.findall(r"\bLeave ([^.]*?) out\b", " ".join(prompt.split()))
+        for key in re.findall(r"`(\w+)`", said)
+    }
+    assert "content_hash" in told, "the prompt's own instruction is no longer found"
+    written = yaml.safe_load(_REQUEST) | {"backlog_item": "B-3"}
+    written["prd_delta"][0]["main"] = "B-3"
+    obeying = {key: value for key, value in written.items() if key not in told}
+
+    result = await StrategyProposeIncrementHandler().handle(
+        _ctx(_fenced(yaml.safe_dump(obeying, sort_keys=False))), _on_goals()
+    )
+
+    assert result.success, result.error
+
+
 async def test_a_goal_set_proposal_is_shown_the_goal_set_and_names_the_next_item():
     """Wiring (anti-pattern 6a), entered at ``handle()`` with the input the run composes. Bugs
     caught: the goal set composed and never rendered, so the proposer is shown no requirements at
