@@ -174,7 +174,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a cycle cancelled from outside its Campaign escalates the Campaign at row 21, for the owner; its gate takes no decision, and it records who cancelled it (§24fg) | **shipped** | 2.11 (PR #3694, closing #3568) |
 | a Campaign's scorecard tells its wait for a ruling from its other waiting; a run's summary holds its tasks' time added up, and its longest chain of tasks in turn; each model call has its time to first token and its wait for the engine (§24fh) | **shipped** | 2.11 (PR #3698; refs #3356) |
 | a Campaign's definition is checked without creating the Campaign, by the function the creation runs; a misspelled field inside `policy` or `objective` is refused by name (§24fj) | **shipped** | 2.11 (PR #3704, closing #3549 and #3703) |
-| an aborted Campaign's package is written again when its cycle has stopped, or when the reading it was taking is stored; packages are written one at a time (§24fk) | **shipped** | 2.11 (PR #3747) |
+| an aborted Campaign's package is written again when its cycle has stopped, or when the reading it was taking is stored; packages are written one at a time (§24fk) | **shipped** | 2.11 (PR #3748, closing #3747) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -8977,7 +8977,7 @@ and a create answers 201 (the route standard's rule 6). `POST /api/v1/projects/{
 **Who ruled.** The Spark lane, under #3549's second ending. The issue records that no decision of the owner's was
 outstanding.
 
-### 24fk. An aborted Campaign's package is written again when its cycle has stopped (2026-12-23, §12a, §14)
+### 24fk. An aborted Campaign's package is written again when its cycle has stopped (2026-12-23, §12a, §14; #3747)
 
 **What was wrong.** An abort completes the Campaign and then cancels its cycle, and it wrote the evidence package before
 that cycle had stopped. What a cycle records as it stops was in no package. Of the 178 Campaigns with a stored package on
@@ -9013,5 +9013,5 @@ are taken up again. Nothing more is recorded for the cycle then either.
 - `test_evidence.py`: two packages written at once are stored in the order they read the records, and one that can't be
   written changes no decision.
 
-**Who ruled.** The Spark lane. It is §14's own rule, a projection of the records at the close, kept for a close that comes
-before the records do.
+**Who ruled.** The Spark lane, under #3747. It is §14's own rule, a projection of the records at the close, kept for a
+close that comes before the records do.

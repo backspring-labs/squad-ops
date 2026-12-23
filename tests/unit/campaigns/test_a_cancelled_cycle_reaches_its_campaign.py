@@ -303,10 +303,9 @@ async def test_an_aborted_campaigns_wait_ends_and_nothing_is_decided(running):
 
 
 async def test_an_aborted_campaigns_package_holds_what_its_cycle_recorded_as_it_stopped(running):
-    """§24fk, entered at ``POST /campaigns/{id}/abort`` as the build's first task answers. The abort
-    writes the Campaign's package before the cycle it cancels has stopped. Bug caught: that
-    package left as the Campaign's last, without the build's verdict, tokens or calls (33 of the
-    178 stored on 2026-12-23)."""
+    """#3747 (§24fk), entered at ``POST /campaigns/{id}/abort`` as the build's first task answers.
+    The abort writes the Campaign's package before the cycle it cancels has stopped. Bug caught:
+    that package left as the Campaign's last, without the build's verdict, tokens or calls."""
     await _start(running.world)
     await running.approve_the_proposal(await running.waiting_at(INCREMENT_RULING))
     framed = await running.waiting_at(PLAN_REVIEW)

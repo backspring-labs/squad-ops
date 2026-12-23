@@ -282,7 +282,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
-- **An aborted Campaign's evidence package holds what its last cycle recorded as it stopped** (SIP-0109 §24fk). An abort
+- **An aborted Campaign's evidence package holds what its last cycle recorded as it stopped** (#3747, SIP-0109 §24fk). An abort
   wrote the package before the cycle it cancels had stopped, so the package had none of that cycle's tokens or model calls,
   and could name the plan's `accepted` as the verdict of a build that was rejected. The cycle's end now writes the package
   again. So does a reading that finishes after an abort. `POST /api/v1/campaigns/{id}/package` renews an older one.

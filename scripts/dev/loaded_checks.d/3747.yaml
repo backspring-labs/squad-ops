@@ -1,0 +1,25 @@
+# SIP-0109 §24fk (#3747): the end of a completed Campaign's cycle writes its evidence package again.
+checks:
+  - id: "3747-package-after-the-cycle-stops"
+    what: the runtime's loaded hearing writes a completed campaign's package at its cycle's end, writes none for a live campaign, and a package that can't be written doesn't fail the hearing, exercised on in-memory fakes (SIP-0109 §24fk)
+    container: squadops-runtime-api
+    code: |
+      import asyncio, logging, types
+      from squadops.campaigns.models import CampaignState
+      from squadops.campaigns.progress import CampaignProgress
+      from squadops.cycles.cycle_end import CycleStopReason
+      logging.disable(logging.CRITICAL)
+      def heard(state, fails=False):
+          written, p = [], CampaignProgress.__new__(CampaignProgress)
+          async def get_campaign(cid): return types.SimpleNamespace(campaign_id=cid, state=state)
+          async def hear(*a): return None
+          async def write(cid):
+              written.append(cid)
+              if fails: raise OSError("full")
+          p._hearing, p._campaigns = set(), types.SimpleNamespace(get_campaign=get_campaign)
+          p._hear, p.materialize_package = hear, write
+          cycle = types.SimpleNamespace(cycle_id="cyc_x", campaign_id="c")
+          decided = asyncio.run(p.cycle_ended(cycle, None, CycleStopReason.RUN_CANCELLED))
+          return written, decided
+      print(heard(CampaignState.COMPLETED), heard(CampaignState.BUILDING), heard(CampaignState.COMPLETED, fails=True))
+    expect: "(['c'], None) ([], None) (['c'], None)"

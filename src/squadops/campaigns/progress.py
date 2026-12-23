@@ -808,6 +808,7 @@ class CampaignProgress:
         self._hearing.add(cycle.cycle_id)
         try:
             decision = await self._hear(cycle, last_run, stopped_because)
+            assert cycle.campaign_id is not None  # only a Campaign's cycle is heard
             await self._package_if_closed(cycle.campaign_id)
             return decision
         finally:
