@@ -898,6 +898,8 @@ async def test_a_scenario_proposal_emits_what_each_scenario_observes_for_its_rul
         "| `door-open` (named) | property (path=`Workspace.Door`, name=`CanCollide`) | server "
         "| equals `false` |"
     ) in review["content"]
+    # With no map of the place, nothing is said of what a readout holds.
+    assert "A number's digits in a readout" not in review["content"]
     assert "| `spawned` (precondition) |" in review["content"]
 
 
@@ -970,6 +972,8 @@ async def test_a_scenario_reaching_past_the_place_map_is_returned_and_revised_wi
 
     first, second = _prompts(ctx)
     assert "### The place's map, read on tree `" + "f" * 64 + "`" in first
+    # The door map's reader declares no observation that reads a listed value, so none is named.
+    assert "Read by another observation" not in first
     assert (
         "- `PlayerGui.Deck.Crate.Bench` TextButton, client: start not shown, not actionable; "
         "crate_open shown, actionable"
@@ -1016,6 +1020,113 @@ async def test_a_scenario_keyed_on_text_where_the_place_holds_a_number_is_return
         "number"
     ) in second
     assert result.success is False
+
+
+async def test_a_scenario_reading_a_containers_text_is_returned_naming_the_labels_under_it():
+    """#3480 part 2 (SIP-0117 R5.61), entered at ``handle()``. The 2026-12-06 Campaign's second
+    proposal named a panel and asked for its text; the reader answers that a panel has none, so
+    the check never ran and a gate ruling was spent. Bugs caught: the reader's declaration not
+    reaching the seam's check, so the read passes and a person returns it; the refusal not
+    naming the labels under the panel, so the revision guesses a second time; the proposer not
+    told what reads a label's text until it has been refused for it."""
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+    from tests.unit.remote_execution.place_map_fixture import (
+        TALLY,
+        TALLY_COUNT,
+        TALLY_TOTAL,
+        tally_map,
+    )
+    from tests.unit.remote_execution.scenario_fixture import DOOR_OPENS
+
+    def proposal(path: str) -> str:
+        scenario = {
+            **DOOR_OPENS,
+            "steps": [],
+            "assertions": [
+                DOOR_OPENS["assertions"][0],
+                {
+                    "id": "door-open",
+                    "observe": {"kind": "gui_state", "path": path, "state": "text",
+                                "context": "client"},
+                    "expect": {"op": "equals", "value": "1 / 3"},
+                },
+            ],
+        }  # fmt: skip
+        return _fenced(yaml.safe_dump(scenario_request(scenario, surface=path), sort_keys=False))
+
+    ctx = _ctx(proposal(TALLY), proposal(TALLY_COUNT))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs(tally_map()))
+
+    first, second = _prompts(ctx)
+    # The proposer is told before it writes, from the map's own declaration.
+    assert (
+        "**Read by another observation.** Each of these reads a value listed above, at the "
+        "path it names."
+    ) in first
+    assert "- `gui_state` with `state: text` reads what is listed as `property` `Text`" in first
+    assert (
+        f"[path_unmapped] criterion C-2: assertion door-open reads gui_state {TALLY} in client: "
+        "gui_state state 'text' reads what the map lists as property 'Text', and no state of "
+        "the place lists one at that path, which the map holds as Frame, and the proposal "
+        f"doesn't add one. Under it, these hold one: {TALLY_COUNT}, {TALLY_TOTAL}."
+    ) in second
+    assert result.success, result.error
+    stored = yaml.safe_load(result.outputs["artifacts"][0]["content"])
+    assert stored["criteria"][0]["surface"] == TALLY_COUNT
+
+
+@pytest.mark.parametrize(
+    ("expect", "named"),
+    [
+        ({"op": "contains", "value": "3"}, True),
+        # The exact check, which the map's text lets a proposer write.
+        ({"op": "equals", "value": "1 / 3"}, False),
+    ],
+    ids=["a-numbers-digits", "the-whole-text"],
+)
+async def test_the_ruler_is_shown_a_contains_on_a_readout_that_holds_more_than_one_number(
+    expect, named
+):
+    """#3480 part 3 (SIP-0117 R5.61), entered at ``handle()``. The 2026-12-07 shakeout's
+    proposal checked a readout of the form "N / M" for a number's digits, which also passes on a
+    total ten times too high. The seam accepts it: whether something else pins the number is
+    the ruling's to read, so the ruling is shown the check and the text the map read. Bugs
+    caught: the check refused at the seam, which the ruling's bar passes when another criterion
+    pins the number; the ruler left to find it in raw YAML; the note written for an exact check."""
+    from tests.unit.campaigns.test_scenario_criterion import _request as scenario_request
+    from tests.unit.remote_execution.place_map_fixture import TALLY_COUNT, tally_map
+    from tests.unit.remote_execution.scenario_fixture import DOOR_OPENS
+
+    scenario = {
+        **DOOR_OPENS,
+        "steps": [],
+        "assertions": [
+            DOOR_OPENS["assertions"][0],
+            {
+                "id": "door-open",
+                "observe": {"kind": "gui_state", "path": TALLY_COUNT, "state": "text",
+                            "context": "client"},
+                "expect": expect,
+            },
+        ],
+    }  # fmt: skip
+    request = scenario_request(scenario, surface=TALLY_COUNT)
+    ctx = _ctx(_fenced(yaml.safe_dump(request, sort_keys=False)))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _mapped_inputs(tally_map()))
+
+    assert result.success, result.error
+    assert len(_prompts(ctx)) == 1
+    review = _named(result, "scenario_review.md")["content"]
+    note = (
+        "- `door-open` checks for `3` in a text the map read as `0 / 3` at `start`, which "
+        "holds 2 numbers."
+    )
+    assert (note in review) is named
+    assert ("The bar: returned, unless the proposal says what else pins the number." in review) is (
+        named
+    )
 
 
 async def test_a_place_map_read_on_another_tree_fails_the_task_before_the_model_is_asked():
