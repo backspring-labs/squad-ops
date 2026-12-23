@@ -53,3 +53,8 @@ class AgentNotMessagingEnabledError(ChatError):
 
 class AgentNotFoundError(ChatError):
     """Raised when an agent is not found."""
+
+
+class AgentTurnFailedError(ChatError):
+    """Raised when an agent ends a turn without answering it. The message is for the person who
+    asked: the agent's own sentence, when it sent one."""

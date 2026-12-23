@@ -53,6 +53,7 @@ from squadops.comms.chat_history import (
 from squadops.comms.models import (
     AgentNotFoundError,
     AgentNotMessagingEnabledError,
+    AgentTurnFailedError,
     ChatMessage,
     ChatSession,
     SessionNotFoundError,
@@ -283,12 +284,15 @@ async def send_chat_message(
             # Final event signals completion
             yield f"data: {json.dumps({'done': True, 'session_id': session_id})}\n\n"
 
-        except Exception:
+        except Exception as e:
             logger.exception(
                 "Agent stream error",
                 extra={"agent_id": agent_id, "session_id": session_id},
             )
-            yield f"data: {json.dumps({'error': 'Agent communication failed', 'session_id': session_id})}\n\n"
+            # The agent's own sentence, when it said that it couldn't answer. Nothing is stored as
+            # its reply either way, so no later turn's history carries the failure (#3737).
+            told = str(e) if isinstance(e, AgentTurnFailedError) else "Agent communication failed"
+            yield f"data: {json.dumps({'error': told, 'session_id': session_id})}\n\n"
 
     return StreamingResponse(
         event_stream(),
