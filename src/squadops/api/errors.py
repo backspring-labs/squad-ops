@@ -59,8 +59,8 @@ def http_error(
 
 def unreadable_request(errors: Sequence[Mapping[str, Any]]) -> dict:
     """The body for a request its route can't read (#3703): each field that is wrong and what is
-    wrong with it. ``errors`` is the framework's own list, whose entries also repeat what was sent,
-    a secret included; nothing of that is answered."""
+    wrong with it. ``errors`` is the framework's own list, whose entries also repeat the values that
+    were sent, a secret included; none of them is answered."""
     fields = [_unreadable(e) for e in errors]
     message = "; ".join(f"{f['field'] or f['in']}: {f['problem']}" for f in fields)
     return error_body("VALIDATION_ERROR", message, {"fields": fields})

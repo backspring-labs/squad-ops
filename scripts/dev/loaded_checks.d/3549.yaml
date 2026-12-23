@@ -1,8 +1,8 @@
 # SIP-0109 §24fj (#3549, #3703): a definition is checked without creating its Campaign, and a request
-# the route can't read is refused in the standard error body, with nothing of what was sent.
+# the route can't read is refused in the standard error body, with no value that was sent.
 checks:
   - id: "3549-a-definition-is-checked-and-an-unreadable-one-refused-by-field"
-    what: the loaded runtime has the check's route, a misspelled policy field is refused by its name, and the answer doesn't repeat what was sent (SIP-0109 §24fj)
+    what: the loaded runtime has the check's route, a misspelled policy field is refused by its name, and the answer doesn't repeat the value that was sent (SIP-0109 §24fj)
     container: squadops-runtime-api
     code: |
       from pydantic import ValidationError

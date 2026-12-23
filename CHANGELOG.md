@@ -152,9 +152,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ### Changed
 - **Every refusal of the runtime API is in the standard error body** (#3703). A request its route can't read was
   answered in the framework's own list, which the CLI cut short and the console showed as a bare `422`. It is now
-  `VALIDATION_ERROR`, with every wrong field named in the message and in `details.fields`, and nothing that was sent
-  repeated. A path or method the API doesn't have gets the same body. **A client that read the framework's list must
-  read `detail.error`.**
+  `VALIDATION_ERROR`, with every wrong field named in the message and in `details.fields`, and no value that was sent.
+  A path or method the API doesn't have gets the same body. **A client that read the framework's list must read
+  `detail.error`.**
 - **A misspelled field inside a Campaign's `policy` or `objective` is refused** (#3703, SIP-0109 §24fj). It was
   dropped, and the Campaign created without it.
 - **A release cut looks for private products' names before its tag** (#3471). `scripts/dev/private_product_names_check.py`

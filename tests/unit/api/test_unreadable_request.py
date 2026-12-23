@@ -87,7 +87,7 @@ def test_a_path_or_method_the_api_does_not_have_answers_in_the_standard_body(
         assert resp.headers["allow"]
 
 
-def test_nothing_that_was_sent_comes_back(client):
+def test_no_value_that_was_sent_comes_back(client):
     """Bug caught: a source host's token in the answer to a request that named it and left out
     another field, and from there in whatever prints or keeps the answer."""
     sent = {"token": "made-up-token-1111", "reason": "the review is ready"}

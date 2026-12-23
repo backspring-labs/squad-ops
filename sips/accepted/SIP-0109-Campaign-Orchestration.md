@@ -8944,7 +8944,7 @@ to 2.11's exercise A: close it if the two checks agree there, or build SquadOps'
    dropped: `unattended_resumes` created a Campaign with nothing delegated.
 4. **Every refusal is in the standard error body** (#3703), so a client reads one shape and can pass on the reason. A
    request the route couldn't read was answered in the framework's own list, on every route of the API. The body now
-   names each wrong field and repeats nothing that was sent. A path or a method the API doesn't have gets it too, and
+   names each wrong field and repeats no value that was sent. A path or a method the API doesn't have gets it too, and
    the path has a code of its own, `ROUTE_NOT_FOUND`. The rule is the route standard's
    (`docs/architecture/api-route-lanes.md`, rule 5).
 5. **`squadops campaigns create … --validate-only`** sends the creation's own request to the check.

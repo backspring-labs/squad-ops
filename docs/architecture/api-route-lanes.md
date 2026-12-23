@@ -47,7 +47,7 @@ Documentation (`/docs`, `/openapi.json`, `/redoc`) is exposed only when
    logged with it (#1976). `test_route_lanes.py` refuses a plain-string body.
    - **The framework's own refusals get the same body** (#3703). A request its route can't read (a
      missing, misspelled or mistyped field, or a body that isn't JSON) is 422 `VALIDATION_ERROR`:
-     each wrong field and its problem are in the message and in `details.fields`, and nothing that
+     each wrong field and its problem are in the message and in `details.fields`, and no value that
      was sent is repeated. A path the API doesn't have is 404 `ROUTE_NOT_FOUND`, which no route
      answers for a record that isn't there, and a method it doesn't take is 405
      `METHOD_NOT_ALLOWED`. `test_unreadable_request.py` holds all three.
