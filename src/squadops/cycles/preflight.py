@@ -155,9 +155,8 @@ def skillset_coverage_decision(
     Each requirement is checked on the agent its responsibility routes to. A refusal is a
     ``skillset_coverage`` finding (the squad lacks it: select another) or a
     ``skillset_declaration`` finding (what is written can't be met by any squad: its author
-    fixes it), and every one is reported. A profile that requires nothing, which is every
-    registered profile today, yields no finding. Never warns: coverage is always decidable
-    from the declarations.
+    fixes it), and every one is reported. A profile that requires nothing yields no finding.
+    Never warns: coverage is always decidable from the declarations.
     """
     if effective_development_profile(config) not in DEVELOPMENT_PROFILES:
         # ``development_profile_known_decision`` blocks this cycle and names the profile. It
@@ -498,8 +497,8 @@ def model_availability_decision(
     """Block when a profile's enabled agents name a model definitively not pulled.
 
     ``pulled_models`` is the backend's set of available model *names* — the caller
-    fetches it (e.g. from ``OllamaAdapter.list_pulled_models``) and passes names
-    in, keeping this decision pure and adapter-free (D26).
+    fetches it (the LLM port's ``list_available_models``) and passes names in, keeping
+    this decision pure and adapter-free (D26).
 
     Per SIP §6.2/§6.3:
     - ``pulled_models is None`` ⇒ the backend couldn't be queried: availability is

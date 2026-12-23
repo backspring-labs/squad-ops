@@ -113,8 +113,9 @@ _PROBE_TIMEOUT_SECONDS = 10.0
 
 
 class Residency:
-    """What the server is doing, read only from authenticated sources (§5.5). Only ``IDLE`` is
-    safe to launch on: the others are never quiet."""
+    """What the server is doing, read only from authenticated sources (§5.5). ``IDLE`` and ``BUSY``
+    are a healthy server's. Whether the box is quiet enough to launch on is ``campaigns.box``'s
+    decision, and a busy engine that holds only declared models is (SIP-0109 §24cu)."""
 
     IDLE = "idle"
     BUSY = "busy"
