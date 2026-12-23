@@ -282,6 +282,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **An aborted Campaign's evidence package holds what its last cycle recorded as it stopped** (#3747, SIP-0109 §24fk). An abort
+  wrote the package before the cycle it cancels had stopped, so the package had none of that cycle's tokens or model calls,
+  and could name the plan's `accepted` as the verdict of a build that was rejected. The cycle's end now writes the package
+  again. So does a reading that finishes after an abort. `POST /api/v1/campaigns/{id}/package` renews an older one.
 - **The stored reason a run's correction ended is read back as that run's own.** The record's id was made from the end of
   the task's id, which every run's suite task shares, and an artifact is found by its id alone. So the newest run's record
   answered for the others: 84 of the 92 stored, 47 of them with a record from another project. The id is now the record's
