@@ -18,6 +18,11 @@ LANGFUSE_PROJECT_NAME="squadops"
 
 # Wait for LangFuse to become healthy (up to 60s).
 _wait_for_langfuse() {
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then
+        info "[dry-run] wait for LangFuse at ${LANGFUSE_INTERNAL_URL}"
+        return 0
+    fi
+
     local timeout="${1:-60}"
     local elapsed=0
     local interval=3
@@ -228,7 +233,8 @@ _upload_prompts() {
 
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
         info "[dry-run] Upload prompts to LangFuse"
-        SQUADOPS_MAINTAINER=1 .venv/bin/python "$upload_script" --dry-run
+        # Listing them needs .venv, which a dry run has only said it would create.
+        [[ ! -f ".venv/bin/python" ]] || SQUADOPS_MAINTAINER=1 .venv/bin/python "$upload_script" --dry-run
         return 0
     fi
 
@@ -278,6 +284,8 @@ provision_langfuse() {
     _write_langfuse_env
     _upload_prompts
 
-    # Cleanup
-    [[ -n "${LANGFUSE_COOKIES:-}" ]] && rm -f "$LANGFUSE_COOKIES"
+    # Cleanup. A dry run never logged in, so it has no cookies.
+    if [[ -n "${LANGFUSE_COOKIES:-}" ]]; then
+        rm -f "$LANGFUSE_COOKIES"
+    fi
 }

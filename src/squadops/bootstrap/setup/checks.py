@@ -645,6 +645,9 @@ def check_test_database_isolation(
 #: needs no host ``ollama`` binary, which a Spark no longer has.
 OLLAMA_HOST_URL = "http://localhost:11434"
 
+#: The Spark's Ollama (``docker-compose.ollama.yml``).
+OLLAMA_CONTAINER = "squadops-ollama"
+
 
 def _ollama_api(path: str) -> dict | None:
     """``GET`` an Ollama API path on the host, or ``None`` when it can't be read."""
@@ -672,19 +675,49 @@ def _query_ollama_models() -> set[str] | None:
     return {m["name"] for m in body["models"] if isinstance(m, dict) and m.get("name")}
 
 
+def _serves_on_tensorfold(profile: BootstrapProfile) -> bool:
+    return profile.inference_engine is not None and profile.inference_engine.engine == "tensorfold"
+
+
 def _engine_models(profile: BootstrapProfile) -> set[str] | None:
     """The models the deploy's engine serves, for the squad check. Ollama's are read from Ollama.
     A TensorFold deploy serves exactly its frozen recipe's ``served_id`` (SIP-0111 §5.3), and
     Ollama is stopped beside it, so reading Ollama there would warn on every check (#2229)."""
     engine = profile.inference_engine
-    if engine is not None and engine.engine == "tensorfold":
+    if engine is not None and _serves_on_tensorfold(profile):
         return {engine.served_id} if engine.served_id else None
     return _query_ollama_models()
 
 
-def _get_ollama_models() -> set[str]:
-    """Installed Ollama model names, empty on failure (legacy binary pull-check)."""
-    return _query_ollama_models() or set()
+def _ollama_pull(model: str) -> str:
+    """How this machine pulls a model: with its own ``ollama``, or inside the container (#2249)."""
+    ollama = "ollama" if shutil.which("ollama") else f"docker exec {OLLAMA_CONTAINER} ollama"
+    return f"{ollama} pull {model}"
+
+
+def _ollama_models_unread(profile: BootstrapProfile) -> CheckResult:
+    """The one answer when Ollama can't be asked what it holds. Nothing was read, so no model is
+    "not found", and pulling one can't help. Beside TensorFold, Ollama is stopped on purpose and
+    kept as the rollback (SIP-0111 §5.6), so it warns there. Elsewhere the squad has no engine."""
+    kept = len(profile.ollama_models)
+    if _serves_on_tensorfold(profile):
+        return CheckResult(
+            name="models:ollama",
+            category="models",
+            passed=False,
+            heuristic=True,
+            message=(
+                "Ollama is stopped while the deploy serves on TensorFold, so the "
+                f"{kept} models kept for a switch back to it weren't read"
+            ),
+        )
+    return CheckResult(
+        name="models:ollama",
+        category="models",
+        passed=False,
+        message=f"Ollama doesn't answer at {OLLAMA_HOST_URL}, so its models weren't read",
+        detail=f"The profile names {kept}. Start Ollama, then run this check again.",
+    )
 
 
 def check_ollama_model_exact(model: OllamaModelExact, installed: set[str]) -> CheckResult:
@@ -701,7 +734,7 @@ def check_ollama_model_exact(model: OllamaModelExact, installed: set[str]) -> Ch
         category="models",
         passed=not model.required,
         message=f"{model.name} not found" + ("" if model.required else " (optional)"),
-        fix_command=f"ollama pull {model.name}",
+        fix_command=_ollama_pull(model.name),
         auto_fixable=True,
     )
 
@@ -727,7 +760,7 @@ def check_ollama_model_alternative(
             f"Missing required model{tier_label}: "
             f"expected one of {model.required_one_of}; none found"
         ),
-        fix_command=f"ollama pull {model.required_one_of[0]}",
+        fix_command=_ollama_pull(model.required_one_of[0]),
         auto_fixable=True,
     )
 
@@ -1070,7 +1103,11 @@ def _collect_database_checks(profile: BootstrapProfile) -> list[CheckResult]:
 
 
 def _collect_models_checks(profile: BootstrapProfile) -> list[CheckResult]:
-    installed_models = _get_ollama_models()
+    if not profile.ollama_models:
+        return []
+    installed_models = _query_ollama_models()
+    if installed_models is None:
+        return [_ollama_models_unread(profile)]
     results: list[CheckResult] = []
     for model in profile.ollama_models:
         if isinstance(model, OllamaModelExact):
@@ -1489,8 +1526,7 @@ def _collect_memory_checks(profile: BootstrapProfile) -> list[CheckResult]:
     results: list[CheckResult] = []
     if profile.memory_containment is not None:
         results.extend(check_memory_containment(profile.memory_containment))
-    engine = profile.inference_engine
-    if engine is not None and engine.engine == "tensorfold":
+    if _serves_on_tensorfold(profile):
         results.append(check_memory_watchdog())
     return results
 

@@ -5,6 +5,7 @@ Each test answers: "What bug would this catch?"
 
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -49,6 +50,7 @@ from squadops.bootstrap.setup.profile import (
     PlatformSpec,
     PythonSpec,
     SystemDep,
+    load_bootstrap_profile,
 )
 from squadops.cycles.models import AgentProfileEntry, ProfileNotFoundError, SquadProfile
 
@@ -408,8 +410,9 @@ class TestOllamaModels:
         result = check_ollama_model_exact(model, {"qwen2.5:7b", "llama3:8b"})
         assert result.passed is True
 
-    def test_exact_model_missing(self):
+    def test_exact_model_missing(self, monkeypatch):
         """Model absent -> fail with pull command as fix."""
+        monkeypatch.setattr(checks_mod.shutil, "which", lambda name: f"/usr/local/bin/{name}")
         model = OllamaModelExact(name="qwen2.5:7b")
         result = check_ollama_model_exact(model, set())
         assert result.passed is False
@@ -429,14 +432,72 @@ class TestOllamaModels:
         assert result.passed is True
         assert "large" in result.message
 
-    def test_alternative_none_present(self):
+    def test_alternative_none_present(self, monkeypatch):
         """None found -> fail listing alternatives + tier (R9)."""
+        monkeypatch.setattr(checks_mod.shutil, "which", lambda name: f"/usr/local/bin/{name}")
         model = OllamaModelAlternative(required_one_of=["qwen2.5:72b", "qwen2.5:32b"], tier="large")
         result = check_ollama_model_alternative(model, set())
         assert result.passed is False
         assert "large" in result.message
         assert "qwen2.5:72b" in result.message
         assert result.fix_command == "ollama pull qwen2.5:72b"
+
+
+class TestTheModelsCheckAsksOllama:
+    """Entered at ``run_checks``, as ``squadops doctor <profile> --check models`` does, on the
+    shipped profiles. Only what Ollama's HTTP API answers is stood in."""
+
+    @staticmethod
+    def _run(monkeypatch, profile, answer):
+        monkeypatch.setattr(checks_mod, "_ollama_api", lambda path: answer)
+        return run_checks(profile, category="models")
+
+    def test_beside_tensorfold_a_stopped_ollama_is_one_warning(self, monkeypatch):
+        """Bug caught: the Spark serves on TensorFold with Ollama stopped on purpose, and every
+        doctor run there failed three models as "not found" and said to pull them."""
+        profile = load_bootstrap_profile("local-spark")
+        assert profile.inference_engine.engine == "tensorfold"
+
+        (r,) = self._run(monkeypatch, profile, None)
+
+        assert (r.passed, r.heuristic, r.fix_command) == (False, True, None)
+        assert f"the {len(profile.ollama_models)} models" in r.message
+        assert "not found" not in r.message
+
+    def test_where_ollama_serves_no_answer_is_one_failure(self, monkeypatch):
+        """Bug caught: a warning in place of a failure on a machine whose squad has no other engine,
+        or a model called missing when none was read."""
+        (r,) = self._run(monkeypatch, load_bootstrap_profile("dev-pc"), None)
+
+        assert (r.passed, r.heuristic, r.fix_command) == (False, False, None)
+        assert "doesn't answer at http://localhost:11434" in r.message
+
+    @pytest.mark.parametrize(
+        ("on_path", "pull"),
+        [
+            ("/usr/local/bin/ollama", "ollama pull"),
+            (None, "docker exec squadops-ollama ollama pull"),
+        ],
+        ids=["the machine's own", "in the container alone"],
+    )
+    def test_an_ollama_that_holds_none_fails_each_with_a_pull_this_machine_can_run(
+        self, monkeypatch, on_path, pull
+    ):
+        """Bug caught: an empty Ollama read as one that didn't answer, or a fix that names a program
+        a Spark set up from nothing doesn't have."""
+        monkeypatch.setattr(checks_mod.shutil, "which", lambda name: on_path)
+        profile = load_bootstrap_profile("local-spark")
+
+        results = self._run(monkeypatch, profile, {"models": []})
+
+        assert [(r.passed, r.heuristic, r.fix_command) for r in results] == [
+            (False, False, f"{pull} {model.name}") for model in profile.ollama_models
+        ]
+
+    def test_a_profile_that_names_no_model_is_asked_nothing(self, monkeypatch):
+        profile = dataclasses.replace(load_bootstrap_profile("dev-pc"), ollama_models=[])
+
+        assert self._run(monkeypatch, profile, None) == []
 
 
 # ---------------------------------------------------------------------------
@@ -1022,8 +1083,6 @@ class TestMemoryContainment:
         """Mirrors how the GPU checks gate on an nvidia dependency: a laptop profile makes
         no claim, so the doctor makes no complaint. Bug caught: dev-mac going red for a
         daemon it never wanted."""
-        from squadops.bootstrap.setup.profile import load_bootstrap_profile
-
         assert checks_mod._collect_memory_checks(load_bootstrap_profile("dev-mac")) == []
         assert checks_mod._collect_memory_checks(load_bootstrap_profile("dev-pc")) == []
 
@@ -1031,8 +1090,6 @@ class TestMemoryContainment:
         """The declaration itself is the fix's contract — the bootstrap writes these
         thresholds and the doctor verifies them, so a drift between the two is a test
         failure rather than a live incident."""
-        from squadops.bootstrap.setup.profile import load_bootstrap_profile
-
         containment = load_bootstrap_profile("local-spark").memory_containment
 
         assert containment is not None
@@ -1087,8 +1144,6 @@ class TestMemoryWatchdog:
         """The wiring test: enters at ``run_checks``, the doctor's own entry, with each real
         profile and systemctl answering as the Spark's did. Bug caught: the check written and
         never collected, or asked of a laptop that has no TensorFold to guard."""
-        from squadops.bootstrap.setup.profile import load_bootstrap_profile
-
         monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (4, "inactive"))
 
         def watchdog_rows(profile: str) -> list:
