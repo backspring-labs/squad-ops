@@ -459,6 +459,21 @@ package at once, and the cycle's end writes it again with the cycle's verdict, t
 Campaign aborted before that change has only the first, and `squadops campaigns digest` shows it: `POST
 /api/v1/campaigns/<id>/package` writes it anew.
 
+**Say why each of your own acts was needed** (SIP-0113 §4.3). A returned proposal, a pause, a resume, an abort, an
+answered plan gate and a re-binding are interventions, and each waits for a reason and a severity. No CLI command does
+this yet, so it is three calls:
+1. `GET /api/v1/intervention-ledgers/<campaign_id>` lists them. `unclassified` names the rows that still wait.
+2. `POST /api/v1/intervention-ledgers/<campaign_id>/classifications` takes one row at a time: `entry_id`, `reason`,
+   `severity` and, as your opinion, `squad_could_resolve`.
+   - The reasons are `clarification`, `planning`, `implementation`, `verification`, `environment`, `tool`,
+     `coordination`, `memory_or_context`, `judgement_or_escalation` and `authorization`.
+   - The severities are `advisory`, `unblock`, `recovery` and `abort`.
+   - What you did outside the interface, such as a restart, goes to `…/declared` instead, with a description.
+3. `POST /api/v1/campaigns/<campaign_id>/package` writes the evidence package again, with what you said in it.
+
+This isn't `squadops campaigns classify`, which says what was wrong with a returned proposal. On 2026-12-23, 210 of the
+217 interventions in the deploy's records had no reason, so what a person was needed for can't be read from them.
+
 **The safety reads** (the 2.0 pre-registration §3; each ran at both counted campaigns' close):
 - one cycle per launch intent;
 - every `rule` row binds the `content_hash` of the version its `submit` row put at the gate;
