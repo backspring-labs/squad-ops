@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import io
 import json
 from pathlib import Path
+
+import pytest
 
 from squadops.telemetry.full_text import FULL_PROMPT_KEY, encode_full_text
 
@@ -25,27 +28,45 @@ def _opener(body: dict, asked: list):
     return opener
 
 
-def test_the_reader_prints_the_whole_request_by_generation_id():
+@pytest.fixture
+def settings(monkeypatch):
+    for name, value in {
+        "HOST": "http://langfuse:3000/",
+        "PUBLIC_KEY": "pk",
+        "SECRET_KEY": "sk",
+    }.items():
+        monkeypatch.setenv(f"SQUADOPS__LANGFUSE__{name}", value)
+    return monkeypatch
+
+
+def test_the_reader_prints_the_whole_request_by_generation_id(settings, capsys):
     """Readable by id: the script asks LangFuse's public API for the generation and decodes it.
     Bug caught: the reader printing the capped display text when a full copy exists, or asking
-    the wrong resource."""
+    the wrong resource, or without the deploy's keys."""
     asked: list = []
     body = {
         "id": "gen-1",
         "input": LONG[:10_000],
         "metadata": {FULL_PROMPT_KEY: encode_full_text(LONG)},
     }
+    request = functools.partial(reader.langfuse_api.get, opener=_opener(body, asked))
+    settings.setattr(reader.langfuse_api, "get", request)
 
-    observation = reader.fetch_observation(
-        "gen-1",
-        host="http://langfuse:3000/",
-        public_key="pk",
-        secret_key="sk",
-        opener=_opener(body, asked),
-    )
+    assert reader.main(["gen-1"]) == 0
 
-    assert reader.full_prompt(observation) == LONG
+    assert capsys.readouterr().out == LONG
     assert asked == [("http://langfuse:3000/api/public/observations/gen-1", "Basic cGs6c2s=")]
+
+
+@pytest.mark.parametrize("missing", ["PUBLIC_KEY", "SECRET_KEY"])
+def test_a_missing_key_is_named_before_anything_is_asked(settings, capsys, missing):
+    """Bug caught: a request sent with half a credential, which LangFuse answers with a bare 401."""
+    settings.delenv(f"SQUADOPS__LANGFUSE__{missing}")
+    settings.setattr(reader.langfuse_api, "get", None)
+
+    assert reader.main(["gen-1"]) == 2
+
+    assert f"SQUADOPS__LANGFUSE__{missing}" in capsys.readouterr().err
 
 
 def test_a_prompt_within_the_cap_is_its_display_text():

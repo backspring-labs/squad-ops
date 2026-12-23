@@ -8715,8 +8715,9 @@ tells it nothing it can act on. And the 18 of 24 was read from a container's log
 **Deliberately not built here.**
 - *A budget per task type from measured calls* (#3499's first part). The count above is by task type and is a sum.
   A budget from a high percentile needs each call's own size, which no record holds yet. #3499 stays open for it.
-  *Since 2026-12-23* a stored call holds its size, the budget it was sent with and how it ended (#3499). The budgets
-  themselves still wait for calls that weren't cut off.
+  *Since 2026-12-23* a stored call holds its size, the budget it was sent with and how it ended, and
+  `scripts/dev/output_budget_reading.py` reads them by task type (#3499). The budgets themselves still wait for calls
+  that weren't cut off.
 - *A second call that can't spend its budget the same way* (reasoning off or bounded). The replay in #3494 found
   that with reasoning off the author's requests were written and none was approvable.
 
