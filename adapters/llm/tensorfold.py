@@ -171,7 +171,7 @@ class _Reply:
         return {"content": "".join(self.content), "reasoning": "".join(self.reasoning)}
 
     def has_a_token(self) -> bool:
-        return bool(self.content) or any(self.reasoning)
+        return self.first_token.seconds is not None
 
     def fail(self, message: str) -> TensorFoldStreamError:
         return TensorFoldStreamError(
