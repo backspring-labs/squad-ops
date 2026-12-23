@@ -291,6 +291,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - A step that fails is named and stops it, and its Python packages are the versions CI runs. A model that couldn't be
     pulled is said, and the others are still tried.
   - Its dry run changes nothing. It used to install Lune, and to wait a minute for a LangFuse nobody had started.
+- **The Spark's bootstrap tests pass on a Mac, and a shared script may not use `install -D`** (#3721). The step that
+  installs the GPU spec's refresh made its directory with `install -D`, which only GNU's `install` has, in a library every
+  profile loads. It makes the directory first, for anyone to read whatever the caller's umask, since the doctor reads the
+  refresh without sudo. A Spark gets the same file at the same path. The portability guard refuses the flag from now on,
+  so the Linux CI says it.
 - **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
   is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
