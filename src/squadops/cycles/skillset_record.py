@@ -9,9 +9,9 @@ to, and the content loaded. It is stored with the cycle beside ``squad_profile_s
 cycle preflight has already passed by the time a record is built: each requirement, the agent
 it routed to and the skillset that agent supplied, and the contracts those skillsets put in
 front of the planner. ``content`` names each skill the assigned skillsets load, and each of its
-files, by digest; the text itself is the cycle's kept copy (``skillset_content``). Every
-development profile requires nothing today, so every record's requirements, assignment,
-offered contracts and content are empty.
+files, by digest; the text itself is the cycle's kept copy (``skillset_content``). Under a
+development profile that requires no skillset, a record's requirements, assignment, offered
+contracts and content are empty.
 """
 
 from __future__ import annotations

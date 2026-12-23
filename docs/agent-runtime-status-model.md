@@ -4,14 +4,13 @@
 
 SquadOps tracks several overlapping signals about an agent. They are easy to
 conflate. This is the canonical model that surfaces (APIs, dashboard, CLI) MUST
-conform to. The remaining *consolidation* work (collapsing the legacy field,
-renaming the accessors) is tracked in #231.
+conform to. The legacy field, `network_status`, is gone (#305).
 
 ## The two tables
 
 | Table | Owns | Written by |
 |-------|------|-----------|
-| `agent_status` | heartbeat **telemetry**: `lifecycle_state`, `last_heartbeat`, `version`, `revision` (the commit the agent's image was built from, `NULL` when unknown, #1720; the fleet reads set it beside the latest deploy record's `deployed_revision` and a computed `revision_matches_deploy`), `tps`, `memory_count`, `current_task_id`. `network_status` is computed from heartbeat age, never stored (the column was dropped in migration `1150`) | the agent heartbeat flow (`update_agent_status_in_db`) |
+| `agent_status` | heartbeat **telemetry**: `lifecycle_state`, `last_heartbeat`, `version`, `revision` (the commit the agent's image was built from, `NULL` when unknown, #1720; the fleet reads set it beside the latest deploy record's `deployed_revision` and a computed `revision_matches_deploy`), `tps`, `memory_count`, `current_task_id`. `network_status` was here until migration `1150` dropped it | the agent heartbeat flow (`update_agent_status_in_db`) |
 | `agent_runtime_state` (SIP-0089) | **runtime posture + health**: `mode`, `runtime_status`, `focus`, `current_runtime_activity_id`, `interruptibility`, `current_assignment_ref` | the `RuntimeCoordinator` only (D16) — the single mode-writer |
 
 They are intentionally separate (D17: the heartbeat is **non-authoritative** for
@@ -32,30 +31,39 @@ coordinator's §11.3 `offline → duty` guard sees a fresh value.
 - **Lifecycle state** (`lifecycle_state`, on `agent_status`) — the agent process /
   heartbeat lifecycle (`READY`, etc.). It **feeds** health via
   `runtime_status_from_lifecycle()`; it is not itself the health signal.
-- **`network_status`** (computed on `agent_status` from heartbeat age) — a legacy,
-  derived reachability flag. **Deprecated** in favour of `runtime_status`; kept
-  only for back-compat until the consolidation in #231 lands.
 
 ## The rule for surfaces (APIs / dashboard / CLI)
 
 > **Health = `runtime_status`. Posture = `mode`.**
-> `lifecycle_state` feeds health; `agent_status` is telemetry; `network_status`
-> is legacy-derived — do not introduce new dependencies on it.
+> `lifecycle_state` feeds health; `agent_status` is telemetry.
 
 Concretely:
-- A health pill/badge shows `runtime_status` (falling back to `network_status`
-  only for back-compat while an agent has no `agent_runtime_state` row yet).
+- A health pill/badge shows `runtime_status`. There is no fallback to another
+  field (#305).
 - A separate posture indicator shows `mode`.
-- `GET /health/agents` carries both `runtime_status` and `mode` per agent (plus
-  `network_status`/`lifecycle_state` for back-compat); `mode`/`runtime_status`
-  are `null` when an agent has no runtime-state row (#230).
+- `GET /health/agents` carries both `runtime_status` and `mode` per agent, with
+  `lifecycle_state` as telemetry; `mode`/`runtime_status` are `null` when an agent
+  has no runtime-state row (#230).
 
-## RuntimeActivity lifecycle integrity — open requirements (2026-07-23)
+## RuntimeActivity lifecycle integrity: orphans are recovered (raised 2026-07-23)
 
-**Status:** open — needs a design decision *before* a fix; not a one-line patch.
-Surfaced by a smoke cycle (`cyc_1d3960665af6`) where every agent's first cycle task
-logged `UniqueViolationError` on `uq_runtime_activities_one_active_per_agent`
-(`Key (agent_id)=(eve/data/max) already exists`), swallowed as a best-effort WARNING.
+**Status:** the orphan and the poisoned index are fixed (#672 in v1.4.1, #561 in v1.4.3). Which
+writer owns an activity, and whether its record is authoritative, are still unstated.
+
+**What ends an orphan now:**
+- **A new dispatch supersedes it.** When `start_activity` meets the unique index, it ends the
+  agent's active row as `aborted` and inserts its own (`adapters/persistence/runtime/activity_postgres.py`).
+- **A start ends every active row,** since nothing dispatches in a process that isn't serving yet
+  (`reap_stranded_activities`, `src/squadops/api/runtime/startup_reaps.py`).
+- **A cancelled run's rows are ended** with it (`src/squadops/api/routes/cycles/cancellation.py`).
+
+**What stays undecided:** forks 1 and 3 below. Both ways of ending a row treat it as advisory, and
+no document says so.
+
+**The problem as raised, kept as the record.** Surfaced by a smoke cycle (`cyc_1d3960665af6`)
+where every agent's first cycle task logged `UniqueViolationError` on
+`uq_runtime_activities_one_active_per_agent` (`Key (agent_id)=(eve/data/max) already exists`),
+swallowed as a best-effort WARNING.
 
 **Why it belongs in this doc.** The canonical signals above derive an agent's
 *idle / busy / paused* state from `FocusLease` + `RuntimeActivity` (§10.5). When a
@@ -114,8 +122,8 @@ amendment here + a migration. If it changes the SIP-0089 activity lifecycle cont
 **SIP-0089 addendum**, not just a doc note. Cycle correctness is unaffected either way: the
 swallow keeps builds green — this is agent-status *observability* only.
 
-## Deferred (the rest of #231)
+## Left as it is (the rest of #231)
 
-A strangler, not a blocker: collapse `network_status` into `runtime_status` at the
-source, and reconcile the accessor names (`get_agent_status` telemetry vs
-`get_runtime_state` runtime) once every surface reads from this model.
+#305 collapsed `network_status` into `runtime_status` at the source. Two accessor names still differ
+for what they read: `get_agent_status` gives telemetry with the posture beside it, and
+`get_runtime_state` the runtime row.

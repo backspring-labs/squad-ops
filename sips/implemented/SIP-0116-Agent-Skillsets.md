@@ -848,6 +848,8 @@ behaviour.
 ### 17e. Phase 3 is delivered in two parts, and part 1 as built (2026-11-10)
 
 **Not yet ruled:** the points below are the implementer's, for the owner's review in part 1's PR (#3032).
+**Since:** it merged on 2026-11-11 under the 2.8 plan's decision 8, by which the phase 3 PRs "may merge on their own
+evidence". No separate ruling on these points is recorded.
 
 **Two parts,** each with a ledger row:
 1. *kept:* the catalog holds each skill's text, a cycle keeps a checked copy, the record names it by digest, and
@@ -888,7 +890,8 @@ and the create preflight at `api/routes/cycles/cycles.py:207`. The text above th
 ### 17f. Phase 3, part 2 as built: skills loaded, and where they render (2026-11-11)
 
 **Not yet ruled:** the points below are the implementer's, for the owner's review in part 2's PR (#3033). Points 1,
-5 and 6 change what §7 says.
+5 and 6 change what §7 says. **Since:** it merged on 2026-11-11 under the same decision, and no separate ruling on
+these points is recorded.
 
 | §7's part | as built |
 |---|---|

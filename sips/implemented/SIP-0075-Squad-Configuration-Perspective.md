@@ -537,3 +537,25 @@ whether a declared skillset exists and suits the agent's roles is cycle prefligh
 
 **Who ruled it.** The owner, by accepting SIP-0116, whose intake check names this overlap.
 
+### 11b. A start applies the file's change to a profile nobody edited (2026-12-12, §5.2; #3504)
+
+**What changed.** §5.2 seeds each profile from the file once: "Postgres is authoritative after first seed". A start now
+reads the file for every profile it seeded:
+- **A profile nobody has edited in the registry** takes the file's agents, as a new version.
+- **One that was edited there** is left as it is, and the start's log names where the two differ. So is one seeded
+  before the registry kept what the file had said, for as long as the two differ.
+- **A deleted profile stays deleted,** as §5.2 rules.
+
+The seed log keeps the agents the file last gave each profile (migration `1053`), which is how an edit is told from a
+change to the file. Only agents are followed: a seeded profile never takes the file's later name or description.
+
+**The evidence.** On 2026-12-08 a merged change to one squad's output budget reached no agent. The registry had seeded
+that profile already, every loaded check passed, and the next Campaign would have run on the old budget (#3504).
+
+**So the authority is split.** The file is where a squad's change is made, and the registry holds what an operator
+edited on purpose. An edit lasts until the file says the same or somebody writes the file's agents over it. The check
+that runs after each deploy names every profile whose agents aren't the file's
+(`scripts/dev/loaded_checks.d/3504.yaml`).
+
+**Who ruled.** #3504 gave two ways to close it and the 2.11 plan placed it with the Spark lane. PR #3593 took the second
+and recorded no amendment. This section is that record, written on 2026-12-22.
