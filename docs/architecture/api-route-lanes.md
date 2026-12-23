@@ -45,6 +45,12 @@ Documentation (`/docs`, `/openapi.json`, `/redoc`) is exposed only when
    `{"error": {"code", "message", "details"}}` envelope, built by `squadops.api.errors`. A
    server failure gives what failed and the request id, never the exception's text, which is
    logged with it (#1976). `test_route_lanes.py` refuses a plain-string body.
+   - **The framework's own refusals get the same body** (#3703). A request its route can't read (a
+     missing, misspelled or mistyped field, or a body that isn't JSON) is 422 `VALIDATION_ERROR`:
+     each wrong field and its problem are in the message and in `details.fields`, and nothing that
+     was sent is repeated. A path the API doesn't have is 404 `ROUTE_NOT_FOUND`, which no route
+     answers for a record that isn't there, and a method it doesn't take is 405
+     `METHOD_NOT_ALLOWED`. `test_unreadable_request.py` holds all three.
 6. **Every route declares its response, and its success status says what happened** (#1976; the
    owner's ruling of 2026-10-14):
    - **A JSON body is a model,** a list of one or a map of one: the route's return annotation, which
