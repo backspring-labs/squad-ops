@@ -234,6 +234,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
+  version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
+  is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
+  unchanged version fails a test that says what to add. `roblox-luau-dev` is raised to 2 and `roblox-studio-qa` to 3,
+  with no change to their text. **Deploy with no Campaign live:** both digests move.
 - **A call that waits for one of the engine's lanes gets its answer** (#3695, SIP-0111 §9za). The production engine runs
   two requests at a time, and a third hears nothing until its turn. After two minutes the adapter gave up on it as a
   silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
