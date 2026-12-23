@@ -678,21 +678,6 @@ class OllamaAdapter(LLMPort):
             if (name := m.get("name"))
         ]
 
-    async def list_pulled_models(self) -> list[dict[str, Any]]:
-        """DEPRECATED (#313) — use :meth:`list_available_models`.
-
-        Kept solely for ``api/routes/cycles/cycles.py``'s model-availability
-        preflight, not migrated here because that file is under active edit by
-        the 1.6 line. **Delete this with that migration.** It exists so the
-        removal cannot land as an AttributeError that the preflight's broad
-        ``except Exception`` swallows into a silent warn-and-allow — a false
-        green rather than a visible break.
-        """
-        return [
-            {"name": m.name, "size": m.size_bytes, "modified_at": m.modified_at}
-            for m in await self.list_available_models()
-        ]
-
     async def close(self) -> None:
         """Close the HTTP client."""
         if self._client:

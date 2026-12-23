@@ -39,8 +39,9 @@ where they are, since the adapter refuses a served id with no frozen recipe. The
   command line). It also requires 16 GiB `MemAvailable` after the load.
 - **It recreates every running model client** (runtime API and agents) with the provider, URL, key
   and model together, then runs one generation through the deployed adapter from inside an agent.
-- **It fails closed.** Any failure restores Ollama, the clients included. Every step is a line in
-  `var/engine_switch/<utc>-<command>.jsonl`.
+- **It fails closed.** Any failure restores the TensorFold recipe that was serving, the clients
+  included. It restores Ollama when there was none, or when that fails too (#3353). Every step is a
+  line in `var/engine_switch/<utc>-<command>.jsonl`.
 - **It records the deploy it leaves** (`record_deploy.sh`, #2284), TensorFold's container included,
   after a completed switch and after a restoration. A cycle launched afterwards carries a deploy id
   whose record names the engine that serves. A switch that completed but could not record exits 4.

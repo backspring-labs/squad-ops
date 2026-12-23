@@ -233,6 +233,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - A cancelled cycle's gate takes no decision.
   - Each cycle records who cancelled it (migration 1055), and its API reading has `cancelled_by`.
   - Deploy with no Campaign live.
+- **The console creates and edits a squad profile** (#3681). The API refused everything the form sent: it named a
+  `profile_id` the routes don't take, and left out the roles each agent serves, which they require. It also left out
+  an agent's skillsets, so an edit would have taken them away. The form now shows and sends all of it, says a refusal
+  in the API's words, and so do the two other actions on that tab.
 - **Chat answers on the production engine** (#3680). An agent's call that names no model asked for the agent's own
   entry's (`agents/instances/instances.yaml`), an Ollama name, over the one the deploy sets. TensorFold refuses that
   name, so no chat turn could be answered since production moved to it. The deploy's setting now wins when it is

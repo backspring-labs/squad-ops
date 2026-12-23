@@ -163,8 +163,8 @@ One row per part that ships separately. Statuses: *shipped* (the release, the PR
 *placed* (the release and the open issue tracking it, labelled `sip:NNNN` once numbered), *unplaced* (said
 deliberately), *dropped* (by the numbered amendment that dropped it), or *deferred to N.x (ruled <date>)*. Updated in
 the PR that ships or re-places a part (`tests/unit/architecture/test_sip_ledgers.py` holds it). The rows follow the
-adopted plan's phases, as revision 4 orders them (R4.7). The 2.8 plan places them, so none is placed yet. SIP-0116's
-phases are in its own ledger.
+adopted plan's phases, as revision 4 orders them (R4.7), and the 2.8 plan placed them. SIP-0116's phases are in its own
+ledger.
 
 | part | status | where |
 |---|---|---|

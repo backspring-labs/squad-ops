@@ -103,10 +103,9 @@ class TestDeleteModel:
             await adapter.delete_model("qwen2.5:7b")
 
 
-class TestListPulledModels:
-    """The deprecated raw-dict shim (#313). Still covered because
-    ``cycles.py``'s preflight depends on it until that file is migrated —
-    an untested shim is how a silent warn-and-allow gets shipped."""
+class TestListAvailableModels:
+    """What the pulled-models listing answers, which cycle creation's preflight reads: a listing
+    that fails must raise, so it is read as unverifiable and never as an empty backend."""
 
     async def test_returns_models(self, adapter):
         mock_client = AsyncMock()
@@ -116,18 +115,15 @@ class TestListPulledModels:
         mock_client.get.return_value = _mock_response(200, {"models": models_data})
         adapter._client = mock_client
 
-        result = await adapter.list_pulled_models()
-        assert len(result) == 1
-        assert result[0]["name"] == "qwen2.5:7b"
-        assert result[0]["size"] == 4_000_000_000
+        result = await adapter.list_available_models()
+        assert [(m.name, m.size_bytes) for m in result] == [("qwen2.5:7b", 4_000_000_000)]
 
     async def test_empty_list(self, adapter):
         mock_client = AsyncMock()
         mock_client.get.return_value = _mock_response(200, {"models": []})
         adapter._client = mock_client
 
-        result = await adapter.list_pulled_models()
-        assert result == []
+        assert await adapter.list_available_models() == []
 
     async def test_connect_error_raises(self, adapter):
         mock_client = AsyncMock()
@@ -135,4 +131,4 @@ class TestListPulledModels:
         adapter._client = mock_client
 
         with pytest.raises(LLMConnectionError, match="Failed to connect"):
-            await adapter.list_pulled_models()
+            await adapter.list_available_models()

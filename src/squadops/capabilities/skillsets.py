@@ -11,9 +11,9 @@ pack carry the same directory unchanged later (§4.3).
     _shared/<skill>/SKILL.md        # included by reference, as ``shared/<skill>``
 
 In 2.x the tree holds skillsets under the prompts seam (Q61), since a skill's text is prompt
-content. None is shipped yet, so the packaged catalog is empty and a missing directory reads as
-that. Whether an agent may carry a skillset, and whether a squad covers what a cycle's work
-requires, are cycle preflight's checks (§9), not this module's.
+content. A deployment with no such directory holds an empty catalog. Whether an agent may carry a
+skillset, and whether a squad covers what a cycle's work requires, are cycle preflight's checks
+(§9), not this module's.
 """
 
 from __future__ import annotations
