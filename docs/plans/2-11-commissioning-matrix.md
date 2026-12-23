@@ -785,6 +785,10 @@ reason stands. Two things follow for B's pre-registration:
 - **B's pass line and the scorecard's bound ask for different things.** B passes with two accepted increments. Inside
   §7.2's bound, eight hours needs seven at 1.3 hours each, or eight at 1.1.
 
+**C's first draft** is `verification-sets/2-11-exercise-c-preregistration.md`, written on 2026-12-23. What it needs from
+people takes longest to prepare: two goal sets, a held-out set for each by somebody who is no lane, and three play
+windows.
+
 ### 7.4 Item 6, the SquadOps half: what the commissioning asks of the box and of a supervisor
 
 **What costs money, and what doesn't.**

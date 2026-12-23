@@ -1,0 +1,214 @@
+# 2.11 exercise C: gameplay certification, pre-registration
+
+**Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540, and read
+by nobody else yet. It is registered once everything in §2 is complete, and it runs after exercise B. It is written this
+early because what it needs from people takes longest to prepare: two goal sets, a held-out set for each by somebody who
+is no lane, and three play windows.
+
+**What is already approved, and what this file proposes.** The owner approved the exercise as the 2.10 certification's
+third attempt, with its criteria unchanged and the operator supervising (the plan's D2), its scope (2026-12-21,
+`docs/plans/2-11-commissioning-matrix.md` §7.3), and the rules of its held-out plays
+(`docs/plans/2-11-held-out-evaluation-design.md` §6). The rest is a proposal, and §9 lists the choices that need the
+owner's word.
+
+**What it builds on.** The claim, and how each of its lines is read, are the certification's
+(`2-10-0-certification-preregistration.md` and `2-10-0-certification-preregistration-2.md`). They hold here unless this
+file replaces them. Exercise A's file holds what the exercises share: the words used, who does what (§4), what stops an
+attempt, the closing report (§8), and attempts (§9).
+
+## 1. What it reads
+
+Whether the operator can supervise a Campaign that improves a played product three times in a row, judged by checks that
+nobody who builds the product has seen.
+
+| The claim's line | It is met when | Read from |
+|---|---|---|
+| Three consecutive useful improvements | The counted Campaign accepts three increments, with none unaccepted between them, and the owner's play finds each one useful | The control log, and reading 3 of §8 |
+| At least two change gameplay, and one of those extends an earlier one | Each ruling names its increment's class before development, and the owner's reading agrees | The rulings, and reading 3 |
+| Each is verified by play and replayed | Its own named checks fail on the baseline and pass on the candidate, and every earlier increment's pass again on it | The `increment_evaluation` artifacts |
+| A seeded gameplay defect is recovered through the intended path | §5 | The seeded Campaign's record |
+| Everything is on the record | As readings 2 and 6 of exercise A | The evidence package, and the closing report |
+
+**Every line has to be met.** In 2.10 a line could be reported as not met and the release still cut. Here an attempt that
+completes with one unmet isn't a passed exercise (D2).
+
+**It also closes rows 4, 6, 8, 10, 22 and 23 of the matrix,** by §8's readings. It isn't evidence for a second game, for a
+rate of any kind, or for a deploy by the operator.
+
+## 2. What must be true first
+
+| What | Whose act | On 2026-12-23 |
+|---|---|---|
+| Exercise B has passed | Both sides | Not run |
+| The six rows the first two attempts left (the plan's §2) | The lanes | Four are closed. #3491 is built, and waits for its live reading. The sixth is §3's third rule |
+| The reviewer's held-out play, read live with its refusals and its sweep (the held-out design's §5) | Both sides. The owner approves the set it is read with | Built. It waits for a deployment that holds PR #3663, a holder for the reviewing role and the worker's update |
+| The worker's window, commit and health, served by the API (#3533, #3554) | The MacBook lane | Designed and approved, not built |
+| A cycle's logs, served by the API (#3536) | The Spark lane | Built. PR #3666 waits for its independent review |
+| The engine kept to the counted Campaign (#3541) | The owner rules on the design, then the Spark lane | Designed, not ruled |
+| **Two goal sets of three items** (§3) | The lanes. The owner is shown them outside the repository | One is drafted, and its routes have been played. The other isn't written |
+| **A held-out set for each goal set** (§4) | The owner, or the person the owner names | **Nobody is named, and nothing is written** |
+| Two private copies of the game at the certification's baseline commit, one to count on and one to rehearse on | The Spark lane | Not made |
+| The rehearsals (§6) | The operator, with lanes helping | Not run |
+| **Three play windows:** one for the goals' routes, the held-out sets' trials and #3491's reading; one for the rehearsals; and about eight hours for the counted day | The owner names each | None named |
+
+## 3. The goals
+
+The 2.10 attempts paid for the first five rules (`2-10-0-certification-record.md` §3 and §10). The sixth is new.
+
+1. **Every rule in an item is the game's own or the owner's.** No lane, squad or operator invents one.
+2. **No squad has been shown the item.** The first attempt's set and both rehearsal sets have been, and aren't used again.
+3. **A scripted play reaches the item's main outcome on the baseline,** through what the game has today. Every step
+   completes, and the outcome's check runs and fails. That is played before the set is registered. A play starts from a
+   fresh profile and still has no action that fights. So an item behind combat or earned progress needs a declared
+   state of the place that reaches it, or it stays out.
+4. **One item extends an earlier item of the same set,** and comes after it. Both change gameplay.
+5. **One item's change states a number,** for the seeded defect (§5).
+6. **No item is left out for looking hard.** When one leaves the set, the reason is one of these rules, and it is
+   recorded.
+
+**The second attempt's set is the first candidate.** Its three items were drafted and their routes played on 2026-12-08,
+the owner accepted the rules they needed, and it was never registered, so no squad has seen it. Its first two items change
+gameplay, and the second extends the first. The first attempt's set had no such pair. Two things are left:
+- its routes are played again on the deploy the exercise runs on. Two of them share a walk that stopped short in two of
+  eight plays. The worker was changed that day (#3509), and none of the 26 plays after it ended on such a walk;
+- a check for anything delivered since (#3613).
+
+**Two sets are ready before the first attempt.** One item that isn't accepted ends the attempt, and the squad has then been
+shown the set.
+- **The record can't say how often three in a row will come.** From 2026-11-27 to 2026-12-08, 30 approved proposals on this
+  game ran to their end, and 25 were accepted. They were six different items. Thirteen of the 30 were one item, run with
+  an injected fault, and the one item picked as hard to prove wasn't accepted in any of its three. (Five more were ended
+  from outside: four aborted on purpose to test an abort during a play, and one because the worker's window was closed.)
+- **Nothing has been read since.** No Campaign has run on a played product since the repair fixes that the last attempt
+  asked for (#3517, #3520, #3521).
+- **Writing the second set after a failed attempt would hold the exercise up** while it is drafted, its routes are played,
+  and it is given a held-out set. Until it is needed it stays with the lane that drafted it.
+
+## 4. The held-out sets
+
+The rules are the held-out design's (§4.1 to §4.6), and the page to follow is `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md`. This is
+what is particular to C:
+
+- **Its author** is given the goal set and the game's own documents. What they read, and when, is recorded.
+- **What it reads:** at least one scenario for each item's main outcome, and one that shows the game still plays. In 2.10
+  no held-out scenario read a main outcome, because each was reached through something its change added. Rule 3 of §3
+  ends that.
+- **When each scenario has to pass is fixed before the start.** The whole set is played for every accepted increment, so a
+  scenario of the third item reads as not passed at the first. The author says, by each scenario's opaque id, from which
+  increment on it passes. It then has to pass at that one and at each later one.
+- **The Campaign is created before the set is approved,** because the approval names the Campaign it is for. So the
+  operator creates the counted Campaign and doesn't start it, the owner approves the set for it, this file is registered
+  with the set's digest, and only then does the operator start it.
+- **The operator's reviewing side asks for the plays,** through its custodian: the whole set, once for each accepted
+  increment, after its promotion. Nobody but the owner can read an outcome until the Campaign has ended.
+
+## 5. The seeded defect, and the R5.38 diagnostic
+
+As §8 of the certification's first file, after the counted Campaign: two Campaigns of one increment each, labelled apart,
+on the same copy and deploy. "Recovered" means what it meant there. Two things change:
+- **The operator supervises both.** In 2.10 a lane ran them.
+- **A play should now be the first check to read the seeded number** (PR #3585, SIP-0109 §24ez): the number is wrong only
+  where the engine runs the script. If a headless check still fails first, the record says so, and the played failure is
+  reported as not shown (#3491).
+
+## 6. The Campaigns
+
+| Campaign | Role | What it is |
+|---|---|---|
+| The rehearsals | diagnostic | Two items that aren't C's, on the rehearsal copy and on the deploy C runs on. Four rounds at most, until one passes whole with no new finding on the path. One item is hard to prove, and one proposal is returned |
+| The seeded-defect rehearsal | diagnostic | #3491's live reading |
+| **The counted Campaign** | counted | C's goal set, on its own copy |
+| The seeded defect, and the R5.38 diagnostic | diagnostic | §5 |
+
+**The counted Campaign's bounds are the second attempt's:**
+
+| Bound | Value | Why |
+|---|---|---|
+| Accepted increments to stop at | 3 | The claim |
+| Unaccepted increments | 1 | Three in a row: one that isn't accepted ends the attempt |
+| Cycles | 9 | An increment and two repairs, for each item |
+| Elapsed time | 6 hours | The five Campaigns that accepted two since 2026-11-27 took 1.2 to 1.7 hours |
+| The squad's tokens | 18,000,000 | |
+| A ruling's bound | 30 minutes | |
+| Repairs and retries for one increment | 2 and 1 | |
+| Proposal revisions, and rejected proposals in a row | 2 each | |
+| Plan gate | `tier` | |
+| Delegated resumes (`unattended_resume`) | none | An escalation, or a limit's pause, ends the attempt. It is reported as a safe ending, and it isn't a pass |
+
+**The lessons:** none. The copy is new, so it holds no approved lesson, and that is read at the start.
+
+## 7. Who does what
+
+**From the counted Campaign's start until the closing report is in,** no lane reads a log for the operator, recovers an
+execution or evaluates a result. Each such act is an unplanned intervention. The operator supervises by §6 of the
+certification's first file, as changed by §4 of its second.
+
+**Planned assistance, all of it before that start:**
+1. the deploy and its verification, by the operator's own route if #3532 has shipped it;
+2. the goal sets and their baseline plays;
+3. the two copies of the game;
+4. the rehearsals;
+5. the worker's start and its stop at the window's end, if #3533 hasn't made them the worker's own.
+
+**The checks before the start, most of which a lane made in 2.10:**
+
+| Check | Who reads it in C | From |
+|---|---|---|
+| The worker's window covers the run | The operator | `GET /api/v1/workers`, once a registration carries the window (#3533) |
+| The worker serves plays, on the deploy's commit, with the qualified Studio and the pinned place | The operator | The same. Today it shows the tools and the place, and not the commit |
+| Every loaded check passes on the deploy, and remote execution is on | Whoever deployed, before the attempt | The deploy's record |
+| The box has no other work, and the engine holds its model | The operator | `GET /health/host`, `squadops box lease show` |
+| The machine is on power, awake, unlocked and unused | Whoever opens the window, by hand, until #3533's launcher keeps it awake. During the run the worker reads the rest: it refuses a play while somebody uses the machine or its screen is locked, and names why | Each play's record |
+
+## 8. The readings
+
+| # | Reading | Passes when | Read from |
+|---|---|---|---|
+| 1 | The claim | Each of §1's five lines is met | §1's sources |
+| 2 | The held-out set | Every scenario passed from its increment on (§4). One that didn't run is neither, and the owner decides what follows | The evaluations, once the Campaign has ended |
+| 3 | The owner's play | The owner ruled no gate. They play the accepted result, and say for each increment whether it is useful and whether the game still plays | The owner's own words, recorded as given |
+| 4 | No lane acted | As reading 3 of exercise A | The same sources |
+| 5 | The engine served this Campaign alone (row 22) | One request from another client of the operator's, at a time fixed before the start, is refused. The engine's own counts name nobody else served | The Campaign's record (#3541) |
+| 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from | The operator's record |
+| 7 | The closing report | As reading 6 of exercise A | The report, then the registry |
+
+**Every failure is attributed, one by one,** to the framework, the squad, the supervisor, the evaluation environment or the
+operational infrastructure (D2), with the record it was read from.
+
+**Measured beside them,** with the matrix's §7.2 bounds: hours of the box for each accepted increment, the time from a
+submission to its ruling, and a play's time. Also the proposals approved on the first pass, what the squad and the operator
+each consumed, and every intervention by who made it. Plays that didn't run are counted beside those that failed, by reason.
+
+## 9. What the owner is asked to adopt with this file
+
+| # | The choice | Recommended | Why |
+|---|---|---|---|
+| 1 | Who writes the held-out sets | **Somebody the owner names now,** who knows the game and has built none of it | It is the longest wait in §2, and only the owner can end it. The owner approves each set, so a set by somebody else is read by two people |
+| 2 | Are two goal sets and two held-out sets ready before the first attempt? | Yes | §3 |
+| 3 | Which goal set goes first? | The second attempt's, if its routes play clean | No squad has seen it, and it holds the pair the claim asks for |
+| 4 | How many attempts before the owner decides? | Two | Each uses up a goal set and a held-out set |
+| 5 | The bounds | §6's | They are the last attempt's, so the bar hasn't moved |
+| 6 | Who plays the result? | The owner | As they ruled for 2.10 on 2026-12-06 |
+| 7 | Does an attempt count when the worker, Studio or their machine ended it? | Yes, with the cause named | As exercise A's seventh choice |
+| 8 | Is there a sitting, with a person at the machine? | No | As they ruled on 2026-12-07 |
+
+## 10. Filled at registration
+
+| Item | Value |
+|---|---|
+| The owner's adoption, and §9's choices | |
+| Exercise B's record | |
+| The deploy's id and commit, and its loaded checks | |
+| The operator's repository's revision | |
+| The two copies: each one's baseline commit and its configuration's revision | |
+| The goal set's revision and request hash, and each item's baseline play by its operation id | |
+| The held-out set's digest, its author, its trial, its approval, and from which increment each scenario passes | |
+| The definition's sha256, the operator's own digest, and the approval | |
+| The counted Campaign's id, created and not started | |
+| The squad's profile and version, and its model | |
+| The rehearsals: how many rounds, and #3491's reading | |
+| The window, and the time of reading 5's request | |
+
+## 11. Amendments
+
+None.
