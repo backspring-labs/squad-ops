@@ -900,6 +900,58 @@ the owner's review.
 
 ---
 
+## 20. Post-implementation amendment (2026-12-23): the analysis of a failed suite answers which side is wrong (#3488)
+
+**What changed.** §7.6 has the analysis explain a failure and the decision choose a path. A failed test
+suite needs one more thing before a repair is sent: whether the tests or the application are wrong.
+Nobody was asked. The route was read off two fields that carry no verdict (#1054, #1581): the files the
+analysis listed, and the decision's `affected_task_types`, by whether each label held a word for testing.
+
+The analysis of a suite that failed or didn't load is now asked, and answers in a closed field,
+`wrong_side`:
+
+| `wrong_side` | who repairs |
+|---|---|
+| `tests`, and every file it lists is the failed task's own | the tests' author, on the files it lists |
+| `application` | the developer, also where a suite that didn't load read as its author's fault |
+| `undetermined`, or `tests` with a file that isn't the task's own | the default: the developer for a suite that ran, its author for one that didn't load |
+
+- Where the machine's evidence names the suite as the defect (an exception in its own frame, an undeclared
+  anchor, a failed fill, nothing emitted), the answer doesn't override it.
+- Only that failure is asked. Any other analysis carries no such field.
+- `affected_task_types` stays in the plan delta as a record. No route reads it.
+
+**Evidence.** Of 107 stored rounds (2026-10-19 to 2026-12-13) whose analysis listed only the suite's own
+files, 49 went to the developer. In 23 of them the decision had labelled the round `data`, the analyst's own
+role. 24 of the 49 repairs changed nothing, 13 changed files that weren't accepted, and 12 were accepted:
+six of those changed a working application to suit a wrong test.
+
+**The replay.** Every stored round of a failed `qa.test` whose whole prompt was kept, 195 of them from 2026-10-19 to
+2026-12-13, was put to the same model again with the question, once each. In eight no suite had failed, so nothing
+was asked. The other 187 answered `application` 102 times, `tests` 84 times and `undetermined` once. 37 rounds change
+hands, and each was read by hand against the declared interface, the test, the application's code and what the run
+accepted later:
+
+| the round now goes | rounds | to the side at fault | to the wrong side | can't be told, or neither |
+|---|---|---|---|---|
+| to the tests' author, no longer to the developer | 30 | 27 | 2 | 1 |
+| to the developer, no longer to the tests' author | 7 | 3 | 3 | 1 |
+
+- **What the 30 look like.** In one, the developer had taught the application to accept a status word that only the
+  test used. In another, the tests' author had bent an assertion until an export's wrong value passed.
+- **The five that got worse.** In two the developer had read a field that its input doesn't have, and the answer took
+  the test's data for the mistake. In three the test's own setup or expectation was wrong, and the answer blamed the
+  application.
+- **Asked three times each,** on the 30 rounds where the accepted change shows whose fault it was: an application's
+  fault was named in 56 of 57 answers, and a wrong test in 24 of 33. The other nine said `application`, which is where
+  such a round went before.
+- **It says who is sent, not whether the repair works.** No decision or repair was run again.
+
+**Ruled by** the implementer, as #3488's second question (the 2.11 plan's §3, P1). It is for review on the
+PR that ships it.
+
+---
+
 ## Revision History
 
 | Rev | Date | Changes |
