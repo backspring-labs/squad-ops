@@ -13,7 +13,15 @@ import pytest
 
 from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
 from squadops.cycles.gate_decisions import refuse_undecidable
-from squadops.cycles.models import Cycle, Gate, GateDecision, Run, TaskFlowPolicy
+from squadops.cycles.lifecycle import cancelled_cycle_refusal
+from squadops.cycles.models import (
+    Cycle,
+    Gate,
+    GateDecision,
+    Run,
+    RunTerminalError,
+    TaskFlowPolicy,
+)
 
 NOW = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
 
@@ -71,14 +79,33 @@ async def test_the_preflight_answers_as_the_registry_does(status, already, decis
         await registry.record_gate_decision("run", _decision(decision=already))
     registry._runs["run"]["status"] = status
 
-    async def outcome(call) -> tuple[type, str] | None:
-        try:
-            await call
-        except Exception as e:  # noqa: BLE001 - the comparison is of whatever each raises
-            return type(e), str(e)
-        return None
-
-    ahead = await outcome(refuse_undecidable(registry, run_id, decision))
-    actual = await outcome(registry.record_gate_decision(run_id, decision))
+    ahead = await _outcome(refuse_undecidable(registry, run_id, decision))
+    actual = await _outcome(registry.record_gate_decision(run_id, decision))
 
     assert ahead == actual
+
+
+@pytest.mark.parametrize("already", [None, "approved", "rejected"])
+async def test_a_cancelled_cycles_gate_takes_no_decision(already):
+    """#3568: the run at the gate has completed, so its own status took a decision still. Nothing
+    runs after that gate again, and an approval there left its campaign building with nothing
+    running."""
+    registry = await _registry()
+    if already is not None:
+        await registry.record_gate_decision("run", _decision(decision=already))
+    before = (await registry.get_run("run")).gate_decisions
+    await registry.cancel_cycle("cyc", by="human:op")
+
+    ahead = await _outcome(refuse_undecidable(registry, "run", _decision()))
+    actual = await _outcome(registry.record_gate_decision("run", _decision()))
+
+    assert ahead == actual == (RunTerminalError, cancelled_cycle_refusal("cyc"))
+    assert (await registry.get_run("run")).gate_decisions == before
+
+
+async def _outcome(call) -> tuple[type, str] | None:
+    try:
+        await call
+    except Exception as e:  # noqa: BLE001 - the comparison is of whatever each raises
+        return type(e), str(e)
+    return None

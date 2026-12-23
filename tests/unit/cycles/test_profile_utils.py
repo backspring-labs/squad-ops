@@ -252,6 +252,7 @@ def _stored_and_read_back(profile):
         "version": profile.version,
         "agents": agents,
         "created_at": profile.created_at,
+        "updated_at": profile.created_at,
     }
     return registry._row_to_profile(row), row
 

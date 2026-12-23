@@ -504,6 +504,43 @@ def test_a_cycle_a_skill_stopped_is_abandoned_uncounted(kind, count_overrides, e
     assert shape(decision) == expected
 
 
+@pytest.mark.parametrize("ending", [CycleEnding.HELD_INPUT, CycleEnding.CYCLE_CANCELLED])
+@pytest.mark.parametrize(
+    ("kind", "count_overrides", "counted"),
+    [
+        (CycleKind.INCREMENT, {}, None),
+        (CycleKind.REPAIR, {"repair_cycles": 1}, None),
+        (CycleKind.RETRY, {"retry_cycles": 1}, None),
+        # Nothing is abandoned, so one short of the unaccepted limit doesn't end the campaign.
+        (CycleKind.INCREMENT, {"unaccepted_increments": 1}, None),
+        # Escalation wins over a pausing limit: nothing is held for the owner to release.
+        (CycleKind.INCREMENT, {"elapsed_s": 10**9}, None),
+        # It is a cycle all the same, and a calibration that wasn't accepted ends the campaign.
+        (CycleKind.INCREMENT, {"cycles": 10**6}, (4, CampaignOutcome.EXHAUSTED, None, None)),
+        (CycleKind.CALIBRATION, {}, (2, CampaignOutcome.FAILURE, None, None)),
+    ],
+    ids=["increment", "repair", "retry", "near-the-unaccepted-limit", "past-a-pausing-limit",
+         "at-the-cycle-limit", "calibration"],
+)  # fmt: skip
+def test_an_ending_a_person_caused_escalates_and_abandons_nothing(
+    ending, kind, count_overrides, counted
+):
+    """Rows 17 (§24bw) and 21 (§24fg, #3568). Bugs caught: a cycle a person cancelled read as a
+    failed proposal, so row 6 launches the next one over them; or as an abandoned increment, so
+    two cancels end the campaign at row 4 though nothing the squad built was refused."""
+    row = {CycleEnding.HELD_INPUT: 17, CycleEnding.CYCLE_CANCELLED: 21}[ending]
+
+    decision = campaign_continuation_decision(
+        CAMPAIGN,
+        counters(**count_overrides),
+        EndedCycle(CYCLE, kind, ending),
+        # Its last run's summary reads accepted, as a framing's does with nothing executed.
+        assessment(RunVerdict.ACCEPTED),
+    )
+
+    assert shape(decision) == (counted or (row, PendingAction.ESCALATE, None, None))
+
+
 @pytest.mark.parametrize("ending", sorted(ENVIRONMENT_ENDINGS))
 @pytest.mark.parametrize(
     ("kind", "count_overrides", "expected"),

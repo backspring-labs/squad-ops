@@ -575,6 +575,9 @@ class Cycle:
     # Operator cancellation flag. When True, derived status is CANCELLED
     # regardless of run state.
     cancelled: bool = False
+    #: #3568: who cancelled it, as a gate decision names who decided it (``gate_attribution``).
+    #: ``None`` on a cycle nobody cancelled, and on one cancelled before this was recorded.
+    cancelled_by: str | None = None
 
     def with_overrides(self, extra: dict | None) -> Cycle:
         """The cycle as one of its runs sees it: ``extra``, a multi-workload run's forwarded
@@ -753,3 +756,6 @@ class SquadProfile:
     version: int
     agents: tuple[AgentProfileEntry, ...]
     created_at: datetime
+    #: When the registry last changed it. ``None`` for a profile that was never in one: the
+    #: file's, or one not stored yet. No part of its snapshot identity.
+    updated_at: datetime | None = None

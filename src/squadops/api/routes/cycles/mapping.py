@@ -361,6 +361,7 @@ def cycle_to_response(
             reading.recorded_ending.value if reading.recorded_ending is not None else None
         ),
         status_conflict=reading.conflict.value if reading.conflict is not None else None,
+        cancelled_by=cycle.cancelled_by,
         runs=[run_to_response(r) for r in runs],
         workload_progress=progress,
         cycle_outcome=_cycle_outcome_to_dto(cycle_outcome) if cycle_outcome else None,
@@ -393,6 +394,7 @@ def profile_to_response(
             for a in profile.agents
         ],
         created_at=profile.created_at,
+        updated_at=profile.updated_at,
         is_active=is_active,
         warnings=warnings or [],
     )

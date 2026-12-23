@@ -1835,25 +1835,6 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 return index
         return 0
 
-    async def _poll_inter_workload_gate(
-        self, run_id: str, cycle: Cycle, gate_name: str
-    ) -> GateDecision:
-        """Poll for and return the inter-workload gate decision on a completed run.
-
-        Decision semantics (approved, rejected, etc.) are interpreted by
-        execute_cycle(), not here. This helper only waits for any decision
-        to appear on the named gate.
-        """
-        poll_interval = 2.0
-        while True:
-            if await self._is_cancelled(run_id):
-                raise _CancellationError(run_id)
-            run = await self._cycle_registry.get_run(run_id)
-            for decision in run.gate_decisions:
-                if decision.gate_name == gate_name:
-                    return decision
-            await asyncio.sleep(poll_interval)
-
     async def _rebuild_forwarding_overrides_on_entry(
         self,
         cycle: Cycle,

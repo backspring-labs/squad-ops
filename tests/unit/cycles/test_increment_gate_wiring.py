@@ -200,7 +200,7 @@ def executor(campaigns):
     )
     exec_._cycle_event_bus = MagicMock()
     exec_._approve_gate_without_questions = AsyncMock()
-    exec_._poll_inter_workload_gate = AsyncMock(
+    exec_._workload_gate._poll_inter_workload_gate = AsyncMock(
         return_value=GateDecision(
             gate_name=INCREMENT_RULING_GATE,
             decision=GateDecisionValue.APPROVED.value,
@@ -235,8 +235,11 @@ async def test_the_gate_submits_the_proposal_and_waits_for_the_ruling(executor, 
 
     stored = await campaigns.get_campaign(CID)
     executor._approve_gate_without_questions.assert_not_awaited()
-    executor._poll_inter_workload_gate.assert_awaited_once()
-    assert executor._poll_inter_workload_gate.await_args.args[2] == INCREMENT_RULING_GATE
+    executor._workload_gate._poll_inter_workload_gate.assert_awaited_once()
+    assert (
+        executor._workload_gate._poll_inter_workload_gate.await_args.args[2]
+        == INCREMENT_RULING_GATE
+    )
     assert stored.state is CampaignState.AWAITING_RULING
     assert stored.proposal.binding == ProposalBinding(
         "prop_cap", 1, _REQUEST.content_hash, "sha-accepted"
@@ -289,7 +292,7 @@ def _returned(notes: str = "Keep it backend only.") -> GateDecision:
 @pytest.fixture
 def revising(executor):
     """The supervisor returns the proposal; the registry holds the cycle's runs so far."""
-    executor._poll_inter_workload_gate.return_value = _returned()
+    executor._workload_gate._poll_inter_workload_gate.return_value = _returned()
     executor._cycle_registry.list_runs.return_value = [_PROPOSAL_RUN]
     executor._create_next_workload_run = AsyncMock(
         return_value=dataclasses.replace(_PROPOSAL_RUN, run_id="run_prop2", run_number=2)
@@ -566,7 +569,7 @@ async def _decide_framing_gate(executor, seed: str) -> bool:
         max_framing_rerolls=0,
         max_framing_revisions=0,
     )
-    return executor._poll_inter_workload_gate.await_count == 1
+    return executor._workload_gate._poll_inter_workload_gate.await_count == 1
 
 
 @pytest.mark.parametrize(
@@ -666,7 +669,7 @@ async def test_a_goals_revised_return_spends_none_of_the_revision_budget(revisin
         )
         return _returned("goals_revised: B-2 is no longer the next item")
 
-    revising._poll_inter_workload_gate.side_effect = returned_as_goals_revised
+    revising._workload_gate._poll_inter_workload_gate.side_effect = returned_as_goals_revised
     superseded = dataclasses.replace(_PROPOSAL_RUN, run_id="run_prop0", status="cancelled")
     revising._cycle_registry.list_runs.return_value = [superseded, _PROPOSAL_RUN]
 

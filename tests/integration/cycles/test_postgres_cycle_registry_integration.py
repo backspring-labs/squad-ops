@@ -28,6 +28,7 @@ from squadops.cycles.models import (
     IllegalStateTransitionError,
     Run,
     RunStatus,
+    RunTerminalError,
     TaskFlowPolicy,
     ValidationError,
 )
@@ -195,12 +196,34 @@ class TestFullCycleCRUD:
         cycles = await registry.list_cycles(cycle.project_id)
         assert any(c.cycle_id == cycle.cycle_id for c in cycles)
 
-        await registry.cancel_cycle(cycle.cycle_id)
+        await registry.cancel_cycle(cycle.cycle_id, by="human:op")
 
         # Verify cancel blocks new runs
         run = _make_run(cycle.cycle_id)
         with pytest.raises(IllegalStateTransitionError):
             await registry.create_run(run)
+
+    async def test_who_cancelled_a_cycle_is_kept_from_its_first_cancel(self, registry):
+        """#3568, on migration 1055's column. A cycle cancelled before the column has nobody to
+        name, and a later cancel of it isn't who cancelled it."""
+        named, unnamed, live = (_make_cycle(), _make_cycle(), _make_cycle())
+        for cycle in (named, unnamed, live):
+            await registry.create_cycle(cycle)
+        async with registry._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE cycle_registry SET cancelled = TRUE WHERE cycle_id = $1", unnamed.cycle_id
+            )
+
+        await registry.cancel_cycle(named.cycle_id, by="human:op")
+        for cycle in (named, unnamed):
+            await registry.cancel_cycle(cycle.cycle_id, by="human:somebody-else")
+
+        stored = [await registry.get_cycle(c.cycle_id) for c in (named, unnamed, live)]
+        assert [(c.cancelled, c.cancelled_by) for c in stored] == [
+            (True, "human:op"),
+            (True, None),
+            (False, None),
+        ]
 
 
 class TestCodeLineageRoundTrip:
@@ -831,6 +854,29 @@ class TestGateDecisionFlow:
         with pytest.raises(ValidationError):
             await registry.record_gate_decision(created.run_id, unknown)
 
+    async def test_a_cancelled_cycles_gate_takes_no_decision(self, registry):
+        """#3568: a completed run at its gate takes a decision until its cycle is cancelled. The
+        one already recorded stands, and even the same one again is refused."""
+        cycle = _make_cycle()
+        await registry.create_cycle(cycle)
+        decided = await registry.create_run(_make_run(cycle.cycle_id))
+        waiting = await registry.create_run(_make_run(cycle.cycle_id))
+        approval = GateDecision(
+            gate_name="qa-review",
+            decision=GateDecisionValue.APPROVED,
+            decided_by="tester",
+            decided_at=_NOW,
+        )
+        await registry.record_gate_decision(decided.run_id, approval)
+        await registry.cancel_cycle(cycle.cycle_id, by="human:op")
+
+        for run in (decided, waiting):
+            with pytest.raises(RunTerminalError, match=f"cycle {cycle.cycle_id} was cancelled"):
+                await registry.record_gate_decision(run.run_id, approval)
+
+        stored = [await registry.get_run(r.run_id) for r in (decided, waiting)]
+        assert [len(r.gate_decisions) for r in stored] == [1, 0]
+
 
 class TestArtifactRefAccumulation:
     """Multiple appends, order verified (Plan §3.3 item 4)."""
@@ -1057,7 +1103,7 @@ class TestCancelCycleBlocksNewRuns:
     async def test_cancel_cycle_blocks_new_runs(self, registry):
         cycle = _make_cycle()
         await registry.create_cycle(cycle)
-        await registry.cancel_cycle(cycle.cycle_id)
+        await registry.cancel_cycle(cycle.cycle_id, by="human:op")
 
         run = _make_run(cycle.cycle_id)
         with pytest.raises(IllegalStateTransitionError):
@@ -1074,7 +1120,7 @@ class TestCancelRunIndependent:
         created = await registry.create_run(run)
 
         # Cancel the cycle
-        await registry.cancel_cycle(cycle.cycle_id)
+        await registry.cancel_cycle(cycle.cycle_id, by="human:op")
 
         # Cancel the existing run independently (should succeed)
         await registry.cancel_run(created.run_id)

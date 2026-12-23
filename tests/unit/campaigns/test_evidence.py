@@ -334,6 +334,51 @@ async def test_an_escalated_campaign_tells_the_owner_what_to_rule():
     assert "The campaign is escalated (§10 row 9). Resume it naming an action, or abort it." in text
 
 
+@pytest.mark.parametrize(
+    ("detail", "said"),
+    [
+        ("cancelled by human:op during run run_2", "cancelled by human:op during run run_2"),
+        (None, "cancelled"),
+    ],
+)
+async def test_an_escalation_on_a_cancelled_cycle_says_who_cancelled_it(detail, said):
+    """§24fg (#3568). Bug caught: the owner asked to read a table's row to learn that a person
+    cancelled the cycle, and who, which is what they need before they say what follows."""
+    registry = MemoryCampaignRegistry()
+    await registry.create_campaign(
+        campaign(CID), actor="o", actor_role="owner", reason="r", idempotency_key="c"
+    )
+    await registry.transition(CID, move(CampaignState.CALIBRATING, "cal"))
+    await registry.transition(
+        CID,
+        decision_transition(
+            await registry.get_campaign(CID),
+            ContinuationDecision("cyc_1", 21, action=PendingAction.ESCALATE),
+            ending=CycleEnding.CYCLE_CANCELLED,
+            verdict=None,
+            launch=None,
+            ending_detail=detail,
+        ),
+    )
+
+    text = digest(
+        package(
+            await registry.get_campaign(CID),
+            await registry.control_log(CID),
+            [],
+            [],
+            outcomes=None,
+            interventions=None,
+            assessments=None,
+        )
+    )
+
+    assert (
+        f"The campaign is escalated: its cycle `cyc_1` was {said}, and not by the campaign. "
+        "Resume it naming an action, or abort it."
+    ) in text
+
+
 #: The 2.0 counted set's campaign 2 package, exactly as stored at its close (art_032ca67041af).
 REAL_PACKAGE = (
     Path(__file__).resolve().parents[2] / "fixtures" / "campaigns" / "package-cmp_97a4a15f360f.json"

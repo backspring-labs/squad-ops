@@ -205,7 +205,7 @@ async def _campaign_world(*records_refs: str):
     )
     for c in (running, paused, ended):
         await api.cycles.create_cycle(c)
-    await api.cycles.cancel_cycle(ended.cycle_id)
+    await api.cycles.cancel_cycle(ended.cycle_id, by="human:op")
     await api.run(paused, "run_paused00", RunStatus.PAUSED)
     # Its run paused, and the ending is recorded; ``runs resume`` re-enters it (cycle_end.py).
     await api.cycles.record_cycle_end(
@@ -458,7 +458,7 @@ async def test_the_sweep_fills_each_campaign_and_cycle_apart_and_never_an_ended_
         cycle = dataclasses.replace(_framing_cycle(), cycle_id=cycle_id, campaign_id=CID)
         await world.cycles.create_cycle(cycle)
         cycles.append(cycle_id)
-    await world.cycles.cancel_cycle("cyc_cancelld0")
+    await world.cycles.cancel_cycle("cyc_cancelld0", by="human:op")
     store.unreadable_cycles = {"cyc_unreadabl"}
     broken = SimpleNamespace(campaign_id="cmp_broken0000", state=None)
     listed = [broken, *await world.campaigns.list_campaigns("group_run")]
