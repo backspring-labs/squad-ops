@@ -746,6 +746,27 @@ async def test_a_result_seen_in_play_is_shown_to_the_proposal_as_a_scenario_surf
     assert "- `ER-plain`: The report reads plainly (not observed: judged by the owner)" in prompt
 
 
+async def test_an_endpoint_written_as_the_request_shows_one_is_accepted():
+    """#3675, entered at ``handle()``. Bug caught: the request naming ``endpoint`` as a surface and
+    never its form, so 24 of 70 first answers gave a bare path or a URL and were refused for it."""
+    ctx = _ctx(_fenced(_REQUEST))
+    await StrategyProposeIncrementHandler().handle(ctx, _inputs())
+    [prompt] = _prompts(ctx)
+    [shown] = re.findall(r'an endpoint is written with its method: "([^"]+)"', prompt)
+    asked = _REQUEST.replace("surface_kind: package", "surface_kind: endpoint")
+
+    def answered(surface: str) -> str:
+        return _fenced(asked.replace('surface: "tally.report"', f'surface: "{surface}"'))
+
+    result = await StrategyProposeIncrementHandler().handle(_ctx(answered(shown)), _inputs())
+    bare = await StrategyProposeIncrementHandler().handle(
+        _ctx(*[answered(shown.split()[-1])] * 2), _inputs()
+    )
+
+    assert result.success, result.error
+    assert not bare.success and "is no endpoint" in bare.error
+
+
 async def test_a_goal_set_request_never_says_to_leave_out_what_the_rails_ask_for():
     """#3672, entered at ``handle()``: a request that leaves out exactly the keys its prompt says to
     leave out is accepted. Bug caught: the goal set's section told every feature to leave its
