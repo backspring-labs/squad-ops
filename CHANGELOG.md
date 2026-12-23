@@ -222,6 +222,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The console creates and edits a squad profile** (#3681). The API refused everything the form sent: it named a
+  `profile_id` the routes don't take, and left out the roles each agent serves, which they require. It also left out
+  an agent's skillsets, so an edit would have taken them away. The form now shows and sends all of it, says a refusal
+  in the API's words, and so do the two other actions on that tab.
 - **A caller refused for what it may not do is in the security audit** (#3665). A valid token without a route's scope got
   its 403, and nothing recorded that it had asked. Now every 403 of the runtime API leaves an `auth.access_denied` record:
   who asked, the method and path, and the missing scope, or the code of the route's own refusal. It never holds the
