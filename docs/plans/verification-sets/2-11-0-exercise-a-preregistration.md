@@ -70,17 +70,17 @@ repository first. Each lands by that repository's own review.
 |---|---|
 | The two definitions (§3), each put to SquadOps's check and then approved as an exact file with its budget | Not written |
 | A play window for the baseline plays. They are hand plays on the worker's machine, and take its screen | Not named |
-| The attempt's play window, from T1 to the last stop (§5) | Not named |
+| The attempt's play window, from the rehearsal of the worker's start to the last stop (§5) | Not named |
 
 **What the attempt's window needs to hold,** as the MacBook lane read the machine on 2026-12-23:
 
 | What | Whose act | Today |
 |---|---|---|
 | The worker's own settings name the window | The owner's declaration | They name one that ended on 2026-12-13. Until that changes, every play with input would end `not_executed`, naming `outside_window` |
-| It is long enough: T2, the definition's four hours, and a margin | The owner | – |
+| It starts before the rehearsal of the start, whose play acts through input as the squad's will, and it is long enough: T2, the definition's four hours, and a margin | The owner | – |
 | Nobody uses the machine for 300 seconds before a play, until the last stop | Everybody. The MacBook lane's session runs on that machine too, and the owner follows it from another device | – |
 | It is unlocked, with one session signed in, before T1. A locked screen is never played on | The owner | – |
-| Studio is the qualified version after a fresh start | The MacBook lane, at the rehearsal of the start. It qualifies again first if the version moved | Equal, and not started since 2026-12-13 |
+| Studio is the qualified version after a fresh start | The MacBook lane, at the rehearsal of the start. It qualifies again first if the version, the channel or the list of tools moved: a play is refused when any of the three differs | Equal, and not started since 2026-12-13 |
 
 A play that sends no input runs while a person uses the machine. The squad's scenario isn't known beforehand, so the
 rule holds for the whole window.
@@ -140,9 +140,10 @@ The proposal still waits afterwards and is then ruled on.
 2. **The goal set,** by both lanes as §2 says, before the attempt. Its baseline plays run on the deploy's commit.
 3. **The guided rehearsal** (§2), before the attempt.
 4. **The Studio worker,** by the MacBook lane: two starts and two stops. The first pair rehearses the start with one
-   completed play. The second is the attempt's.
+   completed play, which the Spark lane queues. The second is the attempt's.
    - **Both of the attempt's acts are scripts armed before T0,** one that starts the worker at T1 and one that stops it
-     at the window's end. Each writes a log. The lane then does nothing from T0 to the close.
+     at the window's end. The first waits until the machine is unlocked and has been unused for two minutes. Each writes
+     a log. The lane then does nothing from T0 to the close.
    - **It runs from a checkout of its own at the deploy's commit** (the worker design's decision 5, done by hand). The
      runtime can't show the worker's commit before #3533's first part, so the record gives it as that lane's statement.
      It gives what each registration does show beside it: Studio's version, its channel and its list of tools.
