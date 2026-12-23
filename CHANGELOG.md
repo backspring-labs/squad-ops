@@ -6,6 +6,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Time spent waiting is told from time spent working** (#3356, SIP-0109 §24fh).
+  - *A Campaign:* the digest's scorecard gives how much of each increment's waiting was for a ruling. The evidence
+    package is version 10, and holds how long each gate waited after its run ended.
+  - *A run:* its summary holds its tasks' time added up, and end to end. The two differ when tasks ran side by side. The
+    cycle's assessment gives both by run.
+  - *A model call:* its time to first token, and how much of that it waited for the engine. Both are in the metrics,
+    LangFuse and the model-calls dashboard, which also names the deploy's engine, recipe and lanes.
 - **A cycle's tasks and a Campaign's model use are readable** (#3536).
   `GET /api/v1/projects/{project}/cycles/{cycle}/tasks` lists what the cycle ran, newest first, so the task it is
   running now and since when are at the top. `GET /api/v1/campaigns/{campaign}/model-use` gives the calls and tokens of

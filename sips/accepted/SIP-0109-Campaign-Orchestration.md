@@ -8868,3 +8868,54 @@ abort. It would take a way to stop work from whoever answers an incident.
 
 **Who ruled.** The Spark lane, on the trace, taking the shape #3568 recommended. The owner may change it: whether the
 Campaign waits, and who may say what follows.
+
+### 24fh. A Campaign's wait for a ruling is told from its other waiting, and a call and a run say where their time went (2026-12-23, §14; SIP-0108 §4.1, §4.4; SIP-0111 §5.4; #3356)
+
+**What was open.** 2.10's gap assessment (#3356) found three times that were one figure each:
+- *a Campaign's waiting* (its elapsed time less its runs' wall clock) held the ruling, the box and dispatch together;
+- *a run's elapsed time* read the same whether two tasks ran one after another or side by side;
+- *a model call's time* gave its prefill and decode, so a call that waited its turn for the engine read as a slow one.
+
+**What changes.**
+1. **A Campaign.** The evidence package (version 10) holds, for each cycle, every decision made on a run's gate after
+   the run had ended: when the run ended and when it was decided (`gate_waits`). The scorecard's waiting has a second
+   column, "of it, for a ruling": those waits, and the time the Campaign stood `escalated`. No moment is counted twice,
+   and a wait is cut to the increment it is read for. An increment's time ends at its last decision, so a wait between
+   two increments is in no row, and the digest gives it under the table. A package from before shows "—", never zero.
+2. **A run.** Its summary holds how long its tasks took (`task_times`): how many were dispatched, their times added up,
+   and the longest chain of them in which each began after the one before had ended. A task that failed or timed out is
+   counted, and one sent again is counted each time.
+3. **A cycle.** Its assessment gives both by run (`task_seconds_by_run`), beside the wall clock. Where no run of the
+   cycle was timed there is no such line, so a stored assessment reads as it did. Where only some were, it is unaskable.
+4. **A model call.** Every adapter times a streamed call the same way, from sending the request to the first text that
+   comes back, of the reasoning or the answer (`first_token_seconds`). Its wait is that less the prefill and the model
+   load the engine timed itself (`queue_seconds`). Both reach the metrics, the call's generation record and LangFuse.
+5. **The engine.** The runtime names the engine of the latest deploy record, its recipe and how many requests it serves
+   at once, in one gauge (`inference_engine_info`), read again each minute.
+
+**Three readings to keep straight.**
+- **The wait is derived.** No engine here reports how long a request was queued. The figure holds everything before the
+  first token that the engine didn't count as this request's reading: the wait for a lane and, on two lanes, the other
+  request's steps between two of this one's. An engine that times no prefill gives a first token and no wait.
+- **The chain is of tasks that ran in turn, not of tasks that depend on each other,** which is what #3356 asked for in
+  its words. It answers what the issue wanted it for: two streams aren't read as twice the work. A task that waited only
+  for a free lane is on the chain. What a plan's own dependencies would allow is #3386's question.
+- **The recipe isn't a label on each call.** It is the deploy's, and no agent is told it. A query joins the gauge to a
+  call's metrics by engine.
+
+**Deliberately not built here.** The box's share of a Campaign's waiting: a run doesn't persist how long it waited for
+the box. A gate nobody decided counts as other waiting, since nothing says when that wait ended.
+
+**Tests.**
+- `tests/unit/campaigns/test_evidence.py`, entered at `materialize_package`: a gate decided after its run ended is in the
+  package with both times, and one decided inside its run isn't. `test_scorecard.py`: overlapping waits, a wait that
+  began before its increment, one across two, an older package, and the digest's column and line.
+- `tests/unit/cycles/test_task_times.py`, entered at `TaskDispatcher.dispatch_task`: a task that timed out is counted,
+  the time between two isn't, and a row from before the times reads back as it was written.
+  `test_dispatched_flow_executor.py`, entered at `execute_run`: the times reach the stored row.
+- `tests/unit/llm/test_llm_port_conformance.py`, on every adapter: a frame with no text isn't the first token, and the
+  reads made before the request aren't in the time.
+- `tests/unit/telemetry/test_engine_info.py`, entered at the runtime's loop: a deploy recorded after the start is
+  followed, and a switch leaves one engine named.
+
+**Who ruled.** The Spark lane, under the 2.11 plan (§3: #3356, P1).

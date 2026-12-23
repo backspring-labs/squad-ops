@@ -146,7 +146,10 @@
         "colorMode": "none",
         "graphMode": "none",
         "textMode": "name",
-        "justifyMode": "auto"
+        "justifyMode": "auto",
+        "text": {
+          "valueSize": 13
+        }
       },
       "targets": [
         {
@@ -1561,7 +1564,8 @@
       "fieldConfig": {
         "defaults": {
           "custom": {
-            "align": "auto"
+            "align": "auto",
+            "minWidth": 90
           }
         },
         "overrides": [
@@ -1690,6 +1694,42 @@
               {
                 "id": "decimals",
                 "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "engine"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "role"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "task type"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
               }
             ]
           }
