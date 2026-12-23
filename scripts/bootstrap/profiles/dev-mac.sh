@@ -14,8 +14,6 @@ run_bootstrap() {
     required_step "Docker Desktop" brew_install_cask "docker" "true" "docker"  # confirm: true
     # docker-compose is bundled with Docker Desktop — no separate install
     required_step "Ollama" brew_install_package "ollama"
-    # Homebrew's git beside Apple's: on the macOS this profile allows, Apple's can be 2.39, and the
-    # tests that rebase a Campaign's branch need 2.40.
     required_step "git" brew_install_package "git"
 
     # ── Python (fail-fast per R7) ──────────────────────────────────

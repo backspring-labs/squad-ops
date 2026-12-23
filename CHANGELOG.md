@@ -267,6 +267,21 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     `docker-compose found`.
   - A dry run prints every step to the end on a machine that has none of the tools yet, on every profile.
   - `scripts/dev/setup_local_env.sh` is removed. It installed Python 3.11, and the bootstrap had replaced it.
+- **`bootstrap.sh dev-mac` stops at a step that fails, and sets up a Mac that already has some of its tools** (#3707).
+  Its tool, Python and credentials steps are required as `dev-pc`'s are, and its Python packages are the versions CI
+  runs. What had to change for a required step to be right on a Mac:
+  - Homebrew is found after its installer ran, and by a second run from the same shell. The installer leaves PATH to
+    the next shell, so the step after it had no `brew`.
+  - A Docker Desktop that is already installed is left as it is. Homebrew refuses to put its own over an app that was
+    installed by hand.
+  - Homebrew's pyenv reaches the Python it builds in a shell that never ran `pyenv init`. The bootstrap stopped at the
+    virtual environment there, for want of `python3.12`.
+  - A Mac whose user declines Docker Desktop ends with its Python environment, and is told that `.env`, the services
+    and the models wait for a run that has Docker.
+  - A dry run prints Homebrew's installer and Lune's. It used to download the first and run the second.
+  - A model list that can't be read is said, on every profile: it was taken for a profile that names no model. On
+    `dev-mac` a model that couldn't be pulled is said too. The count of running services is printed without the spaces
+    macOS's `wc` pads it with.
 - **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
   is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
