@@ -282,6 +282,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The unit tests pass for a second account on the same machine.** The executor's tests wrote to `/tmp/squadops/runs`,
+  which the first account to run them owns, and 154 of them failed for the next one. Each run of the tests has a
+  temporary folder of its own now, and leaves nothing outside it.
 - **Restoring a backup by the page stops when Postgres refuses the first step.** `docs/ops/database_restore.md`'s block went
   on after a refused rename and restored the backup into the database still in service. It also gave the kept database a
   name its own later command couldn't use. The way back, and a backup older than the deployed image, are now tried.
