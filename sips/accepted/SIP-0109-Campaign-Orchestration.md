@@ -170,7 +170,8 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | on a product's own runner, a criterion's test that can't load on the baseline only because a module the approved footprint adds is absent there is met for that reason, on pytest, vitest and Luau alike, read from the footprint and the two trees; pytest's reader reads a run its collection errors stopped (§24fe) | **shipped** | 2.11, PR #3611, closes #3169 |
 | a plan whose every proposal failed is not the tier's: its fifth condition, `squad_authored`, fails on it and on merge decisions it can't read (§24ff) | **shipped** | 2.11 (PR #3626; closes #3618) |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
-| a cycle cancelled between workloads records `cycle_cancelled`, and a Campaign isn't told it (§24ey) | **shipped** | 2.11 (PR #3567, closing #3265) |
+| a cycle cancelled between workloads records `cycle_cancelled` (§24ey; that a Campaign isn't told it is superseded by §24fg) | **shipped** | 2.11 (PR #3567, closing #3265) |
+| a cycle cancelled from outside its Campaign escalates the Campaign at row 21, for the owner; its gate takes no decision, and it records who cancelled it (§24fg) | **shipped** | 2.11 (PR #NNNN, closing #3568) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -8333,6 +8334,8 @@ owner is told in that day's report.
 
 ### 24ey. A cycle cancelled between workloads records its ending, and a Campaign isn't told it (2026-12-10, §12a; #3265)
 
+**Superseded in part by §24fg (2026-12-23):** a Campaign is told the cancel now, and the cycle records who made it.
+
 **What §12a reads.** Every way a cycle ends is on record, before its Campaign is told. A cycle cancelled while a run is
 running ends that run cancelled, and `execute_cycle` records `run_cancelled`.
 
@@ -8797,3 +8800,71 @@ replay's reading of Luau specs (`run_authoring_replay.py`) names no footprint an
 holds, and the pass-through now approves less: neither approves a plan every proposal failed for.
 
 **Who ruled.** The owner, 2026-12-13, in the MacBook lane's session ("Good with your recommendations", answering #3618).
+
+### 24fg. A cycle cancelled from outside its Campaign stops the Campaign, and the owner says what follows (2026-12-23, §10, §12a, §24ey, §24da, §24bj; #3568)
+
+**What main did.** The trace #3568 asked for, run on 2026-12-23 on the in-memory machinery
+(`tests/unit/campaigns/machinery.py`): a Campaign's cycle is cancelled by the cycle's cancel path while its executor
+waits at a gate.
+
+| the cycle waited at | what a person then did there | what the Campaign did |
+|---|---|---|
+| the increment gate | nothing | stayed `awaiting_ruling`. The ruling bound wrote `ruling_overdue` and moved nothing, and no row named the cancel |
+| the increment gate | approved | took the ruling and moved to `building`. The next run was refused on the cancelled cycle, so nothing ran, and no row or bound covers that state |
+| the increment gate | rejected, or returned for revision | took the ruling and launched the next cycle (row 6). The cancelled cycle's latest ending read `gate_rejected` or `gate_failed` |
+| the plan gate | nothing | stayed `building` |
+| the plan gate | approved | recorded the approval, and nothing ran |
+| the plan gate | rejected | abandoned the increment (row 18) and launched the next cycle |
+
+In each, the executor's wait at the gate went on: it read the run, which had completed, and never the cycle. A cancel
+during a run was heard as a cycle that reached no verdict: row 14, whose class (`in_cycle_failure`, §24da) a delegated
+supervisor may resume with a retry.
+
+**What changes.**
+1. **The cancel is an ending of its own,** `CycleEnding.CYCLE_CANCELLED`, whether it landed between two runs or ended
+   one. It isn't read from the cycle's flag alone: a cycle that had ended before the cancel keeps its ending (#3201). A
+   run cancelled alone, a park and a hold that expired keep theirs.
+2. **Row 21 (§10): `escalate`.** It is asked beside row 17, before row 6. It abandons nothing and counts toward no
+   unaccepted limit. The terminal rows still come first, so a cancelled calibration ends the Campaign (row 2), and the
+   cycle counts toward the cycle limit (row 4).
+3. **Only the owner resumes it.** `cycle_cancelled` is in none of §24da's classes: a person stopped the cycle, and a
+   program's retry would undo that. This narrows §24da, under which a cycle cancelled during a run was a delegate's to
+   retry.
+4. **What the owner may name is unchanged.** `propose` always has something to run. `retry` and `repair` keep their own
+   conditions, so a proposal nobody approved can't be retried, and the resume says so.
+5. **A cancelled cycle's gate takes no decision,** on any path: 409 `RUN_TERMINAL`, naming the cancel. The increment
+   gate's route refuses before the ruling's control-log row is written. A ruling made before the cancel is replayed
+   under its key, as before.
+6. **How the Campaign hears it.** The executor's wait reads the cycle as well as the run, so it ends within one poll
+   (2 s). The completion boundary then ends the cycle as cancelled and tells the Campaign. A decision or a next run the
+   registry refused because of the cancel ends the cycle the same way. When no executor is waiting, the minute's sweep
+   and a start re-hear the recorded ending (§12a, §24v).
+7. **The cycle records who cancelled it:** `cycle_registry.cancelled_by` (migration 1055), written in one statement with
+   the flag from the caller of the route, as a gate decision names who decided it. The first cancel's is kept. The
+   ending's detail names them and the run (`cancelled by human:<id> after run <id> ended completed`), and so do the
+   decision row, the owner's question in the digest and the cycle's API reading.
+8. **Nothing is owed on that gate.** No overdue row is written for it, and the escalation the tier opened there (§24bj)
+   ends `superseded` when the Campaign hears the cancel.
+
+**What §24ey said, and what is now true.** §24ey: "a Campaign isn't told it", because a decision would read the cycle's
+last completed run as its assessment. That reason is gone, since the cancel has its own ending, and `_NOT_HEARD` with
+it. §24ey also said that an operator's cancel "is on the record as theirs". No record named anybody; point 7 makes it
+true. The rest of §24ey stands: when `cycle_cancelled` is recorded, and that a Campaign's own abort has ended the
+Campaign before its cycle is cancelled, so nothing is decided after it.
+
+**What was not taken.** #3568's other shape, a cancel route that refuses a Campaign's cycle and points at the Campaign's
+abort. It would take a way to stop work from whoever answers an incident.
+
+**Tests.**
+- `tests/unit/campaigns/test_a_cancelled_cycle_reaches_its_campaign.py` enters at the cycle's cancel route with a
+  Campaign running on the machinery: at each gate and during a run. The Campaign escalates at row 21 naming who
+  cancelled, nothing launches, no execution is left running, and a later ruling is refused. The owner's `propose`
+  launches the next cycle. An aborted Campaign's wait ends and decides nothing.
+- `tests/unit/cycles/test_execute_cycle.py`: every stop a cancel gives the loop ends the cycle once, as cancelled; a
+  run that had failed and a gate that had rejected keep their endings.
+- `tests/unit/api/test_increment_gate_route.py`: no ruling row on a cancelled cycle, and an earlier ruling replayed.
+- `tests/integration/cycles/test_postgres_cycle_registry_integration.py`, on Postgres: the refused decision, and who
+  cancelled, kept from the first cancel.
+
+**Who ruled.** The Spark lane, on the trace, taking the shape #3568 recommended. The owner may change it: whether the
+Campaign waits, and who may say what follows.

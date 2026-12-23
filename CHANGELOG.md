@@ -225,6 +225,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A Campaign hears that its cycle was cancelled from outside it** (#3568, SIP-0109 §24fg). `squadops cycles cancel` on
+  a Campaign's cycle that waited at a gate told the Campaign nothing. It waited there for good, an approval given
+  afterwards left it `building` with nothing running, and a rejection launched the next cycle.
+  - The Campaign now reads `escalated`, naming who cancelled the cycle and at which run, and only the owner resumes it.
+    A cancel during a run reads the same way, where it read as a failure a delegated supervisor may retry.
+  - A cancelled cycle's gate takes no decision.
+  - Each cycle records who cancelled it (migration 1055), and its API reading has `cancelled_by`.
+  - Deploy with no Campaign live.
 - **Chat answers on the production engine** (#3680). An agent's call that names no model asked for the agent's own
   entry's (`agents/instances/instances.yaml`), an Ollama name, over the one the deploy sets. TensorFold refuses that
   name, so no chat turn could be answered since production moved to it. The deploy's setting now wins when it is
