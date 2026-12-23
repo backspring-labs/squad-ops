@@ -6,8 +6,8 @@ after its row commits. The scopes are the owner's ruling of 2026-10-02:
 - **supervise** (``campaigns:supervise``, the operator's supervisor): pause, classify, the box lease,
   and ruling at the increment gate;
 - **manage** (``campaigns:manage``, the supervisor and the owner; #1940, SIP-0109 §24az, revising
-  that ruling at the owner's request of 2026-10-03): create, start, abort, materialize the package,
-  and resume a pause the supervisor made;
+  that ruling at the owner's request of 2026-10-03): check a definition, create, start, abort,
+  materialize the package, and resume a pause the supervisor made;
 - **control** (``campaigns:control``, the owner alone): resume an escalation, a limit's pause or
   the owner's own pause. The resume route reads which one from the row that held the campaign.
 
