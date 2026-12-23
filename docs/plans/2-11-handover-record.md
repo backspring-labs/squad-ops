@@ -16,7 +16,7 @@ What the owner is asked is in one place, §7. None of it is needed before the ex
 | The final deployed revision, and the one to go back to | The deploy records, and the deploy service's journal (#3532) | The deployed revision is on record. There is no known-good one until #3532: nothing keeps an earlier deploy's images |
 | The commissioning evidence | Each exercise's record under `verification-sets/`, the failed attempts included, and the scorecard | No exercise has run |
 | The runtime's configuration and dependencies | The last deploy record (the engine, its recipe and digest, the models, the squad profiles), `config/`, the compose files, `requirements/` | On the deploy record |
-| The procedures and runbooks | §4 | Nothing planned reaches three of the 13 pages |
+| The procedures and runbooks | §4 | Nothing planned reaches three of the 14 pages |
 | The authority and delegation matrix | §2 | Recommended, not set |
 | The escalation boundaries, as exercised | The control logs of the exercises: each row that waited for the owner | None yet |
 | Outstanding defects and accepted risks | The issues open at the cut, and §5 | The risks so far are in §5 |
@@ -157,6 +157,7 @@ The plan asks that the operator exercise each one at least once.
 | `ENGINEERING_RUNBOOK.md` | The ladder; its release half, by the release candidate the scorecard asks for |
 | `NIGHT_TRIAGE_RUNBOOK.md` | Exercise D, or the first failed cycle before it |
 | `credential_lifetimes.md` | The matrix's row 21: a token left to lapse in a guided run |
+| `HELD_OUT_REVIEW_RUNBOOK.md` | Exercise C, by the reviewer. A trial of a set before then shows the page works |
 | `host_reboot.md` | The matrix's row 14: a planned reboot, the owner's act, followed from the page (#3545) |
 | `STUDIO_WORKER_RUNBOOK.md` | The matrix's row 20: the worker back after its host's restart (#3533) |
 | `credential_rotation.md`, `keycloak-operations.md` | The owner's to run. The operator's part is to name the credential that failed |

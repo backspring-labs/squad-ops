@@ -53,6 +53,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **A reviewer can have a held-out set played on what a Campaign accepted** (#3535, SIP-0113 §10ak, SIP-0117 R5.60):
   `squadops scenarios plays check|evaluate|evaluation`, over `/api/v1/scenario-evaluations`. The runtime reads the commit
   from the promotion and counts the plays, and nobody but the owner reads an outcome until the Campaign has ended.
+- **A reviewer has a page to follow, and a command for what a held-out play recorded** (#3535):
+  `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md`, from the author of a play set to the owner's ruling, with every refusal and what to
+  do about it. `squadops scenarios plays evidence` writes each play's record outside every repository. The evidence had a
+  route and no command. A test runs the page's commands, in its order, against the runtime's own routes.
 - **Held-out material is read under a reviewing scope of its own** (#3534, SIP-0113 §10ah). `scenarios:review` reads a
   suite's steps and an evaluation's evidence, which needed `scenarios:approve`. A new role, `outcome-reviewer`, holds it
   with `scenarios:read` and nothing else, and no realm export gives that role to anyone. Approving a suite and purging

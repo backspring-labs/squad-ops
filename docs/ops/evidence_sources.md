@@ -72,6 +72,7 @@ Each needs only the scope named. The triage role reads every row but the last tw
 hold `scenarios:review`, and neither the supervisor's seat, the triage role nor an agent does. A reviewer whose
 token also carries a role that implements is refused, and so is one that acted in the evaluation's Campaign
 (SIP-0113 §10ah). Nothing on this page should be read as a gap there.
+`HELD_OUT_REVIEW_RUNBOOK.md` gives a reviewer's commands, in order.
 
 ## 3. Not served by a route
 
