@@ -53,9 +53,21 @@ through B. Each change alters what its reviewers see or when it pauses a Campaig
 | §4's second interruption, at any moment | Stopped before a review call, the program goes on and rules. Stopped while one of the two calls is out, it never repeats it, and after 15 minutes it pauses the Campaign for the owner |
 | §4's first interruption, at any moment | The program looks at the Campaign every 30 seconds. If the runtime goes away in the middle of a look, it pauses the Campaign once the runtime is back. That takes an unlucky moment |
 
-**Why about 20 items.** A Campaign ends when it meets its target or finishes its backlog. A real squad has taken about
-half an hour for each accepted increment of a web product, so eight hours takes about 15 of them. At the fastest pace
-recorded on a registered one, six in 2.4 hours, 20 items still take eight.
+**Why about 20 items.** A Campaign ends when it meets its target or finishes its backlog. The longest Campaign of a real
+squad on this product accepted ten increments, at 28 minutes each. Evaluating one takes about nine seconds more for each
+criterion accepted before it: 77 seconds at the first of the ten, 481 at the last. With that growth eight hours takes
+about 15 items, and the twentieth ends after about ten and a half. At the fastest pace recorded on a registered product,
+six in 2.4 hours, 20 items still take eight.
+
+**Twenty items fit the model's window.** The test author's prompt is the one that grows. It reached 39,135 tokens of
+65,536 at the tenth increment, on the revision of that day. Since #3182 it shows about 99,000 characters of the product
+at most, however many tests there are: tried on that Campaign's last tree with three times its tests.
+
+**A package registry that doesn't answer can end the attempt** (#3740). Each criterion's run installs the product from the
+network. The install failed in 4 of the 764 runs recorded on this product, all in one evaluation. The Campaign then
+repaired a change with nothing wrong, in ten minutes. An outage that outlasts that repair escalates to the owner. #3740
+would bring an evaluation's installs from about a hundred to two. It is recommended for after exercises B and C, because
+it changes how acceptance's evidence is made. The rehearsal says whether the network holds for a window.
 
 ### 2.1 The goals, first draft
 
