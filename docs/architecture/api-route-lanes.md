@@ -72,6 +72,9 @@ Documentation (`/docs`, `/openapi.json`, `/redoc`) is exposed only when
 
    `test_route_lanes.py` refuses a route that names no scope and isn't on that list.
 
+   **`route-access.md` lists who may call each route** (#3719). It is generated, and the same test holds it
+   to the code, so a change of access always shows on that page. Read a change there as one of access.
+
 ## Audit of the surface — 2026-09-06
 
 Every router registered in `src/squadops/api/runtime/main.py`:
@@ -132,3 +135,4 @@ pages through it (`console/continuum-plugins/shared/paging.js`), and
 2. Resource API: `/api/v1/<resource>`, authenticated, a scope of its own, `{"error": {...}}` envelope.
 3. Probe: GET only, no side effects, no auth, nothing a client would write.
 4. Add the route; `tests/unit/api/test_route_lanes.py` will tell you if it is off-lane.
+5. Regenerate `route-access.md` with the command at its top, and read the line it adds.

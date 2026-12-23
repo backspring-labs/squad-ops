@@ -9,6 +9,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **The box lease's reading names each agent held now** (#3536): `GET /api/v1/box/lease` lists the agents a run or a duty
   holds, with the run's cycle and status, and `squadops box lease show` prints them. A run that needs a held agent pauses
   with `focus_lease_conflict`, and finding the cycle to cancel took SQL on the box.
+- **One page says who may call each route** (#3719): `docs/architecture/route-access.md`, generated from the code, with
+  the scope each route asks for, what its own code asks for after that, and the roles that hold each scope. A test holds
+  the page to the code, so a change of access always shows in a pull request. Eleven routes that need the owner's scope
+  could have been opened to any reader with every test passing.
 - **A stored model call says its output budget and how it ended** (#3499). The call's metadata in LangFuse holds
   `output_budget`, what its request carried, and `termination`, `stop` or `length` as the engine reported it. A call cut
   off at its budget read as one that finished there, and a second ask may have had twice the first's budget.
@@ -299,6 +303,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     authored. `?` marks an optional field.
   - The error contract beside it no longer names `backend/errors.py` to a Next.js product.
   - The analysis of a failed task reads the same lines.
+- **The Spark's bootstrap tests pass on a Mac, and a shared script may not use `install -D`** (#3721). The step that
+  installs the GPU spec's refresh made its directory with `install -D`, which only GNU's `install` has, in a library every
+  profile loads. It makes the directory first, for anyone to read whatever the caller's umask, since the doctor reads the
+  refresh without sudo. A Spark gets the same file at the same path. The portability guard refuses the flag from now on,
+  so the Linux CI says it.
 - **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
   is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
@@ -506,6 +515,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   19,663 characters over on a stored dev repair, and up to 48,000 since #3486. On a 32,768-token model that can
   read memory's budget as nothing and hold the repair. The count and the handler's rendering now read one property,
   `TaskType.repairs_qa_suite`.
+- **The doctor says when it couldn't ask Ollama, and no longer calls its models missing** (#3545). The Spark serves on
+  TensorFold with Ollama stopped on purpose, and there every run failed three models as "not found" and said to pull
+  them. It now warns that they weren't read. Where Ollama is the engine that serves, no answer is one failure that says
+  so. A pull it suggests is one the machine can run: a Spark set up from nothing has `ollama` only in its container.
+  `docs/ops/host_reboot.md` now covers a stop nobody planned, from the one that met a running cycle (2026-11-05).
 - **The doctor reads the box's disk floor** (#3581). `/health/host` reported the Spark under its 150 GB floor and
   nothing read it. `squadops doctor local-spark --check disk` now fails under the floor and names the directories
   that hold the space, largest first: the ones the weekly Docker reclaim never touches. A launch isn't refused

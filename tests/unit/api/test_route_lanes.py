@@ -11,8 +11,11 @@ the app, so no config or services are needed) and holds the surface to it.
 from __future__ import annotations
 
 import ast
+import difflib
 import importlib
 import inspect
+import os
+import textwrap
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, get_args, get_origin
@@ -25,12 +28,14 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
-from squadops.api.middleware.auth import require_roles, require_scopes
+from squadops.api.middleware.auth import holds_scopes, require_roles, require_scopes
+from squadops.auth.models import ROLE_SCOPES, Scope
 
 pytestmark = [pytest.mark.domain_api]
 
 _REPO = Path(__file__).resolve().parents[3]
 _MAIN = _REPO / "src" / "squadops" / "api" / "runtime" / "main.py"
+_ACCESS = _REPO / "docs" / "architecture" / "route-access.md"
 
 #: The lanes, by prefix — the standard's table.
 RESOURCE = "/api/v1/"
@@ -373,3 +378,99 @@ def test_the_scope_check_reads_each_form(dependencies, asked, on_the_router):
     )
     [route] = router.routes
     assert _asks_for(route) == asked
+
+
+# --- who may call each route (#3719) ---
+
+_ROUTES = "squadops.api.routes."
+_REGENERATE = "UPDATE_ROUTE_ACCESS=1 pytest tests/unit/api/test_route_lanes.py"
+
+
+def _read_inside(route: APIRoute) -> set[str]:
+    """The scopes the route's own code asks for past its declaration, in `holds_scopes` or a
+    nested `require_scopes`: its own body's, and those of the route modules' functions it names."""
+    asking = {holds_scopes.__name__, require_scopes.__name__}
+    todo: list[Any] = [route.endpoint, *_dependencies(route.dependant)]
+    seen: set[Any] = set()
+    found: set[str] = set()
+    while todo:
+        function = todo.pop()
+        ours = inspect.isfunction(function) and function.__module__.startswith(_ROUTES)
+        if not ours or function in seen:
+            continue
+        seen.add(function)
+        [definition] = ast.parse(textwrap.dedent(inspect.getsource(function))).body
+        # The body alone: the signature's `Depends(require_scopes(...))` is the declaration.
+        for part in (node for line in definition.body for node in ast.walk(line)):
+            if isinstance(part, ast.ImportFrom):
+                deferred = importlib.import_module(part.module)
+                todo += [getattr(deferred, alias.name, None) for alias in part.names]
+            if isinstance(part, ast.Name):
+                todo.append(getattr(inspect.getmodule(function), part.id, None))
+            if isinstance(part, ast.Call) and getattr(part.func, "id", None) in asking:
+                named = [arg.attr for arg in part.args if isinstance(arg, ast.Attribute)]
+                found.update(getattr(Scope, name) for name in named)
+    return found
+
+
+def _access_page() -> str:
+    reasons = {path: why for why, paths in NAMES_NO_SCOPE.items() for path in paths}
+    rows = []
+    for _, route in _api_routes():
+        if _lane(route.path) != "resource":
+            continue
+        asks = ", ".join(sorted(_asks_for(route))) or f"none: {reasons.get(route.path, 'open')}"
+        inside = ", ".join(sorted(_read_inside(route)))
+        rows += [f"| {method} | `{route.path}` | {asks} | {inside} |" for method in route.methods]
+    holders = [
+        f"| {scope} | {', '.join(sorted(r for r, held in ROLE_SCOPES.items() if scope in held))} |"
+        for scope in sorted(set().union(*ROLE_SCOPES.values()))
+    ]
+    return "\n".join(
+        [
+            "# Who may call each route",
+            "",
+            f"**Generated from the code. Don't edit it by hand:** `{_REGENERATE}`.",
+            "",
+            "A test holds this page to the code (#3719), so a change to who may call a route always",
+            "changes it. Read that change as a change of access.",
+            "",
+            "- **Asks for** is the scope the route declares. A caller without it is refused.",
+            "- **And in its code** is each scope the route's own code asks for after that, for some",
+            "  callers or some states. A check that isn't of a scope isn't listed: whose chat session",
+            "  it is, or whether a reviewer acted in the Campaign.",
+            "- `/health/*` asks for no sign-in and only reads. `/auth/*` answers about the caller.",
+            "",
+            "## The roles that hold each scope",
+            "",
+            "| scope | roles |",
+            "|---|---|",
+            *holders,
+            "",
+            "## The routes",
+            "",
+            "| method | route | asks for | and in its code |",
+            "|---|---|---|---|",
+            *sorted(rows, key=lambda row: (row.split("`")[1], row)),
+            "",
+        ]
+    )
+
+
+def test_the_access_page_says_who_may_call_each_route():
+    """Bug caught: a route opened to more callers with nothing to show it. Eleven routes that
+    need the owner's scope could ask for any reader's instead, and the whole suite passed."""
+    page = _access_page()
+    if os.environ.get("UPDATE_ROUTE_ACCESS"):
+        _ACCESS.write_text(page, encoding="utf-8")
+        return
+    held = _ACCESS.read_text(encoding="utf-8") if _ACCESS.exists() else ""
+    changed = [
+        line
+        for line in difflib.unified_diff(held.splitlines(), page.splitlines(), lineterm="", n=0)
+        if line[:1] in "+-" and line[:3] not in ("+++", "---")
+    ]
+    assert not changed, (
+        f"who may call a route changed. If it is meant, regenerate {_ACCESS.name} "
+        f"({_REGENERATE}) and say so in the pull request:\n  " + "\n  ".join(changed)
+    )
