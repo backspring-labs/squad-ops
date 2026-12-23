@@ -27,8 +27,8 @@ from tests.unit.cycles.test_llm_usage import _envelope
         ([(0, 60), (0, 60)], TaskTimes(2, 120.0, 60.0)),
         # The longest chain is (5, 20) then (20, 30), not the one with the most tasks in it.
         ([(0, 10), (5, 20), (10, 12), (20, 30)], TaskTimes(4, 37.0, 25.0)),
-        # One long task that others ran beside is the whole chain.
-        ([(0, 10), (12, 20), (1, 90)], TaskTimes(3, 107.0, 89.0)),
+        # One long task that others ran beside is the whole chain, though another ended last.
+        ([(0, 10), (12, 20), (1, 90), (85, 95)], TaskTimes(4, 117.0, 89.0)),
     ],
     ids=["none", "in-turn", "back-to-back", "side-by-side", "longest-chain", "one-long-task"],
 )

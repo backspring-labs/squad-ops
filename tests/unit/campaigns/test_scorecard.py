@@ -154,15 +154,15 @@ def _table(text: str) -> list[dict[str, str]]:
 
 
 def test_the_digest_shows_the_wait_for_a_ruling_beside_the_whole():
-    """At the caller the Campaign's close uses. Bugs caught: a cell under the wrong heading, or a
+    """At the caller the Campaign's close uses. Bugs caught: a cell under the wrong heading, a
     night the Campaign stood escalated between two increments shown nowhere, since each
-    increment's time ends at its last decision."""
+    increment's time ends at its last decision, or a wait inside one said a second time there."""
     gates = {_FIRST: [("17:21:00", "17:33:00")]}
 
-    text = digest(_with_waits(gates, ("18:04:53.390000", "18:04:53.396000")))
+    text = digest(_with_waits(gates, ("17:40:00", "17:50:00")))
     overnight = digest(_with_waits(gates, ("19:15:19.450000", "23:15:19.450000")))
 
-    assert [r["of it, for a ruling"] for r in _table(text)] == ["12 min", "0 min", "0 min"]
+    assert [r["of it, for a ruling"] for r in _table(text)] == ["22 min", "0 min", "0 min"]
     assert "outside the increments above" not in text
     assert "stood escalated for 240 min outside the increments above" in overnight
     assert [r["of it, for a ruling"] for r in _table(digest(_PACKAGE))] == ["—"] * 3
