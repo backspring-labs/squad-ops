@@ -1,6 +1,6 @@
 ---
 template_id: request.strategy_propose_product_increment
-version: "6"
+version: "7"
 required_variables:
   - objective_statement
   - objective_measurement
@@ -97,6 +97,7 @@ criteria:
     statement: The export command writes CSV when asked to
     surface_kind: command          # endpoint | client_route | command | package
     surface: "ledgerkit export"    # one of the product's public surfaces above
+                                   # (an endpoint is written with its method: "GET /entries")
     observable: "with --format csv, stdout's first line is the header 'date,amount,memo'"
     paths:                         # optional: the product paths it exercises (default: footprint)
       - "src/ledgerkit/export.py"
