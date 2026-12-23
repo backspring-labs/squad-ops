@@ -282,6 +282,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
+  names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
+  49 returns since then showed none. A later `campaigns classify` still replaces it.
 - **An aborted Campaign's evidence package holds what its last cycle recorded as it stopped** (#3747, SIP-0109 §24fk). An abort
   wrote the package before the cycle it cancels had stopped, so the package had none of that cycle's tokens or model calls,
   and could name the plan's `accepted` as the verdict of a build that was rejected. The cycle's end now writes the package
