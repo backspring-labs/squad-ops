@@ -20,7 +20,9 @@ Bug classes guarded:
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -154,3 +156,25 @@ def test_the_scheduled_timers_do_not_fire_at_the_same_minute():
 
     collisions = {when: names for when, names in times.items() if len(names) > 1}
     assert not collisions, f"timers share an OnCalendar: {collisions}"
+
+
+@pytest.mark.parametrize("code", [0, 3], ids=["running", "stopped"])
+def test_a_units_last_runs_are_shown_whatever_its_status_says(tmp_path, code):
+    """Bug caught (#3734): `--status` ended before the last runs when the status was longer than the
+    twelve lines it shows, and for every unit that had stopped, which is when they are wanted."""
+    for name, says in {
+        "systemctl": f'for n in $(seq 1 5000); do echo "status $n"; done; exit {code}',
+        "journalctl": "echo 'the last run'",
+    }.items():
+        (tmp_path / name).write_text(f"#!/usr/bin/env bash\n{says}\n")
+        (tmp_path / name).chmod(0o755)
+
+    shown = subprocess.run(
+        ["bash", str(_INSTALLER), "squadops-memory-watchdog", "--status"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        check=True,
+    ).stdout.splitlines()
+
+    assert shown[11:] == ["status 12", "--- last runs ---", "the last run"]

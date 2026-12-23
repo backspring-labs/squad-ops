@@ -99,3 +99,58 @@ def test_the_rule_refuses_and_accepts_by_the_construct_and_the_header(text, foun
     """The issue's accepted and refused cases. Bug caught: a declared script refused, so a Spark-only
     script must lie about its platform; or a comment, or an attached sed suffix, read as a use."""
     assert violations(Path("s.sh"), text) == found
+
+
+#: A reader that stops before its input ends. What writes to it then dies of SIGPIPE.
+STOPS_EARLY = re.compile(
+    r"(?<!\|)\|(?!\|)\s*(?:head\b|grep\s+(?:-\S+\s+)*(?:-[a-zA-Z]*[qm]|--quiet|--max-count))"
+)
+PIPEFAIL = re.compile(r"^\s*set\s+-.*\bpipefail\b", re.MULTILINE)
+
+
+def early_readers(path: Path, text: str) -> list[str]:
+    """Each pipe into a reader that stops early, in a script where that fails the pipe. What
+    `bootstrap.sh` sources runs under its `set -euo pipefail`."""
+    if not PIPEFAIL.search(text) and "bootstrap" not in path.parts:
+        return []
+    return [
+        f"{path}:{number}: {line.strip()}"
+        for number, line in enumerate(text.splitlines(), 1)
+        if not line.lstrip().startswith("#") and STOPS_EARLY.search(line)
+    ]
+
+
+def test_no_script_pipes_into_a_reader_that_stops_early():
+    """Bug caught (#3734): `printf "$paths" | grep -q` under pipefail. grep stops at its first match,
+    the writer dies on the rest, and the answer turns round: a change with code in it was read as
+    documents only, and CI skipped its tests. Give the reader its text with `<<<`, or read to the
+    end (`sed -n 1,10p`)."""
+    found = [
+        v
+        for path in sorted((REPO_ROOT / "scripts").rglob("*.sh"))
+        for v in early_readers(path.relative_to(REPO_ROOT), path.read_text(errors="replace"))
+    ]
+
+    assert found == [], "\n".join(found)
+
+
+SAFE = "set -euo pipefail\n"
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "refused"),
+    [
+        ("s.sh", SAFE + 'if printf "%s" "$x" | grep -qvE "$P"; then\n', True),
+        ("s.sh", SAFE + "ls -1t | head -1\n", True),
+        ("s.sh", SAFE + "ls | grep -i -m1 x\n", True),
+        ("s.sh", 'echo "$x" | grep -q y\n', False),
+        ("scripts/bootstrap/lib/s.sh", 'echo "$x" | grep -q y\n', True),
+        ("s.sh", SAFE + 'grep -q y <<<"$x" || grep -q z <<<"$x"\n', False),
+        ("s.sh", SAFE + "ls | grep x | sed -n 1p\n", False),
+        ("s.sh", SAFE + "# never `ls | head -1`\n", False),
+    ],
+    ids=["grep-q", "head", "grep-m", "no-pipefail", "sourced-by-bootstrap", "a-here-string",
+         "read-to-the-end", "a-comment"],
+)  # fmt: skip
+def test_the_rule_reads_the_pipe_and_whether_it_can_fail(path, text, refused):
+    assert bool(early_readers(Path(path), text)) is refused

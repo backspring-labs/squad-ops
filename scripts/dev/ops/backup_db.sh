@@ -32,7 +32,7 @@ MODE="${1:-dump}"
 say() { echo "[$(date -Is)] $*" >&2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-docker ps --filter "name=^${CONTAINER}$" --filter status=running -q | grep -q . \
+[ -n "$(docker ps --filter "name=^${CONTAINER}$" --filter status=running -q)" ] \
   || die "$CONTAINER is not running"
 mkdir -p "$BACKUP_DIR"
 
@@ -83,7 +83,7 @@ verify() {
   err=$(docker exec -i "$CONTAINER" pg_restore -U "$DB_USER" -d "$VERIFY_DB" --no-owner < "$dump" 2>&1) || rc=$?
   if [ "$rc" -ne 0 ] || grep -q "error:" <<<"$err"; then
     docker exec "$CONTAINER" psql -U "$DB_USER" -d postgres -q -c "drop database if exists $VERIFY_DB;" || true
-    echo "$err" | head -5 >&2
+    head -5 <<<"$err" >&2
     die "pg_restore failed (exit $rc) — this dump is NOT a usable backup"
   fi
   restored=$(docker exec "$CONTAINER" psql -U "$DB_USER" -d "$VERIFY_DB" -t -A -c "$COUNT_SQL" | tr -d ' ')
@@ -99,7 +99,7 @@ case "$MODE" in
   dump)        d=$(take_dump); prune ;;
   --verify)    d=$(take_dump); prune; verify "$d" ;;
   --verify-only)
-               d=$(ls -1t "$BACKUP_DIR"/${DB}-*.dump 2>/dev/null | head -1) || true
+               d=$(ls -1t "$BACKUP_DIR"/${DB}-*.dump 2>/dev/null | sed -n 1p) || true
                [ -n "${d:-}" ] || die "no dumps in $BACKUP_DIR"
                verify "$d" ;;
   *)           die "usage: $0 [--verify|--verify-only]" ;;

@@ -51,7 +51,7 @@ optout_count="$(
 # PR (branch release/*) must record the sweep in its body as a `SIP sweep:` line saying
 # what was promoted or that nothing was and why; the closure workflow passes the head ref.
 head_ref="${PR_HEAD_REF:-}"
-if [[ "$head_ref" == release/* ]] && ! printf '%s' "$body" | grep -qiE '^[[:space:]]*SIP sweep:[[:space:]]*[^[:space:]]'; then
+if [[ "$head_ref" == release/* ]] && ! grep -qiE '^[[:space:]]*SIP sweep:[[:space:]]*[^[:space:]]' <<<"$body"; then
   cat >&2 <<'MSG'
 pr-closure: FAIL — a release PR must record cut step 5 in its body:
   SIP sweep: <what was promoted to implemented, or "nothing — <why>">
@@ -63,12 +63,12 @@ fi
 # SIP, each part placed in this release and not shipped, each placed row whose issue has closed.
 if [[ "$head_ref" == release/* ]]; then
   version="${head_ref#release/}"
-  sweep_line="$(printf '%s' "$body" | grep -iE '^[[:space:]]*SIP sweep:' | head -1)"
+  sweep_line="$(grep -m1 -iE '^[[:space:]]*SIP sweep:' <<<"$body")"
   outstanding="$(cd "$here/../maintainer" && python3 sip_sweep.py "$version" --outstanding)" || {
     echo "pr-closure: FAIL — scripts/maintainer/sip_sweep.py could not read the ledgers" >&2; exit 1; }
   missing=""
   for id in $outstanding; do
-    printf '%s' "$sweep_line" | grep -qF -- "$id" || missing="$missing $id"
+    grep -qF -- "$id" <<<"$sweep_line" || missing="$missing $id"
   done
   if [ -n "$missing" ]; then
     echo "pr-closure: FAIL — the SIP sweep: line does not name what the ledgers say is outstanding:${missing}" >&2
@@ -111,13 +111,14 @@ fi
 status=0
 for n in $closing_numbers; do
   json="$(gh api "repos/${repo}/issues/${n}" 2>/dev/null || true)"
-  if [ -z "$json" ]; then
+  # For an issue that isn't there `gh api` prints GitHub's own answer, which holds no state.
+  state="$(python3 -c 'import json, sys; print(json.loads(sys.stdin.read().strip() or "{}").get("state", ""))' <<<"$json")"
+  if [ -z "$state" ]; then
     echo "pr-closure: FAIL — Closes #${n}: no such issue in ${repo}" >&2; status=1; continue
   fi
-  if printf '%s' "$json" | grep -q '"pull_request"'; then
+  if grep -q '"pull_request"' <<<"$json"; then
     echo "pr-closure: FAIL — Closes #${n} is a pull request, not an issue" >&2; status=1; continue
   fi
-  state="$(printf '%s' "$json" | grep -oE '"state": *"[a-z]+"' | head -1 | grep -oE '[a-z]+"$' | tr -d '"')"
   if [ "$state" != "open" ]; then
     echo "pr-closure: FAIL — Closes #${n} is already ${state} (typo, duplicate, or stale reference?)" >&2; status=1; continue
   fi
@@ -133,9 +134,9 @@ for n in $closing_numbers; do
         changed_files="$(git diff --name-only origin/main...HEAD 2>/dev/null || true)"
       fi
     fi
-    if printf '%s\n' "$changed_files" | grep -qE "^sips/[a-z]+/SIP-${sip}-"; then
+    if grep -qE "^sips/[a-z]+/SIP-${sip}-" <<<"$changed_files"; then
       echo "pr-closure: ok — Closes #${n} (sip:${sip}): SIP-${sip}'s ledger changes in this PR"
-    elif printf '%s' "$body" | grep -qiE '^[[:space:]]*SIP ledger: n/a[[:space:]]*[—-][[:space:]]*[^[:space:]]'; then
+    elif grep -qiE '^[[:space:]]*SIP ledger: n/a[[:space:]]*[—-][[:space:]]*[^[:space:]]' <<<"$body"; then
       echo "pr-closure: ok — Closes #${n} (sip:${sip}): 'SIP ledger: n/a' with a reason"
     else
       echo "pr-closure: FAIL — Closes #${n} carries sip:${sip}, but this PR changes no SIP-${sip} file: update its delivery ledger row, or add 'SIP ledger: n/a — <reason>' (#1979)" >&2

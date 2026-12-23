@@ -268,6 +268,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A pull request that holds code can't be read as documents only** (#3734). CI decides from the list of changed files, and
+  with a few hundred of them the answer could turn round: a pipe into `grep -q` fails when its writer is stopped early. A
+  required check would then have passed with the integration tests, the install lanes and the scaffold gate not run. No
+  pull request here has been that large. Twenty-two other lines had the same pattern, in the pull request check, the
+  backup, the bootstrap and others. A test refuses it now in any script where it can fail.
 - **`bootstrap.sh dev-pc` sets up a clean Ubuntu** (#3707). It stopped at the Python step: the pyenv it had just
   installed wasn't on its PATH, and the packages a Python build needs were missing.
   - It installs those packages, `docker compose` by the name Ubuntu's archive has for it, and the `zstd` that Ollama's
