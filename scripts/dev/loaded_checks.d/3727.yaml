@@ -1,0 +1,14 @@
+# #3727: the Next.js scaffold's frozen request types are the ones the entity declares.
+checks:
+  - id: "3727-a-request-field-takes-its-entitys-type"
+    what: the runtime freezes a Next.js request's numeric field as a number, the type its entity declares
+    container: squadops-runtime-api
+    code: |
+      from squadops.stacks.scaffold import InterfaceManifest, expand
+      run = {"name": "Run", "fields": [{"name": "id", "type": "string", "required": True, "generated": True}, {"name": "title", "type": "string", "required": True}, {"name": "capacity", "type": "integer", "required": False}]}
+      create = {"method": "POST", "path": "/api/runs", "request": "RunCreate", "response": "Run", "summary": "create"}
+      api = {"request_shapes": {"RunCreate": {"required": ["title"], "optional": ["capacity"]}}, "endpoints": [create]}
+      manifest = InterfaceManifest.from_dict({"version": 1, "kind": "interface_manifest", "project_id": "x", "stack": "nextjs_ts", "entities": [run], "api": api})
+      module = next(f["content"] for f in expand(manifest) if f["name"] == "lib/models.ts")
+      print(" ".join(module[module.index("export interface RunCreate"):].split()))
+    expect: "export interface RunCreate { title: string capacity?: number }"
