@@ -1,6 +1,7 @@
-"""The restore page's own block (``docs/ops/database_restore.md`` §4), run as it is written against a
-stand-in ``docker``. A rename that Postgres refuses ends it: until 2026-12-23 it went on to
-``pg_restore``, which put the backup's rows into the database still in service.
+"""The pages that put a database back (``docs/ops/database_restore.md`` §4 for ``squadops``,
+``docs/ops/keycloak-operations.md`` §4 for ``keycloak``), run as they are written against a stand-in
+``docker``. A rename that Postgres refuses ends the block: until 2026-12-23 the first page's went on
+to ``pg_restore``, which put the backup's rows into the database still in service.
 """
 
 from __future__ import annotations
@@ -12,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
-PAGE = (ROOT / "docs/ops/database_restore.md").read_text(encoding="utf-8")
+PAGES = Path(__file__).resolve().parents[3] / "docs/ops"
+RESTORES = [("database_restore.md", "squadops"), ("keycloak-operations.md", "keycloak")]
 
 #: ``psql`` as it answers here: it goes on after a refused statement, and exits 0, unless it is told
 #: to stop at an error.
@@ -26,21 +27,23 @@ esac
 """
 
 
-def _section(number: int) -> str:
-    return re.search(rf"^## {number}\. .*?(?=^## |\Z)", PAGE, re.S | re.M).group()
+def _section(page: str, number: int) -> str:
+    text = (PAGES / page).read_text(encoding="utf-8")
+    return re.search(rf"^## {number}\. .*?(?=^## |\Z)", text, re.S | re.M).group()
 
 
-def _follow_section_4(folder: Path, *, refused: bool) -> tuple[list[str], str]:
-    """Each call the block made to ``docker``, and what it printed."""
-    [block] = re.findall(r"^```bash\n(.*?)^```", _section(4), re.S | re.M)
+def _follow(page: str, database: str, folder: Path, *, refused: bool) -> tuple[list[str], str]:
+    """Each call the page's restore made to ``docker``, and what it printed."""
+    blocks = re.findall(r"^```bash\n(.*?)^```", _section(page, 4), re.S | re.M)
+    [block] = [b for b in blocks if "pg_restore" in b]
     dump, calls, docker = folder / "a.dump", folder / "calls", folder / "docker"
     dump.write_text("a backup")
     docker.write_text(DOCKER)
     docker.chmod(0o755)
-    written = block.replace("~/squadops-backups/squadops-<the chosen time>.dump", str(dump))
-    assert str(dump) in written, "the page names its backup another way"
+    named = f"~/squadops-backups/{database}-<the chosen time>.dump"
+    assert named in block, "the page names its backup another way"
     ran = subprocess.run(
-        ["bash", "-c", written],
+        ["bash", "-c", block.replace(named, str(dump))],
         env={
             "PATH": f"{folder}:{os.environ['PATH']}",
             "CALLS": str(calls),
@@ -53,20 +56,23 @@ def _follow_section_4(folder: Path, *, refused: bool) -> tuple[list[str], str]:
     return calls.read_text().splitlines(), ran.stdout
 
 
+@pytest.mark.parametrize(("page", "database"), RESTORES)
 @pytest.mark.parametrize("refused", [True, False])
-def test_a_refused_rename_never_reaches_the_restore(tmp_path, refused):
-    calls, said = _follow_section_4(tmp_path, refused=refused)
+def test_a_refused_rename_never_reaches_the_restore(tmp_path, page, database, refused):
+    calls, said = _follow(page, database, tmp_path, refused=refused)
 
     assert ["pg_restore" in c for c in calls] == ([False] if refused else [False, True])
     assert said == f"exit {int(refused)}\n"
 
 
-def test_the_kept_database_has_one_name_in_every_section(tmp_path):
+@pytest.mark.parametrize(("page", "database"), RESTORES)
+def test_the_kept_database_has_the_name_the_way_back_types(tmp_path, page, database):
     """Postgres makes an unquoted name lower case, and ``pg_dump -d`` takes one as it is typed."""
-    [rename, _restore], _ = _follow_section_4(tmp_path, refused=False)
-    [kept] = re.findall(r"rename to (squadops_before_restore_\S+)", rename)
+    [rename, _restore], _ = _follow(page, database, tmp_path, refused=False)
+    [kept] = re.findall(rf"rename to ({database}_before_restore_\S+)", rename)
+    way_back = _section("database_restore.md", 8).replace("squadops", database)
 
     assert kept == kept.lower()
-    prefix = kept.rpartition("_")[0]
-    assert f"-d {prefix}_<stamp>" in _section(8)
-    assert f"alter database {prefix}_<stamp> rename to squadops" in _section(8)
+    name = f"{kept.rpartition('_')[0]}_<stamp>"
+    assert f"-d {name}" in way_back
+    assert f"alter database {name} rename to {database}`" in way_back

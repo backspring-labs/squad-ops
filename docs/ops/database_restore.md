@@ -26,7 +26,8 @@ runtime, because the second of them asks the owner to decide each launch. A rehe
     store's rows;
   - **Prefect's state.** The Prefect server's connection URL names the same database.
 
-  Keycloak's and Langfuse's databases are on the same Postgres and aren't in it.
+  Keycloak's and Langfuse's databases are on the same Postgres and aren't in it. Keycloak's has its own dump and way back,
+  by hand (`keycloak-operations.md` §3, §4).
 - **It doesn't hold the artifact vault** (`data/artifacts`). Artifacts written after the backup stay in the vault
   (section 6; #3627).
 - **Where the backups are:** `~/squadops-backups/squadops-<UTC time>.dump`, with the time in the name.
