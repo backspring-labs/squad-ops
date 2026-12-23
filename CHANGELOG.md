@@ -122,6 +122,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     it is refused, naming `reads_as`. A map stored before it is read again.
 
 ### Changed
+- **A release cut looks for private products' names before its tag** (#3471). `scripts/dev/private_product_names_check.py`
+  is step 5a of the cut in `CLAUDE.md` and in `docs/ops/ENGINEERING_RUNBOOK.md` §8. It runs where the product's
+  repository is, since CI holds none, and the release's pull request and cut record carry its counts.
 - **The console builds on Node 24, pinned by release and digest** (#3631). Its two build stages took
   `node:20-slim`, a moving tag on a release past its end of life. They now build on the evaluator's base,
   `node:24.24.0-bookworm-slim` by digest, so the images this repository builds from a Node base run one Node. CI's
