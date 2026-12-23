@@ -20,7 +20,7 @@ at it rather than repeating it.
 
 | check | how | why |
 |---|---|---|
-| the deploy carries main | `./scripts/dev/ops/rebuild_and_deploy.sh runtime-api agents`, then read `rebuild_deploy.log` in the repo root for the `deploy record dep_…` line | the images bake the source tree; `docker compose up` alone restarts old code |
+| the deploy carries main | `GET /health/agents` names the revision that is running. A deploy of another is asked for (§10). Once the owner has named it, from a shell on the box: `./scripts/dev/ops/rebuild_and_deploy.sh runtime-api agents`, then read `rebuild_deploy.log` in the repo root for the `deploy record dep_…` line | the images bake the source tree; `docker compose up` alone restarts old code |
 | the new code is loaded | in each container, `docker exec -i squadops-<service> python -` running a fact only the new code produces; compare `docker inspect squadops-<service> --format '{{.Image}}'` with `docker images squad-ops-<service>:latest` | a rebuild can exit 0 with a stale container |
 | main is green | read every job of main's run for the deployed commit | an unexplained red is a stop |
 | the box is idle | no run `running`, `queued` or `paused` in `cycle_runs` | a rebuild restarts agents mid-run |
@@ -479,9 +479,12 @@ That record is what the next campaign's pre-registration reads.
 The first half is triage (§6): a finding with a file, a line and the evidence, filed. The second half
 turns findings into a framework change and measures it.
 
+**Steps 1 and 2 need the owner's word.** Who may merge and who may deploy is `ENGINEERING_RUNBOOK.md` §1
+(rows 9 and 10), and supervising a Campaign gives neither.
+
 1. **Batch the fixes.** Each finding's fix is its own branch and PR, with a wiring test entered at the
    caller the live cycle uses, and the evidence table CLAUDE.md asks for when it binds a typed check.
-   Merge on full green and read every job of main's run after each merge.
+   Merge it as `ENGINEERING_RUNBOOK.md` §6 says, and read every job of main's run after each merge.
 2. **Rebuild once per batch, never mid-cycle.** `rebuild_and_deploy.sh`, then verify the new code is
    loaded in each container (§1). A rebuild between two campaigns is free. A rebuild inside one is
    safe only while it is `escalated` or `paused` with no run in flight (§6).
@@ -521,8 +524,8 @@ What the supervisor (the operator, or whoever holds the seat, §24al) does alone
 | rule increment gates and answer plan gates; pause a campaign; classify a proposal; take the lease at an open gate with no run in flight (all `campaigns:supervise`, which the `campaign-supervisor` role holds) | a pre-registration, or any material change to one (a policy value, a prediction, the set's size or frame) |
 | check a definition, create, start and abort campaigns, materialize a package, and resume its own pause (`campaigns:manage`, which the `campaign-supervisor` role holds since 2.1, #1940, SIP-0109 §24az); and the draft's integration check, which may sync a Project and re-validate it only in its bounded delegation: READY, after its own sync, at that sync's commit, fenced (SIP-0112 H.30). `projects sync` and `projects validate` themselves stay the owner's (`admin:write`) | resuming an escalation, a limit's pause or the owner's own pause: the owner's word (§10's rows, `campaigns resume --action`; `campaigns:control`, the admin role alone), except the classes a campaign declares in `policy.unattended_resume` (§24da) |
 | add goal-set candidates; promote or drop one, or split a backlog item, within a Campaign the owner has granted (`campaigns:supervise`; a promotion appends) | granting a Campaign's goal-set curation (`campaigns delegate`; `campaigns:control`, the admin role alone), and any reorder of the backlog |
-| file findings; fix them on branches; merge on full green, reading main's run | an unexplained red on main |
-| rebuild between campaigns, verifying the new code is loaded | a fix needed while a counted set is open: it voids the set |
+| file findings, and fix them on branches | a merge, approved by the rule of `ENGINEERING_RUNBOOK.md` §1 (row 9); an unexplained red on main |
+| ask for a deploy between campaigns, and read which revision is running (`GET /health/agents`) | the deploy, of a revision the owner has named (row 10); a fix needed while a counted set is open: it voids the set |
 | run the reference scenario, and the recovery diagnostics from a shell on the box, outside a counted set | anything touching security, and any public Release (tag, Release notes, records upload) |
 | triage from records, which never loads the box | |
 
