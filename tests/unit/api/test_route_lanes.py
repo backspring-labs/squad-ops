@@ -12,15 +12,20 @@ from __future__ import annotations
 
 import ast
 import importlib
+import inspect
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, get_args, get_origin
 
 import pytest
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.datastructures import DefaultPlaceholder
+from fastapi.dependencies.models import Dependant
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
+
+from squadops.api.middleware.auth import require_roles, require_scopes
 
 pytestmark = [pytest.mark.domain_api]
 
@@ -31,6 +36,32 @@ _MAIN = _REPO / "src" / "squadops" / "api" / "runtime" / "main.py"
 RESOURCE = "/api/v1/"
 PROBE = "/health"
 IDENTITY = "/auth"
+
+#: The resource routes that name no scope, by what each group checks instead: who may call is
+#: read in the route, from the thing it is about.
+NAMES_NO_SCOPE: dict[str, tuple[str, ...]] = {
+    "the gate decides the scope (`_gate_scopes`)": (
+        "/api/v1/projects/{project_id}/cycles/{cycle_id}/runs/{run_id}/gates/{gate_name}",
+    ),
+    "whoever is signed in may see which agents answer a message": ("/api/v1/agents/messaging",),
+    "a chat session is its owner's (`_owned_session`)": (
+        "/api/v1/chat/{agent_id}",
+        "/api/v1/chat/{agent_id}/sessions",
+        "/api/v1/chat/sessions/{session_id}",
+        "/api/v1/chat/sessions/{session_id}/messages",
+        "/api/v1/chat/sessions/{session_id}/capture-choices",
+        "/api/v1/chat/sessions/{session_id}/captures",
+    ),
+    "a memory record's kind and scope decide its writers and readers (SIP-0110 §A.3.3)": (
+        "/api/v1/memory-records",
+        "/api/v1/memory-records/{record_id}",
+        "/api/v1/memory-records/{record_id}/uses",
+        "/api/v1/memory-records/{record_id}/revisions",
+        "/api/v1/memory-records/{record_id}/revisions/{number}/source",
+        "/api/v1/memory-records/{record_id}/withdrawal",
+    ),
+}
+_NAMING_NONE = {path for paths in NAMES_NO_SCOPE.values() for path in paths}
 
 #: Routes off every lane, each keyed to the issue that moves it. An entry here is a
 #: deviation on record, not a permission: the test fails a route off-lane that is NOT
@@ -284,3 +315,61 @@ def test_the_declaration_check_reads_each_form(declared, why):
     [route] = router.routes
     found = _undeclared_body(route)
     assert (found is None) if why is None else found.startswith(why)
+
+
+def _dependencies(node: Dependant) -> Iterator[Any]:
+    for child in node.dependencies:
+        yield child.call
+        yield from _dependencies(child)
+
+
+def _asks_for(route: APIRoute) -> set[str]:
+    """The scopes and roles the route names, read from what `require_scopes` and `require_roles`
+    were given. One given nothing passes every caller, so it asks for nothing here either."""
+    named: set[str] = set()
+    for call in _dependencies(route.dependant):
+        if getattr(call, "__qualname__", "").startswith(("require_scopes.", "require_roles.")):
+            given = inspect.getclosurevars(call).nonlocals
+            named.update(given.get("scopes", ()), given.get("roles", ()))
+    return named
+
+
+def test_every_resource_route_asks_for_a_scope():
+    """The standard's rule 7 (#3679). Bug caught: a route any signed-in account may call. The
+    middleware asks for a token and no more, and the three assignment routes had asked for no
+    scope since 1.1, so a read-only account could put an agent on duty."""
+    open_to_all = [
+        f"{name}: {sorted(route.methods)} {route.path}"
+        for name, route in _api_routes()
+        if _lane(route.path) == "resource"
+        and not _asks_for(route)
+        and route.path not in _NAMING_NONE
+    ]
+    assert not open_to_all, "routes that ask for no scope:\n  " + "\n  ".join(open_to_all)
+
+
+def test_a_route_that_names_no_scope_still_exists_and_still_names_none():
+    """The other side: an entry that outlives its reason would let the next route at that path
+    ask for nothing."""
+    assert _NAMING_NONE <= {route.path for _, route in _api_routes() if not _asks_for(route)}
+
+
+@pytest.mark.parametrize(
+    ("dependencies", "asked"),
+    [
+        ([require_scopes("agents:read")], {"agents:read"}),
+        ([require_roles("admin")], {"admin"}),
+        ([require_scopes()], set()),
+        ([lambda: None], set()),
+        ([], set()),
+    ],
+)
+@pytest.mark.parametrize("on_the_router", [True, False])
+def test_the_scope_check_reads_each_form(dependencies, asked, on_the_router):
+    needs = [Depends(d) for d in dependencies]
+    router = APIRouter(dependencies=needs if on_the_router else [])
+    router.add_api_route(
+        "/x", lambda: None, methods=["GET"], dependencies=[] if on_the_router else needs
+    )
+    [route] = router.routes
+    assert _asks_for(route) == asked

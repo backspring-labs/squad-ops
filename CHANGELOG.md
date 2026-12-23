@@ -222,6 +222,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **Only an administrator puts an agent on duty** (#3679). `POST /api/v1/assignments` asked for a token and no
+  scope, so any signed-in account, a read-only one included, could create a duty window, and a run that needs that
+  agent is paused. It now asks for `admin:write`, and the two reads for `agents:read`. A test over every registered
+  route refuses one that asks for no scope, unless it is listed with what it checks instead.
 - **A caller refused for what it may not do is in the security audit** (#3665). A valid token without a route's scope got
   its 403, and nothing recorded that it had asked. Now every 403 of the runtime API leaves an `auth.access_denied` record:
   who asked, the method and path, and the missing scope, or the code of the route's own refusal. It never holds the
