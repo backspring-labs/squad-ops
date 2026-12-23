@@ -24,3 +24,18 @@ checks:
           "await require_cycle(" in inspect.getsource(plays.list_plays),
       )
     expect: "True True True True True True True"
+
+  - id: "3536-held-agents-on-the-lease-reading"
+    what: the box lease's reading names each agent held now and what holds it, so a run paused with focus_lease_conflict is explained without SQL
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.box_schemas import BoxLeaseResponse, HoldingRunResponse
+      from squadops.api.routes import box
+      print(
+          list(BoxLeaseResponse.model_fields),
+          list(HoldingRunResponse.model_fields),
+          "await _agents_held(request)" in inspect.getsource(box.get_box_lease),
+          "await agents.list_active_leases()" in inspect.getsource(box._agents_held),
+      )
+    expect: "['lease', 'log', 'focus_leases'] ['project_id', 'cycle_id', 'status'] True True"

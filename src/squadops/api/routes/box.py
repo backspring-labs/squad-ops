@@ -11,7 +11,8 @@ for its own inference, and every launch and run start waits while it holds it:
   record its return.
 
 Every change is a row of the operator lease's own log, refusals included, and goes to the
-security audit. Reading needs ``campaigns:read``; changing it needs ``box:operate``.
+security audit. Reading needs ``campaigns:read``; changing it needs ``box:operate``. The reading
+also names each agent held now and the run or duty that holds it (#3536).
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ from fastapi import APIRouter, Depends, Request
 
 from squadops.api.box_schemas import (
     BoxLeaseResponse,
+    FocusLeaseResponse,
+    HoldingRunResponse,
     OperatorLeaseEntryResponse,
     OperatorLeaseRequest,
     OperatorLeaseResultResponse,
@@ -31,7 +34,13 @@ from squadops.api.campaign_schemas import LeaseResponse
 from squadops.api.errors import http_error
 from squadops.api.middleware.auth import require_scopes
 from squadops.api.routes.campaigns.campaigns import actor_from
-from squadops.api.runtime.deps import get_audit_port, get_box_reader, get_campaign_registry
+from squadops.api.runtime.deps import (
+    get_audit_port,
+    get_box_reader,
+    get_campaign_registry,
+    get_cycle_registry,
+    get_focus_lease_port,
+)
 from squadops.auth.models import AuditEvent, Identity, Scope
 from squadops.campaigns.box import (
     OperatorLeaseChange,
@@ -39,6 +48,7 @@ from squadops.campaigns.box import (
     OperatorLeaseOperation,
     OperatorLeaseRefused,
 )
+from squadops.cycles.models import RunNotFoundError, RunStatus
 
 router = APIRouter(prefix="/api/v1/box", tags=["box"])
 
@@ -51,13 +61,42 @@ async def get_box_lease(
     request: Request,
     identity: Identity | None = Depends(require_scopes(Scope.CAMPAIGNS_READ)),
 ) -> BoxLeaseResponse:
-    """The box's lease, whoever holds it, and the operator lease's latest rows."""
+    """The box's lease, whoever holds it, the operator lease's latest rows, and the agents held
+    now."""
     registry = get_campaign_registry(request)
     lease = await registry.box_lease()
     log = await registry.operator_lease_log(limit=LOG_ROWS_SHOWN)
     return BoxLeaseResponse(
         lease=LeaseResponse.of(lease, datetime.now(UTC)) if lease is not None else None,
         log=[OperatorLeaseEntryResponse.of(e) for e in log],
+        focus_leases=await _agents_held(request),
+    )
+
+
+async def _agents_held(request: Request) -> list[FocusLeaseResponse] | None:
+    """Every agent held now, each with the run that holds it, or ``None`` where the runtime has no
+    database and keeps no such leases."""
+    agents = get_focus_lease_port(request)
+    if agents is None:
+        return None
+    held = await agents.list_active_leases()
+    runs = {ref: await _holding_run(request, ref) for ref in {x.owner_ref for x in held}}
+    return [FocusLeaseResponse.of(lease, runs[lease.owner_ref]) for lease in held]
+
+
+async def _holding_run(request: Request, owner_ref: str) -> HoldingRunResponse | None:
+    """The run ``owner_ref`` names, or ``None`` when it names none: a duty's assignment, or a run
+    the registry doesn't have."""
+    registry = get_cycle_registry(request)
+    try:
+        run = await registry.get_run(owner_ref)
+    except RunNotFoundError:
+        return None
+    cycle = await registry.get_cycle(run.cycle_id)
+    return HoldingRunResponse(
+        project_id=cycle.project_id,
+        cycle_id=run.cycle_id,
+        status=RunStatus(run.status).value,
     )
 
 
