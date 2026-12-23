@@ -27,10 +27,10 @@ configure_ollama_host_binding() {
         info "[dry-run] write ${override_file} with OLLAMA_HOST=0.0.0.0"
         info "[dry-run] systemctl daemon-reload && systemctl restart ollama"
     else
-        sudo mkdir -p "$override_dir"
-        printf '[Service]\nEnvironment="OLLAMA_HOST=0.0.0.0"\n' | sudo tee "$override_file" > /dev/null
-        sudo systemctl daemon-reload
-        sudo systemctl restart ollama
+        sudo mkdir -p "$override_dir" || return 1
+        printf '[Service]\nEnvironment="OLLAMA_HOST=0.0.0.0"\n' | sudo tee "$override_file" > /dev/null || return 1
+        sudo systemctl daemon-reload || return 1
+        sudo systemctl restart ollama || return 1
         success "Ollama now listening on 0.0.0.0:11434"
     fi
 }
@@ -112,6 +112,11 @@ pull_models_from_profile() {
     reader="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/read_profile_models.py"
 
     if [[ ! -f ".venv/bin/python" ]]; then
+        # A dry run has only said that it would create it.
+        if [[ "${DRY_RUN:-0}" == "1" ]]; then
+            info "[dry-run] ollama pull each model ${profile_yaml} names (listing them needs .venv)"
+            return 0
+        fi
         error ".venv not found — cannot read profile YAML for model list"
         return 1
     fi

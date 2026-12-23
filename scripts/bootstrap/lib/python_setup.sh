@@ -8,8 +8,16 @@ setup_pyenv() {
     if check_command pyenv; then
         success "pyenv already installed"
     else
-        info "Installing pyenv..."
-        run_or_dry curl -fsSL https://pyenv.run | bash
+        export PYENV_ROOT="${PYENV_ROOT:-${HOME}/.pyenv}"
+        # Its installer refuses a directory that is already there, as on a second run.
+        if [[ -x "${PYENV_ROOT}/bin/pyenv" ]]; then
+            success "pyenv already installed (${PYENV_ROOT})"
+        else
+            info "Installing pyenv..."
+            run_or_dry bash -o pipefail -c 'curl -fsSL https://pyenv.run | bash' || { error "pyenv could not be installed"; exit 1; }
+        fi
+        # The installer leaves PATH to the user's next shell, and the steps below need it (#3707).
+        export PATH="${PYENV_ROOT}/shims:${PYENV_ROOT}/bin:${PATH}"
     fi
 
     # Install requested Python version if not present
@@ -59,7 +67,7 @@ create_venv() {
     else
         local py_bin="python3"
         if [[ -n "$python_version" ]]; then
-            if check_command "python${python_version}"; then
+            if check_command "python${python_version}" || [[ "${DRY_RUN:-0}" == "1" ]]; then
                 py_bin="python${python_version}"
             else
                 error "python${python_version} not found on PATH — cannot create venv"
@@ -72,20 +80,27 @@ create_venv() {
 }
 
 # Install Python dependencies in order (R8).
+# Usage: install_python_deps <extras> <test requirements> [constraints file]
+# With the constraints file the tools are the versions CI runs. Without it a new machine gets the
+# newest mypy, and the type ratchet reports errors nobody made (#3707).
+# Every install is tried, and one that failed is what the function returns.
 install_python_deps() {
     local extras="${1:-}"
     local test_deps="${2:-}"
+    local constraints="${3:-}"
+    local failed=0
 
     info "Installing base package..."
-    run_or_dry .venv/bin/pip install -e .
+    run_or_dry .venv/bin/pip install -e . || failed=1
 
     if [[ -n "$extras" ]]; then
         info "Installing extras: ${extras}..."
-        run_or_dry .venv/bin/pip install -e ".[${extras}]"
+        run_or_dry .venv/bin/pip install -e ".[${extras}]" || failed=1
     fi
 
     if [[ -n "$test_deps" ]]; then
         info "Installing test deps from ${test_deps}..."
-        run_or_dry .venv/bin/pip install -r "${test_deps}"
+        run_or_dry .venv/bin/pip install -r "${test_deps}" ${constraints:+-c "${constraints}"} || failed=1
     fi
+    return "$failed"
 }

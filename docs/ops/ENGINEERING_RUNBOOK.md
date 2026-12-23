@@ -116,8 +116,8 @@ Each rule names its guard, or says that nothing but review holds it.
 | A loaded check | a file under `scripts/dev/loaded_checks.d/`, named for the issue | read by `verify_loaded.py` after the deploy. Add to an issue's file when it exists |
 
 **A fresh clone, ready to run them** (each step tried on a clean Ubuntu 24.04 on 2026-12-23, #3601). The machine needs
-`git` and Python 3.12 with its `venv` module (`python3-venv` on Ubuntu). No step after that needs an administrator, a
-`.env` or a secret:
+`git` 2.40 or later and Python 3.12 with its `venv` module (`python3-venv` on Ubuntu). No step after that needs an
+administrator, a `.env` or a secret:
 
 ```bash
 git clone https://github.com/backspring-labs/squad-ops.git && cd squad-ops
@@ -130,6 +130,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 - **The constraints file is what makes the tools CI's.** Without it mypy is a newer one, and the type ratchet reports
   errors the change didn't make.
+- **An older `git` fails the tests that rebase a Campaign's branch.** Ubuntu 22.04's is 2.34, and 24 of them fail there
+  (#3707).
 - **What the machine lacks, a test skips and names.** The tests that run Node 20, or the npm packages that
   `agents/instances/qa/npm-global-packages.txt` lists, skip without them, and CI runs them. Three tests don't follow this
   yet and fail: one without Docker, and two without Lune (#3706).
