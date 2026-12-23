@@ -173,6 +173,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a cycle cancelled between workloads records `cycle_cancelled` (§24ey; that a Campaign isn't told it is superseded by §24fg) | **shipped** | 2.11 (PR #3567, closing #3265) |
 | a cycle cancelled from outside its Campaign escalates the Campaign at row 21, for the owner; its gate takes no decision, and it records who cancelled it (§24fg) | **shipped** | 2.11 (PR #3694, closing #3568) |
 | a Campaign's scorecard tells its wait for a ruling from its other waiting; a run's summary holds its tasks' time added up, and its longest chain of tasks in turn; each model call has its time to first token and its wait for the engine (§24fh) | **shipped** | 2.11 (PR #3698; refs #3356) |
+| a Campaign's definition is checked without creating the Campaign, by the function the creation runs; a misspelled field inside `policy` or `objective` is refused by name (§24fj) | **shipped** | 2.11 (PR #3704, closing #3549 and #3703) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -8920,3 +8921,54 @@ the box. A gate nobody decided counts as other waiting, since nothing says when 
   followed, and a switch leaves one engine named.
 
 **Who ruled.** The Spark lane, under the 2.11 plan (§3: #3356, P1).
+
+### 24fj. A definition is checked without creating its Campaign, and a misspelled field is refused (2026-12-23, §13, §24da, §24cc; #3549, #3703)
+
+**What was missing.** SquadOps checked a Campaign's definition only by creating the Campaign. An operator whose owner
+approves a definition before it is sent has checked it on its own side, with a second implementation of these rules. On
+2026-12-23 the lane that writes the operator's client put eleven definitions to both checks (its report). Seven passed
+the operator's and are refused by the creation: no work class, a misspelled bound, a plan gate and a profile that don't
+exist, no squad profile, neither requirements nor a goal set, and another Project's goal set. #3549 had left the choice
+to 2.11's exercise A: close it if the two checks agree there, or build SquadOps's own. They don't agree.
+
+**What changes.**
+1. **`POST /api/v1/campaigns/validate` answers what a creation with the same body would, and stores nothing.** A
+   definition the creation refuses gets the creation's status, code and message. One it would take answers 200 with its
+   `project_id`, `objective` and `policy` as SquadOps reads them, each omitted field at the value the Campaign would
+   have. The scope is the creation's, `campaigns:manage`.
+2. **Both routes run one function** (`checked_creation`, in `squadops.api.routes.campaigns.creation`), so they can't
+   disagree. Two refusals are the registry's own, made as it stores: a blank reason or key, and an id that another
+   creation holds. The check asks the same rule about the recorded creation. The creation still decides both under the
+   registry's lock.
+3. **A misspelled field inside `policy` or `objective` is refused, by name,** as one beside them was. It used to be
+   dropped: `unattended_resumes` created a Campaign with nothing delegated.
+4. **Every refusal is in the standard error body** (#3703), so a client reads one shape and can pass on the reason. A
+   request the route couldn't read was answered in the framework's own list, on every route of the API. The body now
+   names each wrong field and repeats no value that was sent. A path or a method the API doesn't have gets it too, and
+   the path has a code of its own, `ROUTE_NOT_FOUND`. The rule is the route standard's
+   (`docs/architecture/api-route-lanes.md`, rule 5).
+5. **`squadops campaigns create … --validate-only`** sends the creation's own request to the check.
+
+**What a passed check doesn't say.**
+- *It holds for the deploy as it was read.* A profile, a skillset, a suite, a goal set's revision or the Project can
+  change before the creation, which checks again.
+- *It answers for the creation alone.* A Project the registry doesn't hold, and a calibration record that can't be
+  written, are refused at the start (§24cc). A launch has its own checks (§9.2). Whether the squad profile exists is one
+  of them, when the definition names no development profile (§24ed).
+- *It doesn't judge the definition:* whether its limits fit the work, or its scope is the one that was meant.
+
+**Why a route of its own.** A flag on the creation's route would give one route two answers under one declared status,
+and a create answers 201 (the route standard's rule 6). `POST /api/v1/projects/{id}/validate` is the name's precedent.
+
+**Tests.**
+- `tests/unit/api/test_campaign_definition_check.py` enters at both routes with each definition: the seven reported
+  refusals and seven more answer the same status and body from both. A definition that passes leaves no Campaign, no
+  audit record and no pinned suite, and is created as it was read. It covers a taken id and the creation's own repeat,
+  an archived Project, a draft suite, what the creation leaves to the start, and each role.
+- `tests/unit/api/test_unreadable_request.py` enters at the runtime's own app: each wrong field named, a token that was
+  sent and isn't answered, and the body the API's own description declares.
+- `tests/unit/cli/test_commands_campaigns.py`: the flag sends the creation's body to the check, and a refusal exits as
+  the creation's would.
+
+**Who ruled.** The Spark lane, under #3549's second ending. The issue records that no decision of the owner's was
+outstanding.

@@ -200,6 +200,69 @@ def test_create_sends_the_files_spec_with_the_reason_and_key(get_client, tmp_pat
 
 
 @patch("squadops.cli.commands.campaigns._get_client")
+def test_create_with_validate_only_sends_the_same_body_to_the_check(get_client, tmp_path):
+    """SIP-0109 §24fj. Bugs caught: the flag dropped, so a check creates the campaign; the check
+    sent another body than the creation it answers for; or the reading not shown, so a field left
+    at its default goes unseen."""
+    reading = {
+        "project_id": "group_run",
+        "objective": {"statement": "s"},
+        "policy": {"max_cycles": 6, "unattended_resume": []},
+    }
+    client = _client(post=reading)
+    get_client.return_value = client
+    spec = tmp_path / "campaign.yaml"
+    spec.write_bytes(b"project_id: group_run\nobjective: {statement: s}\npolicy: {max_cycles: 6}\n")
+    create = ["campaigns", "create", "-f", str(spec), "--reason", "r", "--idempotency-key", "k"]
+
+    checked = runner.invoke(app, [*create, "--validate-only"])
+    as_json = runner.invoke(app, ["--format", "json", *create, "--validate-only"])
+    client.post.return_value = _RESULT
+    runner.invoke(app, create)
+
+    assert checked.exit_code == 0, checked.output
+    assert "nothing was stored" in checked.output
+    assert '"unattended_resume": []' in " ".join(checked.output.split())
+    assert json.loads(as_json.output) == reading
+    checks, creation = client.post.call_args_list[:2], client.post.call_args_list[2]
+    assert [call.args[0] for call in checks] == ["/api/v1/campaigns/validate"] * 2
+    assert creation.args[0] == "/api/v1/campaigns"
+    assert checks[0].kwargs["json"] == creation.kwargs["json"]
+
+
+@patch("squadops.cli.commands.campaigns._get_client")
+def test_a_refused_check_says_why_and_exits_as_the_creation_would(get_client, tmp_path):
+    """Bug caught: a refused definition read as a pass by a script that reads the exit code."""
+    client = MagicMock()
+    client.post.side_effect = CLIError(
+        "Error: validation failed — policy.max_cycles: Field required", exit_codes.VALIDATION_ERROR
+    )
+    get_client.return_value = client
+    spec = tmp_path / "campaign.yaml"
+    spec.write_bytes(b"project_id: group_run\n")
+
+    result = runner.invoke(
+        app, ["campaigns", "create", "-f", str(spec), "--reason", "r", "--validate-only"]
+    )
+
+    assert result.exit_code == exit_codes.VALIDATION_ERROR
+    assert "policy.max_cycles: Field required" in result.output
+    assert "nothing was stored" not in result.output
+
+
+@pytest.mark.parametrize("text", ["", "- project_id: group_run\n", "just words\n"])
+def test_a_file_that_holds_no_definition_is_refused_before_the_api_is_called(tmp_path, text):
+    """Bug caught: an empty file, or a list, ending in a traceback."""
+    spec = tmp_path / "campaign.yaml"
+    spec.write_text(text)
+
+    result = runner.invoke(app, ["campaigns", "create", "-f", str(spec), "--reason", "r"])
+
+    assert result.exit_code == 2
+    assert "is not a definition" in result.output
+
+
+@patch("squadops.cli.commands.campaigns._get_client")
 def test_a_refusal_exits_with_the_conflict_code(get_client):
     client = MagicMock()
     client.post.side_effect = CLIError("refused: stale_state", exit_codes.CONFLICT)

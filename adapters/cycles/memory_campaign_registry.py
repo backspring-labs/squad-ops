@@ -20,7 +20,6 @@ from squadops.campaigns.close_contribution import closing_binding
 from squadops.campaigns.models import (
     Campaign,
     CampaignDefinition,
-    CampaignExistsError,
     CampaignNotFoundError,
     CampaignState,
     CampaignTransition,
@@ -157,10 +156,7 @@ class MemoryCampaignRegistry(CampaignRegistryPort):
             )
             if campaign.campaign_id in self._campaigns:
                 recorded = self._log[campaign.campaign_id][0]
-                if not lifecycle.is_creation_replay(recorded, entry):
-                    raise CampaignExistsError(
-                        f"campaign {campaign.campaign_id} exists with a different creation"
-                    )
+                lifecycle.require_creation_replay(recorded, entry)
                 return TransitionResult(
                     entry=copy.deepcopy(recorded),
                     campaign=copy.deepcopy(self._campaigns[campaign.campaign_id]),

@@ -98,7 +98,7 @@ def test_a_misspelled_suite_field_is_refused_not_ignored():
     resp = _create(world, scenario_suit=digest)
 
     assert resp.status_code == 422
-    assert resp.json()["detail"][0]["type"] == "extra_forbidden"
+    assert "scenario_suit: Extra inputs" in resp.json()["detail"]["error"]["message"]
     assert world.client.get("/api/v1/campaigns/cmp_api000000001").status_code == 404
 
 

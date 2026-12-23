@@ -311,7 +311,7 @@ def test_a_misspelt_key_inside_the_task_flow_policy_is_refused_never_dropped(cli
     )
 
     assert resp.status_code == 422
-    assert resp.json()["detail"][0]["type"] == "extra_forbidden"
+    assert "Extra inputs are not permitted" in resp.json()["detail"]["error"]["message"]
 
 
 _SECOND = recorded("project_source_context", "valid")["development_baseline_commit"]

@@ -36,7 +36,14 @@ their project: `examples/03_group_run/campaigns/` (its README states the rule, #
 `shakeout-7.yaml` is a working example. A campaign's outputs (log windows, records) go under the main
 checkout's `var/campaigns/<campaign>/`, which is not tracked.
 
+**Check the definition before anybody approves it** (SIP-0109 §24fj). `--validate-only` on the `create` command, or
+`POST /api/v1/campaigns/validate` with the creation's body, runs every check of the creation and stores nothing. A
+refusal is the creation's own, and names what is wrong. A pass prints the definition as SquadOps reads it, with each
+omitted field at the value the Campaign would have. It holds for the deploy as it is now: the creation checks again, and
+the start and each launch have checks of their own.
+
 ```bash
+squadops campaigns create --file examples/<project>/campaigns/<name>.yaml --reason "<why>" --validate-only
 squadops campaigns create --file examples/<project>/campaigns/<name>.yaml --reason "<why>"
 squadops campaigns start <campaign_id> --reason "<why>"      # the calibration cycle launches
 python scripts/dev/campaign_log_archive.py <campaign_id> --follow   # beside it, until it closes
@@ -512,7 +519,7 @@ What the supervisor (the operator, or whoever holds the seat, §24al) does alone
 | alone | stops for the owner |
 |---|---|
 | rule increment gates and answer plan gates; pause a campaign; classify a proposal; take the lease at an open gate with no run in flight (all `campaigns:supervise`, which the `campaign-supervisor` role holds) | a pre-registration, or any material change to one (a policy value, a prediction, the set's size or frame) |
-| create, start and abort campaigns, materialize a package, and resume its own pause (`campaigns:manage`, which the `campaign-supervisor` role holds since 2.1, #1940, SIP-0109 §24az); and the draft's integration check, which may sync a Project and re-validate it only in its bounded delegation: READY, after its own sync, at that sync's commit, fenced (SIP-0112 H.30). `projects sync` and `projects validate` themselves stay the owner's (`admin:write`) | resuming an escalation, a limit's pause or the owner's own pause: the owner's word (§10's rows, `campaigns resume --action`; `campaigns:control`, the admin role alone), except the classes a campaign declares in `policy.unattended_resume` (§24da) |
+| check a definition, create, start and abort campaigns, materialize a package, and resume its own pause (`campaigns:manage`, which the `campaign-supervisor` role holds since 2.1, #1940, SIP-0109 §24az); and the draft's integration check, which may sync a Project and re-validate it only in its bounded delegation: READY, after its own sync, at that sync's commit, fenced (SIP-0112 H.30). `projects sync` and `projects validate` themselves stay the owner's (`admin:write`) | resuming an escalation, a limit's pause or the owner's own pause: the owner's word (§10's rows, `campaigns resume --action`; `campaigns:control`, the admin role alone), except the classes a campaign declares in `policy.unattended_resume` (§24da) |
 | add goal-set candidates; promote or drop one, or split a backlog item, within a Campaign the owner has granted (`campaigns:supervise`; a promotion appends) | granting a Campaign's goal-set curation (`campaigns delegate`; `campaigns:control`, the admin role alone), and any reorder of the backlog |
 | file findings; fix them on branches; merge on full green, reading main's run | an unexplained red on main |
 | rebuild between campaigns, verifying the new code is loaded | a fix needed while a counted set is open: it voids the set |

@@ -1209,13 +1209,3 @@ class BaselinePromotedResponse(BaseModel):
 class ActiveProfileSetResponse(BaseModel):
     status: Literal["ok"]
     active_profile_id: str
-
-
-class ErrorDetail(BaseModel):
-    code: str
-    message: str
-    details: Any = None
-
-
-class ErrorResponse(BaseModel):
-    error: ErrorDetail

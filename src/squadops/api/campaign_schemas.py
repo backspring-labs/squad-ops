@@ -37,6 +37,10 @@ class CampaignGoalsDTO(BaseModel):
 
 
 class CampaignObjectiveDTO(BaseModel):
+    #: §24fj: an unknown field is refused here and in the policy, as in the request that holds them.
+    #: A misspelled optional field was dropped, and the campaign created without it.
+    model_config = ConfigDict(extra="forbid")
+
     statement: str
     allowed_scope: list[str] = Field(default_factory=list)
     measurement: str
@@ -58,6 +62,8 @@ class CampaignObjectiveDTO(BaseModel):
 
 
 class CampaignPolicyDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     max_cycles: int
     max_elapsed_s: int
     budget_tokens: int
@@ -123,6 +129,15 @@ class CampaignCreateRequest(BaseModel):
     #: suite, pinned on the campaign in Outcome Evaluation's own record. No SIP-0109 decision reads
     #: it. Optional: a campaign created without one is evaluated by no suite.
     scenario_suite: str | None = None
+
+
+class CampaignCheckResponse(BaseModel):
+    """A definition the creation would take (§24fj, #3549), as SquadOps reads it: every field, the
+    omitted ones at the value the campaign would have. No campaign exists."""
+
+    project_id: str
+    objective: CampaignObjectiveDTO
+    policy: CampaignPolicyDTO
 
 
 class ControlRequest(BaseModel):

@@ -6,6 +6,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A Campaign's definition is checked without creating the Campaign** (#3549, SIP-0109 §24fj).
+  `POST /api/v1/campaigns/validate` takes the creation's body, runs its checks and stores nothing. A definition the
+  creation refuses gets the creation's own refusal. One it would take comes back as SquadOps reads it, with each
+  omitted field at its value. `squadops campaigns create … --validate-only` does the same.
 - **A skill can hold a proposal to every sentence of its backlog item** (#3482, SIP-0116 §17ag). The scenario skill told
   a proposer to quote each sentence in a criterion or declare it as a gap, and only the ruling read whether it had.
   - A skill's front matter may declare `quotes_item_after`, the words that quotation opens with. The scenario skill
@@ -146,6 +150,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     it is refused, naming `reads_as`. A map stored before it is read again.
 
 ### Changed
+- **Every refusal of the runtime API is in the standard error body** (#3703). A request its route can't read was
+  answered in the framework's own list, which the CLI cut short and the console showed as a bare `422`. It is now
+  `VALIDATION_ERROR`, with every wrong field named in the message and in `details.fields`, and no value that was sent.
+  A path or method the API doesn't have gets the same body. **A client that read the framework's list must read
+  `detail.error`.**
+- **A misspelled field inside a Campaign's `policy` or `objective` is refused** (#3703, SIP-0109 §24fj). It was
+  dropped, and the Campaign created without it.
 - **A release cut looks for private products' names before its tag** (#3471). `scripts/dev/private_product_names_check.py`
   is step 5a of the cut in `CLAUDE.md` and in `docs/ops/ENGINEERING_RUNBOOK.md` §8. It runs where the product's
   repository is, since CI holds none, and the release's pull request and cut record carry its counts.
