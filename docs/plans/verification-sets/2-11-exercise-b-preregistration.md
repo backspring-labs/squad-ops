@@ -1,9 +1,10 @@
 # 2.11 exercise B: unattended development on a web product, pre-registration
 
-**Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540, and read
-by nobody else yet. It is registered after exercise A's record is in, because A measures what B will cost (the matrix's
-§7.4). It is written this early because three of the things it needs take longest to prepare: a goal set, a held-out
-suite and a rehearsal (§2).
+**Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540. The
+operator's side has read what it asks of the operator, and tried it. What only that side can know is marked "reported".
+It is registered after exercise A's record is in, because A measures what B will cost (the matrix's §7.4). It is written
+this early because three of the things it needs take longest to prepare: a goal set, a held-out suite and a rehearsal
+(§2).
 
 **What is already approved, and what this file proposes.** The owner approved the scope on 2026-12-21: a web product with
 an approved suite pinned, 8 to 12 hours, at least two accepted increments, and a controlled interruption recovered
@@ -38,8 +39,19 @@ and lose nothing when something is interrupted.
 | **A rehearsal on a copy of the product:** two or three increments, with a held-out suite pinned and both of §4's interruptions | The operator, with lanes helping | **Not run.** No Campaign has pinned an approved web suite since 2026-11-10, and the evaluator moved to Node 24 on 2026-12-17 (#3632) |
 | The Node a product's build and tests run on (#3631) is moved before the rehearsal, or stays as it is until B has ended | The Spark lane | Open. Recommended before (§7, choice 6) |
 | #2997 and #2782, read on the revision B runs on | The Spark lane | Both closed on 2026-12-12 |
-| The operator's supervising program keeps what it needs across a restart | The operator's side | Its coordination record is durable. No restart has been tried (the matrix's row 24) |
+| The operator's supervising program keeps what it needs across a restart | The operator's side | Its coordination record is durable. A restart recovers except while a review call is out (reported, below) |
 | A window of 12 hours in which nobody merges, deploys, or runs a test suite on the Spark | The owner names it | Not named |
+
+**On the operator's side** (reported, tried on 2026-12-23 with its code of that day). As it stands the operator can't get
+through B. Each change alters what its reviewers see or when it pauses a Campaign, so the owner decides it there first.
+
+| What B needs | What the operator does today |
+|---|---|
+| **15 to 22 rulings in one Campaign** | About five. Each review request carries a summary of every earlier cycle, so it grows by 7 to 11 KB with each increment, and it may hold 64 KB. With every proposal approved at once the sixth is refused, and the Campaign is paused for the owner. So is the closing analysis after the fourth accepted increment |
+| Reviews paid for through the whole window | The allowance covers 10 to 16 rulings, by their size. A check of prices is overdue, and until it is made each call reserves double. After it, at the same prices, the allowance covers 21 to 29 |
+| A proposal that comes in the last 15 minutes before the cutoff doesn't stop the Campaign | It isn't ruled, and the Campaign is paused for the owner. At 1.85 rulings an hour that is about one attempt in three. **Nothing has to be built for it** if the owner takes choice 5 of §7 |
+| §4's second interruption, at any moment | Stopped before a review call, the program goes on and rules. Stopped while one of the two calls is out, it never repeats it, and after 15 minutes it pauses the Campaign for the owner |
+| §4's first interruption, at any moment | The program looks at the Campaign every 30 seconds. If the runtime goes away in the middle of a look, it pauses the Campaign once the runtime is back. That takes an unlucky moment |
 
 **Why about 20 items.** A Campaign ends when it meets its target or finishes its backlog. A real squad has taken about
 half an hour for each accepted increment of a web product, so eight hours takes about 15 of them. At the fastest pace
@@ -89,8 +101,8 @@ where the window needs it:
 | Plan gate | `tier` | `tier` | |
 
 - **Reaching the time or token limit doesn't end a Campaign.** It pauses it, and only the owner resumes that pause. So
-  the definition carries a cutoff: at 11 hours and 30 minutes the operator lets the cycle that is running finish, and
-  then aborts. That abort is the planned end of the window (§7, choice 5).
+  the definition carries a cutoff: at 11 hours and 30 minutes the operator aborts, which cancels the cycle that is
+  running. That abort is the planned end of the window (§7, choice 5).
 - **The rates above are a guide.** Nearly all of them are from 2026-10-29 to 2026-11-09, on earlier revisions. The
   rehearsal gives the first reading on the revision B runs on.
 
@@ -110,7 +122,7 @@ An interruption whose condition never comes isn't exercised, and the attempt doe
 
 | # | Reading | Passes when | Read from |
 |---|---|---|---|
-| 1 | The length | At least 8 hours from the start to the end, with no moment in which the Campaign waited for the owner | The control log |
+| 1 | The length | At least 8 hours from the start to the end, with no moment in which the Campaign waited for the owner, the last 15 minutes before the cutoff aside (§7, choice 5) | The control log |
 | 2 | Accepted increments, independently verified | At least two. For each, the held-out scenarios of its item failed or had nothing to run on before it, and pass after it | The evaluation records, one for each cycle |
 | 3 | Earlier criteria | Each accepted increment ran every earlier increment's criteria again, and all passed | The `increment_evaluation` artifact, its `frozen` part |
 | 4 | The accepted baseline | Each accepted commit descends from the one before. An increment that wasn't accepted left nothing on the branch | The acceptances in the control log, and the Campaign's branch |
@@ -147,7 +159,7 @@ next attempt says what changed.
 | 2 | Which product? | The registered web product with the most Campaigns behind it | It has a goal set, an approved suite and the record §3 is read from |
 | 3 | Who writes the held-out suite? | The lane that doesn't write the goal set. The operator never reads it | Whoever supervises B shouldn't have written what judges it. A lane neither supervises B nor builds the product |
 | 4 | The limit on unaccepted increments | 10 | §3. With the usual 2 the window would almost surely end early |
-| 5 | Does the abort at the cutoff fail the attempt? | No, when readings 1 to 7 hold | It is the end the definition orders. Any other abort does |
+| 5 | Does the abort at the cutoff fail the attempt, or a pause for a proposal that comes in the 15 minutes before it? | No, when readings 1 to 7 hold | The abort is the end the definition orders. The operator starts no ruling it couldn't see through by then, so it pauses the Campaign instead. Any other abort or pause for the owner does fail it |
 | 6 | Does Node 24 come before B (#3631)? | Yes, before the rehearsal | B is the first exercise on a web product. Moving it later would change what B measured |
 | 7 | Do the interruptions come at times nobody knows? | Yes | A supervisor that waits for one isn't unattended |
 | 8 | Do the product's pages stay out of B? | Yes | The product's registered goal set keeps them out of scope, and they are empty today. B then reads the product's API alone, and says so. Pages were read on a copy on 2026-12-13 (`2-11-0-inherited-pages-demonstration-record.md`) |

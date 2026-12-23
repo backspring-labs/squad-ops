@@ -58,7 +58,8 @@ rate of any kind, or for a deploy by the operator.
 |---|---|
 | Its reviewers' instructions agree with the bar for a ruling (§7). They say today that test design is no reason to return a proposal | The owner decides it there first |
 | Each ruling names its increment's class, which §1's second line reads | Nothing asks for it yet |
-| Its reads of `GET /api/v1/workers`, of `GET /api/v1/box/lease` and of a Campaign's model use. Its roles hold the rights | Not written |
+| **More than five rulings in one Campaign.** The sixth review request is refused for its size (exercise B's §2), and the operator then pauses the Campaign, which ends the attempt. If half the proposals are returned, as 13 of the last 26 were, three accepted increments need six rulings, and about half the attempts stop there | Tried. The owner decides the change there first |
+| Its reads of `GET /api/v1/workers`, of `GET /api/v1/box/lease`, of a cycle's plays and of a Campaign's model use. Its roles hold the rights | Not written |
 | The custodian of the held-out plays: an account, files and a program of its own, and its own client in the realm, which the owner creates. A person's sign-in ends after 30 idle minutes, and an increment takes longer | Not built |
 | Its roles kept from test runs and builds on the box, which the engine's keys don't cover (#3541) | Not built |
 | The command that sends reading 5's request (§8) | Not built |
