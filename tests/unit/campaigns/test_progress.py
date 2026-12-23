@@ -1195,7 +1195,9 @@ async def test_a_frozen_criterion_carries_what_it_asserts_to_the_next_proposal(c
     """#1938, entered at the completion hook, on the live shape. Bug caught: the next proposal
     told only the frozen criteria's ids. Shakeout 6's strategy role, told "do not break T3",
     re-proposed the feature T3 froze. The promotion freezes each criterion's statement and surface
-    from the approved change request, and the next increment's launch carries them.
+    from the approved change request, and the next increment's launch carries them. And what it
+    observes (SIP-0116 §17af): without it, a sentence of the item the criterion quotes is asked
+    for again, when no test of it can fail before the change.
 
     The live shape matters: an increment cycle's row carries no plan refs, which ride each run's
     forwarding. The request is on the approved proposal run, promoted, where the seed finds it.
@@ -1269,6 +1271,8 @@ async def test_a_frozen_criterion_carries_what_it_asserts_to_the_next_proposal(c
         "A run created with capacity 2 is returned with capacity 2",
         "POST /runs",
     )
+    [approved] = [c for c in request.criteria if c.id == "C1"]
+    assert approved.observable and frozen["observable"] == approved.observable
 
 
 async def test_a_promotion_whose_lookup_fails_commits_nothing_and_its_retry_commits_once(

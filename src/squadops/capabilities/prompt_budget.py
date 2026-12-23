@@ -46,6 +46,7 @@ from squadops.capabilities.context_assembly import (
     prompt_contract_of,
 )
 from squadops.capabilities.handlers.build_profiles import BUILD_PROFILES
+from squadops.capabilities.handlers.item_sentences import item_coverage, sentence_lines
 from squadops.capabilities.qa_prompt_contents import qa_test_prompt_contents
 from squadops.capabilities.reasoning_policy import resolve_reasoning_level
 from squadops.capabilities.repair_prompt_contents import REPAIR_BASE_INPUTS, repair_prompt_contents
@@ -150,6 +151,7 @@ def prompt_without_memory_tokens(envelope: TaskEnvelope) -> int:
         + template_prose_tokens(task_type)
         + rendered_input_tokens(envelope)
         + skills_framing_tokens(envelope)
+        + _item_sentence_tokens(envelope)
     )
 
 
@@ -176,6 +178,13 @@ def skills_framing_tokens(envelope: TaskEnvelope) -> int:
         + resources * _prose("request.skill_resource")
         + stops
     )
+
+
+def _item_sentence_tokens(envelope: TaskEnvelope) -> int:
+    """SIP-0116 §17af (#3482): a goal-set proposal's item, shown a second time as the sentences
+    its skills' coverage rule holds it to. Nothing for every other task."""
+    coverage = item_coverage(envelope.inputs or {})
+    return _tokens(sentence_lines(coverage)) if coverage else 0
 
 
 def rendered_input_tokens(envelope: TaskEnvelope) -> int:

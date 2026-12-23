@@ -14,7 +14,8 @@ baseline, and the task handed the skills its cycle would hand it if its developm
 required the case's skillset. Its equipment is built here, from the image's own packaged
 skillsets. A case with swaps has no capture behind its prompt, so only an unswapped case is
 checked against one; every case's skills arm must differ from its baseline by the skills'
-section alone. Each authoring records the declared stop its model answered with, if any.
+section alone, with the list of its item's sentences where a skill declares that rule (§17af).
+Each authoring records the declared stop its model answered with, if any.
 
 **A capture taken with the equipment** (§17ac, #3435: every capture since the skillsets shipped)
 has its captured skills taken out for the baseline, and the skills arm is handed the image's own
@@ -36,6 +37,7 @@ from squadops.campaigns.change_request import PRODUCT_PROPOSAL_INPUT
 from squadops.capabilities.handlers.authoring_reconstruct import _Captured, _StopAtTheCall
 from squadops.capabilities.handlers.context import ExecutionContext
 from squadops.capabilities.handlers.cross_cycle_lessons import cross_cycle_lessons_section
+from squadops.capabilities.handlers.item_sentences import item_sentences_section
 from squadops.capabilities.handlers.skills import skills_section
 from squadops.capabilities.skill_stops import SkillStop
 from squadops.capabilities.skillsets import SKILLS_INPUT, load_skillsets
@@ -202,7 +204,10 @@ async def _skill_case(
         )
     except ValueError as exc:
         return {**record, "valid": False, "reason": str(exc)}, {}
-    section = await skills_section(renderer, inputs[Arm.SKILLS.value])
+    # A skill that declares a coverage rule adds the item's sentences too (§17af), higher up in
+    # the prompt than its own section.
+    section = await item_sentences_section(renderer, inputs[Arm.SKILLS.value])
+    section += await skills_section(renderer, inputs[Arm.SKILLS.value])
     if swaps:
         # No capture stands behind a swapped prompt, so there is nothing to reproduce.
         captured = reproduced = baseline

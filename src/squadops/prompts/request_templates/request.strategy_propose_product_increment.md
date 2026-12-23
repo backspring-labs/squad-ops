@@ -12,6 +12,7 @@ required_variables:
 optional_variables:
   - requirements_section
   - goal_set_section
+  - item_sentences_section
   - product_tree_section
   - place_map_section
   - approved_manifest_section
@@ -63,7 +64,7 @@ no output without it". "No output without --format" already holds, so this is on
 two: "with --format csv stdout is the CSV, and without it stdout stays empty". Its test fails today
 on the first half, and its second half guards what the change must leave alone.
 
-{{requirements_section}}{{goal_set_section}}
+{{requirements_section}}{{goal_set_section}}{{item_sentences_section}}
 
 {{product_profile_section}}
 

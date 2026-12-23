@@ -204,6 +204,48 @@ async def test_the_composers_count_covers_the_increment_proposal():
     assert rendered <= estimate <= rendered + _MARGIN, (estimate, rendered)
 
 
+async def test_the_composers_count_covers_the_items_sentences_a_proposal_is_held_to():
+    """SIP-0116 §17af (#3482), entered at the increment proposer's ``handle`` on a goal set: its
+    item is shown in the goal set and again as the sentences its skill's coverage rule holds it
+    to. Bug caught: the list rendered and never counted, so a proposal for a long item that the
+    composer admits is refused at the guard."""
+    from squadops.capabilities.handlers.planning.proposal import StrategyProposeIncrementHandler
+    from tests.unit.capabilities.test_strategy_propose_product_increment import (
+        _QUOTING_SKILL,
+        _SCENARIO_SKILL,
+        _ctx,
+        _on_its_own_result,
+        _reading,
+    )
+
+    def inputs(skills: list) -> dict:
+        made = {**_on_its_own_result(skills), "agent_model": "qwen2.5:14b"}
+        made["product_proposal"]["goals"]["expected_results"][-1]["statement"] = " ".join(
+            f"Line {n} of the report is the ledger's entry {n}, as the ledger writes it."
+            for n in range(150)
+        )
+        return made
+
+    async def rendered(made: dict) -> int:
+        ctx = _ctx(*[_reading("the last line is the total")] * 2)
+        await StrategyProposeIncrementHandler().handle(ctx, made)
+        return _rendered(ctx.ports.llm.chat_stream_with_usage.call_args_list[0].args[0])
+
+    held, free = inputs(_QUOTING_SKILL), inputs(_SCENARIO_SKILL)
+    shown = await rendered(held)
+    counted, uncounted = (
+        prompt_without_memory_tokens(
+            SimpleNamespace(task_type="strategy.propose_increment", inputs=made)
+        )
+        for made in (held, free)
+    )
+
+    listed = shown - await rendered(free)
+    assert listed > 2000  # 150 sentences, a second time
+    assert counted - uncounted >= listed - 200  # the asset's own text is counted for every task
+    assert shown <= counted <= shown + _MARGIN, (counted, shown)
+
+
 def _real_prompts(ctx, role: str):
     """A handler test's context with the shipped fragments and templates in place of its
     stand-ins."""

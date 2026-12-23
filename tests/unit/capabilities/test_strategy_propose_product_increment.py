@@ -10,6 +10,7 @@ invented changes to Tally.
 
 from __future__ import annotations
 
+import copy
 import re
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,6 +21,7 @@ from adapters.prompts.factory import create_prompt_asset_source, create_prompt_r
 from squadops.capabilities.handlers.planning.proposal import StrategyProposeIncrementHandler
 from squadops.execution.product_proposal import profile_view
 from squadops.llm.models import ChatMessage
+from squadops.outcomes.proposal_evidence import PROPOSAL_EVIDENCE_INPUT
 from squadops.projects.derived_profile import parse_profile
 from squadops.prompts.assembler import PromptAssembler
 from squadops.prompts.renderer import RequestTemplateRenderer
@@ -984,6 +986,203 @@ async def test_a_proposal_answered_with_its_skills_stop_is_not_asked_to_revise()
     assert ctx.ports.llm.chat_stream_with_usage.await_count == 1
     assert result.success is False
     assert ctx.skill_stop == SkillStop("fixture-design", "scenario-authoring", "no scenario:", line)
+
+
+# --- SIP-0116 §17af: a skill's coverage rule, held to its letter (#3482) ---
+
+_TOTAL = "The report ends in the total of its amounts."
+_ABOVE = "Every line above the total is as it was."
+
+#: A skill that says a criterion quotes the item it reads, as the scenario-authoring skill does.
+_QUOTING_SKILL = [
+    {
+        **_SCENARIO_SKILL[0],
+        "files": {
+            "SKILL.md": (
+                '---\nname: scenario-authoring\ndescription: d\nquotes_item_after: "Reads:"\n---\n'
+                "Each criterion's `observable` quotes the sentence it reads after `Reads:`.\n"
+            )
+        },
+    }
+]
+
+
+def _on_its_own_result(skills: list | None = _QUOTING_SKILL) -> dict:
+    """The goal set's next item with a result only it serves, in two sentences: the change, and
+    what it leaves alone. ``ER-plain`` is its own too, and its owner says nothing observes it."""
+    inputs = copy.deepcopy(_on_goals())
+    goals = inputs["product_proposal"]["goals"]
+    goals["expected_results"].append(
+        {
+            "id": "ER-closing",
+            "statement": f"{_TOTAL} {_ABOVE}",
+            "surface": {"kind": "package_interface", "ref": "tally.report"},
+        }
+    )
+    goals["backlog"][2]["serves"] = ["ER-total", "ER-closing", "ER-plain"]
+    if skills is not None:
+        inputs["skills"] = skills
+    return inputs
+
+
+def _reading(*observables: str, **more) -> str:
+    """The request for B-3 with one criterion for each of ``observables``."""
+    request = yaml.safe_load(_REQUEST)
+    [criterion] = request["criteria"]
+    request["backlog_item"] = request["prd_delta"][0]["main"] = "B-3"
+    request["criteria"] = [
+        {**criterion, "id": f"R{n}", "observable": o} for n, o in enumerate(observables, start=1)
+    ]
+    return _fenced(yaml.safe_dump({**request, **more}, sort_keys=False))
+
+
+async def test_a_sentence_of_the_item_nothing_quotes_is_returned_by_name_and_folded_in():
+    """The issue's case, entered at ``handle()`` with the input the run composes. Bugs caught: a
+    request that leaves a sentence of its item out reaching the gate, where each miss costs a
+    ruling and a revision; the refusal naming the item and not the sentence, so the revision
+    guesses; the list the proposer is shown differing from the one the rail reads."""
+    ctx = _ctx(
+        _reading(f'the last line is "total 7". Reads: "{_TOTAL}"'),
+        _reading(f'the last line is "total 7", the first still "3". Reads: "{_TOTAL}" "{_ABOVE}"'),
+    )
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, _on_its_own_result())
+
+    first, second = _prompts(ctx)
+    assert f"word for word:\n\n1. {_TOTAL}\n2. {_ABOVE}\n\nYour request reads each" in first
+    refusals = re.findall(r"^- \[(\w+)\] (.*)$", second, re.M)
+    assert [kind for kind, _ in refusals] == ["item_sentence_unread"]
+    [(_, detail)] = refusals
+    assert detail.startswith("no criterion quotes 1 of the 2 sentences of the item after `Reads:`")
+    assert _ABOVE in detail and _TOTAL not in detail
+    assert result.success, result.error
+    stored = yaml.safe_load(_named(result, "change_request.yaml")["content"])
+    assert _ABOVE in stored["criteria"][0]["observable"]
+
+
+_GAP = {
+    "id": "G1",
+    "requirement": "report-lines",
+    "effect": _ABOVE,
+    "why": "no check here compares two reports",
+}
+_LINES_KEPT = {"id": "report-lines", "op": "add", "text": _ABOVE}
+_FROZEN = {
+    "criterion_id": "K1",
+    "statement": "The lines are the ledger's",
+    "surface": "tally.report",
+    "observable": f'the lines are "3" and "4". Reads: "{_ABOVE}"',
+}
+
+
+@pytest.mark.parametrize(
+    ("observables", "more", "frozen", "refused"),
+    [
+        ([f"Reads: {_TOTAL}", f"Reads: {_ABOVE}"], {}, [], None),
+        ([f"Reads: {_TOTAL}"], {"gaps": [_GAP]}, [], None),
+        ([f"Reads: {_TOTAL}"], {}, [_FROZEN], None),
+        ([f"Reads: {_TOTAL}"], {"retires": [{"criterion_id": "K1", "reason": "r"}]}, [_FROZEN],
+         _ABOVE),
+        ([f"Reads: {_TOTAL}"], {}, [{**_FROZEN, "observable": f"it holds: {_ABOVE}"}], _ABOVE),
+        ([f"Reads: {_TOTAL} Every line above"], {}, [],
+         f"{_ABOVE} [quoted nowhere: 'the total is as it was']"),
+    ],
+    ids=[
+        "a criterion each",
+        "a gap quotes it",
+        "a frozen criterion quotes it",
+        "the frozen one is retired",
+        "a frozen one that quotes nothing",
+        "quoted in part",
+    ],
+)  # fmt: skip
+async def test_a_sentence_is_covered_by_a_criterion_a_frozen_one_or_a_gap(
+    observables, more, frozen, refused
+):
+    """§17af's three readers, entered at ``handle()``. Bugs caught: a sentence an earlier
+    increment froze a criterion for asked for again, when no test of it can fail before the
+    change; a declared gap refused; the request retiring the one criterion that read a sentence;
+    and half a quotation passed, or refused without saying which half is missing."""
+    if "gaps" in more:
+        prd = yaml.safe_load(_REQUEST)["prd_delta"]
+        more = {**more, "prd_delta": [{**prd[0], "main": "B-3"}, _LINES_KEPT]}
+    ctx = _ctx(*[_reading(*observables, **more)] * 2)
+    inputs = _on_its_own_result()
+    block = inputs["resolved_config"]["campaign_proposal"]
+    block["frozen_criteria"] = frozen
+    block["prior_criteria"] = [c["criterion_id"] for c in frozen]
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    prompts = _prompts(ctx)
+    marked = f"2. {_ABOVE} (read already by `K1`)" in prompts[0]
+    assert marked is (bool(frozen) and "Reads:" in frozen[0]["observable"])
+    if refused is None:
+        assert result.success, result.error
+        return
+    assert re.findall(r"^- \[(\w+)\]", prompts[1], re.M) == ["item_sentence_unread"]
+    assert f": (1) {refused}. Quote each word for word" in prompts[1]
+
+
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        lambda: _on_its_own_result(skills=None),
+        lambda: _on_its_own_result(skills=_SCENARIO_SKILL),
+        lambda: {**_on_goals(), "skills": _QUOTING_SKILL},
+    ],
+    ids=["no skill", "a skill that declares no rule", "an item with no result of its own"],
+)
+async def test_a_proposal_taught_no_rule_or_given_no_list_is_held_to_none(inputs):
+    """The unchanged half. Bugs caught: the rule applied to every stack's proposals, though one
+    skill teaches it (a web request would be refused for a quotation nobody asked it for); and a
+    request held to a result three items serve, or refused for a list it was never shown."""
+    ctx = _ctx(_naming("B-3"))
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs())
+
+    assert result.success, result.error
+    [prompt] = _prompts(ctx)
+    assert "**The item's sentences.**" not in prompt
+
+
+@pytest.mark.parametrize(
+    ("goal", "skills", "refused"),
+    [
+        (_TOTAL, _QUOTING_SKILL, []),
+        (f"{_TOTAL} {_ABOVE}", _QUOTING_SKILL, []),
+        (_TOTAL, None, ["goal_text_copied"]),
+        ("the last line is", _QUOTING_SKILL, ["goal_text_copied"]),
+    ],
+    ids=["the item's sentence", "all of the item", "no rule to quote", "another goal's words"],
+)
+async def test_quoting_the_item_is_no_copy_of_a_goal_that_says_the_same(goal, skills, refused):
+    """SIP-0113 §10am. Bugs caught: one rail refusing the quotation the other asks for, so no
+    request passes both and the proposal spends its budget; and the exemption reaching a goal
+    the item doesn't say, which stays the evaluator's."""
+    reply = _reading(f'the last line is "total 7". Reads: "{_TOTAL}" "{_ABOVE}"')
+    ctx = _ctx(reply, reply)
+    inputs = _on_its_own_result(skills)
+    inputs[PROPOSAL_EVIDENCE_INPUT] = {
+        "goals": [{"goal_id": "g_report", "statement": goal, "result": "failed"}]
+    }
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert result.success is not bool(refused), result.error
+    *_, last = _prompts(ctx)
+    assert re.findall(r"^- \[(\w+)\]", last, re.M) == refused
+
+
+async def test_a_handed_skill_whose_header_cant_be_read_fails_the_task_by_name():
+    """The edge: a kept copy whose front matter doesn't parse. Bug caught: the rule silently
+    dropped, so the task's prompt reads as one that was held to it."""
+    broken = [{**_QUOTING_SKILL[0], "files": {"SKILL.md": "---\nname: [\n---\nBody.\n"}}]
+    ctx = _ctx(_naming("B-3"))
+
+    with pytest.raises(ValueError, match="skill fixture-design/scenario-authoring: SKILL.md"):
+        await StrategyProposeIncrementHandler().handle(ctx, _on_its_own_result(broken))
+    ctx.ports.llm.chat_stream_with_usage.assert_not_awaited()
 
 
 def _mapped_inputs(place_map: dict | None = None) -> dict:

@@ -3,6 +3,7 @@ Fixtures only: no skillset is shipped."""
 
 from __future__ import annotations
 
+import re
 import textwrap
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from squadops.capabilities.skillsets import (
     SCENARIO_VOCABULARY_FILE,
     SkillsetError,
     ToolRequest,
+    declared_item_quotes,
     load_skillset,
     load_skillsets,
     skill_digest,
@@ -288,6 +290,53 @@ def test_a_skills_declared_stops_are_read_from_its_text(root):
 
     assert skill_stops(text) == ("no scenario:", "no place:")
     assert skill_stops("---\nname: n\ndescription: d\n---\nDo the work.\n") == ()
+
+
+@pytest.mark.parametrize(
+    ("declared", "says"),
+    [
+        ('["Reads:"]', "the words a criterion's quotation of its item opens with"),
+        ("Reads", "ending in a colon, not 'Reads'"),
+        ('":"', "ending in a colon, not ':'"),
+        ('"`Reads:`"', "ending in a colon"),
+        ('"Quotes:"', "quotes its item after 'Quotes:' and its text never shows it"),
+    ],
+    ids=["a-list", "no-colon", "nothing-before-colon", "backticks", "unshown"],
+)
+def test_a_coverage_rule_declared_wrongly_refuses_the_skillset_by_name(root, declared, says):
+    """SIP-0116 §17af. Bug caught: a rule the rails would hold every request to that no request
+    can meet: opening words nothing can match, or ones the skill's own text never taught."""
+    (root / "fixture-qa/skills/play-scenario/SKILL.md").write_text(
+        f"---\nname: play-scenario\ndescription: d\nquotes_item_after: {declared}\n---\n"
+        "Quote the sentence a criterion reads after `Reads:`.\n"
+    )
+
+    with pytest.raises(SkillsetError, match=re.escape(says)):
+        load_skillset(root / "fixture-qa", contracts=CONTRACTS)
+
+
+def test_the_opening_a_tasks_skills_declare_is_read_once_each_in_their_order(root):
+    """Bugs caught: the declaration loading and then reading back as none, so no proposal is
+    held to the rule; two skills that declare one opening doubling it in what the proposer is
+    shown; and a skill that declares none adding an empty opening, which every text matches."""
+
+    def handed(name: str, header: str) -> dict:
+        text = f"---\nname: {name}\ndescription: d\n{header}---\nQuote it after `Reads:`.\n"
+        return {"skillset": "s", "skill": name, "files": {"SKILL.md": text}}
+
+    text = handed("play-scenario", 'quotes_item_after: "Reads:"\n')["files"]["SKILL.md"]
+    (root / "fixture-qa/skills/play-scenario/SKILL.md").write_text(text)
+    load_skillset(root / "fixture-qa", contracts=CONTRACTS)
+
+    assert declared_item_quotes(
+        [
+            handed("none", ""),
+            handed("a", 'quotes_item_after: "Reads:"\n'),
+            handed("b", 'quotes_item_after: " Quotes:"\n'),
+            handed("c", 'quotes_item_after: "Reads:"\n'),
+        ]
+    ) == ("Reads:", "Quotes:")
+    assert declared_item_quotes(None) == ()
 
 
 def test_a_skillset_may_specialize_a_planned_task_type_as_its_own_contract(root):
