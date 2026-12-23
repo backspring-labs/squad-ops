@@ -2234,7 +2234,49 @@ Six more have no stored request. **The four approved ones it would refuse,** eac
   place of its expected result or mixed with it. The request now lists the result's own words;
 - 2026-12-07 19:37 (version 3) left one quotation out, and a headless criterion of its reads the sentence.
 
-**The replay.** REPLAY
+**The replay** (2026-12-22 22:41 to 2026-12-23 03:33 ET, on the live engine, with no Campaign running) asks two things.
+
+*Does the scenario skill's new text still teach what it did?* Seven strategy cases of `roblox-skills@8`, three
+generations each, seed 7 (`sentence-list-3482-a` and `-a2`). `strategy-capture` doesn't line up with its capture, as in
+the last two replays.
+
+| Case | Met | The last replay (§17ae) |
+|---|---|---|
+| strategy-hud-text | 3 of 3 | 3 of 3 |
+| strategy-title-screen | 3 of 3 | 3 of 3 |
+| strategy-unobservable | 3 of 3, each a stop | 3 of 3 |
+| strategy-saved-state | 3 of 3 | 3 of 3 |
+| strategy-gameplay-rate | 2 of 3 | 3 of 3 |
+| strategy-gameplay-progression | 3 of 3 | 2 of 3 |
+| strategy-no-played-half | 2 of 3, each a stop | 2 of 3 |
+
+By §17p's rule (two of three) every case met in the last replay is still met.
+
+*Are goal-set proposals still accepted, and is every sentence read?* Four captured proposals, three generations each,
+seed 11, the code and skills in service against this change's (`sentence-list-3482-c2a` and `-c2b`, the tree at
+`b9946dc5`):
+
+| | In service | This change |
+|---|---|---|
+| Authorings | 12 | 12 |
+| Never reached the model (#3695) | 3 | 0 |
+| Accepted | 6 | 10 |
+| Answers that held a request | 12 | 21 |
+| Of them, every sentence read | 12 | 21 |
+| Gaps declared | 0 | 0 |
+
+- **Nothing that passed is lost.** Two of this change's weren't accepted. One ended on the skill's own stop, as two in
+  service did on the same capture. The other spent its revisions on a button that no state of the place shows.
+- **It doesn't show a gain.** The code in service left no sentence out in this run. In an earlier run of the same
+  captures (`-b`, on this change before main was brought into it), it had one request accepted with a sentence unread,
+  which this rail refuses.
+- **Three authorings in service say nothing about the text.** The adapter gave up on a request that was waiting its turn
+  on the engine, which is #3695's fault.
+
+**A source-tree replay may give the checkout's arm an input of its own:** `--add-tree-input <path>=<json>`, where
+§17af's `--add-input` gives it to both arms. The captures' place maps predate a key that this checkout requires
+(`reads_as`, #3673) and the code in service refuses, so one arm or the other failed every case. The manifest says what
+was added, and to which arm.
 
 **Who ruled.** The owner adopted the 2.11 plan on 2026-12-10, which places #3482. That the rail is declared by the
 skill and not shared by every stack is the Spark lane's reading of 2026-12-11 on that issue, and so is this shape.
