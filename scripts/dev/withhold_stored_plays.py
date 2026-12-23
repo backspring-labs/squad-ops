@@ -5,8 +5,9 @@
 
 A reviewer's play leaves only a digest in the queue once it is settled (SIP-0113 §10aj). A play
 queued before that rule keeps its whole scenario and result. This applies the same rule to the
-operations named, by the registry's own code, and takes the scenario's id as well: nothing held
-an id to be a code then (#3662). It prints operation ids, never what a play holds.
+operations named, by the registry's own code. It takes the scenario's id as well, since nothing
+held an id to be a code then, and the names the play was queued under, which could be made from
+that id (#3662). It prints operation ids, never what a play holds.
 
 **It can't be undone from the database.** Only a backup taken before it still has the content, so
 it is run again after every restore (``docs/ops/database_restore.md`` §5). It previews unless it

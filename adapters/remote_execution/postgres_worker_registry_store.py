@@ -234,9 +234,10 @@ class _PostgresTransaction(WorkerRegistryTransaction):
 
     async def replace_request(self, operation: QueuedOperation) -> None:
         await self._conn.execute(
-            "UPDATE remote_operations SET request = $2 WHERE operation_id = $1",
+            "UPDATE remote_operations SET request = $2, origin = $3 WHERE operation_id = $1",
             operation.operation_id,
             request_to_wire(operation.request),
+            dict(operation.origin),
         )
 
     async def attempt(self, operation_id: str, attempt: int) -> Attempt | None:

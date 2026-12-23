@@ -243,7 +243,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   the console's build and the dev and qa images match (#3631's remainder).
 - **A held-out scenario's id says nothing of what it checks** (#3662, SIP-0113 §10al). An id is shown with its outcome, and
   registering a set took any word for one. A set now refuses an id with three letters together, and doesn't repeat it.
-  - Removing a stored held-out play's content takes its id too (`scripts/dev/withhold_stored_plays.py`).
+  - Removing a stored held-out play's content takes its id too, and the names it was queued under
+    (`scripts/dev/withhold_stored_plays.py`).
   - Restoring a backup from before that removal brings the content back, so the restore procedure removes it again.
 - **A restored database refuses the other services' roles** (`docs/ops/database_restore.md` §4). A new database lets every
   role connect, the integration tests' included, and the procedure didn't take that away again.
