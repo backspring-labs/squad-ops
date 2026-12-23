@@ -36,7 +36,7 @@ and lose nothing when something is interrupted.
 | The deploy route (#3532) and the worker's lifecycle (#3533), which the plan puts before B | The lanes | Designed and approved, not built. B's product needs no Studio worker |
 | **A goal set of about 20 items,** none of them delivered already (#3613) | A lane writes the items as outcomes, with no method. The owner is shown them | **Drafted, not registered** (§2.1). The owner hasn't been shown it yet |
 | **A held-out suite with at least one scenario for each item** | §7, choice 3. The owner approves it by its digest | **Not written.** The product's approved suite has 9 scenarios, from 2026-10-29 |
-| **A rehearsal on a copy of the product:** two or three increments, with a held-out suite pinned and both of §4's interruptions | The operator, with lanes helping | **Not run.** No Campaign has pinned an approved web suite since 2026-11-10, and the evaluator moved to Node 24 on 2026-12-17 (#3632) |
+| **A rehearsal on a copy of the product:** three increments (their goals are drafted, §2.1), with a held-out suite pinned and both of §4's interruptions | The operator, with lanes helping | **Not run.** No Campaign has pinned an approved web suite since 2026-11-10, and the evaluator moved to Node 24 on 2026-12-17 (#3632) |
 | The Node a product's build and tests run on (#3631) is moved before the rehearsal, or stays as it is until B has ended | The Spark lane | Open. Recommended before (§7, choice 6) |
 | #2997 and #2782, read on the revision B runs on | The Spark lane | Both closed on 2026-12-12 |
 | The operator's supervising program keeps what it needs across a restart | The operator's side | Its coordination record is durable. A restart recovers except while a review call is out (reported, below) |
@@ -53,9 +53,21 @@ through B. Each change alters what its reviewers see or when it pauses a Campaig
 | §4's second interruption, at any moment | Stopped before a review call, the program goes on and rules. Stopped while one of the two calls is out, it never repeats it, and after 15 minutes it pauses the Campaign for the owner |
 | §4's first interruption, at any moment | The program looks at the Campaign every 30 seconds. If the runtime goes away in the middle of a look, it pauses the Campaign once the runtime is back. That takes an unlucky moment |
 
-**Why about 20 items.** A Campaign ends when it meets its target or finishes its backlog. A real squad has taken about
-half an hour for each accepted increment of a web product, so eight hours takes about 15 of them. At the fastest pace
-recorded on a registered one, six in 2.4 hours, 20 items still take eight.
+**Why about 20 items.** A Campaign ends when it meets its target or finishes its backlog. The longest Campaign of a real
+squad on this product accepted ten increments, at 28 minutes each. Evaluating one takes about nine seconds more for each
+criterion accepted before it: 77 seconds at the first of the ten, 481 at the last. With that growth eight hours takes
+about 15 items, and the twentieth ends after about ten and a half. At the fastest pace recorded on a registered product,
+six in 2.4 hours, 20 items still take eight.
+
+**Twenty items fit the model's window.** The test author's prompt is the one that grows. It reached 39,135 tokens of
+65,536 at the tenth increment, on the revision of that day. Since #3182 it shows about 99,000 characters of the product
+at most, however many tests there are: tried on that Campaign's last tree with three times its tests.
+
+**A package registry that doesn't answer can end the attempt** (#3740). Each criterion's run installs the product from the
+network. The install failed in 4 of the 764 runs recorded on this product, all in one evaluation. The Campaign then
+repaired a change with nothing wrong, in ten minutes. An outage that outlasts that repair escalates to the owner. #3740
+would bring an evaluation's installs from about a hundred to two. It is recommended for after exercises B and C, because
+it changes how acceptance's evidence is made. The rehearsal says whether the network holds for a window.
 
 ### 2.1 The goals, first draft
 
@@ -79,8 +91,11 @@ repository and the owner is shown them there. This draft's digest is
   that suite should pass.
 - **Seven of the 20 aren't new.** Earlier Campaigns on this product were asked for them, and none of that work is on the
   baseline. B reads whether a Campaign runs unattended, and not whether a squad can do something for the first time.
-- **What the draft doesn't show** is how hard the items are for a squad. The rehearsal uses two or three that aren't
-  among them.
+- **What the draft doesn't show** is how hard the items are for a squad. The rehearsal uses three that aren't among
+  them. They are drafted by the same rules: three items, five sentences, none held by the baseline today, all five met by
+  a private build. Their digest is `2231f4c339267bbbc612c984b6d1bbc533e5820ad3d56129aa22e43374a49844`.
+- **Each digest** is the SHA-256 of the goal set as SquadOps reads it (`parse_goal_set(…).to_document()`), written as
+  JSON with sorted keys and no spaces. So a comment in the file or its layout doesn't change it.
 
 ## 3. The Campaign
 
@@ -118,6 +133,13 @@ condition below, acts once, and writes what it did. Nobody is told the time.
 
 An interruption whose condition never comes isn't exercised, and the attempt doesn't pass without both.
 
+**The first one's script is written:** `scripts/dev/campaign_recovery_diagnostics.py next:<project> restart-squad:1-6`.
+- It is armed for the Project's next Campaign before that exists, and counts the hours from the Campaign's start.
+- It restarts the runtime and the six agents at once. It prints its moment only after it has acted.
+- Its record says whether the interrupted run was taken up and completed, whether any task it had finished was asked for
+  again, and whether every service came back healthy on the image it had.
+- It has been tried on a stand-in Campaign, and on no live one. The rehearsal is its first.
+
 ## 5. The readings
 
 | # | Reading | Passes when | Read from |
@@ -140,15 +162,15 @@ next attempt says what changed.
 | Hours in which a run was going, for each accepted increment | The scorecard's bound for a web product: 1.3 as approved, 1.1 as recommended (the matrix's §7.2). **Two accepted increments in eight hours pass reading 2 and miss this bound.** Seven are inside 1.3 hours each, eight inside 1.1 |
 | The time from a submission to its ruling | Nine in ten inside 5 minutes, none overdue |
 | The squad's tokens and the operator's own consumption, for each accepted increment | The first bound can be set from this |
-| Ordinary use of the shared engine: one short chat turn each half hour with an agent that takes messages, by a script armed before the window | Every turn is answered. Each one's time is listed, with no bound yet |
+| Ordinary use of the shared engine: one short chat turn each half hour with an agent that takes messages, by `scripts/dev/chat_turns.py`, armed before the window | Every turn is answered. Each one's time is listed, with no bound yet. A turn that finds the runtime down, as the first interruption makes it, is asked again when it is back, and says so. On today's deploy no chat turn can be answered (#3680), and one that fails reads as an answer (#3737). B needs both fixes deployed |
 
 ## 6. Planned assistance, named now
 
 1. **The deploy and its verification,** before the attempt. By the operator's own route, if #3532 has shipped it.
 2. **The goal set and the held-out suite,** before the attempt.
 3. **The rehearsal,** before the attempt.
-4. **The scripts of §4's first interruption and of the chat turns,** armed before the window. Both are tried in the
-   rehearsal.
+4. **The scripts of §4's first interruption and of the chat turns,** armed before the window. Both are written, and are
+   tried in the rehearsal.
 5. **The opening checks:** the box quiet, the engine loaded, the product's baseline accepted.
 
 ## 7. What the owner is asked to adopt with this file
