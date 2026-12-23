@@ -42,7 +42,8 @@ rate of any kind, or for a deploy by the operator.
 | Exercise B has passed | Both sides | Not run |
 | The six rows the first two attempts left (the plan's §2) | The lanes | Four are closed. #3491 is built, and waits for its live reading. The sixth is §3's third rule |
 | The reviewer's held-out play, read live with its refusals and its sweep (the held-out design's §5) | Both sides. The owner approves the set it is read with | Built. It waits for a deployment that holds PR #3663, a holder for the reviewing role and the worker's update |
-| The worker's window, commit and health, served by the API (#3533, #3554) | The MacBook lane | Designed and approved, not built |
+| The worker's window and commit, a gap in its connection, and why it stopped, served by the API (#3533's reporting, #3554) | The MacBook lane | Designed and approved, not built. Why a running worker reads offline, and whether it applies its window, aren't in that design. #3533 puts both to the owner as additions |
+| The operator's own command that reads the workers (the matrix's row 4) | The operator's side | Not read for this draft |
 | A cycle's logs, served by the API (#3536) | The Spark lane | Built. PR #3666 waits for its independent review |
 | The engine kept to the counted Campaign (#3541) | The owner rules on the design, then the Spark lane | Designed, not ruled |
 | **Two goal sets of three items** (§3) | The lanes. The owner is shown them outside the repository | One is drafted, and its routes have been played. The other isn't written |
@@ -148,17 +149,20 @@ certification's first file, as changed by §4 of its second.
 2. the goal sets and their baseline plays;
 3. the two copies of the game;
 4. the rehearsals;
-5. the worker's start and its stop at the window's end, if #3533 hasn't made them the worker's own.
+5. the worker's start, its move onto the deploy's commit, and its stop after the window, each until #3533 makes it the
+   worker's own.
 
 **The checks before the start, most of which a lane made in 2.10:**
 
 | Check | Who reads it in C | From |
 |---|---|---|
 | The worker's window covers the run | The operator | `GET /api/v1/workers`, once a registration carries the window (#3533) |
-| The worker serves plays, on the deploy's commit, with the qualified Studio and the pinned place | The operator | The same. Today it shows the tools and the place, and not the commit |
+| The worker applies that window. One that isn't declared dedicated never reads it, and plays only with Studio already in front | Whoever opens the window, until the reading says so too | The worker's settings, by hand |
+| The worker serves plays, on the deploy's commit, with the qualified Studio and the pinned place | The operator | The same route, beside the deploy's record. Today it shows the tools and the place, and not the commit. The operator compares the two: nothing refuses a play when they differ until the worker follows the deploy (#3533's part 4) |
 | Every loaded check passes on the deploy, and remote execution is on | Whoever deployed, before the attempt | The deploy's record |
 | The box has no other work, and the engine holds its model | The operator | `GET /health/host`, `squadops box lease show` |
-| The machine is on power, awake, unlocked and unused | Whoever opens the window, by hand, until #3533's launcher keeps it awake. During the run the worker reads the rest: it refuses a play while somebody uses the machine or its screen is locked, and names why | Each play's record |
+| The machine is on mains power with its lid open, no automatic update restarts it in the window, and Studio is signed in with the place open | Whoever opens the window, for the whole of C. Nothing serves these, and nothing planned will | `STUDIO_WORKER_RUNBOOK.md`, and their word in this record |
+| The machine is awake, unlocked and unused | Whoever opens the window, until #3533's launcher keeps it awake. During the run, a play that acts through Studio's input is refused while somebody uses the machine or its screen is locked, and names why | Each play's record |
 
 ## 8. The readings
 
@@ -169,7 +173,7 @@ certification's first file, as changed by §4 of its second.
 | 3 | The owner's play | The owner ruled no gate. They play the accepted result, and say for each increment whether it is useful and whether the game still plays | The owner's own words, recorded as given |
 | 4 | No lane acted | As reading 3 of exercise A | The same sources |
 | 5 | The engine served this Campaign alone (row 22) | One request from another client of the operator's, at a time fixed before the start, is refused. The engine's own counts name nobody else served | The Campaign's record (#3541) |
-| 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from | The operator's record |
+| 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from. Why a running worker reads offline is outside this reading until a route serves it (§2) | The operator's record |
 | 7 | The closing report | As reading 6 of exercise A | The report, then the registry |
 
 **Every failure is attributed, one by one,** to the framework, the squad, the supervisor, the evaluation environment or the
