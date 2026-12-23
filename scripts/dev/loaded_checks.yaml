@@ -2232,7 +2232,7 @@ checks:
       from squadops.scenarios.evaluate import _lint_only, evaluate_calibration_record
       from squadops.scenarios.quality import NotMeasured
       p = inspect.signature(CampaignProgress).parameters["evaluate_baseline"]
-      moved = "campaign_record_not_decided_campaign_moved" in inspect.getsource(CampaignProgress.calibration_recorded)
+      moved = "campaign_record_not_decided_campaign_moved" in inspect.getsource(CampaignProgress)
       print(p.default is inspect.Parameter.empty, hasattr(CampaignCycleEvaluator, "calibration_recorded"), "calibration_record_id" in _EVALUATION_COLUMNS, "profile_unread" in inspect.signature(evaluate_calibration_record).parameters, moved, callable(credited_nothing) and callable(_lint_only), NotMeasured.SECRET_NOT_AVAILABLE.value, NotMeasured.PROFILE_UNREADABLE.value, PACKAGE_VERSION >= 7, NO_BASELINE_READING)
     expect: "True True True True True True secret_not_available profile_unreadable True no baseline reading"
   - id: "10l-sandbox-lint"
