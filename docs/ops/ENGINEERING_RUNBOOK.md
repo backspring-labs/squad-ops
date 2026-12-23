@@ -326,7 +326,7 @@ were folded into sections 2 and 4 to 7 from its list on #3537.
 | kind of note | where it is now |
 |---|---|
 | Engineering rules a lane learned from a failed run | sections 1, 4, 5, 6, 7 and 10 above, each stated once |
-| How to run the box, a Campaign and a diagnosis | `CAMPAIGN_RUNBOOK.md`, `NIGHT_TRIAGE_RUNBOOK.md`, `evidence_sources.md`, `host_reboot.md`, `database_restore.md`, `inference_engine.md` |
+| How to run the box, a Campaign and a diagnosis | `CAMPAIGN_RUNBOOK.md`, `NIGHT_TRIAGE_RUNBOOK.md`, `evidence_sources.md`, `host_reboot.md`, `database_restore.md`, `inference_engine.md`, `HELD_OUT_REVIEW_RUNBOOK.md` |
 | Credentials: where each lives and who renews it | `credential_rotation.md`, `credential_lifetimes.md` |
 | The state of a release line, its grants and its open items | the release plans and cut records under `docs/plans/`, and the issues |
 | The owner's rulings | the SIP section or the plan that records each, with its date |
