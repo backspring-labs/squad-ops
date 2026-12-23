@@ -217,7 +217,7 @@ attempt and is filed as a security defect.
 
 | # | Part | Where SquadOps serves it |
 |---|---|---|
-| 1 | The Campaign's id, its definition's sha256, and both repositories' revisions | The creation row of `GET /api/v1/campaigns/{id}/control-log` holds the file's sha256. `GET /health/agents` holds the deployed revision |
+| 1 | The Campaign's id, its definition's two digests, and both repositories' revisions | The creation row of `GET /api/v1/campaigns/{id}/control-log` holds the operator's own digest, under a path that names the approval. §11 holds the file's sha256. `GET /health/agents` holds the deployed revision |
 | 2 | Its ending, and the reason | `GET /api/v1/campaigns/{id}`, and the control log's last rows |
 | 3 | Every proposal version: its ruling, the reason, and how long it waited | `…/ledger`: when each was submitted, and its ruling with the time |
 | 4 | Every cycle: its kind, its ending and its verdict | `…/ledger`, under the version it carried. A cycle that ended before it proposed is in the digest (`…/package`) |
@@ -286,7 +286,11 @@ of the product's is written here or in the record.
 | The lane that watches | |
 
 **Why two digests of each definition.** The operator's own covers its review allowance too, which SquadOps isn't sent,
-in a form of its own (reported). A lane can recompute only the file's, and the creation row holds that one.
+in a form of its own (reported). Its launcher sends that one, and the creation row holds it. The row's field is meant
+for the file's own sha256 (#1954), and no record of either side holds that. A lane can recompute only the file's, so
+this table records it when the owner approves the definition. Until the launcher sends the file's own, `provenance.yaml`
+reads `recorded_reconciles: false` for this Campaign, and that is no finding. Sending it is a change on the operator's
+side, and the owner's to approve there.
 
 ## 12. Amendments
 
