@@ -206,7 +206,7 @@ or SIP last named. `…/` is `docs/plans/verification-sets/`.
 - **#3499** Output budgets per task type, derived from measured calls. 94 of 2,727 stored calls ended at their budget. A stored call now carries its budget and how it ended; the budgets wait for calls that weren't cut off.
 - **#3625** A plan-review prompt change can't be replayed: the lead's review is not a captured task type.
 - **#3536** What a diagnosis needs is readable without a shell. The prompt a model was given has no route (`docs/ops/evidence_sources.md`, section 3). **#3532** An approved revision is deployed and rolled back by an authorized route. Its record would name the model and the engine.
-- One of the four inputs of Autonomous Outcome Reliability is never read, so no Campaign can count as reliable (`aor.py:31-32, 86`). The increment scorecard doesn't split waiting (`scorecard.py:12-16`).
+- One of the four inputs of Autonomous Outcome Reliability is never read, so no Campaign can count as reliable (`aor.py:31-32, 86`). The increment scorecard tells the wait for a ruling from the rest since #3356, and doesn't split the rest.
 
 **The engine (open issues, ledger rows and code):**
 - **#3541** A counted Campaign's resources are isolated by something that enforces it. Nothing keeps another client off the engine. A design of 2026-12-22 waits for the owner's approval.

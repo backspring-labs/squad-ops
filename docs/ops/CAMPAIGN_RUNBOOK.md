@@ -533,7 +533,7 @@ What the supervisor (the operator, or whoever holds the seat, §24al) does alone
 | add goal-set candidates; promote or drop one, or split a backlog item, within a Campaign the owner has granted (`campaigns:supervise`; a promotion appends) | granting a Campaign's goal-set curation (`campaigns delegate`; `campaigns:control`, the admin role alone), and any reorder of the backlog |
 | file findings; fix them on branches; merge on full green, reading main's run | an unexplained red on main |
 | rebuild between campaigns, verifying the new code is loaded | a fix needed while a counted set is open: it voids the set |
-| run the reference scenario and the recovery diagnostics outside a counted set | anything touching security, and any public Release (tag, Release notes, records upload) |
+| run the reference scenario, and the recovery diagnostics from a shell on the box, outside a counted set | anything touching security, and any public Release (tag, Release notes, records upload) |
 | triage from records, which never loads the box | |
 
 **During a counted set nothing merges and nothing rebuilds** (2.0 pre-registration §7). Findings

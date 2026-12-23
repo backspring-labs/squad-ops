@@ -297,19 +297,13 @@ def check_system_dep(dep: SystemDep) -> CheckResult:
             auto_fixable=dep.install in ("brew", "apt"),
         )
     try:
-        subprocess.run(
+        ran = subprocess.run(
             dep.check,
             shell=True,
             capture_output=True,
+            text=True,
+            errors="replace",
             timeout=10,
-        )
-        # exit code 0 = pass; non-zero also accepted for some tools
-        # (e.g. nvidia-smi returns version info regardless of exit code)
-        return CheckResult(
-            name=f"tool:{dep.name}",
-            category="tools",
-            passed=True,
-            message=f"{dep.name} found",
         )
     except subprocess.TimeoutExpired:
         return CheckResult(
@@ -328,6 +322,25 @@ def check_system_dep(dep: SystemDep) -> CheckResult:
             message=f"{dep.name}: check failed ({exc})",
             fix_command=_fix_for_dep(dep),
         )
+    if ran.returncode != 0:
+        # The command has to answer. Its first word on PATH isn't enough: with docker installed and
+        # no Compose, `docker compose version` read as "docker-compose found" (#3707).
+        said = (ran.stderr or ran.stdout).strip().splitlines()
+        return CheckResult(
+            name=f"tool:{dep.name}",
+            category="tools",
+            passed=False,
+            message=f"{dep.name}: '{dep.check}' failed (exit {ran.returncode})",
+            detail=said[0] if said else None,
+            fix_command=_fix_for_dep(dep),
+            auto_fixable=dep.install in ("brew", "apt"),
+        )
+    return CheckResult(
+        name=f"tool:{dep.name}",
+        category="tools",
+        passed=True,
+        message=f"{dep.name} found",
+    )
 
 
 def _fix_for_dep(dep: SystemDep) -> str:

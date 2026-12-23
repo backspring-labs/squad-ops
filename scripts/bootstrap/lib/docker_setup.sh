@@ -22,6 +22,13 @@ set_env_value() {
     fi
 }
 
+# Whether this machine has what the credentials step reads with: docker, and a python3 with
+# datetime.UTC, which came with 3.11. A dry run installs neither, and a clean machine has no docker
+# and may have an older python3 (macOS 3.9, Ubuntu 22.04 3.10) or none (#3707).
+_credentials_can_be_read() {
+    check_command docker && python3 -c 'from datetime import UTC' &>/dev/null
+}
+
 # Ensure .env and .env.console exist for Docker Compose.
 # Copies .env from .env.example, then generates the deploy's credentials into it (#2006).
 # Generates .env.console from console lock file if missing.
@@ -79,7 +86,9 @@ ensure_env_file() {
     # #2006: the deploy's own credentials into .env, and secrets/ derived from it. Never
     # .env.example's values: it holds placeholders, and its old values were the same on
     # every deploy.
-    if [[ -f "$env_file" || "${DRY_RUN:-0}" == "1" ]]; then
+    if [[ "${DRY_RUN:-0}" == "1" ]] && ! _credentials_can_be_read; then
+        info "[dry-run] write the deploy's credentials into .env and secrets/ (listing them needs Docker and Python 3.11, and this machine doesn't have both yet)"
+    elif [[ -f "$env_file" || "${DRY_RUN:-0}" == "1" ]]; then
         if ensure_deploy_credentials; then
             success "Deploy credentials in .env and secrets/"
         else
@@ -201,7 +210,8 @@ start_docker_services() {
         return 2
     fi
 
-    if ! check_command docker; then
+    # A dry run has only said that it would install it.
+    if [[ "${DRY_RUN:-0}" != "1" ]] && ! check_command docker; then
         error "Docker not found — install Docker first"
         return 1
     fi

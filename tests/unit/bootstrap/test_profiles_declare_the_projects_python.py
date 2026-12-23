@@ -29,7 +29,9 @@ REPO = Path(__file__).resolve().parents[3]
 PROFILES = list_bootstrap_profiles()
 
 _Interpreter = namedtuple("_Interpreter", "major minor micro")
-_SETS_UP = re.compile(r'^\s*setup_(?:pyenv|system_python) "(\d+\.\d+)"', re.MULTILINE)
+_SETS_UP = re.compile(
+    r'^\s*(?:required_step "[^"]*" )?setup_(?:pyenv|system_python) "(\d+\.\d+)"', re.MULTILINE
+)
 _VENV_FIX = re.compile(r"python(\d+\.\d+) -m venv \.venv && \.venv/bin/pip install -e \.")
 
 
