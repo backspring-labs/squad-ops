@@ -29,7 +29,6 @@ from uuid import uuid4
 from squadops.cycles.check_registry import checks_a_run_can_subject
 from squadops.cycles.failure_attribution import TerminalKind
 from squadops.cycles.flow_runs import end_open_flow_runs
-from squadops.cycles.llm_usage import RunUsage
 from squadops.cycles.models import (
     ArtifactNotFoundError,
     ArtifactRef,
@@ -38,7 +37,7 @@ from squadops.cycles.models import (
 )
 from squadops.cycles.naming import flow_run_name
 from squadops.cycles.replay import REPLAY_COMPATIBILITY_ELEMENTS, parse_replay_declaration
-from squadops.cycles.run_loop_summary import RunLoopSummary, RunTerminalDecision
+from squadops.cycles.run_loop_summary import RunFacts, RunLoopSummary, RunTerminalDecision
 from squadops.cycles.run_report_builder import build_run_report
 from squadops.cycles.vault_reads import ArtifactUnavailable, unavailable_kind
 from squadops.cycles.verification_integrity import (
@@ -298,16 +297,15 @@ class RunCompletion:
         plan: list[TaskEnvelope] | None = None,
         ledger: RunLedger | None = None,
         contract: Any | None = None,
-        usage: RunUsage | None = None,
+        facts: RunFacts | None = None,
         terminal: RunTerminalDecision | None = None,
-        revision_forms: tuple[dict, ...] = (),
-        lint_findings: dict | None = None,
     ) -> None:
         """Close observability traces and generate run report.
 
-        ``usage`` is the run's LLM usage, summed where every dispatch returned (SIP-0108
-        §4.1); it is persisted as the run summary's row. ``None`` writes no row — a caller
-        that never accounted usage must not record a run as having used nothing.
+        ``facts`` is what the run's dispatches left, kept where every one returned (its LLM
+        usage, SIP-0108 §4.1, among them); it is persisted in the run summary's row. ``None``
+        writes no row — a caller that never accounted usage must not record a run as having
+        used nothing.
         ``terminal`` is how the run ended (``resolve_terminal_outcome``'s decision, or
         ``completed``), recorded on the same row.
 
@@ -356,20 +354,21 @@ class RunCompletion:
                 logger.warning("Verification summary persistence failed", exc_info=True)
             # SIP-0108 §4.1: the run summary, beside the verification summary and under the
             # same best-effort contract — persistence never changes the run's terminal status.
-            if usage is not None:
+            if facts is not None:
                 try:
                     await self._cycle_registry.record_run_loop_summary(
                         run_id,
                         RunLoopSummary(
                             run_id=run_id,
-                            usage=usage,
+                            usage=facts.usage,
                             refunded_rounds=ledger.refunded_rounds if ledger else (),
                             movements=ledger.movements if ledger else (),
                             terminal=terminal,
                             round_failures=ledger.round_failures if ledger else (),
                             absent_emissions=ledger.absent_emissions if ledger else (),
-                            revision_forms=tuple(revision_forms),
-                            lint_findings=lint_findings,
+                            revision_forms=facts.revision_forms,
+                            lint_findings=facts.lint_findings,
+                            task_times=facts.task_times,
                             path_overrides=ledger.path_overrides if ledger else (),
                         ),
                     )

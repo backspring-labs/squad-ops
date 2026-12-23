@@ -20,6 +20,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   running now and since when are at the top. `GET /api/v1/campaigns/{campaign}/model-use` gives the calls and tokens of
   every cycle the Campaign launched, by task type and by cycle. It is the sum the Campaign's token budget acts on, and
   it names each run it has no record of.
+- **Time spent waiting is told from time spent working** (#3356, SIP-0109 §24fh).
+  - *A Campaign:* the digest's scorecard gives how much of each increment's waiting was for a ruling. The evidence
+    package is version 10, and holds how long each gate waited after its run ended.
+  - *A run:* its summary holds its tasks' time added up, and end to end. The two differ when tasks ran side by side. The
+    cycle's assessment gives both by run.
+  - *A model call:* its time to first token, and how much of that it waited for the engine. Both are in the metrics,
+    LangFuse and the model-calls dashboard, which also names the deploy's engine, recipe and lanes.
 - **A held-out play set is registered by digest and approved for one Campaign** (#3535, SIP-0113 §10ai).
   `squadops scenarios plays register`, `approve`, `list` and `ruled`, over `/api/v1/scenario-play-sets`. The scenarios
   are never sent. The owner's approval is of the files they give the command, names one Campaign of one exercise, and

@@ -28,6 +28,7 @@ _SUBSYSTEMS = (
     "_resume_campaigns",
     "_sweep_campaigns",
     "_reconcile_memory",
+    "_report_engine",
 )
 
 

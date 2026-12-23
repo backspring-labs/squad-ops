@@ -37,7 +37,7 @@ EXECUTOR = (
 #: The executor's code lines. When the ratchet landed (2026-12-10, main ``54d908e6``) the file was
 #: 6,114 lines by ``wc -l``, with 97 methods on the executor class. Lower it when code leaves.
 #: It is never raised: a change that needs more code here moves a concern out first.
-BOUND = 4059
+BOUND = 4057
 
 _NOT_CODE = frozenset(
     {

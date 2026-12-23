@@ -44,7 +44,7 @@ from squadops.llm.exceptions import (
     LLMTimeoutError,
 )
 from squadops.llm.model_registry import get_model_spec
-from squadops.llm.models import ChatMessage, LLMRequest
+from squadops.llm.models import ChatMessage, LLMRequest, queue_seconds
 from tests.unit.llm.conformance import (
     TENSORFOLD_KEY,
     TENSORFOLD_MODELS,
@@ -327,8 +327,9 @@ async def _a_real_server(*, held_seconds: float):
 
 async def test_a_call_that_waits_for_a_lane_past_the_silence_limit_gets_its_answer():
     """#3695, SIP-0111 §9za. The engine runs two requests at a time and is shared, so a third waits,
-    and hears nothing until its turn. Bug caught: the call failed as "a silent server" while the
-    server was only busy, in a replay where three-minute answers held both lanes.
+    and hears nothing until its turn. Bugs caught: the call failed as "a silent server" while the
+    server was only busy, in a replay where three-minute answers held both lanes; and the wait
+    told as nothing, the clock stopped by the role frame that comes at once (#3356).
 
     Over a real socket, because a mock transport enforces no timeout: the limit that failed the
     live calls was httpx's own."""
@@ -337,6 +338,9 @@ async def test_a_call_that_waits_for_a_lane_past_the_silence_limit_gets_its_answ
         message = await adapter.chat_stream_with_usage(_MESSAGES)
 
     assert message.content == "the assembled answer"
+    waited = queue_seconds(message)
+    assert message.prompt_eval_seconds and waited is not None
+    assert waited >= 0.9 - message.prompt_eval_seconds
 
 
 @pytest.mark.parametrize(

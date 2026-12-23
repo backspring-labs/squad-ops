@@ -1674,10 +1674,10 @@ class CampaignProgress:
             launch=built,
         )
 
-    async def _run_records(self, cycle_id: str) -> tuple[tuple, tuple]:
+    async def _run_records(self, cycle_id: str) -> tuple[tuple, tuple, tuple]:
         """Each run's revision forms (#1710) and lint reading (#1937), from its persisted
-        summary, in run order."""
-        forms, lint = [], []
+        summary, and how long its gates waited (#3356), in run order."""
+        forms, lint, waits = [], [], []
         for run in sorted(await self._cycles.list_runs(cycle_id), key=lambda r: r.run_number):
             summary = await self._cycles.get_run_loop_summary(run.run_id)
             forms.append(
@@ -1694,7 +1694,18 @@ class CampaignProgress:
                     "findings": None if summary is None else summary.lint_findings,
                 }
             )
-        return tuple(forms), tuple(lint)
+            waits += [
+                {
+                    "run_id": run.run_id,
+                    "workload_type": run.workload_type,
+                    "gate_name": decision.gate_name,
+                    "waited_from": run.finished_at,
+                    "decided_at": decision.decided_at,
+                }
+                for decision in run.gate_decisions
+                if run.finished_at is not None and decision.decided_at > run.finished_at
+            ]
+        return tuple(forms), tuple(lint), tuple(waits)
 
     async def materialize_package(self, campaign_id: str) -> tuple[str, str, str]:
         """Store the campaign's evidence package and its digest (§14, #1710): a projection of
@@ -1712,7 +1723,7 @@ class CampaignProgress:
                 assessment = await self._assess(intent.cycle_id)
             except Exception as e:  # noqa: BLE001 — the package says what it could not read
                 assessment = {"unreadable": f"{type(e).__name__}: {e}"}
-            revision_forms, lint_findings = await self._run_records(intent.cycle_id)
+            revision_forms, lint_findings, gate_waits = await self._run_records(intent.cycle_id)
             records.append(
                 CycleRecords(
                     cycle_id=intent.cycle_id,
@@ -1721,6 +1732,7 @@ class CampaignProgress:
                     failure_records=await self._cycles.get_failure_records(intent.cycle_id),
                     revision_forms=revision_forms,
                     lint_findings=lint_findings,
+                    gate_waits=gate_waits,
                 )
             )
         doc = package(

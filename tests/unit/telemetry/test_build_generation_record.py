@@ -78,6 +78,23 @@ def test_each_record_gets_its_own_id():
     assert a.generation_id != b.generation_id
 
 
+@pytest.mark.parametrize(
+    ("prefill", "expected"),
+    [(4.0, (52_500.0, 48_500.0)), (None, (52_500.0, None))],
+    ids=["timed", "prefill-untimed"],
+)
+def test_the_first_token_and_the_wait_are_read_off_the_reply_in_milliseconds(prefill, expected):
+    """#3356. Bugs caught: seconds recorded beside a latency in milliseconds, or an engine that
+    times no prefill recorded as a call that never waited."""
+    usage = ChatMessage(
+        role="assistant", content="hi", first_token_seconds=52.5, prompt_eval_seconds=prefill
+    )
+
+    record = build_generation_record(model="m", prompt_text="p", response_text="hi", usage=usage)
+
+    assert (record.first_token_ms, record.queue_ms) == expected
+
+
 class TestReasoningTextIsCarried:
     """#410: the thinking text must survive from adapter to record.
 

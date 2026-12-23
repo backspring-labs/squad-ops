@@ -46,6 +46,7 @@ from typing import Any
 
 import httpx
 
+from adapters.llm.first_token import FirstToken
 from squadops.llm.exceptions import (
     LLMConnectionError,
     LLMContextOverflowError,
@@ -163,12 +164,14 @@ class _Reply:
     finish_reason: str | None = None
     timings: dict[str, Any] = field(default_factory=dict)
     usage: dict[str, Any] | None = None
+    #: Set again as the request is sent, after the checks that go before it (#3356).
+    first_token: FirstToken = field(default_factory=FirstToken)
 
     def partial(self) -> dict[str, str]:
         return {"content": "".join(self.content), "reasoning": "".join(self.reasoning)}
 
     def has_a_token(self) -> bool:
-        return bool(self.content) or any(self.reasoning)
+        return self.first_token.seconds is not None
 
     def fail(self, message: str) -> TensorFoldStreamError:
         return TensorFoldStreamError(
@@ -198,6 +201,7 @@ class _Reply:
             if thought is not None:
                 self.saw_reasoning = True
                 self.reasoning.append(thought)
+            self.first_token.saw(delta.get("content"), thought)
             if choice.get("finish_reason"):
                 self.finish_reason = choice["finish_reason"]
                 self.timings = frame.get("tensorfold") or {}
@@ -231,6 +235,7 @@ class _Reply:
             reasoning_tokens=details.get("reasoning_tokens"),
             reasoning_text="".join(self.reasoning) if self.saw_reasoning else None,
             prompt_eval_seconds=prefill if isinstance(prefill, int | float) else None,
+            first_token_seconds=self.first_token.seconds,
             termination=_TERMINATIONS.get(self.finish_reason or ""),
         )
 
@@ -518,6 +523,7 @@ class TensorFoldAdapter(LLMPort):
         except LLMConnectionError:
             before = -1
         accepted = done = False
+        reply.first_token = FirstToken()
         try:
             async with aclosing(await self._opened(payload)) as response:
                 if response.status_code != 200:
@@ -732,6 +738,7 @@ class TensorFoldAdapter(LLMPort):
             reasoning_tokens=message.reasoning_tokens,
             reasoning_text=message.reasoning_text,
             prompt_eval_seconds=message.prompt_eval_seconds,
+            first_token_seconds=message.first_token_seconds,
             termination=message.termination,
         )
 

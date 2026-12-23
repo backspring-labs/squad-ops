@@ -7,7 +7,8 @@ projection that may do no I/O, and unrecoverable once a rebuild wiped the logs.
 This row carries **usage** (:class:`~squadops.cycles.llm_usage.RunUsage`, accounted at
 ``_llm_call``), every **refunded correction round** with its reason, and the **correction
 movement sequence** — each failed task's round-over-round class, including the round a chain
-terminated on — the **structured terminal decision**: the kind of the run's final
+terminated on — how long its **tasks** took, added up and end to end (#3356) — the
+**structured terminal decision**: the kind of the run's final
 transition, with the termination reason, failure classification, task and refusing validators
 it was decided on, as values rather than the prose of ``failure_reason`` — each **round's failure**
 as the round saw it (the category and locus attribution composes, SIP-0108 §4.2), and each
@@ -28,6 +29,7 @@ from squadops.cycles.emission_integrity import EMISSION_FAILURE_KEY
 from squadops.cycles.failure_attribution import TerminalKind
 from squadops.cycles.failure_evidence import classify_failure_locus, derive_failure_category
 from squadops.cycles.llm_usage import RunUsage
+from squadops.cycles.task_times import TaskTimes
 from squadops.cycles.verification_normalize import row_is_blocking_failure
 
 #: The row's contract version. A reader names the version it read.
@@ -375,6 +377,16 @@ def _skill_stop(value: Any) -> dict[str, str] | None:
 
 
 @dataclass(frozen=True)
+class RunFacts:
+    """What the dispatches of one run left for its summary, each kept where its reply arrived."""
+
+    usage: RunUsage
+    task_times: TaskTimes
+    revision_forms: tuple[dict[str, Any], ...] = ()
+    lint_findings: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
 class RunLoopSummary:
     """One run's loop facts, as persisted at finalization."""
 
@@ -397,6 +409,8 @@ class RunLoopSummary:
     #: with that task. Evidence only: nothing that judges the run reads it. ``None`` when no qa
     #: task of the run recorded one, or on a row written before they were.
     lint_findings: dict[str, Any] | None = None
+    #: #3356: how long the run's tasks took. ``None`` on a row written before they were timed.
+    task_times: TaskTimes | None = None
     summary_version: int = RUN_LOOP_SUMMARY_VERSION
 
     def to_dict(self) -> dict[str, Any]:
@@ -422,6 +436,9 @@ class RunLoopSummary:
                 None if self.path_overrides is None else [o.to_dict() for o in self.path_overrides]
             ),
             "lint_findings": None if self.lint_findings is None else dict(self.lint_findings),
+            # Left out, not written as null, where there is none: a row from before it reads back
+            # unchanged, and so does the evidence identity computed over it.
+            **({} if self.task_times is None else {"task_times": self.task_times.to_dict()}),
         }
 
     @classmethod
@@ -461,6 +478,11 @@ class RunLoopSummary:
             lint_findings=(
                 dict(data["lint_findings"])
                 if isinstance(data.get("lint_findings"), Mapping)
+                else None
+            ),
+            task_times=(
+                TaskTimes.from_dict(data["task_times"])
+                if isinstance(data.get("task_times"), Mapping)
                 else None
             ),
             summary_version=int(data.get("summary_version") or RUN_LOOP_SUMMARY_VERSION),
