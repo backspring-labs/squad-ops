@@ -756,3 +756,6 @@ class SquadProfile:
     version: int
     agents: tuple[AgentProfileEntry, ...]
     created_at: datetime
+    #: When the registry last changed it. ``None`` for a profile that was never in one: the
+    #: file's, or one not stored yet. No part of its snapshot identity.
+    updated_at: datetime | None = None

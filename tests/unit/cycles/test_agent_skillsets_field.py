@@ -112,6 +112,7 @@ def test_the_postgres_row_carries_declared_skillsets_and_omits_an_empty_list():
         "version": profile.version,
         "agents": stored,
         "created_at": profile.created_at,
+        "updated_at": profile.created_at,
     }
     read_back = adapter._row_to_profile(row)
 
