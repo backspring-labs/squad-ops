@@ -1,0 +1,29 @@
+# #3488 (SIP-0079 §20): the analysis of a failed suite answers which side is wrong, and the repair follows it.
+checks:
+  - id: "3488-the-repair-follows-the-answer"
+    what: the runtime sends a failed suite's repair to the side the analysis answers is wrong, and to the developer when it answers neither
+    container: squadops-runtime-api
+    code: |
+      import logging
+      from squadops.cycles.task_plan import repair_steps_for
+      from squadops.execution.correction_repair import _locus_and_repair_target
+      logging.disable(logging.CRITICAL)
+      suite = "tests/test_runs.py"
+      evidence = {"validation_result": {"checks": [{"check": "tests_pass", "passed": False, "executed": True, "exit_code": 1}]}}
+      answers = [{"wrong_side": side, "implicated_files": [suite]} for side in ("tests", "application", "undetermined")]
+      loci = [_locus_and_repair_target("qa.test", evidence, {"expected_artifacts": [suite]}, a)[0] for a in answers]
+      print([str(step) for locus in loci for step, _role in repair_steps_for("qa.test", locus)])
+    expect: "['qa.test_repair', 'development.correction_repair', 'development.correction_repair']"
+  - id: "3488-the-analysis-is-asked"
+    what: the data agent's analysis of a failed suite is asked which side is wrong, and another task's failure isn't
+    container: squadops-data
+    code: |
+      import asyncio
+      from adapters.prompts.factory import DEFAULT_TEMPLATES_PATH, create_prompt_asset_source
+      from squadops.capabilities.handlers.impl.analyze_failure import DataAnalyzeFailureHandler
+      from squadops.prompts.renderer import RequestTemplateRenderer
+      renderer = RequestTemplateRenderer(asset_source=create_prompt_asset_source(provider="filesystem", templates_path=DEFAULT_TEMPLATES_PATH))
+      failed = {"validation_result": {"checks": [{"check": "tests_pass", "passed": False}]}}
+      asked = [asyncio.run(DataAnalyzeFailureHandler._suite_section(renderer, {**failed, "failed_task_type": t})) for t in ("qa.test", "development.develop")]
+      print(['"wrong_side"' in text for text in asked])
+    expect: "[True, False]"

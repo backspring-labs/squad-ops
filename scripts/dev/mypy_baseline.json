@@ -115,7 +115,6 @@
 "src/squadops/cycles/acceptance_checks.py\tvar-annotated\tNeed type annotation for \"declared\" (hint: \"declared: set[<type>] = ...\")": 1,
 "src/squadops/cycles/failure_evidence.py\targ-type\tArgument 1 to \"append\" of \"list\" has incompatible type \"str | None\"; expected \"str\"": 2,
 "src/squadops/cycles/failure_evidence.py\targ-type\tArgument 1 to \"get\" of \"dict\" has incompatible type \"str | None\"; expected \"str\"": 1,
-"src/squadops/cycles/failure_evidence.py\tassignment\tIncompatible types in assignment (expression has type \"list[str]\", variable has type \"list[str | None]\")": 1,
 "src/squadops/cycles/failure_evidence.py\tindex\tInvalid index type \"str | None\" for \"dict[str, list[str]]\"; expected type \"str\"": 1,
 "src/squadops/cycles/failure_evidence.py\toperator\tUnsupported right operand type for in (\"str | None\")": 1,
 "src/squadops/cycles/failure_evidence.py\tunion-attr\tItem \"None\" of \"str | None\" has no attribute \"rsplit\"": 1,

@@ -28,7 +28,12 @@ from squadops.capabilities.handlers.impl._json_extraction import (
     JSONExtractionError,
     extract_object_with_reask,
 )
-from squadops.cycles.failure_evidence import candidate_source_blocks
+from squadops.cycles.failure_evidence import (
+    WRONG_SIDES,
+    WrongSide,
+    candidate_source_blocks,
+    suite_failed,
+)
 from squadops.cycles.task_outcome import FailureClassification, TaskOutcome
 from squadops.llm.exceptions import LLMError
 from squadops.llm.models import ChatMessage
@@ -71,6 +76,19 @@ class FailureAnalysis(BaseModel):
     #: malformed ruling is dropped, never a reason to reject the analysis, which would send
     #: the round to NEEDS_REPLAN for want of an answer that was only ever optional.
     dispute_rulings: list[dict[str, Any]] = Field(default_factory=list)
+    #: #3488: which side of a failed suite is wrong, asked only of a suite. Lenient as a ruling
+    #: is: an answer outside the three is read as undetermined, never a reason to reject the
+    #: analysis.
+    wrong_side: str = WrongSide.UNDETERMINED
+
+    @field_validator("wrong_side", mode="before")
+    @classmethod
+    def wrong_side_is_one_of_the_three(cls, v: Any) -> str:
+        side = str(v or "").strip().lower()
+        if side in WRONG_SIDES:
+            return side
+        logger.warning("failure analysis: wrong_side %r is none of %s", v, WRONG_SIDES)
+        return WrongSide.UNDETERMINED
 
     @field_validator("dispute_rulings", mode="before")
     @classmethod
@@ -153,19 +171,21 @@ class DataAnalyzeFailureHandler(_CycleTaskHandler):
         # SIP-0084: dual-path — use request renderer when available
         rendered = None
         renderer = getattr(context.ports, "request_renderer", None)
+        which_side = ""
         if renderer is not None:
             variables: dict[str, str] = {"prd": prd}
             if failure_evidence:
                 evidence_json = json.dumps(failure_evidence, indent=2)
                 variables["failure_evidence"] = f"\n\n## Failure Evidence\n\n{evidence_json}"
-            contested_section = await self._contested_section(renderer, failure_evidence)
-            if contested_section:
-                variables["contested_section"] = contested_section
-            candidate_section = await self._candidate_section(
-                renderer, inputs.get("candidate_sources")
-            )
-            if candidate_section:
-                variables["candidate_section"] = candidate_section
+            which_side = await self._suite_section(renderer, failure_evidence)
+            sections = {
+                "contested_section": await self._contested_section(renderer, failure_evidence),
+                "candidate_section": await self._candidate_section(
+                    renderer, inputs.get("candidate_sources")
+                ),
+                "suite_section": which_side,
+            }
+            variables.update({name: text for name, text in sections.items() if text})
             rendered = await renderer.render("request.data_analyze_failure", variables)
             user_prompt = rendered.content
         else:
@@ -278,6 +298,9 @@ class DataAnalyzeFailureHandler(_CycleTaskHandler):
             )
 
         analysis = analysis_model.model_dump()
+        if not which_side:
+            # The decision reads the whole analysis: an answer nobody asked for isn't in it.
+            del analysis["wrong_side"]
         duration_ms = (time.perf_counter() - start_time) * 1000
 
         # SIP-0084 §10: prompt provenance (Stage 2 only — no assembled prompt)
@@ -295,12 +318,11 @@ class DataAnalyzeFailureHandler(_CycleTaskHandler):
             "analysis_summary": analysis.get("analysis_summary", ""),
             "contributing_factors": analysis.get("contributing_factors", []),
             "implicated_files": analysis.get("implicated_files", []),
-            # SIP-0096 §17a: present only when the request asked (change 4 routes on it).
-            **(
-                {"dispute_rulings": analysis["dispute_rulings"]}
-                if analysis.get("dispute_rulings")
-                else {}
-            ),
+            # Present only when the request asked: SIP-0096 §17a change 4 routes on the rulings,
+            # and #3488's route on the wrong side.
+            **{
+                key: analysis[key] for key in ("dispute_rulings", "wrong_side") if analysis.get(key)
+            },
             "artifacts": [
                 {
                     "name": self._artifact_name,
@@ -335,6 +357,15 @@ class DataAnalyzeFailureHandler(_CycleTaskHandler):
         rendered = await renderer.render(
             "request.data_analyze_failure_contested_appendix", {"contested": "\n".join(lines)}
         )
+        return rendered.content
+
+    @staticmethod
+    async def _suite_section(renderer: Any, failure_evidence: Any) -> str:
+        """The question of which side is wrong (#3488), or "" for any failure but a suite's: only a
+        suite has two sides, its own and the application's."""
+        if not suite_failed(failure_evidence):
+            return ""
+        rendered = await renderer.render("request.data_analyze_failure_suite_appendix", {})
         return rendered.content
 
     @staticmethod

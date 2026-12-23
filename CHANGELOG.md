@@ -249,6 +249,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   run a skill stops names no backlog item, so the item read `pending` with nothing said. The decision's row now
   names the item the run was written for, and `squadops campaigns backlog` and its route show how many runs in a
   row were stopped and on what line. The item stays pending, and what a proposal is shown doesn't change.
+- **The analysis of a failed test suite says which side is wrong, and the repair follows it** (#3488, SIP-0079 §20).
+  It answers `tests`, `application` or `undetermined`. The route was read off the files it listed and the decision's
+  free labels, so a round labelled with the analyst's own role went to the developer. Of 107 stored rounds whose
+  analysis listed only the suite, 49 did, and six of those repairs changed a working application to suit a wrong test.
+  Asked again on 195 stored rounds, 37 change hands: 30 to the side at fault, five to the wrong one, and two can't be
+  told.
 - **The seeded rule-number fault is wrong only where the engine runs it** (#3491, SIP-0109 §24ez). The 2.10
   certification's seeded-defect rehearsal raised a rule's number outright; a headless criterion on the same number
   failed first, the line was repaired there, and no play ever read the seeded value. The fault now writes the
