@@ -94,7 +94,7 @@ async def test_a_cancelled_cycles_gate_takes_no_decision(already):
     if already is not None:
         await registry.record_gate_decision("run", _decision(decision=already))
     before = (await registry.get_run("run")).gate_decisions
-    await registry.cancel_cycle("cyc")
+    await registry.cancel_cycle("cyc", by="human:op")
 
     ahead = await _outcome(refuse_undecidable(registry, "run", _decision()))
     actual = await _outcome(registry.record_gate_decision("run", _decision()))

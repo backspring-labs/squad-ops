@@ -296,15 +296,15 @@ async def test_an_escalated_campaign_tells_the_owner_what_to_rule():
 
 
 @pytest.mark.parametrize(
-    ("detail", "how"),
+    ("detail", "said"),
     [
-        ("cancelled after run run_2 ended completed", "cancelled after run run_2 ended completed"),
-        (None, "while a run was running"),
+        ("cancelled by human:op during run run_2", "cancelled by human:op during run run_2"),
+        (None, "cancelled"),
     ],
 )
-async def test_an_escalation_on_a_cancelled_cycle_says_it_was_cancelled(detail, how):
-    """§24fg (#3568). Bug caught: the owner asked to read a table's row to learn that somebody
-    cancelled the cycle, which is what they need to know before they say what follows."""
+async def test_an_escalation_on_a_cancelled_cycle_says_who_cancelled_it(detail, said):
+    """§24fg (#3568). Bug caught: the owner asked to read a table's row to learn that a person
+    cancelled the cycle, and who, which is what they need before they say what follows."""
     registry = MemoryCampaignRegistry()
     await registry.create_campaign(
         campaign(CID), actor="o", actor_role="owner", reason="r", idempotency_key="c"
@@ -335,8 +335,8 @@ async def test_an_escalation_on_a_cancelled_cycle_says_it_was_cancelled(detail, 
     )
 
     assert (
-        "The campaign is escalated: its cycle `cyc_1` was cancelled, and not by the campaign "
-        f"({how}). Resume it naming an action, or abort it."
+        f"The campaign is escalated: its cycle `cyc_1` was {said}, and not by the campaign. "
+        "Resume it naming an action, or abort it."
     ) in text
 
 

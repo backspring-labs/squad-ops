@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 
 from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
+from squadops.cycles.gate_attribution import UNATTRIBUTED
 from squadops.cycles.models import (
     APPROVING_DECISIONS,
     Cycle,
@@ -232,8 +233,17 @@ def cancelled_cycle_refusal(cycle_id: str) -> str:
     return f"Cannot record gate decision: cycle {cycle_id} was cancelled, and nothing runs after it"
 
 
+def cancel_detail(by: str | None, last_run: Run, *, during: bool) -> str:
+    """Who cancelled a cycle and where in it, as its ending names them (#3568): during a run, or
+    after its last one had ended."""
+    where = f"during run {last_run.run_id}"
+    if not during:
+        where = f"after run {last_run.run_id} ended {last_run.status}"
+    return f"cancelled by {by or UNATTRIBUTED} {where}"
+
+
 def ending_owed_at_cancel(
-    cycle_id: str, runs: Sequence[Run], end: RecordedEnd | None
+    cycle_id: str, runs: Sequence[Run], end: RecordedEnd | None, *, by: str | None
 ) -> RecordedEnd | None:
     """The ending a cycle's cancel records (#3265, SIP-0109 §24ey), or ``None`` when it owes none.
 
@@ -262,7 +272,7 @@ def ending_owed_at_cancel(
         cycle_id,
         last.run_id,
         CycleStopReason.CYCLE_CANCELLED,
-        f"cancelled after run {last.run_id} ended {last.status}",
+        cancel_detail(by, last, during=False),
     )
 
 

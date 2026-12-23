@@ -42,6 +42,7 @@ from squadops.api.runtime.deps import (
 from squadops.comms.run_cancellation import control_queue, run_cancelled_notice
 from squadops.cycles.cycle_end import RecordedEnd
 from squadops.cycles.flow_runs import end_open_flow_runs
+from squadops.cycles.gate_attribution import compose_decided_by
 from squadops.cycles.lifecycle import TERMINAL_STATES, ending_owed_at_cancel
 from squadops.cycles.models import RunStatus
 from squadops.cycles.naming import flow_run_name
@@ -282,12 +283,12 @@ async def cancel_run_by_the_existing_path(
     )
 
 
-async def record_the_cancel_ending(registry, cycle_id: str, runs) -> RecordedEnd | None:
+async def record_the_cancel_ending(registry, cycle_id: str, runs, by: str) -> RecordedEnd | None:
     """Record ``cycle_cancelled`` when the cancel owes it (``ending_owed_at_cancel``, #3265).
     Returns what was recorded. A failure is logged and never blocks the cancel it serves; the
     cycle then reads ``cancelled`` with no ending, as before."""
     try:
-        owed = ending_owed_at_cancel(cycle_id, runs, await registry.get_cycle_end(cycle_id))
+        owed = ending_owed_at_cancel(cycle_id, runs, await registry.get_cycle_end(cycle_id), by=by)
         if owed is not None:
             await registry.record_cycle_end(owed)
             logger.info(
@@ -311,11 +312,13 @@ async def cancel_cycle_by_the_existing_path(
     in-flight runs, its focus leases and its open activities, telling its agents first.
 
     The one cancel path: the cycle route calls it, and so does a campaign's abort (SIP-0109
-    §12a: "the running cycle is cancelled by the existing path").
+    §12a: "the running cycle is cancelled by the existing path"). The cycle records who asked, the
+    caller of whichever route it was (#3568).
     """
 
     registry = get_cycle_registry(request)
-    await registry.cancel_cycle(cycle_id)
+    by = compose_decided_by(getattr(request.state, "identity", None))
+    await registry.cancel_cycle(cycle_id, by=by)
 
     # #3236: the cycle's remote operations are asked to stop, and nothing new is queued for it.
     # An abort left a claimed play to run to its end, and its result was taken as any other's.
@@ -347,7 +350,7 @@ async def cancel_cycle_by_the_existing_path(
 
     # #3265: a cycle cancelled between workloads ends no run, so its ending is recorded here,
     # before any run is cancelled below (a run still queued or running owes its own ending).
-    await record_the_cancel_ending(registry, cycle_id, runs)
+    await record_the_cancel_ending(registry, cycle_id, runs, by)
 
     # #529: `cancel_cycle` writes only the cycle's `cancelled` flag, so an
     # in-flight run stays `running` forever — a stale status, and one that

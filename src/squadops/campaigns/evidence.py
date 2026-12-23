@@ -659,10 +659,10 @@ def _escalation_question(last: dict) -> str:
             "action to retry it, or abort."
         )
     if binding.get("ending") == CycleEnding.CYCLE_CANCELLED:
-        how = binding.get("ending_detail") or "while a run was running"
+        cancelled = binding.get("ending_detail") or "cancelled"
         return (
-            f"The campaign is escalated: its cycle `{last['target']}` was cancelled, and not by "
-            f"the campaign ({how}). Resume it naming an action, or abort it."
+            f"The campaign is escalated: its cycle `{last['target']}` was {cancelled}, and not by "
+            "the campaign. Resume it naming an action, or abort it."
         )
     why = binding.get("unbuilt") or f"§10 row {binding.get('row')}"
     return f"The campaign is escalated ({why}). Resume it naming an action, or abort it."

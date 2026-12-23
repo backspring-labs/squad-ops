@@ -143,6 +143,7 @@ def _cycle_row(**overrides):
         "skillset_record": None,  # SIP-0116 §10, migration 2200
         "notes": None,
         "cancelled": False,
+        "cancelled_by": None,
     }
     base.update(overrides)
     return base
@@ -573,6 +574,7 @@ class TestPostgresCycleRegistry:
             {"status": "running", "cycle_id": "cyc_001"},  # run FOR UPDATE
             {
                 "cancelled": False,
+                "cancelled_by": None,
                 "task_flow_policy": {
                     "mode": "sequential",
                     "gates": [
@@ -616,6 +618,7 @@ class TestPostgresCycleRegistry:
             {"status": "running", "cycle_id": "cyc_001"},  # run FOR UPDATE
             {
                 "cancelled": False,
+                "cancelled_by": None,
                 "task_flow_policy": {
                     "mode": "sequential",
                     "gates": [
@@ -649,6 +652,7 @@ class TestPostgresCycleRegistry:
             {"status": "running", "cycle_id": "cyc_001"},  # run FOR UPDATE
             {
                 "cancelled": False,
+                "cancelled_by": None,
                 "task_flow_policy": {
                     "mode": "sequential",
                     "gates": [
@@ -678,6 +682,7 @@ class TestPostgresCycleRegistry:
             {"status": "running", "cycle_id": "cyc_001"},  # run FOR UPDATE
             {
                 "cancelled": False,
+                "cancelled_by": None,
                 "task_flow_policy": {
                     "mode": "sequential",
                     "gates": [

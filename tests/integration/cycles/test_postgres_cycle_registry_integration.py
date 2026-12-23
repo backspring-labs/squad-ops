@@ -196,12 +196,34 @@ class TestFullCycleCRUD:
         cycles = await registry.list_cycles(cycle.project_id)
         assert any(c.cycle_id == cycle.cycle_id for c in cycles)
 
-        await registry.cancel_cycle(cycle.cycle_id)
+        await registry.cancel_cycle(cycle.cycle_id, by="human:op")
 
         # Verify cancel blocks new runs
         run = _make_run(cycle.cycle_id)
         with pytest.raises(IllegalStateTransitionError):
             await registry.create_run(run)
+
+    async def test_who_cancelled_a_cycle_is_kept_from_its_first_cancel(self, registry):
+        """#3568, on migration 1055's column. A cycle cancelled before the column has nobody to
+        name, and a later cancel of it isn't who cancelled it."""
+        named, unnamed, live = (_make_cycle(), _make_cycle(), _make_cycle())
+        for cycle in (named, unnamed, live):
+            await registry.create_cycle(cycle)
+        async with registry._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE cycle_registry SET cancelled = TRUE WHERE cycle_id = $1", unnamed.cycle_id
+            )
+
+        await registry.cancel_cycle(named.cycle_id, by="human:op")
+        for cycle in (named, unnamed):
+            await registry.cancel_cycle(cycle.cycle_id, by="human:somebody-else")
+
+        stored = [await registry.get_cycle(c.cycle_id) for c in (named, unnamed, live)]
+        assert [(c.cancelled, c.cancelled_by) for c in stored] == [
+            (True, "human:op"),
+            (True, None),
+            (False, None),
+        ]
 
 
 class TestCodeLineageRoundTrip:
@@ -846,7 +868,7 @@ class TestGateDecisionFlow:
             decided_at=_NOW,
         )
         await registry.record_gate_decision(decided.run_id, approval)
-        await registry.cancel_cycle(cycle.cycle_id)
+        await registry.cancel_cycle(cycle.cycle_id, by="human:op")
 
         for run in (decided, waiting):
             with pytest.raises(RunTerminalError, match=f"cycle {cycle.cycle_id} was cancelled"):
@@ -1081,7 +1103,7 @@ class TestCancelCycleBlocksNewRuns:
     async def test_cancel_cycle_blocks_new_runs(self, registry):
         cycle = _make_cycle()
         await registry.create_cycle(cycle)
-        await registry.cancel_cycle(cycle.cycle_id)
+        await registry.cancel_cycle(cycle.cycle_id, by="human:op")
 
         run = _make_run(cycle.cycle_id)
         with pytest.raises(IllegalStateTransitionError):
@@ -1098,7 +1120,7 @@ class TestCancelRunIndependent:
         created = await registry.create_run(run)
 
         # Cancel the cycle
-        await registry.cancel_cycle(cycle.cycle_id)
+        await registry.cancel_cycle(cycle.cycle_id, by="human:op")
 
         # Cancel the existing run independently (should succeed)
         await registry.cancel_run(created.run_id)

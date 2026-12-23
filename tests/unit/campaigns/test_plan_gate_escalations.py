@@ -353,9 +353,9 @@ async def test_a_cancelled_cycles_escalation_ends_when_its_campaign_hears_the_ca
 
     campaigns, cycles, progress, _now, cycle_id = await _world()
     progress._assess = AsyncMock(return_value=_framing_summary(cycle_id))
-    await cycles.cancel_cycle(cycle_id)
+    await cycles.cancel_cycle(cycle_id, by="human:op")
     await cycles.record_cycle_end(
-        RecordedEnd(cycle_id, "run_f", CycleStopReason.CYCLE_CANCELLED, "cancelled after run_f")
+        RecordedEnd(cycle_id, "run_f", CycleStopReason.CYCLE_CANCELLED, "cancelled by human:op")
     )
 
     heard = await progress.rehear_ended([cycle_id])
@@ -365,7 +365,7 @@ async def test_a_cancelled_cycles_escalation_ends_when_its_campaign_hears_the_ca
     assert (heard, again) == ([cycle_id], [])
     assert _closings(log) == [("superseded", "squadops")]
     assert (log[-1].binding["row"], log[-1].binding["verdict"]) == (21, None)
-    assert log[-1].binding["ending_detail"] == "cancelled after run_f"
+    assert log[-1].binding["ending_detail"] == "cancelled by human:op"
     assert [e for e in log if e.operation is ControlOperation.PROMOTE] == []
     assert (await campaigns.get_campaign(CID)).state is S.ESCALATED
 

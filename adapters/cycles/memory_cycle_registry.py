@@ -51,7 +51,8 @@ class MemoryCycleRegistry(CycleRegistryPort):
         # Mutable internal records
         self._cycles: dict[str, dict] = {}
         self._runs: dict[str, dict] = {}
-        self._cancelled_cycles: set[str] = set()
+        #: Each cancelled cycle, and who cancelled it.
+        self._cancelled_cycles: dict[str, str] = {}
         self._pulse_verifications: dict[str, list[dict]] = {}
         self._verification_summaries: dict[str, RunVerificationSummary] = {}
         self._loop_summaries: dict[str, RunLoopSummary] = {}
@@ -132,10 +133,10 @@ class MemoryCycleRegistry(CycleRegistryPort):
         results.sort(key=lambda c: c.created_at, reverse=True)
         return results[offset : offset + limit]
 
-    async def cancel_cycle(self, cycle_id: str) -> None:
+    async def cancel_cycle(self, cycle_id: str, *, by: str) -> None:
         if cycle_id not in self._cycles:
             raise CycleNotFoundError(f"Cycle not found: {cycle_id}")
-        self._cancelled_cycles.add(cycle_id)
+        self._cancelled_cycles.setdefault(cycle_id, by)
 
     # --- Run CRUD ---
 
@@ -431,7 +432,8 @@ class MemoryCycleRegistry(CycleRegistryPort):
         # leave every reader of ``source_context.pinned_commit`` an AttributeError.
         if isinstance(d.get("source_context"), dict):
             d["source_context"] = ProjectSourceContext(**d["source_context"])
-        d["cancelled"] = d.get("cycle_id", data.get("cycle_id")) in self._cancelled_cycles
+        d["cancelled"] = data["cycle_id"] in self._cancelled_cycles
+        d["cancelled_by"] = self._cancelled_cycles.get(data["cycle_id"])
         return Cycle(**d)
 
     def _to_run(self, data: dict) -> Run:

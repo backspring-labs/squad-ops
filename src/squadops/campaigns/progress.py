@@ -1187,8 +1187,8 @@ class CampaignProgress:
     async def _ending_detail(self, cycle_id: str, ending: CycleEnding) -> str | None:
         """What the cycle's recorded ending names beyond its reason, for the endings that name
         something: the artifact a gate couldn't read (§24ei), the skill and line a run was
-        stopped on (§24ew), and the run a cancel between two workloads came after (§24fg). Read
-        from the record written before this campaign was told (§12a)."""
+        stopped on (§24ew), and who cancelled the cycle, and at which run (§24fg). Read from the
+        record written before this campaign was told (§12a)."""
         if ending not in _ENDINGS_THAT_NAME_SOMETHING:
             return None
         end = await self._cycles.get_cycle_end(cycle_id)

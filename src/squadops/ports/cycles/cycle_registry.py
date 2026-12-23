@@ -84,8 +84,11 @@ class CycleRegistryPort(ABC):
         """
 
     @abstractmethod
-    async def cancel_cycle(self, cycle_id: str) -> None:
-        """Mark a cycle as cancelled (no further runs permitted).
+    async def cancel_cycle(self, cycle_id: str, *, by: str) -> None:
+        """Mark a cycle as cancelled (no further runs permitted), and record who cancelled it.
+
+        ``by`` names them as a gate decision names who decided it (``gate_attribution``). The
+        first cancel's is kept: cancelling a cancelled cycle changes nothing.
 
         Raises:
             CycleNotFoundError: If the cycle_id is not found.

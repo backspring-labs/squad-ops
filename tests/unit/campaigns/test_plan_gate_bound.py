@@ -169,7 +169,7 @@ async def test_a_cancelled_cycles_plan_gate_is_owed_no_overdue_row():
     in the digest to answer a gate that takes no answer."""
     campaigns, cycles, progress, _now = await _world()
     [intent] = await campaigns.launch_intents(CID)
-    await cycles.cancel_cycle(intent.cycle_id)
+    await cycles.cancel_cycle(intent.cycle_id, by="human:op")
 
     assert await progress.sweep_ruling_bounds() == []
 

@@ -190,10 +190,12 @@ async def test_a_cycle_cancelled_at_a_gate_escalates_its_campaign_and_takes_no_r
         "action": "escalate",
         "ending": "cycle_cancelled",
         "verdict": None,
-        "ending_detail": f"cancelled after run {run.run_id} ended completed",
+        "ending_detail": f"cancelled by human:owner after run {run.run_id} ended completed",
     }
     end = await running.world.registry.get_cycle_end(run.cycle_id)
     assert end.stopped_because is CycleStopReason.CYCLE_CANCELLED
+    read = (await running.http.get(f"/api/v1/projects/{PROJECT}/cycles/{run.cycle_id}")).json()
+    assert (read["status"], read["cancelled_by"]) == ("cancelled", "human:owner")
     assert await running.launched() == [run.cycle_id]
     assert ruled.status_code == 409
     stored = await running.world.registry.get_run(run.run_id)
@@ -223,7 +225,11 @@ async def test_a_cycle_cancelled_during_a_run_escalates_as_cancelled(running):
     end = await running.world.registry.get_cycle_end(framed.cycle_id)
     assert cancelled == [200]
     assert (decision["row"], decision["ending"]) == (21, "cycle_cancelled")
-    assert end.stopped_because is CycleStopReason.RUN_CANCELLED
+    assert decision["ending_detail"] == f"cancelled by human:owner during run {end.last_run_id}"
+    assert (end.stopped_because, end.detail) == (
+        CycleStopReason.RUN_CANCELLED,
+        decision["ending_detail"],
+    )
     assert await running.launched() == [framed.cycle_id]
 
 
