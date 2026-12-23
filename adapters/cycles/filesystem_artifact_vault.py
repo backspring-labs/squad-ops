@@ -288,6 +288,11 @@ class FilesystemArtifactVault(ArtifactVaultPort):
     def _store(self, artifact: ArtifactRef, content: bytes) -> ArtifactRef:
         art_dir = self._artifact_dir_for_ref(artifact)
         content_path = self._contained_content_path(art_dir, artifact.filename)
+        rel_path = str(art_dir.relative_to(self._base_dir))
+        held = self._lookup(artifact.artifact_id)
+        if held not in (None, rel_path) and (self._base_dir / held / "metadata.json").exists():
+            # Every read is by id alone, so the second one stored would answer for the first.
+            raise ValueError(f"artifact id {artifact.artifact_id!r} already names {held}")
         art_dir.mkdir(parents=True, exist_ok=True)
 
         content_hash = hashlib.sha256(content).hexdigest()
@@ -307,7 +312,6 @@ class FilesystemArtifactVault(ArtifactVaultPort):
         meta_path = art_dir / "metadata.json"
         self._write_metadata(meta_path, updated)
 
-        rel_path = str(art_dir.relative_to(self._base_dir))
         self._update_index(artifact.artifact_id, rel_path)
         self._record_in_listing(art_dir)
 

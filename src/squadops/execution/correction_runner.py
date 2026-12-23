@@ -884,9 +884,7 @@ class CorrectionRunner:
                     x for x in (state.get("delta_artifact_id"), delta_artifact_id) if x
                 ),
             )
-            ref = await self._store_termination(
-                termination, envelope, cycle, run_id, correction_attempts, all_artifact_refs
-            )
+            ref = await self._store_termination(termination, cycle, run_id, all_artifact_refs)
             logger.warning(
                 "correction_terminated_plan_defect task=%s rounds=%d..%d candidate=%s "
                 "carried=%d cleared=%d added=%d signature=%s",
@@ -949,9 +947,7 @@ class CorrectionRunner:
             first_seen_round=correction_attempts,
             terminal_round=correction_attempts,
         )
-        ref = await self._store_termination(
-            termination, envelope, cycle, run_id, correction_attempts, all_artifact_refs
-        )
+        ref = await self._store_termination(termination, cycle, run_id, all_artifact_refs)
         raise _ExecutionError(
             f"reserved_for_required: correction ended at round {correction_attempts}, the run's "
             f"last attempt, which is held for a required check; this round failed only "
@@ -966,17 +962,17 @@ class CorrectionRunner:
     async def _store_termination(
         self,
         termination: CorrectionTermination,
-        envelope: TaskEnvelope,
         cycle: Cycle,
         run_id: str,
-        correction_attempts: int,
         all_artifact_refs: list[str],
     ) -> ArtifactRef:
         """Persist a typed termination as the run's ``correction_termination`` artifact —
         what wrap-up, replay, the assessment and the operator read (1.5 A4, SIP-0108 §4.1)."""
+        from uuid import uuid4
+
         content = json.dumps(termination.to_dict()).encode()
         ref = ArtifactRef(
-            artifact_id=f"term_{envelope.task_id[-8:]}_{correction_attempts:02d}",
+            artifact_id=f"term_{uuid4().hex[:12]}",
             project_id=cycle.project_id,
             artifact_type=CORRECTION_TERMINATION_ARTIFACT_TYPE,
             filename="correction_termination.json",
@@ -1056,9 +1052,7 @@ class CorrectionRunner:
             terminal_round=correction_attempts,
             contested_checks=tuple(confirmed),
         )
-        ref = await self._store_termination(
-            termination, envelope, cycle, run_id, correction_attempts, all_artifact_refs
-        )
+        ref = await self._store_termination(termination, cycle, run_id, all_artifact_refs)
         if ledger is not None:
             ledger.record_refunded_round(
                 RefundedRound(
