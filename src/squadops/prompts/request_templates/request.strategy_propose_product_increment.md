@@ -1,6 +1,6 @@
 ---
 template_id: request.strategy_propose_product_increment
-version: "7"
+version: "8"
 required_variables:
   - objective_statement
   - objective_measurement

@@ -2219,6 +2219,7 @@ that carries this finds no Campaign live.
 **The skill's text.** It works from the request's list where there is one, and from the item or the objective where
 there isn't. It shows how a guarding sentence is read beside a change, on its own invented example, and says that a
 sentence no check can read, among others that checks can, is a gap. Where no check reads any, it stops as before.
+The skillset is version 2, as §4.1 asks of a changed skill.
 
 **Read against every stored request that was taught the rule** (71, 2026-11-20 to 2026-12-08):
 
