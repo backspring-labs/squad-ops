@@ -1,7 +1,15 @@
 # 2.11 design: held-out evaluation kept apart, and a reviewer's held-out play
 
-**Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, on two acceptance conditions.
-Revision 7.**
+**Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, on two acceptance conditions, and its
+protected set approved at design level on 2026-12-22, after the outside review. Revision 8.**
+
+- **Revision 8** (2026-12-22) records that ruling and what has been done since. No approved row changes.
+  - The owner keeps three things as acceptance requirements: the tests of requests that arrive at the same moment, the
+    negative authorization tests, and the live leakage sweep. §5's order is kept: #3642's deployment, its verification,
+    the separation's checks, #3642's closing, and the final acceptance.
+  - **The first of those is done:** #3642's fix is deployed, and shown from another account and another machine (§5).
+  - **The eight stored plays are emptied** (§7), on the owner's approval of all eight.
+  - An id can no longer be made of words (§3; #3662).
 
 - **Revision 7** (2026-12-22) takes the two outside reviews of #3642's fix (#3650) into §5. No approved row changes.
   - #3642 stays open until two things are shown: both services answer with the credential, and refuse without it from
@@ -136,7 +144,7 @@ reading, 2026-12-10:
 | The played product's held-out drafts | A private directory on the box and a copy on the worker's host, both readable by a lane | Moved to the custodian. The two copies are removed by the owner's hand, and the handover record says so |
 | A held-out play's request, which carries the scenario | Not applicable: no such request goes through the runtime | Served under `scenarios:review` only. When the play settles, the stored request's scenario is replaced by its digest |
 | A held-out play's result: each assertion's expected and observed value | A lane's terminal, and a private record | The evidence store, behind `scenarios:review`, and purged at each release as page evidence is |
-| A held-out scenario's id | Appears in the worker's log | Kept opaque: an id says nothing of its steps |
+| A held-out scenario's id | Appears in the worker's log | Kept opaque: an id says nothing of its steps. A set with a word for an id is refused (#3662) |
 
 **Every other surface an implementing identity can reach shows a held-out play's existence, state and timing, and
 nothing of its content:**
@@ -316,7 +324,8 @@ Nothing here is replaced.
 **Read live, on the deploy, before exercise C is pre-registered, in this order:**
 - **First, #3642's fix is deployed and shown.** The workflow server and Redis answer a caller that has the credential,
   and refuse one that has none, or can't be reached by it. That is shown from another account on the box and from
-  another machine (the outside review of #3650, 2026-12-22). It is item 4's first line.
+  another machine (the outside review of #3650, 2026-12-22). It is item 4's first line. **Done on 2026-12-22,** with the
+  readings on #3642.
 - **Then items 1 to 6 are read,** with the sweep of items 4 and 5.
 - **#3642 closes once the first is shown and the sweep is run** (the same review). The separation is accepted only
   after that, which is the owner's condition of 2026-12-21.
@@ -367,6 +376,8 @@ Nothing here is replaced.
    counts and places, never a match.
 6. A wiring test enters at the route and asserts the request that reaches the remote-execution port. Another plays an
    interrupted operation with and without a recorded assertion, and reads one play used and none.
+7. **Requests that arrive at the same moment** are tried against a real database, and never past a limit: two evaluations
+   of one Project; an approval and an evaluation; and two evaluations that would each use the last allowed play.
 
 **What remains at risk, and isn't closed by this design:**
 - **The database's backups hold the evidence,** and a queued play's scenario when one is taken then. They sit on the
@@ -390,7 +401,7 @@ set will be authored by me or an independent person I designate."
 | 2 | How separation is enforced | By the runtime: a token holding both sides is refused, and so is a reviewer who acted in the Campaign |
 | 3 | Where held-out scenarios rest | With the reviewing identity's custodian, a deterministic program. No model reads them. The runtime stores digests and evidence |
 | 4 | The lane-readable copies | The played product's two copies are removed by the owner once the custodian holds them. The web suites' files stay for the lanes' hook until the handover |
-| 4a | The three stored requests that hold a declaration (§7) | Redacted to their digests when the route ships. **There are eight** (read again 2026-12-21). The owner approved three, so the other five wait for the owner's word |
+| 4a | The three stored requests that hold a declaration (§7) | Redacted to their digests. **There were eight** (read again 2026-12-21). The owner approved all eight on 2026-12-22, on conditions, and they were emptied that day (§7) |
 | 5 | The text scan | At review and at a release, under the reviewing identity. No scan is offered to an implementing identity |
 | 6 | The reviewer's play | A new create on the evaluations resource, which builds the request a Campaign builds and uses the port a Campaign uses |
 | 7 | Pre-registration | A set registered by digest, approved by the owner from the files, unchangeable |
@@ -423,7 +434,7 @@ scenario or an assertion (an id, a label, a name, an outcome); 9 are places in t
 | The product clones the runtime keeps | None |
 | The artifact vault, and the stored authoring envelopes | 8 of the 9 places in the product, and no identifying string. The squad's own scenarios read the same places, so this is the product's vocabulary and not a scenario's steps |
 | The records under `var/` | One file: a skills replay's output holds one 15-character assertion name |
-| **The runtime's own store of queued operations** | **Eight operations (six of 2026-12-07, two of 2026-12-08) hold a held-out scenario's whole declaration in their stored request, and its result.** The sweep of 2026-12-10 found three; the eight were counted by the name each was queued under. No role can read them through the API: the read needs the agent's scope and the task's current send. A shell on the box can |
+| **The runtime's own store of queued operations** | **Eight operations (six of 2026-12-07, two of 2026-12-08) hold a held-out scenario's whole declaration in their stored request, and its result.** The sweep of 2026-12-10 found three; the eight were counted by the name each was queued under. No role can read them through the API: the read needs the agent's scope and the task's current send. A shell on the box can. **Emptied on 2026-12-22** (below) |
 | **The model traces** (the observability service's own store, read 2026-12-11: 6,771 traces and 40,522 calls, 2026-03-29 to 2026-12-08) | 3 of the 9 places in the product, in 424 calls' prompts or answers (271 in November, 153 in December), and no identifying string. All three are in the squad's own artifacts too, so this is the product's vocabulary again. The service's other tables hold none |
 | This repository | No string that only the held-out drafts hold. One interface name of the product is in eight files, which is a different defect (#3552) |
 
@@ -432,6 +443,16 @@ scenario or an assertion (an id, a label, a name, an outcome); 9 are places in t
   requests are redacted to their digests when the route ships, on the owner's approval (row 4a), and the acceptance sweep
   reads the store again.
 - **Nothing was found on a surface a squad's agent or an implementing role of the crew's reads.**
+
+**The eight were emptied on 2026-12-22, for good,** on the owner's approval of that day (SIP-0113 §10al).
+- The inventory was read again first, and was exactly the eight. Each was settled, and a verified backup was in place.
+- Their steps, checks, findings and evidence are gone. A search of the whole database for phrases that only they held
+  found all eight before, and nothing outside them.
+- It took three runs, because the eight were read back after each. The first left each scenario's id, and three ids
+  described their checks (#3662). The second left words of those three ids in the names the plays were queued under. The
+  removal takes both now, and the reading after the third run found nothing left.
+- No copy of the content is kept. The backups that hold it expire as they always do, and restoring one empties the eight
+  again before the runtime starts (`docs/ops/database_restore.md` §5).
 
 **What this sweep doesn't cover:**
 - strings shorter than 14 characters, and numbers;

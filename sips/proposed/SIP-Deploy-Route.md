@@ -48,6 +48,16 @@ verified history and the hold with no expiry stand. What changed:
 protection against reconnecting writers." The design read that nothing was writing once, before it began. Now a
 fence keeps every writer out until the target's own runtime starts (§3.5, "Nothing may be writing").
 
+**Corrected on 2026-12-22, after the outside review.** The owner accepted the recovery in principle, with one correction:
+the design let the writers' role log in again before the target's runtime had started, and found an unexpected
+connection only afterwards. "Detecting it afterwards is insufficient." **The owner approved the correction below the same
+day.**
+- The fence now comes down onto a new password, so the server refuses whoever was still trying (§3.5, "How the fence
+  comes down").
+- Every identity that can write to a restored database is listed, and one that isn't on the list refuses the step
+  (§3.5, "Who can write to a restored database"). Making the list found a real gap: a restored database let three other
+  roles connect.
+
 **Targets:** 2.11, as operational hardening: the owner's ruled exception to an odd minor's feature-free rule.
 
 ## Intake check
@@ -293,9 +303,7 @@ reading:
 
 - **The fence stays up for all of it:** the backup, the rename of the database that is kept, the restore, and the hold's
   row. Before each one the service reads the fence and the sessions again.
-- **It comes down once,** when every writer still reads as stopped, the restored database reads as the backup does, and
-  the hold is written. Then the target's runtime starts, already held. Each session has to belong to a container the
-  service has just started. One that doesn't puts the fence back and stops the runtime.
+- **It comes down once, and onto a new password** (below).
 - **The database server keeps it, and not the service.** The journal names it before it is raised. So it is still up
   after the service stops or the server restarts, and `current` says that it is. That is the safe side to fail on.
 - Anything still running or connected refuses the step (`writers_active`), and names what it is. The service doesn't
@@ -308,6 +316,51 @@ reading:
   restart of the server.
 - **The Studio worker writes only through the runtime,** so it can't write once the runtime has stopped. A result it
   brings back later carries a session and a lease the restored database doesn't know, and is refused.
+
+**How the fence comes down.** A login allowed again on the old password lets in whoever is still trying, before the
+target's runtime has started. Reading the sessions afterwards finds a write that is already made. So the old password
+never works again, and the runtime is the first to hold the new one:
+1. Every writer still reads as stopped, no session but the service's own is open, the restored database reads as the
+   backup does, and the hold is written.
+2. The service makes a new random password and sets it on the role, **while the role still can't log in.** It gives the
+   server only the password's verifier, so the password is in no statement and no log. The journal says that it changed.
+3. It writes the password where the target's services read it, in files only the deploy's own account can read. It
+   recreates the database's own container, which carries the password in its environment: left as it is, the next
+   `docker compose up` would recreate it under a running runtime.
+4. It allows the login and starts the target's runtime, alone and already held. Nothing else has the password.
+5. Once the runtime is healthy, the service starts the Prefect server, the only other service that needs the password.
+   Then it starts the rest, which hold none.
+
+- **The server refuses everything that held the old password,** for as long as it goes on trying: a stopped container
+  started again by hand, a script, another machine.
+- **A service that stops between these steps** raises the fence again when it returns, and starts from step 2 with
+  another password.
+- **The sessions are still read after the start.** One that belongs to no container the service started puts the fence
+  back and stops the runtime. It is a second look, and no longer what keeps a writer out.
+- **A fence raised only for a deploy's backup comes down the same way,** before step 10 starts anything.
+- **Tried on 2026-12-22** on a throwaway server of the deploy's version, both ways, with a writer that never stopped
+  reconnecting on the old password:
+
+| the login comes back on | its writes in the 3 seconds before the runtime's first | the first row after the backup is |
+|---|---|---|
+| the old password | 113 | the stale writer's |
+| a new password | 0, each try refused by the server | the runtime's |
+
+  A second trial added a stopped container started by hand, a release that died half way, and a restart of the server
+  before the runtime started. Nothing got in.
+
+**Who can write to a restored database.** The service reads this list from the server before the restore, and again before
+the fence comes down. Anything else that could write refuses the step (`writer_unlisted`): a role that can log in, a
+superuser, a member of the writers' role, a rule that lets a connection in, or a job inside the server.
+
+| who | how it could write | what holds it |
+|---|---|---|
+| The writers' role. The runtime and the Prefect server have its password | Over the network, from this box or another | The fence, then the new password |
+| The roles of the identity provider, the observability service and the integration tests | Over the network, each with its own password. **A new database lets every role connect,** and in the trial one of them wrote to the restored one | The restored database is made closed to connections. The right to connect is taken from everyone but its owner, and only then is it opened, restored into and given its name |
+| The recovery role | Only inside the database's container. It has no password, so the network refuses it | It is the service's own |
+| The server itself: a subscription, a scheduled job, a prepared transaction | With no login | Read on 2026-12-22: there is none |
+| Whoever can run a command inside the database's container: the deploy's own account, and root | As any role. No password is asked there | The fence refuses the writers' role there too. **Once it is down, nothing in the database can.** Thirteen of this repository's scripts go in that way: eleven only read, the backup writes a scratch database of its own, and one sets the roles for the deploy's own script. Who has that account is §5's first risk |
+| The Studio worker | Only through the runtime | The runtime is stopped, and its old lease is refused later (above) |
 
 **A deploy nobody finishes is said to be overdue.** While the box is held the squad launches nothing, so no state may
 wait unseen. `recovery_overdue` is read from the time of the record's last line, against a bound:
@@ -419,7 +472,8 @@ is missing from each and removes nothing.
   - `-- rollback: restore`: it doesn't. Before such a deploy the backup is taken with nothing writing (§3.5). A
     rollback restores it, by the procedure in `docs/ops/database_restore.md` (#3582), whose own rule is the same: a
     restore into the deploy is the owner's word, each time. That page also names what a restore loses and what the
-    runtime acts on when it starts on one.
+    runtime acts on when it starts on one. Its step that empties the held-out plays again (§5) is part of every restore
+    the service makes, and it comes before the fence comes down.
 - **A restore loses what was written after the backup,** so it needs the owner's authorization, whatever was written
   (§3.4). The database in service is renamed and kept, never dropped, so what was lost can still be read.
   - **The cost:** when such a deploy fails, the squad stays stopped until the owner answers. A migration that needs it
@@ -488,6 +542,9 @@ run has to be the service's word, and has to be the latest one (the worker's des
   rollback is a new record with a new number, so an old decision for the same revision can't stand in for one.
 - **The sequence number rises with every change:** a deploy in service, each verification, a rollback. It is
   kept in the journal and never goes back, whatever happens to the database.
+- **A rollback's decision can be read as soon as its hold is on, and not before.** When the runtime doesn't answer, that
+  is once it is shown stopped. So by the time a worker's revision can be superseded, no runtime gives it work (the
+  worker's design, §2.7).
 - **The service signs it** with an Ed25519 key of its own. The library is already in the locks (`cryptography`). The
   public half is put on the worker's machine by the owner's hand, and changing the key takes the same.
 - **It is signed when it is asked for,** with the nonce the worker sent in it. So an old answer can't be played back,
@@ -522,6 +579,8 @@ run has to be the service's word, and has to be the latest one (the worker's des
 | Independent verification | The deployer's own verification refused. A candidate whose own checks always pass and whose files differ from its commit reads `not_matched`, by a test with a built image. A removed check row is on the authorization |
 | Nothing writing, throughout | The runtime is made unresponsive while its process and its database sessions live: the rollback stops it and reads zero sessions. A session the service can't account for refuses it (`writers_active`) |
 | No writer coming back | A writer that keeps reconnecting is left running through a whole restore, a writer's container is started by hand in the middle, and the database server is restarted: the restored database equals the backup at the moment the runtime starts. The service is killed in the middle, and the fence is still up when it returns |
+| **No writer getting in as the fence comes down** | From before the fence until ten minutes after the runtime's first write, three things never stop reconnecting: a writer on the old password, one of each other role, and a writer's old container, started by hand during the release. The server is restarted between the login and the runtime's start, and the service is killed between the new password and the login. The first write after the backup is the runtime's, none of the three ever writes, and the server's refusals of each are counted. **The same writer is then run against a release onto the old password, and has to get in,** so the test is known to be able to fail |
+| Every identity that can write is known | A role that can log in, a second superuser and a scheduled job, each added by the test in turn, refuse the step (`writer_unlisted`) |
 | The owner's say over lost writes | A rollback across a `restore` migration refused without its authorization, with the loss named; the same authorization refused a second time |
 | Images that can't be swapped | A `known-good` tag moved to another image refuses the rollback (`image_changed`). After a rehearsal, no tag or record names its images |
 | A rehearsal kept apart | Refused without its authorization. From inside its runtime, each of the deploy's services, the internet and the vault are tried and none is reached. From another account on the box, the scratch database refuses. Nothing of it is left afterwards |
@@ -548,7 +607,7 @@ apart: "Allow database-preserving rollback to a previously verified revision wit
 | 4 | What the owner authorizes | Each revision, for a rehearsal or for a rehearsal and a deploy, until graduation. Each restore, always |
 | 5 | When a deploy may run | Between Campaigns only, a paused one included. The deploy then holds the box, with no expiry, until its revision is verified or rolled back |
 | 6 | What a deploy covers | Everything, every time |
-| 7 | How a rollback works | It returns only to a verified revision: the last one, or the one before it when the last is what went wrong. Everything that writes is shown stopped first, and is kept out until the target's runtime starts. The directory goes back with the images, kept by id, by a declared rule for each migration. It works with the runtime down and over a hung deploy |
+| 7 | How a rollback works | It returns only to a verified revision: the last one, or the one before it when the last is what went wrong. Everything that writes is shown stopped first, and is kept out until the target's runtime starts, which alone has the role's new password. The directory goes back with the images, kept by id, by a declared rule for each migration. It works with the runtime down and over a hung deploy |
 | 8 | How a revision is tried first | A rehearsal the owner authorizes, against an isolated copy of the data. A second deploy beside the first is left unplaced |
 | 9 | Whose the deploy's directory is | The service's. Nobody works in it, and the lanes move to a clone of their own first |
 | 10 | How long a failed, unverified or hung deploy may hold the box before it reads overdue | 30 minutes, and a bound for each step. Both are provisional: they are set from the rehearsal's own timings before the route's first use |
