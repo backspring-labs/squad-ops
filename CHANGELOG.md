@@ -107,6 +107,20 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `campaign-increment-source-reused-anchor`, the source increment's profile with that one difference. The proposal
   task's seam is now wired for a declared fault, and a cycle that declares one is never counted.
 
+- **A scenario that asks a container for its text is refused at the proposal, told where the text is** (#3480's
+  second and third parts, SIP-0117 R5.61). On 2026-12-06 a proposal named a panel and asked for its text. The reader
+  answers that a panel has none, so the check never ran and a gate ruling was spent.
+  - A place's map now carries its reader's `reads_as`: each observation that reads a value the map lists under
+    another. The Studio reader declares that `gui_state` with `state: text` reads the `property` `Text`. The key is
+    required, and a reader that has none writes an empty list.
+  - The proposal's check refuses such a read at a path where the map lists no such value (`path_unmapped`). The
+    refusal names the paths under it that hold one. A label's text compared with a number is refused too.
+  - The proposer's map section names each declared reading.
+  - The ruler's `scenario_review.md` names a check that `contains` a number's digits on a readout the map read with
+    more than one number. That bar stays the ruling's, and the runbook's §3 now states it.
+  - **To deploy:** the Studio worker restarts on this code with the runtime. A state read from a worker built before
+    it is refused, naming `reads_as`. A map stored before it is read again.
+
 ### Changed
 - **The console builds on Node 24, pinned by release and digest** (#3631). Its two build stages took
   `node:20-slim`, a moving tag on a release past its end of life. They now build on the evaluator's base,

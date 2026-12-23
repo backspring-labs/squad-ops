@@ -492,6 +492,15 @@ async def baseline(
 MAP_ENUMERATES = ("attribute", "value")
 #: The vocabulary's actions that act on a control, whose target must be one a player can act on.
 MAP_CONTROLS = ("click_gui",)
+#: Each observation that reads a value the map lists under another (#3480, SIP-0117 R5.61).
+#: ``gui_state`` with ``state: text`` reads a GUI object's ``Text`` (``harness/observe.luau``),
+#: and the map program lists that as the ``property`` ``Text`` of every class that has one
+#: (``harness/map.luau``'s stated set: ``TextLabel``, ``TextButton``, ``TextBox``). So a GUI
+#: object or a screen the map lists no ``Text`` for has no text to read, and
+#: ``test_roblox_studio_harness_programs_under_lune`` holds the two programs to that.
+MAP_READS_AS = (
+    {"observe": {"kind": "gui_state", "state": "text"}, "value": {"kind": "property", "name": "Text"}},
+)  # fmt: skip
 #: The map program's answer when it ran in another context than it was sent for, and its entry
 #: for a path the vocabulary can't address.
 _WRONG_CONTEXT, _SKIPPED = "wrong_context", "skipped"
@@ -586,9 +595,12 @@ def map_entries(entries: Mapping[str, list[dict[str, Any]]]) -> dict[str, list[A
         "instances": [instances[k] for k in sorted(instances)],
         "values": [values[k] for k in sorted(values)],
         "skipped": skipped,
-        # The reader's declarations, which the map carries (SIP-0117 R5.39 part 3).
+        # The reader's declarations, which the map carries (SIP-0117 R5.39 part 3, R5.61).
         "enumerates": list(MAP_ENUMERATES),
         "controls": list(MAP_CONTROLS),
+        "reads_as": [
+            {"observe": dict(r["observe"]), "value": dict(r["value"])} for r in MAP_READS_AS
+        ],
     }
 
 

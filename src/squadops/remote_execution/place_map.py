@@ -19,7 +19,9 @@ one read on another tree is never shown or checked against (``require_current``)
 **Engine-neutral,** as the scenario is (``scenario``): an observation's or action's ``path``
 argument is an instance path and its ``name`` argument a value's name, whatever the reader. The
 map says which observation kinds its read lists whole (``enumerates``): of those, a value the map
-doesn't list isn't set anywhere the read reached.
+doesn't list isn't set anywhere the read reached. It also says which observation reads a value it
+lists under another (``reads_as``, #3480): shared code names no observation kind, so the reader
+says it, and the check reads such an observation as the value it reads.
 """
 
 from __future__ import annotations
@@ -98,6 +100,31 @@ class PlaceState:
 
 
 @dataclass(frozen=True)
+class ReadsAs:
+    """An observation that reads a value the map lists under another (#3480, SIP-0117 R5.61), as
+    the reader declares it. An observation of ``kind`` that carries ``arguments`` reads, at its
+    path, the value the map lists there as ``value_kind`` and ``value_name``. The read lists that
+    value at every instance such an observation can read, so a mapped path where no state lists
+    one holds nothing for it to read."""
+
+    kind: str
+    #: The arguments, beside its path, that say which of the kind's observations it is.
+    arguments: tuple[tuple[str, str], ...]
+    value_kind: str
+    value_name: str
+
+    def reads(self, observe: Observation) -> bool:
+        return observe.kind == self.kind and all(
+            observe.arguments.get(k) == v for k, v in self.arguments
+        )
+
+    @property
+    def written(self) -> str:
+        """The observation as a refusal names it: its kind, and each argument it carries."""
+        return " ".join([self.kind, *(f"{k} {v!r}" for k, v in self.arguments)])
+
+
+@dataclass(frozen=True)
 class PlaceMap:
     reader: str
     baseline_tree: str
@@ -108,6 +135,9 @@ class PlaceMap:
     #: The reader's actions that act on a control (a click), whose target must be one a player
     #: can act on. Every other action that names a path needs only that path to be there.
     controls: frozenset[str]
+    #: Each observation the reader says reads a value the map lists under another (#3480). A
+    #: reader that has none says so with an empty list: the key is never left out.
+    reads_as: tuple[ReadsAs, ...]
     states: tuple[PlaceState, ...]
 
     @classmethod
@@ -116,7 +146,8 @@ class PlaceMap:
         if not isinstance(document, Mapping):
             raise PlaceMapError("a place map is an object")
         keys = {
-            "schema", "reader", "baseline_tree", "provenance", "enumerates", "controls", "states",
+            "schema", "reader", "baseline_tree", "provenance", "enumerates", "controls",
+            "reads_as", "states",
         }  # fmt: skip
         unknown, missing = sorted(set(document) - keys), sorted(keys - set(document))
         if unknown or missing:
@@ -145,14 +176,21 @@ class PlaceMap:
                 raise PlaceMapError(
                     f"place map: state {s.state_id} names no reading that says a play is in it"
                 )
+        enumerates = frozenset(_texts(document["enumerates"], "enumerates"))
         return cls(
             reader=_text(document, "reader"),
             baseline_tree=_text(document, "baseline_tree"),
             provenance=dict(provenance),
-            enumerates=frozenset(_texts(document["enumerates"], "enumerates")),
+            enumerates=enumerates,
             controls=frozenset(_texts(document["controls"], "controls")),
+            reads_as=_reads_as(document["reads_as"], enumerates),
             states=read,
         )
+
+    def listed_for(self, observe: Observation) -> ReadsAs | None:
+        """The reader's declaration that ``observe`` reads a value the map lists under another,
+        or ``None`` when it reads one under its own kind and name."""
+        return next((r for r in self.reads_as if r.reads(observe)), None)
 
     def require_current(self, baseline_tree: str, reader: str) -> PlaceMap:
         """This map, if it was read on ``baseline_tree`` by ``reader``. Raises
@@ -257,6 +295,64 @@ def _texts(value: Any, key: str) -> list[str]:
     return value
 
 
+#: What an entry of ``reads_as`` never names: each scenario's own observation says where it reads.
+_EACH_OBSERVATIONS_OWN = ("path", "context")
+
+
+def _reads_as(value: Any, enumerates: frozenset[str]) -> tuple[ReadsAs, ...]:
+    """``reads_as`` read strictly: each entry an ``observe`` (the observation as the vocabulary
+    writes it, with no path and no context) and the ``value`` it reads (a listed value's ``kind``
+    and ``name``). Refused: a kind the read lists whole, which is listed under its own name; and
+    two entries one observation could match, which would read it as two values."""
+    if not isinstance(value, list):
+        raise PlaceMapError("place map: 'reads_as' is a list, empty when the reader names none")
+    read: list[ReadsAs] = []
+    for raw in value:
+        where = f"place map: reads_as entry {raw!r}"
+        if not isinstance(raw, Mapping) or set(raw) != {"observe", "value"}:
+            raise PlaceMapError(f"{where} is an object of 'observe' and 'value'")
+        observe, listed = raw["observe"], raw["value"]
+        if (
+            not isinstance(observe, Mapping)
+            or not all(isinstance(k, str) and isinstance(v, str) and v for k, v in observe.items())
+            or "kind" not in observe
+        ):
+            raise PlaceMapError(f"{where}: observe is an observation's kind and arguments, as text")
+        named = sorted(k for k in _EACH_OBSERVATIONS_OWN if k in observe)
+        if named:
+            raise PlaceMapError(
+                f"{where}: observe names {' and '.join(named)}, which is each scenario's own"
+            )
+        if (
+            not isinstance(listed, Mapping)
+            or set(listed) != {"kind", "name"}
+            or not isinstance(listed["kind"], str)
+            or not listed["kind"]
+            or not isinstance(listed["name"], str)
+        ):
+            raise PlaceMapError(f"{where}: value is a listed value's 'kind' and 'name'")
+        if observe["kind"] in enumerates:
+            raise PlaceMapError(
+                f"{where}: the read lists {observe['kind']} whole, so it is listed under its own "
+                "name"
+            )
+        entry = ReadsAs(
+            kind=observe["kind"],
+            arguments=tuple(sorted((k, v) for k, v in observe.items() if k != "kind")),
+            value_kind=listed["kind"],
+            value_name=listed["name"],
+        )
+        for other in read:
+            theirs = dict(other.arguments)
+            if other.kind == entry.kind and all(theirs.get(k, v) == v for k, v in entry.arguments):
+                raise PlaceMapError(
+                    f"{where}: one observation could match it and the entry for "
+                    f"{other.written}, and would be read as two values"
+                )
+        read.append(entry)
+    return tuple(read)
+
+
 @dataclass(frozen=True)
 class AddedElement:
     """An instance or a value a proposal's footprint adds, as the proposal declares it. An
@@ -302,6 +398,8 @@ def place_findings(
     (2.8.1 item 4's reachability rule, made mechanical):
     - a path an observation reads, in its context, that no state holds and nothing adds;
     - a value of a kind the map lists whole that no state lists at that path and nothing adds;
+    - the same of an observation the reader says reads a listed value (``reads_as``, #3480): a
+      container asked for its text, where the text is listed at the labels under it;
     - a comparison whose value's type isn't the type the map, or the proposal's own addition,
       gives the value it reads; and ``greater_than`` or ``less_than`` on one that isn't a number;
     - an action's target (its ``path``) that no state holds as actionable, and nothing adds.
@@ -370,6 +468,16 @@ class _Index:
             for entry in entries
         ]
 
+    def under(self, context: str, kind: str, name: str, path: str) -> list[str]:
+        """Each path below ``path`` where some state lists that value in ``context``, the
+        nearest first."""
+        below = {
+            p
+            for (c, k, p, n) in self.values
+            if (c, k, n) == (context, kind, name) and p.startswith(path + ".")
+        }
+        return sorted(below, key=lambda p: (p.count("."), p))
+
 
 def _actions(declaration: ScenarioDeclaration) -> Iterable[tuple[str, Action]]:
     for n, action in enumerate(declaration.setup, 1):
@@ -406,6 +514,16 @@ def _waited(action: Action) -> tuple[Observation, Expectation] | None:
         {k: v for k, v in raw.items() if k not in ("kind", "context")},
     )
     return observe, Expectation(ExpectOp(expect["op"]), expect.get("value"))
+
+
+def _listed(place_map: PlaceMap, observe: Observation) -> tuple[ReadsAs | None, str, str]:
+    """The value ``observe`` reads, as the map lists it: the reader's declaration when it reads
+    one listed under another observation (#3480), and the listed value's kind and name. With no
+    declaration, a value is listed under its own observation's kind and name."""
+    declared = place_map.listed_for(observe)
+    if declared is not None:
+        return declared, declared.value_kind, declared.value_name
+    return None, observe.kind, str(observe.arguments.get("name") or "")
 
 
 def _added_instance(path: str, adds: Sequence[AddedElement], context: str | None = None) -> bool:
@@ -481,6 +599,10 @@ def _action_findings(
     return []
 
 
+#: How many paths a finding names of those under a path that hold the value it read for.
+_NAMED_UNDER = 6
+
+
 def _observation_findings(
     where: str,
     observe: Observation,
@@ -493,7 +615,12 @@ def _observation_findings(
         return []
     path, context = normalized(raw), observe.context
     name = str(observe.arguments.get("name") or "")
-    added = _added_value(observe.kind, path, name, context, adds)
+    # #3480: an observation the reader says reads a listed value is checked as that value.
+    declared, kind, listed = _listed(index.place_map, observe)
+    # A proposal may name the value it adds either way: as its observation, or as it is listed.
+    added = _added_value(observe.kind, path, name, context, adds) or (
+        _added_value(kind, path, listed, context, adds) if declared else None
+    )
     reads = f"{where} reads {observe.kind} {raw}{f' {name!r}' if name else ''} in {context}"
     if not (added or _added_instance(path, adds, context) or index.held(context, path)):
         elsewhere = [s for s, _ in index.held(None, path)]
@@ -509,18 +636,42 @@ def _observation_findings(
                 f"add it.{hint}",
             )
         ]
-    types = {added.value_type} if added else index.values.get((context, observe.kind, path, name))
+    types = {added.value_type} if added else index.values.get((context, kind, path, listed))
     if not types:
-        if observe.kind in index.place_map.enumerates and not _added_instance(path, adds, context):
+        if _added_instance(path, adds, context):
+            return []
+        below = index.under(context, kind, listed, path)
+        if declared is not None:
+            classes = " or ".join(sorted({i.class_name for _s, i in index.held(context, path)}))
+            return [
+                PlaceFinding(
+                    "unmapped",
+                    f"{reads}: {declared.written} reads what the map lists as {kind} "
+                    f"{listed!r}, and no state of the place lists one at that path, which the "
+                    f"map holds as {classes}, and the proposal doesn't add one."
+                    + (_under(below) or " Nothing under it holds one."),
+                )
+            ]
+        if observe.kind in index.place_map.enumerates:
             return [
                 PlaceFinding(
                     "unmapped",
                     f"{reads}: the place sets no such value there in any state, and the proposal "
-                    "doesn't add it",
+                    "doesn't add it" + (f".{_under(below)}" if below else ""),
                 )
             ]
         return []
     return _type_findings(reads, expect, types)
+
+
+def _under(below: list[str]) -> str:
+    """The hint that names where the value is, under the path a scenario read it at."""
+    if not below:
+        return ""
+    named = ", ".join(below[:_NAMED_UNDER])
+    if len(below) <= _NAMED_UNDER:
+        return f" Under it, {'this holds' if len(below) == 1 else 'these hold'} one: {named}."
+    return f" Under it, {len(below)} hold one, the nearest: {named}."
 
 
 def _type_findings(reads: str, expect: Expectation, types: set[str]) -> list[PlaceFinding]:
@@ -583,6 +734,61 @@ def _type_of(value: Any) -> str:
     if isinstance(value, (int, float)):
         return NUMBER
     return TEXT
+
+
+@dataclass(frozen=True)
+class DigitsInAReadout:
+    """A check for the ruler to read (#3480 part 3, SIP-0117 R5.61): an assertion that
+    ``contains`` a number's digits, on a value whose text held more than one number when
+    ``state_id`` was read."""
+
+    assertion_id: str
+    digits: str
+    state_id: str
+    text: str
+    numbers: int
+
+
+#: A number as a readout writes one: digits, with a separator inside them (``1,200``, ``0:42``).
+_A_NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")
+
+
+def digits_in_a_readout(
+    declaration: ScenarioDeclaration, place_map: PlaceMap
+) -> list[DigitsInAReadout]:
+    """Each assertion of ``declaration`` that checks for a number's digits with ``contains``, on
+    a value the map read as a text holding more than one number, with the first state that read
+    it so. Such a check also passes on a longer number and on the other one (``12`` is in
+    ``3 / 120`` and in ``12 / 40``), and no operator of a reader's anchors an end of a text.
+
+    It refuses nothing. Whether something else in the proposal pins the number is a reading of
+    its other criteria, which is the ruling's, so this is what the ruler is shown."""
+    texts: dict[tuple[str, str, str, str], list[tuple[str, str]]] = {}
+    for state in place_map.states:
+        for v in state.values:
+            if v.text is not None:
+                texts.setdefault((v.context, v.kind, v.path, v.name), []).append(
+                    (state.state_id, v.text)
+                )
+    found = []
+    for a in declaration.assertions:
+        digits, raw = a.expect.value, a.observe.arguments.get("path")
+        if (
+            a.expect.op is not ExpectOp.CONTAINS
+            or not isinstance(digits, str)
+            or not _A_NUMBER.fullmatch(digits.strip())
+            or not isinstance(raw, str)
+        ):
+            continue
+        _declared, kind, name = _listed(place_map, a.observe)
+        for state_id, text in texts.get((a.observe.context, kind, normalized(raw), name), ()):
+            numbers = len(_A_NUMBER.findall(text))
+            if numbers > 1:
+                found.append(
+                    DigitsInAReadout(a.assertion_id, digits.strip(), state_id, text, numbers)
+                )
+                break
+    return found
 
 
 def state_lines(place_map: PlaceMap) -> list[str]:
@@ -1009,6 +1215,7 @@ def assembled_map(
     provenance: Mapping[str, str],
     enumerates: Sequence[str],
     controls: Sequence[str],
+    reads_as: Sequence[Mapping[str, Any]],
     reads: Sequence[tuple[str, Mapping[str, Any] | None, Sequence[Mapping[str, Any]], Mapping]],
 ) -> dict:
     """The map's document from each state's read: its id, reading, route, and what the read
@@ -1021,6 +1228,9 @@ def assembled_map(
         "provenance": dict(provenance),
         "enumerates": list(enumerates),
         "controls": list(controls),
+        # As the reader declared it, whole. The read-back below refuses what isn't a list of
+        # entries, so nothing but a caller's tuple is made into one here.
+        "reads_as": list(reads_as) if isinstance(reads_as, tuple) else reads_as,
         "states": [
             {
                 "id": state_id,
@@ -1044,8 +1254,8 @@ STATE_EVIDENCE_MEDIA_TYPE = "application/gzip+base64"
 
 
 def state_evidence_parts(held: Mapping[str, Any], limit: int) -> list[tuple[str, str]]:
-    """``held`` (a state read's ``instances``, ``values``, ``skipped``, ``enumerates`` and
-    ``controls``) as evidence parts,
+    """``held`` (a state read's ``instances``, ``values``, ``skipped``, ``enumerates``,
+    ``controls`` and ``reads_as``) as evidence parts,
     each at most ``limit`` bytes: ``(name, content)``, in order."""
     packed = base64.b64encode(
         gzip.compress(json.dumps(held, separators=(",", ":")).encode(), mtime=0)
@@ -1083,16 +1293,26 @@ def state_from_evidence(parts: Iterable[tuple[str, str]]) -> dict[str, Any]:
         )
     except (ValueError, OSError) as e:
         raise PlaceMapError(f"the state read's evidence doesn't decode: {e}") from None
-    if not isinstance(held, dict) or set(held) != _STATE_KEYS:
+    if not isinstance(held, dict):
         raise PlaceMapError(
             "the state read's evidence isn't a state's instances, values, skipped paths and the "
             "reader's declarations"
+        )
+    missing, unknown = sorted(_STATE_KEYS - set(held)), sorted(set(held) - _STATE_KEYS)
+    if missing or unknown:
+        # Named, so a worker built before a declaration (or after one this runtime doesn't read)
+        # is told apart from a read that came back as something else.
+        raise PlaceMapError(
+            "the state read's evidence isn't a state's instances, values, skipped paths and the "
+            f"reader's declarations: it lacks {missing or 'nothing'} and holds "
+            f"{unknown or 'nothing'} beside them"
         )
     return held
 
 
 #: What a state read holds: its instances, its values, the paths it couldn't address, and the
-#: reader's own declarations, the observation kinds its read lists whole (``enumerates``) and its
-#: actions that act on a control (``controls``).
-_STATE_KEYS = frozenset({"instances", "values", "skipped", "enumerates", "controls"})
+#: reader's own declarations: the observation kinds its read lists whole (``enumerates``), its
+#: actions that act on a control (``controls``), and each observation that reads a value listed
+#: under another (``reads_as``, #3480).
+_STATE_KEYS = frozenset({"instances", "values", "skipped", "enumerates", "controls", "reads_as"})
 _PART = re.compile(re.escape(STATE_EVIDENCE_PREFIX) + r"(\d+)-of-(\d+)\.gz\.b64")

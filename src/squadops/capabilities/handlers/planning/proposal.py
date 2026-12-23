@@ -502,7 +502,9 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
                 inputs,
                 f"the proposal was refused after its revision budget (§9.1): {reasons}",
             )
-        return self._success(start_time, inputs, accepted, assembled, rendered)
+        return self._success(
+            start_time, inputs, accepted, assembled, rendered, proposal_context.product
+        )
 
     def _success(
         self,
@@ -511,6 +513,7 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
         verdict: ProposalVerdict,
         assembled: Any,
         rendered: Any,
+        product: ProductContext | None,
     ) -> HandlerResult:
         request = verdict.change_request
         assert request is not None  # an accepted verdict carries its request
@@ -539,7 +542,7 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
                             "type": "document",
                         }
                     ]
-                    if (review := scenario_review(request))
+                    if (review := scenario_review(request, product))
                     else []
                 ),
                 # §24ek (#3335): the main outcome first, then each gap the approval accepts.
@@ -707,6 +710,7 @@ async def product_sections(
                 "state_lines": "\n".join(state_lines(place_map)),
                 "instance_lines": "\n".join(view.instance_lines) or "- none",
                 "value_lines": "\n".join(view.value_lines) or "- none",
+                "reads_as_section": _reads_as_section(place_map),
                 "omitted_section": _omitted_section(view),
             },
         )
@@ -733,6 +737,27 @@ async def product_sections(
         ).content,
         **await _source_section(renderer, product),
     }
+
+
+def _reads_as_section(place_map: PlaceMap) -> str:
+    """#3480 (SIP-0117 R5.61): each observation the map's reader says reads a value listed under
+    another, as data for the map's asset: nothing for a reader that declares none. The proposer
+    is told before it writes what the seam's check would otherwise return to it."""
+    if not place_map.reads_as:
+        return ""
+    lines = [
+        f"- `{r.kind}`"
+        + (" with " + ", ".join(f"`{k}: {v}`" for k, v in r.arguments) if r.arguments else "")
+        + f" reads what is listed as `{r.value_kind}`"
+        + (f" `{r.value_name}`" if r.value_name else "")
+        for r in place_map.reads_as
+    ]
+    return (
+        "\n\n**Read by another observation.** Each of these reads a value listed above, at the "
+        "path it names. Where the map lists no such value at a path, there is nothing for it to "
+        "read there, and a scenario that asks is refused, told which paths under it hold one:"
+        "\n\n" + "\n".join(lines)
+    )
 
 
 def _omitted_section(view: MapView) -> str:

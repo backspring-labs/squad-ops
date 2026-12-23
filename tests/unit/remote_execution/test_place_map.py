@@ -22,7 +22,15 @@ from squadops.remote_execution.place_map import (
     value_lines,
 )
 from squadops.remote_execution.scenario import read_declaration
-from tests.unit.remote_execution.place_map_fixture import DOOR_MAP, door_map
+from tests.unit.remote_execution.place_map_fixture import (
+    DOOR_MAP,
+    TALLY,
+    TALLY_COUNT,
+    TALLY_TOTAL,
+    TEXT_READS_AS,
+    door_map,
+    tally_map,
+)
 from tests.unit.remote_execution.scenario_fixture import DOOR_OPENS
 
 _MAP = PlaceMap.from_document(DOOR_MAP)
@@ -564,6 +572,7 @@ def test_a_state_read_travels_in_parts_and_comes_back_whole():
         "skipped": ["x"],
         "enumerates": ["attribute"],
         "controls": ["click_gui"],
+        "reads_as": TEXT_READS_AS,
     }
 
     parts = state_evidence_parts(held, limit=64)
@@ -583,6 +592,18 @@ def test_a_state_read_travels_in_parts_and_comes_back_whole():
         (lambda parts: [], "parts [] of none"),
         # Parts that decode, to something that isn't a state's read.
         (lambda parts: _packed({"instances": [], "values": []}), "isn't a state's"),
+        # A worker built before the reader declared what reads a listed value (#3480): named, so
+        # the operator can tell it from a read that came back as something else.
+        (
+            lambda parts: _packed({"instances": [], "values": [], "skipped": [],
+                                   "enumerates": [], "controls": []}),
+            "it lacks ['reads_as'] and holds nothing beside them",
+        ),
+        (
+            lambda parts: _packed({"instances": [], "values": [], "skipped": [], "enumerates": [],
+                                   "controls": [], "reads_as": [], "aliases": []}),
+            "it lacks nothing and holds ['aliases'] beside them",
+        ),
     ],
 )  # fmt: skip
 def test_a_state_reads_evidence_that_doesnt_add_up_is_refused_by_name(edit, says):
@@ -596,6 +617,7 @@ def test_a_state_reads_evidence_that_doesnt_add_up_is_refused_by_name(edit, says
         "skipped": [],
         "enumerates": ["attribute"],
         "controls": ["click_gui"],
+        "reads_as": [],
     }
     parts = state_evidence_parts(held, limit=64)
 
@@ -814,3 +836,275 @@ def test_what_a_shown_label_reads_is_listed_before_a_whole_places_attributes():
     )
     assert not any("PlayerGui.Deck.Spare" in line for line in view.value_lines)
     assert view.omitted_values > 0
+
+
+# --- #3480 part 2 (SIP-0117 R5.61): an observation the reader says reads a listed value --------
+
+_TALLY_MAP = PlaceMap.from_document(tally_map())
+
+
+def _reads_text(path: str, expect: dict | None = None, *, state: str = "text"):
+    """The door scenario, its named check a ``gui_state`` of ``path`` in the client."""
+    return _with_named(
+        {"kind": "gui_state", "path": path, "state": state, "context": "client"},
+        expect or {"op": "equals", "value": "1 / 3"},
+    )
+
+
+def test_a_containers_text_is_refused_naming_the_labels_under_it_nearest_first():
+    """#3480's second proposal (2026-12-06): it named a panel and asked for its text. The reader
+    answers that a panel has none, so the check never ran and a gate ruling was spent. Bugs
+    caught: the read passing the seam; a refusal that doesn't say where the text is, so the
+    revision guesses again; the labels named deepest first."""
+    [finding] = place_findings(_reads_text(TALLY), _TALLY_MAP, [_PANEL])
+
+    assert finding.kind == "unmapped"
+    assert finding.detail == (
+        f"assertion door-open reads gui_state {TALLY} in client: gui_state state 'text' reads "
+        "what the map lists as property 'Text', and no state of the place lists one at that "
+        "path, which the map holds as Frame, and the proposal doesn't add one. Under it, these "
+        f"hold one: {TALLY_COUNT}, {TALLY_TOTAL}."
+    )
+
+
+@pytest.mark.parametrize(
+    ("expect", "says"),
+    [
+        ({"op": "equals", "value": "1 / 3"}, None),
+        ({"op": "contains", "value": "/ 3"}, None),
+        ({"op": "absent"}, None),
+        # The label's text is text, whichever observation reads it.
+        ({"op": "greater_than", "value": 0}, "holds that value as text, not a number"),
+        ({"op": "equals", "value": 1}, "compares it with 1 (number), and the place holds that "
+                                       "value as text"),
+    ],
+    ids=["equals-text", "contains", "absent", "ordered", "equals-a-number"],
+)  # fmt: skip
+def test_a_labels_text_is_checked_as_the_value_the_map_lists_for_it(expect, says):
+    """Bugs caught: a label's own text refused because the map lists it under another
+    observation; and a comparison the reader can never meet (text against a number) passing
+    because the declared reading was resolved for presence and not for type."""
+    findings = place_findings(_reads_text(TALLY_COUNT, expect), _TALLY_MAP, [_PANEL])
+
+    assert [f.kind for f in findings] == ([] if says is None else ["mistyped"])
+    assert says is None or says in findings[0].detail
+
+
+def test_a_reader_that_declares_no_reading_leaves_a_containers_text_to_the_play():
+    """Shared code names no observation kind: only the reader's declaration makes the check.
+    Bug caught: ``gui_state`` or ``Text`` hard-wired into the shared check, so a reader whose
+    map lists text another way has every text read refused."""
+    undeclared = PlaceMap.from_document(tally_map(reads_as=[]))
+
+    assert place_findings(_reads_text(TALLY), undeclared, [_PANEL]) == []
+
+
+def test_the_kinds_other_observations_are_not_read_as_the_listed_value():
+    """Bug caught: the declaration matched on its kind alone, so whether a panel is shown, which
+    the map does hold, is refused for want of a text."""
+    assert place_findings(_reads_text(TALLY, {"op": "equals", "value": True}, state="visible"),
+                          _TALLY_MAP, [_PANEL]) == []  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("path", "adds", "kinds"),
+    [
+        # A label the change adds under the panel: what an added instance holds is added with it.
+        (f"{TALLY}.Best", [AddedElement(f"{TALLY}.Best")], []),
+        # The panel's own text, added and named as the map would list it, or as it is observed.
+        (TALLY, [AddedElement(TALLY, kind="property", name="Text", value_type="text")], []),
+        (TALLY, [AddedElement(TALLY, kind="gui_state", value_type="text")], []),
+        # Added in the server only: the client's panel still has none.
+        (TALLY, [AddedElement(TALLY, kind="property", name="Text", value_type="text",
+                              context="server")], ["unmapped"]),
+        # Added as a number, and compared with text.
+        (TALLY, [AddedElement(TALLY, kind="property", name="Text", value_type="number")],
+         ["mistyped"]),
+    ],
+    ids=["an-added-label", "added-as-listed", "added-as-observed", "added-elsewhere",
+         "added-as-a-number"],
+)  # fmt: skip
+def test_a_text_the_change_adds_is_read_as_the_proposal_declares_it(path, adds, kinds):
+    """Bugs caught: a feature that adds a readout refused for reading it; an addition honoured
+    in a context it wasn't made in; an added value's declared type ignored."""
+    findings = place_findings(_reads_text(path), _TALLY_MAP, [_PANEL, *adds])
+
+    assert [f.kind for f in findings] == kinds
+
+
+@pytest.mark.parametrize(
+    ("labels", "says"),
+    [
+        ((), "doesn't add one. Nothing under it holds one."),
+        ((TALLY_TOTAL,), f"Under it, this holds one: {TALLY_TOTAL}."),
+        # Eight labels: the six nearest are named, and the panel's own label comes before a
+        # row's, though its name sorts after them.
+        (
+            (*(f"{TALLY}.Row.Cell{n}" for n in range(1, 8)), f"{TALLY}.Zed"),
+            f"Under it, 8 hold one, the nearest: {TALLY}.Zed, "
+            + ", ".join(f"{TALLY}.Row.Cell{n}" for n in range(1, 6))
+            + ".",
+        ),
+    ],
+    ids=["none", "one", "more-than-it-names"],
+)
+def test_the_hint_counts_what_it_doesnt_name_and_says_when_nothing_is_there(labels, says):
+    """Bugs caught: a list container's hundred rows written into one refusal; a hint cut with no
+    count, read as the whole list; an empty hint reading as a sentence cut short."""
+    place_map = PlaceMap.from_document(tally_map(labels=labels))
+
+    [finding] = place_findings(_reads_text(TALLY), place_map, [_PANEL])
+
+    assert finding.detail.endswith(says)
+
+
+def test_a_value_of_a_kind_listed_whole_is_named_where_it_is_under_the_path_read():
+    """The same hint for an attribute read one level too high. Bug caught: the scenario told the
+    value is set nowhere there, when the instance under it holds it."""
+    document = door_map()
+    for state in document["states"]:
+        state["instances"] = [
+            *state["instances"],
+            {"path": "Workspace", "class": "Workspace", "context": "server"},
+        ]
+    declaration = _with_named(
+        {"kind": "attribute", "path": "Workspace", "name": "Gauge", "context": "server"},
+        {"op": "equals", "value": 2},
+    )
+
+    [finding] = place_findings(declaration, PlaceMap.from_document(document), [_PANEL])
+
+    assert finding.detail.endswith(
+        "the place sets no such value there in any state, and the proposal doesn't add it. "
+        "Under it, this holds one: Workspace.Door."
+    )
+
+
+def test_two_readings_of_one_kind_that_differ_in_an_argument_each_read_their_own_value():
+    """Bug caught: the first entry of a kind answering for every observation of it, so a caption
+    is checked as the text."""
+    caption = {"observe": {"kind": "gui_state", "state": "caption"},
+               "value": {"kind": "property", "name": "Caption"}}  # fmt: skip
+    place_map = PlaceMap.from_document(tally_map(reads_as=[*TEXT_READS_AS, caption]))
+
+    text = place_findings(_reads_text(TALLY_COUNT), place_map, [_PANEL])
+    [finding] = place_findings(_reads_text(TALLY_COUNT, state="caption"), place_map, [_PANEL])
+
+    assert text == []
+    assert "gui_state state 'caption' reads what the map lists as property 'Caption'" in (
+        finding.detail
+    )
+
+
+_OBSERVE, _LISTED = TEXT_READS_AS[0]["observe"], TEXT_READS_AS[0]["value"]
+
+
+@pytest.mark.parametrize(
+    ("reads_as", "says"),
+    [
+        ({}, "'reads_as' is a list, empty when the reader names none"),
+        (["gui_state"], "is an object of 'observe' and 'value'"),
+        ([{"observe": _OBSERVE}], "is an object of 'observe' and 'value'"),
+        ([{"observe": _OBSERVE, "value": _LISTED, "whole": True}], "is an object of 'observe'"),
+        ([{"observe": {"state": "text"}, "value": _LISTED}], "observe is an observation's kind"),
+        ([{"observe": {"kind": "gui_state", "state": 1}, "value": _LISTED}],
+         "observe is an observation's kind and arguments, as text"),
+        ([{"observe": {**_OBSERVE, "path": "PlayerGui.Deck"}, "value": _LISTED}],
+         "observe names path, which is each scenario's own"),
+        ([{"observe": _OBSERVE, "value": {"kind": "property"}}], "value is a listed value's"),
+        ([{"observe": _OBSERVE, "value": {"kind": "", "name": "Text"}}], "value is a listed"),
+        ([{"observe": _OBSERVE, "value": {"kind": "property", "name": None}}], "value is a listed"),
+        # A kind the read lists whole is listed under its own name: it can't also be another's.
+        ([{"observe": {"kind": "attribute"}, "value": _LISTED}],
+         "the read lists attribute whole, so it is listed under its own name"),
+        # One observation, two values: every `gui_state` `text` also matches the bare kind.
+        ([*TEXT_READS_AS, {"observe": {"kind": "gui_state"}, "value": _LISTED}],
+         "one observation could match it and the entry for gui_state state 'text'"),
+        ([*TEXT_READS_AS, *TEXT_READS_AS], "one observation could match it and the entry for"),
+    ],
+)  # fmt: skip
+def test_a_malformed_reads_as_is_refused_by_name(reads_as, says):
+    """Bugs caught: a declaration the check can't apply read as none, so the check silently
+    never runs; an entry that names a path, which would hold for one instance only; two entries
+    one observation matches, read as whichever came first."""
+    with pytest.raises(PlaceMapError, match=re.escape(says)):
+        PlaceMap.from_document(door_map(reads_as=reads_as))
+
+
+def test_a_map_that_leaves_reads_as_out_is_refused_and_never_read_as_declaring_none():
+    """Bug caught: a map from a reader built before the declaration read as one that declares
+    nothing, so the container check is off and nothing says so."""
+    document = door_map()
+    del document["reads_as"]
+
+    with pytest.raises(PlaceMapError, match=re.escape("missing keys ['reads_as']")):
+        PlaceMap.from_document(document)
+
+
+# --- #3480 part 3 (SIP-0117 R5.61): a number's digits in a readout, for the ruler ---------------
+
+
+def _texts_by_state(*texts: str) -> PlaceMap:
+    """The tally place, its count reading ``texts`` state by state."""
+    document = tally_map()
+    for state, text in zip(document["states"], texts, strict=True):
+        for value in state["values"]:
+            if value["path"] == TALLY_COUNT:
+                value["text"] = text
+    return PlaceMap.from_document(document)
+
+
+@pytest.mark.parametrize(
+    ("observe", "expect", "texts", "found"),
+    [
+        # The 2026-12-07 shape, read as the reader's `gui_state` `text` or as the listed value.
+        ({"kind": "gui_state", "state": "text"}, {"op": "contains", "value": "3"},
+         ("0 / 3", "1 / 3"), ("3", "start", "0 / 3", 2)),
+        ({"kind": "property", "name": "Text"}, {"op": "contains", "value": " 30 "},
+         ("0 / 30", "1 / 30"), ("30", "start", "0 / 30", 2)),
+        # The first state that read more than one number is the one named.
+        ({"kind": "gui_state", "state": "text"}, {"op": "contains", "value": "3"},
+         ("Ready", "Lap 1 of 3, 0:42"), ("3", "crate_open", "Lap 1 of 3, 0:42", 3)),
+        # A number written with a separator is one number.
+        ({"kind": "gui_state", "state": "text"}, {"op": "contains", "value": "1,200"},
+         ("Gold: 1,200", "Gold: 1,250.5"), None),
+        # One number in the readout, the exact check, and text beside the digits: none is the bar's.
+        ({"kind": "gui_state", "state": "text"}, {"op": "contains", "value": "3"},
+         ("Gold: 3", "Gold: 4"), None),
+        ({"kind": "gui_state", "state": "text"}, {"op": "equals", "value": "1 / 3"},
+         ("0 / 3", "1 / 3"), None),
+        ({"kind": "gui_state", "state": "text"}, {"op": "contains", "value": "/ 3"},
+         ("0 / 3", "1 / 3"), None),
+    ],
+    ids=["as-observed", "as-listed", "a-later-state", "a-separator", "one-number", "equals",
+         "text-beside-the-digits"],
+)  # fmt: skip
+def test_a_contains_on_a_numbers_digits_is_found_where_the_readout_held_more_than_one(
+    observe, expect, texts, found
+):
+    """Bugs caught: the reading missed when the check is written as the reader's own
+    observation (part 2's declaration unread here); a thousands separator counted as two
+    numbers, so every large count is flagged; an exact check or a one-number readout flagged,
+    so the ruler learns to skip the note."""
+    from squadops.remote_execution.place_map import DigitsInAReadout, digits_in_a_readout
+
+    declaration = _with_named({**observe, "path": TALLY_COUNT, "context": "client"}, expect)
+
+    assert digits_in_a_readout(declaration, _texts_by_state(*texts)) == (
+        [] if found is None else [DigitsInAReadout("door-open", *found)]
+    )
+
+
+def test_a_value_the_map_holds_no_text_for_is_never_read_as_a_readout():
+    """Bug caught: a ``contains`` on an attribute or on a value the change adds read against a
+    text the map never held."""
+    from squadops.remote_execution.place_map import digits_in_a_readout
+
+    on_an_attribute = _with_named(
+        {"kind": "attribute", "path": "Workspace.Door", "name": "Gauge", "context": "server"},
+        {"op": "contains", "value": "3"},
+    )
+    on_an_added_label = _reads_text(f"{TALLY}.Best", {"op": "contains", "value": "3"})
+
+    assert digits_in_a_readout(on_an_attribute, _TALLY_MAP) == []
+    assert digits_in_a_readout(on_an_added_label, _TALLY_MAP) == []

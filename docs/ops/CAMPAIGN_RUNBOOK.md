@@ -184,6 +184,20 @@ Read the tree in the runtime container, as root, by the rule every delivered-tre
 (`squadops.cycles.delivered_tree.delivered_files`). An increment's composed tree is the PROMOTE row's
 `tree_ref` (`accepted_tree.json`), which holds the whole app.
 
+**On a played product, read `scenario_review.md` beside the request** (SIP-0117 R5.61). It is on the
+proposal run with the change request, and lists what each scenario observes: the named assertion must
+fail on the baseline and pass on the candidate, and read the effect the criterion claims.
+- **A number's digits in a readout.** `contains "12"` on a readout of the form "N / M" passes on
+  "3 / 120" and on "12 / 40". Where a check `contains` a number's digits and the place's map read that
+  text with more than one number in it, the review says so under the scenario, with the text and the
+  state it was read at. Return it (`criteria_not_checkable`), unless the proposal says what else pins
+  the number, as a headless criterion on the total does.
+- **The exact check is `equals` on the readout's whole text.** The proposer is shown each label's text
+  at each state, so the note to send back can name it.
+- **This one is yours to read.** No rail holds it: whether something else pins the number is a reading
+  of the proposal's other criteria. A scenario that asks a panel for its text, or reads a path the map
+  doesn't hold, never reaches you. The rails return it with the paths that do hold one.
+
 **Every return or rejection carries its classification** (§9.4, §24bi): `--classification <class>` on
 the ruling, one of `scope_too_large`, `criteria_not_checkable`, `conflicts_with_an_earlier_increment`,
 `ambiguous_manifest_delta` or `sound_proposal_built_badly`. When none fits, say so:

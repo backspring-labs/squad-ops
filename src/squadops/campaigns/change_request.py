@@ -49,6 +49,7 @@ from squadops.remote_execution.place_map import (
     VALUE_TYPES,
     AddedElement,
     PlaceMap,
+    digits_in_a_readout,
     normalized,
     place_findings,
 )
@@ -982,12 +983,17 @@ def footprint_against(footprint: Sequence[str], product_paths: Sequence[str] | N
     ]
 
 
-def scenario_review(request: ChangeRequest) -> str:
+def scenario_review(request: ChangeRequest, product: ProductContext | None) -> str:
     """What each scenario criterion observes, beside what it claims, for whoever rules on the
     increment (#3044): an observation must read the player-facing effect the criterion names,
     and a check that reads a value the change itself sets can pass while the player still can't
     open the door. Empty for a request with no scenario. Derived from the request, never stored
-    in it, so the ruled document and its hash are unchanged."""
+    in it, so the ruled document and its hash are unchanged.
+
+    #3480 part 3 (SIP-0117 R5.61): on a mapped place (``product``, the rails' reading of the
+    proposal's product input; ``None`` on a sample application), a check that ``contains`` a
+    number's digits on a readout the map read with more than one number is named under its
+    scenario, with the text the map read. It stays the ruling's to return or pass."""
     blocks = []
     for c in request.criteria:
         if c.surface_kind is not SurfaceKind.SCENARIO or c.scenario is None:
@@ -1010,6 +1016,7 @@ def scenario_review(request: ChangeRequest) -> str:
                 f"| `{a['id']}`{marker} | {_review_observation(a['observe'])} | "
                 f"{a['observe']['context']} | {_review_expectation(a['expect'])} |"
             )
+        lines += _readout_lines(scenario, product)
         blocks.append("\n".join(lines))
     if not blocks:
         return ""
@@ -1019,6 +1026,31 @@ def scenario_review(request: ChangeRequest) -> str:
         "precondition must pass on both. Check that each observation reads the effect its "
         "criterion claims, not a value the change itself sets.\n\n" + "\n\n".join(blocks) + "\n"
     )
+
+
+def _readout_lines(scenario: Mapping[str, Any], product: ProductContext | None) -> list[str]:
+    """#3480 part 3: each of the scenario's checks the supervisor's bar on ``contains`` is read
+    against, on a place whose map carries its labels' text; nothing where there is no map."""
+    if product is None or product.place_map is None or product.scenario_vocabulary is None:
+        return []
+    found = digits_in_a_readout(
+        read_declaration(scenario, product.scenario_vocabulary), product.place_map
+    )
+    if not found:
+        return []
+    return [
+        "",
+        "**A number's digits in a readout that holds more than one.** `contains` also passes on "
+        "a longer number and on the other one, and no operator anchors an end of a text: "
+        "`equals` on the whole text is the exact check. The bar: returned, unless the proposal "
+        "says what else pins the number.",
+        "",
+        *(
+            f"- `{f.assertion_id}` checks for `{f.digits}` in a text the map read as "
+            f"`{_cell(f.text)}` at `{f.state_id}`, which holds {f.numbers} numbers."
+            for f in found
+        ),
+    ]
 
 
 def _review_observation(observe: Mapping[str, Any]) -> str:
