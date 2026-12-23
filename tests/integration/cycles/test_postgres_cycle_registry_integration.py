@@ -390,6 +390,63 @@ class TestAuthoringEnvelopes:
         assert found == [earlier, later]
         assert await registry.get_authoring_envelopes([]) == []
 
+    async def test_a_cycles_prompts_are_read_through_its_runs(self, registry):
+        """#3536. Bugs caught: a prompt of another cycle listed or read, a page out of order, or one
+        prompt that holds a NUL, which Postgres won't look inside, failing its cycle's whole list."""
+        from squadops.memory.authoring_envelope import (
+            AuthoringSeam,
+            capture_envelope,
+            captured_prompt,
+        )
+
+        mine, other = _make_cycle(), _make_cycle()
+        await registry.create_cycle(mine)
+        await registry.create_cycle(other)
+        first = await registry.create_run(_make_run(mine.cycle_id))
+        second = await registry.create_run(_make_run(mine.cycle_id))
+        elsewhere = await registry.create_run(_make_run(other.cycle_id))
+
+        def captured(task_id: str, minute: int, messages, **chat) -> dict:
+            return capture_envelope(
+                seam=AuthoringSeam.PROPOSAL_WRITING,
+                task_type="strategy.propose_increment",
+                task_id=task_id,
+                cycle_id=mine.cycle_id,
+                project_id="test-project",
+                agent_id="strat-1",
+                role="strat",
+                handler_name="h",
+                captured_at=f"2026-12-21T15:{minute:02}:00+00:00",
+                messages=messages,
+                chat_kwargs=chat,
+                inputs={"n": 3},
+            ).to_dict()
+
+        said = [("system", "s"), ("user", "the café’s hours\x00")]
+        oldest = captured("t-1", 1, said, model="qwen")
+        middle = captured("t-2", 2, [], max_tokens=1)
+        newest = captured("t-3", 3, said, model="qwen")
+        elsewheres = captured("t-9", 4, said, model="qwen")
+        await registry.record_authoring_envelope(second.run_id, middle)
+        await registry.record_authoring_envelope(first.run_id, newest)
+        await registry.record_authoring_envelope(first.run_id, oldest)
+        await registry.record_authoring_envelope(elsewhere.run_id, elsewheres)
+
+        listed = await registry.list_cycle_prompts(mine.cycle_id, limit=50, offset=0)
+
+        expected = [
+            captured_prompt(first.run_id, newest),
+            captured_prompt(second.run_id, middle),
+            captured_prompt(first.run_id, oldest),
+        ]
+        assert listed == expected
+        assert await registry.list_cycle_prompts(mine.cycle_id, limit=1, offset=1) == expected[1:2]
+        assert await registry.list_cycle_prompts("cyc_unknown", limit=50, offset=0) == []
+
+        asked, theirs = listed[2].prompt_id, captured_prompt("", elsewheres).prompt_id
+        assert await registry.get_cycle_prompt(mine.cycle_id, asked) == (first.run_id, oldest)
+        assert await registry.get_cycle_prompt(mine.cycle_id, theirs) is None
+
     async def test_an_envelopes_keys_come_back_in_the_order_they_were_sent(self, registry):
         """#2105's live finding: JSONB reordered the prior outputs a planning prompt renders in
         order, so the re-run rendered another prompt. ``==`` on dicts ignores order, so the test

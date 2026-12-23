@@ -39,7 +39,7 @@ from squadops.cycles.models import (
 from squadops.cycles.pulse_models import PulseVerificationRecord
 from squadops.cycles.run_loop_summary import RunLoopSummary
 from squadops.cycles.verification_integrity import RunVerificationSummary
-from squadops.memory.authoring_envelope import envelope_id
+from squadops.memory.authoring_envelope import CapturedPrompt, captured_prompt, envelope_id
 from squadops.ports.cycles.cycle_registry import CycleRegistryPort
 from squadops.projects.source_context import ProjectSourceContext
 
@@ -368,6 +368,27 @@ class MemoryCycleRegistry(CycleRegistryPort):
             if key in wanted
         ]
         return [e for _key, e in sorted(found, key=lambda pair: (pair[1]["captured_at"], pair[0]))]
+
+    async def list_cycle_prompts(
+        self, cycle_id: str, *, limit: int, offset: int
+    ) -> list[CapturedPrompt]:
+        prompts = [
+            captured_prompt(run_id, envelope)
+            for run_id, recorded in self._authoring_envelopes.items()
+            if self._runs[run_id]["cycle_id"] == cycle_id
+            for envelope in recorded.values()
+        ]
+        prompts.sort(key=lambda p: p.prompt_id)
+        prompts.sort(key=lambda p: p.captured_at, reverse=True)
+        return prompts[offset : offset + limit]
+
+    async def get_cycle_prompt(
+        self, cycle_id: str, prompt_id: str
+    ) -> tuple[str, dict[str, Any]] | None:
+        for run_id, recorded in self._authoring_envelopes.items():
+            if self._runs[run_id]["cycle_id"] == cycle_id and prompt_id in recorded:
+                return run_id, copy.deepcopy(recorded[prompt_id])
+        return None
 
     async def record_failure_records(
         self, cycle_id: str, last_run_id: str, records: tuple[FailureRecord, ...]

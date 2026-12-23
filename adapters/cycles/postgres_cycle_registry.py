@@ -57,7 +57,7 @@ from squadops.cycles.verification_integrity import (
     RunVerificationSummary,
     UnverifiedCheck,
 )
-from squadops.memory.authoring_envelope import envelope_id
+from squadops.memory.authoring_envelope import CapturedPrompt, envelope_id
 from squadops.ports.cycles.cycle_registry import CycleRegistryPort
 from squadops.projects.source_context import parse_source_context
 
@@ -763,6 +763,42 @@ class PostgresCycleRegistry(CycleRegistryPort):
                 list(envelope_ids),
             )
         return [dict(row["envelope"]) for row in rows]
+
+    async def list_cycle_prompts(
+        self, cycle_id: str, *, limit: int, offset: int
+    ) -> list[CapturedPrompt]:
+        """A page of the prompts a cycle's runs recorded, newest first. It opens no envelope: one
+        can be megabytes, and Postgres refuses to look inside a document that holds a NUL."""
+        async with self._retry.acquire(self._pool) as conn:
+            rows = await conn.fetch(
+                """
+                SELECT a.envelope_id AS prompt_id, a.run_id, a.task_id, a.task_type,
+                       a.captured_at, a.messages_sha256
+                FROM authoring_envelopes AS a
+                JOIN cycle_runs AS r ON r.run_id = a.run_id
+                WHERE r.cycle_id = $1
+                ORDER BY a.captured_at DESC, a.envelope_id
+                LIMIT $2 OFFSET $3
+                """,
+                cycle_id,
+                limit,
+                offset,
+            )
+        return [CapturedPrompt(**dict(row)) for row in rows]
+
+    async def get_cycle_prompt(
+        self, cycle_id: str, prompt_id: str
+    ) -> tuple[str, dict[str, Any]] | None:
+        """One recorded envelope and its run, when a run of this cycle recorded it."""
+        async with self._retry.acquire(self._pool) as conn:
+            row = await conn.fetchrow(
+                "SELECT a.run_id, a.envelope FROM authoring_envelopes AS a "
+                "JOIN cycle_runs AS r ON r.run_id = a.run_id "
+                "WHERE a.envelope_id = $1 AND r.cycle_id = $2",
+                prompt_id,
+                cycle_id,
+            )
+        return None if row is None else (row["run_id"], dict(row["envelope"]))
 
     async def record_failure_records(
         self, cycle_id: str, last_run_id: str, records: tuple[FailureRecord, ...]

@@ -93,6 +93,7 @@ re-places it.
 | 2.10 item 9: a lesson replay an API client can run, as built `POST /api/v1/projects/{project_id}/replays` under `memory:replay` (the owner's ruling of 2026-12-04, §5aw), with promotion still a person's (`memory:approve`); §5at to §5az | **shipped** | 2.10 (PRs #3413, #3414, #3415, #3416, #3417, #3421; closed #3205) |
 | 2.10 item 12: a lesson's drafting and replay-check cases kept apart from the cases it's evaluated on; where a goal set is too small to hold them apart, the lesson or the case is left out of the measurement it would contaminate (the owner's ruling of 2026-11-27; §5as) | **shipped** | 2.10 (PR #3374; #3297 stays open for its first ask, a lesson text's literal values checked against the open items) |
 | #3297's first ask: an approval is refused for a lesson text's literal answer to an open item of its project's goal set (§5ba) | **shipped** | 2.11 (PR #3612; #3297 stays open for its second to fourth asks) |
+| a reader is served the prompt a task was given, from its stored envelope (§5bb) | **shipped** | 2.11 (PR #3743; #3536 stays open for its other sources) |
 
 **What closes this SIP:** Phase 1's four slices shipped in 2.2.0 with the window's finding recorded (§0.13), Phase 2's
 gate ruled by the owner on that finding (both done, §5h), the next build-side experiment shipped or dropped, and the
@@ -4276,6 +4277,41 @@ digit is how prose counts. A lesson already approved keeps its approval: retenti
 **Who ruled.** The owner: #3297's asks (2026-11-27), their placement in the 2.11 plan (§3, P1, adopted 2026-12-10), and
 the build (2026-12-13, in the MacBook lane's session).
 
+## 5bb. A reader is served the prompt a task was given (2026-12-23, §0.11; #3536; the Spark lane)
+
+**What was found.** An envelope holds its task's prompt whole, and only the replay reads it. A person needed SQL on the
+box, and `docs/ops/evidence_sources.md` named only the observability service, whose display cuts a prompt at 10,000
+characters. The prompt decides many a diagnosis: of the 29 faults that lanes found by reading runs between 2026-11-20 and
+2026-12-23, eight turned on the text a model was given or wrote, and six of the eight on a prompt this table holds.
+
+**What changes.** Two reads, each under `cycles:read`, as the cycle's artifacts are:
+- `GET /api/v1/projects/{project}/cycles/{cycle}/prompts`: the cycle's prompts, newest first. Each is named by its run,
+  task, task type, capture time and digest, without its text.
+- `GET …/prompts/{prompt_id}`: one, with its messages and the call's settings as they were sent, its agent, and its request
+  template where the task recorded one. It is found only under the cycle whose run recorded it.
+
+**Who may read them.** The five roles that hold `cycles:read` each hold `campaigns:read` and `memory:read` too. Those
+three scopes already serve what a prompt is built from: the product, the Campaign's goals and rulings, and memory. A
+prompt may hold nothing held out, because the squad that builds was shown it, and `scripts/dev/heldout_sweep.py` reads
+this table to show it.
+
+**What doesn't change.** What is captured, when, and what the replay reads.
+
+**Deliberately not served.**
+- *The envelope's inputs.* They hold more than the model was shown, so serving them as its prompt would mislead a
+  diagnosis.
+- *What isn't captured:* a re-ask inside a task, which is the same authoring (§0.11), and a task at no authoring seam,
+  such as a failure's analysis. Those stay in the observability service.
+
+**Tests.**
+- `tests/unit/api/test_cycle_prompt_routes.py`, entered at the routes over the in-memory registry: a prompt is served as
+  it was sent and its digest holds, the inputs are not in the answer, the list carries no text, and another cycle's or
+  another Project's prompt is not found.
+- `tests/integration/cycles/test_postgres_cycle_registry_integration.py::TestAuthoringEnvelopes::test_a_cycles_prompts_are_read_through_its_runs`,
+  the same reads over Postgres.
+
+**Who ruled.** The owner, by approving the merge of this change. `docs/ops/evidence_sources.md` §4 left to them who may
+read a prompt, before any route served one.
 
 ## 6. Mode neutrality: cycle, duty, and ambient utilization
 

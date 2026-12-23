@@ -38,7 +38,7 @@ any kind. The final demonstration follows it, and gets a file of its own.
 | The deploy route (#3532), and the ladder's rung 4 taken through it (#3539) | The Spark lane, then the operator | Designed and approved, not built |
 | Change control in force, with an identity that reviews and another that builds (#3538) | The owner's settings | Designed and approved. The settings wait for the owner's word |
 | The place the operator's building roles work in (#3601) | The operator's side | Open |
-| What a diagnosis needs, served by a route (#3536) | The Spark lane | Most of it is. Container logs wait for the review of PR #3666, and are for the reviewing role alone. **The text a model was given has no route** (§4) |
+| What a diagnosis needs, served by a route (#3536) | The Spark lane | Most of it is. Container logs wait for the review of PR #3666, and are for the reviewing role alone. §4 says what stays out of reach |
 | A run in which the fix is read live (§6) | The owner approves its definition, and names a play window if it is on the played product | Known once the finding is |
 
 ## 3. What a lane does with what it finds in A, B and C
@@ -81,13 +81,14 @@ decided each diagnosis:
 | What decided it | Faults | Can the operator's diagnosing role read it? |
 |---|---|---|
 | Assessments, artifacts, rulings, plays, the control log | 18 | Yes |
-| **The text a model was given, or what it answered** | **8** | **No** |
+| The text a model was given, or what it answered | 8 | Six of them, since PR #3743 |
 | A container's log | 2 | No. The reviewing role will, with PR #3666 |
 | The worker's own log | 1 | No. It stays on the worker's host |
 
-- **Six of the eight need no new record.** SquadOps keeps, whole, the prompt that each task writing a proposal, a plan,
-  code, tests or a repair was given: 4,872 of them since 2026-10-08. Nothing serves them (§8, choice 2). The other two
-  needed the prompt of a failure's analysis, and how each call ended.
+- **Six of the eight turned on a prompt that SquadOps keeps.** It keeps, whole, the prompt that each task writing a
+  proposal, a plan, code, tests or a repair was given: 4,872 of them since 2026-10-08. `GET
+  /api/v1/projects/{project}/cycles/{cycle}/prompts` serves them. The other two needed the prompt of a failure's analysis,
+  and how each call ended, and those still have no route.
 - The reading is one lane's, from the reports as they were filed. The 29 are: by routes #3244, #3265, #3309, #3482,
   #3483, #3493, #3494, #3496, #3511, #3513, #3514, #3515, #3517, #3520, #3521, #3613, #3727 and #3740; by a model's text
   #3272, #3486, #3557, #3602, #3619, #3672, #3675 and #3722; by a container's log #3312 and #3488; by the worker's #3518.
@@ -150,7 +151,7 @@ waits apart. The lanes' own, from the issue to the merge, is 28 hours at the med
 | # | The choice | Recommended | Why |
 |---|---|---|---|
 | 1 | Do the lanes keep §3's list? **Needed before exercise A starts** | Yes | Without it the lanes file and fix what the exercises show, half of it in about a day, and D has little to find |
-| 2 | Is the text a task's model was given served by a route? | Yes, before exercise B: two reads under `cycles:read`, the scope that already serves what the task produced | 8 of the last 29 faults turned on a model's text, and the operator can read none of it. A prompt is what the squad was shown, so nothing held out may be in one, and the sweep that closes #3642 reads the same store |
+| 2 | Is the text a task's model was given served by a route? | **Answered: yes,** by the owner's approval of PR #3743. Two reads under `cycles:read`, the scope that already serves what the task produced | 8 of the last 29 faults turned on a model's text, and the operator could read none of it. A prompt is what the squad was shown, so nothing held out may be in one, and the sweep that closes #3642 reads the same store |
 | 3 | May the operator file its finding, and build it, before C has ended? | Yes. The merge and the deploy wait for C's record | C's waits are the longest of all, and the revision C runs on can't move |
 | 4 | Is a live occurrence needed, or is the replay enough? | Needed | The replay shows the change. The plan asks for a live verification too, and it may cost one more Campaign |
 | 5 | How many attempts before the owner decides? | Two | Each takes a finding of its own |

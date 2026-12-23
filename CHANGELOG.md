@@ -6,6 +6,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A cycle's prompts are read by a route** (#3536, SIP-0110 §5bb). `GET /api/v1/projects/{project}/cycles/{cycle}/prompts`
+  lists the prompt each writing task was given, and `…/prompts/{prompt}` serves one whole, as the model was sent it, with
+  the call's settings. They were kept for replays, and reading one took SQL on the box. Both need `cycles:read`.
 - **Two scripts for a long window with nobody there** (#3540).
   - `campaign_recovery_diagnostics.py next:<project> restart-squad:<from>-<to>` is armed before its Campaign exists. It
     restarts the runtime and the squad's agents at once, while a run is going, at a moment drawn between two hours of the

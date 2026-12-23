@@ -39,3 +39,25 @@ checks:
           "await agents.list_active_leases()" in inspect.getsource(box._agents_held),
       )
     expect: "['lease', 'log', 'focus_leases'] ['project_id', 'cycle_id', 'status'] True True"
+
+  - id: "3536-prompts-served"
+    what: the runtime serves the prompts a cycle's writing tasks were given, under the scope of its artifacts, looked up only under a cycle the runtime holds and without the inputs kept for a replay (SIP-0110 §5bb)
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from adapters.cycles.postgres_cycle_registry import PostgresCycleRegistry
+      from squadops.api.cycle_schemas import CyclePromptResponse
+      from squadops.api.routes.cycles import cycle_prompts_router, prompts
+      from squadops.api.runtime import main
+      from squadops.auth.models import Role, scopes_for_roles
+      listed = "/api/v1/projects/{project_id}/cycles/{cycle_id}/prompts"
+      fields = CyclePromptResponse.model_fields
+      print(
+          [r.path for r in cycle_prompts_router.routes] == [listed, listed + "/{prompt_id}"],
+          "app.include_router(cycle_prompts_router)" in inspect.getsource(main),
+          "cycles:read" in scopes_for_roles((Role.CAMPAIGN_TRIAGE,)),
+          inspect.getsource(prompts).count("await require_cycle(") == 2,
+          "messages" in fields and "inputs" not in fields,
+          all(n in vars(PostgresCycleRegistry) for n in ("list_cycle_prompts", "get_cycle_prompt")),
+      )
+    expect: "True True True True True True"

@@ -24,6 +24,7 @@ from squadops.cycles.models import (
 from squadops.cycles.pulse_models import PulseVerificationRecord
 from squadops.cycles.run_loop_summary import RunLoopSummary
 from squadops.cycles.verification_integrity import RunVerificationSummary
+from squadops.memory.authoring_envelope import CapturedPrompt
 
 
 class CycleRegistryPort(ABC):
@@ -281,6 +282,19 @@ class CycleRegistryPort(ABC):
         """The recorded envelopes among ``envelope_ids``, in capture order, whichever run each
         belongs to (SIP-0110 §5av; #3205). An id no row holds is simply absent from the answer:
         the caller compares what it asked for with what came back, and names what's missing."""
+        raise NotImplementedError(f"{type(self).__name__} does not record authoring envelopes")
+
+    async def list_cycle_prompts(
+        self, cycle_id: str, *, limit: int, offset: int
+    ) -> list[CapturedPrompt]:
+        """A page of the prompts a cycle's runs recorded, newest first, without their text (#3536)."""
+        raise NotImplementedError(f"{type(self).__name__} does not record authoring envelopes")
+
+    async def get_cycle_prompt(
+        self, cycle_id: str, prompt_id: str
+    ) -> tuple[str, dict[str, Any]] | None:
+        """One recorded envelope, with the run that recorded it (#3536). ``None`` when no run of
+        this cycle did, whatever other cycle holds it."""
         raise NotImplementedError(f"{type(self).__name__} does not record authoring envelopes")
 
     @abstractmethod
