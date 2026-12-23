@@ -204,6 +204,11 @@ class NothingWritten(str):
     the last refusal reads the type, so the failure doesn't name a refusal that wasn't the end."""
 
 
+class CallFailed(str):
+    """``retry_yaml_call``'s ``last_error`` when the loop ended on a call the engine never
+    answered (#3695). As with :class:`NothingWritten`, nothing was refused."""
+
+
 async def retry_yaml_call(
     call: Callable[..., Awaitable[tuple[Any, str]]],
     chat_kwargs: dict[str, Any],
@@ -264,7 +269,9 @@ async def retry_yaml_call(
                 max_attempts,
                 exc,
             )
-            last_error = str(exc)
+            last_error = CallFailed(
+                f"the call for attempt {attempt} of {max_attempts} failed: {exc}"
+            )
             if attempt >= max_attempts:
                 return None, last_yaml, last_error
             messages = messages[:2]

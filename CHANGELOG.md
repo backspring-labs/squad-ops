@@ -225,6 +225,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A call that waits for one of the engine's lanes gets its answer** (#3695, SIP-0111 §9za). The production engine runs
+  two requests at a time, and a third hears nothing until its turn. After two minutes the adapter gave up on it as a
+  silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
+  are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
+  longer reads as refused.
 - **Two edits of a squad profile made at once are two versions.** Each read the version and then wrote it, so both took
   the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
   records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty

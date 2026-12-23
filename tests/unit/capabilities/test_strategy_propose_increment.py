@@ -18,6 +18,7 @@ from adapters.prompts.factory import create_prompt_asset_source, create_prompt_r
 from squadops.capabilities.handlers.planning.proposal import StrategyProposeIncrementHandler
 from squadops.cycles.models import CycleError, WorkloadType
 from squadops.cycles.task_plan import _resolve_workload_steps
+from squadops.llm.exceptions import LLMTimeoutError
 from squadops.llm.models import ChatMessage
 from squadops.outcomes.proposal_evidence import PROPOSAL_EVIDENCE_INPUT
 from squadops.prompts.assembler import PromptAssembler
@@ -46,11 +47,14 @@ def _backend_only() -> str:
     return yaml.safe_dump(doc, sort_keys=False)
 
 
-def _ctx(*replies: str) -> MagicMock:
+def _ctx(*replies: str | Exception) -> MagicMock:
     ctx = MagicMock()
     ctx.role_id = "strat"
     ctx.ports.llm.chat_stream_with_usage = AsyncMock(
-        side_effect=[ChatMessage(role="assistant", content=r) for r in replies]
+        side_effect=[
+            r if isinstance(r, Exception) else ChatMessage(role="assistant", content=r)
+            for r in replies
+        ]
     )
     ctx.ports.llm.default_model = "m"
     ctx.ports.llm_observability = None
@@ -455,6 +459,22 @@ async def test_an_author_that_only_writes_nothing_fails_saying_so_and_stops():
     assert result.error == (
         "no proposal was written: the model wrote nothing in 2 answers, each asked again as it "
         "was asked; 1 of 2 attempts were spent"
+    )
+
+
+async def test_an_author_whose_last_call_was_never_answered_fails_saying_so():
+    """#3695, entered at ``handle()``. Two of a replay's authorings ended as "refused after its
+    revision budget" when the engine had never been asked. Bug caught: a failed call read as the
+    rails refusing a request nobody wrote, or as the refusal of the attempt before it."""
+    ctx = _ctx(_fenced(_out_of_scope()), LLMTimeoutError("sent nothing for 120s"))
+    inputs = _inputs()
+    inputs["resolved_config"]["campaign_proposal"]["objective"]["allowed_scope"] = ["backend/**"]
+
+    result = await StrategyProposeIncrementHandler().handle(ctx, inputs)
+
+    assert not result.success
+    assert result.error == (
+        "no proposal was written: the call for attempt 2 of 2 failed: sent nothing for 120s"
     )
 
 

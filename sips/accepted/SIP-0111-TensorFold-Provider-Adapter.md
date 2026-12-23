@@ -446,7 +446,7 @@ The registry is keyed by model name only, and `qwen3.8:27b` already means a 262,
 
 - **Two timeouts, distinct.** A read-inactivity timeout catches a silent server. An **overall request deadline** bounds
   the whole call, stream included, so a stream that keeps emitting cannot outlive it. Either one raises
-  `LLMTimeoutError`.
+  `LLMTimeoutError`. The time a request waits for a lane isn't silence (§9za).
 - **Cancellation closes the stream.** On a deadline, or on the caller's cancellation (including during reasoning), the
   adapter closes the HTTP stream, which TensorFold treats as a disconnect and cancels.
   - The adapter then confirms on authenticated metrics that the request is gone before the next request is sent.
@@ -1582,3 +1582,46 @@ measured facts: on this checkpoint 1.3.7's cost for the 27B is its prompt pass (
 thinking (§9y). A revisit is a new placement by the owner, with its own pre-registration.
 
 **Who ruled.** The owner, in the Spark session on 2026-12-03, as quoted.
+
+### 9za. A call that waits for one of the server's lanes isn't a silent server's (2026-12-23, §5.4, §9n, §9p, §9s; #3695; the Spark lane's fix, found reading a replay)
+
+**What changed.** §5.4's read-inactivity timeout catches a silent server: 120 s with nothing on the stream. Production's
+recipe runs two requests at a time (§9s), and the engine is shared (§9n). The server answers a third request with the
+role frame at once, then sends it nothing until a lane is free. So a call that waited longer than 120 s failed as a
+silent server's, while the server was only busy.
+
+There are two rules now:
+- **The silence of a request that waits isn't counted.** While no token has come, the adapter reads `/metrics` every
+  5 s. Each time it says requests wait for a lane, the 120 s starts again. The call's own deadline, 1,800 s on the
+  deploy, bounds the wait.
+- **Nor is the release window (§9p), while requests wait.** 0.6.6 looks for a closed connection only once the request
+  runs. So one abandoned while it waited stays in the count until it gets a lane, which can take far longer than the
+  window's 30 s. The next call waits for that, up to its own deadline. It would have waited in the same queue.
+
+A proposal that ended on a call the engine never answered now says so. It read as "the proposal was refused after its
+revision budget", and nothing had been refused.
+
+**What it doesn't change.** Each of these still fails as a silent server's after 120 s:
+- a server that sends no headers;
+- one whose `/metrics` can't be read;
+- a request that never starts while the server says none waits;
+- a reply that started and stopped, whether others wait or not.
+
+A failed call still spends one of a proposal's attempts.
+
+**The limit, said plainly.** The gauge can't name a request (§9p). A request that hangs in its lane while others wait is
+held to its deadline alone.
+
+**The evidence.**
+- *The fault, on the live engine, 2026-12-23:* a replay with four clients and no Campaign running. By 03:18 ET the
+  engine had answered 46 requests: 32 had waited over 5 s for a lane, and three over 100 s (118 s the longest). Three of
+  the replay's 24 authorings ended with "did not release an abandoned request within 30s", their model never asked.
+- *The fix, on the same engine, at 03:36 ET:* two long answers held both lanes for 46 s, and the silence limit was set
+  to 5 s. The deployed code's call failed after 5 s as a silent server's, and its next failed 30 s later with the
+  release unconfirmed. This code's call was answered after 45 s, and its next at once.
+- *Tests:* a call held past the limit gets its answer, over a real socket, because a mock transport enforces no timeout.
+  The four cases above still fail, and both waits end at the call's deadline.
+- *No live occurrence is known.* The current containers' logs hold neither message. A cycle asks for one answer at a
+  time, so it takes two other callers.
+
+**Who ruled.** The Spark lane, as a fix inside §5.4's intent. It is recorded here for the owner, as §9p was.
