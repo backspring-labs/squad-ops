@@ -36,8 +36,8 @@ runtime, because the second of them asks the owner to decide each launch. A rehe
   - The seven newest are kept, so a day of deploys pushes the oldest nightly ones out.
 - **Choose the newest backup taken before the damage.** A nightly one was proven when it was taken; a pre-deploy
   one wasn't. Either way its proof now is its restore: section 4's exit code and stderr. `backup_db.sh
-  --verify-only` compares a dump with the database in service, so it can't vouch for one against a damaged
-  database.
+  --verify-only` asks that a dump hold rows wherever the database in service does, and no more of them. So it can't
+  vouch for one against a damaged database.
 
 ## 3. Stop everything that writes it
 

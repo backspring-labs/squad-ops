@@ -273,6 +273,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   required check would then have passed with the integration tests, the install lanes and the scaffold gate not run. No
   pull request here has been that large. Twenty-two other lines had the same pattern, in the pull request check, the
   backup, the bootstrap and others. A test refuses it now in any script where it can fail.
+- **A backup made while a Campaign runs is verified** (#3741). The nightly proof restores the dump and compares row
+  counts with the database's. It read those after the dump and asked for equality, so a run recorded meanwhile made a
+  good backup end in `RESTORE MISMATCH` and the unit fail. It reads them before the dump as well now, and each restored
+  count must lie between the two. With nothing writing they must still be equal.
 - **`bootstrap.sh dev-pc` sets up a clean Ubuntu** (#3707). It stopped at the Python step: the pyenv it had just
   installed wasn't on its PATH, and the packages a Python build needs were missing.
   - It installs those packages, `docker compose` by the name Ubuntu's archive has for it, and the `zstd` that Ollama's
