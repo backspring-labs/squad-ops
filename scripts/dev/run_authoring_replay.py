@@ -38,6 +38,12 @@ run alone there twice, without those files and with them, and the two readings j
 Campaign's own rule (``spec_discrimination``). Without a checkout those expectations read
 ``not_judged``.
 
+**A changed skill is replayed from its checkout, before it is deployed** (§17af, #3674):
+``--source-tree <committed checkout>`` runs the cases on that checkout's code and skills, laid beside
+the image in the role's container and removed at the end. The manifest records the checkout's commit,
+and the replay stops before any model call if the container didn't load it. ``--case <id>`` runs only
+the cases it names: a change to one role's skill needs only that role's.
+
 A client spec an authoring emits (``<Name>.client.spec.luau``, SIP-0118 R5.19) is never laid into
 that copy. Where a case expects one, it is run by the framework's own runner on this box's Lune,
 from outside the copy, on the built change and before it (``client_spec_readings``).
@@ -60,7 +66,15 @@ instead, before any model call:
 Then each changed case is authored in both arms by its own handler, on the deploy's model, every
 call seeded from the generation (the same seeds in both arms). The records hold each authoring's
 verdict, calls and emitted files; the readings are the experiment's own to take from them.
-``--records-dir`` puts them outside the repository, for a case from a private product.
+``--records-dir`` puts them outside the repository, for a case from a private product. A skill
+reaches a task as an input, so both arms keep the captured one's text; ``--own-skills`` hands each
+arm its own copy's, which puts a skill's changed text under test beside the code that reads it.
+
+**A capture taken before the code required an input it lacks** builds no prompt. ``--add-input
+<path>=<json>`` puts one there in every case, before either arm sees it, as in ``--add-input
+resolved_config.campaign_proposal.inherited_pages=[]``. The manifest records what was added, a path
+the capture holds is refused, and an unswapped case is still held to its captured prompt, so a value
+that changes what the task is shown is found out (§17af, #3674).
 
 The repository is public and a product may not be (#3378). A case that has to name the product's
 own structure is held in a cases file outside the repository, named by ``--private-skill-cases``:
@@ -140,6 +154,46 @@ def _envelopes(args) -> list[dict]:
     return envelopes
 
 
+def _added_input(text: str) -> tuple[tuple[str, ...], object]:
+    """``--add-input``'s ``path=json``: the input's keys, and its value."""
+    path, equals, value = text.partition("=")
+    keys = tuple(path.split("."))
+    try:
+        if not equals or not all(keys):
+            raise ValueError("no path or no value")
+        return keys, json.loads(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{text!r} is not <path>=<json> ({exc})") from exc
+
+
+def with_added_inputs(envelopes: list[dict], added: list) -> list[dict]:
+    """The envelopes, each with the inputs ``--add-input`` names, which none of them may hold: the
+    option gives a capture what later code requires, and never changes what it recorded."""
+    out = []
+    for envelope in envelopes:
+        inputs = json.loads(json.dumps(envelope.get("inputs") or {}))
+        for path, value in added:
+            holder, where = inputs, ".".join(path)
+            for key in path[:-1]:
+                holder = holder.get(key) if isinstance(holder, dict) else None
+            if not isinstance(holder, dict):
+                raise SystemExit(
+                    f"--add-input {where}: {envelope['envelope_id']} has no such place"
+                )
+            if path[-1] in holder:
+                raise SystemExit(f"--add-input {where}: {envelope['envelope_id']} holds it already")
+            holder[path[-1]] = value
+        out.append({**envelope, "inputs": inputs})
+    return out
+
+
+def noting_added_inputs(args, frozen: dict) -> dict:
+    """The manifest with what ``--add-input`` put in every case, or as it was for none."""
+    if not args.add_input:
+        return frozen
+    return {**frozen, "added_inputs": {".".join(path): value for path, value in args.add_input}}
+
+
 def _lessons(path: Path | None):
     import yaml
 
@@ -196,16 +250,26 @@ def _framework_sha(container: str) -> str:
     ).stdout.strip()
 
 
-def _run_in(container: str, payload: dict) -> list[dict]:
+def _code_first(tree: str | None) -> list[str]:
+    """What puts a tree laid in the container ahead of the image's code, for ``docker exec``."""
+    return ["-e", f"PYTHONPATH={tree}/src:{tree}"] if tree else []
+
+
+def _run_in(container: str, payload: dict, tree: str | None = None) -> list[dict]:
+    """The replay's records, from the image's code or from ``tree``, which the entry point refuses
+    to run without having loaded."""
     for script in ("authoring_reconstruct.py", "authoring_replay.py"):
         subprocess.run(
             ["docker", "cp", str(_HERE / script), f"{container}:/tmp/{script}"], check=True
         )
     with tempfile.TemporaryFile("w+") as stdin:
-        json.dump(payload, stdin)
+        json.dump({**payload, "source_tree": tree} if tree else payload, stdin)
         stdin.seek(0)
         done = subprocess.run(
-            ["docker", "exec", "-i", container, "python", "/tmp/authoring_replay.py"],
+            [
+                *("docker", "exec", "-i", *_code_first(tree)),
+                *(container, "python", "/tmp/authoring_replay.py"),
+            ],
             stdin=stdin,
             capture_output=True,
             text=True,
@@ -339,6 +403,16 @@ def with_private_cases(cases, text: str, private, private_text: str) -> tuple[ob
     return joined, text + private_text, {c.id: pin for c in private.cases}
 
 
+def named_cases(cases, ids: list[str]):
+    """The cases ``--case`` names, in their file's order, or all of them when it names none."""
+    from dataclasses import replace
+
+    unknown = sorted(set(ids) - {c.id for c in cases.cases})
+    if unknown:
+        raise SystemExit(f"--case {', '.join(unknown)}: {cases.id} holds no such case")
+    return replace(cases, cases=tuple(c for c in cases.cases if c.id in ids)) if ids else cases
+
+
 #: A name the product's code gives an instance or passes by a literal, when its form is the
 #: product's own: a prefix or a part joined by an underscore. A plain word (`HUD`, `Play`) is
 #: any game's, and an invented case may say it.
@@ -449,9 +523,10 @@ def refuse_product_facts(cases_id: str, cases_text: str, checkout: Path) -> None
         )
 
 
-def refuse_product_facts_in_skills(checkout: Path) -> None:
-    """Stop a skills replay when a skill of the repository names the product's own structure."""
-    findings = skill_fact_findings(_REPO, product_facts(checkout))
+def refuse_product_facts_in_skills(repo: Path, checkout: Path) -> None:
+    """Stop a skills replay when a skill it would hand, one of ``repo``'s, names the product's own
+    structure."""
+    findings = skill_fact_findings(repo, product_facts(checkout))
     if findings:
         raise SystemExit(
             "the repository's skills carry the product's own structure, and the repository is "
@@ -875,14 +950,18 @@ def _skills_main(args, envelopes: list[dict], containers: dict[str, str]) -> int
     cases, text = skill_cases_text(args.skill_cases)
     if args.product_checkout:
         refuse_product_facts(args.skill_cases, text, args.product_checkout)
-        refuse_product_facts_in_skills(args.product_checkout)
+        refuse_product_facts_in_skills(args.source_tree or _REPO, args.product_checkout)
     private_pins = None
     if args.private_skill_cases:
         private, private_text = private_cases_text(args.private_skill_cases)
         cases, text, private_pins = with_private_cases(cases, text, private, private_text)
+    cases = named_cases(cases, args.case)
     frozen, case_envelopes, notes = skill_plan(args, envelopes, cases, text, private_pins)
-    directory = _REPO / "var" / "replays" / args.experiment
-    _freeze(directory, frozen, validity_only=args.validity_only)
+    if args.source_tree:
+        frozen["source_tree_git_sha"] = tree_identity(args.source_tree)
+        _tree_path(args.experiment)
+    directory = (args.records_dir or _REPO / "var" / "replays") / args.experiment
+    _freeze(directory, noting_added_inputs(args, frozen), validity_only=args.validity_only)
     order = schedule(
         [e["envelope_id"] for e in case_envelopes],
         [Arm(a) for a in frozen["arms"]],
@@ -895,19 +974,22 @@ def _skills_main(args, envelopes: list[dict], containers: dict[str, str]) -> int
         ids = {e["envelope_id"] for e in mine}
         if not mine:
             continue
-        records.extend(
-            _run_in(
-                container,
-                {
-                    "experiment_id": args.experiment,
-                    "cases": mine,
-                    "arms": frozen["arms"],
-                    "skill_cases": {k: v for k, v in notes.items() if k in ids},
-                    "schedule": [[c, a.value, g] for c, a, g in order if c in ids],
-                    "validity_only": args.validity_only,
-                },
-            )
-        )
+        payload = {
+            "experiment_id": args.experiment,
+            "cases": mine,
+            "arms": frozen["arms"],
+            "skill_cases": {k: v for k, v in notes.items() if k in ids},
+            "schedule": [[c, a.value, g] for c, a, g in order if c in ids],
+            "validity_only": args.validity_only,
+        }
+        if not args.source_tree:
+            records.extend(_run_in(container, payload))
+            continue
+        tree = _lay_tree(container, args.source_tree, args.experiment)
+        try:
+            records.extend(_run_in(container, payload, tree))
+        finally:
+            _remove_tree(container, args.experiment)
     name = "validity.jsonl" if args.validity_only else "results.jsonl"
     with (directory / name).open("w") as out:
         for record in records:
@@ -977,6 +1059,7 @@ def tree_manifest(args, envelopes: list[dict], tree_sha: str) -> dict:
         ),
         "generations": args.generations,
         "seed": args.seed,
+        **({"own_skills": True} if args.own_skills else {}),
     }
 
 
@@ -1013,12 +1096,14 @@ def _run_tree_arm(container: str, payload: dict, tree: str | None) -> list[dict]
     subprocess.run(
         ["docker", "cp", str(_HERE / _TREE_ENTRY), f"{container}:/tmp/{_TREE_ENTRY}"], check=True
     )
-    first = ["-e", f"PYTHONPATH={tree}/src:{tree}"] if tree else []
     with tempfile.TemporaryFile("w+") as stdin:
         json.dump(payload, stdin)
         stdin.seek(0)
         done = subprocess.run(
-            ["docker", "exec", "-i", *first, container, "python", f"/tmp/{_TREE_ENTRY}"],
+            [
+                *("docker", "exec", "-i", *_code_first(tree)),
+                *(container, "python", f"/tmp/{_TREE_ENTRY}"),
+            ],
             stdin=stdin,
             capture_output=True,
             text=True,
@@ -1121,12 +1206,18 @@ def _tree_main(args, envelopes: list[dict], containers: dict[str, str]) -> int:
     tree_sha = tree_identity(args.source_tree)
     _tree_path(args.experiment)
     directory = (args.records_dir or _REPO / "var" / "replays") / args.experiment
-    _freeze(directory, tree_manifest(args, envelopes, tree_sha), validity_only=args.prompts_only)
+    frozen = noting_added_inputs(args, tree_manifest(args, envelopes, tree_sha))
+    _freeze(directory, frozen, validity_only=args.prompts_only)
     records: list[dict] = []
     readings: dict[str, dict] = {}
     for role, container in sorted(containers.items()):
         cases = [e for e in envelopes if e["role"] == role]
-        base = {"experiment_id": args.experiment, "cases": cases, "seed": args.seed}
+        base = {
+            "experiment_id": args.experiment,
+            "cases": cases,
+            "seed": args.seed,
+            "own_skills": args.own_skills,
+        }
         tree = _lay_tree(container, args.source_tree, args.experiment)
         arms = ((BASELINE_ARM, None), (TREE_ARM, tree))
         try:
@@ -1185,21 +1276,27 @@ def _freeze(directory: Path, frozen: dict, *, validity_only: bool = False) -> No
 
 
 def _refuse_mixed_tree_options(ap: argparse.ArgumentParser, args) -> None:
-    """A source-tree replay is its own experiment, and its options belong to no other; a lessons
-    replay names its rubric."""
+    """A source tree is its own experiment, or a skills replay's code and skills (§17af), and its
+    options belong to no other; a lessons replay names its rubric."""
+    if args.case and not args.skill_cases:
+        ap.error("--case names cases of a --skill-cases file")
+    if args.source_tree and args.skill_cases and args.prompts_only:
+        ap.error("a skills replay's no-model pass is --validity-only, not --prompts-only")
     if args.source_tree and (
-        args.skill_cases
-        or args.lessons
+        args.lessons
         or args.static_guidance
         or args.rubric
-        or args.validity_only
+        or (args.validity_only and not args.skill_cases)
     ):
         ap.error(
-            "--source-tree is its own experiment: no --skill-cases, --lessons, --static-guidance, "
-            "--rubric or --validity-only (its own no-model pass is --prompts-only)"
+            "--source-tree is its own experiment, or --skill-cases': no --lessons, "
+            "--static-guidance or --rubric, and no --validity-only without --skill-cases (its own "
+            "no-model pass is --prompts-only)"
         )
     if (args.prompts_only or args.records_dir) and not args.source_tree:
         ap.error("--prompts-only and --records-dir belong to a --source-tree experiment")
+    if args.own_skills and (args.skill_cases or not args.source_tree):
+        ap.error("--own-skills belongs to a --source-tree experiment of its own")
     if args.source_tree and args.generations < 1:
         ap.error("--generations is at least 1")
     if not args.skill_cases and not args.source_tree and not args.rubric:
@@ -1220,6 +1317,12 @@ def main() -> int:
     ap.add_argument("--validity-only", action="store_true")
     ap.add_argument("--skill-cases", help="a skills replay's cases, as <name>@<version>")
     ap.add_argument(
+        "--case",
+        action="append",
+        default=[],
+        help="with --skill-cases: run only this case of the file, by id; repeatable",
+    )
+    ap.add_argument(
         "--private-skill-cases",
         type=Path,
         help="a cases file outside the repository, run after --skill-cases' own (#3378)",
@@ -1228,7 +1331,8 @@ def main() -> int:
     ap.add_argument(
         "--source-tree",
         type=Path,
-        help="a committed checkout whose src/ and adapters/ are the second arm (#3615)",
+        help="a committed checkout whose src/ and adapters/ are the second arm (#3615), or, with "
+        "--skill-cases, the code and skills every arm runs on (#3674)",
     )
     ap.add_argument(
         "--prompts-only",
@@ -1236,9 +1340,22 @@ def main() -> int:
         help="with --source-tree: compare both arms' first prompts and call no model",
     )
     ap.add_argument(
+        "--own-skills",
+        action="store_true",
+        help="with --source-tree: hand each arm its own copy's skills, not the captured text",
+    )
+    ap.add_argument(
         "--records-dir",
         type=Path,
         help="with --source-tree: where the experiment's directory goes (default var/replays)",
+    )
+    ap.add_argument(
+        "--add-input",
+        action="append",
+        default=[],
+        type=_added_input,
+        metavar="PATH=JSON",
+        help="give every case an input its capture lacks and the code requires; repeatable",
     )
     ap.add_argument("--spec-argv", nargs="+", default=list(_SPEC_ARGV))
     args = ap.parse_args()
@@ -1258,6 +1375,7 @@ def main() -> int:
     if not envelopes:
         print("no envelopes match")
         return 1
+    envelopes = with_added_inputs(envelopes, args.add_input)
     containers = {role: _container_for(role) for role in {e["role"] for e in envelopes}}
     args.framework_git_sha = _framework_sha(next(iter(containers.values())))
     if args.skill_cases:
@@ -1267,7 +1385,7 @@ def main() -> int:
     lessons = _lessons(args.lessons)
     frozen, case_lessons = plan(args, envelopes, lessons)
     directory = _REPO / "var" / "replays" / args.experiment
-    _freeze(directory, frozen, validity_only=args.validity_only)
+    _freeze(directory, noting_added_inputs(args, frozen), validity_only=args.validity_only)
     order = schedule(
         [e["envelope_id"] for e in envelopes],
         [Arm(a) for a in frozen["arms"]],

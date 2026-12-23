@@ -56,6 +56,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - Each changed case is authored in both arms by its own handler, every model call seeded from the generation
     (`seed + 1000 × generation + call`), the same in both arms.
   - `--records-dir` puts the experiment's directory outside the repository, for a case from a private product.
+- **A changed skill is replayed before it is deployed** (#3674, SIP-0116 §17af). `run_authoring_replay.py --skill-cases`
+  takes `--source-tree <committed checkout>`, and runs the cases on that checkout's code and skills with nothing copied
+  over a running agent's files.
+  - `--case <id>` runs only the cases a change needs.
+  - `--own-skills` hands each arm of a source-tree replay its own copy's skills, so a skill's text is compared before
+    and after on the same captured tasks.
+  - `--add-input <path>=<json>` gives an old capture an input that later code requires. The manifest records it, and a
+    path the capture holds is refused.
 - **The plan's authoring is counted** (#950, SIP-0093 §15f, 93.4's telemetry). When the plan gate stores the review
   packet, it emits `workload.plan_authored` from the plan's merge decisions. The metrics bridge counts:
   - `plan_authoring_total` by mode, reason and completeness, which gives the degraded sole-author rate;

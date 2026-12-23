@@ -7,7 +7,9 @@ profile's notes, a handler's framing) is no worse than the deploy's code on the 
 Its two arms are two code copies, so the arm is whichever copy is first on this process's path: the
 image's own, or a checkout the host laid beside it and named in ``PYTHONPATH``. **This file is the
 host's copy in both arms.** It takes from the tree under test only what a cycle takes: the handler
-registry, the prompt services, the model port and the handler's execution context.
+registry, the prompt services, the model port and the handler's execution context. A skill reaches a
+task as an input, so both arms are handed the captured one's text, unless the run asks for each
+arm's own (``own_skills``, #3674): then a skill's changed text is under test too.
 
 Per case it can do two things:
 - **the first prompt, with no model call**: the handler runs on the envelope's inputs as handed,
@@ -99,6 +101,15 @@ class Seeded:
             }
         )
         return reply
+
+
+def with_own_skills(inputs: dict, equipment: Callable[[str], list[dict]]) -> dict:
+    """``inputs`` with each captured skillset's skills as this arm's code hands them, or as they were
+    for a task that was handed none. ``equipment(skillset)`` is what a cycle would hand the task."""
+    sets = dict.fromkeys(str(held["skillset"]) for held in inputs.get("skills") or ())
+    if not sets:
+        return inputs
+    return {**inputs, "skills": [skill for name in sets for skill in equipment(name)]}
 
 
 def _jsonable(value: Any) -> Any:
@@ -215,7 +226,9 @@ async def _main() -> int:
     from squadops.bootstrap.handlers import create_handler_registry
     from squadops.bootstrap.secrets import secret_provider_for
     from squadops.capabilities.handlers.authoring_replay import _context
+    from squadops.capabilities.skillsets import load_skillsets
     from squadops.config import load_config
+    from squadops.cycles.skillset_replay import task_equipment
     from squadops.memory.authoring_envelope import (
         AuthoringReplayEnvelope,
         inputs_as_handed,
@@ -238,12 +251,23 @@ async def _main() -> int:
         )
     prompt_service = PromptAssembler(create_prompt_repository("filesystem"))
     renderer = RequestTemplateRenderer(create_prompt_asset_source("filesystem"))
+    catalog = load_skillsets() if payload.get("own_skills") else None
+
+    def inputs_of(envelope: dict) -> dict:
+        inputs = inputs_as_handed(AuthoringReplayEnvelope.from_dict(envelope))
+        if catalog is None:
+            return inputs
+        task = {k: envelope[k] for k in ("role", "agent_id", "task_type")}
+        return with_own_skills(
+            inputs, lambda name: task_equipment(catalog, skillset=name, **task).skills
+        )
+
     await run(
         payload,
         create_handler_registry(),
         llm,
         context_of=lambda envelope, port: _context(envelope, port, prompt_service, renderer),
-        inputs_of=lambda envelope: inputs_as_handed(AuthoringReplayEnvelope.from_dict(envelope)),
+        inputs_of=inputs_of,
         digest=messages_digest,
         package=str(Path(squadops.__file__).resolve().parent),
         emit=lambda record: print(json.dumps(record, default=str), flush=True),

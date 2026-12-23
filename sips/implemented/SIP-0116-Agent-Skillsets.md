@@ -1351,7 +1351,8 @@ runner.
   the envelope's agent, the copy a cycle keeps of it, and the skills that copy loads for the task's type, through
   `kept_document` and `skills_for`. A proposal is also handed the scenario vocabulary its cycle would keep, from the
   skillset that supplies the scenario operation. It is built inside the agent's container, from the image's own
-  packaged skillsets, so the text tested is the text deployed.
+  packaged skillsets, so the text tested is the text deployed. *§17af adds a committed checkout's, for a skill's
+  change that isn't deployed yet.*
 - **Validity, before any model call.** An unswapped case's baseline must reconstruct its captured prompt byte for
   byte. Every case's skills arm must differ from its baseline only by the rendered skills section. A capture that
   already holds skills is refused as their baseline.
@@ -2141,6 +2142,37 @@ in the last replay, so it wasn't authored.
 
 **Who ruled.** The owner's rule of 2026-12-06 that a skill mentions no specific game's details (§17ad) is what the
 layout rewrite applies. The stop is the Spark lane's, from the counted Campaign's record.
+
+### 17af. A changed skill is replayed from its checkout, before it is deployed (2026-12-22, §17p, §17ac; #3674)
+
+**What changed.** §17p builds a case's equipment from the image's own packaged skillsets. A change to a skill owes its
+replay before it merges, when no image holds its text. The runner offered two ways out: copy the branch's files over a
+running agent's, which changes what a live cycle is taught until they are put back, or deploy the skill untested. It
+now replays a committed checkout:
+- **`--skill-cases <cases> --source-tree <checkout>`** runs the cases on the checkout's code and skills. They are laid
+  beside the image in the role's container and removed at the end, as #3615's source-tree replay does. The manifest
+  records the checkout's commit. The entry point refuses, before any model call, to run on a copy it didn't load.
+- **`--case <id>`** runs only the cases it names. The manifest still pins the whole file's text. The last replay was
+  72 authorings and three hours, and a change to one role's skill needs only that role's cases.
+- **`--source-tree <checkout> --own-skills`** compares a skill's text before and after. A skill reaches a task as an
+  input, so a source-tree replay kept the captured text in both arms and a skill's change was never under test. Each
+  arm is now handed its own copy's skills, on the same captured tasks and the same seeds.
+- **`--add-input <path>=<json>`** gives every case an input its capture lacks and the code now requires. A path the
+  capture holds is refused, and the manifest says what was added.
+
+**The evidence, from its first use** (2026-12-22, #3482's change to the scenario skill):
+- Seven of eight strategy cases of `roblox-skills@8` built on the branch's text, with no file of the agent's changed.
+  The eighth, `strategy-capture`, didn't line up with its capture, as in the last replay (§17ae).
+- Every game capture predates two inputs SIP-0109 §24fa requires, and none built a prompt until they were added.
+- Four captured goal-set proposals gave one prompt in both arms, and two once each arm had its own skills.
+
+**What didn't change.** §17p's rule, its cases and what judges them. An unswapped case must still rebuild its captured
+prompt, so on a checkout that changes the prompt's other text only a swapped one is valid.
+
+**Its limit.** The checkout runs on the image's installed packages, so a change that needs a new package needs the
+image first.
+
+**Who ruled.** The Spark lane, which runs the replay.
 
 ## Appendix A. A paper compatibility matrix
 
