@@ -555,6 +555,11 @@ def rejected_only_as_already_met(evaluation: dict | None) -> bool:
     return bool(unmet) and len(unmet) == len(already_met(evaluation))
 
 
+def _asserted(criterion: Mapping[str, Any]) -> dict[str, Any]:
+    """The part of a criterion's record a later prompt shows: what it states, and where."""
+    return {k: criterion[k] for k in ("statement", "surface") if criterion.get(k)}
+
+
 def frozen_criteria(log: list) -> tuple[dict, ...]:
     """Every criterion the campaign's promotions froze and none retired (§8.1), from the control
     log, in order."""
@@ -1950,16 +1955,17 @@ class CampaignProgress:
         if not ids:
             return []
         stated = await self._criteria_stated(cycle, last)
-        return [{"criterion_id": c, **stated.get(c, {})} for c in ids]
+        return [{"criterion_id": c, **_asserted(stated.get(c, {}))} for c in ids]
 
     async def _criteria_stated(self, cycle: Cycle, run: Run) -> dict[str, dict]:
-        """What each of the increment's criteria asserts (#1938): its statement and surface, from
-        the approved change request, frozen beside its bundle. Every later proposal is then told
-        what the application already does, not only the ids it may not reuse (a proposal told
-        "do not break T3" re-proposed T3's feature). Found through the increment's seed, as every
-        later workload finds it: the cycle row carries no plan refs, which ride each run's
-        forwarding. A repair or a retry, which reuses the seed and runs no proposal, finds it in
-        its own launch's plan refs.
+        """What each of the increment's criteria asserts (#1938): its statement, its surface and
+        what it observes, from the approved change request, frozen beside its bundle. Every later
+        proposal is then told what the application already does, not only the ids it may not reuse
+        (a proposal told "do not break T3" re-proposed T3's feature), and a sentence of its item a
+        frozen criterion quotes counts as read (SIP-0116 §17ag). Found through the increment's
+        seed, as every later workload finds it: the cycle row carries no plan refs, which ride
+        each run's forwarding. A repair or a retry, which reuses the seed and runs no proposal,
+        finds it in its own launch's plan refs.
 
         **A function of stored data alone (#1943).** The binding it feeds is part of the PROMOTE
         transition's replay identity, so a replay after a restart must compute the same binding.
@@ -1972,7 +1978,10 @@ class CampaignProgress:
         if document is None:
             return {}
         request = load_stored_change_request(document)
-        return {c.id: {"statement": c.statement, "surface": c.surface} for c in request.criteria}
+        return {
+            c.id: {"statement": c.statement, "surface": c.surface, "observable": c.observable}
+            for c in request.criteria
+        }
 
     async def _store_bundle(self, cycle: Cycle, run: Run, criterion_id: str, bundle: dict) -> str:
         content = json.dumps(
@@ -2223,11 +2232,12 @@ class CampaignProgress:
         block = cycle.resolved_config().get("campaign_proposal")
         frozen = block.get("frozen_criteria") if isinstance(block, dict) else None
         stated = {
-            str(c["criterion_id"]): {k: c[k] for k in ("statement", "surface") if c.get(k)}
+            str(c["criterion_id"]): _asserted(c)
             for c in frozen or ()
             if isinstance(c, dict) and c.get("criterion_id")
         }
-        return {**stated, **await self._criteria_stated(cycle, run)}
+        new = await self._criteria_stated(cycle, run)
+        return {**stated, **{c: _asserted(record) for c, record in new.items()}}
 
     async def _approved_plan(self, cycle: Cycle) -> str | None:
         """The implementation plan the failed cycle built under (§10a): its framing's approved

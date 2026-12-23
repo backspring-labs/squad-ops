@@ -1999,7 +1999,7 @@ further than §4.5 allows. These rulings settle the design before the first PR, 
    dispatched without its evidence: require, don't default.
 7. **Two channels that go round the boundary:**
    - **A change request that copies a goal's text into what every role sees** (its `prd_delta`, its criteria or its
-     statement) is refused at the rails, checked by the same markers: `goal_text_copied`.
+     statement) is refused at the rails, checked by the same markers: `goal_text_copied`. *Narrowed by §10am.*
    - **The supervisor's gate notes never quote a goal.** That is the ruling-notes rule already. Memory observations take
      ruling reasons, so a quoted goal would reach them.
    - The live reading measures both with a `--goals` mode of the sweep.
@@ -3113,3 +3113,16 @@ that a recovery backup was in place. All three held.
 - **Restoring an older backup brings the content back,** so the removal is a step of every restore
   (`docs/ops/database_restore.md` §5). No copy of the content is kept, and the backups that hold it expire as they
   always do.
+
+### 10am. A goal in words the request has to quote is not a copy (2026-12-22; §10t ruling 7; SIP-0116 §17ag; #3482)
+
+**What changed.** §10t's ruling 7 refuses a change request that repeats a shown goal's statement. SIP-0116 §17ag
+requires one to quote each sentence of its backlog item. Where a goal and an expected result are the same words, no
+request could pass both. So a goal whose every sentence the request has to quote is passed over, and any other goal is
+refused as before.
+
+**Why nothing held out moves.** Those words are the owner's own expected result, in a goal set the proposal is shown
+whole. The goal's scenario, its steps and its values are read by neither rail and shown to no proposal (§10t ruling 2).
+
+**Who ruled.** The Spark lane, in building #3482. That issue asked for a rule telling a one-sentence item's quotation
+from a copy.

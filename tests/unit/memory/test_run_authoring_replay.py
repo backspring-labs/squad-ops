@@ -57,6 +57,7 @@ def _args(**change) -> Namespace:
             "source_tree": None,
             "records_dir": None,
             "add_input": [],
+            "add_tree_input": [],
             **change,
         }
     )

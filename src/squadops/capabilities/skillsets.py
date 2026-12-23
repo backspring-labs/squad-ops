@@ -452,6 +452,7 @@ def _skill_problem(directory: Path) -> str:
     try:
         _promotion(header, _supersedes(header))
         stops = _stops(header)
+        quotes = _quotes_item_after(header)
     except ValueError as exc:
         return f"{SKILL_FILE} front matter: {exc}"
     unshown = [stop for stop in stops if stop.casefold() not in body.casefold()]
@@ -459,6 +460,12 @@ def _skill_problem(directory: Path) -> str:
         # The declaration is how a seam reads the line and the text is how the model learns
         # to write it. One without the other is a stop nobody can reach.
         return f"{SKILL_FILE} declares the stop {unshown[0]!r} and its text never shows it"
+    if quotes.casefold() not in body.casefold():
+        # The same, for a rule the rails hold a request to that its author was never taught.
+        return (
+            f"{SKILL_FILE} declares that a criterion quotes its item after {quotes!r} and its "
+            "text never shows it"
+        )
     return ""
 
 
@@ -531,13 +538,52 @@ def _stops(header: Mapping[str, Any]) -> tuple[str, ...]:
         raise ValueError(f"stops is a list of a line's opening words, not {value!r}")
     stops = tuple(v.strip() for v in value)
     for stop in stops:
-        if len(stop) < 2 or not stop.endswith(":") or "\n" in stop or "`" in stop:
+        if not _is_opening(stop):
             raise ValueError(
                 f"a stop is the opening words of one line, ending in a colon, not {stop!r}"
             )
     if len({stop.casefold() for stop in stops}) != len(stops):
         raise ValueError("a stop is declared more than once")
     return stops
+
+
+def _is_opening(words: str) -> bool:
+    """Whether ``words`` can open what a skill teaches a model to write and a seam then finds:
+    they end in a colon, with something before it, and hold no backtick or line break."""
+    return len(words) >= 2 and words.endswith(":") and "\n" not in words and "`" not in words
+
+
+def declared_item_quotes(handed: Any) -> tuple[str, ...]:
+    """The opening words after which a criterion quotes the item it reads, as each of the task's
+    handed skills declares them (§17ag): its front matter's ``quotes_item_after``, each once, in
+    the skills' order. ``()`` when none does, so no proposal is held to a rule its skills never
+    taught. The skillset's load refused any other value, so a kept copy's text reads here as it
+    was checked.
+
+    Raises:
+        ValueError: A handed skill's front matter can't be read, by the skill's name."""
+    openings: list[str] = []
+    for skill in handed or ():
+        try:
+            header, _body = parse_frontmatter(skill["files"].get(SKILL_FILE, ""))
+        except FrontmatterError as exc:
+            raise ValueError(
+                f"skill {skill['skillset']}/{skill['skill']}: {SKILL_FILE} front matter: {exc}"
+            ) from exc
+        openings.append(_quotes_item_after(header))
+    return tuple(dict.fromkeys(opening for opening in openings if opening))
+
+
+def _quotes_item_after(header: Mapping[str, Any]) -> str:
+    value = header.get("quotes_item_after")
+    if value is None:
+        return ""
+    if not isinstance(value, str) or not _is_opening(value.strip()):
+        raise ValueError(
+            "quotes_item_after is the words a criterion's quotation of its item opens with, "
+            f"ending in a colon, not {value!r}"
+        )
+    return value.strip()
 
 
 #: A lesson revision's id, as ``memory.lessons.PatternRevision.revision_id`` writes it.

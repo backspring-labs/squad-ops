@@ -6,6 +6,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A skill can hold a proposal to every sentence of its backlog item** (#3482, SIP-0116 §17ag). The scenario skill told
+  a proposer to quote each sentence in a criterion or declare it as a gap, and only the ruling read whether it had.
+  - A skill's front matter may declare `quotes_item_after`, the words that quotation opens with. The scenario skill
+    declares `Reads:`.
+  - A proposal handed such a skill on a goal set is shown its item's sentences, each one an earlier increment already
+    reads marked, and is returned with the words of any it leaves out (`item_sentence_unread`).
+  - Whether a criterion proves its sentence stays the ruling's. A proposal shown no such skill is unchanged.
+  - A promotion now freezes what each criterion observes. **Deploy with no Campaign live:** a promotion's record gains a
+    key.
 - **A cycle's tasks and a Campaign's model use are readable** (#3536).
   `GET /api/v1/projects/{project}/cycles/{cycle}/tasks` lists what the cycle ran, newest first, so the task it is
   running now and since when are at the top. `GET /api/v1/campaigns/{campaign}/model-use` gives the calls and tokens of

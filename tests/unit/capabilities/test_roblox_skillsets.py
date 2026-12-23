@@ -19,8 +19,13 @@ import pytest
 from adapters.cycles.config_squad_profile import ConfigSquadProfile
 from adapters.remote_execution.game_dev_roblox_studio import vocabulary as studio_vocabulary
 from adapters.remote_execution.game_dev_roblox_studio.runner import OPERATION, PROVIDER
+from squadops.campaigns.item_coverage import ItemCoverage, sentences_of
 from squadops.capabilities.operation_supply import OperationSupplyError, tool_request
-from squadops.capabilities.skillsets import SCENARIO_VOCABULARY_FILE, load_skillsets
+from squadops.capabilities.skillsets import (
+    SCENARIO_VOCABULARY_FILE,
+    declared_item_quotes,
+    load_skillsets,
+)
 from squadops.cycles.skillset_content import scenario_vocabulary_for
 from squadops.cycles.skillset_coverage import Assignment, cycle_coverage
 from squadops.stacks.development_profiles import DEVELOPMENT_PROFILES
@@ -194,6 +199,36 @@ def test_the_strategy_skills_coverage_table_and_its_examples_quote_the_items_sen
         assert f'Reads: "{sentence}"' in " ".join(criteria[reader]["observable"].split())
     for criterion in criteria.values():
         assert re.search(r'Reads: ".+?\."', criterion["observable"]), criterion["id"]
+
+
+def test_the_strategy_skills_examples_pass_the_coverage_rule_it_declares(catalog):
+    """SIP-0116 §17ag (#3482): the rails hold a request to the rule by the opening words the skill
+    declares. Bugs caught: the declared opening differing from the one the examples teach, so a
+    request copied from them is refused for every sentence; an example that quotes a sentence in
+    words the rails don't read as it; and the skill's own claim about its second criterion, that
+    alone it leaves the first sentence unread, not being what the rails say."""
+    files = catalog["roblox-increment-design"].skill_files["play-scenario-authoring"]
+    openings = declared_item_quotes(
+        [
+            {
+                "skillset": "roblox-increment-design",
+                "skill": "play-scenario-authoring",
+                "files": files,
+            }
+        ]
+    )
+    text = files["SKILL.md"]
+    rule = text[text.index("### 1. Coverage") : text.index("### 2. Reachability")]
+    item = sentences_of(" ".join(ln[2:] for ln in rule.splitlines() if ln.startswith("> ")))
+    seen = {c["id"]: c["observable"] for c in _worked_criteria(catalog)}
+    stays = "The player still starts with 50 oxygen."
+    [both] = re.findall(r"`(Reads: [^`]+)`", " ".join(rule.split()))
+
+    assert openings == ("Reads:",) and len(item) == 2
+    coverage = ItemCoverage(openings, item)
+    assert coverage.unread([seen["P1"], seen["S3"]], []) == ()
+    assert [u.sentence for u in coverage.unread([seen["S3"]], [])] == [item[0]]
+    assert ItemCoverage(openings, (*item, stays)).unread([seen["P1"], both], []) == ()
 
 
 def test_the_strategy_skills_band_example_states_the_margin_its_scenario_has(catalog):

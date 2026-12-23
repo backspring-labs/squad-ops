@@ -40,6 +40,7 @@ from squadops.campaigns.change_request import (
     validate_proposal,
 )
 from squadops.campaigns.criterion_placement import RunnerPlacement
+from squadops.campaigns.item_coverage import ItemCoverage
 from squadops.campaigns.prior_cycle import brief_lines
 from squadops.campaigns.product_routes import (
     ACCEPTED_PAGES,
@@ -55,6 +56,7 @@ from squadops.capabilities.handlers._plan_authoring import (
 )
 from squadops.capabilities.handlers.base import HandlerEvidence, HandlerResult
 from squadops.capabilities.handlers.context_sections import instruction_sections
+from squadops.capabilities.handlers.item_sentences import item_coverage, item_sentences_section
 from squadops.capabilities.handlers.planning.base import _PlanningTaskHandler
 from squadops.outcomes.proposal_evidence import (
     PROPOSAL_EVIDENCE_INPUT,
@@ -100,6 +102,7 @@ def proposal_context_from(
     shown_goals: tuple[str, ...],
     shown_goal_statements: tuple[tuple[str, str], ...],
     product: dict | None = None,
+    coverage: ItemCoverage | None = None,
 ) -> ProposalContext:
     """The rails' context from the cycle's ``campaign_proposal`` block and the fetched manifest,
     and the goals the task's evidence showed it (SIP-0113 §4.5), which its ``moves_goals`` may
@@ -158,6 +161,7 @@ def proposal_context_from(
                 inherited_pages=inherited_inventory(block)[0],
             ),
             backlog=backlog_rail((product or {}).get("goals")),
+            coverage=coverage,
         )
     except (KeyError, TypeError, ValueError) as e:
         raise ProposalContextMissing(f"campaign_proposal is incomplete: {e!r}") from e
@@ -411,6 +415,7 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
                 shown_goals=shown_goal_ids(inputs.get(PROPOSAL_EVIDENCE_INPUT)),
                 shown_goal_statements=shown_goal_statements(inputs.get(PROPOSAL_EVIDENCE_INPUT)),
                 product=product if isinstance(product, dict) else None,
+                coverage=item_coverage(inputs),
             )
         except ProposalContextMissing as e:
             return self._failure(start_time, inputs, str(e))
@@ -424,6 +429,8 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
             assert isinstance(product, dict)
             variables.pop("baseline_manifest")
             variables.update(await product_sections(renderer, inputs, product))
+            # SIP-0116 §17ag (#3482): the sentences its skills hold it to, as the rails read them.
+            variables["item_sentences_section"] = await item_sentences_section(renderer, inputs)
             template_id = PRODUCT_REQUEST_TEMPLATE
         # SIP-0110 §0.9: the lessons approved for this task, in a slot of their own, apart from a
         # revision's note (SIP-0109 §9.2).
