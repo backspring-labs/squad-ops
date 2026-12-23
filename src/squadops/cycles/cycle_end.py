@@ -56,7 +56,7 @@ class CycleStopReason(StrEnum):
     #: #3265 (SIP-0109 §24ey): the cycle was cancelled while none of its runs was queued or
     #: running: an operator's cancel, or a Campaign's abort, between workloads. No run ends then,
     #: so no run's ending is recorded, and the cancel records this one. Written by the cancel path,
-    #: not by ``execute_cycle``.
+    #: or by the completion boundary when the loop it stopped gets there first (#3568).
     CYCLE_CANCELLED = "cycle_cancelled"
 
 

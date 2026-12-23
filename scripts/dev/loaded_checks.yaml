@@ -738,7 +738,7 @@ checks:
           finally:
               await conn.close()
       run = Run("r", "c", 1, "completed", "system", "cfg", workload_type="proposal")
-      print(cycle_ending(CycleStopReason.GATE_FAILED, run, parked=False).value, hasattr(DispatchedFlowExecutor, "_require_proposal_output"), asyncio.run(live()))
+      print(cycle_ending(CycleStopReason.GATE_FAILED, run, parked=False, cycle_cancelled=False).value, hasattr(DispatchedFlowExecutor, "_require_proposal_output"), asyncio.run(live()))
     expect: "proposal_failed True True"
   - id: "2214"
     what: a campaign's abort reads a cycle as ended the way the cycle route does, so a cycle waiting between workloads is cancelled with the campaign
@@ -1779,7 +1779,7 @@ checks:
       from squadops.cycles.cycle_end import CycleStopReason
       from squadops.cycles.models import Run
       run = Run("r", "c", 1, "completed", "system", "cfg", workload_type="framing")
-      ending = cycle_ending(CycleStopReason.PLAN_REJECTED, run, parked=False)
+      ending = cycle_ending(CycleStopReason.PLAN_REJECTED, run, parked=False, cycle_cancelled=False)
       print(ending.value, _ABANDONED_BEFORE_VERDICT[CycleEnding.STOPPED_AT_PLAN_GATE])
     expect: "stopped_at_plan_gate 18"
   - id: "2659"

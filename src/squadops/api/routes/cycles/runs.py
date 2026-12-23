@@ -54,6 +54,7 @@ from squadops.cycles.gate_attribution import compose_decided_by
 from squadops.cycles.gate_decisions import record_gate_decision, refuse_undecidable
 from squadops.cycles.lifecycle import (
     TERMINAL_STATES,
+    cancelled_cycle_refusal,
     compute_config_hash,
     resolve_cycle_status,
 )
@@ -493,6 +494,11 @@ async def _rule_increment(
     asked = GateDecisionValue(body.decision)
     assert body.idempotency_key is not None  # ``missing`` refused a ruling without one above
     committed = await _committed_ruling(request, cycle.campaign_id, run_id, body.idempotency_key)
+    if cycle.cancelled and committed is None:
+        # #3568 (§24fg): before the ruling's row. The registry refuses the gate decision that
+        # follows it, and the row alone would move the campaign on with nothing running. A ruling
+        # committed before the cancel is replayed below, as its key asks.
+        raise RunTerminalError(cancelled_cycle_refusal(cycle_id))
     returned_as_revised: str | None = None
     if committed is not None and _asked_of(committed) == asked.value:
         # §24cy item 5: the key already ruled this gate. Replay the row as committed, whatever the

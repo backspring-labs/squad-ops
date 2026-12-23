@@ -230,6 +230,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
   are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
   longer reads as refused.
+- **A Campaign hears that its cycle was cancelled from outside it** (#3568, SIP-0109 §24fg). `squadops cycles cancel` on
+  a Campaign's cycle that waited at a gate told the Campaign nothing. It waited there for good, an approval given
+  afterwards left it `building` with nothing running, and a rejection launched the next cycle.
+  - The Campaign now reads `escalated`, naming who cancelled the cycle and at which run, and only the owner resumes it.
+    A cancel during a run reads the same way, where it read as a failure a delegated supervisor may retry.
+  - A cancelled cycle's gate takes no decision.
+  - Each cycle records who cancelled it (migration 1055), and its API reading has `cancelled_by`.
+  - Deploy with no Campaign live.
 - **Two edits of a squad profile made at once are two versions.** Each read the version and then wrote it, so both took
   the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
   records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty

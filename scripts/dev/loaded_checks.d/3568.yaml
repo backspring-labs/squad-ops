@@ -1,0 +1,14 @@
+# SIP-0109 §24fg (#3568): a Campaign's cycle cancelled from outside it escalates the Campaign, and the
+# cycle records who cancelled it.
+checks:
+  - id: "3568-a-cancelled-cycle-escalates-its-campaign"
+    what: the runtime's loaded continuation decision waits for the owner at row 21 on a cycle somebody cancelled, and its gate takes no decision (SIP-0109 §24fg)
+    container: squadops-runtime-api
+    code: |
+      import dataclasses
+      from squadops.campaigns.continuation import _A_PERSONS_TO_ANSWER, CycleEnding
+      from squadops.cycles.lifecycle import cancelled_cycle_refusal
+      from squadops.cycles.models import Cycle
+      named = "cancelled_by" in {f.name for f in dataclasses.fields(Cycle)}
+      print(_A_PERSONS_TO_ANSWER[CycleEnding.CYCLE_CANCELLED], named, "cancelled" in cancelled_cycle_refusal("c"))
+    expect: "21 True True"

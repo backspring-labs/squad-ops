@@ -329,7 +329,7 @@ async def _reach_the_gate(
             decided_at=NOW,
         )
     )
-    executor._poll_inter_workload_gate = AsyncMock(
+    executor._workload_gate._poll_inter_workload_gate = AsyncMock(
         return_value=GateDecision(
             gate_name=GATE,
             decision=GateDecisionValue.APPROVED.value,
@@ -372,7 +372,7 @@ async def test_a_plan_that_doesnt_parse_reaches_the_supervisor_with_the_parsers_
     executor, registry, _step = await _reach_the_gate(PlanGate.TIER, plan=_DEPENDS_ON_A_LATER_TASK)
 
     assert _recorded_deciders(registry) == []
-    executor._poll_inter_workload_gate.assert_awaited_once()
+    executor._workload_gate._poll_inter_workload_gate.assert_awaited_once()
     [esc] = escalations(
         await executor._campaign_registry.control_log(CID), CampaignState.CALIBRATING
     )
@@ -402,7 +402,7 @@ async def test_a_tier_campaigns_plan_every_condition_holds_for_is_approved_by_th
     notes = registry.record_gate_decision.await_args.args[1].notes
     assert "inside_scope: held: the 1 product file inside" in notes
     executor._approve_gate_without_questions.assert_not_awaited()
-    executor._poll_inter_workload_gate.assert_not_awaited()
+    executor._workload_gate._poll_inter_workload_gate.assert_not_awaited()
 
 
 async def test_a_plans_criterion_test_is_the_frameworks_under_a_scope_of_one_route_file():
@@ -453,7 +453,7 @@ async def test_a_plan_the_tier_cannot_approve_waits_for_a_person(reach, failed):
 
     assert _recorded_deciders(registry) == []
     executor._approve_gate_without_questions.assert_not_awaited()
-    executor._poll_inter_workload_gate.assert_awaited_once()
+    executor._workload_gate._poll_inter_workload_gate.assert_awaited_once()
     (awaiting,) = [
         c
         for c in executor._cycle_event_bus.emit.call_args_list
@@ -509,7 +509,7 @@ async def test_a_tier_calibrations_builder_notes_at_the_root_do_not_escalate_it(
     )
 
     assert _recorded_deciders(registry) == [GATE_DECIDED_BY_PLAN_REVIEW_TIER]
-    executor._poll_inter_workload_gate.assert_not_awaited()
+    executor._workload_gate._poll_inter_workload_gate.assert_not_awaited()
 
 
 async def test_a_supervised_campaign_keeps_the_pass_through_unchanged():
@@ -520,7 +520,7 @@ async def test_a_supervised_campaign_keeps_the_pass_through_unchanged():
     )
 
     executor._approve_gate_without_questions.assert_awaited_once()
-    executor._poll_inter_workload_gate.assert_not_awaited()
+    executor._workload_gate._poll_inter_workload_gate.assert_not_awaited()
     assert _recorded_deciders(registry) == []
     assert step.outcome is GateOutcome.PROCEED
 
@@ -678,7 +678,7 @@ async def test_a_plan_every_proposal_failed_for_waits_for_a_person_whoever_would
 
     assert _recorded_deciders(registry) == []
     executor._approve_gate_without_questions.assert_not_awaited()
-    executor._poll_inter_workload_gate.assert_awaited_once()
+    executor._workload_gate._poll_inter_workload_gate.assert_awaited_once()
     (awaiting,) = [
         c
         for c in executor._cycle_event_bus.emit.call_args_list
@@ -719,5 +719,5 @@ async def test_a_plan_one_role_wrote_as_configured_is_decided_as_before(plan_gat
     assert _recorded_deciders(registry) == decided_by
     if plan_gate is PlanGate.SUPERVISED:
         executor._approve_gate_without_questions.assert_awaited_once()
-    executor._poll_inter_workload_gate.assert_not_awaited()
+    executor._workload_gate._poll_inter_workload_gate.assert_not_awaited()
     assert step.outcome is GateOutcome.PROCEED
