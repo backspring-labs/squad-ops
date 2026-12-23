@@ -653,6 +653,7 @@ def test_the_entry_point_replays_a_tree_only_from_that_trees_own_code(tmp_path, 
     [
         (["--prompts-only"], "a skills replay's no-model pass is --validity-only"),
         (["--own-skills"], "--own-skills belongs to a --source-tree experiment of its own"),
+        (["--add-tree-input", "a.b=1"], "--add-tree-input belongs to a --source-tree experiment"),
         (["--rubric", "lesson.x@1"], "--skill-cases is its own experiment"),
         (["--case", "propose-a-lamp"], "propose-a-lamp: fixture-skills@1 holds no such case"),
     ],
@@ -723,6 +724,35 @@ def test_an_input_the_code_requires_is_given_to_a_capture_that_lacks_it(wired, m
     with pytest.raises(SystemExit, match="launch.pages: env_changed has no such place"):
         runner.main()
     assert wired.calls == []
+
+
+def test_an_input_only_the_checkout_requires_reaches_its_arm_alone(wired, monkeypatch):
+    """#3482, entered at ``main()``. Bug caught: a key the checkout's code requires and the deploy's
+    refuses, given to both arms or to neither, so one of them builds no prompt and nothing runs."""
+    lacking = [
+        {**e, "inputs": {**e["inputs"], "place": {"states": 2}}} for e in runner._envelopes(None)
+    ]
+    monkeypatch.setattr(runner, "_envelopes", lambda args: lacking)
+    monkeypatch.setattr(sys, "argv", [*wired.argv, "--add-tree-input", "place.reads_as=[]"])
+
+    assert runner.main() == 0
+
+    handed = [(c["arm"], case["inputs"]["place"]) for c in wired.calls for case in c["cases"]]
+    assert (
+        handed
+        == [
+            *[("baseline", {"states": 2})] * 2,
+            *[("source_tree", {"states": 2, "reads_as": []})] * 2,
+        ]
+        * 2
+    )  # each arm's prompts, then each arm's authorings
+    manifest = json.loads((wired.directory / "manifest.json").read_text())
+    assert manifest["added_tree_inputs"] == {"place.reads_as": []}
+    assert "added_inputs" not in manifest
+
+    monkeypatch.setattr(sys, "argv", [*wired.argv, "--add-tree-input", "place.states=3"])
+    with pytest.raises(SystemExit, match="--add-tree-input place.states: env_changed holds it"):
+        runner.main()
 
 
 @pytest.mark.parametrize("given", ["launch.pages", "launch.pages=", "=1", "launch..pages=[]"])

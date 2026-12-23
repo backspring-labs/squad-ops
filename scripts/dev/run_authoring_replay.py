@@ -74,7 +74,9 @@ arm its own copy's, which puts a skill's changed text under test beside the code
 <path>=<json>`` puts one there in every case, before either arm sees it, as in ``--add-input
 resolved_config.campaign_proposal.inherited_pages=[]``. The manifest records what was added, a path
 the capture holds is refused, and an unswapped case is still held to its captured prompt, so a value
-that changes what the task is shown is found out (§17af, #3674).
+that changes what the task is shown is found out (§17af, #3674). Where the checkout requires a key the
+deploy's own code refuses, ``--add-tree-input <path>=<json>`` gives it to the checkout's arm alone
+(§17ag, #3482).
 
 The repository is public and a product may not be (#3378). A case that has to name the product's
 own structure is held in a cases file outside the repository, named by ``--private-skill-cases``:
@@ -166,9 +168,11 @@ def _added_input(text: str) -> tuple[tuple[str, ...], object]:
         raise argparse.ArgumentTypeError(f"{text!r} is not <path>=<json> ({exc})") from exc
 
 
-def with_added_inputs(envelopes: list[dict], added: list) -> list[dict]:
-    """The envelopes, each with the inputs ``--add-input`` names, which none of them may hold: the
-    option gives a capture what later code requires, and never changes what it recorded."""
+def with_added_inputs(
+    envelopes: list[dict], added: list, option: str = "--add-input"
+) -> list[dict]:
+    """The envelopes, each with the inputs ``option`` names, which none of them may hold: it gives a
+    capture what later code requires, and never changes what it recorded."""
     out = []
     for envelope in envelopes:
         inputs = json.loads(json.dumps(envelope.get("inputs") or {}))
@@ -177,21 +181,23 @@ def with_added_inputs(envelopes: list[dict], added: list) -> list[dict]:
             for key in path[:-1]:
                 holder = holder.get(key) if isinstance(holder, dict) else None
             if not isinstance(holder, dict):
-                raise SystemExit(
-                    f"--add-input {where}: {envelope['envelope_id']} has no such place"
-                )
+                raise SystemExit(f"{option} {where}: {envelope['envelope_id']} has no such place")
             if path[-1] in holder:
-                raise SystemExit(f"--add-input {where}: {envelope['envelope_id']} holds it already")
+                raise SystemExit(f"{option} {where}: {envelope['envelope_id']} holds it already")
             holder[path[-1]] = value
         out.append({**envelope, "inputs": inputs})
     return out
 
 
 def noting_added_inputs(args, frozen: dict) -> dict:
-    """The manifest with what ``--add-input`` put in every case, or as it was for none."""
-    if not args.add_input:
-        return frozen
-    return {**frozen, "added_inputs": {".".join(path): value for path, value in args.add_input}}
+    """The manifest with what ``--add-input`` put in every case and ``--add-tree-input`` in the
+    checkout's arm, or as it was for none."""
+    given = {"added_inputs": args.add_input, "added_tree_inputs": args.add_tree_input}
+    return frozen | {
+        key: {".".join(path): value for path, value in added}
+        for key, added in given.items()
+        if added
+    }
 
 
 def _lessons(path: Path | None):
@@ -1205,16 +1211,20 @@ def _tree_main(args, envelopes: list[dict], containers: dict[str, str]) -> int:
     the tree changes, authored in both arms on the same seeds."""
     tree_sha = tree_identity(args.source_tree)
     _tree_path(args.experiment)
+    # Before the manifest is frozen: a path a capture refuses would leave a named experiment behind.
+    handed = {
+        BASELINE_ARM: envelopes,
+        TREE_ARM: with_added_inputs(envelopes, args.add_tree_input, "--add-tree-input"),
+    }
     directory = (args.records_dir or _REPO / "var" / "replays") / args.experiment
     frozen = noting_added_inputs(args, tree_manifest(args, envelopes, tree_sha))
     _freeze(directory, frozen, validity_only=args.prompts_only)
     records: list[dict] = []
     readings: dict[str, dict] = {}
     for role, container in sorted(containers.items()):
-        cases = [e for e in envelopes if e["role"] == role]
+        cases = {arm: [e for e in given if e["role"] == role] for arm, given in handed.items()}
         base = {
             "experiment_id": args.experiment,
-            "cases": cases,
             "seed": args.seed,
             "own_skills": args.own_skills,
         }
@@ -1225,18 +1235,24 @@ def _tree_main(args, envelopes: list[dict], containers: dict[str, str]) -> int:
                 record
                 for arm, where in arms
                 for record in _run_tree_arm(
-                    container, {**base, "arm": arm, "prompts_only": True}, where
+                    container,
+                    {**base, "arm": arm, "cases": cases[arm], "prompts_only": True},
+                    where,
                 )
             ]
             refusal = arm_code_refusal(prompts, tree)
             if refusal:
                 raise SystemExit(f"{container}: {refusal}; no model was called")
             records.extend(prompts)
-            mine = prompt_readings(prompts, [e["envelope_id"] for e in cases])
+            mine = prompt_readings(prompts, [e["envelope_id"] for e in cases[BASELINE_ARM]])
             readings.update(mine)
             schedule = [] if args.prompts_only else tree_schedule(mine, args.generations)
             for arm, where in arms if schedule else ():
-                made = _run_tree_arm(container, {**base, "arm": arm, "schedule": schedule}, where)
+                made = _run_tree_arm(
+                    container,
+                    {**base, "arm": arm, "cases": cases[arm], "schedule": schedule},
+                    where,
+                )
                 records.extend(r for r in made if r["record"] == "authoring")
         finally:
             _remove_tree(container, args.experiment)
@@ -1297,6 +1313,11 @@ def _refuse_mixed_tree_options(ap: argparse.ArgumentParser, args) -> None:
         ap.error("--prompts-only and --records-dir belong to a --source-tree experiment")
     if args.own_skills and (args.skill_cases or not args.source_tree):
         ap.error("--own-skills belongs to a --source-tree experiment of its own")
+    if args.add_tree_input and (args.skill_cases or not args.source_tree):
+        ap.error(
+            "--add-tree-input belongs to a --source-tree experiment of its own: in any other, "
+            "every arm runs one copy of the code, and --add-input gives it what it requires"
+        )
     if args.source_tree and args.generations < 1:
         ap.error("--generations is at least 1")
     if not args.skill_cases and not args.source_tree and not args.rubric:
@@ -1356,6 +1377,15 @@ def main() -> int:
         type=_added_input,
         metavar="PATH=JSON",
         help="give every case an input its capture lacks and the code requires; repeatable",
+    )
+    ap.add_argument(
+        "--add-tree-input",
+        action="append",
+        default=[],
+        type=_added_input,
+        metavar="PATH=JSON",
+        help="with --source-tree: the same, for the checkout's arm alone, where the deploy's own "
+        "code refuses the key; repeatable",
     )
     ap.add_argument("--spec-argv", nargs="+", default=list(_SPEC_ARGV))
     args = ap.parse_args()
