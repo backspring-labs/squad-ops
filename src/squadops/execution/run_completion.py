@@ -512,6 +512,10 @@ class RunCompletion:
         Best-effort: called from finalize's try/except, failures are logged
         but never affect the run's terminal status.
         """
+        if self._cycle_registry is None:
+            raise RuntimeError(
+                "a run's report is read through the cycle registry, and none was given"
+            )
         # Fetch latest run state for gate decisions and artifact refs
         run = await self._cycle_registry.get_run(run_id)
         if cycle is None:
