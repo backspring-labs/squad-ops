@@ -1,0 +1,38 @@
+# SIP-0109 §24fh (#3356): where a call's, a run's and a Campaign's time went.
+checks:
+  - id: "3356-agent-times-a-calls-first-token"
+    what: the agent's loaded model derives a call's wait from its first token and the prefill the engine timed, and its adapter times the first token from the request (SIP-0109 §24fh)
+    container: squadops-neo
+    code: |
+      from adapters.llm.first_token import FirstToken
+      from squadops.llm.models import ChatMessage, queue_seconds
+      reply = ChatMessage(role="assistant", content="x", first_token_seconds=52.5, prompt_eval_seconds=4.0)
+      timer = FirstToken()
+      timer.saw("", None)
+      silent = timer.seconds
+      timer.saw(None, "a thought")
+      print(queue_seconds(reply), silent, timer.seconds is not None)
+    expect: "48.5 None True"
+  - id: "3356-runtime-tells-waiting-for-a-ruling-apart"
+    what: the runtime's loaded run summary tells two tasks side by side from two in turn, and its evidence package holds each gate's wait (SIP-0109 §24fh)
+    container: squadops-runtime-api
+    code: |
+      from squadops.campaigns.evidence import PACKAGE_VERSION, CycleRecords
+      from squadops.cycles.task_times import TaskTimes
+      beside, in_turn = TaskTimes.of([(0, 60), (0, 60)]), TaskTimes.of([(0, 60), (60, 120)])
+      print(beside.critical_path_seconds, in_turn.critical_path_seconds, PACKAGE_VERSION, "gate_waits" in CycleRecords.__dataclass_fields__)
+    expect: "60.0 120.0 10 True"
+  - id: "3356-runtime-names-the-engine-it-serves-on"
+    what: the running runtime reports the deploy's engine, its recipe and its streams from the loop it starts (SIP-0109 §24fh)
+    container: squadops-runtime-api
+    code: |
+      from squadops.api.runtime import main
+      from squadops.cycles.deploy_record import EngineIdentity
+      from squadops.telemetry.engine_info import EngineInfo
+      said = []
+      class Metrics:
+          def gauge(self, name, value, labels=None):
+              said.append((name, value, labels["recipe"], labels["streams"]))
+      EngineInfo(Metrics()).report(EngineIdentity("tensorfold", "i", "s", ("serve", "--parallel", "2"), "r.yaml", None))
+      print(said[0], callable(main._report_engine))
+    expect: "('inference_engine_info', 1, 'r.yaml', '2') True"

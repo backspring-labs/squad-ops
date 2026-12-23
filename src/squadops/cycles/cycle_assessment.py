@@ -539,7 +539,25 @@ def _efficiency_dimension(evidence: CycleEvidence) -> tuple[Indicator, ...]:
                 summary_refs,
             ),
         )
-    return (*wall, *usage)
+    return (*wall, *usage, *_task_seconds(evidence))
+
+
+def _task_seconds(evidence: CycleEvidence) -> tuple[Indicator, ...]:
+    """Each run's task time, added up and end to end (#3356), beside its wall clock: two tasks at
+    once for a minute are two minutes of work in one of the run's. Nothing at all where no run
+    recorded it, as :func:`_output_budget`."""
+    name = "task_seconds_by_run"
+    times = {run_id: s.task_times for run_id, s in sorted(evidence.loop_summaries.items())}
+    recorded = {run_id: t.to_dict() for run_id, t in times.items() if t is not None}
+    if not recorded:
+        return ()
+    if missing := _missing_run_summaries(evidence):
+        return (Indicator.unaskable(name, _no_run_summary_reason(missing)),)
+    if predates := sorted(times.keys() - recorded.keys()):
+        reason = f"run_summary_predates_capture: {', '.join(predates)}"
+        return (Indicator.unaskable(name, reason),)
+    refs = tuple(EvidenceRef(RefKind.RUN_SUMMARY, run_id) for run_id in recorded)
+    return (Indicator.of(name, recorded, refs),)
 
 
 def _output_budget(by_type: Mapping[str, UsageTotals]) -> dict[str, Any]:

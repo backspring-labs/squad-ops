@@ -17,6 +17,8 @@ import pytest
 from adapters.events.factory import create_cycle_event_bus
 from squadops.events.bridges.metrics import _COUNTER_MAP, _MARKER_MAP
 from squadops.events.types import EventType
+from squadops.telemetry.engine_info import INFERENCE_ENGINE_INFO
+from squadops.telemetry.llm_metrics import LLM_HISTOGRAM_BOUNDARIES
 
 pytestmark = [pytest.mark.domain_events]
 
@@ -108,21 +110,26 @@ def test_every_metric_the_dashboards_read_is_one_the_runtime_sets():
     set_by_the_runtime = (
         set(_COUNTER_MAP.values())
         | {name for name, _ in _MARKER_MAP.values()}
-        | {"runtime_started_timestamp_seconds"}
+        | {"runtime_started_timestamp_seconds", INFERENCE_ENGINE_INFO}
     )
     queried: set[str] = set()
+    calls: set[str] = set()
     for path in _DASHBOARDS:
         board = json.loads(path.read_text(encoding="utf-8"))
         exprs = [a["expr"] for a in board["annotations"]["list"]]
         exprs += [t["expr"] for p in board["panels"] for t in p.get("targets", [])]
         for expr in exprs:
-            queried |= {
-                m.removeprefix(_NAMESPACE)
-                for m in re.findall(r"\bsquadops_[a-z0-9_]+", expr)
-                if not m.startswith("squadops_llm_")
-            }
+            names = {m.removeprefix(_NAMESPACE) for m in re.findall(r"\bsquadops_[a-z0-9_]+", expr)}
+            calls |= {n for n in names if n.startswith("llm_")}
+            queried |= names - calls
     assert queried, "the dashboards query none of the runtime's activity"
     assert queried <= set_by_the_runtime, sorted(queried - set_by_the_runtime)
+    # The agents' own, one per model call (#3356): each a histogram's sum, count or buckets.
+    of_a_call = {
+        f"{name}_{part}" for name in LLM_HISTOGRAM_BOUNDARIES for part in ("sum", "count", "bucket")
+    }
+    assert {"llm_first_token_seconds_sum", "llm_queue_seconds_sum"} <= calls
+    assert calls <= of_a_call, sorted(calls - of_a_call)
     # Every marker reads an event-time gauge, in milliseconds, as Grafana's series-as-time needs.
     markers = json.loads(_DASHBOARDS[0].read_text(encoding="utf-8"))["annotations"]["list"]
     assert {m["name"] for m in markers} == {

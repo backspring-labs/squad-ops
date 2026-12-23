@@ -495,7 +495,9 @@ turns findings into a framework change and measures it.
    nothing the increments do is comparable until it is understood.
 5. **Compare like with like.** The same objective, policy and squad profile, and the same definition:
    the creation row names its file and sha256 (#1954). Compare the digests, whose scorecard has a row
-   for each increment (#1960), the ledgers and `reference_report.py`'s readings.
+   for each increment (#1960), the ledgers and `reference_report.py`'s readings. Of an increment's
+   waiting, the scorecard gives the part that waited for a ruling (#3356): that part is the ruler's,
+   and the rest is the deploy's.
    `scripts/dev/replay_increment.py` runs one increment of the sample application again on the new
    deploy, outside its campaign (#1959). It can't replay one on a product with its own repository (#3688).
 6. **Record the loop:** the findings, their fixes, the deploy each stretch ran on, and what the next

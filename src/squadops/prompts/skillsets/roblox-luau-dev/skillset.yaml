@@ -1,7 +1,7 @@
 api_version: squadops.skillset/v1
 skillset:
   id: roblox-luau-dev
-  version: 1
+  version: 2
   description: Writes gameplay changes in Luau for a Roblox game
   roles: [dev]
   platform: {id: roblox, variants: [studio-place]}

@@ -10,10 +10,12 @@ from squadops.telemetry.llm_metrics import (
     LLM_CALL_SECONDS,
     LLM_COMPLETION_TOKENS,
     LLM_DECODE_TOKENS_PER_SECOND,
+    LLM_FIRST_TOKEN_SECONDS,
     LLM_HISTOGRAM_BOUNDARIES,
     LLM_LOAD_SECONDS,
     LLM_PREFILL_SECONDS,
     LLM_PROMPT_TOKENS,
+    LLM_QUEUE_SECONDS,
     record_llm_call,
 )
 
@@ -33,8 +35,9 @@ def _usage(**overrides):
         prompt_tokens=9605,
         completion_tokens=4922,
         tokens_per_second=31.0,
-        prompt_eval_seconds=4.2,
-        load_seconds=0.1,
+        prompt_eval_seconds=4.0,
+        load_seconds=0.5,
+        first_token_seconds=52.5,
     )
     return SimpleNamespace(**{**base, **overrides})
 
@@ -57,8 +60,10 @@ def test_a_call_emits_each_number_once_with_its_labels():
         LLM_DECODE_TOKENS_PER_SECOND: 31.0,
         LLM_PROMPT_TOKENS: 9605.0,
         LLM_COMPLETION_TOKENS: 4922.0,
-        LLM_PREFILL_SECONDS: 4.2,
-        LLM_LOAD_SECONDS: 0.1,
+        LLM_PREFILL_SECONDS: 4.0,
+        LLM_LOAD_SECONDS: 0.5,
+        LLM_FIRST_TOKEN_SECONDS: 52.5,
+        LLM_QUEUE_SECONDS: 48.0,
         LLM_CALL_SECONDS: 170.0,
     }
     assert {frozenset(labels.items()) for _, _, labels in metrics.observed} == {
@@ -108,7 +113,8 @@ def test_a_call_is_long_at_a_thousand_completion_tokens(tokens, long):
 
 
 def test_a_value_the_provider_did_not_report_is_not_emitted():
-    """Bug caught: a provider that reports no prefill time charted as zero seconds of prefill."""
+    """Bug caught: a provider that reports no prefill time charted as zero seconds of prefill, or
+    its whole time to first token charted as a wait (#3356)."""
     metrics = _Recorder()
 
     record_llm_call(
@@ -122,7 +128,12 @@ def test_a_value_the_provider_did_not_report_is_not_emitted():
     )
 
     names = {name for name, _, _ in metrics.observed}
-    assert names == {LLM_PROMPT_TOKENS, LLM_COMPLETION_TOKENS, LLM_CALL_SECONDS}
+    assert names == {
+        LLM_PROMPT_TOKENS,
+        LLM_COMPLETION_TOKENS,
+        LLM_CALL_SECONDS,
+        LLM_FIRST_TOKEN_SECONDS,
+    }
 
 
 def test_a_value_that_is_not_a_number_is_not_emitted_and_never_raises():
@@ -132,7 +143,12 @@ def test_a_value_that_is_not_a_number_is_not_emitted_and_never_raises():
 
     record_llm_call(
         metrics,
-        _usage(completion_tokens=object(), tokens_per_second="fast", prompt_tokens=True),
+        _usage(
+            completion_tokens=object(),
+            tokens_per_second="fast",
+            prompt_tokens=True,
+            load_seconds=object(),
+        ),
         role="dev",
         task_type="t",
         model="m",
@@ -141,5 +157,5 @@ def test_a_value_that_is_not_a_number_is_not_emitted_and_never_raises():
     )
 
     names = {name for name, _, _ in metrics.observed}
-    assert names == {LLM_PREFILL_SECONDS, LLM_LOAD_SECONDS}
+    assert names == {LLM_PREFILL_SECONDS, LLM_FIRST_TOKEN_SECONDS, LLM_QUEUE_SECONDS}
     assert {labels["long"] for _, _, labels in metrics.observed} == {"false"}

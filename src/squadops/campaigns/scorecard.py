@@ -9,11 +9,13 @@ Reporting only: it changes no verdict, decision or prompt, and no model writes i
 derived from records the package already holds, the control log's ``committed_at`` and bindings,
 the launches, and each cycle's assessment (its efficiency and coordination indicators).
 
-**What the first version does not split.** Waiting is elapsed time minus the cycles' run wall
-clock: the ruling, the plan gate, the box and dispatch together. Naming the box's share needs the
-run to persist its ``waited_s`` (``run_admission.py``), and per-run starts are not in the package.
-Test-file churn and the correction rounds failed by test checks need the vault and the correction
-ledger, not the package, so they are not here.
+**What waiting is made of.** Waiting is elapsed time minus the cycles' run wall clock. The part of
+it that waited for a ruling is told apart (#3356): from a run's end to the decision on its gate, the
+proposal's and the plan's, and while the Campaign stood ``escalated``. The rest is the box, dispatch
+and a gate nobody decided, together. Naming the box's share needs the run to persist its
+``waited_s`` (``run_admission.py``), and per-run starts are not in the package. Test-file churn and
+the correction rounds failed by test checks need the vault and the correction ledger, not the
+package, so they are not here.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from datetime import datetime
 from typing import Any
 
 from squadops.campaigns.continuation import PendingAction
-from squadops.campaigns.models import ControlOperation, CycleKind
+from squadops.campaigns.models import CampaignState, ControlOperation, CycleKind
 from squadops.cycles.cycle_assessment import IndicatorState
 
 #: Task types whose tokens are verification's cost (SIP-Verification-Yield §17).
@@ -86,8 +88,51 @@ def output_budget_lines(doc: Mapping) -> list[str]:
     ] or ["- no call is recorded as using its whole output budget or writing nothing"]
 
 
+def _time(value: Any) -> datetime:
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
 def _at(row: Mapping) -> datetime:
-    return datetime.fromisoformat(str(row["committed_at"]).replace("Z", "+00:00"))
+    return _time(row["committed_at"])
+
+
+_Spans = list[tuple[datetime, datetime]]
+
+
+def _escalated(log: Iterable[Mapping]) -> _Spans:
+    """When the Campaign stood ``escalated``, waiting for a person to resume or end it, from the
+    rows that moved it in and out."""
+    spans: _Spans = []
+    since: datetime | None = None
+    for row in log:
+        if row["next_state"] == CampaignState.ESCALATED:
+            since = since or _at(row)
+        elif since is not None:
+            spans.append((since, _at(row)))
+            since = None
+    return spans
+
+
+def _gates(cycles: Iterable[Mapping]) -> _Spans | None:
+    """Each wait for a decision on one of the cycles' gates. ``None`` where a cycle's record
+    holds none of them: the package was written before they were."""
+    cycles = list(cycles)
+    if any("gate_waits" not in c for c in cycles):
+        return None
+    return [
+        (_time(w["waited_from"]), _time(w["decided_at"])) for c in cycles for w in c["gate_waits"]
+    ]
+
+
+def _covered(spans: _Spans, start: datetime, end: datetime) -> float:
+    """How many seconds of ``start`` to ``end`` the spans cover, no moment counted twice."""
+    total, reached = 0.0, start
+    for since, until in sorted(spans):
+        since, until = max(since, reached), min(until, end)
+        if until > since:
+            total += (until - since).total_seconds()
+            reached = until
+    return total
 
 
 def _merge(cards: Iterable[Mapping]) -> dict[str, Any]:
@@ -140,6 +185,8 @@ def brief_recurrence(doc: Mapping, cycle_ids: Iterable[str]) -> list[dict[str, A
 def increment_scorecards(doc: Mapping) -> list[dict[str, Any]]:
     """One row per increment launch, in launch order, from the package document."""
     log = list(doc["control_log"])
+    escalated = _escalated(log)
+    records = {c["cycle_id"]: c for c in doc["cycles"]}
     launches = sorted(doc["launches"], key=lambda launch: str(launch.get("created_at")))
     assessments = {c["cycle_id"]: c.get("assessment") for c in doc["cycles"]}
     launched_at = {
@@ -199,6 +246,7 @@ def increment_scorecards(doc: Mapping) -> list[dict[str, Any]]:
         for t, v in card["tokens_by_task_type"].items():
             by_role[t.split(".")[0]] = by_role.get(t.split(".")[0], 0) + v
         elapsed = (end - start).total_seconds() if start and end else None
+        gates = _gates(records[c] for c in cycles if c in records)
         rows.append(
             {
                 "increment": n,
@@ -212,6 +260,10 @@ def increment_scorecards(doc: Mapping) -> list[dict[str, Any]]:
                 "waiting_s": max(0.0, elapsed - card["executing_s"])
                 if elapsed is not None
                 else None,
+                "ruling_s": _covered(gates + escalated, start, end)
+                if start and end and gates is not None
+                else None,
+                "escalated_s": _covered(escalated, start, end) if start and end else 0.0,
                 "tokens": tokens,
                 "tokens_by_role": by_role,
                 "verification_tokens": verification,
@@ -239,23 +291,33 @@ def scorecard_lines(doc: Mapping) -> list[str]:
     if not rows:
         return ["- no increment was launched"]
     out = [
-        "| # | cycle | outcome | elapsed | executing | waiting | tokens | qa share | LLM calls "
-        "| proposal rounds | repair/retry | criteria added |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| # | cycle | outcome | elapsed | executing | waiting | of it, for a ruling | tokens "
+        "| qa share | LLM calls | proposal rounds | repair/retry | criteria added |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
         share = f"{100 * r['verification_tokens'] / r['tokens']:.0f}%" if r["tokens"] else "—"
         out.append(
             f"| {r['increment']} | `{r['cycle_id']}` | {r['outcome']} | {_min(r['elapsed_s'])} | "
-            f"{_min(r['executing_s'])} | {_min(r['waiting_s'])} | {r['tokens']:,} | {share} | "
+            f"{_min(r['executing_s'])} | {_min(r['waiting_s'])} | {_min(r['ruling_s'])} | "
+            f"{r['tokens']:,} | {share} | "
             f"{r['llm_calls']} | {r['proposal_rounds']} | {r['repair_retry_cycles']} | "
             f"{r['criteria_added']} |"
         )
     out.append("")
     out.append(
-        "Waiting is elapsed time minus the cycles' run wall clock (the ruling, the plan gate, "
-        "the box and dispatch together)."
+        "Waiting is elapsed time minus the cycles' run wall clock. The part for a ruling is from "
+        "each run's end to the decision on its gate, and while the Campaign was escalated; the "
+        "rest is the box, dispatch and a gate nobody decided."
     )
+    # An increment ends at its last decision, so a wait for what follows it is in no row.
+    apart = sum((until - since).total_seconds() for since, until in _escalated(doc["control_log"]))
+    apart -= sum(r["escalated_s"] for r in rows)
+    if round(apart / 60):
+        out.append(
+            f"The Campaign also stood escalated for {_min(apart)} outside the increments above, "
+            "waiting for a ruling."
+        )
     shown = [(r["increment"], b) for r in rows for b in r["brief_recurrence"]]
     if shown:
         out.append("")

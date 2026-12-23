@@ -446,6 +446,8 @@ class LangFuseAdapter(LLMObservabilityPort):
                 "metadata": {
                     "latency_ms": record.latency_ms,
                     "tokens_per_second": record.tokens_per_second,
+                    "first_token_ms": record.first_token_ms,
+                    "queue_ms": record.queue_ms,
                     "reasoning": record.reasoning,
                     # #410: the thinking text itself, not just the level it was asked
                     # for. Roughly 60% of generation time bought this and none of it

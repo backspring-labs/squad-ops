@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 
+from adapters.llm.first_token import FirstToken
 from squadops.llm.exceptions import (
     LLMConnectionError,
     LLMModelNotFoundError,
@@ -395,6 +396,7 @@ class OllamaAdapter(LLMPort):
             reasoning_chunks: list[str] = []
             saw_reasoning = False
             usage_data: dict[str, Any] = {}
+            first_token = FirstToken()
 
             async with client.stream(
                 "POST",
@@ -435,6 +437,7 @@ class OllamaAdapter(LLMPort):
                     if thinking is not None:
                         saw_reasoning = True
                         reasoning_chunks.append(thinking)
+                    first_token.saw(content, thinking)
 
             tps = _compute_tokens_per_second(usage_data)
             prompt_tok = usage_data.get("prompt_eval_count")
@@ -465,6 +468,7 @@ class OllamaAdapter(LLMPort):
                 reasoning_text="".join(reasoning_chunks) if saw_reasoning else None,
                 prompt_eval_seconds=_seconds(usage_data, "prompt_eval_duration"),
                 load_seconds=_seconds(usage_data, "load_duration"),
+                first_token_seconds=first_token.seconds,
             )
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(

@@ -13,6 +13,8 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
+from squadops.llm.models import queue_seconds
+
 
 class MetricType(Enum):
     """Metric type enumeration for MetricsPort."""
@@ -153,6 +155,10 @@ class GenerationRecord:
     total_tokens: int | None = None
     latency_ms: float | None = None
     tokens_per_second: float | None = None
+    # #3356: the latency's first part, and how much of it the call waited on the engine
+    # (``squadops.llm.models.queue_seconds``). ``None`` where the provider's reply gives neither.
+    first_token_ms: float | None = None
+    queue_ms: float | None = None
     # SIP-0084: prompt-to-generation linkage for Langfuse
     prompt_name: str | None = None
     prompt_version: int | None = None
@@ -184,6 +190,10 @@ class GenerationRecord:
 def _capped(text: str | None) -> str | None:
     """Cap observability text, preserving None (absent) as distinct from "" (empty)."""
     return None if text is None else text[:MAX_OBSERVABILITY_TEXT_LENGTH]
+
+
+def _milliseconds(seconds: float | None) -> float | None:
+    return round(seconds * 1000, 1) if isinstance(seconds, int | float) else None
 
 
 def build_generation_record(
@@ -231,6 +241,8 @@ def build_generation_record(
         completion_tokens=getattr(usage, "completion_tokens", None),
         total_tokens=getattr(usage, "total_tokens", None),
         tokens_per_second=getattr(usage, "tokens_per_second", None),
+        first_token_ms=_milliseconds(getattr(usage, "first_token_seconds", None)),
+        queue_ms=_milliseconds(queue_seconds(usage)),
         prompt_name=prompt_name,
         prompt_version=prompt_version,
         reasoning=reasoning,

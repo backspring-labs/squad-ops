@@ -42,8 +42,8 @@ async def test_the_runs_latest_reading_is_taken_once_with_its_task(dispatcher, r
         for task in ("t-1", "t-2", "t-3"):
             await dispatcher.dispatch_task(_envelope(task), "run_a")
 
-    assert dispatcher.take_run_lint_findings("run_a") == {"task_id": "t-3", **later}
-    assert dispatcher.take_run_lint_findings("run_a") is None
+    assert dispatcher.take_run_facts("run_a").lint_findings == {"task_id": "t-3", **later}
+    assert dispatcher.take_run_facts("run_a").lint_findings is None
 
 
 def test_a_summary_written_before_the_reading_reads_none_and_a_new_one_round_trips():
