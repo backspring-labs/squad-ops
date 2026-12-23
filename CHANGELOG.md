@@ -257,6 +257,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **`bootstrap.sh dev-pc` sets up a clean Ubuntu** (#3707). It stopped at the Python step: the pyenv it had just
+  installed wasn't on its PATH, and the packages a Python build needs were missing.
+  - It installs those packages, `docker compose` by the name Ubuntu's archive has for it, and the `zstd` that Ollama's
+    installer needs.
+  - A step that fails is named, and stops it. It used to go on, because bash ignores `set -e` where the profile is called.
+  - Its Python packages are the versions CI runs, by `ci-constraints.txt`.
+  - `squadops doctor`, on every profile, no longer passes a tool whose check fails. With docker and no Compose it said
+    `docker-compose found`.
+  - `scripts/dev/setup_local_env.sh` is removed. It installed Python 3.11, and the bootstrap had replaced it.
 - **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
   is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an

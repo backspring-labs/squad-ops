@@ -80,6 +80,20 @@ run_or_dry() {
     fi
 }
 
+# Runs a step the rest of the bootstrap depends on, and stops there with its name when it fails
+# (SIP-0081 R7). `set -e` doesn't do this: bootstrap.sh calls run_bootstrap on the left of `||`, and
+# bash ignores errexit in everything called from there (#3707). A step that is a function returns
+# its own failure, since errexit doesn't stop it either.
+required_step() {
+    local what="$1"
+    shift
+    if "$@"; then
+        return 0
+    fi
+    error "${what}: this step failed, and the bootstrap stopped there. Fix what it printed above and run the same command again."
+    exit 1
+}
+
 # Edits a file in place with GNU and BSD sed alike (#2402). BSD sed reads a bare `-i`'s next
 # argument as the backup suffix, so `sed -i "s|a|b|" .env` fails on macOS. An attached suffix is read
 # the same way by both, and the backup is removed.

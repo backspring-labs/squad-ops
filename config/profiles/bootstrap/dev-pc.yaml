@@ -23,7 +23,7 @@ system_deps:
   - name: docker-compose
     check: "docker compose version"
     install: apt
-    package: "docker-compose-plugin"
+    package: "docker-compose-v2"  # Ubuntu's name for it; Docker's own archive says docker-compose-plugin
     required: true
 
   - name: ollama

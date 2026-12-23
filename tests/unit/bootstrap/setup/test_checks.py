@@ -288,6 +288,29 @@ class TestSystemDep:
             result = check_system_dep(dep)
         assert result.fix_command == "brew install --cask docker"
 
+    def test_a_command_that_answers_with_a_failure_is_not_found(self, tmp_path, monkeypatch):
+        """Bug caught: `docker compose version` read as "docker-compose found" on a machine that has
+        docker and no Compose, because the first word was on PATH (#3707). Run, not mocked."""
+        docker = tmp_path / "docker"
+        docker.write_text(
+            "#!/bin/sh\necho \"docker: 'compose' is not a docker command.\" >&2\nexit 1\n"
+        )
+        docker.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+        dep = SystemDep(
+            name="docker-compose",
+            install="apt",
+            check="docker compose version",
+            package="docker-compose-v2",
+        )
+
+        result = check_system_dep(dep)
+
+        assert result.passed is False
+        assert result.message == "docker-compose: 'docker compose version' failed (exit 1)"
+        assert result.detail == "docker: 'compose' is not a docker command."
+        assert result.fix_command == "sudo apt install docker-compose-v2"
+
     def test_no_check_command(self):
         """Dep with install: none and no check command is skipped."""
         dep = SystemDep(name="nvidia-smi", install="none")

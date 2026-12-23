@@ -128,8 +128,9 @@ fi
 
 DOCKER_OK=1
 run_bootstrap || {
-    # run_bootstrap uses fail-fast for system deps/python (R7)
-    # but may set DOCKER_OK=0 on docker failure
+    # run_bootstrap may set DOCKER_OK=0 on docker failure, and the doctor below names what is
+    # missing. The left side of `||` runs without errexit, so a step that must stop the bootstrap
+    # (R7: system deps, Python) says so itself: `required_step` in lib/common.sh (#3707).
     true
 }
 

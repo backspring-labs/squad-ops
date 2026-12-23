@@ -32,3 +32,19 @@ apt_install_package() {
     info "Installing ${package} via apt..."
     run_or_dry sudo apt-get install -y -qq "$package"
 }
+
+# Install the Compose plugin, `docker compose`. Having docker doesn't mean having it: Ubuntu's
+# docker.io comes without (#3707). Docker's own archive calls the package docker-compose-plugin and
+# Ubuntu's calls it docker-compose-v2, so it is taken from whichever archive this machine has.
+apt_install_docker_compose() {
+    if docker compose version &>/dev/null; then
+        success "docker compose already installed"
+        return 0
+    fi
+    apt_update_once
+    if apt-cache show docker-compose-plugin &>/dev/null; then
+        apt_install_package "docker-compose-plugin"
+    else
+        apt_install_package "docker-compose-v2"
+    fi
+}
