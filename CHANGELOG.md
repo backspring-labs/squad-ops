@@ -282,6 +282,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The stored reason a run's correction ended is read back as that run's own.** The record's id was made from the end of
+  the task's id, which every run's suite task shares, and an artifact is found by its id alone. So the newest run's record
+  answered for the others: 84 of the 92 stored, 47 of them with a record from another project. The id is now the record's
+  own, and the vault refuses an id that already names another artifact.
 - **A chat reply is said once, and a failed turn is an error** (#3737). The agent streams a reply and then sends the whole of
   it again with its last event, and the runtime took the text of both: every reply was shown, stored and handed to the
   next turn twice. A turn that the agent couldn't answer ended as done, with the failure's sentence stored as its reply.
