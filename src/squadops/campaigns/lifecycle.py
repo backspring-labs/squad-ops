@@ -19,6 +19,7 @@ from squadops.campaigns.models import (
     RULING_MOVES,
     Campaign,
     CampaignDefinition,
+    CampaignExistsError,
     CampaignState,
     CampaignTransition,
     ControlLogEntry,
@@ -398,12 +399,19 @@ def creation_entry(
     )
 
 
-def is_creation_replay(recorded: ControlLogEntry, candidate: ControlLogEntry) -> bool:
-    """A second creation of an existing campaign replays it only when its key and content match."""
-    return (
-        recorded.idempotency_key == candidate.idempotency_key
-        and recorded.request_hash == candidate.request_hash
-    )
+def require_creation_replay(recorded: ControlLogEntry, candidate: ControlLogEntry) -> None:
+    """A second creation of an existing campaign replays it only when its key and content match.
+
+    Raises:
+        CampaignExistsError: If ``candidate`` is a different creation of the id.
+    """
+    if (recorded.idempotency_key, recorded.request_hash) != (
+        candidate.idempotency_key,
+        candidate.request_hash,
+    ):
+        raise CampaignExistsError(
+            f"campaign {candidate.campaign_id} exists with a different creation"
+        )
 
 
 def applied_campaign(campaign: Campaign, transition: CampaignTransition, at: datetime) -> Campaign:

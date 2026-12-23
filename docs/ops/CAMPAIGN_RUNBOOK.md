@@ -36,7 +36,14 @@ their project: `examples/03_group_run/campaigns/` (its README states the rule, #
 `shakeout-7.yaml` is a working example. A campaign's outputs (log windows, records) go under the main
 checkout's `var/campaigns/<campaign>/`, which is not tracked.
 
+**Check the definition before anybody approves it** (SIP-0109 §24fj). `--validate-only` on the `create` command, or
+`POST /api/v1/campaigns/validate` with the creation's body, runs every check of the creation and stores nothing. A
+refusal is the creation's own, and names what is wrong. A pass prints the definition as SquadOps reads it, with each
+omitted field at the value the Campaign would have. It holds for the deploy as it is now: the creation checks again, and
+the start and each launch have checks of their own.
+
 ```bash
+squadops campaigns create --file examples/<project>/campaigns/<name>.yaml --reason "<why>" --validate-only
 squadops campaigns create --file examples/<project>/campaigns/<name>.yaml --reason "<why>"
 squadops campaigns start <campaign_id> --reason "<why>"      # the calibration cycle launches
 python scripts/dev/campaign_log_archive.py <campaign_id> --follow   # beside it, until it closes

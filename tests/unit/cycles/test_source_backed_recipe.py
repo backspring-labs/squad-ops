@@ -151,7 +151,7 @@ def test_a_campaign_can_name_the_stack_less_profile_and_its_bound_cycles_run_fro
     """The creation rule's own check, and a bound cycle's workloads (SIP-0109 §10a). Bug caught:
     the profile losing its ruling gate or a workload, so a repository-backed Campaign naming it is
     refused at creation, or its retry or repair can't be launched."""
-    from squadops.api.routes.campaigns.campaigns import _require_profiles
+    from squadops.api.routes.campaigns.creation import _require_profiles
     from squadops.campaigns.launch_requests import bound_launch
     from squadops.campaigns.models import CycleKind
     from tests.unit.campaigns.builders import campaign, policy
