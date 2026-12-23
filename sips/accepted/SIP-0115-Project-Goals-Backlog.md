@@ -784,7 +784,9 @@ delivers of them: a section for each thing the item asks for, in the item's own 
 - **Eleven rulings returned a proposal and named an empty one:** ten on 2026-11-27 and 28, which §24ej was built from,
   and one on 2026-12-07 for a `fix`, which the rail doesn't cover. None of those readings found the words that caused
   them.
-- **A replay of two stored proposals** in both texts, six generations each on the same seeds: REPLAY
+- **A replay of two stored proposals** in both texts, six generations each on the same seeds. With the old words, 6 of
+  the 12 first answers left `prd_delta` out and were returned for it. With these, none did. All were accepted in the
+  end in both.
 
 **What didn't change.** The rail, and what it covers: a `fix` or a `refactor` with no `prd_delta` is still accepted.
 The request still names its backlog item, and §5.3's rail still reads that name.
