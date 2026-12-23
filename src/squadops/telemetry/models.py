@@ -159,6 +159,12 @@ class GenerationRecord:
     # (``squadops.llm.models.queue_seconds``). ``None`` where the provider's reply gives neither.
     first_token_ms: float | None = None
     queue_ms: float | None = None
+    # #3499: the output budget the call was sent with, and how the provider said it ended (a
+    # ``Termination``; ``None`` where it reports none, as Ollama). Without them a call cut off at
+    # its budget reads as one that finished there, and budgets differ: by squad profile, and a
+    # second ask may have twice the first's.
+    output_budget: int | None = None
+    termination: str | None = None
     # SIP-0084: prompt-to-generation linkage for Langfuse
     prompt_name: str | None = None
     prompt_version: int | None = None
@@ -243,6 +249,8 @@ def build_generation_record(
         tokens_per_second=getattr(usage, "tokens_per_second", None),
         first_token_ms=_milliseconds(getattr(usage, "first_token_seconds", None)),
         queue_ms=_milliseconds(queue_seconds(usage)),
+        output_budget=getattr(usage, "output_budget", None),
+        termination=getattr(usage, "termination", None),
         prompt_name=prompt_name,
         prompt_version=prompt_version,
         reasoning=reasoning,

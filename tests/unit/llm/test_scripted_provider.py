@@ -16,7 +16,7 @@ import pytest
 from adapters.llm.factory import create_llm_provider, with_scripted_model
 from adapters.llm.script_positions import InProcessScriptPositions
 from squadops.llm.call_scope import LLMCallScope, use_llm_call_scope
-from squadops.llm.models import ChatMessage
+from squadops.llm.models import ChatMessage, LLMRequest, LLMResponse
 from squadops.llm.script import (
     LLMScriptError,
     ScriptEntryMissingError,
@@ -166,6 +166,27 @@ async def test_the_answer_carries_every_figure_a_real_response_does(port):
         reasoning_tokens=12,
         reasoning_text="chose the short path",
         termination="length",
+        output_budget=8192,
+    )
+
+
+async def test_a_bare_prompt_s_answer_carries_the_same_figures(port):
+    """The other entry point, whose answer is another type. Bug caught: a figure carried by a
+    conversation's answer and dropped here, so what a call cost depends on how it was asked."""
+    with _scope("task-a"):
+        answer = await port.generate(LLMRequest(prompt="p", model="scripted", max_tokens=8192))
+
+    assert answer == LLMResponse(
+        text="```python:app.py\nraise SystemExit(1)\n```",
+        model="scripted",
+        prompt_tokens=1000,
+        completion_tokens=90,
+        total_tokens=1090,
+        tokens_per_second=20.0,
+        reasoning_tokens=12,
+        reasoning_text="chose the short path",
+        termination="length",
+        output_budget=8192,
     )
 
 

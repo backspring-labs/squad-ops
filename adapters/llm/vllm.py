@@ -303,6 +303,7 @@ class VLLMAdapter(LLMPort):
             total_tokens=message.total_tokens,
             tokens_per_second=message.tokens_per_second,
             termination=message.termination,
+            output_budget=message.output_budget,
         )
 
     async def chat(
@@ -393,6 +394,7 @@ class VLLMAdapter(LLMPort):
             # keeps None (no channel) distinct from "" (channel present, empty).
             reasoning_text=message.get("reasoning_content"),
             termination=_TERMINATIONS.get(choices[0].get("finish_reason")),
+            output_budget=max_tokens,
         )
 
     async def _stream_frames(
@@ -562,6 +564,7 @@ class VLLMAdapter(LLMPort):
             reasoning_text="".join(reasoning_chunks) if saw_reasoning else None,
             first_token_seconds=first_token.seconds,
             termination=_TERMINATIONS.get(finish_reason or ""),
+            output_budget=max_tokens,
         )
 
     def list_models(self) -> list[str]:

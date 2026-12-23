@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from squadops.llm.models import ChatMessage
+from squadops.llm.models import ChatMessage, Termination
 from squadops.telemetry.models import MAX_OBSERVABILITY_TEXT_LENGTH, build_generation_record
 
 pytestmark = [pytest.mark.domain_telemetry]
@@ -93,6 +93,33 @@ def test_the_first_token_and_the_wait_are_read_off_the_reply_in_milliseconds(pre
     record = build_generation_record(model="m", prompt_text="p", response_text="hi", usage=usage)
 
     assert (record.first_token_ms, record.queue_ms) == expected
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        (
+            ChatMessage(
+                role="assistant",
+                content="",
+                completion_tokens=12_288,
+                output_budget=12_288,
+                termination=Termination.LENGTH,
+            ),
+            (12_288, "length"),
+        ),
+        (ChatMessage(role="assistant", content="hi", output_budget=4_096), (4_096, None)),
+        (None, (None, None)),
+    ],
+    ids=["ended at its budget", "a provider that reports no ending", "no reply to read"],
+)
+def test_a_calls_budget_and_its_ending_are_read_off_the_reply(usage, expected):
+    """#3499. Bug caught: a call cut off at its budget stored as one that finished there. In five
+    weeks of stored calls 94 of 2,727 stopped at exactly 12,288 tokens, and the record didn't say
+    that was their limit."""
+    record = build_generation_record(model="m", prompt_text="p", response_text="", usage=usage)
+
+    assert (record.output_budget, record.termination) == expected
 
 
 class TestReasoningTextIsCarried:
