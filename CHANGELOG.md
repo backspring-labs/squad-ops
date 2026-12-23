@@ -265,6 +265,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - Its Python packages are the versions CI runs, by `ci-constraints.txt`.
   - `squadops doctor`, on every profile, no longer passes a tool whose check fails. With docker and no Compose it said
     `docker-compose found`.
+  - A dry run prints every step to the end on a machine that has none of the tools yet, on every profile.
   - `scripts/dev/setup_local_env.sh` is removed. It installed Python 3.11, and the bootstrap had replaced it.
 - **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest

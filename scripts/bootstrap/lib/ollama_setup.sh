@@ -112,6 +112,11 @@ pull_models_from_profile() {
     reader="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/read_profile_models.py"
 
     if [[ ! -f ".venv/bin/python" ]]; then
+        # A dry run has only said that it would create it.
+        if [[ "${DRY_RUN:-0}" == "1" ]]; then
+            info "[dry-run] ollama pull each model ${profile_yaml} names (listing them needs .venv)"
+            return 0
+        fi
         error ".venv not found — cannot read profile YAML for model list"
         return 1
     fi

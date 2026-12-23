@@ -144,7 +144,7 @@ run_bootstrap || {
 # shape). Non-fatal but loud — the doctor below reports the negative.
 if [[ "$SKIP_DOCKER" != "1" && "$DOCKER_OK" == "1" ]]; then
     info "Provisioning the integration-test database role..."
-    bash "${PROJECT_ROOT}/scripts/dev/ops/ensure_test_database.sh" \
+    run_or_dry bash "${PROJECT_ROOT}/scripts/dev/ops/ensure_test_database.sh" \
         || warn "Test-database provisioning failed — 'squadops doctor ${PROFILE} --check database' will say what is missing (#1180)"
 fi
 

@@ -21,7 +21,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[3]
 #: What a clean Ubuntu has, and all this machine has of the one the test runs on.
 BASE = (
-    "awk basename bash cat chmod cp cut dirname env grep head id install ls mkdir mv rm sed sh sort "
+    "awk basename bash cat chmod cp cut dirname env grep head install ls mkdir mv rm sed sh sort "
     "tail tee touch tr true uname"
 ).split()
 
@@ -64,7 +64,9 @@ SCRIPT
 ;;
 esac
 """
+#: Its questions change nothing, so they aren't logged. Docker is on once it is installed.
 SYSTEMCTL = """#!/bin/sh
+case "$1" in is-*) grep -qx docker.io "$MACHINE/installed"; exit ;; esac
 echo "systemctl $*" >> "$MACHINE/log"
 [ "systemctl $*" != "$BROKEN" ] || { echo "Failed to restart ollama.service" >&2; exit 1; }
 """
@@ -86,6 +88,18 @@ echo "pip $*" >> "$MACHINE/log"
 case "$*" in *"$BROKEN"*) echo "ERROR: no matching distribution" >&2; exit 1 ;; esac
 """
 VENV_PYTHON = '#!/bin/sh\n[ "$1" = -c ] || echo "python $*" >> "$MACHINE/log"\n'
+#: The machine's own python3, which reads and writes the credentials: it asks docker about the deploy.
+OWN_PYTHON = """#!/bin/sh
+[ "$1" != -c ] || exit 0
+command -v docker > /dev/null || { echo "FileNotFoundError: No such file or directory: 'docker'" >&2; exit 1; }
+[ "$BROKEN" != credentials ] || exit 1
+echo "POSTGRES_PASSWORD: generated into .env"
+"""
+#: Ubuntu 22.04's, which is 3.10.
+OLD_PYTHON = """#!/bin/sh
+echo "ImportError: cannot import name 'UTC' from 'datetime'" >&2
+exit 1
+"""
 
 
 def _program(path: Path, text: str) -> None:
@@ -117,7 +131,9 @@ class CleanPC:
         _program(root / "bin/dpkg", DPKG)
         _program(root / "bin/curl", CURL)
         _program(root / "bin/systemctl", SYSTEMCTL)
-        _program(root / "bin/python3", '#!/bin/sh\n[ "$BROKEN" != credentials ]\n')
+        _program(root / "bin/python3", OWN_PYTHON)
+        _program(root / "bin/groups", "#!/bin/sh\necho dev\n")
+        _program(root / "bin/id", '#!/bin/sh\n[ "$1" = -u ] && echo 1000 || echo dev\n')
         for name, text in {
             "docker": DOCKER,
             "pyenv": PYENV,
@@ -136,7 +152,12 @@ class CleanPC:
     def archive(self, packages: str) -> None:
         (self.root / "archive").write_text("\n".join(packages.split()) + "\n")
 
-    def bootstrap(self, *options: str, broken: str = "nothing") -> subprocess.CompletedProcess:
+    def bootstrap(
+        self,
+        *options: str,
+        broken: str = "nothing",
+        skip: tuple = ("--skip-docker", "--skip-models"),
+    ) -> subprocess.CompletedProcess:
         command = [self.checkout / "scripts/bootstrap/bootstrap.sh", "dev-pc", "--yes", *options]
         env = {
             "PATH": str(self.root / "bin"),
@@ -146,7 +167,7 @@ class CleanPC:
             "BROKEN": broken,
         }
         return subprocess.run(
-            [shutil.which("bash"), *map(str, command), "--skip-docker", "--skip-models"],
+            [shutil.which("bash"), *map(str, command), *skip],
             capture_output=True,
             text=True,
             env=env,
@@ -228,12 +249,51 @@ def test_a_second_run_uses_the_pyenv_the_first_one_installed(pc):
     assert pc.log("pyenv install") == ["pyenv install 3.12"]
 
 
-def test_a_dry_run_reaches_the_end_and_changes_nothing(pc):
+@pytest.mark.parametrize(
+    ("own_python", "has_docker"),
+    [(OWN_PYTHON, False), (OLD_PYTHON, False), (None, False), (OLD_PYTHON, True)],
+    ids=["no docker", "nor a new python3", "nor any python3", "docker and an old python3"],
+)
+def test_a_dry_run_reaches_the_end_and_changes_nothing(pc, own_python, has_docker):
     """Bug caught: a dry run that hands its own printed line to bash to run, or that stops because
-    a tool it only said it would install isn't there."""
-    done = pc.bootstrap("--dry-run")
+    a tool it only said it would install isn't there. A clean machine has no docker, and its own
+    python3 is older than the project's or isn't there."""
+    (pc.root / "bin/python3").unlink()
+    if own_python:
+        _program(pc.root / "bin/python3", own_python)
+    if has_docker:
+        _program(pc.root / "bin/docker", DOCKER)
+
+    done = pc.bootstrap("--dry-run", skip=())
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert "Bootstrap complete" in done.stdout
-    assert "command not found" not in done.stderr
+    for step in (
+        "write the deploy's credentials",
+        "docker compose up -d",
+        "ollama pull each model",
+    ):
+        assert f"[dry-run] {step}" in done.stdout
+    assert "ensure_test_database.sh" in done.stdout
+    assert done.stderr == ""
     assert (pc.installed(), pc.log(), list(pc.home.iterdir())) == ([], [], [])
+
+
+def test_a_dry_run_lists_the_credentials_where_the_machine_can_read_them(pc):
+    """Bug caught: a dry run that never lists them, on the machines that have what it needs."""
+    _program(pc.root / "bin/docker", DOCKER)
+
+    done = pc.bootstrap("--dry-run")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "POSTGRES_PASSWORD: generated into .env" in done.stdout
+
+
+def test_a_dry_run_stops_where_the_credentials_step_fails(pc):
+    """Bug caught: a real refusal of that step read as a machine that isn't set up yet."""
+    _program(pc.root / "bin/docker", DOCKER)
+
+    done = pc.bootstrap("--dry-run", broken="credentials")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert ".env and the deploy's credentials" in done.stderr.strip().splitlines()[-1]
