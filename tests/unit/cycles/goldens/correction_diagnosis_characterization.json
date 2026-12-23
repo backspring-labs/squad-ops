@@ -17,7 +17,7 @@
       }
     ],
     "raised": {
-      "error": "contested_check: correction ended at round 0 \u2014 the analyzer confirmed the producer's dispute of endpoint_defined; the check, not the work product, is the defect, and the operator decides (see term_.develop_00)",
+      "error": "contested_check: correction ended at round 0 \u2014 the analyzer confirmed the producer's dispute of endpoint_defined; the check, not the work product, is the defect, and the operator decides (see term_000000000000)",
       "terminal": {
         "contested_checks": [
           "endpoint_defined"
@@ -1774,7 +1774,7 @@
       }
     ],
     "raised": {
-      "error": "reserved_for_required: correction ended at round 2, the run's last attempt, which is held for a required check; this round failed only endpoint_defined (#414, see term_.develop_02)",
+      "error": "reserved_for_required: correction ended at round 2, the run's last attempt, which is held for a required check; this round failed only endpoint_defined (#414, see term_000000000000)",
       "terminal": {
         "contested_checks": [],
         "failure_classification": null,

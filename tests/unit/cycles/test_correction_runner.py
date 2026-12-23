@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from adapters.cycles.filesystem_artifact_vault import FilesystemArtifactVault
 from adapters.noop.ports import NoOpFailurePatternRecall, NoOpProposalEvidence
 from squadops.cycles.failure_attribution import TerminalKind
 from squadops.cycles.models import (
@@ -5088,11 +5089,13 @@ class TestCarriedFailuresReplay:
         TestProgressAwareTermination._wire_steps(runner, "tighten_acceptance")
         return runner
 
-    async def _play(self, runner, cycle, reports, test_runner, **extra) -> None:
+    async def _play(
+        self, runner, cycle, reports, test_runner, *, run_id="run_001", **extra
+    ) -> None:
         state: dict = {}
         for attempt, report in enumerate(reports):
             await runner.run_correction_protocol(
-                run_id="run_001",
+                run_id=run_id,
                 cycle=cycle,
                 envelope=TestProgressAwareTermination._envelope(),
                 result=self._qa_failure(report, test_runner),
@@ -5195,6 +5198,28 @@ class TestCarriedFailuresReplay:
             f"tests_pass|tests/test_runs.py|{live}test_leave_run_unknown_name_rejected",
         ]
         assert (record["cleared_signature"], record["added_signature"]) == ([], [])
+
+    async def test_each_runs_record_is_read_back_by_its_own_id(self, cycle, tmp_path):
+        """Bug caught: the id made from the end of the task's id, which every run's suite task
+        shares. The vault finds an artifact by id alone, so 84 of 92 stored records were read
+        back as another run's, and the assessment read its reason from there."""
+        from squadops.execution.execution_errors import _ExecutionError
+
+        vault = FilesystemArtifactVault(base_dir=tmp_path)
+        for run_id in ("run_001", "run_002"):
+            runner = self._runner()
+            runner._artifact_vault = vault
+            with pytest.raises(_ExecutionError, match="plan_defect") as raised:
+                await self._play(runner, cycle, self._ROLL_3, "vitest", run_id=run_id)
+
+            (listed,) = await vault.list_artifacts(
+                run_id=run_id, artifact_type="correction_termination"
+            )
+            assert listed.artifact_id in str(raised.value)
+
+        records = await vault.list_artifacts(artifact_type="correction_termination")
+        read = {(await vault.retrieve(r.artifact_id))[0].run_id for r in records}
+        assert read == {"run_001", "run_002"}
 
     async def test_a_renamed_test_around_a_stable_core_still_terminates(self, cycle):
         """cyc_184b3a1d194e (1.6.5 roll 3): two tests raised the same TypeError both rounds

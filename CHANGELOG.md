@@ -286,6 +286,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   wrote the package before the cycle it cancels had stopped, so the package had none of that cycle's tokens or model calls,
   and could name the plan's `accepted` as the verdict of a build that was rejected. The cycle's end now writes the package
   again. So does a reading that finishes after an abort. `POST /api/v1/campaigns/{id}/package` renews an older one.
+- **The stored reason a run's correction ended is read back as that run's own.** The record's id was made from the end of
+  the task's id, which every run's suite task shares, and an artifact is found by its id alone. So the newest run's record
+  answered for the others: 84 of the 92 stored, 47 of them with a record from another project. The id is now the record's
+  own, and the vault refuses an id that already names another artifact.
 - **The delivered application's capture takes the form its procedure shows.** `--id-from /runs` was refused for an
   application behind a base path, as 243 of the example's 449 FastAPI runs are. A Next.js run got the same reason, and is
   now refused as a stack this capture doesn't boot.
