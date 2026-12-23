@@ -19,6 +19,10 @@
 # Env: BACKUP_DIR (default ~/squadops-backups), KEEP_DAILY (7), CONTAINER (squadops-postgres)
 set -euo pipefail
 
+# A dump holds what the routes withhold, a held-out scenario's steps among it. So the account that
+# makes one is the only account that reads it, whatever the home folder above it allows.
+umask 077
+
 BACKUP_DIR="${BACKUP_DIR:-$HOME/squadops-backups}"
 KEEP_DAILY="${KEEP_DAILY:-7}"
 CONTAINER="${CONTAINER:-squadops-postgres}"

@@ -56,6 +56,7 @@ def _run(tmp_path: Path, mode: str, *, before="", restored, after, restore_error
         capture_output=True,
         text=True,
         timeout=30,
+        umask=0o022,
     )
 
 
@@ -136,3 +137,13 @@ def test_a_proof_that_could_not_be_made_fails(tmp_path, before, after, restore_e
     assert done.returncode != 0
     assert said in done.stderr
     assert "restore verified" not in done.stderr
+
+
+def test_a_dump_is_readable_by_the_account_that_made_it_and_no_other(tmp_path):
+    """The database holds what the routes withhold. Until 2026-12-23 a dump took the shell's own
+    permissions, and only the home folder above it kept another account out."""
+    ran = _run(tmp_path, "dump", restored="", after="")
+
+    [dump] = (tmp_path / "backups").glob("*.dump")
+    assert (ran.returncode, dump.read_text()) == (0, "a dump\n")
+    assert oct(dump.stat().st_mode & 0o777) == "0o600"

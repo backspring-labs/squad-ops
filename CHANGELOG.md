@@ -291,6 +291,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   counts with the database's. It read those after the dump and asked for equality, so a run recorded meanwhile made a
   good backup end in `RESTORE MISMATCH` and the unit fail. It reads them before the dump as well now, and each restored
   count must lie between the two. With nothing writing they must still be equal.
+- **A backup is readable by the account that made it, and no other.** It holds what the routes withhold, a held-out
+  scenario's steps among it. The files were open to every account, and only the home folder above them kept others out.
 - **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
   the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
   named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
