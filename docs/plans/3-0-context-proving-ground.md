@@ -190,8 +190,8 @@ the outside party that supervises Campaigns. "A lane" is a maintainer's session.
 
 ### 4.3 Baselines read from the deploy's records (`MATRIX:540-604`; "None is a bound")
 - **Rulings:** nine in ten inside 104 to 172 s (`:547-551`). **A play:** nine in ten inside 98 s (`:579`).
-- **Successful Campaigns since 2026-10-24:** 0.55 h of the box per accepted increment for a played product and 0.67 h for a web one (`:562-569`); 270 k and 193 k tokens (`:584-591`).
-- **Aborted ones:** 12.1 h played, 4.4 h web (`:565`, `:568`). No Campaign of a played product accepted more than three increments (`:571`).
+- **Successful Campaigns since 2026-10-24:** 0.55 h per accepted increment for a played product and 0.54 h for a web one; 270 k and 282 k tokens. The matrix's revision 13 (2026-12-23) corrected the web figures. At the commit above they read 0.67 h and 193 k (`:562-569`, `:584-591`), because two scripted Campaigns were counted.
+- **Aborted ones** mostly waited. A run was going for 2.1 h per accepted increment played and 1.0 h web, of 12.1 h and 3.1 h elapsed (the same revision). No Campaign of a played product accepted more than three increments (`:571`).
 
 ## 5. Known deficiencies
 ### 5.1 What the code and the records say is missing
@@ -263,7 +263,7 @@ Here a bare `:98` is a line of the SIP the bullet names.
 - **The list of evidence sources.** `PLAN:291` says no document lists them. `docs/ops/evidence_sources.md` now does (PR #3586).
 - **An evaluation on demand.** `PLAN:248` and `docs/plans/2-4-0-window-close.md:46-47` say no route runs one. `POST /api/v1/scenario-evaluations` now does, for a registered play set (PR #3648), and no live play by it is recorded (#3535). A web suite's reading on demand is still a script (`scripts/dev/read_scenarios.py`).
 - **Test Bay's status.** Q6 deprecates it once #1968 lands (`PORTFOLIO:159`). #1968 is closed and the SIP is still in `sips/proposed/`.
-- **The one long successful Campaign.** `MATRIX:573-574` counts one of 10.9 h with six accepted. The scripted soak has the same figures (`VS/2-7-0-soak-record.md:20-26`). The matrix doesn't say whether its tables include scripted Campaigns. That the two are the same is an inference.
+- **The one long successful Campaign, settled on 2026-12-23.** `MATRIX:573-574` counts one of 10.9 h with six accepted. It is the scripted soak (`VS/2-7-0-soak-record.md:20-26`), and the matrix's revision 13 takes the scripted Campaigns out of its tables. A real squad's longest success is 5.4 h, with ten accepted.
 - **What isolation needs.** `MATRIX:481` says a role granted `box:operate`. #3541's state of 2026-12-22 says its design needs no such grant.
 - **Exclusive inference.** §24cu leaves it to the operator's exclusive window. `PLAN:255-256` and `MATRIX:479` say neither side enforces one.
 - **Sealed cohorts.** The harness's intake says one is "ruled, and not built" for a product that isn't web (`sips/proposed/SIP-Battle-Training-Squad-Harness.md:54`). A reviewer's play of a played product has been built since (PR #3648). No step runs a simulation (Q50).
