@@ -50,7 +50,8 @@ fence keeps every writer out until the target's own runtime starts (§3.5, "Noth
 
 **Corrected on 2026-12-22, after the outside review.** The owner accepted the recovery in principle, with one correction:
 the design let the writers' role log in again before the target's runtime had started, and found an unexpected
-connection only afterwards. "Detecting it afterwards is insufficient."
+connection only afterwards. "Detecting it afterwards is insufficient." **The owner approved the correction below the same
+day.**
 - The fence now comes down onto a new password, so the server refuses whoever was still trying (§3.5, "How the fence
   comes down").
 - Every identity that can write to a restored database is listed, and one that isn't on the list refuses the step

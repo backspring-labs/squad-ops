@@ -1,8 +1,9 @@
 # 2.11 design: who may change this repository, and what checks them
 
-**Status: revision 3, 2026-12-22. The owner approved the release architecture that day (§2.7, row 11), which was the one
-correction the rest waited for. §2.8 and row 12 are new, are a separate decision, and are PENDING.** Creating a
-repository, giving an App a permission and changing a ruleset each still need the owner's explicit word.
+**Status: revision 3, APPROVED by the owner on 2026-12-22.** The release architecture was approved first (§2.7, row 11).
+It was the one correction the rest waited for. Its two corrections below were approved the same evening, and so was §2.8
+(row 12), as a design only: built, tested and off. Creating a repository, giving an App a permission and changing a
+ruleset each still need the owner's explicit word, and so does the grant of §2.8, at graduation.
 
 - **Revision 3** records that ruling, after an outside review of the packet, and makes what it asks for true:
   - **Ruled:** official releases come from a repository of their own that the owner controls. Publishing stays the
@@ -13,7 +14,7 @@ repository, giving an App a permission and changing a ruleset each still need th
     has that workflow. The comparison moves to the owner-only repository, where nothing here has to start it (§2.7).
   - **Added:** a release's records are checked against the committed package's digest, and its source against the tagged
     commit, before it is published. Afterwards a wrong file couldn't be replaced (§2.7).
-  - **Added, and pending:** how the crew's routine changes are merged after graduation (§2.8, row 12).
+  - **Added, and approved as a design only:** how the crew's routine changes are merged after graduation (§2.8, row 12).
 
 - **Revision 2** extends the design to release authority (§2.7), as the owner asked on 2026-12-21: "Main's proposed
   protection alone does not establish exclusive owner release authority."
@@ -64,7 +65,7 @@ tells the owner from a lane, and none reads who wrote what.
 | **The crew's implementing identities** | The Apps it has, one for each role | Push branches and open pull requests | Merge; change a workflow file; tag; publish a release |
 | **The crew's reviewing identity** | An App with no write access to contents | Review | Push, merge |
 | **The check** | An App with read access to contents and pull requests, and write access to checks | Post its result | Review, push, merge |
-| **The merge executor** (§2.8, pending) | An App whose key is in the owner-only repository. No model holds it | Merge the crew's routine changes, once the owner's grant is in force | Approve; review; tag; publish a release |
+| **The merge executor** (§2.8, off until the owner's grant) | An App whose key is in the owner-only repository. No model holds it | Merge the crew's routine changes, once the owner's grant is in force | Approve; review; tag; publish a release |
 
 - **An identity is an account's numeric id,** and never a name, a branch's prefix or a commit's author line.
 - **A lane that has its own identity can be reviewed on the record by the other lane.** Today it can't.
@@ -212,8 +213,9 @@ disruption are disproportionate".
 
 ### 2.8 Merging the crew's routine changes after graduation
 
-**A proposal, and pending. It is a decision of its own: approving §2.7 doesn't approve it, and it gives nobody a right to
-publish.** The plan sets "a bounded standing delegation for routine engineering changes" at graduation (its §5, D10), and
+**Approved by the owner on 2026-12-22 as a design only: built, tested and off.** It is a decision of its own, apart from
+§2.7. Approving it granted nothing: the grant is a separate act of the owner's at graduation, and it gives nobody a right
+to publish. The plan sets "a bounded standing delegation for routine engineering changes" at graduation (its §5, D10), and
 doesn't say who would merge. No identity of the crew's may (§2.1), and the lanes' own permission ends at the handover.
 Without this, the owner merges each of them.
 
@@ -309,16 +311,17 @@ with what was expected. The settings change after that, by the owner's hand, and
 5. The owner restricts main and the tags, and requires the check.
 6. The releases' repository, with the published ones copied and `release.yml` removed, before the 2.11.0 tag.
 7. Rung 1.
-8. The merge executor on the scratch repository, before graduation, if the owner approves §2.8. Its entry in the policy
-   and its place on main's list come at graduation, by the owner's hand.
+8. The merge executor on the scratch repository, before graduation. Its entry in the policy and its place on main's list
+   come at graduation, by the owner's hand.
 
 **What only the owner can do:** create the Apps and their keys, create the two repositories and write the check's policy,
 and every setting in steps 1, 5 and 6. Each waits for the owner's explicit word when it is reached.
 
 ## 5. What the gate is asked to approve
 
-**Row 3 was ruled on 2026-12-21 and row 11 on 2026-12-22.** The other rows waited for row 11 alone ("pending one focused
-correction", the owner, 2026-12-21). **Row 12 is new and pending.**
+**Row 3 was ruled on 2026-12-21, and rows 11 and 12 on 2026-12-22.** The other rows waited for row 11 alone ("pending one
+focused correction", the owner, 2026-12-21), so no row waits on a design decision now. What a row sets up still waits for
+the owner's explicit word when it is reached (§4).
 
 | # | decision | recommended |
 |---|---|---|
@@ -333,7 +336,7 @@ correction", the owner, 2026-12-21). **Row 12 is new and pending.**
 | 9 | What is shown before anything changes here | §3, with its record read by the owner |
 | 10 | Who may move a SIP's status | The owner. The maintainer flag enforces nothing (row 16), so `sips/registry.yaml` is a protected path, and every status move writes it |
 | 11 | **Release authority** | **Approved by the owner, 2026-12-22:** tags kept to the owner by a ruleset, and official releases published from a repository only the owner can write to, with immutable releases on and each file checked before it is published (§2.7). The other choice, taking write access here from every lane and crew identity, is declined for 2.11 |
-| 12 | **The crew's merges after graduation** | **Pending, and apart from row 11.** A merge executor that is built, tested and off, and that only the owner's grant turns on (§2.8). The other choice is that the owner merges each one |
+| 12 | **The crew's merges after graduation** | **Approved by the owner, 2026-12-22, as a design only,** and apart from row 11: a merge executor that is built, tested and off, and that only the owner's grant turns on (§2.8). Until then the owner merges each one |
 
 ## 6. What remains at risk
 

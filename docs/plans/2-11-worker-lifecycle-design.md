@@ -1,7 +1,7 @@
 # 2.11 design: the Studio worker's lifecycle
 
 **Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, with one correction. Revision 4 makes the
-clarification the owner asked for on 2026-12-22, after the outside review.**
+clarification the owner asked for on 2026-12-22, after the outside review, and was approved that evening.**
 
 - **Revision 4** documents what the correction leaves open. For up to ten seconds after the last signed answer, a rollback
   can still be missed, so **a superseded worker can start.** The owner accepted that for 2.11 "provided a superseded

@@ -4,7 +4,8 @@
 operator's, from its readings of 2026-12-16. Each of the gate's six items has its recommendation (§7).**
 The owner approved the gate's items 4 to 6 as written on 2026-12-21, and items 1 and 2 the same day after an outside
 review, with corrections. On 2026-12-22, after another, the owner approved item 3's release architecture, which was its
-one open ruling. One separate decision is left: who merges the crew's routine changes after graduation (§7).
+one open ruling, and that evening the design changes the day's rulings had asked for. **All six items are ruled, so the
+gate is passed and the assessment is over** (§7).
 
 - **Revision 2** adds the MacBook lane's readings of rows 4, 8, 10, 14 and 20, the operator-repository lane's
   reading of its code for rows 7, 21 and 22, the two designs' paths, the held-out sweep, and the lanes' draft
@@ -35,8 +36,8 @@ one open ruling. One separate decision is left: who merges the crew's routine ch
 - **Revision 9** (2026-12-21) takes the outside review of items 1 to 3 (§7). It gives item 3 a design of its own, in
   place of §7.1's table. Items 4 to 6 are unchanged.
 
-- **Revision 12** (2026-12-22) records the owner's rulings of that day (§7), and that #3642's fix is deployed and the
-  eight stored held-out plays are emptied.
+- **Revision 12** (2026-12-22) records the owner's rulings of that day and the approval that ended the gate (§7), and
+  that #3642's fix is deployed and the eight stored held-out plays are emptied.
 
 - **Revision 11** (2026-12-21) reads rows 6 and 23 again after #3644, and adds model use to §5's baselines. It corrects
   §5, which said the registry held no token counts. No ruling changes.
@@ -623,7 +624,7 @@ recommendation (the plan's §1).
 |---|---|---|---|
 | 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, twelve rows, and `docs/plans/2-11-worker-lifecycle-design.md` §5, thirteen rows. Both revised 2026-12-21 | **Approved** by the owner, 2026-12-21, each with one correction, made the same day |
 | 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, fifteen rows, revised 2026-12-21. It and the deploy route's design took the operator-repository lane's reading from the crew's side on 2026-12-10 | **Approved** by the owner, 2026-12-21, on two acceptance conditions |
-| 3 | The crew's identities on this repository, and main's protection | `docs/plans/2-11-change-control-design.md` §5, twelve rows, and §7.1 below | **Release architecture approved** by the owner, 2026-12-22, which was the one correction it waited for. Its row 12, the crew's merges after graduation, is new and pending |
+| 3 | The crew's identities on this repository, and main's protection | `docs/plans/2-11-change-control-design.md` §5, twelve rows, and §7.1 below | **Approved** by the owner, 2026-12-22: the release architecture, which was the one correction it waited for, and row 12, the crew's merges after graduation, as a design only |
 | 4 | The scorecard's bounds | §7.2 below | **Approved** by the owner, 2026-12-21. Three bounds have no baseline yet |
 | 5 | Each exercise's scope, and the items promoted to blockers | §7.3 below | **Approved** by the owner, 2026-12-21. Both items it promotes closed on 2026-12-12 |
 | 6 | Size and cost against the owner's ceiling | §7.4 below, both halves | **Approved** by the owner, 2026-12-21, on the crew's figures. A provider's bill stays the owner's reading |
@@ -656,16 +657,19 @@ designs):
 
 | the ruling | what follows |
 |---|---|
-| Database recovery "accepted in principle, one correction required": no unauthorized write while the fence comes down, and every identity that can write accounted for | `sips/proposed/SIP-Deploy-Route.md` §3.5 and §4. **Made, and back for final review** |
-| The prepared worker revision "accepted with a clarification": the ten seconds that are left are documented, and a superseded worker gets no Studio work and goes promptly | `docs/plans/2-11-worker-lifecycle-design.md` §2.2, §2.5 and §2.7. **Made, and back for final review** |
+| Database recovery "accepted in principle, one correction required": no unauthorized write while the fence comes down, and every identity that can write accounted for | `sips/proposed/SIP-Deploy-Route.md` §3.5 and §4. **Made, and approved the same evening** |
+| The prepared worker revision "accepted with a clarification": the ten seconds that are left are documented, and a superseded worker gets no Studio work and goes promptly | `docs/plans/2-11-worker-lifecycle-design.md` §2.2, §2.5 and §2.7. **Made, and approved the same evening** |
 | The protected commissioning set "approved at design level", with its tests and the live sweep kept as acceptance requirements, in the order already set | `docs/plans/2-11-held-out-evaluation-design.md` §5 |
 | Official releases from a separate repository the owner controls. Publishing stays the owner's alone, after graduation too | `docs/plans/2-11-change-control-design.md` §2.7 |
-| Merging and publishing stay separate decisions | That design's §2.8 and row 12. **Pending** |
+| Merging and publishing stay separate decisions | That design's §2.8 and row 12. **Approved the same evening, as a design only:** built, tested and off until the owner's grant at graduation |
 | The full deployment of #3642's fix | Done the same day, with the readings on #3642 |
 | The removal of the eight stored held-out plays' content | Done the same day (the held-out design's §7) |
 | The read-only mount of the Campaign logs, with its conditions | #3536. Its pull request goes to an independent review before it merges |
 
-- **The deploy service's code also goes to an independent review before it merges** (the same ruling).
+- **The approval that ended the gate** came that evening, on the final-review packet of #3664: "yes, approve the four
+  design changes in #3664". The four are the recovery's release, the worker's last ten seconds, two corrections to the
+  release design, and the crew's merges after graduation as a design only.
+- **The deploy service's code also goes to an independent review before it merges** (the ruling of that afternoon).
 - **"Proceed with the approved design groundwork."** Items 1 and 2 may be built, in the plan's order.
 - **"Repository and host settings still require my explicit authorization."** Each one is asked for when it is reached.
 
