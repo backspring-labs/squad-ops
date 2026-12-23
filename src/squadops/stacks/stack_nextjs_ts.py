@@ -803,12 +803,15 @@ def _models_source(manifest: Any) -> str:
             lines.append(f"  {field.name}{optional}: {ts}")
         lines.append("}")
         lines.append("")
+    # A request shape is a projection of entity fields, so each of its fields takes the type its
+    # entity declares (#3727): the lookup the create probe's body reads. Typed ``string``, a
+    # numeric field told the developer to refuse the number the probe sends.
     for shape in shapes:
         lines.append(f"export interface {shape.name} {{")
         for name in shape.required:
-            lines.append(f"  {name}: string")
+            lines.append(f"  {name}: {_ts_type(manifest.field_type(name), declared)}")
         for name in getattr(shape, "optional", ()) or ():
-            lines.append(f"  {name}?: string")
+            lines.append(f"  {name}?: {_ts_type(manifest.field_type(name), declared)}")
         lines.append("}")
         lines.append("")
     return "\n".join(lines)

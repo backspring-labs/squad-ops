@@ -53,6 +53,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **A reviewer can have a held-out set played on what a Campaign accepted** (#3535, SIP-0113 §10ak, SIP-0117 R5.60):
   `squadops scenarios plays check|evaluate|evaluation`, over `/api/v1/scenario-evaluations`. The runtime reads the commit
   from the promotion and counts the plays, and nobody but the owner reads an outcome until the Campaign has ended.
+- **A reviewer has a page to follow, and a command for what a held-out play recorded** (#3535):
+  `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md`, from the author of a play set to the owner's ruling, with every refusal and what to
+  do about it. `squadops scenarios plays evidence` writes each play's record outside every repository. The evidence had a
+  route and no command. A test runs the page's commands, in its order, against the runtime's own routes.
 - **Held-out material is read under a reviewing scope of its own** (#3534, SIP-0113 §10ah). `scenarios:review` reads a
   suite's steps and an evaluation's evidence, which needed `scenarios:approve`. A new role, `outcome-reviewer`, holds it
   with `scenarios:read` and nothing else, and no realm export gives that role to anyone. Approving a suite and purging
@@ -318,6 +322,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
   are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
   longer reads as refused.
+- **A Next.js request type takes the types its entity declares** (#3727). The frozen `lib/models.ts` typed every request
+  field `string`, so `RunCreate.capacity` was text beside a `Run.capacity` and a contract that say a number. FastAPI's
+  models had the same fault until #1876. Of 36 delivered apps with such a field, four had a form that posts the number as
+  text, and `next build` now says so.
 - **A Campaign hears that its cycle was cancelled from outside it** (#3568, SIP-0109 §24fg). `squadops cycles cancel` on
   a Campaign's cycle that waited at a gate told the Campaign nothing. It waited there for good, an approval given
   afterwards left it `building` with nothing running, and a rejection launched the next cycle.
@@ -350,6 +358,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     now asked for one that says what the request delivers of its item (SIP-0115 §10i).
   - **An endpoint has to be named with its method,** as `GET /entries`, and only the refusal said so. A third of first
     answers that named an endpoint were refused for it. The request's own example now shows the form.
+- **A check that raises no longer ends the doctor** (#3724). Its category is a failed row naming the error and the line,
+  and the categories after it still answer. `--check` refuses a category the doctor doesn't have: a misspelled one ran
+  nothing and read as "0/0 checks passed", exit 0.
 - **A caller refused for what it may not do is in the security audit** (#3665). A valid token without a route's scope got
   its 403, and nothing recorded that it had asked. Now every 403 of the runtime API leaves an `auth.access_denied` record:
   who asked, the method and path, and the missing scope, or the code of the route's own refusal. It never holds the
