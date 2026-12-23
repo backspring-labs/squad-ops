@@ -170,6 +170,31 @@ class TestUsageAccounting:
         assert message.total_tokens is None
         assert message.tokens_per_second is None
 
+    @pytest.mark.parametrize("asked", [512, None], ids=["named", "left-to-the-adapter"])
+    @pytest.mark.parametrize("via", ["generate", "chat", "chat_stream_with_usage"])
+    async def test_the_answer_says_the_output_budget_that_was_sent(self, case, via, asked):
+        """#3499: a count of tokens says little without the budget it stopped at. Bugs caught: an
+        entry point whose answer names none, and an answer that repeats what the caller asked for
+        where the adapter sent its own (TensorFold's, from the model registry)."""
+        seen: dict = {}
+
+        def capture(request):
+            if request.content:
+                seen.update(json.loads(request.content))
+            return case.ok(request)
+
+        budget = {} if asked is None else {"max_tokens": asked}
+        with wire(capture):
+            adapter = case.build()
+            if via == "generate":
+                answer = await adapter.generate(LLMRequest(prompt="the question", **budget))
+            else:
+                answer = await getattr(adapter, via)(_messages(), **budget)
+
+        sent = seen.get("max_tokens", seen.get("options", {}).get("num_predict"))
+        assert answer.output_budget == sent
+        assert asked is None or sent == asked, f"{case.name} dropped the budget"
+
 
 class TestTimeToFirstToken:
     """#3356: every adapter times it the same way, so one engine's figure can be compared with

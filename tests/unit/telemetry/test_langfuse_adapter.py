@@ -362,10 +362,11 @@ class TestRedactionPreservesEveryOtherField:
         assert "sk-secret1234567890123456" not in buffered.response_text
         assert "abc123456789012345678901" not in buffered.full_prompt_text  # #1756
 
-    def test_a_calls_timings_reach_the_langfuse_generation_call(self, adapter):
+    def test_a_calls_measurements_reach_the_langfuse_generation_call(self, adapter):
         """The second hop. Surviving redaction is necessary but not sufficient —
         the value has to land in the payload actually handed to the SDK, which is
-        where a reader would look for it in the LangFuse UI. #3356's two are read there too.
+        where a reader would look for it in the LangFuse UI. #3356's two are read there too, and
+        #3499's two.
         """
         ctx = _make_ctx()
         parent = MagicMock()
@@ -373,7 +374,13 @@ class TestRedactionPreservesEveryOtherField:
 
         adapter.record_generation(
             ctx,
-            _make_record(tokens_per_second=10.6, first_token_ms=52_500.0, queue_ms=48_000.0),
+            _make_record(
+                tokens_per_second=10.6,
+                first_token_ms=52_500.0,
+                queue_ms=48_000.0,
+                output_budget=24_576,
+                termination="stop",
+            ),
             _make_layers(),
         )
         adapter._handle_generation(adapter._buffer.get_nowait())
@@ -381,6 +388,7 @@ class TestRedactionPreservesEveryOtherField:
         metadata = parent.generation.call_args.kwargs["metadata"]
         assert metadata["tokens_per_second"] == 10.6
         assert (metadata["first_token_ms"], metadata["queue_ms"]) == (52_500.0, 48_000.0)
+        assert (metadata["output_budget"], metadata["termination"]) == (24_576, "stop")
 
 
 class TestConcurrentTaskSpans:

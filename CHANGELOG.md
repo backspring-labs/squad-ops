@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A stored model call says its output budget and how it ended** (#3499). The call's metadata in LangFuse holds
+  `output_budget`, what its request carried, and `termination`, `stop` or `length` as the engine reported it. A call cut
+  off at its budget read as one that finished there, and a second ask may have had twice the first's budget.
+  `scripts/dev/output_budget_reading.py --since <date>` reads them: how many tokens each task type's calls used, and how
+  many their budget cut off.
 - **A Campaign's definition is checked without creating the Campaign** (#3549, SIP-0109 §24fj).
   `POST /api/v1/campaigns/validate` takes the creation's body, runs its checks and stores nothing. A definition the
   creation refuses gets the creation's own refusal. One it would take comes back as SquadOps reads it, with each

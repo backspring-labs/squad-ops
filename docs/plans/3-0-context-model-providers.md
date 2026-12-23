@@ -89,7 +89,7 @@ or SIP last named. `…/` is `docs/plans/verification-sets/`.
 | record | what it holds | what it lacks |
 |---|---|---|
 | Metrics (`llm_metrics.py:84-104`), kept 15 days (`docker-compose.yml:957`) | role, task type, model, engine; decode rate, prompt and completion tokens, prefill, load and call seconds, time to first token, and the wait for the engine where the engine times its own prefill (SIP-0109 §24fh) | the recipe, the stream count, the cycle. One gauge, set by the runtime, names the engine, the recipe and how many calls it serves at once |
-| LangFuse generation (`src/squadops/telemetry/models.py:141-187`; `adapters/telemetry/langfuse/adapter.py:435-476, 560-581`) | cycle, task and agent; model, tokens, latency, rate, reasoning level and text, attempt, prompt version, the last message sent, in full (compressed past 10,000 characters) | the engine, the seed, reasoning tokens, how the call ended, its budget, a price |
+| LangFuse generation (`src/squadops/telemetry/models.py:141-187`; `adapters/telemetry/langfuse/adapter.py:435-476, 560-581`) | cycle, task and agent; model, tokens, latency, rate, reasoning level and text, attempt, prompt version, the last message sent, in full (compressed past 10,000 characters); since #3499's instrument, its output budget and how it ended | the engine, the seed, reasoning tokens, a price |
 | Run summary (`llm_usage.py:178-212`; migration `1500`) | calls, failed calls, tokens, duration, calls that ended at their budget, by task type | the model, the engine, the agent |
 | Authoring envelope (`src/squadops/memory/authoring_envelope.py:89-118`; migrations `1700`, `1701`) | the messages and settings sent, model included, for a task's first call at four seams (36-42) | the engine, the deploy, the seed |
 
@@ -203,7 +203,7 @@ or SIP last named. `…/` is `docs/plans/verification-sets/`.
 **Measurement (open issues, and code that says so):**
 - **#3356** Per-call time to first token and queue time in production telemetry, and the critical path apart from summed concurrent durations. Built (SIP-0109 §24fh); a reading on the live engine remains. The wait is derived, because no engine here reports it: the first token's time less the prefill and the load. vLLM and Atlas time no prefill, so they give a first token and no wait. It names this pillar as its reader.
 - **#3354** A multi-arm comparison's arms start equal. Observations are still written under every memory declaration, and only an engine restart resets the engine's caches. It names this pillar as the first place such a comparison is likely.
-- **#3499** Output budgets per task type, derived from measured calls. 94 of 2,727 stored calls ended at their budget. A stored call doesn't carry its budget or how it ended.
+- **#3499** Output budgets per task type, derived from measured calls. 94 of 2,727 stored calls ended at their budget. A stored call now carries its budget and how it ended; the budgets wait for calls that weren't cut off.
 - **#3625** A plan-review prompt change can't be replayed: the lead's review is not a captured task type.
 - **#3536** What a diagnosis needs is readable without a shell. The prompt a model was given has no route (`docs/ops/evidence_sources.md`, section 3). **#3532** An approved revision is deployed and rolled back by an authorized route. Its record would name the model and the engine.
 - One of the four inputs of Autonomous Outcome Reliability is never read, so no Campaign can count as reliable (`aor.py:31-32, 86`). The increment scorecard doesn't split waiting (`scorecard.py:12-16`).

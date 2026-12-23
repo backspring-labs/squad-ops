@@ -10,17 +10,22 @@ the one seam every call passes.
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 
+from adapters.llm.tensorfold import TensorFoldAdapter
 from adapters.prompts.filesystem_asset_adapter import FilesystemPromptAssetAdapter
 from squadops.capabilities.handlers.impl.repair_handlers import DevelopmentCorrectionRepairHandler
 from squadops.llm.models import Termination
 from squadops.prompts.renderer import RequestTemplateRenderer
+from squadops.telemetry.models import CorrelationContext
+from tests.unit.llm.conformance import TENSORFOLD_KEY, tensorfold_ok, wire
 
 pytestmark = [pytest.mark.domain_capabilities]
 
@@ -176,6 +181,47 @@ async def test_an_exhausted_call_the_provider_ended_at_its_limit_is_asked_again_
     }
     assert result.success, result.error
     assert f"cap={first} retry_cap={second}" in caplog.text
+
+
+def _served(content: str, ended: str, completion_tokens: int) -> httpx.Response:
+    """One streamed answer of the served engine."""
+    usage = {"prompt_tokens": 10, "completion_tokens": completion_tokens}
+    frames = [
+        {"choices": [{"index": 0, "delta": {"reasoning_content": "thinking", "content": content}}]},
+        {"choices": [{"index": 0, "delta": {}, "finish_reason": ended}]},
+        {"choices": [], "usage": usage},
+    ]
+    body = "".join(f"data: {json.dumps(f)}\n\n" for f in frames) + "data: [DONE]\n\n"
+    return httpx.Response(200, text=body)
+
+
+async def test_each_ask_is_stored_with_the_budget_it_was_sent_with_and_how_it_ended():
+    """Wiring (#3499), entered at ``handle`` over the served engine's own adapter. Bug this catches:
+    the second ask stored with the first's budget. It is the one call that wasn't held to the squad
+    profile's cap, so a size read from it would be read against the wrong limit."""
+    ctx, _calls = _context(renderer=True)
+    answers = iter([_served("", "length", 12_288), _served(_EDIT, "stop", 15_000)])
+
+    def server(request: httpx.Request) -> httpx.Response:
+        asked = request.url.path == "/v1/chat/completions"
+        return next(answers) if asked else tensorfold_ok(request)
+
+    with wire(server):
+        ctx.ports.llm = TensorFoldAdapter(
+            base_url="http://localhost:8090", default_model=_SERVED, api_key=TENSORFOLD_KEY
+        )
+        ctx.ports.llm_observability = MagicMock()
+        ctx.correlation_context = CorrelationContext(cycle_id="cyc_1", task_id=ctx.task_id)
+        result = await DevelopmentCorrectionRepairHandler().handle(
+            ctx, {**_inputs(), "agent_model": _SERVED}
+        )
+
+    assert result.success, result.error
+    stored = [c.args[1] for c in ctx.ports.llm_observability.record_generation.call_args_list]
+    assert [(r.output_budget, r.completion_tokens, r.termination) for r in stored] == [
+        (12_288, 12_288, "length"),
+        (24_576, 15_000, "stop"),
+    ]
 
 
 @pytest.mark.parametrize(

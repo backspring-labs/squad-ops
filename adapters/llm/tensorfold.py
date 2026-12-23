@@ -41,7 +41,7 @@ import secrets
 import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
@@ -676,7 +676,9 @@ class TensorFoldAdapter(LLMPort):
             raise LLMTimeoutError(
                 f"TensorFold chat for '{resolved}' passed its {limit:.0f}s deadline"
             ) from e
-        message = reply.message(time.monotonic() - started)
+        message = replace(
+            reply.message(time.monotonic() - started), output_budget=payload.get("max_tokens")
+        )
         logger.info(
             "LLM chat_stream_with_usage completed: model=%s, prompt_tokens=%s, "
             "completion_tokens=%s, reasoning_tokens=%s, termination=%s, t/s=%.1f, seed=%s",
@@ -740,6 +742,7 @@ class TensorFoldAdapter(LLMPort):
             prompt_eval_seconds=message.prompt_eval_seconds,
             first_token_seconds=message.first_token_seconds,
             termination=message.termination,
+            output_budget=message.output_budget,
         )
 
     async def chat_stream(
