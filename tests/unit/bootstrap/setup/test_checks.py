@@ -1556,7 +1556,8 @@ def test_the_bootstrap_installs_the_refresh_where_it_writes_the_spec():
     ]
     assert said == [
         "sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml",
-        "sudo install -D -m 644 -o root -g root scripts/bootstrap/host/docker-nvidia-cdi.conf "
+        f"sudo mkdir -p -m 755 {GPU_CDI_DROPIN.parent}",
+        "sudo install -m 644 -o root -g root scripts/bootstrap/host/docker-nvidia-cdi.conf "
         f"{GPU_CDI_DROPIN}",
         "sudo systemctl daemon-reload",
     ]
