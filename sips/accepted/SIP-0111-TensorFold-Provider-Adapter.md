@@ -109,7 +109,7 @@ Checked against `sips/PORTFOLIO.md` on 2026-10-09, and again for revision 2 (CLA
 - **Conflicts:** one, **resolved by the owner on 2026-10-09** (Q1). 2.3 is feature-free by rule, and G0–G2 are placed
   there, dark, under SIP-0106 §4.3's waiver.
 
-## Delivery ledger (current as of 2026-12-08, the 2.10.0 cut)
+## Delivery ledger (current as of 2026-12-23)
 
 Placed by the owner's Q1 ruling (2026-10-09). The rows are ordered as the work runs.
 
@@ -123,6 +123,7 @@ Placed by the owner's Q1 ruling (2026-10-09). The rows are ordered as the work r
 | a seed on every TensorFold call, G3's finding (§9j) | **shipped** | 2.3.0, #2283, closing #2281 |
 | G4: cutover | **shipped** | 2.3.0, #2285, closing #2229 and #2284 (the switch records the deploy, §9k): adopted by the owner on G3's evidence on 2026-10-13 (§9j). The Spark serves on TensorFold from 2026-10-13 20:01 ET (dep_1724f586cc3a), and its cutover pair passed (§9k) |
 | the memory watchdog as a host service that restores Ollama after a kill (§9l) | **shipped** | 2.3.0, #2289, closing #2288 |
+| a call that waits for one of the server's lanes isn't a silent server's, and a proposal that ended on an unanswered call says so (§9za) | **shipped** | 2.11, #3696, closing #3695 |
 | the upgrade to TensorFold 1.x, measured two ways: the engine, 1.x against 0.6.6 on the 27B; and the model, the 27B against Flash-Next on 1.x. S, G0 and G1 per checkpoint, then G2 to G4 for what is selected (§9m, which replaces §9a item 5's second candidate) | **unplaced, deliberately** (§9z; the owner, 2026-12-03: "let's stick with 27b on 0.6.6; we can revisit later"). It was measured in 2.10 as that line's Phase 0 (§9o), and neither candidate was eligible on its frozen recipe: the 27B on 1.3.7 (§9w) and Flash Next on 1.3.7 (§9y). Production keeps the 27B on 0.6.6 at `--parallel 2`, qualified in the same phase (§9s). No line is named for the revisit | #3310, closed by the ruling; it superseded #2230 (closed at the 2.7 plan's adoption under the deferral, R4, the owner, 2026-11-08; its evidence and rulings stand). The records a revisit starts from: `docs/plans/verification-sets/2-10-phase-0-tf137-comparison-record.md` and `2-10-phase-0-flash-next-comparison-record.md`. Earlier: placed in 2.10 by the owner's proposal of 2026-11-28 and the plan's adoption of 2026-11-29, from a 3.x deferral (the owner, 2026-10-30: "tensorfold 1.x is not important to me rn and can be pushed furter out to 3.x consideration"); the owner on 2026-10-18, "I will want to tackle this move to 1.1.0 - but not just yet", and on its sequencing, "I think this model change will come after 2.4 and the outcome evaluation work". The second candidate it replaces was unplaced by the owner on 2026-10-15 ("no second tensorfold candidate at this time") and kept so by the 2.4 plan's D9 (ruled 2026-10-17) |
 
 **What closes this SIP:** G4 decided (adopted, or parked with its record), with each earlier row shipped or its negative
