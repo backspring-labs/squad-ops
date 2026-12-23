@@ -6,6 +6,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A stored model call says its output budget and how it ended** (#3499). The call's metadata in LangFuse holds
+  `output_budget`, what its request carried, and `termination`, `stop` or `length` as the engine reported it. A call cut
+  off at its budget read as one that finished there, and a second ask may have had twice the first's budget.
 - **A skill can hold a proposal to every sentence of its backlog item** (#3482, SIP-0116 §17ag). The scenario skill told
   a proposer to quote each sentence in a criterion or declare it as a gap, and only the ruling read whether it had.
   - A skill's front matter may declare `quotes_item_after`, the words that quotation opens with. The scenario skill
