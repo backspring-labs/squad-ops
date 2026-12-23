@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -90,3 +92,89 @@ def test_the_lifetimes_page_quotes_the_apis_own_answers(raised):
 
     assert f"`{code}`" in text
     assert f'"{message}"' in text
+
+
+# ---------------------------------------------------- the page's program for an engine key (#3541)
+
+
+def _engine_key_program() -> str:
+    """The program the page gives for an operator's key, as a person pastes it."""
+    section = _ROTATION.read_text(encoding="utf-8").partition("## Operator keys on TensorFold")[2]
+    return re.search(r"python3 - LABEL <<'PY'\n(.*?\n)PY\n", section, re.S).group(1)
+
+
+def _keys_the_engine_reads(text: str) -> list[tuple[str, str]]:
+    """TensorFold 0.6.6's reading of the file: a ``#`` line is nothing, any other is a key."""
+    lines = [line.strip() for line in text.splitlines()]
+    return [
+        (label.strip(), key.strip())
+        for label, _, key in (li.partition(":") for li in lines if li and not li.startswith("#"))
+    ]
+
+
+def _run_on(tmp_path: Path, held: str, label: str, program: str):
+    """The program run beside a key file holding ``held``: the file, its inode before, the run."""
+    keys = tmp_path / "secrets" / "tensorfold_api_key.txt"
+    keys.parent.mkdir()
+    keys.write_text(held)
+    keys.chmod(0o600)
+    inode = keys.stat().st_ino
+    ran = subprocess.run(
+        [sys.executable, "-", label], input=program, cwd=tmp_path, text=True, capture_output=True
+    )
+    return keys, inode, ran
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        "squadops: the-deploys\nother: kept\n",
+        "# a note: with a colon\nsquadops: the-deploys\nguest: its-old-one\nother: kept\n",
+        "squadops: the-deploys\nguest : its-old-one\nother: kept",
+    ],
+    ids=["a new label", "a label it has", "as `ensure` leaves the file, with no last newline"],
+)
+def test_the_pages_program_writes_a_key_into_the_file_the_engine_has(tmp_path, held):
+    """Bug caught: the program wrote a new file and renamed it over the old one. The engine's
+    container has the old one mounted, so a key added, or withdrawn, wasn't until a restart."""
+    keys, inode, ran = _run_on(tmp_path, held, "guest", _engine_key_program())
+
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
+    assert keys.stat().st_ino == inode
+    assert oct(keys.stat().st_mode & 0o777) == "0o600"
+    read = _keys_the_engine_reads(keys.read_text())
+    assert read[:2] == [("squadops", "the-deploys"), ("other", "kept")]
+    [(label, written)] = read[2:]
+    assert label == "guest"
+    assert len(written) >= 43 and written not in held
+
+
+def test_without_its_first_write_the_pages_program_withdraws_the_key(tmp_path):
+    """The page's own instruction for removing one, followed to the letter."""
+    program = _engine_key_program().splitlines(keepends=True)
+    first = next(i for i, line in enumerate(program) if "keys.write" in line)
+    del program[first]
+    held = "squadops: the-deploys\nguest: withdrawn\nother: kept\n"
+
+    keys, inode, ran = _run_on(tmp_path, held, "guest", "".join(program))
+
+    assert ran.returncode == 0
+    assert keys.stat().st_ino == inode
+    assert _keys_the_engine_reads(keys.read_text()) == [
+        ("squadops", "the-deploys"),
+        ("other", "kept"),
+    ]
+    assert "withdrawn" not in keys.read_text()
+
+
+@pytest.mark.parametrize("label", ["squadops", "", "two words", "a:b", "x" * 65, "guest\n"])
+def test_the_pages_program_refuses_a_label_before_it_writes(tmp_path, label):
+    """Bug caught: a label TensorFold can't read makes the whole file unreadable to it, and it
+    then refuses every client, the deploy's own included. And ``squadops`` is the deploy's line."""
+    held = "squadops: the-deploys\nother: kept\n"
+
+    keys, _, ran = _run_on(tmp_path, held, label, _engine_key_program())
+
+    assert ran.returncode != 0
+    assert "not a label to write" in ran.stderr
+    assert keys.read_text() == held
