@@ -10,6 +10,14 @@ import httpx
 import pytest
 
 from adapters.comms.a2a_client import A2AClientAdapter
+from squadops.comms.models import AgentTurnFailedError
+
+
+def _status(state: str, text: str | None = None) -> dict:
+    """One status event, as the a2a server sends it."""
+    message = {"message": {"parts": [{"kind": "text", "text": text}]}} if text else {}
+    return {"result": {"kind": "status-update", "status": {"state": state, **message}}}
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -217,6 +225,59 @@ class TestSendMessageStream:
 
         chunks = [c async for c in client.send_message_stream("http://localhost:5000", "hi")]
         assert chunks == ["ok"]
+
+    @pytest.mark.parametrize(
+        ("events", "said"),
+        [
+            ([("working", "a"), ("working", "b"), ("completed", "ab")], ["a", "b"]),
+            ([("submitted", ""), ("completed", "all at once")], ["all at once"]),
+        ],
+        ids=["streamed", "answered in one go"],
+    )
+    async def test_a_reply_is_said_once(self, events, said):
+        """Bug caught: the completed event's whole reply said after the pieces it is made of, or
+        dropped when it is the only text there is."""
+        chunks, failed = await self._turn([_status(*e) for e in events])
+
+        assert (chunks, failed) == (said, None)
+
+    @pytest.mark.parametrize(
+        ("last", "words"),
+        [
+            ({"state": "failed", "text": "I couldn't."}, "I couldn't."),
+            ({"state": "rejected"}, "The agent couldn't answer."),
+            ({"state": "canceled"}, "The agent couldn't answer."),
+            ({"rpc": {"code": -32603, "message": "at /app/x.py"}}, "The agent couldn't answer."),
+        ],
+        ids=["failed", "rejected", "canceled", "the server's own error"],
+    )
+    async def test_a_turn_the_agent_didnt_answer_raises(self, last, words):
+        """Bug caught: the state dropped, and the failure's sentence given as the reply; or the
+        server's own error skipped, and the turn read as an answer with no text."""
+        event = (
+            {"error": last["rpc"]} if "rpc" in last else _status(last["state"], last.get("text"))
+        )
+
+        chunks, failed = await self._turn([_status("working", "One "), event])
+
+        assert (chunks, failed) == (["One "], words)
+
+    async def _turn(self, events):
+        """What a turn says, and the failure it ends in, for the events an agent sends."""
+        client = A2AClientAdapter()
+        client._client = AsyncMock()
+        client._client.stream = MagicMock(
+            return_value=_AsyncContextManager(
+                _FakeStreamResponse([f"data: {json.dumps(e)}" for e in events])
+            )
+        )
+        chunks = []
+        try:
+            async for chunk in client.send_message_stream("http://localhost:5000", "hi"):
+                chunks.append(chunk)
+        except AgentTurnFailedError as e:
+            return chunks, str(e)
+        return chunks, None
 
     async def test_timeout_propagates(self):
         """Timeout during streaming raises httpx.TimeoutException."""

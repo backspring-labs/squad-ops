@@ -249,6 +249,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   run a skill stops names no backlog item, so the item read `pending` with nothing said. The decision's row now
   names the item the run was written for, and `squadops campaigns backlog` and its route show how many runs in a
   row were stopped and on what line. The item stays pending, and what a proposal is shown doesn't change.
+- **The analysis of a failed test suite says which side is wrong, and the repair follows it** (#3488, SIP-0079 §20).
+  It answers `tests`, `application` or `undetermined`. The route was read off the files it listed and the decision's
+  free labels, so a round labelled with the analyst's own role went to the developer. Of 107 stored rounds whose
+  analysis listed only the suite, 49 did, and six of those repairs changed a working application to suit a wrong test.
+  Asked again on 195 stored rounds, 37 change hands: 30 to the side at fault, five to the wrong one, and two can't be
+  told.
 - **The seeded rule-number fault is wrong only where the engine runs it** (#3491, SIP-0109 §24ez). The 2.10
   certification's seeded-defect rehearsal raised a rule's number outright; a headless criterion on the same number
   failed first, the line was repaired there, and no play ever read the seeded value. The fault now writes the
@@ -277,6 +283,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   counts with the database's. It read those after the dump and asked for equality, so a run recorded meanwhile made a
   good backup end in `RESTORE MISMATCH` and the unit fail. It reads them before the dump as well now, and each restored
   count must lie between the two. With nothing writing they must still be equal.
+- **A chat reply is said once, and a failed turn is an error** (#3737). The agent streams a reply and then sends the whole of
+  it again with its last event, and the runtime took the text of both: every reply was shown, stored and handed to the
+  next turn twice. A turn that the agent couldn't answer ended as done, with the failure's sentence stored as its reply.
+  Now it ends as an error, which the console shows as one, and nothing is stored.
 - **`bootstrap.sh dev-pc` sets up a clean Ubuntu** (#3707). It stopped at the Python step: the pyenv it had just
   installed wasn't on its PATH, and the packages a Python build needs were missing.
   - It installs those packages, `docker compose` by the name Ubuntu's archive has for it, and the `zstd` that Ollama's
@@ -573,6 +583,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `python3.11 -m venv .venv` as a fix it could run. Both profiles now declare 3.12, as their scripts have installed
   since #217. A test reads every shipped profile through the doctor's own checks against `requires-python`, and holds
   each profile's script to the version its profile declares. `CONTRIBUTING.md` said 3.11 too.
+- **A waiting merge survives one failed call for its pull request.** `safe_merge.sh --wait` read main and the checks again
+  after a failed call, and gave up when the pull request's own reading failed. Its help prints every option again.
 
 ## [2.10.0] — 2026-12-08
 

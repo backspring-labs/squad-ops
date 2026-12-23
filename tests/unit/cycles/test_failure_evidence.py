@@ -1131,153 +1131,76 @@ class TestThePriorEmissionsAreRead:
         assert prior_emission_history("task_2", []) == []
 
 
-class TestTheDecisionCanDisputeASuiteSideRead:
-    """#1054: arm A of the 2026-08-23 paired validation (`cyc_181c9572bef2`) exhausted its
-    budget without the application ever being repaired.
+class TestTheAnalysisSaysWhichSideOfAFailedSuiteIsWrong:
+    """#3488: a suite that ran and failed has two sides, and the machine's evidence can't say which
+    is wrong. The analysis is asked in a closed field, and the route reads that answer alone.
 
-    Round 0's decision was unambiguous — *"route handlers instantiating a local shadow
-    store instead of importing the scaffold-provided global"*, with
-    `affected_task_types: ["backend_route_implementation", "store_module_integration"]` —
-    and all three repairs dispatched `qa.test_repair` against the same suite file. The
-    route handlers were never emitted, the suite was rewritten three times, and the real,
-    correctly diagnosed defect survived the whole arc. Arm B on the identical deploy
-    dispatched a dev repair on round 0 and emitted seven route/page files.
+    Until then the route was read off labels nobody had been asked for (#1054, #1581): the
+    decision's ``affected_task_types`` had to name testing. The label ``data``, the analyst's own
+    role, sent 23 stored rounds to the developer whose analysis listed only the suite's files."""
 
-    The field is model-authored, which is why #1015 part A was deferred on the #968/#788
-    caveat. Unanimity is the whole safety argument: a decision that mentions the suite
-    NOWHERE is the only shape that disputes a suite-side read.
-    """
+    OWN = ("tests/test_runs.py", "tests/conftest.py")
 
-    def _dispute(self, labels):
-        from squadops.cycles.failure_evidence import decision_disputes_own_artifact
+    @staticmethod
+    def _at_fault(analysis, own=OWN):
+        from squadops.cycles.failure_evidence import suite_files_at_fault
 
-        return decision_disputes_own_artifact({"affected_task_types": labels})
-
-    def test_arm_as_own_labels_dispute_the_read(self):
-        assert self._dispute(["backend_route_implementation", "store_module_integration"])
-
-    def test_one_suite_side_label_is_enough_to_abstain(self):
-        """The 1.7.4 React checkpoint's decision wrote exactly this for a genuine
-        test-mock defect. A rule firing on "any non-suite label" would have misrouted it,
-        which is the test-gaming hole the locus guard exists to keep shut."""
-        assert not self._dispute(["frontend", "testing"])
-
-    def test_the_tokens_match_the_vocabulary_the_lead_actually_writes(self):
-        """`TaskType` values never appear in this field — the lead writes prose-ish
-        labels — so the match is on substrings of what it does write."""
-        for label in ("qa_test_authoring", "test_suite_isolation", "assertion_fixes", "mock_setup"):
-            assert not self._dispute([label]), label
-
-    def test_an_empty_or_absent_field_disputes_nothing(self):
-        """Absence is not disagreement. A decision that named nothing must leave the
-        conservative default exactly where it was."""
-        from squadops.cycles.failure_evidence import decision_disputes_own_artifact
-
-        assert not self._dispute([])
-        assert not decision_disputes_own_artifact({})
-        assert not decision_disputes_own_artifact(None)
-        assert not decision_disputes_own_artifact("patch")
-
-
-class TestSuiteFilesNamedUnanimously:
-    """#1581: the mirror of #1054's dispute rule — two model readings that agree the failed qa
-    task's own suite is the defect, and nothing else, route a failing assertion to its author."""
-
-    def _named(self, implicated, labels, own=("tests/test_runs.py", "tests/conftest.py")):
-        from squadops.cycles.failure_evidence import suite_files_named_unanimously
-
-        return suite_files_named_unanimously(
-            {"implicated_files": implicated}, {"affected_task_types": labels}, own
-        )
-
-    def test_the_deploy_c_round_names_the_suite(self):
-        """The round as stored (cyc_24746bb1091e): analyzer `["tests/test_runs.py"]`, decision
-        `["testing"]`. Bug caught: this read as UNKNOWN and the dev was sent to repair a file
-        every party had agreed was correct."""
-        assert self._named(["tests/test_runs.py"], ["testing"]) == ["tests/test_runs.py"]
+        return suite_files_at_fault(analysis, own)
 
     @pytest.mark.parametrize(
-        ("implicated", "labels"),
+        "implicated",
         [
-            (["tests/test_runs.py", "backend/routes.py"], ["testing"]),  # an app file too
-            (["tests/test_runs.py"], ["testing", "backend_routes"]),  # a non-suite label too
-            (["backend/routes.py"], ["testing"]),  # the analyzer named the app only
-            (["tests/test_runs.py"], ["frontend"]),  # the lead named the app only
-            ([], ["testing"]),  # the analyzer named nothing
-            (["tests/test_runs.py"], []),  # the lead named nothing
-            (["tests/other_test.py"], ["testing"]),  # not the failed task's own file
+            ["tests/test_runs.py"],
+            ["test_runs.py"],
+            ["./tests/test_runs.py", "tests/test_runs.py"],
+        ],
+        ids=["its path", "the runner's bare name (#1587)", "one file spelled twice"],
+    )
+    def test_the_own_files_it_calls_wrong_go_to_their_author_as_the_task_spells_them(
+        self, implicated
+    ):
+        analysis = {"wrong_side": "tests", "implicated_files": implicated}
+
+        assert self._at_fault(analysis) == ["tests/test_runs.py"]
+
+    @pytest.mark.parametrize(
+        ("side", "implicated"),
+        [
+            ("application", ["tests/test_runs.py"]),
+            ("undetermined", ["tests/test_runs.py"]),
+            (None, ["tests/test_runs.py"]),
+            ("testing", ["tests/test_runs.py"]),
+            ("tests", ["tests/test_runs.py", "backend/routes.py"]),
+            ("tests", ["tests/other_test.py"]),
+            ("tests", []),
         ],
         ids=[
-            "app file implicated",
-            "non-suite label",
-            "analyzer names the app",
-            "lead names the app",
-            "no implicated files",
-            "no labels",
-            "not an own file",
+            "the application",
+            "undetermined",
+            "a stored analysis from before the question",
+            "an answer outside the three",
+            "tests, and an application file",
+            "tests, and a file the task doesn't own",
+            "tests, and no file",
         ],
     )
-    def test_anything_short_of_unanimity_abstains(self, implicated, labels):
-        """The #568 test-gaming guard: one app file or one app-side label, and the
-        conservative default stands — a qa re-author must never be able to "fix" an app bug
-        by rewriting the tests on one model's say-so."""
-        assert self._named(implicated, labels) == []
+    def test_any_other_answer_keeps_the_default(self, side, implicated):
+        """The #568 test-gaming guard: a suite's author is never sent to "fix" an application's
+        fault by rewriting the tests. Bug caught: a route taken on an answer that isn't one, or
+        that names both sides."""
+        assert self._at_fault({"wrong_side": side, "implicated_files": implicated}) == []
 
-    def test_unparseable_input_abstains(self):
-        from squadops.cycles.failure_evidence import suite_files_named_unanimously
+    def test_a_bare_name_two_own_files_share_keeps_the_default(self):
+        analysis = {"wrong_side": "tests", "implicated_files": ["test_runs.py"]}
 
-        assert (
-            suite_files_named_unanimously(None, {"affected_task_types": ["testing"]}, ["t.py"])
-            == []
-        )
-        assert (
-            suite_files_named_unanimously({"implicated_files": ["t.py"]}, "patch", ["t.py"]) == []
-        )
+        assert self._at_fault(analysis, ("tests/test_runs.py", "backend/tests/test_runs.py")) == []
 
-    def test_a_bare_basename_names_the_one_own_file_it_belongs_to(self):
-        """#1587: the analyzer wrote `test_runs.py` — pytest's rootdir-relative nodeid — for
-        the own file `tests/test_runs.py`. Bug caught: the round abstained on a spelling
-        difference and the suite's own defect went to the dev chain."""
-        assert self._named(["test_runs.py"], ["testing"]) == ["tests/test_runs.py"]
+    @pytest.mark.parametrize("analysis", [None, "tests", {}, {"wrong_side": ["tests"]}])
+    def test_an_analysis_that_answers_nothing_is_undetermined(self, analysis):
+        from squadops.cycles.failure_evidence import WrongSide, answered_wrong_side
 
-    def test_a_basename_two_own_files_share_abstains(self):
-        """Ambiguity keeps the conservative default: two own files with the same basename
-        and a bare name cannot say which one the analyzer meant."""
-        assert (
-            self._named(
-                ["test_runs.py"],
-                ["testing"],
-                own=("tests/test_runs.py", "backend/tests/test_runs.py"),
-            )
-            == []
-        )
-
-    def test_the_leads_verification_label_is_suite_side(self):
-        """#1596: 1.8.0 React roll 6, round 0 as stored (cyc_767ad2dc59d2): analyzer
-        `["backend/tests/test_runs.py"]`, decision `["test", "verification"]`. Bug caught:
-        the branch abstained on `verification` and the dev was handed the suite's own
-        isolation defect, which it refused in prose."""
-        assert self._named(
-            ["backend/tests/test_runs.py"],
-            ["test", "verification"],
-            own=("backend/tests/test_runs.py",),
-        ) == ["backend/tests/test_runs.py"]
-        # Round 1 of the same roll named the app beside the suite — still abstains.
-        assert (
-            self._named(
-                ["backend/tests/test_runs.py"],
-                ["testing", "backend"],
-                own=("backend/tests/test_runs.py",),
-            )
-            == []
-        )
-
-    def test_the_target_is_the_own_files_named_in_their_own_spelling(self):
-        """Only the files the analyzer named, spelled as the task declares them — a `./`
-        prefix or a duplicate does not add a file."""
-        assert self._named(["./tests/test_runs.py", "tests/test_runs.py"], ["test_assertions"]) == [
-            "tests/test_runs.py"
-        ]
+        assert answered_wrong_side(analysis) == WrongSide.UNDETERMINED
+        assert self._at_fault(analysis) == []
 
 
 def test_a_refusal_on_the_head_reaches_the_suites_author_for_the_passing_file_only():

@@ -6027,58 +6027,37 @@ class TestAnalyzerImplicatedFilesAreVerifiedBeforeUse:
         assert expected[0] == "app/page.tsx"
         assert "app/api/runs/route.ts" not in expected
 
-    def test_a_failing_assertion_both_readings_blame_on_the_suite_goes_to_its_author(self):
-        """#1581, the deploy C React round replayed at the resolver: `tests_pass` exit 1 reads
-        SUBJECT by default; the analyzer implicated only the suite and the lead wrote only
-        "testing". Bug caught: the round went to the dev chain with the suite vetoed off, and
-        the dev was dispatched to repair a routes.py it then (correctly) refused to touch."""
+    def test_a_failing_assertion_goes_to_the_side_the_analysis_answers_is_wrong(self):
+        """#1581, #3488: `tests_pass` exit 1 reads SUBJECT by default, so without an answer the dev
+        is sent. Bug caught: the round went to the dev chain with the suite vetoed off, and the
+        dev was dispatched to repair a routes.py it then (correctly) refused to touch."""
         from squadops.cycles.failure_evidence import FailureLocus
         from squadops.execution.correction_repair import _locus_and_repair_target
 
-        evidence = {
-            "validation_result": {
-                "passed": False,
-                "checks": [
-                    {
-                        "check": "tests_pass",
-                        "status": "failed",
-                        "passed": False,
-                        "executed": True,
-                        "exit_code": 1,
-                        "suite_broken": None,
-                    }
-                ],
-            }
+        row = {
+            "check": "tests_pass",
+            "status": "failed",
+            "passed": False,
+            "executed": True,
+            "exit_code": 1,
+            "suite_broken": None,
         }
+        evidence = {"validation_result": {"passed": False, "checks": [row]}}
         inputs = {**self.INPUTS, "expected_artifacts": ["tests/test_runs.py"]}
-        analysis = {
-            "classification": "work_product",
-            "analysis_summary": "The backend behavior is correct; the test's assertion logic is wrong.",
-            "implicated_files": ["tests/test_runs.py"],
-        }
-        decision = {"correction_path": "patch", "affected_task_types": ["testing"]}
+        tests_wrong = {"wrong_side": "tests", "implicated_files": ["tests/test_runs.py"]}
 
-        locus, expected, _, _ = _locus_and_repair_target(
-            "qa.test", evidence, inputs, analysis, decision
-        )
+        def route(task_type, analysis):
+            return _locus_and_repair_target(task_type, evidence, inputs, analysis)[:2]
 
-        assert (locus, expected) == (FailureLocus.OWN_ARTIFACT, ["tests/test_runs.py"])
-        # Controls: one app-side reading on either side, and the default stands.
-        locus_dev, expected_dev, _, _ = _locus_and_repair_target(
-            "qa.test", evidence, inputs, analysis, {"affected_task_types": ["backend_routes"]}
-        )
-        assert (
-            locus_dev != FailureLocus.OWN_ARTIFACT
-        )  # the dev chain; #884 vetoes the suite at dispatch
-        locus_app, _, _, _ = _locus_and_repair_target(
-            "qa.test", evidence, inputs, {"implicated_files": ["app/page.tsx"]}, decision
-        )
-        assert locus_app != FailureLocus.OWN_ARTIFACT
+        assert route("qa.test", tests_wrong) == (FailureLocus.OWN_ARTIFACT, ["tests/test_runs.py"])
+        # Controls: the application, or no answer, and the default stands.
+        for analysis in (
+            {"wrong_side": "application", "implicated_files": ["app/page.tsx"]},
+            {"implicated_files": ["tests/test_runs.py"]},
+        ):
+            assert route("qa.test", analysis)[0] == FailureLocus.SUBJECT
         # A dev task's own assertion failure is never re-routed by this rule.
-        locus_dev_task, _, _, _ = _locus_and_repair_target(
-            "development.develop", evidence, inputs, analysis, decision
-        )
-        assert locus_dev_task != FailureLocus.OWN_ARTIFACT
+        assert route("development.develop", tests_wrong)[0] == FailureLocus.SUBJECT
 
     @pytest.mark.parametrize(
         "analysis", [None, {}, {"implicated_files": []}, {"implicated_files": None}]
@@ -7173,28 +7152,34 @@ class TestVitestOwnFrameRoutesToTheQaRepair(TestCorrectionRunnerStandalone):
         assert repair.metadata["role"] == "qa"
 
 
-class TestUnanimousSuiteReadingRoutesToTheQaRepair(TestCorrectionRunnerStandalone):
-    """#1581: a failing assertion (`tests_pass` exit 1, the classifier's SUBJECT default) that
-    the analyzer and the lead both attribute to the qa task's own suite, and to nothing else,
-    dispatches `qa.test_repair` on that suite — not a dev repair the ownership veto then
-    empties.
+class TestTheAnalysissAnswerSendsAFailedSuiteToTheWrongSide(TestCorrectionRunnerStandalone):
+    """#3488: a suite ran and failed. The analysis answers whether the tests or the application is
+    wrong, and that side's author is sent.
 
-    Entry point is `run_correction_protocol` — the call the live cycle makes — so this proves
-    the routing, not the predicate. Deploy C's React shakeout (cyc_24746bb1091e, 2026-09-15):
-    the analyzer wrote `implicated_files: ["tests/test_runs.py"]` and "the backend behavior is
-    correct; the test's assertion logic is wrong", the lead wrote `affected_task_types:
-    ["testing"]`, and the round went `correction_repair_target: … falling back to
-    same-language implementation source backend/routes.py (#688) … ownership veto (#884)`,
-    then `development.correction_repair`, which answered in prose that routes.py was correct.
+    Entry point is `run_correction_protocol`, the call the live cycle makes, with the real analysis
+    step on its real templates behind the dispatch: only the model's answers are scripted. The
+    decision labels the round `data`, the analyst's own role. #1581's rule read that label, and 23
+    stored rounds whose analysis listed only the suite's files went to the developer on it.
     """
 
-    _SUITE = "tests/test_runs.py"
+    _SUITE, _ROUTES = "tests/test_runs.py", "backend/routes.py"
 
-    def _qa_envelope(self):
+    def _failed(self):
         from squadops.tasks.models import TaskEnvelope
 
-        return TaskEnvelope(
-            task_id="task-run_f2515033-m005-qa.test",
+        case = {"title": "test_join_twice", "file": self._SUITE, "line": 161}
+        row = {
+            "check": "tests_pass",
+            "status": "failed",
+            "passed": False,
+            "executed": True,
+            "exit_code": 1,
+            "suite_broken": False,
+            "failing_cases": [{**case, "message": "KeyError: 'participants'"}],
+        }
+        task_id = "task-run_f2515033-m005-qa.test"
+        envelope = TaskEnvelope(
+            task_id=task_id,
             agent_id="eve",
             cycle_id="cyc_001",
             pulse_id="p",
@@ -7209,91 +7194,67 @@ class TestUnanimousSuiteReadingRoutesToTheQaRepair(TestCorrectionRunnerStandalon
                 "subtask_focus": "Integration tests for core API behaviour",
                 "subtask_description": "pytest suite over the five endpoints.",
                 "resolved_config": {"development_profile": "fullstack_fastapi_react"},
-                "implementation_artifacts": ["backend/routes.py", "backend/store.py"],
+                "implementation_artifacts": [self._ROUTES],
             },
             metadata={"role": "qa"},
         )
+        artifact = {"name": self._SUITE, "content": "def test_join_twice(): ...", "type": "test"}
+        result = TaskResult(
+            task_id=task_id,
+            status="FAILED",
+            error="tests failed (exit code 1)",
+            outputs={
+                "validation_result": {"passed": False, "checks": [row]},
+                "artifacts": [{**artifact, "media_type": "text/x-python"}],
+            },
+        )
+        return envelope, result
 
-    def _evidence(self):
-        return {
-            "validation_result": {
-                "passed": False,
-                "summary": "tests failed (exit code 1)",
-                "checks": [
-                    {
-                        "check": "tests_pass",
-                        "status": "failed",
-                        "passed": False,
-                        "executed": True,
-                        "exit_code": 1,
-                        "suite_broken": False,
-                        "failing_cases": [
-                            {
-                                "title": "test_join_run_duplicate_name_rejected",
-                                "file": self._SUITE,
-                                "line": 161,
-                                "message": "KeyError: 'participants'",
-                            }
-                        ],
-                    }
-                ],
-            }
+    async def _round(self, cycle, side, implicated):
+        """The analysis's prompt, and the repairs the round dispatched."""
+        from squadops.capabilities.handlers.impl.analyze_failure import DataAnalyzeFailureHandler
+        from tests.unit.capabilities._analysis_step import analysis_context
+
+        sent: list = []
+        dispatched: list = []
+        answer = {
+            "classification": "work_product",
+            "analysis_summary": "The test reads participants off a 409 error body.",
+            "contributing_factors": ["the join is refused with duplicate_name"],
+            "implicated_files": implicated,
+            "wrong_side": side,
+        }
+        decision = {"correction_path": "patch", "decision_rationale": "r"}
+        outputs = {
+            "governance.correction_decision": {**decision, "affected_task_types": ["data"]},
+            "qa.test_repair": {"artifacts": []},
+            "development.correction_repair": {"artifacts": []},
         }
 
-    def _responder(self, captured, labels):
-        def responder(envelope):
-            captured.append(envelope)
-            if envelope.task_type == "data.analyze_failure":
-                return TaskResult(
-                    task_id=envelope.task_id,
-                    status="SUCCEEDED",
-                    outputs={
-                        "classification": "work_product",
-                        "analysis_summary": "The backend behavior is correct; the test's "
-                        "assertion logic is wrong.",
-                        "implicated_files": [self._SUITE],
-                    },
-                )
-            if envelope.task_type == "governance.correction_decision":
-                return TaskResult(
-                    task_id=envelope.task_id,
-                    status="SUCCEEDED",
-                    outputs={
-                        "correction_path": "patch",
-                        "decision_rationale": "fix the test's assertion",
-                        "affected_task_types": labels,
-                    },
-                )
-            return TaskResult(
-                task_id=envelope.task_id,
-                status="SUCCEEDED",
-                outputs={
-                    "artifacts": [
-                        {
-                            "name": self._SUITE,
-                            "content": "def test_join_run_duplicate_name_rejected():\n    pass\n",
-                            "media_type": "text/x-python",
-                            "type": "test",
-                        }
-                    ]
-                },
-            )
+        class _Dispatcher:
+            async def dispatch_task(self, envelope, run_id, **_kwargs):
+                dispatched.append(envelope)
+                if envelope.task_type == "data.analyze_failure":
+                    step = await DataAnalyzeFailureHandler().handle(
+                        analysis_context(sent, answer), envelope.inputs
+                    )
+                    assert step.success, step.error
+                    produced = step.outputs
+                else:
+                    produced = outputs[envelope.task_type]
+                return TaskResult(task_id=envelope.task_id, status="SUCCEEDED", outputs=produced)
 
-        return responder
+            async def create_task_run_if_enabled(self, _flow_run_id, _envelope):
+                return None
 
-    async def _dispatched_repairs(self, cycle, labels):
-        captured: list = []
-        runner, _registry, _vault, _bus = self._make_runner(self._responder(captured, labels))
+        runner, *_ = self._make_runner(lambda envelope: None)
+        runner._task_dispatcher = _Dispatcher()
+        envelope, result = self._failed()
         await runner.run_correction_protocol(
             run_id="run_f25150339ac3",
             cycle=cycle,
-            envelope=self._qa_envelope(),
-            result=TaskResult(
-                task_id="task-run_f2515033-m005-qa.test",
-                status="FAILED",
-                error="tests failed (exit code 1)",
-                outputs=self._evidence(),
-            ),
+            envelope=envelope,
+            result=result,
             correction_attempts=0,
             prior_outputs={},
             all_artifact_refs=[],
@@ -7302,24 +7263,28 @@ class TestUnanimousSuiteReadingRoutesToTheQaRepair(TestCorrectionRunnerStandalon
             plan_delta_refs=[],
             correction_budget=3,
         )
-        return [e for e in captured if "repair" in e.task_type]
+        repairs = [e for e in dispatched if "repair" in e.task_type]
+        return sent[0][-1].content, repairs
 
-    async def test_the_round_goes_to_the_qa_role_that_wrote_the_suite(self, cycle):
-        repairs = await self._dispatched_repairs(cycle, ["testing"])
+    @pytest.mark.parametrize(
+        ("side", "implicated", "repair", "role"),
+        [
+            ("tests", _SUITE, "qa.test_repair", "qa"),
+            ("application", _ROUTES, "development.correction_repair", "dev"),
+            ("undetermined", _SUITE, "development.correction_repair", "dev"),
+        ],
+    )
+    async def test_the_answer_chooses_who_repairs_and_what(
+        self, cycle, side, implicated, repair, role
+    ):
+        """Bugs caught: the question never asked of a live failure; the answer lost between the
+        step and the route; or a repair aimed at the other side's file."""
+        prompt, repairs = await self._round(cycle, side, [implicated])
 
-        assert [e.task_type for e in repairs] == ["qa.test_repair"], [e.task_type for e in repairs]
-        assert repairs[0].inputs["expected_artifacts"] == [self._SUITE]
-        assert repairs[0].metadata["role"] == "qa"
-
-    async def test_one_app_side_label_keeps_the_dev_chain(self, cycle):
-        """The #568 guard, at the protocol: the same analysis with a lead that also named the
-        app stays on the dev chain — a qa re-author cannot "fix" an app bug on one reading."""
-        repairs = await self._dispatched_repairs(cycle, ["testing", "backend_routes"])
-
-        assert [e.task_type for e in repairs] == ["development.correction_repair"], [
-            e.task_type for e in repairs
-        ]
-        assert self._SUITE not in repairs[0].inputs["expected_artifacts"]
+        assert "## Which side is wrong" in prompt
+        assert [(e.task_type, e.metadata["role"]) for e in repairs] == [(repair, role)]
+        aimed = repairs[0].inputs["expected_artifacts"]
+        assert aimed == ([self._SUITE] if side == "tests" else [self._ROUTES])
 
 
 class TestProseOnlyRepairIsRefunded(TestCorrectionRunnerStandalone):
@@ -7643,91 +7608,68 @@ class TestTheAnalyzersProseIsCheckedBeforeTheDecisionInheritsIt:
         assert [e["path"] for e in refuted] == ["app/api/runs/ghost.ts"]
 
 
-class TestADisputedGenericOwnArtifactRouteFallsThroughToTheDevChain:
-    """#1054's routing half, at `_locus_and_repair_target`.
+class TestAnApplicationAnswerOverridesTheGenericOwnArtifactRead:
+    """#1054's routing half, at `_locus_and_repair_target`: a suite that didn't load reads as its
+    author's fault, and arm A of the 2026-08-23 pair rewrote one suite three times while the
+    application's shadow store survived.
 
-    Only the GENERIC own-artifact branch is disputable. Every branch above it carries
-    specific machine evidence naming the suite as the defect site — a fill observation, a
-    qa-owned exception frame, an undeclared anchor — and those stay exactly where the
-    test-gaming guard put them, because `affected_task_types` is model-authored (#968).
+    Only the GENERIC own-artifact branch can be overridden. Every branch above it carries specific
+    machine evidence naming the suite as the defect site — a fill observation, a qa-owned
+    exception frame, an undeclared anchor — and those stay exactly where the test-gaming guard put
+    them, because the answer is a model's (#968).
     """
 
-    _EVIDENCE = {
-        "validation_result": {
-            "checks": [
-                {
-                    "check": "tests_pass",
-                    "passed": False,
-                    "executed": True,
-                    "suite_broken": True,
-                }
-            ]
-        }
-    }
-    _INPUTS = {"expected_artifacts": ["__tests__/api_runs.test.ts"]}
+    _SUITE = "__tests__/api_runs.test.ts"
+    _DIDNT_LOAD = {"check": "tests_pass", "passed": False, "executed": True, "suite_broken": True}
 
-    def _resolve(self, decision):
+    def _route(self, analysis, evidence=None):
+        from squadops.cycles.task_plan import repair_steps_for
         from squadops.execution.correction_repair import _locus_and_repair_target
 
-        return _locus_and_repair_target(
-            "qa.test", self._EVIDENCE, dict(self._INPUTS), None, decision
+        evidence = evidence or {"validation_result": {"checks": [self._DIDNT_LOAD]}}
+        locus, expected, _focus, _desc = _locus_and_repair_target(
+            "qa.test", evidence, {"expected_artifacts": [self._SUITE]}, analysis
         )
+        return [task_type for task_type, _role in repair_steps_for("qa.test", locus)], expected
 
-    def _steps(self, locus):
-        from squadops.cycles.task_plan import repair_steps_for
+    def test_the_developer_is_sent_when_the_application_is_what_didnt_load(self):
+        """The LOCUS is what routes — `repair_steps_for` reads it to choose the role — so the
+        assertion is on the dispatched step, not on the target."""
+        steps, _ = self._route({"wrong_side": "application"})
 
-        return [task_type for task_type, _role in repair_steps_for("qa.test", locus)]
+        assert steps == ["development.correction_repair"]
 
-    def test_arm_as_decision_sends_the_repair_to_the_dev_chain(self):
-        """The three `qa.test_repair` dispatches against `__tests__/api_runs.test.ts` are
-        what this prevents. The LOCUS is what routes — `repair_steps_for` reads it to
-        choose the role — so the assertion is on the dispatched step, not on the target:
-        with no drift evidence there is nothing better to aim at, and aiming is not the
-        defect. Dispatching the suite's own author to fix a route handler is."""
-        locus, _expected, _focus, _desc = self._resolve(
-            {"affected_task_types": ["backend_route_implementation", "store_module_integration"]}
-        )
-        assert locus == "unknown"
-        assert "qa.test_repair" not in self._steps(locus)
-
-    def test_a_decision_that_names_the_suite_leaves_the_route_alone(self):
-        locus, expected, _focus, _desc = self._resolve(
-            {"affected_task_types": ["frontend", "testing"]}
-        )
-        assert locus == "own_artifact"
-        assert expected == ["__tests__/api_runs.test.ts"]
-        assert "qa.test_repair" in self._steps(locus)
-
-    def test_no_decision_leaves_the_route_alone(self):
-        """The conservative default is the behaviour when nothing disputes it — including
-        every caller that has no decision to offer."""
-        locus, expected, _focus, _desc = self._resolve(None)
-        assert locus == "own_artifact"
-        assert expected == ["__tests__/api_runs.test.ts"]
+    @pytest.mark.parametrize(
+        "analysis",
+        [
+            None,
+            {"implicated_files": [_SUITE]},
+            {"wrong_side": "undetermined"},
+            {"wrong_side": "tests"},
+        ],
+        ids=["no analysis", "no answer", "undetermined", "tests"],
+    )
+    def test_any_other_answer_leaves_the_suite_with_its_author(self, analysis):
+        """Bug caught: silence read as a dispute. The rule before #3488 took the decision's label
+        `data` for one, and sent a suite that never loaded to the developer (run_a5710c50)."""
+        assert self._route(analysis) == (["qa.test_repair"], [self._SUITE])
 
     def test_a_task_that_emitted_nothing_is_not_disputable(self):
         """Caught by the pre-S2 correction-context golden, which is why it exists.
 
         A zero-extraction failure is an own-artifact read on a HARD machine signal: the
-        task produced no artifact at all, and no decision naming route handlers makes that
+        task produced no artifact at all, and no answer about the application makes that
         less true. Disputing it sent a `qa.test` re-emission to the dev chain, where the
         ownership veto emptied the target and logged "the locus classifier missed an
         own-artifact case". Only the `tests_pass`-row signal is disputable."""
-        from squadops.execution.correction_repair import _locus_and_repair_target
-
         evidence = {
             "emission_failure": {"reason": "no_fenced_blocks", "response_chars": 0},
             "validation_result": {"checks": []},
         }
-        locus, expected, _focus, _desc = _locus_and_repair_target(
-            "qa.test",
-            evidence,
-            dict(self._INPUTS),
-            None,
-            {"affected_task_types": ["backend_route_implementation"]},
-        )
-        assert locus == "own_artifact"
-        assert expected == ["__tests__/api_runs.test.ts"]
+
+        steps, expected = self._route({"wrong_side": "application"}, evidence)
+
+        assert (steps, expected) == (["qa.test_repair"], [self._SUITE])
 
 
 class TestLoopFactsReachTheRunLedger:

@@ -1,0 +1,26 @@
+# #3737: a chat reply is said once, and a turn the agent couldn't answer is an error.
+checks:
+  - id: "3737"
+    what: the runtime's client says a streamed reply once, and raises on a turn that failed
+    container: squadops-runtime-api
+    code: |
+      import asyncio
+      import json
+      import httpx
+      from adapters.comms.a2a_client import A2AClientAdapter
+      def event(state, text):
+          message = {"parts": [{"kind": "text", "text": text}]}
+          return "data: " + json.dumps({"result": {"status": {"state": state, "message": message}}}) + "\n\n"
+      async def turn(*events):
+          sent = "".join(event(*e) for e in events)
+          client = A2AClientAdapter()
+          client._client = httpx.AsyncClient(
+              transport=httpx.MockTransport(lambda _: httpx.Response(200, text=sent))
+          )
+          try:
+              return [t async for t in client.send_message_stream("http://agent", "hi")]
+          except Exception as e:
+              return type(e).__name__
+      said = asyncio.run(turn(("working", "a"), ("working", "b"), ("completed", "ab")))
+      print(said, asyncio.run(turn(("failed", "no"))))
+    expect: "['a', 'b'] AgentTurnFailedError"

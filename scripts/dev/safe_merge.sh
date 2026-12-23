@@ -30,8 +30,9 @@
 #
 #   --wait            poll until 2 and 3 settle: every SAFE_MERGE_POLL_SECONDS (default 30),
 #                     for up to SAFE_MERGE_WAIT_SECONDS (default 3600). A failure still refuses
-#                     at once. A reading that couldn't be taken (main's fetch, a CI run's or the
-#                     checks' API call) is taken again at the next poll. Behind a queue longer
+#                     at once. A reading that couldn't be taken (main's fetch, a CI run's, the
+#                     checks' or the PR's API call) is taken again at the next poll. Only the PR's
+#                     first one refuses: its number may be wrong. Behind a queue longer
 #                     than an hour of main's CI, set SAFE_MERGE_WAIT_SECONDS: at the deadline a
 #                     waiter refuses and exits, and nothing re-arms it.
 #   --fixes-red-main  this PR is the fix for main's red. Main's newest CI run may have failed.
@@ -45,8 +46,9 @@
 # bash 3.2 and the flags BSD and GNU share (CLAUDE.md, Structure; #2402).
 set -euo pipefail
 
+# The header above, to its last line.
 usage() {
-    sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//' >&2
+    awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0" >&2
     exit 2
 }
 
@@ -119,13 +121,20 @@ field() {
     printf '%s' "$1" | cut -f"$2"
 }
 
+PR_READ=0
+
 check_pr() {
     local view state draft head
     if ! view=$(gh pr view "$pr" --json state,isDraft,headRefOid \
         --jq '[.state, (.isDraft | tostring), .headRefOid] | @tsv'); then
         REASON="PR #$pr couldn't be read"
+        # Once it has been read the PR is there, and this is a call that failed.
+        if [ "$PR_READ" -eq 1 ]; then
+            return 4
+        fi
         return 1
     fi
+    PR_READ=1
     state=$(field "$view" 1)
     draft=$(field "$view" 2)
     head=$(field "$view" 3)
