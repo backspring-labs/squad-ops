@@ -6,6 +6,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The box lease's reading names each agent held now** (#3536): `GET /api/v1/box/lease` lists the agents a run or a duty
+  holds, with the run's cycle and status, and `squadops box lease show` prints them. A run that needs a held agent pauses
+  with `focus_lease_conflict`, and finding the cycle to cancel took SQL on the box.
 - **A stored model call says its output budget and how it ended** (#3499). The call's metadata in LangFuse holds
   `output_budget`, what its request carried, and `termination`, `stop` or `length` as the engine reported it. A call cut
   off at its budget read as one that finished there, and a second ask may have had twice the first's budget.

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from squadops.api.campaign_schemas import LeaseResponse
 from squadops.campaigns.box import OPERATOR_LEASE_MAX_S, OperatorLeaseEntry
+from squadops.runtime.models import FocusLease
 
 
 class OperatorLeaseRequest(BaseModel):
@@ -63,12 +64,49 @@ class OperatorLeaseEntryResponse(BaseModel):
         )
 
 
+class HoldingRunResponse(BaseModel):
+    """The run that holds an agent: where it is, and whether it is still going."""
+
+    project_id: str
+    cycle_id: str
+    status: str
+
+
+class FocusLeaseResponse(BaseModel):
+    """An agent held now, and what holds it (SIP-0089 §10.4): a run's id for a ``cycle`` lease, an
+    assignment's for a ``duty`` one. A run that needs a held agent pauses at admission with
+    ``focus_lease_conflict``.
+
+    ``run`` is a ``cycle`` lease's run. One that is going gives its agents back when it ends. One
+    that has ended should hold none: cancelling its cycle frees them (#529). It is ``null`` for a
+    ``duty`` lease, and for a run the registry doesn't have."""
+
+    agent_id: str
+    owner_type: str
+    owner_ref: str
+    acquired_at: datetime
+    run: HoldingRunResponse | None
+
+    @classmethod
+    def of(cls, lease: FocusLease, run: HoldingRunResponse | None) -> FocusLeaseResponse:
+        return cls(
+            agent_id=lease.agent_id,
+            owner_type=lease.owner_type,
+            owner_ref=lease.owner_ref,
+            acquired_at=lease.acquired_at,
+            run=run,
+        )
+
+
 class BoxLeaseResponse(BaseModel):
-    """The box's lease, whoever holds it, or ``null`` before any was recorded, and the operator
-    lease's latest rows, newest first."""
+    """The box's lease, whoever holds it, or ``null`` before any was recorded, the operator
+    lease's latest rows, newest first, and every agent held now, oldest first (#3536).
+    ``focus_leases`` is ``null`` where the runtime has no database and keeps none: that isn't an
+    empty list, which says no agent is held."""
 
     lease: LeaseResponse | None
     log: list[OperatorLeaseEntryResponse]
+    focus_leases: list[FocusLeaseResponse] | None
 
 
 class OperatorLeaseResultResponse(BaseModel):
