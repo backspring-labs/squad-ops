@@ -20,11 +20,11 @@ at it rather than repeating it.
 
 | check | how | why |
 |---|---|---|
-| the deploy carries main | `GET /health/agents` names the revision that is running. A deploy of another is asked for (§10). Once the owner has named it, from a shell on the box: `./scripts/dev/ops/rebuild_and_deploy.sh runtime-api agents`, then read `rebuild_deploy.log` in the repo root for the `deploy record dep_…` line | the images bake the source tree; `docker compose up` alone restarts old code |
-| the new code is loaded | in each container, `docker exec -i squadops-<service> python -` running a fact only the new code produces; compare `docker inspect squadops-<service> --format '{{.Image}}'` with `docker images squad-ops-<service>:latest` | a rebuild can exit 0 with a stale container |
+| the deploy carries main | `GET /health/agents` names each agent's revision, and whether it is the one its deploy recorded (`revision_matches_deploy`). No route names the runtime API's own yet (#3532), so a deploy of it alone doesn't show there. A deploy of another revision is asked for (§10). Once the owner has named it, from a shell on the box: `./scripts/dev/ops/rebuild_and_deploy.sh runtime-api agents`, then read `rebuild_deploy.log` in the repo root for the `deploy record dep_…` line | the images bake the source tree; `docker compose up` alone restarts old code |
+| the new code is loaded | whoever deployed has run `python scripts/dev/verify_loaded.py` on the box, and gives the deploy record's id it passed on (`ENGINEERING_RUNBOOK.md` §1, row 11). It asks each container for facts only the new code has | a rebuild can exit 0 with a stale container |
 | main is green | read every job of main's run for the deployed commit | an unexplained red is a stop |
-| the box is idle | no run `running`, `queued` or `paused` in `cycle_runs` | a rebuild restarts agents mid-run |
-| disk | `df -h /` stays above the 150 GB floor | each full rebuild costs 5–8 GB |
+| the box is idle | for every Project, `squadops cycles list <project> --status active` and `--status paused` list nothing, and `squadops box lease show` says that no agent is held | a rebuild restarts agents mid-run |
+| disk | `GET /health/host`: `verdicts.disk.state` is `ok`, above the 150 GB floor | each full rebuild costs 5–8 GB |
 | the CLI is authenticated | `squadops login` | every command below goes through the runtime API |
 
 **The policy file** holds `project_id`, `objective` (statement,
@@ -526,7 +526,8 @@ What the supervisor (the operator, or whoever holds the seat, §24al) does alone
 | add goal-set candidates; promote or drop one, or split a backlog item, within a Campaign the owner has granted (`campaigns:supervise`; a promotion appends) | granting a Campaign's goal-set curation (`campaigns delegate`; `campaigns:control`, the admin role alone), and any reorder of the backlog |
 | file findings, and fix them on branches | a merge, approved by the rule of `ENGINEERING_RUNBOOK.md` §1 (row 9); an unexplained red on main |
 | ask for a deploy between campaigns, and read which revision is running (`GET /health/agents`) | the deploy, of a revision the owner has named (row 10); a fix needed while a counted set is open: it voids the set |
-| run the reference scenario, and the recovery diagnostics from a shell on the box, outside a counted set | anything touching security, and any public Release (tag, Release notes, records upload) |
+| run the reference scenario, outside a counted set | anything touching security, and any public Release (tag, Release notes, records upload) |
+| | a recovery diagnostic, which restarts the runtime from a shell on the box, and never runs in a counted set |
 | triage from records, which never loads the box | |
 
 **During a counted set nothing merges and nothing rebuilds** (2.0 pre-registration §7). Findings

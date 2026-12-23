@@ -17,6 +17,10 @@ reads that, so every rebuild and restart puts the model clients on the recorded 
 
 Nobody edits `COMPOSE_FILE` for this by hand. The switch writes it.
 
+**Without a shell on the box,** `GET /health/host` says which engine answers and the model it has loaded (`engines`), and
+whether the memory is above its floor (`verdicts.memory`). Every command on this page needs that shell. Whoever has none
+asks for the command, with that reading.
+
 ## Switching
 
 ```bash
