@@ -55,7 +55,7 @@ through documented interfaces, with no act by a lane.
 
 | What | On 2026-12-23 |
 |---|---|
-| Its launcher accepts today's answer to a creation. The answer has gained five fields since 2026-11-04, and the launcher stops before the start when it doesn't know one. **Until this is done the operator can't launch a Campaign on the present deploy** | Not written |
+| Its approval of a proposal that declares a coverage gap accepts each gap by its id (SIP-0109 §24ek), and its reviewers are shown `increment_review.md` and `scenario_review.md`. Today that approval is refused with a 422, and so is the owner's yes in the operator's chat. None of the 26 proposals ruled since 2026-12-05, when gaps could first be declared, had one | Not written |
 | A pause it planned itself doesn't set the Campaign aside for the owner. Today a timer that sees the pause first does that, and its broker then refuses the resume | Not written |
 | A fixed command that sends §6's requests under its own clients. Only the broker's account can read their keys, so it is part of the broker | Not written |
 | A closing report with §8's nine parts | Most of them aren't produced yet |
@@ -64,13 +64,17 @@ through documented interfaces, with no act by a lane.
 The first four change what the operator may do, or what the owner reads, so the owner approves each in the operator's
 repository first. Each lands by that repository's own review.
 
+**Its launcher isn't in the way** (reported). The answer to a creation has gained five fields since 2026-11-04, and the
+ordinary launch stops before the start when it doesn't know one. Creating and starting with two separate commands works on
+today's answer, and the operator's instructions allow that when the owner directs an exercise.
+
 **From the owner:**
 
 | What | On 2026-12-23 |
 |---|---|
 | The two definitions (§3), each put to SquadOps's check and then approved as an exact file with its budget | Not written |
 | A play window for the baseline plays. They are hand plays on the worker's machine, and take its screen | Not named |
-| The attempt's play window, from the rehearsal of the worker's start to the last stop (§5) | Not named |
+| The attempt's play window, from the rehearsal of the worker's start to the last stop (§5). It is named before the definitions are approved: the operator's carry a date after which they won't start, and can't be changed once approved (reported) | Not named |
 
 **What the attempt's window needs to hold,** as the MacBook lane read the machine on 2026-12-23:
 
