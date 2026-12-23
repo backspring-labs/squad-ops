@@ -282,6 +282,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
+  the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
+  named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
 - **The stored reason a run's correction ended is read back as that run's own.** The record's id was made from the end of
   the task's id, which every run's suite task shares, and an artifact is found by its id alone. So the newest run's record
   answered for the others: 84 of the 92 stored, 47 of them with a record from another project. The id is now the record's
