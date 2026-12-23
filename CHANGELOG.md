@@ -282,6 +282,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
+  names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
+  49 returns since then showed none. A later `campaigns classify` still replaces it.
 - **The stored reason a run's correction ended is read back as that run's own.** The record's id was made from the end of
   the task's id, which every run's suite task shares, and an artifact is found by its id alone. So the newest run's record
   answered for the others: 84 of the 92 stored, 47 of them with a record from another project. The id is now the record's

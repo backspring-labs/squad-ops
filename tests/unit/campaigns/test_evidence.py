@@ -410,6 +410,32 @@ def test_the_digest_says_what_each_increment_shipped_and_how_each_proposal_was_r
     ) in text
 
 
+@pytest.mark.parametrize(
+    ("carried", "said"),
+    [
+        ({"classification": "criteria_not_checkable"}, "classified `criteria_not_checkable`"),
+        (
+            {"classification": "unclassified", "classification_rationale": "none fits"},
+            "unclassified",
+        ),
+    ],
+)
+def test_the_digest_names_the_class_a_returning_ruling_carried(carried, said):
+    """#3749, from a real package whose ruling is given what every return has carried since §24bi.
+    Bug caught: the digest reading a class from ``classify`` rows alone, which nobody writes now, so
+    no returned proposal shows one."""
+    doc = _real_package()
+    returned = next(r for r in doc["control_log"] if r["binding"].get("version") == 1
+                    and r["operation"] == "rule")  # fmt: skip
+    returned["binding"] = {**returned["binding"], **carried}
+    doc["control_log"] = [r for r in doc["control_log"] if r["operation"] != "classify"]
+
+    text = digest(doc)
+
+    assert f"- `prop_450986544201` v1: returned_for_revision; {said}\n" in text
+    assert "- `prop_450986544201` v2: approved\n" in text
+
+
 def test_a_version_at_the_gate_with_no_ruling_reads_as_waiting():
     """Bug caught: a submitted version read as ruled, or left out, while the gate still waits."""
     doc = _real_package()

@@ -23,6 +23,7 @@ from typing import Any
 
 from squadops.campaigns.continuation import CampaignLimit, CycleEnding
 from squadops.campaigns.escalation import ANSWERABLE, EscalationState, escalations
+from squadops.campaigns.gate import UNCLASSIFIED
 from squadops.campaigns.models import CampaignState, ControlOperation, ControlOutcome
 from squadops.campaigns.safety_guarantees import GuaranteeStatus, all_intact, safety_guarantees
 from squadops.campaigns.scorecard import output_budget_lines, scorecard_lines
@@ -606,18 +607,21 @@ def _rebased(b: dict) -> str:
 
 
 def _proposals(rows: list[dict]) -> list[str]:
-    """Each version that reached the increment gate, with its ruling and its classification."""
+    """Each version that reached the increment gate, with its ruling and its classification: the
+    one a returning ruling carries (§24bi), or a later ``classify`` of the version."""
     applied = [r for r in rows if r["outcome"] == ControlOutcome.APPLIED]
 
     def by_version(operation: ControlOperation, field: str) -> dict:
         return {
             (r["binding"]["proposal_id"], r["binding"]["version"]): r["binding"][field]
             for r in applied
-            if r["operation"] == operation
+            if r["operation"] == operation and field in r["binding"]
         }
 
     rulings = by_version(ControlOperation.RULE, "decision")
-    classes = by_version(ControlOperation.CLASSIFY, "classification")
+    classes = by_version(ControlOperation.RULE, "classification") | by_version(
+        ControlOperation.CLASSIFY, "classification"
+    )
     lines = []
     for r in applied:
         if r["operation"] != ControlOperation.SUBMIT:
@@ -625,7 +629,8 @@ def _proposals(rows: list[dict]) -> list[str]:
         key = (r["binding"]["proposal_id"], r["binding"]["version"])
         line = f"- `{key[0]}` v{key[1]}: {rulings.get(key, 'awaiting a ruling')}"
         if key in classes:
-            line += f"; classified `{classes[key]}`"
+            named = classes[key]
+            line += f"; {named}" if named == UNCLASSIFIED else f"; classified `{named}`"
         lines.append(line)
     return lines
 
