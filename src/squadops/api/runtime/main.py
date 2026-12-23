@@ -34,6 +34,7 @@ from squadops.api.campaign_launch import (
     reconciled_at_pin,
 )
 from squadops.api.error_handlers import register_domain_error_handlers
+from squadops.api.errors import RefusedResponse
 from squadops.api.middleware.auth import AuthMiddleware, RequestIDMiddleware
 from squadops.api.middleware.timing import SlowRequestMiddleware
 from squadops.api.routes.agent_status import HEARTBEAT_PATH
@@ -252,6 +253,8 @@ def create_app(config: AppConfig) -> FastAPI:
         # starlette 1.6.0 lacks it while the dev venv's 0.52.1 has it — the x86_64-CI vs
         # aarch64-dev drift #637 exists to catch, met live on this PR's first CI run.
         lifespan=_lifespan,
+        # #3703: a request its route can't read. Undeclared, FastAPI describes its own list there.
+        responses={422: {"model": RefusedResponse, "description": "The request can't be read"}},
     )
     # #576: domain errors become the standard envelope in one place — see api/error_handlers.py.
     register_domain_error_handlers(app)
