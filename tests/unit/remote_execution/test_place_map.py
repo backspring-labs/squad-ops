@@ -428,7 +428,7 @@ def test_an_addition_that_cant_be_read_is_refused_by_name(entry, says):
 
 
 def _large_map(parts: int = 13_000) -> PlaceMap:
-    """A map the size of the live read of Tower Ascension (about 13,000 instances a state):
+    """A map the size of the live read of the first played product (about 13,000 instances a state):
     the fixture's controls, buried under a deep screen, among ``parts`` plain parts, each with a
     stated property, and a few hundred attributes."""
     document = door_map()
