@@ -1,7 +1,8 @@
 # 2.11 exercise D: a framework improvement, pre-registration
 
 **Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540. The
-operator's side hasn't read it yet. It is registered after exercise C's record is in. It is written this early because
+operator's side hasn't read it yet. The MacBook lane has read §3, and its two points are in it. It is registered after
+exercise C's record is in. It is written this early because
 **§3 has to be decided before exercise A starts:** what a lane does with the faults it finds in A, B and C.
 
 **What is already approved, and what this file proposes.** The owner approved the scope on 2026-12-21: a deficiency the
@@ -51,15 +52,17 @@ C's record is in, there would be little left for the operator to find:
 
 **The rule proposed, from exercise A's registration until the operator has filed D's issue:**
 
-1. A lane that finds a fault of SquadOps's in the evidence of A, B or C doesn't file it, and doesn't speak of it to the
-   operator's side. It writes it on a list that no account of the operator's can read. The same day it posts the list's
-   SHA-256 and its number of entries on #3540.
-2. **Filed at once, as today:** what failed an attempt or stands in the way of the next exercise, what could lose data,
-   and a security defect. None of these can be D's.
-3. The records of A, B and C say how many entries the list has, and never what they are. The owner may read it at any
+1. A lane that finds a fault of SquadOps's in the evidence of A, B or C neither files it nor fixes it, and doesn't speak of
+   it to the operator's side. A fix's pull request names the fault as surely as an issue does.
+2. It writes the fault on a list of its own. Each lane keeps one on its own machine, outside every checkout, where a
+   restart doesn't clear it and no account of the operator's can read it. The same day it posts the list's SHA-256 and its
+   number of entries on #3540, naming the lane.
+3. **Filed and fixed at once, as today:** what failed an attempt or stands in the way of the next exercise, what could
+   lose data, and a security defect. None of these can be D's.
+4. The records of A, B and C say how many entries each list has, and never what they are. The owner may read both at any
    time.
-4. **On the day D's issue is filed the lanes file the whole list.** If the operator's finding is on it, the record says so,
-   and the finding still counts: the operator hadn't seen the list.
+5. **On the day D's issue is filed the lanes file both lists whole.** If the operator's finding is on one, the record says
+   so, and the finding still counts: the operator hadn't seen it.
 
 ## 4. The finding
 
@@ -149,7 +152,7 @@ waits apart. The lanes' own, from the issue to the merge, is 28 hours at the med
 
 | # | The choice | Recommended | Why |
 |---|---|---|---|
-| 1 | Do the lanes keep §3's list? **Needed before exercise A starts** | Yes | Without it the lanes file and fix what the exercises show, half of it in about a day, and D has little to find |
+| 1 | Do the lanes keep §3's lists? **Needed before exercise A starts** | Yes | Without it the lanes file and fix what the exercises show, half of it in about a day, and D has little to find |
 | 2 | Is the text a task's model was given served by a route? | Yes, before exercise B: two reads under `cycles:read`, the scope that already serves what the task produced | 8 of the last 29 faults turned on a model's text, and the operator can read none of it. A prompt is what the squad was shown, so nothing held out may be in one, and the sweep that closes #3642 reads the same store |
 | 3 | May the operator file its finding, and build it, before C has ended? | Yes. The merge and the deploy wait for C's record | C's waits are the longest of all, and the revision C runs on can't move |
 | 4 | Is a live occurrence needed, or is the replay enough? | Needed | The replay shows the change. The plan asks for a live verification too, and it may cost one more Campaign |
@@ -162,7 +165,7 @@ waits apart. The lanes' own, from the issue to the merge, is 28 hours at the med
 |---|---|
 | The owner's adoption, and §8's choices | |
 | Exercise C's record | |
-| When §3's rule came into force, and the list's digests since | |
+| When §3's rule came into force, and each list's digests since | |
 | The deploy's id and commit, and the revision it would be taken back to | |
 | The operator's repository's revision, and the identities that find, build, review and deploy | |
 | The issue, once it is filed, and §6's reading, once it is written | |

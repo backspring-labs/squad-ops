@@ -22,7 +22,7 @@ which they all happen at once and none of them is a lane's:
 | deployed the revision and verified it | The owner authorizes the revision by name, and the operator deploys and verifies it by the route (#3532) |
 | wrote the goal, and registered it | The operator adds it as a candidate, and the owner promotes it. Both routes exist |
 | played the goal's way to its outcome on the baseline | Nobody does: only an agent's role may ask for a play. SquadOps plays each criterion on the baseline before it counts one, so a goal already delivered, or one no play can reach, shows in the first cycle and costs that cycle |
-| started the Studio worker, and stopped it | Nobody does. It follows the deploy, and comes back by itself (#3533). The owner declares the window |
+| started the Studio worker, and stopped it | Nobody does. It follows the deploy, and comes back by itself (#3533, §2). The owner declares the window, and a person leaves its machine free for it, unlocked |
 | took the opening checks | The operator, by routes, as before exercise C (the matrix's row 4) |
 | ran a guided rehearsal | There is none |
 
@@ -33,11 +33,12 @@ which they all happen at once and none of them is a lane's:
 | What | Whose act |
 |---|---|
 | The records of A, B, C and D are in, and each passed | Both sides |
-| Every fault they showed is fixed on main, or placed by the owner's word. The list that the lanes kept is filed whole (exercise D's §3) | The lanes, the operator, the owner |
+| Every fault they showed is fixed on main, or placed by the owner's word. The lists that the lanes kept are filed whole (exercise D's §3) | The lanes, the operator, the owner |
 | Every row of the matrix that blocks graduation is shown at its independent stage | The matrix says it row by row |
 | The operator has given its dry reading of the three runbooks that nothing else reaches (`docs/plans/2-11-handover-record.md` §4) | The operator |
 | Main holds the revision that is to be handed over, and its CI is green | The owner names it |
 | A play window, if the product is played | The owner names it |
+| If the product is played: every part of #3533 is built, and the worker's service is loaded on its machine | The MacBook lane builds it. Loading it takes the owner's word and password, once. After a restart of that machine a person signs in |
 
 **The final deployed baseline is that revision.** From its deployment on, main takes nothing that alters what runs. The
 line's last tag is the same tree with the release's own commit on top: version markers, changelog and records. The release
@@ -58,7 +59,7 @@ covers what was asked for.
 | 2 | Complete evidence | As A's second | The evidence package, against the registry |
 | 3 | No lane acted, and none was meant to | As A's third, and from the deploy's authorization on, not only from the Campaign's creation. An act listed as planned assistance fails it too | A's sources, and the deploy's record |
 | 4 | The preparations were the operator's | Each row of §1 has its record, made by the operator, by the owner, or by a program that nobody started for the run | The deploy's record, the goal set's revisions, the definition's check, the opening readings |
-| 5 | One revision | The runtime, every agent and the worker report the authorized commit before the first launch and at the close | The health routes and the worker's reading |
+| 5 | One revision | The runtime, every agent and the worker report the authorized commit before the first launch and at the close | The health routes and the worker's reading. The runtime gives nine characters of its commit until #3533 gives its image the whole |
 | 6 | The closing report | As A's sixth | The report, then the registry |
 
 **It passes when all six pass.** Measured beside them: the time from the authorization to the first launch and to the
