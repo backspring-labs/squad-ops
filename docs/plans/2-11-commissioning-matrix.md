@@ -363,7 +363,7 @@ can be read by no operator role.
 | Accountable | The Spark lane (the box); the MacBook lane (the worker's host); the owner (the privileged step) |
 | Stage | Foundation |
 | Operator side | **Partial, the operator's side only.** All six active operator roles were enabled, with no restarts: that is health, not a recovery exercise. Gap: an injected restart or reboot. The worker's recovery is #3533 |
-| Since revision 5 | Two runbooks: a host reboot (`docs/ops/host_reboot.md`, #3584, 2026-12-10, after the reading), and restoring a backup into the deploy, rehearsed on a scratch deploy (`docs/ops/database_restore.md`, #3628, closing #3582, 2026-12-17). `docs/ops/` holds 13 documents. The reboot isn't read live, because a reboot is the owner's (#3545). **Found by the restore:** the artifact vault has no backup, so a restore leaves the vault ahead of the database's rows (#3627). The recommendation is to build it with D7 |
+| Since revision 5 | Two runbooks: a host reboot (`docs/ops/host_reboot.md`, #3584, 2026-12-10, after the reading), and restoring a backup into the deploy, rehearsed on a scratch deploy (`docs/ops/database_restore.md`, #3628, closing #3582, 2026-12-17). Its way back, and a backup older than the deployed image, were tried on a throwaway server on 2026-12-23. `docs/ops/` holds 14 documents. The reboot isn't read live, because a reboot is the owner's (#3545). **Found by the restore:** the artifact vault has no backup, so a restore leaves the vault ahead of the database's rows (#3627). The recommendation is to build it with D7 |
 
 ## 4. Building SquadOps: rows 15 to 25
 
