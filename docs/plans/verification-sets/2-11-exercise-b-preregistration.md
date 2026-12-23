@@ -36,7 +36,7 @@ and lose nothing when something is interrupted.
 | The deploy route (#3532) and the worker's lifecycle (#3533), which the plan puts before B | The lanes | Designed and approved, not built. B's product needs no Studio worker |
 | **A goal set of about 20 items,** none of them delivered already (#3613) | A lane writes the items as outcomes, with no method. The owner is shown them | **Drafted, not registered** (§2.1). The owner hasn't been shown it yet |
 | **A held-out suite with at least one scenario for each item** | §7, choice 3. The owner approves it by its digest | **Not written.** The product's approved suite has 9 scenarios, from 2026-10-29 |
-| **A rehearsal on a copy of the product:** two or three increments, with a held-out suite pinned and both of §4's interruptions | The operator, with lanes helping | **Not run.** No Campaign has pinned an approved web suite since 2026-11-10, and the evaluator moved to Node 24 on 2026-12-17 (#3632) |
+| **A rehearsal on a copy of the product:** three increments (their goals are drafted, §2.1), with a held-out suite pinned and both of §4's interruptions | The operator, with lanes helping | **Not run.** No Campaign has pinned an approved web suite since 2026-11-10, and the evaluator moved to Node 24 on 2026-12-17 (#3632) |
 | The Node a product's build and tests run on (#3631) is moved before the rehearsal, or stays as it is until B has ended | The Spark lane | Open. Recommended before (§7, choice 6) |
 | #2997 and #2782, read on the revision B runs on | The Spark lane | Both closed on 2026-12-12 |
 | The operator's supervising program keeps what it needs across a restart | The operator's side | Its coordination record is durable. A restart recovers except while a review call is out (reported, below) |
@@ -79,8 +79,11 @@ repository and the owner is shown them there. This draft's digest is
   that suite should pass.
 - **Seven of the 20 aren't new.** Earlier Campaigns on this product were asked for them, and none of that work is on the
   baseline. B reads whether a Campaign runs unattended, and not whether a squad can do something for the first time.
-- **What the draft doesn't show** is how hard the items are for a squad. The rehearsal uses two or three that aren't
-  among them.
+- **What the draft doesn't show** is how hard the items are for a squad. The rehearsal uses three that aren't among
+  them. They are drafted by the same rules: three items, five sentences, none held by the baseline today, all five met by
+  a private build. Their digest is `2231f4c339267bbbc612c984b6d1bbc533e5820ad3d56129aa22e43374a49844`.
+- **Each digest** is the SHA-256 of the goal set as SquadOps reads it (`parse_goal_set(…).to_document()`), written as
+  JSON with sorted keys and no spaces. So a comment in the file or its layout doesn't change it.
 
 ## 3. The Campaign
 
