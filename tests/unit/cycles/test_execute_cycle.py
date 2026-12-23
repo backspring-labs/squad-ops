@@ -2656,8 +2656,8 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
         """#3568, entered at ``execute_cycle`` with the cycle's cancel landing between two
         workloads. Bugs caught: the wait at the gate never ending; the refusal a cancelled cycle
         gives read as the gate's defect or a failed run, so the Campaign reads a failure where a
-        person cancelled; the cancel's ending recorded twice; or a cycle that had already ended
-        read as cancelled (#3201)."""
+        person cancelled; the cancel's ending recorded twice, or naming nobody; or a cycle that
+        had already ended read as cancelled (#3201), or its ending as one somebody cancelled."""
         from squadops.cycles.models import IllegalStateTransitionError, RunTerminalError
 
         status = "failed" if case == "its run had failed" else "completed"
@@ -2667,7 +2667,7 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
         }
         ends = self._drive(executor, mock_registry, sequence=self._GATED, runs=runs)
         live = mock_registry.get_cycle.return_value
-        cancelled = dataclasses.replace(live, cancelled=True)
+        cancelled = dataclasses.replace(live, cancelled=True, cancelled_by="human:ops")
         ending = RecordedEnd("cyc_001", "run_001", CycleStopReason.CYCLE_CANCELLED)
         mock_registry.get_cycle_end.return_value = None
 
@@ -2719,7 +2719,11 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
         if reason == "cycle_cancelled" and cancel_recorded:
             assert recorded == []
         else:
-            assert [(e.stopped_because, e.last_run_id) for e in recorded] == [(reason, "run_001")]
+            # Who cancelled it is said by the cancel's own ending, and by no other.
+            named = "cancelled by human:ops after run run_001 ended completed"
+            assert [(e.stopped_because, e.last_run_id, e.detail) for e in recorded] == [
+                (reason, "run_001", named if reason == "cycle_cancelled" else None)
+            ]
 
     @pytest.mark.parametrize(
         ("kind", "reason"),
