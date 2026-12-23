@@ -318,6 +318,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
   are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
   longer reads as refused.
+- **A Next.js request type takes the types its entity declares** (#3727). The frozen `lib/models.ts` typed every request
+  field `string`, so `RunCreate.capacity` was text beside a `Run.capacity` and a contract that say a number. FastAPI's
+  models had the same fault until #1876. Of 36 delivered apps with such a field, four had a form that posts the number as
+  text, and `next build` now says so.
 - **A Campaign hears that its cycle was cancelled from outside it** (#3568, SIP-0109 §24fg). `squadops cycles cancel` on
   a Campaign's cycle that waited at a gate told the Campaign nothing. It waited there for good, an approval given
   afterwards left it `building` with nothing running, and a rejection launched the next cycle.
