@@ -136,6 +136,7 @@ class ScriptedLLMAdapter(LLMPort):
             reasoning_tokens=answer.reasoning_tokens,
             reasoning_text=answer.reasoning_text,
             termination=answer.termination,
+            output_budget=max_tokens,
         )
 
     async def chat_stream(
@@ -167,6 +168,7 @@ class ScriptedLLMAdapter(LLMPort):
             reasoning_tokens=answer.reasoning_tokens,
             reasoning_text=answer.reasoning_text,
             termination=answer.termination,
+            output_budget=request.max_tokens,
         )
 
     def list_models(self) -> list[str]:

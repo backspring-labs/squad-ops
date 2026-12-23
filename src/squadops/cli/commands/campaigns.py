@@ -80,6 +80,19 @@ def _show_result(ctx: typer.Context, data: dict, key: str) -> None:
         )
 
 
+def _show_reading(ctx: typer.Context, data: dict) -> None:
+    """A definition its creation would take, as SquadOps reads it (SIP-0109 §24fj)."""
+    fmt, quiet = _fmt(ctx)
+    if fmt == "json":
+        print_json(data)
+        return
+    print_success("the creation would take this definition, read as below; nothing was stored")
+    print_detail(
+        {**data, "objective": json.dumps(data["objective"]), "policy": json.dumps(data["policy"])},
+        quiet=quiet,
+    )
+
+
 @app.command("create")
 def create_campaign(
     ctx: typer.Context,
@@ -89,6 +102,9 @@ def create_campaign(
     reason: str = typer.Option(..., "--reason", help="Why: recorded on the control log"),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key"),
     campaign_id: str | None = typer.Option(None, "--campaign-id"),
+    validate_only: bool = typer.Option(
+        False, "--validate-only", help="Run every check of the creation and store nothing"
+    ),
 ):
     """Create a campaign, in draft. Every policy limit is required. The file's path and sha256
     are recorded on the creation row (#1954), so the campaign names the file that made it."""
@@ -98,6 +114,9 @@ def create_campaign(
     except (OSError, yaml.YAMLError) as e:
         print_error(f"cannot read {file}: {e}")
         raise typer.Exit(code=2) from e
+    if not isinstance(spec, dict):
+        print_error(f"{file} is not a definition: it holds no project_id, objective or policy")
+        raise typer.Exit(code=2)
     key = _key(idempotency_key)
     body = {
         **spec,
@@ -107,6 +126,9 @@ def create_campaign(
     }
     if campaign_id:
         body["campaign_id"] = campaign_id
+    if validate_only:
+        _show_reading(ctx, _call(ctx, "post", "/api/v1/campaigns/validate", json=body))
+        return
     _show_result(ctx, _call(ctx, "post", "/api/v1/campaigns", json=body), key)
 
 

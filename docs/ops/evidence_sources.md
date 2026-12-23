@@ -27,6 +27,7 @@ the box or on the worker's host today, and section 4 says what would close that.
 | What did the runtime decide between tasks? | the runtime API's container log | 3 |
 | What did a play return, and which worker ran it? | the cycle's remote operations | 2 |
 | What happened on the worker's host? | the worker's own log | 3 |
+| Which identity asked for something it may not have? | the security audit | 3 |
 | What prompt did a model get? | the LLM observability service | 3 |
 | What did a task log as it ran? | the workflow server's task logs | 3 |
 | What did a verification set, an engine switch or a recovery diagnostic record? | the records under `var/` | 3 |
@@ -44,7 +45,7 @@ Each needs only the scope named. The triage role reads every row but the last tw
 | A run's artifacts and their bytes, each task's typed-check evaluation among them | `GET …/runs/{run}/artifacts`, `GET /api/v1/artifacts/{id}`, `…/{id}/download` | `cycles:read` |
 | A file of the product at the integrated commit | `GET /api/v1/projects/{project}/source-file?path=` | `cycles:read` |
 | The Project's Development Configuration, baseline, derived profile, syncs and contributions | `GET /api/v1/projects/{project}/…` | `cycles:read` |
-| The squad profile and request profile a cycle ran under, and the model registry | `GET /api/v1/squad-profiles`, `/cycle-request-profiles`, `/models` | `cycles:read` |
+| The squad profiles and request profiles as they are now, and the model registry. What a cycle ran under is on its own record: its squad profile's id and hash, never the agents (#3686), and its resolved request | `GET /api/v1/squad-profiles`, `/cycle-request-profiles`, `/models` | `cycles:read` |
 | A Campaign and its control log | `GET /api/v1/campaigns/{campaign}`, `…/control-log` | `campaigns:read` |
 | A Campaign's proposal ledger, escalations, backlog and assessments | `GET /api/v1/campaigns/{campaign}/ledger`, `/escalations`, `/backlog`, `/assessments` | `campaigns:read` |
 | A Campaign's model use so far, by task type and by cycle, naming each run it has no record of | `GET /api/v1/campaigns/{campaign}/model-use` | `campaigns:read` |
@@ -79,7 +80,9 @@ token also carries a role that implements is refused, and so is one that acted i
 | The runtime API's container log: repair targets, refunds, patch verification, retries | the container, until the next rebuild | `docker logs squadops-runtime-api` on the box |
 | Each container's log for one cycle's window, kept past a rebuild | `var/campaigns/<campaign>/logs/<cycle>/` | `scripts/dev/campaign_log_archive.py` writes it; a shell reads it |
 | The worker's own log | the worker's host | `STUDIO_WORKER_RUNBOOK.md` |
-| The prompt a model was given | the LLM observability service, on the box | its own API and keys; the stored prompt is capped at 10,000 characters |
+| The security audit: each token accepted or rejected, and each caller refused for what it may not do (`auth.access_denied`: who, the method and path, and the missing scope or the refusal's code) | `data/audit/runtime-api.jsonl` on the box | a shell reads it, one JSON record a line |
+| The prompt a model was given | the LLM observability service, on the box | its own API and keys. It shows a prompt cut at 10,000 characters, and a longer one is kept whole in the generation's metadata: `scripts/dev/read_full_prompt.py <generation_id>` prints it |
+| How a model call ended (`stop`, or `length` at its budget), and the output budget it was sent with | the same service | the generation's metadata, `termination` and `output_budget` (#3499). A call stored before that change has neither, and an engine that reports no ending leaves the first empty. `scripts/dev/output_budget_reading.py --since <date>` prints, for each model and task type, the tokens its calls used and how many were cut off |
 | A task's log lines as it ran | the workflow server, on the box | its own UI and API (SIP-0087). Both need `SQUADOPS_PREFECT_API_KEY` from `.env` (#3642): a browser asks for it as the password, with any user name, and the API takes it as a bearer token |
 | Verification-set rolls, shakeouts, windows and chains | `var/verification_sets/` | the driver writes them; a shell reads them |
 | Engine switches, and a memory kill's restoration | `var/engine_switch/` | `engine_switch.py` writes them; a shell reads them |

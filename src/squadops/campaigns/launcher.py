@@ -44,6 +44,7 @@ from squadops.campaigns.models import (
     ControlOperationRefused,
     LaunchIntent,
 )
+from squadops.cycles.gate_attribution import ACTOR_SYSTEM
 from squadops.cycles.models import Cycle
 from squadops.ports.cycles.campaign_registry import CampaignRegistryPort
 from squadops.ports.cycles.cycle_registry import CycleRegistryPort
@@ -277,7 +278,9 @@ class CampaignLauncher:
             # An abort committed after this intent was read, so the cycle exists only because
             # the launch was already under way. No continuation follows an abort (§12a): the
             # cycle is cancelled by the existing path before anything can run in it.
-            await self._cycles.cancel_cycle(stored.cycle_id)
+            await self._cycles.cancel_cycle(
+                stored.cycle_id, by=f"{ACTOR_SYSTEM}:launch_after_abort"
+            )
             cancelled = True
         return Launched(
             launch_id=intent.launch_id,

@@ -100,8 +100,35 @@ class LLMResponse:
     #: Decode speed alone hides prefill, which is the larger cost on a long prompt.
     prompt_eval_seconds: float | None = None
     load_seconds: float | None = None
+    #: #3356: seconds from sending the request to the first token that came back, of the reasoning
+    #: or the answer, as the adapter timed them on its own stream. ``None`` for a call that wasn't
+    #: streamed, and for one that produced no token.
+    first_token_seconds: float | None = None
     #: SIP-0111 §5.2: a :class:`Termination`, or None when the provider reported none.
     termination: str | None = None
+    #: #3499: the output budget (``max_tokens``) the request carried, which its token count is read
+    #: against. ``None`` where it carried none, and the provider's own limit applied.
+    output_budget: int | None = None
+
+
+def queue_seconds(usage: object) -> float | None:
+    """What a call waited on the engine before its first token, beyond the reading of its own
+    prompt (#3356): the time to its first token, less the prefill and the model load the provider
+    timed itself. ``usage`` is any object with those fields (``LLMResponse``, ``ChatMessage``).
+
+    No engine here reports a request's wait, so it is derived, and it holds everything of that
+    span the engine didn't count as this request's reading: the wait for a lane, and, where two
+    requests share an engine, the other's rounds between two steps of this one's prompt.
+
+    ``None`` when the provider timed no prefill: a long wait can't then be told from a long
+    prompt. Never below zero, since the two clocks are the engine's and ours."""
+    first, prefill, load = (
+        value if isinstance(value := getattr(usage, name, None), int | float) else None
+        for name in ("first_token_seconds", "prompt_eval_seconds", "load_seconds")
+    )
+    if first is None or prefill is None:
+        return None
+    return max(0.0, first - prefill - (load or 0.0))
 
 
 @dataclass(frozen=True)
@@ -139,4 +166,6 @@ class ChatMessage:
     reasoning_text: str | None = None  # see LLMResponse.reasoning_text (#410)
     prompt_eval_seconds: float | None = None  # see LLMResponse.prompt_eval_seconds (#2204)
     load_seconds: float | None = None  # see LLMResponse.load_seconds (#2204)
+    first_token_seconds: float | None = None  # see LLMResponse.first_token_seconds (#3356)
     termination: str | None = None  # see LLMResponse.termination (SIP-0111 §5.2)
+    output_budget: int | None = None  # see LLMResponse.output_budget (#3499)

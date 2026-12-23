@@ -9,7 +9,7 @@ that by its import closure.
 
 Three ordered steps, the first match winning in each:
 1. **terminal outcomes** (rows 1–4) end the campaign;
-2. **the pending action** (rows 5–14, and the rows the amendments added: 15–20);
+2. **the pending action** (rows 5–14, and the rows the amendments added: 15–21);
 3. **the guard**, for a guardable action only: a pausing limit holds it (``paused``), otherwise
    ``proceed``. ``escalate`` has no guard, so escalation wins over a simultaneous pausing limit.
 
@@ -73,6 +73,10 @@ class CycleEnding(StrEnum):
     #: proposal shown the skill's line, counted toward no unaccepted limit: the stop says the work
     #: asked for crosses the skill's rule, which no repair of the same work can change.
     SKILL_STOPPED = "skill_stopped"
+    #: §24fg (#3568): somebody cancelled the cycle, and it wasn't its campaign. A person stopped
+    #: the work, so nothing is read from how far it got: its last completed run judged a proposal
+    #: or a framing, never a build. Row 21 waits for the owner's word on what follows.
+    CYCLE_CANCELLED = "cycle_cancelled"
 
 
 @dataclass(frozen=True)
@@ -249,6 +253,15 @@ _ABANDONED_BEFORE_VERDICT: dict[CycleEnding, int] = {
     CycleEnding.SKILL_STOPPED: 20,
 }
 
+#: The endings a person caused or must mend, by their row: the campaign escalates and says which,
+#: abandons nothing and counts toward no unaccepted limit.
+#: - §24bw, row 17: held on an operator's input that couldn't be bound.
+#: - §24fg, row 21 (#3568): its cycle was cancelled from outside the campaign.
+_A_PERSONS_TO_ANSWER: dict[CycleEnding, int] = {
+    CycleEnding.HELD_INPUT: 17,
+    CycleEnding.CYCLE_CANCELLED: 21,
+}
+
 #: The rows whose ``abandon_and_propose`` counts toward no unaccepted limit, at its own decision
 #: or from the log: the criteria were the fault, not the work (#2849, §24ct). Row 16: rejected at
 #: acceptance only for criteria the accepted application already meets. Row 19 (#2890, §24cz):
@@ -387,11 +400,12 @@ def _pending(
     # §24bw, asked before row 6: a hold that expired said nothing about the squad's work. The
     # store's reads as the environment's (rows 10 and 11); an operator's input escalates (row 17),
     # so the owner re-binds or withdraws it and resumes. Neither is an abandonment. §24ei: a gate
-    # that couldn't read its recorded input is the environment's the same way.
+    # that couldn't read its recorded input is the environment's the same way. Row 21 (§24fg,
+    # #3568): a cycle somebody cancelled escalates too, and abandons nothing.
     if cycle.ending in ENVIRONMENT_ENDINGS:
         return (10, PendingAction.RETRY) if retries_remain else (11, PendingAction.ESCALATE)
-    if cycle.ending is CycleEnding.HELD_INPUT:
-        return 17, PendingAction.ESCALATE
+    if cycle.ending in _A_PERSONS_TO_ANSWER:
+        return _A_PERSONS_TO_ANSWER[cycle.ending], PendingAction.ESCALATE
     if cycle.ending is not CycleEnding.ASSESSED:
         return 6, PendingAction.PROPOSE
     if verdict is RunVerdict.ACCEPTED:

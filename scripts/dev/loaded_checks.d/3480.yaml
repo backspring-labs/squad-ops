@@ -1,4 +1,4 @@
-# The MacBook lane's 2.11 fix for #3480's first part, read on the running deploy.
+# The MacBook lane's 2.11 fixes for #3480's first and second parts, read on the running deploy.
 checks:
   - id: "3480-a-labels-text-reaches-the-proposers-view"
     what: the runtime reads a map whose text values carry what they read, refuses a malformed cut, and shows each state's text in the proposer's view (SIP-0117 R5.57)
@@ -7,7 +7,7 @@ checks:
       from squadops.remote_execution.place_map import PlaceMap, PlaceMapError, value_lines
       v = {"kind": "property", "path": "PlayerGui.HUD.Gold", "name": "Text", "type": "text", "context": "client"}
       def doc(*texts):
-          return {"schema": "squadops.place_map/1", "reader": "r/1", "baseline_tree": "f" * 64, "provenance": {}, "enumerates": [], "controls": [], "states": [{"id": s, "reading": None if s == "start" else {"observe": {"kind": "gui_state", "path": "PlayerGui.HUD", "state": "visible", "context": "client"}, "expect": {"op": "equals", "value": True}}, "route": [] if s == "start" else [{"action": "click_gui", "path": "PlayerGui.HUD.Go"}], "instances": [], "values": [{**v, **t}]} for s, t in texts]}
+          return {"schema": "squadops.place_map/1", "reader": "r/1", "baseline_tree": "f" * 64, "provenance": {}, "enumerates": [], "controls": [], "reads_as": [], "states": [{"id": s, "reading": None if s == "start" else {"observe": {"kind": "gui_state", "path": "PlayerGui.HUD", "state": "visible", "context": "client"}, "expect": {"op": "equals", "value": True}}, "route": [] if s == "start" else [{"action": "click_gui", "path": "PlayerGui.HUD.Go"}], "instances": [], "values": [{**v, **t}]} for s, t in texts]}
       lines = value_lines(PlaceMap.from_document(doc(("start", {"text": "0 / 100"}), ("won", {"text": "15 / 100"}))))
       try:
           PlaceMap.from_document(doc(("start", {"text": "ab", "text_chars": 1}))); refused = False
@@ -15,3 +15,22 @@ checks:
           refused = True
       print(lines[0].split("; reads ")[1], refused)
     expect: "\"0 / 100\" at start, \"15 / 100\" at won True"
+  - id: "3480-a-containers-text-is-refused-from-the-map"
+    what: the runtime refuses a scenario that reads a panel's text, naming the label under it, passes the label's own, and refuses a map whose reader leaves its declaration out (SIP-0117 R5.61)
+    container: squadops-runtime-api
+    code: |
+      from squadops.remote_execution.place_map import PlaceMap, PlaceMapError, place_findings
+      from squadops.remote_execution.scenario import ScenarioVocabulary, read_declaration
+      voc = ScenarioVocabulary.from_document({"reader": "r/1", "contexts": ["client"], "actions": {"click_gui": {"path": "text"}}, "observations": {"gui_state": {"path": "text", "state": "text"}}})
+      panel, count = "PlayerGui.Deck.Tally", "PlayerGui.Deck.Tally.Count"
+      doc = {"schema": "squadops.place_map/1", "reader": "r/1", "baseline_tree": "f" * 64, "provenance": {}, "enumerates": [], "controls": [], "reads_as": [{"observe": {"kind": "gui_state", "state": "text"}, "value": {"kind": "property", "name": "Text"}}], "states": [{"id": "start", "reading": None, "route": [], "instances": [{"path": panel, "class": "Frame", "context": "client"}, {"path": count, "class": "TextLabel", "context": "client"}], "values": [{"kind": "property", "path": count, "name": "Text", "type": "text", "context": "client", "text": "0 / 100"}]}]}
+      def reads(path):
+          return read_declaration({"schema": "squadops.scenario/1", "scenario_id": "C-1", "reader": "r/1", "setup": [], "steps": [], "assertions": [{"id": "count", "observe": {"kind": "gui_state", "path": path, "state": "text", "context": "client"}, "expect": {"op": "equals", "value": "1 / 100"}}], "named_assertion": "count"}, voc)
+      place = PlaceMap.from_document(doc)
+      [finding] = place_findings(reads(panel), place)
+      try:
+          PlaceMap.from_document({k: v for k, v in doc.items() if k != "reads_as"}); refused = False
+      except PlaceMapError:
+          refused = True
+      print(finding.kind, "|", finding.detail.split("Under it, ")[1], "|", place_findings(reads(count), place), refused)
+    expect: "unmapped | this holds one: PlayerGui.Deck.Tally.Count. | [] True"

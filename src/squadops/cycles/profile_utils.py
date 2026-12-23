@@ -182,10 +182,10 @@ def profile_differences(registered: SquadProfile, declared: SquadProfile) -> tup
     Each difference is ``<agent>.<field>``; an agent only the file has is ``+<agent>``, and one
     only the registry has is ``-<agent>``. Empty when the agents are the same.
 
-    A registry seeds a profile from the file once and never reads it again, so a merged change to
-    a profile's agents leaves a box that seeded it earlier running the old ones. Name, description
-    and version aren't compared: the registry numbers a version by its own edits, and neither of
-    the other two changes what a cycle runs on.
+    ``file_change`` decides with it what a start does about a change to the file, and the loaded
+    check after a deploy names what it finds. Name, description and version aren't compared: the
+    registry numbers a version by its own edits, and neither of the other two changes what a cycle
+    runs on.
     """
     held = {agent.agent_id: agent for agent in registered.agents}
     wanted = {agent.agent_id: agent for agent in declared.agents}

@@ -848,6 +848,8 @@ behaviour.
 ### 17e. Phase 3 is delivered in two parts, and part 1 as built (2026-11-10)
 
 **Not yet ruled:** the points below are the implementer's, for the owner's review in part 1's PR (#3032).
+**Since:** it merged on 2026-11-11 under the 2.8 plan's decision 8, by which the phase 3 PRs "may merge on their own
+evidence". No separate ruling on these points is recorded.
 
 **Two parts,** each with a ledger row:
 1. *kept:* the catalog holds each skill's text, a cycle keeps a checked copy, the record names it by digest, and
@@ -888,7 +890,8 @@ and the create preflight at `api/routes/cycles/cycles.py:207`. The text above th
 ### 17f. Phase 3, part 2 as built: skills loaded, and where they render (2026-11-11)
 
 **Not yet ruled:** the points below are the implementer's, for the owner's review in part 2's PR (#3033). Points 1,
-5 and 6 change what §7 says.
+5 and 6 change what §7 says. **Since:** it merged on 2026-11-11 under the same decision, and no separate ruling on
+these points is recorded.
 
 | §7's part | as built |
 |---|---|
@@ -1351,7 +1354,8 @@ runner.
   the envelope's agent, the copy a cycle keeps of it, and the skills that copy loads for the task's type, through
   `kept_document` and `skills_for`. A proposal is also handed the scenario vocabulary its cycle would keep, from the
   skillset that supplies the scenario operation. It is built inside the agent's container, from the image's own
-  packaged skillsets, so the text tested is the text deployed.
+  packaged skillsets, so the text tested is the text deployed. *§17af adds a committed checkout's, for a skill's
+  change that isn't deployed yet.*
 - **Validity, before any model call.** An unswapped case's baseline must reconstruct its captured prompt byte for
   byte. Every case's skills arm must differ from its baseline only by the rendered skills section. A capture that
   already holds skills is refused as their baseline.
@@ -2141,6 +2145,144 @@ in the last replay, so it wasn't authored.
 
 **Who ruled.** The owner's rule of 2026-12-06 that a skill mentions no specific game's details (§17ad) is what the
 layout rewrite applies. The stop is the Spark lane's, from the counted Campaign's record.
+
+### 17af. A changed skill is replayed from its checkout, before it is deployed (2026-12-22, §17p, §17ac; #3674)
+
+**What changed.** §17p builds a case's equipment from the image's own packaged skillsets. A change to a skill owes its
+replay before it merges, when no image holds its text. The runner offered two ways out: copy the branch's files over a
+running agent's, which changes what a live cycle is taught until they are put back, or deploy the skill untested. It
+now replays a committed checkout:
+- **`--skill-cases <cases> --source-tree <checkout>`** runs the cases on the checkout's code and skills. They are laid
+  beside the image in the role's container and removed at the end, as #3615's source-tree replay does. The manifest
+  records the checkout's commit. The entry point refuses, before any model call, to run on a copy it didn't load.
+- **`--case <id>`** runs only the cases it names. The manifest still pins the whole file's text. The last replay was
+  72 authorings and three hours, and a change to one role's skill needs only that role's cases.
+- **`--source-tree <checkout> --own-skills`** compares a skill's text before and after. A skill reaches a task as an
+  input, so a source-tree replay kept the captured text in both arms and a skill's change was never under test. Each
+  arm is now handed its own copy's skills, on the same captured tasks and the same seeds.
+- **`--add-input <path>=<json>`** gives every case an input its capture lacks and the code now requires. A path the
+  capture holds is refused, and the manifest says what was added.
+
+**The evidence, from its first use** (2026-12-22, #3482's change to the scenario skill):
+- Seven of eight strategy cases of `roblox-skills@8` built on the branch's text, with no file of the agent's changed.
+  The eighth, `strategy-capture`, didn't line up with its capture, as in the last replay (§17ae).
+- Every game capture predates two inputs SIP-0109 §24fa requires, and none built a prompt until they were added.
+- Four captured goal-set proposals gave one prompt in both arms, and two once each arm had its own skills.
+
+**What didn't change.** §17p's rule, its cases and what judges them. An unswapped case must still rebuild its captured
+prompt, so on a checkout that changes the prompt's other text only a swapped one is valid.
+
+**Its limit.** The checkout runs on the image's installed packages, so a change that needs a new package needs the
+image first.
+
+**Who ruled.** The Spark lane, which runs the replay.
+
+### 17ag. A skill declares that its request reads every sentence of the item it serves (2026-12-22, §17o, §17ae; SIP-0109 §24ek; SIP-0113 §10am; #3482)
+
+**What changed.** The scenario skill's first rule is that each sentence of the backlog item is quoted by a criterion
+after `Reads:`, was read by a criterion an earlier increment froze, or is declared as a gap. The ruling was the rule's
+only reader. A skill may now declare the part of it that is mechanical, the quotation, and the rails hold a request to
+it before anybody reads the request.
+
+**The evidence.**
+- On 2026-12-06 an uncounted Campaign's proposal left one sentence of its item unread in three versions running. The
+  third return spent its revisions, and the cycle failed.
+- Of 25 requests on a goal set that a ruling returned after being taught the rule, 11 left a sentence unquoted.
+
+**The declaration.** A skill's front matter may carry `quotes_item_after`: the words its text tells a criterion to open
+that quotation with, ending in a colon, as `quotes_item_after: "Reads:"`. A skillset's load refuses any other form, and
+words the skill's own text never shows. Core holds no skill's words (the companion's R4.6): it reads what a task's
+handed skills declare, as it reads their stops (§17o). A proposal shown no such skill renders the request it did
+before, to the byte.
+
+**What a request is held to.**
+- **The item's sentences** are those of each expected result that only this item serves. The request lists them, and
+  marks each one a frozen criterion quotes already with that criterion's id.
+- **A sentence is read** when it is quoted after the opening words, in the `observable` of one of the request's
+  criteria or of a frozen one it keeps, or when a gap quotes it anywhere. Words are compared, never punctuation or
+  case. Criteria may share a sentence, each quoting at least three of its words in a row.
+- **One refusal, `item_sentence_unread`,** names every sentence left, and the missing words of one quoted in part. It
+  says what to do with a sentence that something stays as it is (quote it in a criterion whose other half fails
+  today) and with one no check can read (declare a gap that quotes it).
+- A refactor adds no criteria, and is held to none.
+
+**What stays the ruling's, so silence here isn't read as checked:**
+- whether the criterion's check would fail on a build where its sentence is false. A quotation proves only that the
+  sentence was in view;
+- a result another item serves too, since nothing says which part of it is this item's;
+- a result whose surface is `none`, which its owner says no criterion can observe;
+- the item's description, which may say why the item exists as well as what it asks for;
+- a Campaign on an objective. Its proposal is asked for one change toward the objective, never for all of it.
+
+**A promotion now freezes what each criterion observes,** beside its statement and its surface, so a later item's
+sentence can be read already. A criterion frozen before this quotes nothing, and its sentences are asked for again.
+The promotion's record gains a key, and a replay of one written before would not match it (#1943), so the deployment
+that carries this finds no Campaign live.
+
+**The skill's text.** It works from the request's list where there is one, and from the item or the objective where
+there isn't. It shows how a guarding sentence is read beside a change, on its own invented example, and says that a
+sentence no check can read, among others that checks can, is a gap. Where no check reads any, it stops as before.
+The skillset is version 2, as §4.1 asks of a changed skill.
+
+**Read against every stored request that was taught the rule** (71, 2026-11-20 to 2026-12-08):
+
+| | Approved | Returned |
+|---|---|---|
+| On a goal set, passes the rail | 18 | 14 |
+| On a goal set, would be refused | 4 | 11 |
+| On an objective, held to nothing | 15 | 3 |
+
+Six more have no stored request. **The four approved ones it would refuse,** each once, for the quotation:
+- 2026-11-27 23:46, 2026-11-28 13:09 and 2026-11-28 17:37 (UTC; each a version 2) quoted the item's description, in
+  place of its expected result or mixed with it. The request now lists the result's own words;
+- 2026-12-07 19:37 (version 3) left one quotation out, and a headless criterion of its reads the sentence.
+
+**The replay** (2026-12-22 22:41 to 2026-12-23 03:33 ET, on the live engine, with no Campaign running) asks two things.
+
+*Does the scenario skill's new text still teach what it did?* Seven strategy cases of `roblox-skills@8`, three
+generations each, seed 7 (`sentence-list-3482-a` and `-a2`). `strategy-capture` doesn't line up with its capture, as in
+the last two replays.
+
+| Case | Met | The last replay (§17ae) |
+|---|---|---|
+| strategy-hud-text | 3 of 3 | 3 of 3 |
+| strategy-title-screen | 3 of 3 | 3 of 3 |
+| strategy-unobservable | 3 of 3, each a stop | 3 of 3 |
+| strategy-saved-state | 3 of 3 | 3 of 3 |
+| strategy-gameplay-rate | 2 of 3 | 3 of 3 |
+| strategy-gameplay-progression | 3 of 3 | 2 of 3 |
+| strategy-no-played-half | 2 of 3, each a stop | 2 of 3 |
+
+By §17p's rule (two of three) every case met in the last replay is still met.
+
+*Are goal-set proposals still accepted, and is every sentence read?* Four captured proposals, three generations each,
+seed 11, the code and skills in service against this change's (`sentence-list-3482-c2a` and `-c2b`, the tree at
+`b9946dc5`):
+
+| | In service | This change |
+|---|---|---|
+| Authorings | 12 | 12 |
+| Never reached the model (#3695) | 3 | 0 |
+| Accepted | 6 | 10 |
+| Answers that held a request | 12 | 21 |
+| Of them, every sentence read | 12 | 21 |
+| Gaps declared | 0 | 0 |
+
+- **Nothing that passed is lost.** Two of this change's weren't accepted. One ended on the skill's own stop, as two in
+  service did on the same capture. The other spent its revisions on a button that no state of the place shows.
+- **It doesn't show a gain.** The code in service left no sentence out in this run. In an earlier run of the same
+  captures (`-b`, on this change before main was brought into it), it had one request accepted with a sentence unread,
+  which this rail refuses.
+- **Three authorings in service say nothing about the text.** The adapter gave up on a request that was waiting its turn
+  on the engine, which is #3695's fault.
+
+**A source-tree replay may give the checkout's arm an input of its own:** `--add-tree-input <path>=<json>`, where
+§17af's `--add-input` gives it to both arms. The captures' place maps predate a key that this checkout requires
+(`reads_as`, #3673) and the code in service refuses, so one arm or the other failed every case. The manifest says what
+was added, and to which arm.
+
+**Who ruled.** The owner adopted the 2.11 plan on 2026-12-10, which places #3482. That the rail is declared by the
+skill and not shared by every stack is the Spark lane's reading of 2026-12-11 on that issue, and so is this shape.
 
 ## Appendix A. A paper compatibility matrix
 

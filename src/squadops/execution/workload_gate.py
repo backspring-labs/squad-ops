@@ -17,6 +17,7 @@ It borrows late (defended-bespoke-decisions §38), by an explicit list of the ex
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -97,6 +98,7 @@ from squadops.cycles.plan_review_packet import (
 )
 from squadops.cycles.vault_reads import retrieve_recorded
 from squadops.events.types import EventType
+from squadops.execution.execution_errors import _CancellationError
 
 # The executor's logger name: the gate's lines are read by where they have always come from.
 logger = logging.getLogger("squadops.execution.dispatched_flow_executor")
@@ -170,9 +172,9 @@ class WorkloadGate:
         "_cycle_event_bus",
         "_cycle_registry",
         "_design_questions_for_gate",
+        "_is_cancelled",
         "_load_run_merge_decisions",
         "_load_run_plan_yaml",
-        "_poll_inter_workload_gate",
         "_reject_invalid_plan_before_workload_gate",
         "_run_artifact_text",
         "_run_manifest_content",
@@ -185,6 +187,31 @@ class WorkloadGate:
         if name in WorkloadGate.BORROWED:
             return getattr(self._executor(), name)
         raise AttributeError(name)
+
+    async def _poll_inter_workload_gate(
+        self, run_id: str, cycle: Cycle, gate_name: str
+    ) -> GateDecision:
+        """Poll for and return the inter-workload gate decision on a completed run.
+
+        Decision semantics (approved, rejected, etc.) are interpreted by ``decide``, not here.
+        This helper only waits for any decision to appear on the named gate.
+
+        #3568: it ends on its cycle's cancel as well as its run's. The run at this gate has
+        completed, so a cancel of the cycle leaves it as it was: a wait that read the run alone
+        went on for good, and acted on whatever was decided there later.
+        """
+        poll_interval = 2.0
+        while True:
+            if await self._is_cancelled(run_id) or await self._cycle_cancelled(cycle.cycle_id):
+                raise _CancellationError(run_id)
+            run = await self._cycle_registry.get_run(run_id)
+            for decision in run.gate_decisions:
+                if decision.gate_name == gate_name:
+                    return decision
+            await asyncio.sleep(poll_interval)
+
+    async def _cycle_cancelled(self, cycle_id: str) -> bool:
+        return (await self._cycle_registry.get_cycle(cycle_id)).cancelled
 
     async def _store_review_packet(
         self,

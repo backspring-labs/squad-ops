@@ -40,6 +40,7 @@ from squadops.campaigns.criterion_placement import (
     page_loader_for,
     place_criterion,
 )
+from squadops.campaigns.item_coverage import ItemCoverage, sentences_of
 from squadops.campaigns.page_loader import page_loader_path
 from squadops.campaigns.scenario_shapes import shape_findings
 from squadops.cycles.acceptance_check_spec import parse_method_path
@@ -49,6 +50,7 @@ from squadops.remote_execution.place_map import (
     VALUE_TYPES,
     AddedElement,
     PlaceMap,
+    digits_in_a_readout,
     normalized,
     place_findings,
 )
@@ -363,6 +365,9 @@ class RefusalKind(StrEnum):
     #: SIP-0117 R5.42 (#3336): a criterion whose effect needs more than one client, which no
     #: vocabulary can play yet.
     MULTI_CLIENT_CRITERION = "multi_client_criterion"
+    #: SIP-0116 §17ag (#3482): a sentence of the request's backlog item that no criterion and no
+    #: gap quotes, on a proposal shown a skill that declares the rule.
+    ITEM_SENTENCE_UNREAD = "item_sentence_unread"
 
 
 @dataclass(frozen=True)
@@ -982,12 +987,17 @@ def footprint_against(footprint: Sequence[str], product_paths: Sequence[str] | N
     ]
 
 
-def scenario_review(request: ChangeRequest) -> str:
+def scenario_review(request: ChangeRequest, product: ProductContext | None) -> str:
     """What each scenario criterion observes, beside what it claims, for whoever rules on the
     increment (#3044): an observation must read the player-facing effect the criterion names,
     and a check that reads a value the change itself sets can pass while the player still can't
     open the door. Empty for a request with no scenario. Derived from the request, never stored
-    in it, so the ruled document and its hash are unchanged."""
+    in it, so the ruled document and its hash are unchanged.
+
+    #3480 part 3 (SIP-0117 R5.61): on a mapped place (``product``, the rails' reading of the
+    proposal's product input; ``None`` on a sample application), a check that ``contains`` a
+    number's digits on a readout the map read with more than one number is named under its
+    scenario, with the text the map read. It stays the ruling's to return or pass."""
     blocks = []
     for c in request.criteria:
         if c.surface_kind is not SurfaceKind.SCENARIO or c.scenario is None:
@@ -1010,6 +1020,7 @@ def scenario_review(request: ChangeRequest) -> str:
                 f"| `{a['id']}`{marker} | {_review_observation(a['observe'])} | "
                 f"{a['observe']['context']} | {_review_expectation(a['expect'])} |"
             )
+        lines += _readout_lines(scenario, product)
         blocks.append("\n".join(lines))
     if not blocks:
         return ""
@@ -1019,6 +1030,31 @@ def scenario_review(request: ChangeRequest) -> str:
         "precondition must pass on both. Check that each observation reads the effect its "
         "criterion claims, not a value the change itself sets.\n\n" + "\n\n".join(blocks) + "\n"
     )
+
+
+def _readout_lines(scenario: Mapping[str, Any], product: ProductContext | None) -> list[str]:
+    """#3480 part 3: each of the scenario's checks the supervisor's bar on ``contains`` is read
+    against, on a place whose map carries its labels' text; nothing where there is no map."""
+    if product is None or product.place_map is None or product.scenario_vocabulary is None:
+        return []
+    found = digits_in_a_readout(
+        read_declaration(scenario, product.scenario_vocabulary), product.place_map
+    )
+    if not found:
+        return []
+    return [
+        "",
+        "**A number's digits in a readout that holds more than one.** `contains` also passes on "
+        "a longer number and on the other one, and no operator anchors an end of a text: "
+        "`equals` on the whole text is the exact check. The bar: returned, unless the proposal "
+        "says what else pins the number.",
+        "",
+        *(
+            f"- `{f.assertion_id}` checks for `{f.digits}` in a text the map read as "
+            f"`{_cell(f.text)}` at `{f.state_id}`, which holds {f.numbers} numbers."
+            for f in found
+        ),
+    ]
 
 
 def _review_observation(observe: Mapping[str, Any]) -> str:
@@ -1342,6 +1378,9 @@ class ProposalContext:
     #: SIP-0115 §5.3 (§24cy): a goal-set Campaign's backlog, as its proposal was shown it. ``None``
     #: on every other Campaign.
     backlog: BacklogRail | None = None
+    #: SIP-0116 §17ag (#3482): the item's sentences the request's criteria have to quote, when a
+    #: skill the proposal was shown declares that rule. ``None`` holds the request to none.
+    coverage: ItemCoverage | None = None
 
 
 @dataclass(frozen=True)
@@ -1566,6 +1605,7 @@ def _validate_product_proposal(
         + _goal_refusals(request, context)
         + _goal_copy_refusals(request, context)
         + _backlog_refusals(request, context)
+        + _item_sentence_refusals(request, context)
     )
     if request.manifest_delta:
         refusals.append(
@@ -2191,6 +2231,46 @@ def _backlog_refusals(request: ChangeRequest, context: ProposalContext) -> list[
     ]
 
 
+def _item_sentence_refusals(
+    request: ChangeRequest, context: ProposalContext
+) -> list[ProposalRefusal]:
+    """SIP-0116 §17ag (#3482): the coverage rule a skill declares, held to its letter. Each
+    sentence of the item is quoted after the skill's opening words by a criterion of the request
+    or by a frozen one it keeps, or is quoted by a gap. One refusal names every sentence that
+    isn't. A refactor adds no criteria, so it reads none."""
+    coverage = context.coverage
+    if coverage is None or request.kind is ChangeKind.REFACTOR:
+        return []
+    unread = coverage.unread(
+        [c.observable for c in request.criteria],
+        [f"{g.effect} {g.why}" for g in request.gaps],
+        retired={r.criterion_id for r in request.retires},
+    )
+    if not unread:
+        return []
+    named = "; ".join(
+        f"({n}) {u.sentence}"
+        + (
+            " [quoted nowhere: " + ", ".join(f"'{words}'" for words in u.unquoted) + "]"
+            if u.quoted_in_part
+            else ""
+        )
+        for n, u in enumerate(unread, start=1)
+    )
+    opening = " or ".join(f"`{o}`" for o in coverage.openings)
+    return [
+        ProposalRefusal(
+            RefusalKind.ITEM_SENTENCE_UNREAD,
+            f"no criterion quotes {len(unread)} of the {len(coverage.sentences)} sentences of the "
+            f"item after {opening}, and no gap does: {named}. Quote each word for word after "
+            f"{opening}, in the observable of a criterion whose test fails where the sentence is "
+            "false. A sentence saying that something stays as it is holds today too: quote it in "
+            "a criterion whose other half fails today. Where no check can read a sentence, "
+            "declare a gap that quotes it in its effect",
+        )
+    ]
+
+
 def _goal_refusals(request: ChangeRequest, context: ProposalContext) -> list[ProposalRefusal]:
     """SIP-0113 §10t ruling 4: a goal the proposal means to move is one it was shown. Naming one
     that already passes is not refused; the ledger reads it as ``already passing`` (ruling 5)."""
@@ -2214,12 +2294,19 @@ def _goal_copy_refusals(request: ChangeRequest, context: ProposalContext) -> lis
     """SIP-0113 §10t ruling 7: a goal's statement copied into what every role reads (a PRD
     section, a criterion's statement or observable) would show the framing and build roles the
     held-out goal the proposal was shown. Each copy is refused by the goal's id and where it is,
-    never by its text."""
+    never by its text.
+
+    A goal whose every sentence is one the request has to quote (SIP-0116 §17ag) is passed over:
+    the owner's goal set says those words to every role already, and refusing the quotation the
+    other rail asks for would leave no request that passes both (§10am)."""
+    asked = {_normalized(s) for s in context.coverage.sentences} if context.coverage else set()
     places = [(f"prd_delta {s.id}", s.text) for s in request.prd_delta] + [
         (f"criterion {c.id}", f"{c.statement} {c.observable}") for c in request.criteria
     ]
     refusals = []
     for goal_id, statement in context.shown_goal_statements:
+        if all(_normalized(s) in asked for s in sentences_of(statement)):
+            continue
         goal = _normalized(statement)
         copied = [where for where, text in places if goal and goal in _normalized(text)]
         if copied:

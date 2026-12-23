@@ -17,19 +17,29 @@ run_bootstrap() {
     # ── System deps (fail-fast per R7) ─────────────────────────────
     info "=== System Dependencies ==="
 
-    apt_install_package "docker.io" "docker"
-    apt_install_package "docker-compose-plugin" "docker"
-    apt_install_package "git"
-    apt_install_package "curl"
-    install_ollama
-    configure_ollama_host_binding
+    required_step "Docker" apt_install_package "docker.io" "docker"
+    required_step "Docker Compose" apt_install_docker_compose
+    required_step "git" apt_install_package "git"
+    required_step "curl" apt_install_package "curl"
+    # Ollama's installer unpacks its download with zstd, and stops without it (#3707).
+    required_step "zstd" apt_install_package "zstd"
+    required_step "Ollama" install_ollama
+    required_step "Ollama's address for the containers" configure_ollama_host_binding
 
     # ── Python (fail-fast per R7) ──────────────────────────────────
     info "=== Python Setup ==="
 
-    setup_pyenv "3.12"
-    create_venv "3.12"
-    install_python_deps "" "tests/requirements.txt"
+    # pyenv builds Python from its source, so it needs a compiler and the headers of the libraries
+    # the standard library uses (#3707).
+    local package
+    for package in build-essential libbz2-dev libffi-dev liblzma-dev libncurses-dev \
+        libreadline-dev libsqlite3-dev libssl-dev xz-utils zlib1g-dev; do
+        required_step "${package}, for building Python" apt_install_package "$package"
+    done
+    required_step "Python 3.12" setup_pyenv "3.12"
+    required_step "The virtual environment" create_venv "3.12"
+    required_step "The Python packages" \
+        install_python_deps "" "tests/requirements.txt" "ci-constraints.txt"
 
     # ── Docker services ────────────────────────────────────────────
     info "=== Docker Services ==="
@@ -37,7 +47,7 @@ run_bootstrap() {
     ensure_docker_group
     enable_docker_on_boot
     DEPLOYMENT_PROFILE=dev
-    ensure_env_file
+    required_step ".env and the deploy's credentials" ensure_env_file
 
     local docker_rc=0
     start_docker_services || docker_rc=$?

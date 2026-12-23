@@ -619,18 +619,10 @@ async def test_a_cycle_ending_after_an_abort_decides_and_launches_nothing(calibr
     w.launches.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "stopped",
-    [
-        CycleStopReason.RUN_PAUSED,
-        CycleStopReason.RUN_NOT_TERMINAL,
-        CycleStopReason.CYCLE_CANCELLED,
-    ],
-)
+@pytest.mark.parametrize("stopped", [CycleStopReason.RUN_PAUSED, CycleStopReason.RUN_NOT_TERMINAL])
 async def test_a_cycle_that_can_still_continue_is_not_decided(calibrating, stopped):
     """Bug caught: a deferred run (#1754) read as an ending, and the campaign moving on while
-    its cycle resumes; or a cycle the cancel path ended (§24ey, #3265) heard as its last
-    completed run's assessment, so the campaign moves on from a cycle an operator cancelled."""
+    its cycle resumes."""
     w, run = await calibrating(RunVerdict.ACCEPTED)
 
     await w.end("cyc_cal", run, stopped)
@@ -727,7 +719,43 @@ async def test_a_cycle_that_can_still_continue_is_not_decided(calibrating, stopp
 )
 def test_the_ending_is_read_from_where_the_cycle_stopped(workload, status, stopped, ending, parked):
     run = Run("r", "c", 1, status, "system", "cfg", workload_type=workload)
-    assert cycle_ending(stopped, run, parked=parked) is ending
+    assert cycle_ending(stopped, run, parked=parked, cycle_cancelled=False) is ending
+
+
+@pytest.mark.parametrize(
+    ("workload", "status", "stopped", "ending", "parked"),
+    [
+        # Between two workloads: the last run had completed, and judged a proposal or a plan.
+        *[
+            (workload, "completed", CycleStopReason.CYCLE_CANCELLED, CycleEnding.CYCLE_CANCELLED, 0)
+            for workload in ("proposal", "framing")
+        ],
+        # During a run, the proposal's included.
+        *[
+            (workload, "cancelled", CycleStopReason.RUN_CANCELLED, CycleEnding.CYCLE_CANCELLED, 0)
+            for workload in ("proposal", "framing", "implementation")
+        ],
+        # The bound parked it before anybody cancelled the cycle, and that ending came first.
+        ("framing", "cancelled", CycleStopReason.RUN_CANCELLED, CycleEnding.PARKED, 1),
+        # It had ended before the cancel (#3201), so its own ending stands.
+        ("proposal", "completed", CycleStopReason.GATE_REJECTED, CycleEnding.REJECTED_AT_GATE, 0),
+        (
+            "implementation",
+            "completed",
+            CycleStopReason.SEQUENCE_COMPLETED,
+            CycleEnding.ASSESSED,
+            0,
+        ),
+    ],
+)
+def test_a_cancelled_cycles_ending_is_the_cancels_unless_it_had_ended(
+    workload, status, stopped, ending, parked
+):
+    """§24fg (#3568). Bugs caught: a cancel between two workloads read as the last completed run's
+    assessment (a plan's summary reads ``accepted``), or the cycle's flag alone read as its ending,
+    so a cycle aborted long after it was rejected loses why it ended."""
+    run = Run("r", "c", 1, status, "system", "cfg", workload_type=workload)
+    assert cycle_ending(stopped, run, parked=bool(parked), cycle_cancelled=True) is ending
 
 
 def test_the_counters_are_read_from_the_campaigns_own_records():
@@ -1195,7 +1223,9 @@ async def test_a_frozen_criterion_carries_what_it_asserts_to_the_next_proposal(c
     """#1938, entered at the completion hook, on the live shape. Bug caught: the next proposal
     told only the frozen criteria's ids. Shakeout 6's strategy role, told "do not break T3",
     re-proposed the feature T3 froze. The promotion freezes each criterion's statement and surface
-    from the approved change request, and the next increment's launch carries them.
+    from the approved change request, and the next increment's launch carries them. And what it
+    observes (SIP-0116 §17ag): without it, a sentence of the item the criterion quotes is asked
+    for again, when no test of it can fail before the change.
 
     The live shape matters: an increment cycle's row carries no plan refs, which ride each run's
     forwarding. The request is on the approved proposal run, promoted, where the seed finds it.
@@ -1269,6 +1299,8 @@ async def test_a_frozen_criterion_carries_what_it_asserts_to_the_next_proposal(c
         "A run created with capacity 2 is returned with capacity 2",
         "POST /runs",
     )
+    [approved] = [c for c in request.criteria if c.id == "C1"]
+    assert approved.observable and frozen["observable"] == approved.observable
 
 
 async def test_a_promotion_whose_lookup_fails_commits_nothing_and_its_retry_commits_once(

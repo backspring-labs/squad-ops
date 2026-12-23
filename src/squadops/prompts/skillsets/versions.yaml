@@ -1,0 +1,19 @@
+# The digest each skillset had at each of its versions (#3690).
+#
+# SIP-0116 §4.1: any change to a skillset's spec or to one of its skills raises its `version`. A
+# development profile's requirement reads the version and never the digest, so a text that
+# changes under the same version can meet a requirement nobody wrote for it.
+#
+# Changed one? Raise `version` in its skillset.yaml and add its line here. A shared skill's
+# change raises every skillset that includes it. A line already here is a version a cycle may
+# have run under, so it is never changed and never removed.
+#
+# tests/unit/capabilities/test_skillset_versions.py holds each skillset to its line, and says
+# what to add. A version below the first line of each isn't listed: it named several texts, and
+# a cycle's record holds the digest that tells them apart.
+roblox-increment-design:
+  2: "9468f479bb5b8cbb3bb9e613bd648575024d11cd1a2429ffd7523e3e4e055393"
+roblox-luau-dev:
+  2: "7243c3196a1eef44a16da84c52bd4ddf963ad6fac2a084adf73295252cd29de2"
+roblox-studio-qa:
+  3: "8132728fa03f29a283fb43ae9af65db23759be49718d9de76ea31cdebd9d5ca6"

@@ -106,7 +106,7 @@ class PostgresSquadProfile(SquadProfilePort):
                 )
         except asyncpg.UniqueViolationError as err:
             raise ProfileValidationError(f"Profile already exists: {profile.profile_id}") from err
-        return profile
+        return dataclasses.replace(profile, updated_at=profile.created_at)
 
     async def update_profile(
         self,
@@ -116,31 +116,25 @@ class PostgresSquadProfile(SquadProfilePort):
         description: str | None = None,
         agents: tuple | None = None,
     ) -> SquadProfile:
+        """One statement, so two edits made at once are two versions. Read first and written
+        after, both would take the same number, and one version would name two squads."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                "SELECT * FROM squad_profiles WHERE profile_id = $1", profile_id
-            )
-            if row is None:
-                raise ProfileNotFoundError(f"Squad profile not found: {profile_id}")
-
-            new_name = name if name is not None else row["name"]
-            new_desc = description if description is not None else row["description"]
-            new_agents = self._agents_to_dicts(agents) if agents is not None else row["agents"]
-            new_version = row["version"] + 1
-
-            updated_row = await conn.fetchrow(
                 "UPDATE squad_profiles "
-                "SET name = $2, description = $3, agents = $4, "
-                "version = $5, updated_at = NOW() "
+                "SET name = COALESCE($2::text, name), "
+                "description = COALESCE($3::text, description), "
+                "agents = COALESCE($4::jsonb, agents), "
+                "version = version + 1, updated_at = NOW() "
                 "WHERE profile_id = $1 "
                 "RETURNING *",
                 profile_id,
-                new_name,
-                new_desc,
-                new_agents,
-                new_version,
+                name,
+                description,
+                self._agents_to_dicts(agents) if agents is not None else None,
             )
-        return self._row_to_profile(updated_row)
+        if row is None:
+            raise ProfileNotFoundError(f"Squad profile not found: {profile_id}")
+        return self._row_to_profile(row)
 
     async def delete_profile(self, profile_id: str) -> None:
         async with self._pool.acquire() as conn:
@@ -329,4 +323,5 @@ class PostgresSquadProfile(SquadProfilePort):
             version=row["version"],
             agents=self._agents_from_dicts(row["profile_id"], row["agents"]),
             created_at=row["created_at"],
+            updated_at=row["updated_at"],
         )

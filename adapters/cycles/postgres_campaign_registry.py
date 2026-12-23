@@ -23,7 +23,6 @@ from squadops.campaigns.models import (
     AcceptedTree,
     Campaign,
     CampaignDefinition,
-    CampaignExistsError,
     CampaignGoals,
     CampaignNotFoundError,
     CampaignObjective,
@@ -200,10 +199,7 @@ class PostgresCampaignRegistry(CampaignRegistryPort):
                         campaign.campaign_id,
                     )
                 )
-                if not lifecycle.is_creation_replay(recorded, entry):
-                    raise CampaignExistsError(
-                        f"campaign {campaign.campaign_id} exists with a different creation"
-                    )
+                lifecycle.require_creation_replay(recorded, entry)
                 stored = await _locked_campaign(conn, campaign.campaign_id)
                 return TransitionResult(entry=recorded, campaign=stored, intent=None, replayed=True)
             await _insert_entry(conn, entry)

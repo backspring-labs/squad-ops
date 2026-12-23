@@ -1,5 +1,6 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
+  import { errorFromText } from '../../../shared/errors.js';
   import ProfileEditForm from './ProfileEditForm.svelte';
 
   const apiBase = '';
@@ -49,6 +50,8 @@
       });
       if (resp.ok) {
         activeProfileId = profileId;
+      } else {
+        error = errorFromText(await resp.text(), resp.status).message;
       }
     } catch (err) {
       error = err.message;
@@ -63,6 +66,8 @@
       });
       if (resp.ok) {
         await fetchProfiles();
+      } else {
+        error = errorFromText(await resp.text(), resp.status).message;
       }
     } catch (err) {
       error = err.message;

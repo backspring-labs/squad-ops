@@ -1,0 +1,26 @@
+# #3680: a chat turn asks for a model the deploy's engine serves. #3682: an agent running a task
+# reads as busy.
+checks:
+  - id: "3680"
+    what: an agent's call that names no model asks for the deploy's, when the deploy sets one
+    container: squadops-neo
+    code: |
+      import inspect
+      from squadops.agents.entrypoint import AgentRunner
+      print("llm_model = config.llm.model or self._llm_model" in inspect.getsource(AgentRunner._create_ports))
+    expect: "True"
+  - id: "3682"
+    what: an agent's runtime state names its active activity, from the activities' own table
+    container: squadops-runtime-api
+    code: |
+      import asyncio
+      from types import SimpleNamespace as Row
+      from unittest.mock import AsyncMock, MagicMock
+      from squadops.api.runtime.health_checker import HealthChecker
+      runtime = HealthChecker(
+          pg_pool=None, config=None, deploy_registry=None,
+          runtime_state=Row(get_state=AsyncMock(return_value=MagicMock(current_runtime_activity_id=None))),
+          activity=Row(get_current_activity=AsyncMock(return_value=MagicMock(runtime_activity_id="act-7"))),
+      )
+      print(asyncio.run(runtime.get_runtime_state("max"))["current_runtime_activity_id"])
+    expect: "act-7"

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from squadops.campaigns.continuation import CampaignLimit
+from squadops.campaigns.continuation import CampaignLimit, CycleEnding
 from squadops.campaigns.escalation import ANSWERABLE, EscalationState, escalations
 from squadops.campaigns.models import CampaignState, ControlOperation, ControlOutcome
 from squadops.campaigns.safety_guarantees import GuaranteeStatus, all_intact, safety_guarantees
@@ -38,7 +38,8 @@ from squadops.campaigns.scorecard import output_budget_lines, scorecard_lines
 #: 8: an evaluation whose start failed carries why, its detail and the app's last lines
 #:    (``start_failure``, SIP-0113 §10ae, #2793).
 #: 9: a goal-set Campaign's assessments, each expected result's latest with its standing (#2954).
-PACKAGE_VERSION = 9
+#: 10: each cycle carries how long its runs' gates waited to be decided (``gate_waits``, #3356).
+PACKAGE_VERSION = 10
 
 #: An assessment's reason in the digest: one line of a morning read, as a reading is (#2954). The
 #: package keeps it whole.
@@ -83,6 +84,9 @@ class CycleRecords:
     revision_forms: tuple = ()
     #: #1937: per run, the lint reading of the tree its qa task evaluated (``None`` when none).
     lint_findings: tuple = ()
+    #: #3356: each decision made on a run's gate after the run had ended, with when it ended and
+    #: when it was decided. A gate decided inside its run is in the run's own time.
+    gate_waits: tuple = ()
 
 
 def package(
@@ -118,6 +122,7 @@ def package(
                 "failure_records": _plain(c.failure_records),
                 "revision_forms": _plain(c.revision_forms),
                 "lint_findings": _plain(c.lint_findings),
+                "gate_waits": _plain(c.gate_waits),
                 "decision": decisions.get(c.cycle_id),
             }
             for c in cycles
@@ -657,6 +662,12 @@ def _escalation_question(last: dict) -> str:
             f"The campaign is escalated: the box refused launch `{binding.get('launch_id')}` "
             f"{binding.get('attempt')} times ({binding.get('refusal')}). Resume without an "
             "action to retry it, or abort."
+        )
+    if binding.get("ending") == CycleEnding.CYCLE_CANCELLED:
+        cancelled = binding.get("ending_detail") or "cancelled"
+        return (
+            f"The campaign is escalated: its cycle `{last['target']}` was {cancelled}, and not by "
+            "the campaign. Resume it naming an action, or abort it."
         )
     why = binding.get("unbuilt") or f"§10 row {binding.get('row')}"
     return f"The campaign is escalated ({why}). Resume it naming an action, or abort it."

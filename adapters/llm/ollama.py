@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 
+from adapters.llm.first_token import FirstToken
 from squadops.llm.exceptions import (
     LLMConnectionError,
     LLMModelNotFoundError,
@@ -205,6 +206,7 @@ class OllamaAdapter(LLMPort):
                 tokens_per_second=tps,
                 prompt_eval_seconds=_seconds(data, "prompt_eval_duration"),
                 load_seconds=_seconds(data, "load_duration"),
+                output_budget=request.max_tokens,
             )
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(f"Ollama request timed out after {timeout}s") from e
@@ -347,6 +349,7 @@ class OllamaAdapter(LLMPort):
                 reasoning_text=message_data.get("thinking"),
                 prompt_eval_seconds=_seconds(data, "prompt_eval_duration"),
                 load_seconds=_seconds(data, "load_duration"),
+                output_budget=max_tokens,
             )
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(f"Ollama chat timed out after {timeout}s") from e
@@ -395,6 +398,7 @@ class OllamaAdapter(LLMPort):
             reasoning_chunks: list[str] = []
             saw_reasoning = False
             usage_data: dict[str, Any] = {}
+            first_token = FirstToken()
 
             async with client.stream(
                 "POST",
@@ -435,6 +439,7 @@ class OllamaAdapter(LLMPort):
                     if thinking is not None:
                         saw_reasoning = True
                         reasoning_chunks.append(thinking)
+                    first_token.saw(content, thinking)
 
             tps = _compute_tokens_per_second(usage_data)
             prompt_tok = usage_data.get("prompt_eval_count")
@@ -465,6 +470,8 @@ class OllamaAdapter(LLMPort):
                 reasoning_text="".join(reasoning_chunks) if saw_reasoning else None,
                 prompt_eval_seconds=_seconds(usage_data, "prompt_eval_duration"),
                 load_seconds=_seconds(usage_data, "load_duration"),
+                first_token_seconds=first_token.seconds,
+                output_budget=max_tokens,
             )
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(
@@ -676,21 +683,6 @@ class OllamaAdapter(LLMPort):
             ModelInfo(name=name, size_bytes=m.get("size"), digest=m.get("digest") or None)
             for m in data.get("models", [])
             if (name := m.get("name"))
-        ]
-
-    async def list_pulled_models(self) -> list[dict[str, Any]]:
-        """DEPRECATED (#313) — use :meth:`list_available_models`.
-
-        Kept solely for ``api/routes/cycles/cycles.py``'s model-availability
-        preflight, not migrated here because that file is under active edit by
-        the 1.6 line. **Delete this with that migration.** It exists so the
-        removal cannot land as an AttributeError that the preflight's broad
-        ``except Exception`` swallows into a silent warn-and-allow — a false
-        green rather than a visible break.
-        """
-        return [
-            {"name": m.name, "size": m.size_bytes, "modified_at": m.modified_at}
-            for m in await self.list_available_models()
         ]
 
     async def close(self) -> None:

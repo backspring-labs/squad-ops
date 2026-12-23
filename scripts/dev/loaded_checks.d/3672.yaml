@@ -1,0 +1,22 @@
+# SIP-0115 §10i (#3672) and #3675: what a proposal's request says and what its rails read agree.
+checks:
+  - id: "3672-a-goal-set-proposal-is-asked-for-its-delta"
+    what: the strategy agent's goal-set section asks a proposal for its prd_delta, and no longer tells it to leave one out (SIP-0115 §10i)
+    container: squadops-nat
+    code: |
+      import asyncio
+      from adapters.prompts.factory import create_prompt_asset_source
+      asset = asyncio.run(create_prompt_asset_source("filesystem").resolve_request_template("request.proposal_goal_set"))
+      said = " ".join(asset.content.split())
+      print("Your `prd_delta` says what this request delivers" in said, "Leave `prd_delta` out" in said)
+    expect: "True False"
+  - id: "3675-an-endpoint-is-shown-with-its-method"
+    what: the strategy agent's request shows an endpoint in the form its rail reads, method and path (#3675)
+    container: squadops-nat
+    code: |
+      import asyncio, re
+      from adapters.prompts.factory import create_prompt_asset_source
+      from squadops.cycles.acceptance_check_spec import parse_method_path
+      asset = asyncio.run(create_prompt_asset_source("filesystem").resolve_request_template("request.strategy_propose_product_increment"))
+      print([parse_method_path(f) for f in re.findall(r'written with its method: "([^"]+)"', asset.content)])
+    expect: "[('GET', '/entries')]"

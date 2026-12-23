@@ -1,0 +1,33 @@
+# #3499: a stored model call says the output budget it was sent with and how it ended.
+checks:
+  - id: "3499"
+    what: an agent's call that ends at its budget is stored with that budget and that ending
+    container: squadops-neo
+    code: |
+      import asyncio
+      import threading
+      from types import SimpleNamespace
+      import httpx
+      from adapters.llm.tensorfold import TensorFoldAdapter
+      from adapters.telemetry.langfuse.adapter import LangFuseAdapter
+      from squadops.llm.models import ChatMessage
+      from squadops.telemetry.models import CorrelationContext, PromptLayerMetadata, build_generation_record
+      def server(request):
+          if request.url.path == "/tokenize":
+              return httpx.Response(200, json={"max_model_len": 65536})
+          if request.url.path == "/metrics":
+              return httpx.Response(200, text="tensorfold:requests_running 0\ntensorfold:requests_waiting 0\n")
+          frames = ['{"choices": [{"delta": {}, "finish_reason": "length"}]}', '{"choices": [], "usage": {"completion_tokens": 700}}', "[DONE]"]
+          return httpx.Response(200, text="".join(f"data: {f}\n\n" for f in frames))
+      async def reply():
+          engine = TensorFoldAdapter(base_url="http://e", default_model="qwen3.8-27b-tf-nvfp4", api_key="k")
+          engine._client = httpx.AsyncClient(base_url="http://e", transport=httpx.MockTransport(server))
+          return await engine.chat_stream_with_usage([ChatMessage(role="user", content="x")], max_tokens=700)
+      record = build_generation_record(model="m", prompt_text="p", response_text="", usage=asyncio.run(reply()))
+      ctx, stored = CorrelationContext(cycle_id="c", task_id="t"), {}
+      store = LangFuseAdapter.__new__(LangFuseAdapter)
+      store._lock = threading.Lock()
+      store._span_state = {f"task:{store._resolve_trace_key(ctx)}:t": SimpleNamespace(generation=lambda **call: stored.update(call["metadata"]))}
+      store._handle_generation(SimpleNamespace(ctx=ctx, payload=(record, PromptLayerMetadata("s", ()))))
+      print(stored["output_budget"], stored["termination"])
+    expect: "700 length"

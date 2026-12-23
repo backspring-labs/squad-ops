@@ -1,6 +1,6 @@
 ---
 template_id: request.strategy_propose_product_increment
-version: "6"
+version: "8"
 required_variables:
   - objective_statement
   - objective_measurement
@@ -12,6 +12,7 @@ required_variables:
 optional_variables:
   - requirements_section
   - goal_set_section
+  - item_sentences_section
   - product_tree_section
   - place_map_section
   - approved_manifest_section
@@ -63,7 +64,7 @@ no output without it". "No output without --format" already holds, so this is on
 two: "with --format csv stdout is the CSV, and without it stdout stays empty". Its test fails today
 on the first half, and its second half guards what the change must leave alone.
 
-{{requirements_section}}{{goal_set_section}}
+{{requirements_section}}{{goal_set_section}}{{item_sentences_section}}
 
 {{product_profile_section}}
 
@@ -97,6 +98,7 @@ criteria:
     statement: The export command writes CSV when asked to
     surface_kind: command          # endpoint | client_route | command | package
     surface: "ledgerkit export"    # one of the product's public surfaces above
+                                   # (an endpoint is written with its method: "GET /entries")
     observable: "with --format csv, stdout's first line is the header 'date,amount,memo'"
     paths:                         # optional: the product paths it exercises (default: footprint)
       - "src/ledgerkit/export.py"

@@ -6,11 +6,36 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A stored model call says its output budget and how it ended** (#3499). The call's metadata in LangFuse holds
+  `output_budget`, what its request carried, and `termination`, `stop` or `length` as the engine reported it. A call cut
+  off at its budget read as one that finished there, and a second ask may have had twice the first's budget.
+  `scripts/dev/output_budget_reading.py --since <date>` reads them: how many tokens each task type's calls used, and how
+  many their budget cut off.
+- **A Campaign's definition is checked without creating the Campaign** (#3549, SIP-0109 §24fj).
+  `POST /api/v1/campaigns/validate` takes the creation's body, runs its checks and stores nothing. A definition the
+  creation refuses gets the creation's own refusal. One it would take comes back as SquadOps reads it, with each
+  omitted field at its value. `squadops campaigns create … --validate-only` does the same.
+- **A skill can hold a proposal to every sentence of its backlog item** (#3482, SIP-0116 §17ag). The scenario skill told
+  a proposer to quote each sentence in a criterion or declare it as a gap, and only the ruling read whether it had.
+  - A skill's front matter may declare `quotes_item_after`, the words that quotation opens with. The scenario skill
+    declares `Reads:`.
+  - A proposal handed such a skill on a goal set is shown its item's sentences, each one an earlier increment already
+    reads marked, and is returned with the words of any it leaves out (`item_sentence_unread`).
+  - Whether a criterion proves its sentence stays the ruling's. A proposal shown no such skill is unchanged.
+  - A promotion now freezes what each criterion observes. **Deploy with no Campaign live:** a promotion's record gains a
+    key.
 - **A cycle's tasks and a Campaign's model use are readable** (#3536).
   `GET /api/v1/projects/{project}/cycles/{cycle}/tasks` lists what the cycle ran, newest first, so the task it is
   running now and since when are at the top. `GET /api/v1/campaigns/{campaign}/model-use` gives the calls and tokens of
   every cycle the Campaign launched, by task type and by cycle. It is the sum the Campaign's token budget acts on, and
   it names each run it has no record of.
+- **Time spent waiting is told from time spent working** (#3356, SIP-0109 §24fh).
+  - *A Campaign:* the digest's scorecard gives how much of each increment's waiting was for a ruling. The evidence
+    package is version 10, and holds how long each gate waited after its run ended.
+  - *A run:* its summary holds its tasks' time added up, and end to end. The two differ when tasks ran side by side. The
+    cycle's assessment gives both by run.
+  - *A model call:* its time to first token, and how much of that it waited for the engine. Both are in the metrics,
+    LangFuse and the model-calls dashboard, which also names the deploy's engine, recipe and lanes.
 - **A held-out play set is registered by digest and approved for one Campaign** (#3535, SIP-0113 §10ai).
   `squadops scenarios plays register`, `approve`, `list` and `ruled`, over `/api/v1/scenario-play-sets`. The scenarios
   are never sent. The owner's approval is of the files they give the command, names one Campaign of one exercise, and
@@ -56,6 +81,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - Each changed case is authored in both arms by its own handler, every model call seeded from the generation
     (`seed + 1000 × generation + call`), the same in both arms.
   - `--records-dir` puts the experiment's directory outside the repository, for a case from a private product.
+- **A changed skill is replayed before it is deployed** (#3674, SIP-0116 §17af). `run_authoring_replay.py --skill-cases`
+  takes `--source-tree <committed checkout>`, and runs the cases on that checkout's code and skills with nothing copied
+  over a running agent's files.
+  - `--case <id>` runs only the cases a change needs.
+  - `--own-skills` hands each arm of a source-tree replay its own copy's skills, so a skill's text is compared before
+    and after on the same captured tasks.
+  - `--add-input <path>=<json>` gives an old capture an input that later code requires. The manifest records it, and a
+    path the capture holds is refused.
 - **The plan's authoring is counted** (#950, SIP-0093 §15f, 93.4's telemetry). When the plan gate stores the review
   packet, it emits `workload.plan_authored` from the plan's merge decisions. The metrics bridge counts:
   - `plan_authoring_total` by mode, reason and completeness, which gives the degraded sole-author rate;
@@ -107,7 +140,31 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `campaign-increment-source-reused-anchor`, the source increment's profile with that one difference. The proposal
   task's seam is now wired for a declared fault, and a cycle that declares one is never counted.
 
+- **A scenario that asks a container for its text is refused at the proposal, told where the text is** (#3480's
+  second and third parts, SIP-0117 R5.61). On 2026-12-06 a proposal named a panel and asked for its text. The reader
+  answers that a panel has none, so the check never ran and a gate ruling was spent.
+  - A place's map now carries its reader's `reads_as`: each observation that reads a value the map lists under
+    another. The Studio reader declares that `gui_state` with `state: text` reads the `property` `Text`. The key is
+    required, and a reader that has none writes an empty list.
+  - The proposal's check refuses such a read at a path where the map lists no such value (`path_unmapped`). The
+    refusal names the paths under it that hold one. A label's text compared with a number is refused too.
+  - The proposer's map section names each declared reading.
+  - The ruler's `scenario_review.md` names a check that `contains` a number's digits on a readout the map read with
+    more than one number. That bar stays the ruling's, and the runbook's §3 now states it.
+  - **To deploy:** the Studio worker restarts on this code with the runtime. A state read from a worker built before
+    it is refused, naming `reads_as`. A map stored before it is read again.
+
 ### Changed
+- **Every refusal of the runtime API is in the standard error body** (#3703). A request its route can't read was
+  answered in the framework's own list, which the CLI cut short and the console showed as a bare `422`. It is now
+  `VALIDATION_ERROR`, with every wrong field named in the message and in `details.fields`, and no value that was sent.
+  A path or method the API doesn't have gets the same body. **A client that read the framework's list must read
+  `detail.error`.**
+- **A misspelled field inside a Campaign's `policy` or `objective` is refused** (#3703, SIP-0109 §24fj). It was
+  dropped, and the Campaign created without it.
+- **A release cut looks for private products' names before its tag** (#3471). `scripts/dev/private_product_names_check.py`
+  is step 5a of the cut in `CLAUDE.md` and in `docs/ops/ENGINEERING_RUNBOOK.md` §8. It runs where the product's
+  repository is, since CI holds none, and the release's pull request and cut record carry its counts.
 - **The console builds on Node 24, pinned by release and digest** (#3631). Its two build stages took
   `node:20-slim`, a moving tag on a release past its end of life. They now build on the evaluator's base,
   `node:24.24.0-bookworm-slim` by digest, so the images this repository builds from a Node base run one Node. CI's
@@ -200,6 +257,62 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **`bootstrap.sh dev-pc` sets up a clean Ubuntu** (#3707). It stopped at the Python step: the pyenv it had just
+  installed wasn't on its PATH, and the packages a Python build needs were missing.
+  - It installs those packages, `docker compose` by the name Ubuntu's archive has for it, and the `zstd` that Ollama's
+    installer needs.
+  - A step that fails is named, and stops it. It used to go on, because bash ignores `set -e` where the profile is called.
+  - Its Python packages are the versions CI runs, by `ci-constraints.txt`.
+  - `squadops doctor`, on every profile, no longer passes a tool whose check fails. With docker and no Compose it said
+    `docker-compose found`.
+  - A dry run prints every step to the end on a machine that has none of the tools yet, on every profile.
+  - `scripts/dev/setup_local_env.sh` is removed. It installed Python 3.11, and the bootstrap had replaced it.
+- **A skillset's version moves when its text does** (#3690, SIP-0116 §4.1). The rule was written and nothing read it: four
+  version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
+  is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
+  unchanged version fails a test that says what to add. `roblox-luau-dev` is raised to 2 and `roblox-studio-qa` to 3,
+  with no change to their text. **Deploy with no Campaign live:** both digests move.
+- **A call that waits for one of the engine's lanes gets its answer** (#3695, SIP-0111 §9za). The production engine runs
+  two requests at a time, and a third hears nothing until its turn. After two minutes the adapter gave up on it as a
+  silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
+  are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
+  longer reads as refused.
+- **A Campaign hears that its cycle was cancelled from outside it** (#3568, SIP-0109 §24fg). `squadops cycles cancel` on
+  a Campaign's cycle that waited at a gate told the Campaign nothing. It waited there for good, an approval given
+  afterwards left it `building` with nothing running, and a rejection launched the next cycle.
+  - The Campaign now reads `escalated`, naming who cancelled the cycle and at which run, and only the owner resumes it.
+    A cancel during a run reads the same way, where it read as a failure a delegated supervisor may retry.
+  - A cancelled cycle's gate takes no decision.
+  - Each cycle records who cancelled it (migration 1055), and its API reading has `cancelled_by`.
+  - Deploy with no Campaign live.
+- **Two edits of a squad profile made at once are two versions.** Each read the version and then wrote it, so both took
+  the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
+  records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty
+  since SIP-0075).
+- **The console creates and edits a squad profile** (#3681). The API refused everything the form sent: it named a
+  `profile_id` the routes don't take, and left out the roles each agent serves, which they require. It also left out
+  an agent's skillsets, so an edit would have taken them away. The form now shows and sends all of it, says a refusal
+  in the API's words, and so do the two other actions on that tab.
+- **Chat answers on the production engine** (#3680). An agent's call that names no model asked for the agent's own
+  entry's (`agents/instances/instances.yaml`), an Ollama name, over the one the deploy sets. TensorFold refuses that
+  name, so no chat turn could be answered since production moved to it. The deploy's setting now wins when it is
+  given. On Ollama an agent's service sets none, and nothing changes.
+- **An agent running a task reads as busy** (#3682). `squadops agent state` said `idle` in the middle of a cycle,
+  because the route answered from a column nothing writes. It reads the agent's active activity instead.
+- **Only an administrator puts an agent on duty** (#3679). `POST /api/v1/assignments` asked for a token and no
+  scope, so any signed-in account, a read-only one included, could create a duty window, and a run that needs that
+  agent is paused. It now asks for `admin:write`, and the two reads for `agents:read`. A test over every registered
+  route refuses one that asks for no scope, unless it is listed with what it checks instead.
+- **A proposal's request asks for what its checks read** (#3672, #3675). Each mismatch cost a proposal one of its three
+  attempts.
+  - **A goal-set proposal was told to leave `prd_delta` out,** and a feature without one has been refused since 2.10. It's
+    now asked for one that says what the request delivers of its item (SIP-0115 §10i).
+  - **An endpoint has to be named with its method,** as `GET /entries`, and only the refusal said so. A third of first
+    answers that named an endpoint were refused for it. The request's own example now shows the form.
+- **A caller refused for what it may not do is in the security audit** (#3665). A valid token without a route's scope got
+  its 403, and nothing recorded that it had asked. Now every 403 of the runtime API leaves an `auth.access_denied` record:
+  who asked, the method and path, and the missing scope, or the code of the route's own refusal. It never holds the
+  request's body or query.
 - **The weekly dependency refresh no longer waits to be noticed** (#3526). Its workflow opens one issue, labelled
   `deps-refresh`, that says which branch is waiting or that no refresh could be made, and keeps it up to date. Past 14
   days its title says `OVERDUE`. Older refresh branches are deleted, unless a pull request is open from one. A week in

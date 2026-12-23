@@ -43,6 +43,7 @@ async def test_the_executor_is_told_before_the_pool_closes_and_the_reply_waits_f
         reconciliation_task=None,
         campaign_sweep_task=None,
         memory_reconcile_task=None,
+        engine_info_task=None,
         redis_client=None,
         log_forwarder=None,
         workflow_tracker=None,

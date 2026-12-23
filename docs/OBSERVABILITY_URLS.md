@@ -45,9 +45,13 @@
 - **Squad model calls** (`infra/grafana/dashboards/Squad/squad-model-calls.json`, in the **Squad** folder): the
   agents' model calls during cycles, from the metrics they send through the collector. Engine, model and role
   filter every panel. It shows:
+  - the engine in service, its recipe and how many calls it serves at once, from the deploy's record (#3356);
   - calls and tokens generated per 10 minutes, by role;
   - the decode rate of calls of 1,000+ tokens against shorter calls, per engine;
-  - time to first token (prefill and model load) per engine, and prompt size and call time by role;
+  - time to first token, and what it went on: waiting for the engine, loading the model, reading the prompt
+    (#3356). The wait is derived, since no engine here reports one: the time to the first token less the
+    prefill and load the engine timed. An engine that times no prefill shows a first token and no parts;
+  - prompt size and call time by role;
   - a table by engine and task type.
 
   The counts are exact: each agent process exports its own series, and `increase()` misses a series' first

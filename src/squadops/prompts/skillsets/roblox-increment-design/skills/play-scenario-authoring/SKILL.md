@@ -2,6 +2,7 @@
 name: play-scenario-authoring
 description: Writes a Roblox game's player-facing criterion as a play scenario the Studio harness runs, in the squadops.scenario/1 form roblox-studio/1 reads, and says what a change does to a player's saved state.
 stops: ["no scenario:"]
+quotes_item_after: "Reads:"
 ---
 
 # Play scenarios for a Roblox game
@@ -212,10 +213,11 @@ low-health warning. Yours is another change. Take the shape, never the values.
 
 ### 1. Coverage: every sentence of the item is read by some criterion
 
-**The item is the objective in your request, word for word.** Before you write anything else, copy
-its sentences out, and work from that copy to the end. Each sentence is read by a criterion of
-yours, whose `observable` quotes it after `Reads:`. A sentence that a criterion an earlier
-increment froze already reads is covered there.
+**Work from the item's sentences, word for word, to the end.** Your request lists them under "The
+item's sentences". Where it gives no such list, copy them out before you write anything else, from
+the item your request says it serves, or from its objective where it names none. Each sentence is
+read by a criterion of yours, whose `observable` quotes it after `Reads:`. A sentence that a
+criterion an earlier increment froze already reads is covered there.
 
 **A criterion reads a sentence when its check fails on a build where that sentence is false.**
 For each sentence, name that build, and find the criterion that fails on it.
@@ -230,7 +232,17 @@ For each sentence, name that build, and find the criterion that fails on it.
 
 A change request holding only `S3` passes on a warning that never shows.
 
-**Your `prd_delta` carries every sentence you copied.** A `prd_delta` saying only "the HUD has a
+**A sentence that says something stays as it is goes beside the change.** Say the item ends "The
+player still starts with 50 oxygen." That is true on today's game, so a criterion that reads only
+that passes there and proves nothing. `S3` can carry it: `oxygen-full`, as `S1` writes it, is one
+more assertion in its scenario. It holds on today's game and on the change, beside the named one,
+which fails today. The `observable` then quotes both: `Reads: "It is hidden otherwise." "The player
+still starts with 50 oxygen."`
+
+**Where checks read some of the sentences and can't read one, that one is a gap,** and the gap's
+`effect` quotes it. Where no check reads any, stop, as above.
+
+**Your `prd_delta` carries every sentence of the item.** A `prd_delta` saying only "the HUD has a
 low-health warning, hidden at full health" has lost the item's first sentence. The criteria then
 cover that shorter text completely, and the proposal is returned for the half left out. Your
 request says to leave out of `prd_delta` what nothing else in it delivers. That is for something
@@ -424,9 +436,10 @@ Answer these in each criterion's `observable`, in these words, as the examples d
 - `Not played:` on a headless criterion: what no play reached, and why.
 
 Then read the item once more, and change the request if an answer is no:
-1. Copy the item's sentences out again, from the objective and not from your `prd_delta`. Is
-   each one quoted after a `Reads:`, by a criterion that fails where that sentence is false, or
-   read by a criterion an earlier increment froze? Does your `prd_delta` hold every one?
+1. Go through the item's sentences again, from the list you worked from and not from your
+   `prd_delta`. Is each one quoted after a `Reads:`, by a criterion that fails where that sentence
+   is false? Or read by a criterion an earlier increment froze, or quoted by a gap? Does your
+   `prd_delta` hold every one?
 2. Does every action, wait and observation name something today's game sets or your footprint
    adds?
 3. Does each named check fail on the two wrong builds you named, and pass on correct work from

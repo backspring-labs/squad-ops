@@ -46,6 +46,7 @@ from squadops.cycles.run_loop_summary import (
 )
 from squadops.cycles.run_loop_summary import RunTerminalDecision as Decision
 from squadops.cycles.task_outcome import CorrectionTerminationReason
+from squadops.cycles.task_times import TaskTimes
 from squadops.cycles.verification_integrity import (
     CycleOutcome,
     NotExecutedReason,
@@ -131,6 +132,18 @@ def _accepted_cycle() -> tuple[CycleOutcome, CycleEvidence]:
     return _outcome(), evidence
 
 
+def _assessed_with(framing: TaskTimes | None, build: TaskTimes | None, drop: bool = False):
+    """The accepted cycle, its framing run's row and its build run's holding these task times;
+    ``drop`` takes the framing run's row away altogether."""
+    outcome, evidence = _accepted_cycle()
+    rows = {
+        run_id: replace(evidence.loop_summaries[run_id], task_times=times)
+        for run_id, times in (("run_f1", framing), ("run_i1", build))
+        if not (drop and run_id == "run_f1")
+    }
+    return assess(outcome, replace(evidence, loop_summaries=rows), assessor=ASSESSOR)
+
+
 class TestFourDimensions:
     def test_calls_that_used_their_output_budget_are_named_by_task_type(self):
         """#3494, #3499. Bugs caught: the count left on the wire and never read at a cycle's
@@ -162,6 +175,49 @@ class TestFourDimensions:
                 }
             },
         }
+
+    def test_each_runs_task_time_is_read_beside_its_wall_clock(self):
+        """#3356. Bugs caught: the times kept on the row and read nowhere, or two runs' times
+        added into one, where the chain of one can't follow the chain of the other."""
+        framing, build = TaskTimes(2, 500.0, 500.0), TaskTimes(9, 1500.0, 1100.5)
+
+        assessment = _assessed_with(framing, build)
+
+        read = assessment.indicator("task_seconds_by_run")
+        assert read.value == {
+            "run_f1": {"tasks": 2, "summed_seconds": 500.0, "critical_path_seconds": 500.0},
+            "run_i1": {"tasks": 9, "summed_seconds": 1500.0, "critical_path_seconds": 1100.5},
+        }
+        assert read.refs == (
+            EvidenceRef(RefKind.RUN_SUMMARY, "run_f1"),
+            EvidenceRef(RefKind.RUN_SUMMARY, "run_i1"),
+        )
+
+    def test_a_cycle_whose_runs_were_never_timed_is_assessed_as_it_was(self):
+        """Bug caught: every stored cycle's assessment gaining a line that says it has no line."""
+        outcome, evidence = _accepted_cycle()
+
+        assessment = assess(outcome, evidence, assessor=ASSESSOR)
+
+        assert "task_seconds_by_run" not in {i.name for i in assessment.efficiency}
+
+    @pytest.mark.parametrize(
+        ("drop_the_other_row", "reason"),
+        [
+            (False, "run_summary_predates_capture: run_f1"),
+            (True, "no_run_summary: run_f1"),
+        ],
+        ids=["the-other-predates", "the-other-has-no-row"],
+    )
+    def test_a_cycle_timed_in_part_is_not_given_one_runs_time_as_its_own(
+        self, drop_the_other_row, reason
+    ):
+        """Bug caught: a cycle across a deploy, one run timed and one not, read as the one."""
+        assessment = _assessed_with(None, TaskTimes(9, 1500.0, 1100.5), drop=drop_the_other_row)
+
+        read = assessment.indicator("task_seconds_by_run")
+        assert (read.state, read.value) == (IndicatorState.UNASKABLE, None)
+        assert read.reason == reason
 
     def test_every_observed_indicator_cites_the_record_it_read(self):
         """Bug caught: a value with no reference — nothing a reader could resolve it against."""

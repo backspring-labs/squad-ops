@@ -118,8 +118,9 @@ def world() -> _World:
     return _World()
 
 
-def _create(world: _World, key: str = "create-1", **overrides):
-    body = {
+def _definition(key: str = "create-1", **overrides) -> dict:
+    """The body of a creation, which its check takes too (§24fj)."""
+    return {
         "project_id": "group_run",
         "objective": {
             "statement": "evolve group_run toward its PRD's expansion scope",
@@ -132,9 +133,12 @@ def _create(world: _World, key: str = "create-1", **overrides):
         "reason": "the 2.0 shakeout",
         "idempotency_key": key,
         "campaign_id": "cmp_api000000001",
+        **overrides,
     }
-    body.update(overrides)
-    return world.client.post("/api/v1/campaigns", json=body)
+
+
+def _create(world: _World, key: str = "create-1", **overrides):
+    return world.client.post("/api/v1/campaigns", json=_definition(key, **overrides))
 
 
 def _control(world: _World, op: str, key: str, **extra):

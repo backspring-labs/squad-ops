@@ -45,6 +45,12 @@ Documentation (`/docs`, `/openapi.json`, `/redoc`) is exposed only when
    `{"error": {"code", "message", "details"}}` envelope, built by `squadops.api.errors`. A
    server failure gives what failed and the request id, never the exception's text, which is
    logged with it (#1976). `test_route_lanes.py` refuses a plain-string body.
+   - **The framework's own refusals get the same body** (#3703). A request its route can't read (a
+     missing, misspelled or mistyped field, or a body that isn't JSON) is 422 `VALIDATION_ERROR`:
+     each wrong field and its problem are in the message and in `details.fields`, and no value that
+     was sent is repeated. A path the API doesn't have is 404 `ROUTE_NOT_FOUND`, which no route
+     answers for a record that isn't there, and a method it doesn't take is 405
+     `METHOD_NOT_ALLOWED`. `test_unreadable_request.py` holds all three.
 6. **Every route declares its response, and its success status says what happened** (#1976; the
    owner's ruling of 2026-10-14):
    - **A JSON body is a model,** a list of one or a map of one: the route's return annotation, which
@@ -57,6 +63,14 @@ Documentation (`/docs`, `/openapi.json`, `/redoc`) is exposed only when
      body.** The CLI reads a 204 as done.
 
    `test_route_lanes.py` refuses an undeclared body and a delete that doesn't answer 204.
+7. **Every resource route asks for a scope** (#3679). The middleware asks for a token and no more, so
+   a route that names none is open to every account the deploy knows, an agent's own included. Take
+   the narrowest scope whose holders should have the route: an existing one's holders may be too many
+   (`agents:write` is every agent's own account). A route whose answer depends on the thing it is
+   about (a chat session's owner, a memory record's kind, a gate) reads it in the route, and is on
+   the test's list with what it checks.
+
+   `test_route_lanes.py` refuses a route that names no scope and isn't on that list.
 
 ## Audit of the surface — 2026-09-06
 
@@ -115,6 +129,6 @@ pages through it (`console/continuum-plugins/shared/paging.js`), and
 ## Adding a route — the checklist
 
 1. Which lane? If you cannot answer from the table, stop and propose.
-2. Resource API: `/api/v1/<resource>`, authenticated, `{"error": {...}}` envelope.
+2. Resource API: `/api/v1/<resource>`, authenticated, a scope of its own, `{"error": {...}}` envelope.
 3. Probe: GET only, no side effects, no auth, nothing a client would write.
 4. Add the route; `tests/unit/api/test_route_lanes.py` will tell you if it is off-lane.

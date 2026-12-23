@@ -17,6 +17,7 @@ join this file when that surface lands.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -168,6 +169,70 @@ class TestUsageAccounting:
         assert message.completion_tokens is None
         assert message.total_tokens is None
         assert message.tokens_per_second is None
+
+    @pytest.mark.parametrize("asked", [512, None], ids=["named", "left-to-the-adapter"])
+    @pytest.mark.parametrize("via", ["generate", "chat", "chat_stream_with_usage"])
+    async def test_the_answer_says_the_output_budget_that_was_sent(self, case, via, asked):
+        """#3499: a count of tokens says little without the budget it stopped at. Bugs caught: an
+        entry point whose answer names none, and an answer that repeats what the caller asked for
+        where the adapter sent its own (TensorFold's, from the model registry)."""
+        seen: dict = {}
+
+        def capture(request):
+            if request.content:
+                seen.update(json.loads(request.content))
+            return case.ok(request)
+
+        budget = {} if asked is None else {"max_tokens": asked}
+        with wire(capture):
+            adapter = case.build()
+            if via == "generate":
+                answer = await adapter.generate(LLMRequest(prompt="the question", **budget))
+            else:
+                answer = await getattr(adapter, via)(_messages(), **budget)
+
+        sent = seen.get("max_tokens", seen.get("options", {}).get("num_predict"))
+        assert answer.output_budget == sent
+        assert asked is None or sent == asked, f"{case.name} dropped the budget"
+
+
+class TestTimeToFirstToken:
+    """#3356: every adapter times it the same way, so one engine's figure can be compared with
+    another's."""
+
+    async def test_it_runs_from_the_request_to_the_first_text_that_comes_back(
+        self, case, monkeypatch
+    ):
+        """Each line of the reply takes a second to arrive, and each read made before the request
+        a hundred. Bugs caught: a frame with no text in it taken for the first token (a call that
+        waited minutes for the engine then reads as answered at once), the reads before the
+        request counted in, and the answer's first text taken when the reasoning came first."""
+        clock = SimpleNamespace(now=0.0)
+        clock.monotonic = lambda: clock.now
+        monkeypatch.setattr("adapters.llm.first_token.time", clock)
+        text = case.reasoning_text[: len(case.reasoning_text) // 2]
+        after = []
+
+        def slowly(request: httpx.Request) -> httpx.Response:
+            if request.url.path in case.probes:
+                clock.now += 100
+                return case.ok(request)
+            lines = case.ok(request).content.decode().splitlines(keepends=True)
+            first = next(line for line in lines if text in line)
+            after.append(2.0 + lines.index(first))
+
+            async def arriving():
+                for line in [first.replace(text, "") + "\n", *lines]:
+                    clock.now += 1
+                    yield line.encode()
+
+            return httpx.Response(200, content=arriving())
+
+        with wire(slowly):
+            message = await case.build().chat_stream_with_usage(_messages())
+
+        assert message.reasoning_text == case.reasoning_text
+        assert [message.first_token_seconds] == after
 
 
 class TestModelListing:

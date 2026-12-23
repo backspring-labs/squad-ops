@@ -40,6 +40,7 @@ from squadops.campaigns.change_request import (
     validate_proposal,
 )
 from squadops.campaigns.criterion_placement import RunnerPlacement
+from squadops.campaigns.item_coverage import ItemCoverage
 from squadops.campaigns.prior_cycle import brief_lines
 from squadops.campaigns.product_routes import (
     ACCEPTED_PAGES,
@@ -48,9 +49,14 @@ from squadops.campaigns.product_routes import (
 )
 from squadops.campaigns.proposed_behaviours import proposal_lines
 from squadops.campaigns.unapproved_proposals import unapproved_lines
-from squadops.capabilities.handlers._plan_authoring import NothingWritten, retry_yaml_call
+from squadops.capabilities.handlers._plan_authoring import (
+    CallFailed,
+    NothingWritten,
+    retry_yaml_call,
+)
 from squadops.capabilities.handlers.base import HandlerEvidence, HandlerResult
 from squadops.capabilities.handlers.context_sections import instruction_sections
+from squadops.capabilities.handlers.item_sentences import item_coverage, item_sentences_section
 from squadops.capabilities.handlers.planning.base import _PlanningTaskHandler
 from squadops.outcomes.proposal_evidence import (
     PROPOSAL_EVIDENCE_INPUT,
@@ -96,6 +102,7 @@ def proposal_context_from(
     shown_goals: tuple[str, ...],
     shown_goal_statements: tuple[tuple[str, str], ...],
     product: dict | None = None,
+    coverage: ItemCoverage | None = None,
 ) -> ProposalContext:
     """The rails' context from the cycle's ``campaign_proposal`` block and the fetched manifest,
     and the goals the task's evidence showed it (SIP-0113 §4.5), which its ``moves_goals`` may
@@ -154,6 +161,7 @@ def proposal_context_from(
                 inherited_pages=inherited_inventory(block)[0],
             ),
             backlog=backlog_rail((product or {}).get("goals")),
+            coverage=coverage,
         )
     except (KeyError, TypeError, ValueError) as e:
         raise ProposalContextMissing(f"campaign_proposal is incomplete: {e!r}") from e
@@ -407,6 +415,7 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
                 shown_goals=shown_goal_ids(inputs.get(PROPOSAL_EVIDENCE_INPUT)),
                 shown_goal_statements=shown_goal_statements(inputs.get(PROPOSAL_EVIDENCE_INPUT)),
                 product=product if isinstance(product, dict) else None,
+                coverage=item_coverage(inputs),
             )
         except ProposalContextMissing as e:
             return self._failure(start_time, inputs, str(e))
@@ -420,6 +429,8 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
             assert isinstance(product, dict)
             variables.pop("baseline_manifest")
             variables.update(await product_sections(renderer, inputs, product))
+            # SIP-0116 §17ag (#3482): the sentences its skills hold it to, as the rails read them.
+            variables["item_sentences_section"] = await item_sentences_section(renderer, inputs)
             template_id = PRODUCT_REQUEST_TEMPLATE
         # SIP-0110 §0.9: the lessons approved for this task, in a slot of their own, apart from a
         # revision's note (SIP-0109 §9.2).
@@ -491,9 +502,9 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
             handler_name=self._handler_name,
         )
         if accepted is None:
-            if isinstance(last_error, NothingWritten):
-                # #3494: the run ended on answers with nothing in them, whatever an earlier
-                # attempt was refused for.
+            if isinstance(last_error, NothingWritten | CallFailed):
+                # #3494, #3695: the run ended on answers with nothing in them, or on a call that
+                # was never answered, whatever an earlier attempt was refused for.
                 return self._failure(start_time, inputs, f"no proposal was written: {last_error}")
             refused = verdicts[-1].refusals if verdicts else ()
             reasons = "; ".join(f"[{r.kind}] {r.detail}" for r in refused) or last_error
@@ -502,7 +513,9 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
                 inputs,
                 f"the proposal was refused after its revision budget (§9.1): {reasons}",
             )
-        return self._success(start_time, inputs, accepted, assembled, rendered)
+        return self._success(
+            start_time, inputs, accepted, assembled, rendered, proposal_context.product
+        )
 
     def _success(
         self,
@@ -511,6 +524,7 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
         verdict: ProposalVerdict,
         assembled: Any,
         rendered: Any,
+        product: ProductContext | None,
     ) -> HandlerResult:
         request = verdict.change_request
         assert request is not None  # an accepted verdict carries its request
@@ -539,7 +553,7 @@ class StrategyProposeIncrementHandler(_PlanningTaskHandler):
                             "type": "document",
                         }
                     ]
-                    if (review := scenario_review(request))
+                    if (review := scenario_review(request, product))
                     else []
                 ),
                 # §24ek (#3335): the main outcome first, then each gap the approval accepts.
@@ -707,6 +721,7 @@ async def product_sections(
                 "state_lines": "\n".join(state_lines(place_map)),
                 "instance_lines": "\n".join(view.instance_lines) or "- none",
                 "value_lines": "\n".join(view.value_lines) or "- none",
+                "reads_as_section": _reads_as_section(place_map),
                 "omitted_section": _omitted_section(view),
             },
         )
@@ -733,6 +748,27 @@ async def product_sections(
         ).content,
         **await _source_section(renderer, product),
     }
+
+
+def _reads_as_section(place_map: PlaceMap) -> str:
+    """#3480 (SIP-0117 R5.61): each observation the map's reader says reads a value listed under
+    another, as data for the map's asset: nothing for a reader that declares none. The proposer
+    is told before it writes what the seam's check would otherwise return to it."""
+    if not place_map.reads_as:
+        return ""
+    lines = [
+        f"- `{r.kind}`"
+        + (" with " + ", ".join(f"`{k}: {v}`" for k, v in r.arguments) if r.arguments else "")
+        + f" reads what is listed as `{r.value_kind}`"
+        + (f" `{r.value_name}`" if r.value_name else "")
+        for r in place_map.reads_as
+    ]
+    return (
+        "\n\n**Read by another observation.** Each of these reads a value listed above, at the "
+        "path it names. Where the map lists no such value at a path, there is nothing for it to "
+        "read there, and a scenario that asks is refused, told which paths under it hold one:"
+        "\n\n" + "\n".join(lines)
+    )
 
 
 def _omitted_section(view: MapView) -> str:

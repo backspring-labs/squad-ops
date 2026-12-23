@@ -100,7 +100,7 @@ Each rule names its guard, or says that nothing but review holds it.
 | A renamed persisted value gets no migration for tidiness. Readers accept both | a lane's rule, written here | review |
 | A gate that polices a restated fact marks a missing derivation: derive the fact | a lane's rule, written here | review |
 | State is read where it is needed. No timer or schedule is added to keep something fresh | the owner, 2026-11-08 | review; a new host script, stored credential or schedule goes to the owner's outside review before it merges |
-| A private product's facts never enter this repository: counts, ids and digests only | the owner's ruling; #3471 is what a miss looks like (it holds #3552's findings) | review, and the release's scan |
+| A private product's facts never enter this repository: counts, ids and digests only | the owner's ruling; #3471 is what a miss looks like (it holds #3552's findings) | review, the release cut's step 5a (§8), and the release's scan of its records |
 | A held-out scenario's steps and values never enter the repository, a prompt or a container. Example data is invented | SIP-0113 | the pre-push hook and the release's scan |
 
 ## 5. Verification, before a pull request is opened
@@ -110,10 +110,44 @@ Each rule names its guard, or says that nothing but review holds it.
 | Lint and format | `ruff check . --fix`, `ruff format .` | |
 | The whole regression | `./scripts/dev/run_regression_tests.sh` | every unit test but the directories the script names. A targeted run misses the architecture guards |
 | The type ratchet | `python scripts/dev/mypy_ratchet.py` | no new type error against its baseline. CI runs it as its own job |
-| The integration suite | `python -m pytest tests/integration -v` with Postgres reachable, as CI's `integration` job runs it; `SKIP_AGENT_CHECK=1` where no agent container runs | required on main since 2026-09-07 |
+| The integration suite | `python -m pytest tests/integration -v` with Postgres reachable, as CI's `integration` job runs it (the commands are below); `SKIP_AGENT_CHECK=1` where no agent container runs | required on main since 2026-09-07 |
 | A prose-only change | `scripts/dev/run_prose_lane.sh` | every path under `docs/` or `sips/`, a site page or a root `.md`. A `.md` anywhere else is code |
 | The pull request's body | `scripts/dev/check_pr_closure.sh`, run from the branch | it reads the working directory's diff |
 | A loaded check | a file under `scripts/dev/loaded_checks.d/`, named for the issue | read by `verify_loaded.py` after the deploy. Add to an issue's file when it exists |
+
+**A fresh clone, ready to run them** (each step tried on a clean Ubuntu 24.04 on 2026-12-23, #3601). The machine needs
+`git` 2.40 or later and Python 3.12 with its `venv` module (`python3-venv` on Ubuntu). No step after that needs an
+administrator, a `.env` or a secret:
+
+```bash
+git clone https://github.com/backspring-labs/squad-ops.git && cd squad-ops
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -e .
+pip install -r tests/requirements.txt -c ci-constraints.txt
+python scripts/dev/install_lune.py       # into ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+- **The constraints file is what makes the tools CI's.** Without it mypy is a newer one, and the type ratchet reports
+  errors the change didn't make.
+- **An older `git` fails the tests that rebase a Campaign's branch.** Ubuntu 22.04's is 2.34, and 24 of them fail there
+  (#3707).
+- **What the machine lacks, a test skips and names.** The tests that run Node 20, or the npm packages that
+  `agents/instances/qa/npm-global-packages.txt` lists, skip without them, and CI runs them. Three tests don't follow this
+  yet and fail: one without Docker, and two without Lune (#3706).
+
+**The integration suite on that clone** needs Docker, and ports 5432, 6379, 5672 and 15672 free:
+
+```bash
+export POSTGRES_TEST_PASSWORD=squadops-test SKIP_AGENT_CHECK=1 SQUADOPS_REQUIRE_SERVICES=1
+./scripts/dev/ci_integration_services.sh                          # Postgres, Redis and RabbitMQ, throwaway
+CONTAINER=ci-postgres ./scripts/dev/ops/ensure_test_database.sh   # the test role and its database
+python -m pytest tests/integration
+docker rm -f ci-postgres ci-redis ci-rabbitmq
+```
+
+`SQUADOPS_REQUIRE_SERVICES=1` makes a missing service a failure. Without it the tests that need one skip, and a run that
+reached nothing reads as passed.
 
 **A pipe hides a failing exit code.** A verification command whose exit is acted on runs bare, or
 under `set -o pipefail`. On 2026-12-10 the type ratchet piped through `tail` let a new type error
@@ -231,6 +265,7 @@ its cut.
 | 3 | Rotate `CHANGELOG.md` | by hand | any clone | the same | the same |
 | 4 | The ROADMAP's timeline entry | by hand | any clone | the same | the same |
 | 5 | The SIP sweep | `scripts/maintainer/refresh_open_issues.py`, then `scripts/maintainer/sip_sweep.py <version>`; the pull request's `SIP sweep:` line names each result | any clone with an authenticated `gh` | the same | the owner, for each promotion |
+| 5a | The private products' names (#3471) | `scripts/dev/private_product_names_check.py --product <the product's repository> --ignore <its common words> --names <its texts and names>`, once for each private product, on the release branch; the pull request's body and the cut record carry the counts | **the box that holds the product's repository** | a shell on the box | the owner, for a name that stays |
 | 6 | Tag | `git tag vX.Y.Z && git push origin vX.Y.Z`; the Release publishes itself from the changelog's section | any clone | write access | **the owner: a public release** |
 | 7 | The captures, the package, the records | `capture_delivered_app.py` and `capture_prefect_run.py` into `assets/`, then `scripts/maintainer/build_release_package.py` previewed and then written, then `scripts/maintainer/attach_release_records.py` | **the deploy's box only:** they read the vault, the running API, the deploy's secret values for the scan and the held-out suites | a shell on the box; the upload needs write access | the owner, for what is published. #3547 is the half that needs the box |
 | 8 | Housekeeping | `squadops scenarios purge-evidence --before <the tag's time>`, then `scripts/dev/worktree_hygiene.py` previewed and then applied with `--record-release` | the deploy's box | the purge needs `scenarios:approve`; the rest a shell | the owner, for the purge |
@@ -238,6 +273,13 @@ its cut.
 - **Steps 1 to 3 are guarded** (`test_docs_version_sync.py`), and steps 4, 7 and 8 by
   `scripts/dev/check_release_packages.py` on every push: a release with no timeline entry, no
   package or no housekeeping record turns main red.
+- **Step 5a comes before the tag, because the tag publishes the tree.** CI holds no private product, so
+  no check there can do it.
+  - It prints counts and files, and never a name. `--names-to` writes the names to a file outside the
+    repository, for whoever reads them.
+  - Each name found is replaced, or ruled common and added to the product's list of common words.
+  - **The two lists hold the product's names.** They stay in the owner's private folder beside the
+    product's repository, readable by their owner only, and never enter this one.
 - **Nothing else merges between opening the release pull request and merging it.** If something
   must, the branch is rebased and the record rewritten.
 - **The package's pull request is the first merge after the tag.**
