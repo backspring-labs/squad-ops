@@ -225,6 +225,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **Chat answers on the production engine** (#3680). An agent's call that names no model asked for the agent's own
+  entry's (`agents/instances/instances.yaml`), an Ollama name, over the one the deploy sets. TensorFold refuses that
+  name, so no chat turn could be answered since production moved to it. The deploy's setting now wins when it is
+  given. On Ollama an agent's service sets none, and nothing changes.
+- **An agent running a task reads as busy** (#3682). `squadops agent state` said `idle` in the middle of a cycle,
+  because the route answered from a column nothing writes. It reads the agent's active activity instead.
 - **Only an administrator puts an agent on duty** (#3679). `POST /api/v1/assignments` asked for a token and no
   scope, so any signed-in account, a read-only one included, could create a duty window, and a run that needs that
   agent is paused. It now asks for `admin:write`, and the two reads for `agents:read`. A test over every registered
