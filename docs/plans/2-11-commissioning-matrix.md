@@ -780,7 +780,8 @@ lane still recommends the scope as approved: a real squad's longest success was 
 reason stands. Two things follow for B's pre-registration:
 - **Its goal set has to fill the window.** A Campaign ends when it meets its target or finishes its backlog. At about
   half an hour for each accepted increment, eight hours takes about 15 of them and twelve about 22. The largest goal set
-  of a registered web product has 10 items. The lanes prepare the rest before B.
+  of a registered web product has 10 items. B's first draft asks for about 20
+  (`verification-sets/2-11-exercise-b-preregistration.md` §2), and the lanes prepare them.
 - **B's pass line and the scorecard's bound ask for different things.** B passes with two accepted increments. Inside
   §7.2's bound, eight hours needs seven at 1.3 hours each, or eight at 1.1.
 
