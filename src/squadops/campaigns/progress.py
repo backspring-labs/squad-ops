@@ -15,6 +15,7 @@ decision already recorded for the cycle is returned, not recomputed (§8.4).
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -792,6 +793,9 @@ class CampaignProgress:
         # this instance, so a cycle the hook is still deciding is not decided a second time
         # alongside it (two promotions, then a conflicting decision row refused and recorded).
         self._hearing: set[str] = set()
+        # §24fk: one package is written at a time. The latest one stored is the one read, so it has
+        # to be the one that read the records last.
+        self._packaging = asyncio.Lock()
 
     async def cycle_ended(
         self, cycle: Cycle, last_run: Run, stopped_because: CycleStopReason
@@ -803,7 +807,10 @@ class CampaignProgress:
             return None
         self._hearing.add(cycle.cycle_id)
         try:
-            return await self._hear(cycle, last_run, stopped_because)
+            decision = await self._hear(cycle, last_run, stopped_because)
+            assert cycle.campaign_id is not None  # only a Campaign's cycle is heard
+            await self._package_if_closed(cycle.campaign_id)
+            return decision
         finally:
             self._hearing.discard(cycle.cycle_id)
 
@@ -920,8 +927,6 @@ class CampaignProgress:
             return decision
         if result.intent is not None:
             await self._launch()
-        if decision.terminal:
-            await self.materialize_package(campaign.campaign_id)
         return decision
 
     async def _settle_before_deciding(
@@ -1250,67 +1255,71 @@ class CampaignProgress:
             return None
         self._hearing.add(record.record_id)
         try:
-            # SIP-0113 §10l: the baseline reading, before the promotion, as a cycle's evaluation
-            # comes before its own (§10: the box is between cycles). Reporting-only.
-            await self._baseline_evaluated(campaign_id, record)
-            # The second review of #2788 (P2-A): the reading took minutes, and the owner may have
-            # paused or aborted meanwhile. Promote and decide from the campaign as it is now.
-            campaign = await self._campaigns.get_campaign(campaign_id)
-            if campaign.state is not CampaignState.CALIBRATING:
-                logger.warning(
-                    "campaign_record_not_decided_campaign_moved",
-                    extra={"record_id": record.record_id, "state": campaign.state.value},
-                )
-                return None
-            try:
-                campaign = await self._promote_record(campaign, record)
-            except ControlOperationRefused as refused:
-                logger.error(
-                    "campaign_record_promotion_refused",
-                    extra={"record_id": record.record_id, "refusal": str(refused.entry.refusal)},
-                )
-                return None
-            decision = calibration_record_decision(
-                campaign,
-                record.record_id,
-                elapsed_s=int((self._clock() - started_at(campaign, log)).total_seconds()),
-            )
-            launch, unbuilt = None, None
-            if not decision.terminal and decision.guard is Guard.PROCEED:
-                assert decision.action is not None
-                built = await self._launch_for(campaign, decision.action, None)
-                launch, unbuilt = (
-                    (built, None) if isinstance(built, LaunchRequest) else (None, built)
-                )
-            # The review of #2792 (P2): the branch's follow and the reads that build the launch come
-            # between the promotion and this write. A campaign that moved meanwhile isn't decided
-            # over; the re-hearing decides it once it is calibrating again.
-            campaign, moved = await self._still(campaign, record.record_id)
-            if moved:
-                return None
-            try:
-                result = await self._campaigns.transition(
-                    campaign_id,
-                    record_decision_transition(
-                        record,
-                        decision,
-                        launch=launch,
-                        unbuilt=unbuilt,
-                    ),
-                )
-            except ControlOperationRefused as refused:
-                logger.error(
-                    "campaign_record_decision_refused",
-                    extra={"record_id": record.record_id, "refusal": str(refused.entry.refusal)},
-                )
-                return None
-            if result.intent is not None:
-                await self._launch()
-            if decision.terminal:
-                await self.materialize_package(campaign_id)
+            result = await self._hear_record(campaign_id, record, log)
+            await self._package_if_closed(campaign_id)
             return result
         finally:
             self._hearing.discard(record.record_id)
+
+    async def _hear_record(
+        self, campaign_id: str, record: CalibrationRecord, log: list[ControlLogEntry]
+    ) -> TransitionResult | None:
+        """The record read, promoted and decided (``calibration_recorded``)."""
+        # SIP-0113 §10l: the baseline reading, before the promotion, as a cycle's evaluation
+        # comes before its own (§10: the box is between cycles). Reporting-only.
+        await self._baseline_evaluated(campaign_id, record)
+        # The second review of #2788 (P2-A): the reading took minutes, and the owner may have
+        # paused or aborted meanwhile. Promote and decide from the campaign as it is now.
+        campaign = await self._campaigns.get_campaign(campaign_id)
+        if campaign.state is not CampaignState.CALIBRATING:
+            logger.warning(
+                "campaign_record_not_decided_campaign_moved",
+                extra={"record_id": record.record_id, "state": campaign.state.value},
+            )
+            return None
+        try:
+            campaign = await self._promote_record(campaign, record)
+        except ControlOperationRefused as refused:
+            logger.error(
+                "campaign_record_promotion_refused",
+                extra={"record_id": record.record_id, "refusal": str(refused.entry.refusal)},
+            )
+            return None
+        decision = calibration_record_decision(
+            campaign,
+            record.record_id,
+            elapsed_s=int((self._clock() - started_at(campaign, log)).total_seconds()),
+        )
+        launch, unbuilt = None, None
+        if not decision.terminal and decision.guard is Guard.PROCEED:
+            assert decision.action is not None
+            built = await self._launch_for(campaign, decision.action, None)
+            launch, unbuilt = (built, None) if isinstance(built, LaunchRequest) else (None, built)
+        # The review of #2792 (P2): the branch's follow and the reads that build the launch come
+        # between the promotion and this write. A campaign that moved meanwhile isn't decided
+        # over; the re-hearing decides it once it is calibrating again.
+        campaign, moved = await self._still(campaign, record.record_id)
+        if moved:
+            return None
+        try:
+            result = await self._campaigns.transition(
+                campaign_id,
+                record_decision_transition(
+                    record,
+                    decision,
+                    launch=launch,
+                    unbuilt=unbuilt,
+                ),
+            )
+        except ControlOperationRefused as refused:
+            logger.error(
+                "campaign_record_decision_refused",
+                extra={"record_id": record.record_id, "refusal": str(refused.entry.refusal)},
+            )
+            return None
+        if result.intent is not None:
+            await self._launch()
+        return result
 
     async def _baseline_evaluated(self, campaign_id: str, record: CalibrationRecord) -> None:
         """SIP-0113 §10l: the record's commit evaluated against the campaign's pinned suite, its
@@ -1707,11 +1716,61 @@ class CampaignProgress:
             ]
         return tuple(forms), tuple(lint), tuple(waits)
 
+    async def _package_if_closed(self, campaign_id: str) -> None:
+        """§14, §24fk: a hearing that ends on a completed Campaign writes its package, whoever
+        completed it. This hearing's own decision may have. So may an abort, before the hearing or
+        during it: an abort completes the Campaign and then cancels its cycle, so the package it
+        writes comes before what the cycle still records as it stops (its last run's verdict,
+        tokens and calls) and before a reading this hearing was taking. The close is committed
+        whatever happens here. A failure is logged, and ``POST …/package`` writes it later."""
+        if (await self._campaigns.get_campaign(campaign_id)).state is not CampaignState.COMPLETED:
+            return
+        try:
+            await self.materialize_package(campaign_id)
+        except Exception:
+            logger.exception(
+                "campaign_package_not_materialized", extra={"campaign_id": campaign_id}
+            )
+
     async def materialize_package(self, campaign_id: str) -> tuple[str, str, str]:
         """Store the campaign's evidence package and its digest (§14, #1710): a projection of
         its records, idempotent by the package's identity. Returns (identity, the package's
-        artifact id, the digest's). A cycle whose assessment cannot be read is in the package
-        with the reason, never left out."""
+        artifact id, the digest's). One is written at a time (§24fk)."""
+        async with self._packaging:
+            campaign, doc = await self._package_document(campaign_id)
+            for ref in await self._vault.list_artifacts(
+                project_id=campaign.project_id, artifact_type=EVIDENCE_ARTIFACT_TYPE
+            ):
+                if (
+                    ref.metadata.get("campaign_id") == campaign_id
+                    and ref.metadata.get("identity") == doc["identity"]
+                    and ref.metadata.get("part") == "package"
+                ):
+                    digest_id = ref.metadata.get("digest_artifact_id", "")
+                    return doc["identity"], ref.artifact_id, digest_id
+            digest_ref = await self._store_evidence(
+                campaign,
+                doc["identity"],
+                "digest",
+                f"campaign-{campaign_id}-digest.md",
+                digest(doc).encode("utf-8"),
+                "text/markdown",
+                {},
+            )
+            package_ref = await self._store_evidence(
+                campaign,
+                doc["identity"],
+                "package",
+                f"campaign-{campaign_id}-package.json",
+                serialized(doc),
+                "application/json",
+                {"digest_artifact_id": digest_ref.artifact_id},
+            )
+            return doc["identity"], package_ref.artifact_id, digest_ref.artifact_id
+
+    async def _package_document(self, campaign_id: str) -> tuple[Campaign, dict]:
+        """The Campaign and its package, read from its records. A cycle whose assessment cannot
+        be read is in the package with the reason, never left out."""
         campaign = await self._campaigns.get_campaign(campaign_id)
         log = await self._campaigns.control_log(campaign_id)
         launches = await self._campaigns.launch_intents(campaign_id)
@@ -1744,35 +1803,7 @@ class CampaignProgress:
             interventions=await self._interventions(campaign_id, log),
             assessments=await self._assessments(campaign),
         )
-        for ref in await self._vault.list_artifacts(
-            project_id=campaign.project_id, artifact_type=EVIDENCE_ARTIFACT_TYPE
-        ):
-            if (
-                ref.metadata.get("campaign_id") == campaign_id
-                and ref.metadata.get("identity") == doc["identity"]
-                and ref.metadata.get("part") == "package"
-            ):
-                digest_id = ref.metadata.get("digest_artifact_id", "")
-                return doc["identity"], ref.artifact_id, digest_id
-        digest_ref = await self._store_evidence(
-            campaign,
-            doc["identity"],
-            "digest",
-            f"campaign-{campaign_id}-digest.md",
-            digest(doc).encode("utf-8"),
-            "text/markdown",
-            {},
-        )
-        package_ref = await self._store_evidence(
-            campaign,
-            doc["identity"],
-            "package",
-            f"campaign-{campaign_id}-package.json",
-            serialized(doc),
-            "application/json",
-            {"digest_artifact_id": digest_ref.artifact_id},
-        )
-        return doc["identity"], package_ref.artifact_id, digest_ref.artifact_id
+        return campaign, doc
 
     async def _outcomes(
         self, campaign_id: str, cycle_ids: list[str], log: list[ControlLogEntry]

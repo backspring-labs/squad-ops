@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 
 import httpx
 import pytest
@@ -21,12 +22,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from adapters.auth.keycloak.authz_adapter import KeycloakAuthzAdapter
 from squadops.api.error_handlers import register_domain_error_handlers
+from squadops.api.routes.campaigns import campaigns_router
 from squadops.api.routes.cycles import runs_router
 from squadops.api.routes.cycles.cycles import router as cycles_router
 from squadops.auth.models import Identity, IdentityType, Role, scopes_for_roles
 from squadops.campaigns.continuation import PendingAction
 from squadops.campaigns.models import CampaignOutcome, CampaignState, ControlOperation
-from squadops.campaigns.progress import CannotLaunch
+from squadops.campaigns.progress import EVIDENCE_ARTIFACT_TYPE, CannotLaunch
 from squadops.cycles.cycle_end import CycleStopReason
 from tests.unit.campaigns.builders import move
 from tests.unit.campaigns.machinery import PROJECT, compose
@@ -56,12 +58,15 @@ class _Running:
                 return await call_next(request)
 
         app.add_middleware(AsTheOwner)
+        app.include_router(campaigns_router)
         app.include_router(cycles_router)
         app.include_router(runs_router)
         register_domain_error_handlers(app)
         app.state.authz_port = KeycloakAuthzAdapter()
         app.state.cycle_registry = world.registry
         app.state.campaign_registry = world.campaigns
+        app.state.campaign_progress = world.progress
+        app.state.project_registry = world.launch._creation.project_registry
         app.state.worker_registry = world.path.registry
         app.state.cycle_event_bus = world.executor._cycle_event_bus
         app.state.artifact_vault = world.vault
@@ -71,6 +76,21 @@ class _Running:
 
     async def cancel(self, cycle_id: str) -> httpx.Response:
         return await self.http.post(f"/api/v1/projects/{PROJECT}/cycles/{cycle_id}/cancel")
+
+    async def abort(self) -> httpx.Response:
+        return await self.http.post(
+            f"/api/v1/campaigns/{CID}/abort", json={"reason": "stop", "idempotency_key": "abort-1"}
+        )
+
+    async def packages(self) -> list[dict]:
+        """Each evidence package stored for the Campaign, the first written first."""
+        refs = await self.world.vault.list_artifacts(
+            project_id=PROJECT, artifact_type=EVIDENCE_ARTIFACT_TYPE
+        )
+        stored = sorted(
+            (r for r in refs if r.metadata["part"] == "package"), key=lambda r: r.created_at
+        )
+        return [json.loads((await self.world.vault.retrieve(r.artifact_id))[1]) for r in stored]
 
     async def rule(self, run, gate: str, **body) -> httpx.Response:
         return await self.http.post(
@@ -280,3 +300,33 @@ async def test_an_aborted_campaigns_wait_ends_and_nothing_is_decided(running):
 
     assert ended.outcome is CampaignOutcome.ABORTED
     assert await running.decision_on(run.cycle_id) is None
+
+
+async def test_an_aborted_campaigns_package_holds_what_its_cycle_recorded_as_it_stopped(running):
+    """#3747 (§24fk), entered at ``POST /campaigns/{id}/abort`` as the build's first task answers.
+    The abort writes the Campaign's package before the cycle it cancels has stopped. Bug caught:
+    that package left as the Campaign's last, without the build's verdict, tokens or calls."""
+    await _start(running.world)
+    await running.approve_the_proposal(await running.waiting_at(INCREMENT_RULING))
+    framed = await running.waiting_at(PLAN_REVIEW)
+    aborted = []
+
+    async def abort_once(reply):
+        if not aborted:
+            aborted.append(await running.abort())
+
+    running.world.broker.on_reply = abort_once
+    assert (await running.rule(framed, PLAN_REVIEW)).status_code == 200
+    ended = await running.settled(CampaignState.COMPLETED)
+
+    [answer] = aborted
+    assert (answer.status_code, ended.outcome) == (200, CampaignOutcome.ABORTED)
+    assert answer.json()["cancelled_cycles"] == [framed.cycle_id]
+    cycle = f"/api/v1/projects/{PROJECT}/cycles/{framed.cycle_id}"
+    now = (await running.http.get(f"{cycle}/assessment")).json()
+    at_the_abort, last = [doc["cycles"][0]["assessment"] for doc in await running.packages()]
+    assert at_the_abort["evidence_identity"] != now["evidence_identity"]
+    assert last["evidence_identity"] == now["evidence_identity"]
+    read = (await running.http.get(f"/api/v1/campaigns/{CID}/package")).json()
+    assert read["identity"] == (await running.packages())[-1]["identity"]
+    assert await running.decision_on(framed.cycle_id) is None

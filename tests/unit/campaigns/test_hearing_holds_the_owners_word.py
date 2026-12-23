@@ -20,6 +20,7 @@ What bugs would these catch?
 
 from __future__ import annotations
 
+import json
 import logging
 
 import pytest
@@ -32,6 +33,7 @@ from squadops.campaigns.models import (
     ControlOutcome,
     RefusalReason,
 )
+from squadops.campaigns.progress import EVIDENCE_ARTIFACT_TYPE
 from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
 from tests.unit.campaigns.test_campaign_branch import CID, _added, _World
 from tests.unit.scenarios.test_campaign_baseline_reading import (
@@ -90,6 +92,18 @@ async def _delivered(tmp_path, *, runner_acts=None, campaigns=None):
     return world, store, runner, cycle, run, progress
 
 
+async def _stored_packages(world) -> list[dict]:
+    refs = await world.vault.list_artifacts(
+        project_id=(await world.campaigns.get_campaign(CID)).project_id,
+        artifact_type=EVIDENCE_ARTIFACT_TYPE,
+    )
+    return [
+        json.loads((await world.vault.retrieve(r.artifact_id))[1])
+        for r in refs
+        if r.metadata["part"] == "package"
+    ]
+
+
 async def _increment_rows(world) -> tuple[list, list]:
     log = await world.campaigns.control_log(CID)
     promotions = [e for e in _rows(log, ControlOperation.PROMOTE) if e.target == INCREMENT]
@@ -143,6 +157,24 @@ async def test_an_abort_during_the_evaluation_holds_and_the_hearing_never_raises
     assert await _increment_rows(world) == ([], [])
     assert (await world.campaigns.get_campaign(CID)).state is CampaignState.COMPLETED
     assert await progress.rehear_ended([INCREMENT]) == []
+
+
+async def test_a_reading_taken_over_an_abort_is_in_the_campaigns_package(tmp_path):
+    """§24fk. The evaluation takes minutes, and an abort during it writes the package before the
+    reading is stored. Bug caught: the hearing leaving without writing it again, so the package
+    says the increment was never read."""
+    world, store, _runner, cycle, run, progress = await _delivered(tmp_path, runner_acts=ABORT)
+
+    assert await progress.cycle_ended(cycle, run, CycleStopReason.SEQUENCE_COMPLETED) is None
+
+    [reading] = await store.evaluations_for_cycle(INCREMENT)
+    [package] = await _stored_packages(world)
+    [section] = package["outcomes"]["cycles"]
+    assert (section["cycle_id"], section["evaluation"]) == (INCREMENT, reading.evaluation_id)
+    assert (package["campaign"]["state"], package["campaign"]["outcome"]) == (
+        "completed",
+        "aborted",
+    )
 
 
 async def test_a_promotion_refused_in_the_last_instant_is_logged_never_raised(tmp_path, caplog):

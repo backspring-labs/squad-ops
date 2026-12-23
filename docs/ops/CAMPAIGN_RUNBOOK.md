@@ -454,6 +454,10 @@ squadops campaigns backlog <campaign_id>    # a goal-set Campaign: each item's s
 **The evidence package** is materialized at close from records alone. Its identity is the hash of its
 canonical form, so materializing it again is idempotent. **Check it is complete:** one record per
 launch intent, none `unreadable`, and as many control-log rows as the database holds for the campaign.
+**After an abort, read it once the cancelled cycle has stopped,** usually within ten seconds. The abort writes a
+package at once, and the cycle's end writes it again with the cycle's verdict, tokens and calls (SIP-0109 §24fk). A
+Campaign aborted before that change has only the first, and `squadops campaigns digest` shows it: `POST
+/api/v1/campaigns/<id>/package` writes it anew.
 
 **Say why each of your own acts was needed** (SIP-0113 §4.3). A returned proposal, a pause, a resume, an abort, an
 answered plan gate and a re-binding are interventions, and each waits for a reason and a severity. No CLI command does
