@@ -200,6 +200,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The weekly dependency refresh no longer waits to be noticed** (#3526). Its workflow opens one issue, labelled
+  `deps-refresh`, that says which branch is waiting or that no refresh could be made, and keeps it up to date. Past 14
+  days its title says `OVERDUE`. Older refresh branches are deleted, unless a pull request is open from one. A week in
+  which nothing but the date moved pushes nothing. Its commits now carry the account GitHub gives a workflow, which the
+  change-control check needs to know them by.
 - **Prefect and Redis answer only a caller that presents the deploy's credential** (#3642). Both answered whoever
   reached the box: Prefect with every task's log lines, through its own port, its container's address and the console's
   `/prefect/*` route.
