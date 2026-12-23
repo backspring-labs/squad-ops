@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import time
+import traceback
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -66,25 +67,6 @@ from squadops.sandbox.preflight import sandbox_environment_decision
 # ---------------------------------------------------------------------------
 # Result model
 # ---------------------------------------------------------------------------
-
-VALID_CATEGORIES = frozenset(
-    {
-        "python",
-        "platform",
-        "tools",
-        "docker",
-        "database",
-        "models",
-        "squad",
-        "gpu",
-        "auth",
-        "broker",
-        "verification",
-        "sandbox",
-        "credentials",
-        "worker",
-    }
-)
 
 
 @dataclass(frozen=True)
@@ -1962,7 +1944,7 @@ def _collect_worker_checks(profile: BootstrapProfile) -> list[CheckResult]:
     return check_worker_service()
 
 
-_CHECK_REGISTRY: list[tuple[str, object]] = [
+_CHECK_REGISTRY: list[tuple[str, Callable[[BootstrapProfile], list[CheckResult]]]] = [
     ("python", _collect_python_checks),
     ("platform", _collect_platform_checks),
     ("tools", _collect_tools_checks),
@@ -1980,6 +1962,31 @@ _CHECK_REGISTRY: list[tuple[str, object]] = [
     ("credentials", _collect_credentials_checks),
     ("worker", _collect_worker_checks),
 ]
+
+VALID_CATEGORIES = tuple(category for category, _collect in _CHECK_REGISTRY)
+
+
+def _collected(
+    category: str,
+    collect: Callable[[BootstrapProfile], list[CheckResult]],
+    profile: BootstrapProfile,
+) -> list[CheckResult]:
+    """A category's results. One that raises is a failed check naming the error, and the
+    categories after it still answer (#3724)."""
+    try:
+        return collect(profile)
+    except Exception as e:  # noqa: BLE001 - whatever a check raises is what this box has to show
+        # The line of the check, not of the library call under it.
+        where = [f for f in traceback.extract_tb(e.__traceback__) if f.filename == __file__][-1]
+        return [
+            CheckResult(
+                name=f"{category}:stopped",
+                category=category,
+                passed=False,
+                message=f"the {category} checks stopped on an error: {type(e).__name__}: {e}",
+                detail=f"in {where.name}, {where.filename}:{where.lineno}",
+            )
+        ]
 
 
 def run_checks(
@@ -1999,5 +2006,5 @@ def run_checks(
     results: list[CheckResult] = []
     for cat, collect_fn in _CHECK_REGISTRY:
         if category is None or category == cat:
-            results.extend(collect_fn(profile))
+            results.extend(_collected(cat, collect_fn, profile))
     return results

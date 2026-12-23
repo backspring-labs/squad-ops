@@ -354,6 +354,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     now asked for one that says what the request delivers of its item (SIP-0115 §10i).
   - **An endpoint has to be named with its method,** as `GET /entries`, and only the refusal said so. A third of first
     answers that named an endpoint were refused for it. The request's own example now shows the form.
+- **A check that raises no longer ends the doctor** (#3724). Its category is a failed row naming the error and the line,
+  and the categories after it still answer. `--check` refuses a category the doctor doesn't have: a misspelled one ran
+  nothing and read as "0/0 checks passed", exit 0.
 - **A caller refused for what it may not do is in the security audit** (#3665). A valid token without a route's scope got
   its 403, and nothing recorded that it had asked. Now every 403 of the runtime API leaves an `auth.access_denied` record:
   who asked, the method and path, and the missing scope, or the code of the route's own refusal. It never holds the
