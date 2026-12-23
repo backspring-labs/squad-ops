@@ -1,0 +1,20 @@
+# SIP-0109 §9.4, §24bi (#3749): the class a returning ruling carries is in the ledger and the digest.
+checks:
+  - id: "3749-a-returns-class-is-read"
+    what: the runtime's loaded proposal ledger and digest show the class a returning ruling carried, with the rationale of an unclassified one, and none for an approval (SIP-0109 §9.4)
+    container: squadops-runtime-api
+    code: |
+      import datetime, types
+      from squadops.campaigns.evidence import _proposals
+      from squadops.campaigns.ledger import ledger
+      from squadops.campaigns.models import ControlOperation, ControlOutcome
+      at = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+      def row(op, version, **binding):
+          b = {"proposal_id": "p", "version": version, "content_hash": "h", "baseline_tree": "t", "cycle_id": "c", **binding}
+          return types.SimpleNamespace(operation=op, outcome=ControlOutcome.APPLIED, binding=b, target="r", reason="notes", actor="s", actor_role="x", committed_at=at)
+      log = [row(ControlOperation.SUBMIT, 1), row(ControlOperation.RULE, 1, decision="returned_for_revision", classification="unclassified", classification_rationale="none fits"),
+             row(ControlOperation.SUBMIT, 2), row(ControlOperation.RULE, 2, decision="approved")]
+      first, second = ledger(log)
+      said = _proposals([vars(r) for r in log])
+      print(first.classification["classification"], first.classification["reason"], second.classification, said[0].split("; ")[1], ";" in said[1])
+    expect: "unclassified none fits None unclassified False"

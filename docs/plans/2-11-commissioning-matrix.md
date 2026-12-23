@@ -1,6 +1,6 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 12, 2026-12-22. Both halves: SquadOps's, with the worker's host read, and the
+**Status: DRAFT, revision 13, 2026-12-23. Both halves: SquadOps's, with the worker's host read, and the
 operator's, from its readings of 2026-12-16. Each of the gate's six items has its recommendation (§7).**
 The owner approved the gate's items 4 to 6 as written on 2026-12-21, and items 1 and 2 the same day after an outside
 review, with corrections. On 2026-12-22, after another, the owner approved item 3's release architecture, which was its
@@ -38,6 +38,11 @@ gate is passed and the assessment is over** (§7).
 
 - **Revision 9** (2026-12-21) takes the outside review of items 1 to 3 (§7). It gives item 3 a design of its own, in
   place of §7.1's table. Items 4 to 6 are unchanged.
+
+- **Revision 13** (2026-12-23) corrects §5's baselines. Four of its web Campaigns answered every model call from a
+  recorded script, and its "hours running" were hours elapsed, waits included. One reason for exercise B's scope (§7.3),
+  B's count of rulings (§7.4) and the base of one bound (§7.2) rested on them. No ruling changes. That bound waits for
+  the owner's word.
 
 - **Revision 12** (2026-12-22) records the owner's rulings of that day and the approval that ended the gate (§7), and
   that #3642's fix is deployed and the eight stored held-out plays are emptied.
@@ -358,7 +363,7 @@ can be read by no operator role.
 | Accountable | The Spark lane (the box); the MacBook lane (the worker's host); the owner (the privileged step) |
 | Stage | Foundation |
 | Operator side | **Partial, the operator's side only.** All six active operator roles were enabled, with no restarts: that is health, not a recovery exercise. Gap: an injected restart or reboot. The worker's recovery is #3533 |
-| Since revision 5 | Two runbooks: a host reboot (`docs/ops/host_reboot.md`, #3584, 2026-12-10, after the reading), and restoring a backup into the deploy, rehearsed on a scratch deploy (`docs/ops/database_restore.md`, #3628, closing #3582, 2026-12-17). `docs/ops/` holds 13 documents. The reboot isn't read live, because a reboot is the owner's (#3545). **Found by the restore:** the artifact vault has no backup, so a restore leaves the vault ahead of the database's rows (#3627). The recommendation is to build it with D7 |
+| Since revision 5 | Two runbooks: a host reboot (`docs/ops/host_reboot.md`, #3584, 2026-12-10, after the reading), and restoring a backup into the deploy, rehearsed on a scratch deploy (`docs/ops/database_restore.md`, #3628, closing #3582, 2026-12-17). Its way back, and a backup older than the deployed image, were tried on a throwaway server on 2026-12-23. `docs/ops/` holds 14 documents. The reboot isn't read live, because a reboot is the owner's (#3545). **Found by the restore:** the artifact vault has no backup, so a restore leaves the vault ahead of the database's rows (#3627). The recommendation is to build it with D7 |
 
 ## 4. Building SquadOps: rows 15 to 25
 
@@ -558,44 +563,62 @@ supervision for the most part. None is a bound: the gate sets those.
   increment gate, half inside 133 s, the slowest 2,640 s (44 min), each measured from the submission's row in the
   control log to the ruling's. It holds 16 Campaigns, the 16 its control client created.
 
-**Accepted increments, Campaigns started since 2026-10-24:**
+**Accepted increments, Campaigns started from 2026-10-24 to 2026-12-10** (read again on 2026-12-23, for revision 13):
 
-| product kind | how it ended | Campaigns | proposals | accepted increments | hours running | hours per accepted increment | most accepted in one |
-|---|---|---|---|---|---|---|---|
-| played | success | 30 | 55 | 39 | 21.4 | 0.55 | 3 |
-| played | aborted | 29 | 50 | 9 | 109.2 | 12.1 | 2 |
-| played | failure | 5 | 14 | 1 | 10.4 | 10.4 | 1 |
-| web | success | 8 | 42 | 38 | 25.5 | 0.67 | 10 |
-| web | aborted | 23 | 44 | 17 | 74.5 | 4.4 | 6 |
-| web | failure | 5 | 15 | 6 | 8.5 | 1.4 | 4 |
+| product kind | how it ended | Campaigns | proposals | accepted increments | hours elapsed | hours a run was going | the two, for each accepted increment | most accepted in one |
+|---|---|---|---|---|---|---|---|---|
+| played | success | 30 | 55 | 39 | 21.3 | 20.2 | 0.55, 0.52 | 3 |
+| played | aborted | 29 | 50 | 9 | 109.2 | 18.5 | 12.1, 2.1 | 2 |
+| played | failure | 5 | 14 | 1 | 10.4 | 7.2 | 10.4, 7.2 | 1 |
+| web | success | 6 | 26 | 26 | 14.1 | 12.5 | 0.54, 0.48 | 10 |
+| web | aborted | 21 | 40 | 14 | 43.7 | 13.6 | 3.1, 1.0 | 6 |
+| web | failure | 5 | 15 | 6 | 8.3 | 6.6 | 1.4, 1.1 | 4 |
+| web | exhausted | 2 | 0 | 2 | 1.1 | 1.1 | 0.5, 0.5 | 1 |
+| web, scripted | success | 2 | 16 | 12 | 11.4 | 10.6 | – | 6 |
+| web, scripted | aborted | 2 | 4 | 3 | 1.2 | 1.2 | – | 3 |
 
+- **A scripted Campaign is a test of the runtime.** Its squad answers every model call from a recorded script, so its
+  times and its accepted increments say nothing about a squad's work. Until revision 13 the four were counted in the web
+  rows, which then read 0.67 hours for each accepted increment of a success. The two exhausted Campaigns were left out.
+- **Elapsed is from a Campaign's start to the row that ended it.** Before revision 13 it was to the last row of its log,
+  and two aborted web Campaigns had a row written 12 and 17 hours after their end.
+- **A run is never going while a proposal waits for its ruling,** so the second reading leaves those waits out. The three
+  Campaigns of a real squad that lasted longest, 9.1, 15.2 and 64.5 hours, were all aborted, and none had a run going for
+  more than 1.4 hours.
 - **No Campaign of a played product has accepted more than 3 increments,** and the longest that ended in success
   ran 1.7 hours.
-- **Exercise B asks for an unattended Campaign of 8 to 12 hours.** One Campaign in the record is that long and
-  successful: a web product's, 10.9 hours and 6 accepted increments, with two pauses in it. The longest played
-  Campaign, 9.1 hours, accepted 2 increments and was aborted. The gate's item 5 reads B's scope against this.
+- **Exercise B asks for an unattended Campaign of 8 to 12 hours, and no Campaign of a real squad has run that long and
+  succeeded.** The longest success took 5.4 hours: a web product's, on 2026-11-01, with 10 accepted increments and no
+  pause. The one success of 10.9 hours is 2.7's scripted soak. Its recorded waits were multiplied by three so that it
+  would pass nine hours (`verification-sets/2-7-0-soak-preregistration.md`), and the same answers without the waits took
+  34 minutes. It shows that the runtime holds for a night.
 - **A successful played Campaign has cost about half an hour of the box per accepted increment.** One that doesn't
-  succeed has cost twenty times that.
+  succeed has cost about five times that. Before revision 13 this said twenty, because it counted the waits.
+- **The ruling latencies above hold.** 20 of the supervisor accounts' 157 rulings were on scripted Campaigns. Nine in
+  ten of the others came inside 135 s.
 
 **A play:** 316 settled since 2026-11-28, half inside 83 seconds, nine in ten inside 98.
 
-**Model use, the same Campaigns** (read 2026-12-21; tokens are prompt and completion together, every cycle a Campaign
-launched counted):
+**Model use, the same Campaigns** (read 2026-12-21, the web rows again on 2026-12-23; tokens are prompt and completion
+together, every cycle a Campaign launched counted):
 
 | product kind | how it ended | Campaigns | accepted increments | model calls | tokens | tokens per accepted increment |
 |---|---|---|---|---|---|---|
 | played | success | 30 | 39 | 598 | 10.55 M | 270 k |
 | played | aborted | 29 | 9 | 652 | 10.13 M | 1.13 M |
 | played | failure | 5 | 1 | 312 | 4.73 M | 4.73 M |
-| web | success | 8 | 38 | 882 | 7.34 M | 193 k |
-| web | aborted | 23 | 17 | 719 | 7.80 M | 459 k |
+| web | success | 6 | 26 | 568 | 7.34 M | 282 k |
+| web | aborted | 21 | 14 | 646 | 7.80 M | 557 k |
 | web | failure | 5 | 6 | 365 | 4.23 M | 705 k |
+| web | exhausted | 2 | 2 | 40 | 0.60 M | 300 k |
 
 - **This corrects the reading of 2026-12-10,** which said the squad's token counts weren't in the registry. Each run's
   stored summary holds them (SIP-0108 §4.1), and every run counted here has one. Since #3644 a route serves a
   Campaign's total.
 - **It is the squad's own model on the box,** so no provider's money. §7.2's row stands as approved: no bound until
   exercise A is read.
+- **The scripted Campaigns are left out since revision 13.** They used no tokens. Counting their accepted increments made
+  a web success read 193 k for each.
 
 **What has no baseline, and why:**
 - **The crew's own spending.** It is read by the owner from the providers' records, as the plan says. The
@@ -727,6 +750,13 @@ Each is set from §5's baseline, or it is named as having none.
 | Model consumption per accepted outcome | **No bound yet.** Read in exercise A, once a Campaign's total is served (#3536) | Not in the registry. (It is: §5's model use, read 2026-12-21, after this was approved) |
 | The crew's spending | The owner's ceiling, read by the owner | The plan |
 
+**Revision 13 corrects the base of one bound, and the bound waits for the owner's word.** The web figure counted the
+scripted Campaigns. Without them it is 0.54 hours and not 0.67, so the rule as approved, twice the baseline, gives **1.1
+hours for a web product too**. Recommended: 1.1 for both kinds, read as the hours in which a run was going, because that
+is what the box spends and a wait has its own bound. A Campaign's own digest gives them for each increment (`GET
+/api/v1/campaigns/{id}/package`, "Per increment"), so no exercise's record needs a query of its own. Until the owner
+rules, 1.3 stands. Exercise B is the first to be read against it.
+
 ### 7.3 Item 5, approved 2026-12-21: the exercises' scopes
 
 | exercise | recommended scope | why |
@@ -745,6 +775,27 @@ Each is set from §5's baseline, or it is named as having none.
 **Since revision 5, both are closed** (2026-12-12): #2997 by #3591, shown live by the two-Campaign demonstration
 recorded in #3614, and #2782 by #3592. B's pre-registration reads each on the revision it runs on.
 
+**Revision 13: the first reason given for B doesn't hold.** The Campaign of that length was scripted (§5). The Spark
+lane still recommends the scope as approved: a real squad's longest success was a web product's too, and the second
+reason stands. Two things follow for B's pre-registration:
+- **Its goal set has to fill the window.** A Campaign ends when it meets its target or finishes its backlog. At about
+  half an hour for each accepted increment, eight hours takes about 15 of them and twelve about 22. The largest goal set
+  of a registered web product has 10 items. B's first draft asks for about 20
+  (`verification-sets/2-11-exercise-b-preregistration.md` §2), and the lanes prepare them.
+- **B's pass line and the scorecard's bound ask for different things.** B passes with two accepted increments. Inside
+  §7.2's bound, eight hours needs seven at 1.3 hours each, or eight at 1.1.
+
+**C's first draft** is `verification-sets/2-11-exercise-c-preregistration.md`, written on 2026-12-23. What it needs from
+people takes longest to prepare: two goal sets, a held-out set for each by somebody who is no lane, and three play
+windows.
+
+**D's first draft** is `verification-sets/2-11-exercise-d-preregistration.md`, written on the same day. One of its choices
+has to be made before exercise A starts: the lanes file every fault the day they find it, so D would have little left to
+find. It proposes that a lane lists, and doesn't file, what it finds in the evidence of A, B and C (its §3).
+
+**The final demonstration's first draft** is `verification-sets/2-11-final-demonstration-preregistration.md`, of the same
+day. It is exercise A's counted Campaign again, on the revision that is handed over, with nothing prepared by a lane.
+
 ### 7.4 Item 6, the SquadOps half: what the commissioning asks of the box and of a supervisor
 
 **What costs money, and what doesn't.**
@@ -759,15 +810,15 @@ recorded in #3614, and #2782 by #3592. B's pre-registration reads each on the re
 | exercise | hours of the box | rulings by the supervisor | from |
 |---|---|---|---|
 | A: one Campaign, one increment, a played product | About 1 | 2 to 5 | 30 successful Campaigns of a played product: 0.7 hours and 1.8 rulings each, 4 at most. The three successful rehearsal Campaigns: 0.7 to 1.7 hours, 3 or 4 rulings |
-| B: a web product, 8 to 12 hours | 8 to 12, by its scope | 13 to 20 | Successful web Campaigns were ruled on 1.65 times an hour. The one Campaign of that length (10.9 hours, six accepted) took 8 rulings and two pauses |
+| B: a web product, 8 to 12 hours | 8 to 12, by its scope | 15 to 22 | Successful web Campaigns were ruled on 1.85 times an hour. Until revision 13 this counted the scripted Campaigns too, and read 13 to 20 |
 | C: the certification's third attempt | No baseline | No baseline | The one certification Campaign in the record was aborted at 2.6 hours. C's pre-registration states its window |
 | D: a framework change | No Campaign. One rehearsal and one deploy by the route | None | The route doesn't exist yet, so neither has been timed |
 | The final demonstration | As A | As A | |
 
-- **If each passes the first time:** about 10 to 14 hours of Campaigns and 17 to 30 rulings for A, B and the
+- **If each passes the first time:** about 10 to 14 hours of Campaigns and 19 to 32 rulings for A, B and the
   demonstration, with C's on top.
 - **A failed attempt is run again** (the plan's §9), and each repeat costs its row again. In the record, 29 of 64
-  Campaigns of a played product were aborted, and they took 109 of the 141 hours.
+  Campaigns of a played product were aborted, and they took 18.5 of the 45.9 hours in which a run was going.
 - **An escalation costs more than a ruling.** The record holds 34 in 177 Campaigns, none in a successful
   Campaign of a played product.
 
@@ -816,7 +867,8 @@ one closing analysis and no intervention:
   evaluation of a played product (row 10), and recovery (rows 14 and 20).
 - **The crew has never supervised a Campaign of a played product.** Its 16 Campaigns were of web products, in
   2026-10 and 2026-11.
-- **Exercise B's length has one precedent in the record, on a web product, and none on a played one** (§5).
+- **No Campaign of a real squad has succeeded at exercise B's length** (§5). The longest success is 5.4 hours, on a web
+  product. The one that did reach it was scripted.
 - **A new owner's grant is needed for isolation:** a client of the crew's holding `box:operate` (row 22).
 - **Held-out material is in two places it shouldn't rest:** a lane-readable directory on the box, and a copy on the
   worker's host. The eight stored play requests that also held it were emptied on 2026-12-22.

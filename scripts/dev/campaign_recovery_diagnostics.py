@@ -15,11 +15,19 @@ a verdict is a mechanism read from a record field, never a rate.
 | ``kill-before-promotion`` | an increment's implementation run logs its completion: the evaluator's last line | runtime-api killed (SIGKILL), then started | the accepted identity is the old one or the new one, the new one only with its one ``promote`` row |
 | ``duplicate-completion`` | a cycle's continuation decision is committed | runtime-api restarted: its startup re-hearing hears every launched cycle again | each decision step of each cycle is one row; the cycle has one continuation decision; each launch intent is one cycle |
 | ``abort-in-flight`` | a run of the campaign is ``running`` | ``campaigns abort`` | the running cycle is cancelled; no launch intent follows the abort; the campaign ends ``aborted`` |
+| ``restart-squad:<from>-<to>`` | a run of the campaign is ``running``, at a moment drawn between those hours of the campaign | runtime-api and the six agents restarted at once | as ``restart-at``; every service healthy on the image it had; the interrupted run completes, and no task it had finished is asked for again |
 | ``restart-queued-successor`` | the increment gate is open | a foreign model loaded, the ruling, a restart while the successor waits queued for the box, then the model unloaded | the successor is started once after the restart and the cycle goes on by its own rules (#2042) |
 
 ``restart-at:at_proposal`` also waits for the proposal task's dispatch before it restarts, and passes
 only when the re-attach asks for it under the same id and the proposer answers that copy from its
 stored reply, rather than running it again (#1934, SIP-0109 §24ao).
+
+``restart-squad`` is for a window with nobody there (#3540): it prints the moment it drew only after it has
+acted. It is armed before its campaign exists, so the campaign may be named ``next:<project>``, the
+next one that project starts. Launch it detached, and read its record when the window ends::
+
+    setsid nohup python scripts/dev/campaign_recovery_diagnostics.py next:<project> \\
+        restart-squad:1-6 > <a log> 2>&1 &
 
 **Every record also reads #2007:** no flow run of an ended run is still open in Prefect, and a run
 in flight holds at most one. The tracker's own query reads it, and a Prefect that cannot be read fails
@@ -57,7 +65,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import json
+import random
 import re
 import subprocess
 import sys
@@ -67,20 +77,19 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from checkouts import main_checkout  # noqa: E402
 from prefect_key import prefect_key  # noqa: E402
-from verification_set_driver import login  # noqa: E402
+from verification_set_driver import DEPLOY_SERVICES, image_id, login  # noqa: E402
 
 from squadops.campaigns.models import CampaignState  # noqa: E402
 from squadops.cycles.naming import flow_run_name  # noqa: E402
 
 REPO = main_checkout(Path(__file__).resolve().parents[2])
 SQUADOPS = REPO / ".venv" / "bin" / "squadops"
-PROJECT = "group_run"
 RUNTIME = "squadops-runtime-api"
 PROPOSER = "squadops-nat"
 PROPOSAL_TASK = "strategy.propose_increment"
@@ -96,6 +105,10 @@ _TERMINAL = frozenset({"completed", "failed", "cancelled"})
 _DISPATCHED = re.compile(r"Dispatched task (\S+) \((\S+)\) to ")
 _REPLAYED = re.compile(r"task_reply_replayed: task=(\S+)")
 POLL_S = 15
+#: A campaign named by the project that will start it: the next one from now on.
+NEXT = "next:"
+#: How long a wait with nobody there may last: a window of twelve hours, armed the evening before.
+_ARMED_S = 36 * 3600
 #: The states a campaign holds while a run of it is in flight: a restart there must take it up.
 _RUN_IN_FLIGHT = frozenset({"calibrating", "at_proposal", "building", "repairing", "retrying"})
 
@@ -105,34 +118,41 @@ _RUN_IN_FLIGHT = frozenset({"calibrating", "at_proposal", "building", "repairing
 # ---------------------------------------------------------------------------------------------
 
 
-def _psql(sql: str) -> list[list[str]]:
-    out = subprocess.run(
-        [
-            "docker",
-            "exec",
-            "squadops-postgres",
-            "psql",
-            "-U",
-            "squadops",
-            "-d",
-            "squadops",
-            "-At",
-            "-F",
-            "\t",
-            "-c",
-            sql,
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    return [line.split("\t") for line in out.splitlines() if line]
+def _psql(sql: str, tries: int = 5) -> list[list[str]]:
+    """The rows a query answers. A call that fails is made again: a diagnostic waits hours for its
+    moment, and one failed call would end it with nothing injected."""
+    command = ["docker", "exec", "squadops-postgres", "psql", "-U", "squadops", "-d", "squadops"]
+    command += ["-At", "-F", "\t", "-c", sql]
+    while True:
+        tries -= 1
+        try:
+            out = subprocess.run(command, check=True, capture_output=True, text=True).stdout
+        except subprocess.CalledProcessError as e:
+            if not tries:
+                raise
+            print(f"[{_now()}] a query failed, and is asked again: {e.stderr.strip()}", flush=True)
+            time.sleep(POLL_S)
+            continue
+        return [line.split("\t") for line in out.splitlines() if line]
 
 
 def _id(value: str) -> str:
     if not value.replace("_", "").isalnum():
         raise SystemExit(f"not an id: {value!r}")
     return value
+
+
+def _name(value: str) -> str:
+    """A project's id, which may hold a hyphen."""
+    if not re.fullmatch(r"[\w-]+", value):
+        raise SystemExit(f"not a project id: {value!r}")
+    return value
+
+
+@functools.cache
+def project_of(cycle_id: str) -> str:
+    [[project]] = _psql(f"select project_id from cycle_registry where cycle_id = '{_id(cycle_id)}'")
+    return project
 
 
 @dataclass(frozen=True)
@@ -202,6 +222,35 @@ def _started_at(run_id: str) -> str:
     return at
 
 
+def started_at(campaign_id: str) -> datetime | None:
+    """When the campaign's start was committed, or ``None`` while it hasn't been."""
+    rows = _psql(
+        "select extract(epoch from min(committed_at)) from campaign_control_log where "
+        f"campaign_id = '{_id(campaign_id)}' and operation = 'start' and outcome = 'applied' "
+        "having count(*) > 0"
+    )
+    return datetime.fromtimestamp(float(rows[0][0]), UTC) if rows else None
+
+
+def next_campaign(project_id: str, since: datetime) -> str | None:
+    """The first campaign of the project created since then, or ``None``."""
+    rows = _psql(
+        f"select campaign_id from campaigns where project_id = '{_name(project_id)}' "
+        f"and created_at >= to_timestamp({since.timestamp()}) order by created_at limit 1"
+    )
+    return rows[0][0] if rows else None
+
+
+def finished_tasks(runs: Sequence[str]) -> set[str]:
+    """The tasks these runs' checkpoints hold as finished."""
+    ids = ", ".join(f"'{_id(r)}'" for r in runs)
+    rows = _psql(
+        "select distinct jsonb_array_elements_text(completed_task_ids) from run_checkpoints "
+        f"where run_id in ({ids})"
+    )
+    return {r[0] for r in rows}
+
+
 def _logs(container: str, since: str) -> str:
     out = subprocess.run(
         ["docker", "logs", "--since", since, container], capture_output=True, text=True
@@ -209,9 +258,10 @@ def _logs(container: str, since: str) -> str:
     return out.stdout + out.stderr
 
 
-def dispatched(log: str, task_type: str) -> list[str]:
-    """The ids the runtime dispatched ``task_type`` under, in order (its ``Dispatched task`` line)."""
-    return [m[1] for m in _DISPATCHED.finditer(log) if m[2] == task_type]
+def dispatched(log: str, task_type: str | None = None) -> list[str]:
+    """The ids the runtime dispatched ``task_type`` under, in order (its ``Dispatched task`` line),
+    or every task's."""
+    return [m[1] for m in _DISPATCHED.finditer(log) if task_type in (None, m[2])]
 
 
 def replayed(log: str) -> list[str]:
@@ -238,7 +288,7 @@ def open_flow_runs(runs: Sequence[tuple[str, str, str, str]]) -> dict[str, list[
     async def read() -> dict[str, list[str]]:
         tracker = PrefectWorkflowTracker(PREFECT_API, headers=headers)
         return {
-            r: await tracker.find_active_flow_run_ids([flow_run_name(PROJECT, c, r)])
+            r: await tracker.find_active_flow_run_ids([flow_run_name(project_of(c), c, r)])
             for c, r, _w, _s in runs
         }
 
@@ -407,6 +457,28 @@ def queued_successor_verdict(
     return out
 
 
+def interrupted_work_verdict(
+    ended: Mapping[str, str],
+    finished_before: set[str],
+    asked_after: Sequence[str],
+    images: Mapping[str, tuple[str, str]],
+    unhealthy: Sequence[str],
+) -> list[str]:
+    """What a restart of the runtime and the squad together may not cost: an interrupted run that
+    doesn't complete, or a finished task asked for again. ``images`` is each service's image before
+    and after: another one means that a deploy fell into the reading."""
+    return [
+        *(f"{run} ended {status}" for run, status in ended.items() if status != "completed"),
+        *(
+            f"{t} had finished, and was asked for again"
+            for t in dict.fromkeys(asked_after)
+            if t in finished_before
+        ),
+        *(f"{s} changed its image" for s, (was, now) in images.items() if was != now),
+        *(f"{s} isn't healthy after the restart" for s in unhealthy),
+    ]
+
+
 def reattach_verdict(in_flight: Sequence[str], taken_up: Sequence[str]) -> list[str]:
     """#1922: every run in flight at the restart is executed again after it."""
     return [f"{run}: not taken up after the restart" for run in in_flight if run not in taken_up]
@@ -541,13 +613,15 @@ def _now() -> str:
     return f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}"
 
 
-def wait_for(predicate: Callable[[], bool], what: str, timeout_s: int = 4 * 3600) -> None:
+def wait_for[T](reading: Callable[[], T], what: str, timeout_s: int = 4 * 3600) -> T:
+    """The first reading that holds something, so that a caller acts on what it waited for."""
     deadline = time.monotonic() + timeout_s
-    while not predicate():
+    while not (read := reading()):
         if time.monotonic() > deadline:
             raise SystemExit(f"timed out waiting for {what}")
         time.sleep(POLL_S)
     print(f"[{_now()}] {what}", flush=True)
+    return read
 
 
 def _healthy() -> None:
@@ -570,6 +644,48 @@ def restart_runtime() -> str:
     subprocess.run(["docker", "restart", RUNTIME], check=True, capture_output=True)
     _healthy()
     return since
+
+
+def restart_deploy() -> str:
+    """The runtime and the six agents, restarted at once. Each container's restart is the Docker
+    daemon's own, so this process can die here without leaving one of them down."""
+    since = _now()
+    going = [
+        subprocess.Popen(["docker", "restart", f"squadops-{s}"], stdout=subprocess.DEVNULL)
+        for s in DEPLOY_SERVICES
+    ]
+    if any([p.wait() for p in going]):
+        raise SystemExit("docker restart failed: read `docker ps` before anything else")
+    _healthy()
+    return since
+
+
+def _unhealthy(services: Sequence[str], timeout_s: int = 300) -> list[str]:
+    """The services Docker doesn't call healthy within the time."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        said = {
+            s: subprocess.run(
+                ["docker", "inspect", "-f", "{{.State.Health.Status}}", f"squadops-{s}"],
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            for s in services
+        }
+        sick = [s for s, state in said.items() if state != "healthy"]
+        if not sick or time.monotonic() > deadline:
+            return sick
+        time.sleep(POLL_S)
+
+
+def _ended(campaign_id: str, runs: Sequence[str], timeout_s: int = 3 * 3600) -> dict[str, str]:
+    """How each run ended, or the status it still had when the time was up."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        held = {r: st for _c, r, _w, st in runs_of(campaign_id) if r in runs}
+        if _TERMINAL.issuperset(held.values()) or time.monotonic() > deadline:
+            return held
+        time.sleep(POLL_S)
 
 
 def kill_runtime[T](read_at_kill: Callable[[], T]) -> tuple[str, T]:
@@ -694,6 +810,61 @@ def restart_at(campaign_id: str, state: str) -> Verdict:
     return verdict.fail(proposal_answered_once(before, after, from_store))
 
 
+def restart_squad(campaign_id: str, hours: tuple[float, float]) -> Verdict:
+    """The runtime and the squad's agents restarted at once, while a run is going, at a moment drawn
+    between two hours of the campaign. Nobody is told it: it is printed once the restart is made.
+
+    A campaign that ends before its moment was never interrupted, and the record says so."""
+    begun = wait_for(lambda: started_at(campaign_id), "the campaign started", _ARMED_S)
+    drawn = random.SystemRandom().uniform(*hours)
+    due = begun + timedelta(hours=drawn)
+
+    def moment() -> tuple[str, list[str]] | None:
+        state, running = campaign_state(campaign_id)[0], _running(campaign_id)
+        if state == "completed" or (running and datetime.now(UTC) >= due):
+            return state, running
+        return None
+
+    state, going = wait_for(moment, "the moment came, or the campaign ended", _ARMED_S)
+    facts = {
+        "campaign_started": f"{begun:%Y-%m-%dT%H:%M:%SZ}",
+        "between_hours": list(hours),
+        "drawn_hour": round(drawn, 3),
+    }
+    if state == "completed":
+        why = "the campaign ended before the moment drawn, so nothing was interrupted"
+        return Verdict("restart-squad", False, facts, [why])
+    asked_before = dispatched(_logs(RUNTIME, min(_started_at(r) for r in going)))
+    finished = finished_tasks(going)
+    images = {s: image_id(s) for s in DEPLOY_SERVICES}
+    verdict = _restarted(campaign_id, "restart-squad", restart_deploy)
+    interrupted = verdict.facts["in_flight"]
+    if not interrupted:
+        verdict.fail(["no run was going any more when the restart was made"])
+    unhealthy = _unhealthy(DEPLOY_SERVICES)
+    ended = _ended(campaign_id, interrupted)
+    asked_after = dispatched(_logs(RUNTIME, verdict.facts["injected_at"]))
+    verdict.facts |= facts | {
+        "ended": ended,
+        "ended_seen_at": _now(),
+        "finished_before": len(finished),
+        "in_flight_tasks": [t for t in dict.fromkeys(asked_after) if t in asked_before],
+        "state_at_the_end": campaign_state(campaign_id)[0],
+    }
+    verdict.fail(
+        interrupted_work_verdict(
+            ended,
+            finished,
+            asked_after,
+            {s: (was, image_id(s)) for s, was in images.items()},
+            unhealthy,
+        )
+    )
+    # A cycle heard twice shows once its run has ended, which is after the restart's own reading.
+    twice = decided_once(control_log(campaign_id), cycles_per_launch(campaign_id))
+    return verdict.fail([f for f in twice if f not in verdict.failures])
+
+
 def restart_paused(campaign_id: str) -> Verdict:
     reason = "#1803 diagnostic: a restart while paused"
     squadops("campaigns", "pause", campaign_id, "--reason", reason)
@@ -710,7 +881,15 @@ def restart_paused(campaign_id: str) -> Verdict:
 
 def _change_request(cycle_id: str, run_id: str, folder: Path) -> Path:
     listed = squadops(
-        "--json", "artifacts", "list", "--project", PROJECT, "--cycle", cycle_id, "--run", run_id
+        "--json",
+        "artifacts",
+        "list",
+        "--project",
+        project_of(cycle_id),
+        "--cycle",
+        cycle_id,
+        "--run",
+        run_id,
     )
     [art] = [
         a["artifact_id"]
@@ -741,7 +920,7 @@ def _rule(
         base = [
             "runs",
             "gate",
-            PROJECT,
+            project_of(cycle_id),
             cycle_id,
             run_id,
             "progress_increment_ruling",
@@ -1019,6 +1198,23 @@ def _declared_models() -> set[str]:
     return {m["model"] for m in json.loads(rows[0][0])} if rows else set()
 
 
+def _hours(text: str) -> tuple[float, float]:
+    """``1-6``: from the end of the first hour to the end of the sixth."""
+    said = re.fullmatch(r"(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)", text)
+    if not said or float(said[1]) > float(said[2]):
+        raise argparse.ArgumentTypeError(f"not two hours of a campaign, such as 1-6: {text!r}")
+    return float(said[1]), float(said[2])
+
+
+def _named(campaign: str) -> str:
+    """The campaign's id. ``next:<project>`` waits for the first one that project creates from now."""
+    if not campaign.startswith(NEXT):
+        return _id(campaign)
+    project, since = _name(campaign.removeprefix(NEXT)), datetime.now(UTC)
+    print(f"[{_now()}] armed for the next campaign of {project}", flush=True)
+    return _id(wait_for(lambda: next_campaign(project, since), "its campaign exists", _ARMED_S))
+
+
 def _diagnostic(spec: str, foreign_model: str | None) -> Callable[[str], Verdict]:
     if spec in HOLDS_THE_BOX:
         if not foreign_model:
@@ -1031,6 +1227,9 @@ def _diagnostic(spec: str, foreign_model: str | None) -> Callable[[str], Verdict
         if state not in {s.value for s in CampaignState} - {"draft", "completed"}:
             raise argparse.ArgumentTypeError(f"not a state a campaign restarts in: {state}")
         return lambda campaign_id: restart_at(campaign_id, state)
+    if spec.startswith("restart-squad:"):
+        hours = _hours(spec.removeprefix("restart-squad:"))
+        return lambda campaign_id: restart_squad(campaign_id, hours)
     if spec not in DIAGNOSTICS:
         raise argparse.ArgumentTypeError(f"not a diagnostic: {spec}")
     return DIAGNOSTICS[spec]
@@ -1038,11 +1237,11 @@ def _diagnostic(spec: str, foreign_model: str | None) -> Callable[[str], Verdict
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("campaign_id", type=_id)
+    parser.add_argument("campaign_id", help=f"its id, or {NEXT}<project>: the next one it creates")
     parser.add_argument(
         "diagnostics",
         nargs="+",
-        help=f"in order: restart-at:<state>, {', '.join(DIAGNOSTICS)}",
+        help=f"in order: restart-at:<state>, restart-squad:<from>-<to>, {', '.join(DIAGNOSTICS)}",
     )
     parser.add_argument(
         "--foreign-model",
@@ -1059,10 +1258,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{args.foreign_model} is declared by the active deploy record: resident, it leaves the "
             "box quiet, so it cannot hold it (#2676)"
         )
-    failed = 0
+    failed, campaign_id = 0, _named(args.campaign_id)
     for run in runs:
-        verdict = run(args.campaign_id)
-        _record(args.campaign_id, verdict)
+        verdict = run(campaign_id)
+        _record(campaign_id, verdict)
         failed += not verdict.passed
     return 1 if failed else 0
 

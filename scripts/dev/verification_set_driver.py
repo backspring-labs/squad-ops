@@ -4889,11 +4889,12 @@ def texture_from_logs(logs: list[str]) -> dict:
             _fact(line, "correction_repair_locus:") for line in logs if "qa_owned_routed" in line
         ],
         # Every own_artifact locus, whichever branch decided it. L7 asks whether an own-frame
-        # failure reached the qa repair; `qa_owned_routed` is ONE of five branches that route
-        # it there (#1130, #1581's unanimity, #970's re-fill, the absent-anchor rule, #1054's
-        # dispute), and reading only that literal marker made a routing that worked read as a
-        # routing that did not. Deploy A's `cyc_464625db7c2b` routed through unanimity and L7
-        # read NO on a held invariant. Same family as #1616 — read the mechanism, not a token.
+        # failure reached the qa repair; `qa_owned_routed` is ONE of the branches that route it
+        # there (#1130, #970's re-fill, the absent-anchor rule, #1581's unanimity until #3488 and
+        # the analysis's own answer since), and reading only that literal marker made a routing
+        # that worked read as a routing that did not. Deploy A's `cyc_464625db7c2b` routed through
+        # unanimity and L7 read NO on a held invariant. Same family as #1616 — read the mechanism,
+        # not a token.
         "own_artifact_locus": [
             _fact(line, "correction_repair_locus:")
             for line in logs

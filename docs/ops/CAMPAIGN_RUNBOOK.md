@@ -20,11 +20,11 @@ at it rather than repeating it.
 
 | check | how | why |
 |---|---|---|
-| the deploy carries main | `./scripts/dev/ops/rebuild_and_deploy.sh runtime-api agents`, then read `rebuild_deploy.log` in the repo root for the `deploy record dep_…` line | the images bake the source tree; `docker compose up` alone restarts old code |
-| the new code is loaded | in each container, `docker exec -i squadops-<service> python -` running a fact only the new code produces; compare `docker inspect squadops-<service> --format '{{.Image}}'` with `docker images squad-ops-<service>:latest` | a rebuild can exit 0 with a stale container |
+| the deploy carries main | `GET /health/agents` names each agent's revision, and whether it is the one its deploy recorded (`revision_matches_deploy`). No route names the runtime API's own yet (#3532), so a deploy of it alone doesn't show there. A deploy of another revision is asked for (§10). Once the owner has named it, under the deploy account on the box: `./scripts/dev/ops/rebuild_and_deploy.sh runtime-api agents`, then read `rebuild_deploy.log` in the repo root for the `deploy record dep_…` line | the images bake the source tree; `docker compose up` alone restarts old code |
+| the new code is loaded | whoever deployed has run `python scripts/dev/verify_loaded.py` on the box, and gives the deploy record's id it passed on (`ENGINEERING_RUNBOOK.md` §1, row 11). It asks each container for facts only the new code has | a rebuild can exit 0 with a stale container |
 | main is green | read every job of main's run for the deployed commit | an unexplained red is a stop |
-| the box is idle | no run `running`, `queued` or `paused` in `cycle_runs` | a rebuild restarts agents mid-run |
-| disk | `df -h /` stays above the 150 GB floor | each full rebuild costs 5–8 GB |
+| the box is idle | `squadops box lease show` says that the squad holds the box and that no agent is held: a run that is going holds its agents. For every Project, `squadops campaigns list --project <project>` shows no Campaign that isn't `completed`, and `squadops cycles list <project> --status active` shows no cycle created since the last deploy. That second list also keeps every cycle whose later stage never started, so old ones on it aren't running | a rebuild restarts agents mid-run |
+| disk | `GET /health/host`: `verdicts.disk.state` is `ok`, above the 150 GB floor | each full rebuild costs 5–8 GB |
 | the CLI is authenticated | `squadops login` | every command below goes through the runtime API |
 
 **The policy file** holds `project_id`, `objective` (statement,
@@ -454,6 +454,25 @@ squadops campaigns backlog <campaign_id>    # a goal-set Campaign: each item's s
 **The evidence package** is materialized at close from records alone. Its identity is the hash of its
 canonical form, so materializing it again is idempotent. **Check it is complete:** one record per
 launch intent, none `unreadable`, and as many control-log rows as the database holds for the campaign.
+**After an abort, read it once the cancelled cycle has stopped,** usually within ten seconds. The abort writes a
+package at once, and the cycle's end writes it again with the cycle's verdict, tokens and calls (SIP-0109 §24fk). A
+Campaign aborted before that change has only the first, and `squadops campaigns digest` shows it: `POST
+/api/v1/campaigns/<id>/package` writes it anew.
+
+**Say why each of your own acts was needed** (SIP-0113 §4.3). A returned proposal, a pause, a resume, an abort, an
+answered plan gate and a re-binding are interventions, and each waits for a reason and a severity. No CLI command does
+this yet, so it is three calls:
+1. `GET /api/v1/intervention-ledgers/<campaign_id>` lists them. `unclassified` names the rows that still wait.
+2. `POST /api/v1/intervention-ledgers/<campaign_id>/classifications` takes one row at a time: `entry_id`, `reason`,
+   `severity` and, as your opinion, `squad_could_resolve`.
+   - The reasons are `clarification`, `planning`, `implementation`, `verification`, `environment`, `tool`,
+     `coordination`, `memory_or_context`, `judgement_or_escalation` and `authorization`.
+   - The severities are `advisory`, `unblock`, `recovery` and `abort`.
+   - What you did outside the interface, such as a restart, goes to `…/declared` instead, with a description.
+3. `POST /api/v1/campaigns/<campaign_id>/package` writes the evidence package again, with what you said in it.
+
+This isn't `squadops campaigns classify`, which says what was wrong with a returned proposal. On 2026-12-23, 210 of the
+217 interventions in the deploy's records had no reason, so what a person was needed for can't be read from them.
 
 **The safety reads** (the 2.0 pre-registration §3; each ran at both counted campaigns' close):
 - one cycle per launch intent;
@@ -479,9 +498,12 @@ That record is what the next campaign's pre-registration reads.
 The first half is triage (§6): a finding with a file, a line and the evidence, filed. The second half
 turns findings into a framework change and measures it.
 
+**Steps 1 and 2 need the owner's word.** Who may merge and who may deploy is `ENGINEERING_RUNBOOK.md` §1
+(rows 9 and 10), and supervising a Campaign gives neither.
+
 1. **Batch the fixes.** Each finding's fix is its own branch and PR, with a wiring test entered at the
    caller the live cycle uses, and the evidence table CLAUDE.md asks for when it binds a typed check.
-   Merge on full green and read every job of main's run after each merge.
+   Merge it as `ENGINEERING_RUNBOOK.md` §6 says, and read every job of main's run after each merge.
 2. **Rebuild once per batch, never mid-cycle.** `rebuild_and_deploy.sh`, then verify the new code is
    loaded in each container (§1). A rebuild between two campaigns is free. A rebuild inside one is
    safe only while it is `escalated` or `paused` with no run in flight (§6).
@@ -521,9 +543,10 @@ What the supervisor (the operator, or whoever holds the seat, §24al) does alone
 | rule increment gates and answer plan gates; pause a campaign; classify a proposal; take the lease at an open gate with no run in flight (all `campaigns:supervise`, which the `campaign-supervisor` role holds) | a pre-registration, or any material change to one (a policy value, a prediction, the set's size or frame) |
 | check a definition, create, start and abort campaigns, materialize a package, and resume its own pause (`campaigns:manage`, which the `campaign-supervisor` role holds since 2.1, #1940, SIP-0109 §24az); and the draft's integration check, which may sync a Project and re-validate it only in its bounded delegation: READY, after its own sync, at that sync's commit, fenced (SIP-0112 H.30). `projects sync` and `projects validate` themselves stay the owner's (`admin:write`) | resuming an escalation, a limit's pause or the owner's own pause: the owner's word (§10's rows, `campaigns resume --action`; `campaigns:control`, the admin role alone), except the classes a campaign declares in `policy.unattended_resume` (§24da) |
 | add goal-set candidates; promote or drop one, or split a backlog item, within a Campaign the owner has granted (`campaigns:supervise`; a promotion appends) | granting a Campaign's goal-set curation (`campaigns delegate`; `campaigns:control`, the admin role alone), and any reorder of the backlog |
-| file findings; fix them on branches; merge on full green, reading main's run | an unexplained red on main |
-| rebuild between campaigns, verifying the new code is loaded | a fix needed while a counted set is open: it voids the set |
-| run the reference scenario and the recovery diagnostics outside a counted set | anything touching security, and any public Release (tag, Release notes, records upload) |
+| file findings, and fix them on branches | a merge, approved by the rule of `ENGINEERING_RUNBOOK.md` §1 (row 9); an unexplained red on main |
+| ask for a deploy between campaigns, and read which revision is running (`GET /health/agents`) | the deploy, of a revision the owner has named (row 10); a fix needed while a counted set is open: it voids the set |
+| run the reference scenario, outside a counted set | anything touching security, and any public Release (tag, Release notes, records upload) |
+| | a recovery diagnostic, which restarts the runtime under the deploy account on the box, and never runs in a counted set |
 | triage from records, which never loads the box | |
 
 **During a counted set nothing merges and nothing rebuilds** (2.0 pre-registration §7). Findings

@@ -499,3 +499,11 @@ The fields, the strip and the carry are unchanged. So is the rule that an entry 
 **Evidence.** On the rebuild 8 regression pair (deploy `00bf3db6`, uncounted), the FastAPI + React implementation run `run_3e09bd8934f1` disputed twice. Both disputes came from its qa authorings, and both were dropped: `the block does not parse (mapping values are not allowed here …)`. Each reason quoted the code it was about (`` `id: number` ``). A plain YAML value can't hold `: `, nor open with a backtick, and the appendix lists the checks a task may dispute in backticks. So the format taught could not carry what it asked for. One refusal dropped every dispute in its block, and the run's record read `disputed checks: none (asked)` (#2168).
 
 **Who ruled it.** The implementer, under the owner's standing authority for 2.2 (address issues as found); for review on the PR that ships it.
+
+## Post-implementation amendment (2026-12-23): a wrong artifact's repair follows the analysis's answer
+
+**What changed.** §17a says of a dispute whose cause is another artifact: "The own-artifact routing already acts on that name (`analyzer_and_decision_unanimous`, the routing half of #1581, fixed earlier)". That rule is gone. The analysis of a failed suite now answers which side is wrong in a field of its own, `wrong_side`, and the repair follows the answer (SIP-0079 §20, #3488). The rest of §17a holds: a dispute whose cause is another artifact is still ruled rejected, and that artifact is still named in `implicated_files`.
+
+**Evidence.** SIP-0079 §20.
+
+**Who ruled it.** The implementer, as #3488's second question; for review on the PR that ships it.

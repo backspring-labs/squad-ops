@@ -17,6 +17,11 @@ reads that, so every rebuild and restart puts the model clients on the recorded 
 
 Nobody edits `COMPOSE_FILE` for this by hand. The switch writes it.
 
+**Without the deploy account's rights on the box** (its container engine, and its home directory), `GET /health/host` says
+which engine answers and the model it has loaded (`engines`), and whether the memory is above its floor
+(`verdicts.memory`). Every command on this page needs those rights. Whoever doesn't have them asks for the command, with
+that reading.
+
 ## Switching
 
 ```bash

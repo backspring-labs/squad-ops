@@ -8,10 +8,13 @@ from __future__ import annotations
 import importlib.util
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
+
+from squadops.cycles.naming import flow_run_name
 
 _SPEC = importlib.util.spec_from_file_location(
     "campaign_recovery_diagnostics",
@@ -127,7 +130,14 @@ def test_an_abort_followed_by_a_launch_fails():
 
 
 @pytest.mark.parametrize(
-    "spec", ["restart-pasued", "restart-at:awaiting-ruling", "restart-at:completed"]
+    "spec",
+    [
+        "restart-pasued",
+        "restart-at:awaiting-ruling",
+        "restart-at:completed",
+        "restart-squad:6-1",
+        "restart-squad:tonight",
+    ],
 )
 def test_a_mistyped_sequence_is_refused_before_the_first_injection(spec, monkeypatch):
     """Bug caught: a typo found only when the sequence reaches it, after earlier diagnostics
@@ -378,13 +388,19 @@ def test_flow_runs_prefect_would_not_show_are_unread_rather_than_none(status, re
         return httpx.Response(status, request=httpx.Request("GET", url))
 
     async def found(self, names):
+        asked.extend(names)
         return ["fr_1"]
 
+    asked: list[str] = []
     monkeypatch.setattr(diag, "prefect_key", lambda: "k1")
+    monkeypatch.setattr(diag, "project_of", lambda cycle_id: "a-shelf")
     monkeypatch.setattr(httpx, "get", get)
     monkeypatch.setattr(PrefectWorkflowTracker, "find_active_flow_run_ids", found)
 
     assert diag.open_flow_runs([("cyc_1", "run_a", "implementation", "completed")]) == read
+    # The flow runs are found by the campaign's own project: another's name finds none, and reads as
+    # none left open.
+    assert asked == ([flow_run_name("a-shelf", "cyc_1", "run_a")] if read else [])
     assert sent == [("http://localhost:4200/api/version", {"Authorization": "Bearer k1"})]
 
 
@@ -436,3 +452,219 @@ def test_a_run_the_box_refuses_is_retried_not_escalated(terminal, binding, launc
 
     assert verdict.failures == failures
     assert verdict.passed is (not failures)
+
+
+# ---- Exercise B's first interruption (#3540): at a drawn moment, with nobody there -------------
+
+
+class Night:
+    """A campaign on a clock that only the script's own waits move. ``runs`` says which run is going
+    in which hours, and how it ends; the campaign completes after the last."""
+
+    def __init__(self, monkeypatch, runs, *, drawn, checkpoint=(), asked=("t1", "t3")):
+        self.begun = self.now = datetime(2026, 12, 1, 22, 0, tzinfo=UTC)
+        self.runs, self.checkpoint, self.asked = runs, set(checkpoint), asked
+        self.restarted: list[float] = []
+        self.unhealthy: list[str] = []
+        self.log = [_row(1, "start", prior="draft", nxt="building")]
+        night = self
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return night.now
+
+        monkeypatch.setattr(diag, "datetime", Clock)
+        monkeypatch.setattr(diag.time, "sleep", self.pass_time)
+        monkeypatch.setattr(diag.time, "monotonic", lambda: self.now.timestamp())
+        monkeypatch.setattr(diag.random.SystemRandom, "uniform", lambda _self, a, b: drawn)
+        monkeypatch.setattr(diag, "started_at", lambda _c: self.begun)
+        monkeypatch.setattr(diag, "campaign_state", lambda _c: (self.state(), ""))
+        monkeypatch.setattr(diag, "runs_of", self.runs_of)
+        monkeypatch.setattr(diag, "control_log", lambda _c: self.log)
+        monkeypatch.setattr(diag, "cycles_per_launch", lambda _c: {})
+        monkeypatch.setattr(diag, "finished_tasks", lambda _runs: self.checkpoint)
+        monkeypatch.setattr(diag, "_started_at", lambda _r: "since the run began")
+        monkeypatch.setattr(diag, "_logs", self.logs)
+        monkeypatch.setattr(diag, "image_id", lambda s: f"image of {s}")
+        monkeypatch.setattr(diag, "restart_deploy", self.restart)
+        monkeypatch.setattr(diag, "_unhealthy", lambda services: self.unhealthy)
+        monkeypatch.setattr(diag, "_record", lambda _c, verdict: self.verdicts.append(verdict))
+        self.verdicts: list = []
+
+    def pass_time(self, seconds):
+        self.now += timedelta(seconds=seconds)
+
+    def hour(self):
+        return (self.now - self.begun).total_seconds() / 3600
+
+    def state(self):
+        return "completed" if self.hour() >= max(r[2] for r in self.runs) else "building"
+
+    def runs_of(self, _campaign):
+        held = [(f"cyc_{i}", *run) for i, run in enumerate(self.runs) if run[1] <= self.hour()]
+        return [
+            (cycle, run, "implementation", "running" if self.hour() < until else end)
+            for cycle, run, _since, until, end in held
+        ]
+
+    def restart(self):
+        self.restarted.append(self.hour())
+        return "the restart"
+
+    def logs(self, _container, since):
+        going = "".join(f"Executing run {r[0]} \n" for r in self.runs)
+        asked = ("t1", "t2", "t3") if since == "since the run began" else self.asked
+        return going + "".join(_DISPATCH.format(id=t, type="qa.test") for t in asked)
+
+    def read(self):
+        code = diag.main(["cmp_1", "restart-squad:1-6"])
+        [verdict] = self.verdicts
+        return code, verdict
+
+
+def test_the_squad_is_restarted_once_at_the_first_run_going_after_the_drawn_moment(monkeypatch):
+    """Entered at ``main``. Bug caught: a restart at the drawn moment itself, when the campaign waits
+    for a ruling and there is nothing to interrupt."""
+    runs = [("run_a", 0, 2, "completed"), ("run_b", 2.5, 4, "completed")]
+    night = Night(monkeypatch, runs, drawn=2.2, checkpoint={"t2"})
+
+    code, verdict = night.read()
+
+    assert (code, verdict.failures) == (0, [])
+    [at] = night.restarted
+    assert 2.5 <= at < 2.51
+    assert verdict.facts["drawn_hour"] == 2.2
+    assert verdict.facts["ended"] == {"run_b": "completed"}
+    assert verdict.facts["in_flight_tasks"] == ["t1", "t3"]
+
+
+def test_the_moment_isnt_printed_before_it_has_come(monkeypatch, capsys):
+    """Bug caught: a log that says when, beside a supervisor that is being read."""
+    night = Night(monkeypatch, [("run_a", 0, 4, "completed")], drawn=3.25)
+    said_before: list[str] = []
+    monkeypatch.setattr(
+        diag, "restart_deploy", lambda: said_before.append(capsys.readouterr().out) or "then"
+    )
+
+    night.read()
+
+    assert said_before[0].splitlines() == [
+        "[2026-12-01T22:00:00Z] the campaign started",
+        "[2026-12-02T01:15:00Z] the moment came, or the campaign ended",
+    ]
+
+
+def test_a_campaign_that_ends_before_its_moment_was_never_interrupted(monkeypatch):
+    """Bug caught: an exercise that passes on a restart that never happened, or a script that waits
+    on for a campaign that is over."""
+    night = Night(monkeypatch, [("run_a", 0, 3, "completed")], drawn=4.0)
+
+    code, verdict = night.read()
+
+    assert (code, night.restarted) == (1, [])
+    assert verdict.failures == [
+        "the campaign ended before the moment drawn, so nothing was interrupted"
+    ]
+    assert verdict.facts["drawn_hour"] == 4.0
+
+
+@pytest.mark.parametrize(
+    ("end", "finished", "unhealthy", "failures"),
+    [
+        ("failed", {"t2"}, [], ["run_a ended failed"]),
+        ("completed", {"t1", "t2"}, [], ["t1 had finished, and was asked for again"]),
+        ("completed", {"t2"}, ["neo"], ["neo isn't healthy after the restart"]),
+    ],
+    ids=["the run is lost", "finished work done twice", "an agent stays down"],
+)
+def test_what_the_restart_cost_fails_it(end, finished, unhealthy, failures, monkeypatch):
+    night = Night(monkeypatch, [("run_a", 0, 4, end)], drawn=1.5, checkpoint=finished)
+    night.unhealthy = unhealthy
+
+    code, verdict = night.read()
+
+    assert (code, verdict.failures) == (1, failures)
+
+
+def test_a_run_that_never_ends_is_recorded_as_it_was_left(monkeypatch):
+    """Bug caught: a wait whose end is an exit, so the one failure worth reading leaves no record."""
+    night = Night(monkeypatch, [("run_a", 0, 30, "completed")], drawn=1.5)
+
+    _code, verdict = night.read()
+
+    assert verdict.failures == ["run_a ended running"]
+    assert 4.5 <= night.hour() < 5
+
+
+def test_the_script_is_armed_before_its_campaign_exists(monkeypatch):
+    """Bug caught: a campaign of the same project that was there already taken for the window's."""
+    asked = []
+
+    def query(sql, *_):
+        asked.append(sql)
+        return [["cmp_2"]] if len(asked) == 3 else []
+
+    monkeypatch.setattr(diag, "_psql", query)
+    monkeypatch.setattr(diag.time, "sleep", lambda _s: None)
+    before = datetime.now(UTC).timestamp()
+
+    assert diag._named("next:a-shelf") == "cmp_2"
+
+    [since] = {float(q.split("to_timestamp(")[1].split(")")[0]) for q in asked}
+    assert since >= before and "project_id = 'a-shelf'" in asked[0]
+    with pytest.raises(SystemExit):
+        diag._named("next:a shelf'; --")
+
+
+@pytest.mark.parametrize(("failures", "answered"), [(2, True), (5, False)])
+def test_a_query_that_fails_is_asked_again(failures, answered, monkeypatch):
+    """Bug caught: one failed call hours into the wait, and a window in which nothing was
+    interrupted (2026-12-23, the same shape in ``safe_merge.sh``)."""
+    calls = []
+
+    def run(command, **_):
+        calls.append(command)
+        if len(calls) <= failures:
+            raise subprocess.CalledProcessError(1, command, stderr="the daemon is busy")
+        return subprocess.CompletedProcess(command, 0, "a\tb\n", "")
+
+    monkeypatch.setattr(diag.subprocess, "run", run)
+    monkeypatch.setattr(diag.time, "sleep", lambda _s: None)
+
+    if answered:
+        assert diag._psql("select 1") == [["a", "b"]]
+    else:
+        with pytest.raises(subprocess.CalledProcessError):
+            diag._psql("select 1")
+    assert len(calls) == min(failures + 1, 5)
+
+
+@pytest.mark.parametrize("broken", [None, "squadops-eve"])
+def test_every_container_is_restarted_by_a_call_of_its_own(broken, monkeypatch):
+    """Bug caught: one call for all seven, which takes them in turn: the runtime is back, and has
+    asked for the work again, before the last agent goes down. A refused one stops the script."""
+    going = []
+
+    class Restart:
+        def __init__(self, command, **_):
+            self.container = command[-1]
+            going.append(command)
+
+        def wait(self):
+            assert len(going) == 7, "waited on one before the others were asked"
+            return int(self.container == broken)
+
+    monkeypatch.setattr(diag.subprocess, "Popen", Restart)
+    monkeypatch.setattr(diag, "_healthy", lambda: None)
+
+    if broken:
+        with pytest.raises(SystemExit):
+            diag.restart_deploy()
+    else:
+        diag.restart_deploy()
+
+    assert {c[-1] for c in going} == {
+        f"squadops-{s}" for s in ("runtime-api", "max", "neo", "nat", "bob", "eve", "data")
+    }
+    assert all(c[:2] == ["docker", "restart"] and len(c) == 3 for c in going)

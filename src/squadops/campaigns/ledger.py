@@ -2,7 +2,8 @@
 
 One entry per proposal version: the change request as it was submitted to the increment gate,
 the ruling on it with its reason and who ruled, the outcome of the cycles that carried it, and the
-supervisor's classification of what went wrong.
+classification of what went wrong: the one a returning ruling carries (§24bi), or the supervisor's
+later reading of the version.
 
 #2578 part 4: an increment spans its cycle, then any repair or retry of it, and the entry lists
 each one with the row that decided it. A continuation is attached by its own launch's binding (the
@@ -51,7 +52,8 @@ class LedgerEntry:
     #: #2578 part 4: each cycle that carried this version, in launch order: its id, its kind
     #: (``increment``, then ``repair`` or ``retry``) and, once decided, the deciding row's fields.
     cycles: tuple[dict, ...] = ()
-    #: The supervisor's latest classification of this version, with its reason and who.
+    #: The latest classification of this version, with its reason and who: its ruling's, or a later
+    #: ``classify``.
     classification: dict | None = None
     #: A goal-set Campaign's version: the item it serves and the revision it is bound to (§24cy).
     backlog_item: str | None = None
@@ -97,6 +99,9 @@ def ledger(log: list[ControlLogEntry], launches: Iterable[LaunchIntent] = ()) ->
                     "actor_role": e.actor_role,
                     "at": e.committed_at.isoformat(),
                 }
+                entries[key]["classification"] = _classified(e) or entries[key].get(
+                    "classification"
+                )
         elif e.operation == ControlOperation.DECIDE and "row" in b:
             # A cycle's end decides for its version, and the last cycle's decision is the
             # version's outcome. A calibration record's decision (§24cc) names no cycle, and no
@@ -111,15 +116,24 @@ def ledger(log: list[ControlLogEntry], launches: Iterable[LaunchIntent] = ()) ->
         elif e.operation == ControlOperation.CLASSIFY:
             key = (b["proposal_id"], b["version"])
             if key in entries:
-                entries[key]["classification"] = {
-                    "classification": b["classification"],
-                    "reason": e.reason,
-                    "actor": e.actor,
-                    "at": e.committed_at.isoformat(),
-                }
+                entries[key]["classification"] = _classified(e)
     return [
         LedgerEntry(**entry, cycles=tuple(cycles.get(key, ()))) for key, entry in entries.items()
     ]
+
+
+def _classified(e: ControlLogEntry) -> dict | None:
+    """The class a ruling's or a ``classify`` row gives its version, or ``None``: an approval names
+    nothing wrong. The reason is the row's own; for ``unclassified`` it is the rationale, why no
+    class fits (§24bi)."""
+    if not e.binding.get("classification"):
+        return None
+    return {
+        "classification": e.binding["classification"],
+        "reason": e.binding.get("classification_rationale") or e.reason,
+        "actor": e.actor,
+        "at": e.committed_at.isoformat(),
+    }
 
 
 def _carrying_cycles(

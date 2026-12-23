@@ -1,11 +1,12 @@
 """``squadops box lease``: the operator's lease on the box, outside every campaign (SIP-0109
 §24dw; #2287), over ``/api/v1/box/lease``.
 
-``show`` reads who holds the box and the operator lease's latest rows, so an operator checks it
-is free before starting. ``acquire`` takes it for at most an hour (``--for 30m``), refused while
-the supervisor or another operator holds it, a run is running or queued, or a campaign is live.
-``release`` gives it back, after the last request served on the box has finished. Each change
-sends an idempotency key, minted and printed when none is given, so a retry replays.
+``show`` reads who holds the box, the operator lease's latest rows and the agents held now, so an
+operator checks it is free before starting, and reads why a run waits. ``acquire`` takes it for at
+most an hour (``--for 30m``), refused while the supervisor or another operator holds it, a run is
+running or queued, or a campaign is live. ``release`` gives it back, after the last request served
+on the box has finished. Each change sends an idempotency key, minted and printed when none is
+given, so a retry replays.
 """
 
 from __future__ import annotations
@@ -57,9 +58,28 @@ def _holder_line(lease: dict | None) -> str:
     return f"{who} holds the box: {lease['held_by']}, until {lease['expires_at']}"
 
 
+def _agents_line(held: list[dict] | None) -> str:
+    if held is None:
+        return "this runtime doesn't say which agents are held"
+    if not held:
+        return "no agent is held"
+    return "1 agent is held" if len(held) == 1 else f"{len(held)} agents are held"
+
+
+def _held_row(lease: dict) -> list[str]:
+    run = lease["run"]
+    return [
+        lease["agent_id"],
+        f"{lease['owner_type']} {lease['owner_ref']}",
+        f"{run['project_id']} {run['cycle_id']}" if run else "",
+        run["status"] if run else "",
+        lease["acquired_at"],
+    ]
+
+
 @lease_app.command("show")
 def show(ctx: typer.Context):
-    """Who holds the box now, and the operator lease's latest rows."""
+    """Who holds the box now, the operator lease's latest rows, and which agents are held."""
     data = _call(ctx, "get", "/api/v1/box/lease")
     if _json(ctx):
         print_json(data)
@@ -78,6 +98,11 @@ def show(ctx: typer.Context):
     ]
     if rows:
         print_table(["Seq", "Change", "Outcome", "By", "At", "Why"], rows)
+    # A runtime from before #3536 has no such field.
+    held = data.get("focus_leases")
+    print_success(_agents_line(held))
+    if held:
+        print_table(["Agent", "Held by", "Cycle", "Run", "Since"], [_held_row(x) for x in held])
 
 
 @lease_app.command("acquire")

@@ -8,7 +8,10 @@ reads the floor, what restores it, and who removes what (#3581).
 | reader | what it says |
 |---|---|
 | `squadops doctor local-spark --check disk` | Fails under the floor, with the free space, the shortfall, and the size of each directory the profile names (`disk_floor.holders` in `config/profiles/bootstrap/local-spark.yaml`), largest first |
-| `GET /health/host` | `disk.state`: `ok` or `below_floor` |
+| `GET /health/host` | The free space (`host.disk_root_available_bytes`), and `verdicts.disk.state`: `ok` or `below_floor` |
+
+**Without the deploy account's rights on the box** (its container engine, and its home directory), only the second can be
+read. Whoever doesn't have them asks for the rest of this page, with that reading: what holds the space, and the reclaim.
 
 A Campaign's launch isn't refused under the floor. The floor is a margin, and a Campaign's own writes are small
 beside it. Run the doctor before a counted window and after a line's last deploy.

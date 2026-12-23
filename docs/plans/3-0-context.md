@@ -97,6 +97,10 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | #3689 | A skillset's declared prerequisites are never checked | With the Specialties pillar |
 | #3693 | A squad profile can name an agent that isn't deployed, and a cycle finds out by waiting | With the squad profiles pillar. SIP-0075 asked for the check, and it was never built |
 | #3699 | A product's page can't be read once its create requires another field, and no increment is accepted after it | With #2781, whose design clears it |
+| #3706 | Three unit tests depend on the machine they run on | Nothing. Offered for the ladder's second rung |
+| #3707 | Of the bootstrap's repair: an old test runner to remove, and two profiles that go on after a step fails | The first follows #3708. Of the two profiles, the MacBook lane has `dev-mac` and the Spark lane has `local-spark` |
+| #3708 | `CONTRIBUTING.md`'s setup steps don't give a working checkout, and three old guides' commands fail | Nothing. Offered for the ladder's first rung |
+| #3740 | Evaluating an increment installs the product again for every criterion: about nine seconds each, and an evaluation that needs the network a hundred times | Nothing. Recommended for after exercises B and C, since it changes how acceptance's evidence is made |
 
 ## 6. The SIPs' ledgers: every row still open
 
@@ -158,7 +162,7 @@ Each of these is written in a SIP, a ledger or a ruling, and is listed so that n
 ## 8. What 2.11 finishes itself
 
 These are the commissioning's own items, and none is inherited: #2760, #3491, #3526, #3532, #3533, #3534, #3535, #3536,
-#3538, #3539, #3540, #3541, #3543, #3544, #3545, #3547, #3549, #3554, #3578, #3601 and #3642. One that is still open at
+#3538, #3539, #3540, #3541, #3543, #3544, #3545, #3547, #3554, #3578, #3601 and #3642. One that is still open at
 the line's last cut goes on the handover record (#3544), with who accepted it.
 
 ## 9. The decisions that are the owner's

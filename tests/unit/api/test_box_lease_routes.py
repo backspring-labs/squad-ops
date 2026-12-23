@@ -5,6 +5,8 @@ sets it. Each test names the bug it catches."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
@@ -12,11 +14,14 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from adapters.auth.keycloak.authz_adapter import KeycloakAuthzAdapter
 from adapters.cycles.memory_campaign_registry import MemoryCampaignRegistry
+from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
 from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.box import router
 from squadops.auth.models import Role
 from squadops.campaigns.box import LeaseHolder
 from squadops.campaigns.models import CampaignState, CampaignTransition, ControlOperation
+from squadops.cycles.models import Cycle, Run, TaskFlowPolicy
+from squadops.runtime.models import FocusLease
 from tests.unit.api.test_campaign_routes import _Audit, _identity
 from tests.unit.campaigns.builders import campaign, move
 
@@ -72,6 +77,66 @@ class _World:
 @pytest.fixture
 def world() -> _World:
     return _World()
+
+
+class _FocusLeases:
+    """The agents' leases, as the store lists them: held ones only, oldest first."""
+
+    def __init__(self, *held: tuple[str, str, str]) -> None:
+        self.held = tuple(
+            FocusLease(
+                lease_id=f"lease-{agent}", agent_id=agent, owner_type=owner, owner_ref=ref,
+                acquired_at=datetime(2026, 12, 23, 8, minute, tzinfo=UTC), expires_at=None,
+                renewal_policy="ttl", interruptibility="high", recall_policy="graceful",
+            )
+            for minute, (agent, owner, ref) in enumerate(held)
+        )  # fmt: skip
+
+    async def list_active_leases(self, *, owner_ref=None, conn=None) -> tuple[FocusLease, ...]:
+        return self.held
+
+
+async def test_the_reading_names_each_agent_held_and_the_cycle_to_cancel(world):
+    """#3536. Bugs caught: a run paused because a dead one still holds its agent, with no route that
+    says which cycle to cancel; a duty's lease, or one whose run is gone, failing the whole reading;
+    and the reading closed to the triage role."""
+    registry = MemoryCycleRegistry()
+    await registry.create_cycle(
+        Cycle(
+            cycle_id="cyc_dead", project_id="app", created_at=datetime(2026, 12, 23, tzinfo=UTC),
+            created_by="owner", prd_ref=None, squad_profile_id="full", squad_profile_snapshot_ref="x",
+            task_flow_policy=TaskFlowPolicy(mode="sequential"), build_strategy="fresh",
+        )
+    )  # fmt: skip
+    await registry.create_run(Run("run_dead", "cyc_dead", 1, "failed", "system", "cfg"))
+    world.client.app.state.cycle_registry = registry
+    world.client.app.state.focus_lease_port = _FocusLeases(
+        ("dev-a", "cycle", "run_dead"), ("qa-a", "duty", "asg_1"), ("lead-a", "cycle", "run_gone")
+    )
+    world.identity = _identity(Role.CAMPAIGN_TRIAGE, user="reader")
+
+    response = world.client.get(URL)
+
+    assert response.status_code == 200, response.json()
+    assert [
+        (x["agent_id"], x["owner_type"], x["owner_ref"], x["acquired_at"], x["run"])
+        for x in response.json()["focus_leases"]
+    ] == [
+        ("dev-a", "cycle", "run_dead", "2026-12-23T08:00:00Z",
+         {"project_id": "app", "cycle_id": "cyc_dead", "status": "failed"}),
+        ("qa-a", "duty", "asg_1", "2026-12-23T08:01:00Z", None),
+        ("lead-a", "cycle", "run_gone", "2026-12-23T08:02:00Z", None),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("leases", "read"), [(_FocusLeases(), []), (None, None)], ids=["none held", "no database"]
+)
+def test_a_runtime_that_keeps_no_leases_does_not_say_that_no_agent_is_held(world, leases, read):
+    """Bug caught: an absent store answering with an empty list, which reads as none held."""
+    world.client.app.state.focus_lease_port = leases
+
+    assert world.client.get(URL).json()["focus_leases"] == read
 
 
 def test_the_operator_takes_the_box_renews_it_and_gives_it_back_with_every_row_kept(world):

@@ -172,8 +172,8 @@ def test_the_committed_seed_maps_onto_an_interface_behind_a_base_path():
 
 @pytest.mark.parametrize(
     ("manifest", "id_from"),
-    [(BEHIND_API, "/api/runs"), (SQUAD, "/runs")],
-    ids=["base path /api", "no base path"],
+    [(BEHIND_API, "/api/runs"), (BEHIND_API, "/runs"), (SQUAD, "/runs")],
+    ids=["base path /api", "base path /api, left out", "no base path"],
 )
 def test_seed_requests_reach_the_backend_at_its_own_paths_whatever_the_base_path(
     monkeypatch, tmp_path, manifest, id_from
@@ -181,7 +181,8 @@ def test_seed_requests_reach_the_backend_at_its_own_paths_whatever_the_base_path
     """Wiring, entered at ``main``. Bugs this catches: the 1.8.2 cut's, seed requests sent to the
     backend with ``/api/runs``, which it does not serve (the dev proxy strips ``/api``); and the
     2.2.1 cut's (#2234), an interface with no base path seeded through the UI port at ``/runs``,
-    which the client router answers, so the seed was a 404."""
+    which the client router answers, so the seed was a 404; and ``--id-from /runs``, the form the
+    release procedure shows, refused on every app behind ``/api``."""
     seen: list[str] = []
 
     class _Resp:
@@ -241,6 +242,30 @@ def test_seed_requests_reach_the_backend_at_its_own_paths_whatever_the_base_path
     assert seen, "nothing was seeded"
     assert all(u.startswith("http://localhost:8099/runs") for u in seen), seen
     assert not any(":5199" in u for u in seen)
+
+
+@pytest.mark.parametrize(
+    ("manifest", "id_from", "refusal"),
+    [
+        ({**BEHIND_API, "stack": "nextjs_ts"}, "/runs", "this run's app is nextjs_ts"),
+        (BEHIND_API, "/races", r"/races is not an endpoint .*'/api/runs'"),
+        (BEHIND_API, "/api/v2/runs", r"/api/v2/runs is not an endpoint .*'/api/runs'"),
+    ],
+    ids=["a stack it can't boot", "an endpoint that isn't there", "another base path"],
+)
+def test_what_it_cannot_photograph_is_named_before_anything_boots(
+    monkeypatch, manifest, id_from, refusal
+):
+    """Entered at ``main``. Bug caught: a Next.js run, or a list named wrongly, refused as "not a GET
+    endpoint this run declares", with nothing to say what this capture boots or what the run has."""
+    monkeypatch.setattr(capture, "load_manifest", lambda project, cycle, plan_refs=None: manifest)
+    monkeypatch.setattr(capture, "cycle_row", lambda project, cycle: {})
+    monkeypatch.setattr(capture, "boot", lambda *a: pytest.fail("it booted the app"))
+    argv = ["--cycle", "c", "--run", "r", "--version", "1.8.2", "--id-from", id_from]
+    monkeypatch.setattr(sys, "argv", ["capture", *argv, "--route", "/runs/{id}:detail"])
+
+    with pytest.raises(SystemExit, match=refusal):
+        capture.main()
 
 
 @pytest.mark.parametrize(

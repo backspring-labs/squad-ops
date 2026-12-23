@@ -7,6 +7,10 @@ diagnoses, two wrong ones I had to retract, and three idle hours.
 The wrong ones are the reason this exists. Both came from the same move: **explaining a
 symptom instead of tracing it.**
 
+**It needs no shell on the box.** Each command below reads through the runtime API, so whoever may
+read cycles can follow it from any machine, after `squadops login`. Until 2026-12-23 the steps were
+written as SQL and as reads of the box's files. What no route serves is in `evidence_sources.md` §3.
+
 ---
 
 ## The standard
@@ -23,10 +27,20 @@ roll.
 
 ## Step 1 — verdict, then immediately past it
 
-```sql
-SELECT verdict, jsonb_pretty(summary::jsonb)
-FROM run_verification_summaries WHERE run_id='<run>';
+```bash
+squadops cycles show <project> <cycle>        # its status first: was it stopped, or did it fail?
+squadops cycles assess <project> <cycle>      # the verdict, the failed checks, how each correction round moved
+squadops runs list <project> <cycle>          # its runs: framing plans, implementation builds
+squadops runs show <project> <cycle> <run>    # the failed run's reason, in its own words
+squadops --format json artifacts list --project <project> --cycle <cycle> --run <run> --limit 500 > run.json
 ```
+
+`run.json` is the run's artifacts, and steps 2, 3 and 6 read it. A page holds 50 unless a limit is
+given, and only the table form says that there may be more. The run's `run_report.md` is among them,
+and it gives each failed criterion with what was observed.
+
+**A cancelled cycle has no failure of its own to trace.** Its assessment can read `blocked_unverified`
+with nothing failed, and only `cycles show` says that it was `cancelled`.
 
 Read the four outcome states as genuinely different things. Conflating them is how you get a
 wrong answer fast:
@@ -42,17 +56,30 @@ wrong answer fast:
 which masked whether the API was correct at all. Reading that as "the probe was fine" would
 have hidden the real defect.
 
-Then check `criteria_verified` against `criteria_total`, and remember the roll-up
-under-reports: successful development work isn't recorded, so a fully verified run can show
-three of six (#597). Do not diagnose that as partial coverage.
+Then read `criteria_coverage`, the criteria verified against all of them. **A build that falls short
+has a gap to explain,** even an accepted one. This page said to ignore it: until #597 was fixed on
+2026-07-30, a fully verified run could show three of six. A framing run builds nothing and verifies
+none.
+
+**A scenario criterion is explained by its play,** never by the build's own checks.
+`GET /api/v1/projects/<project>/cycles/<cycle>/remote-operations` lists the cycle's plays, and
+`…/remote-operations/<operation>` gives, for one, each assertion's expected and observed value and
+each script error with its file and line. No CLI command reads them.
 
 ## Step 2 — rule out silent non-execution
 
 ```bash
+mkdir -p checks
+for id in $(python3 -c "
+import json
+for a in json.load(open('run.json')):
+    if a['artifact_type'] == 'typed_check_evaluation': print(a['artifact_id'])"); do
+  squadops artifacts download "$id" --out "checks/$id.json"
+done
 python3 -c "
 import json,glob,collections
 c=collections.Counter()
-for p in glob.glob('*/typed_check_evaluation_*.json'):
+for p in glob.glob('checks/*.json'):
     for e in json.load(open(p)).get('evaluations',[]): c[e.get('status')]+=1
 print(dict(c))"
 ```
@@ -68,11 +95,18 @@ checks never executed.
 Take the file the failure points at and read *every* stored version, oldest to newest:
 
 ```bash
-for d in $(ls -tr); do
-  [ -f "$d/backend/routes.py" ] && { printf "%s  " "$(stat -c %y $d|cut -c12-19)"; \
-    grep -m1 -oE '<the line you care about>' "$d/backend/routes.py"; }
-done
+python3 -c "
+import json, sys
+for a in sorted(json.load(open('run.json')), key=lambda a: a['created_at']):
+    if a['filename'] == sys.argv[1]:
+        m = a['metadata']
+        print(a['created_at'][11:19], a['artifact_id'], a['content_hash'][:12],
+              m.get('producing_task_type'), m.get('emission_status') or '')" backend/routes.py
+squadops artifacts download <artifact_id> --out <file>    # each version, in that order
 ```
+
+Two versions with one hash are the same file. A repair that changed nothing shows here, before
+anything is opened.
 
 Both real findings this week came from exactly this and nothing else:
 
@@ -88,7 +122,8 @@ Neither is visible in a single artifact. Both are obvious in the sequence.
 ## Step 4 — separate what was stored from what actually ran
 
 The artifact vault keeps **every** emission, including repairs that were rejected and never
-applied. The newest artifact is frequently *not* what executed.
+applied. The newest artifact is frequently *not* what executed. `failed` in the list above marks the
+files of an attempt that its own checks refused. A repair carries no such mark.
 
 Before attributing a failure to a file's contents, establish which version the failing check
 actually saw. Two reliable cross-checks:
@@ -105,7 +140,9 @@ verification call site would have prevented a wrong report.
 
 ## Step 5 — read the code path before naming a mechanism
 
-If the claim is "X happens because the system does Y", open Y. Every time.
+If the claim is "X happens because the system does Y", open Y. Every time. Open it at the revision
+the cycle ran on, which `squadops --format json cycles show <project> <cycle>` names as
+`framework_git_sha`.
 
 Claims that turned out wrong because I asserted rather than read:
 - "the unverified patch lands" — the executor returns `"continue"` and re-dispatches
@@ -123,7 +160,11 @@ can be right in a way that gets ignored. pf-41's five attempts produced five dif
 diagnoses; the third one correctly identified the path prefix, and the loop spent its
 remaining attempts elsewhere.
 
-Read all of them, note which repeat, and verify the claim independently before acting.
+Read all of them, note which repeat, and verify the claim independently before acting. Each round's
+are in `run.json`, as `failure_analysis.md` and `correction_decision.md`.
+
+When the analysis was right and the repair still failed, the question is what the repair was shown.
+`evidence_sources.md` says where a prompt is read.
 
 ## Step 7 — root cause, phrased structurally
 
@@ -161,11 +202,31 @@ and a router prefix can be restored safely because no function body depends on t
 signature or a response model cannot, because the code around it does. Where enforcement is
 unsafe, report the divergence rather than rewriting it.
 
+## The steps on one cycle
+
+Followed on 2026-12-23 with the commands above and nothing else, on a rejected cycle of the example
+product, `cyc_e7e75cf2da65` of 2026-10-25.
+
+| Step | What it showed |
+|---|---|
+| 1 | Rejected, 18 of 19 criteria. The one that failed is the run list's order: 3 August came back before 1 August. Two correction rounds, the second a repeat of the first |
+| 2 | 33 typed checks, all passed, none skipped. No check was missing: the order is only seen by asking the running app |
+| 3 | `backend/routes.py` has three versions: the scaffold's, the developer's and the repair's. **The last two have one hash** |
+| 4 | Both versions of the test file are marked `failed`, for the probe. Their own 12 tests passed, and none of them is about order |
+| 5 | `get_runs` returns the store's rows as they were added. The defect is that line |
+| 6 | Both analyses name the missing sort. The second adds that the repair had rewritten the test file, and step 3 says it hadn't |
+
+- **The cause:** the first draft had no sort, and the repair returned the file as it was. Its prompt, read on the box, held
+  the failure, the file and the decision to add the sort.
+- **Not a fault to file:** 3 of the 238 repairs stored since October changed nothing.
+- **What was:** step 1's reason points at a stored record, and that record came back as another run's (PR #3745).
+
 ---
 
 ## Unattended authority
 
-Standing unless a specific instruction says otherwise:
+**This is what the two maintainer sessions may do.** An operator's authority is
+`ENGINEERING_RUNBOOK.md` §1. Standing unless a specific instruction says otherwise:
 
 **Do without asking** — read anything; query the database; replay stored artifacts; write
 code on a branch; open a PR; file an issue; run the full regression and the contract gates.

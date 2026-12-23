@@ -31,7 +31,7 @@ a deploy and a public release, the repository's settings, and every privileged c
 | 7 | Independent review | By an identity that didn't write the change, on the exact commit | the pull request | #3538 sets who; until it lands no review is required or recorded |
 | 8 | Verification | The whole regression, the type ratchet, the integration suite; the prose lane for a prose-only change | section 5 | the required checks |
 | 9 | Merge | Through `scripts/dev/safe_merge.sh <pr> <full head sha>` | section 6 | the owner approves each pull request during the 2.11 ladder; a bounded delegation is set at graduation |
-| 10 | Deploy | `scripts/dev/ops/rebuild_and_deploy.sh <target>`, which records the deploy | a shell on the deploy's box today; #3532 is the route that isn't a shell | the owner authorizes the named revision |
+| 10 | Deploy | `scripts/dev/ops/rebuild_and_deploy.sh <target>`, which records the deploy | the deploy account's shell on the box today; #3532 is the route that isn't a shell | the owner authorizes the named revision |
 | 11 | Live validation | `python scripts/dev/verify_loaded.py`: every loaded check answers on the running containers, and the deploy record matches what runs | the same shell today | no one: a read |
 | 12 | A measured outcome | The fix is read where it was found: a replay on the stored evidence, then a cycle or a Campaign | `docs/plans/verification-sets/README.md` | a counted Campaign's window is the owner's |
 
@@ -136,7 +136,9 @@ export PATH="$HOME/.local/bin:$PATH"
   `agents/instances/qa/npm-global-packages.txt` lists, skip without them, and CI runs them. Three tests don't follow this
   yet and fail: one without Docker, and two without Lune (#3706).
 
-**The integration suite on that clone** needs Docker, and ports 5432, 6379, 5672 and 15672 free:
+**The integration suite on that clone** needs Docker, and ports 5432, 6379, 5672 and 15672 free. On the deploy's own host
+those ports are the deploy's, so it isn't run there: read CI's `integration` job, which runs it on each push to a pull
+request that holds more than documents.
 
 ```bash
 export POSTGRES_TEST_PASSWORD=squadops-test SKIP_AGENT_CHECK=1 SQUADOPS_REQUIRE_SERVICES=1
@@ -265,9 +267,9 @@ its cut.
 | 3 | Rotate `CHANGELOG.md` | by hand | any clone | the same | the same |
 | 4 | The ROADMAP's timeline entry | by hand | any clone | the same | the same |
 | 5 | The SIP sweep | `scripts/maintainer/refresh_open_issues.py`, then `scripts/maintainer/sip_sweep.py <version>`; the pull request's `SIP sweep:` line names each result | any clone with an authenticated `gh` | the same | the owner, for each promotion |
-| 5a | The private products' names (#3471) | `scripts/dev/private_product_names_check.py --product <the product's repository> --ignore <its common words> --names <its texts and names>`, once for each private product, on the release branch; the pull request's body and the cut record carry the counts | **the box that holds the product's repository** | a shell on the box | the owner, for a name that stays |
+| 5a | The private products' names (#3471) | `scripts/dev/private_product_names_check.py --product <the product's repository> --ignore <its common words> --names <its texts and names>`, once for each private product, on the release branch; the pull request's body and the cut record carry the counts | **the box that holds the product's repository** | the deploy account's shell on the box | the owner, for a name that stays |
 | 6 | Tag | `git tag vX.Y.Z && git push origin vX.Y.Z`; the Release publishes itself from the changelog's section | any clone | write access | **the owner: a public release** |
-| 7 | The captures, the package, the records | `capture_delivered_app.py` and `capture_prefect_run.py` into `assets/`, then `scripts/maintainer/build_release_package.py` previewed and then written, then `scripts/maintainer/attach_release_records.py` | **the deploy's box only:** they read the vault, the running API, the deploy's secret values for the scan and the held-out suites | a shell on the box; the upload needs write access | the owner, for what is published. #3547 is the half that needs the box |
+| 7 | The captures, the package, the records | `capture_delivered_app.py` and `capture_prefect_run.py` into `assets/`, then `scripts/maintainer/build_release_package.py` previewed and then written, then `scripts/maintainer/attach_release_records.py` | **the deploy's box only:** they read the vault, the running API, the deploy's secret values for the scan and the held-out suites | the deploy account's shell on the box; the upload needs write access | the owner, for what is published. #3547 is the half that needs the box |
 | 8 | Housekeeping | `squadops scenarios purge-evidence --before <the tag's time>`, then `scripts/dev/worktree_hygiene.py` previewed and then applied with `--record-release` | the deploy's box | the purge needs `scenarios:approve`; the rest a shell | the owner, for the purge |
 
 - **Steps 1 to 3 are guarded** (`test_docs_version_sync.py`), and steps 4, 7 and 8 by
@@ -341,7 +343,7 @@ were folded into sections 2 and 4 to 7 from its list on #3537.
 | kind of note | where it is now |
 |---|---|
 | Engineering rules a lane learned from a failed run | sections 1, 4, 5, 6, 7 and 10 above, each stated once |
-| How to run the box, a Campaign and a diagnosis | `CAMPAIGN_RUNBOOK.md`, `NIGHT_TRIAGE_RUNBOOK.md`, `evidence_sources.md`, `host_reboot.md`, `database_restore.md`, `inference_engine.md` |
+| How to run the box, a Campaign and a diagnosis | `CAMPAIGN_RUNBOOK.md`, `NIGHT_TRIAGE_RUNBOOK.md`, `evidence_sources.md`, `host_reboot.md`, `database_restore.md`, `inference_engine.md`, `HELD_OUT_REVIEW_RUNBOOK.md` |
 | Credentials: where each lives and who renews it | `credential_rotation.md`, `credential_lifetimes.md` |
 | The state of a release line, its grants and its open items | the release plans and cut records under `docs/plans/`, and the issues |
 | The owner's rulings | the SIP section or the plan that records each, with its date |

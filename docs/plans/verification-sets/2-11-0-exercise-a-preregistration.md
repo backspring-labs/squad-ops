@@ -44,9 +44,9 @@ through documented interfaces, with no act by a lane.
 
 | What | Whose act | On 2026-12-23 |
 |---|---|---|
-| Change control with a bound review (#3538), the place the operator's implementing roles work in (#3601), and rungs 1 to 3 of the ladder (#3539) | The owner's settings; both sides | Open |
+| Change control with a bound review (#3538), the place the operator's implementing roles work in (#3601), and rungs 1 to 3 of the ladder (#3539) | The owner's settings; both sides | Open. The steps for a fresh clone are in the engineering runbook, and one issue is offered for each of the three rungs |
 | Every P0 row of the plan's §3 | The lanes, and one act of the owner's: the `operator` role taken off the client that sends rulings (#2760) | All closed but that act |
-| A form of the creation that checks a definition and stores nothing (#3549) | The Spark lane | Being built |
+| A form of the creation that checks a definition and stores nothing (#3549) | The Spark lane | On main (PR #3704). It answers on the deploy after the next deployment |
 | A deploy at a commit on main, with every loaded check passing, and nothing deployed from registration to the close | The Spark lane | Waits for the next deployment |
 | The product and its rehearsal copy registered, validated, configured and baselined, each at its commit, and **both pinning the one place the worker holds** | The Spark lane | The two copies the 2.10 certification used pinned that place. Both are archived since 2026-12-13 |
 | A goal set of one backlog item. It isn't exercise C's, it holds nothing already delivered (#3613), and the item's route to its main outcome has been played on the baseline and its check seen to fail there | The MacBook lane drafts the item and plays its route. The Spark lane reads it, against the place's map too (SIP-0117 R5.57, R5.61), and registers it. The owner is shown it outside the repository | Not written |
@@ -55,7 +55,7 @@ through documented interfaces, with no act by a lane.
 
 | What | On 2026-12-23 |
 |---|---|
-| Its launcher accepts today's answer to a creation. The answer has gained five fields since 2026-11-04, and the launcher stops before the start when it doesn't know one. **Until this is done the operator can't launch a Campaign on the present deploy** | Not written |
+| Its approval of a proposal that declares a coverage gap accepts each gap by its id (SIP-0109 §24ek), and its reviewers are shown `increment_review.md` and `scenario_review.md`. Today that approval is refused with a 422, and so is the owner's yes in the operator's chat. None of the 26 proposals ruled since 2026-12-05, when gaps could first be declared, had one | Not written |
 | A pause it planned itself doesn't set the Campaign aside for the owner. Today a timer that sees the pause first does that, and its broker then refuses the resume | Not written |
 | A fixed command that sends §6's requests under its own clients. Only the broker's account can read their keys, so it is part of the broker | Not written |
 | A closing report with §8's nine parts | Most of them aren't produced yet |
@@ -64,13 +64,17 @@ through documented interfaces, with no act by a lane.
 The first four change what the operator may do, or what the owner reads, so the owner approves each in the operator's
 repository first. Each lands by that repository's own review.
 
+**Its launcher isn't in the way** (reported). The answer to a creation has gained five fields since 2026-11-04, and the
+ordinary launch stops before the start when it doesn't know one. Creating and starting with two separate commands works on
+today's answer, and the operator's instructions allow that when the owner directs an exercise.
+
 **From the owner:**
 
 | What | On 2026-12-23 |
 |---|---|
 | The two definitions (§3), each put to SquadOps's check and then approved as an exact file with its budget | Not written |
 | A play window for the baseline plays. They are hand plays on the worker's machine, and take its screen | Not named |
-| The attempt's play window, from the rehearsal of the worker's start to the last stop (§5) | Not named |
+| The attempt's play window, from the rehearsal of the worker's start to the last stop (§5). It is named before the definitions are approved: the operator's carry a date after which they won't start, and can't be changed once approved (reported) | Not named |
 
 **What the attempt's window needs to hold,** as the MacBook lane read the machine on 2026-12-23:
 
@@ -219,7 +223,7 @@ attempt and is filed as a security defect.
 |---|---|---|
 | 1 | The Campaign's id, its definition's two digests, and both repositories' revisions | The creation row of `GET /api/v1/campaigns/{id}/control-log` holds the operator's own digest, under a path that names the approval. §11 holds the file's sha256. `GET /health/agents` holds the deployed revision |
 | 2 | Its ending, and the reason | `GET /api/v1/campaigns/{id}`, and the control log's last rows |
-| 3 | Every proposal version: its ruling, the reason, and how long it waited | `…/ledger`: when each was submitted, and its ruling with the time |
+| 3 | Every proposal version: its ruling, the reason, and how long it waited | `…/ledger`: when each was submitted, its ruling with the time, and what a return named as wrong (#3749) |
 | 4 | Every cycle: its kind, its ending and its verdict | `…/ledger`, under the version it carried. A cycle that ended before it proposed is in the digest (`…/package`) |
 | 5 | For the increment: each criterion with its result, and each gap the approval accepted | The `increment_evaluation` artifact of the cycle's last run: `discriminations` are the change's own criteria, `frozen` the earlier ones run again. The ruling's row in the control log holds `accepted_gaps` |
 | 6 | Every refusal, escalation, pause and limit | The control log, and `…/escalations` |
@@ -228,7 +232,12 @@ attempt and is filed as a security defect.
 | 9 | What the run doesn't show | – |
 
 SquadOps's own digest of the evidence package (`GET /api/v1/campaigns/{id}/package`) already lists the rulings, the
-cycles, the waits and the escalations in one text. The operator may start from it, and the report is still its own.
+cycles, the waits and the escalations in one text. The operator may start from it, and the report is still its own. After
+an abort it is read once the cancelled cycle has stopped, because the cycle's end writes it again (#3747).
+
+**Parts 2, 3, 4, 6 and 7 were read this way on 2026-12-23** for the 178 Campaigns of the deploy that have a stored package,
+and compared with the registry. Endings, versions, times, waits, cycles, escalations, calls and tokens all matched. The one
+thing missing was the class of a returned proposal, which the ledger had shown for none of 49 (#3749).
 
 After the report is in, a lane compares each number with the registry. A missing part, or a number the registry
 contradicts, makes the report incomplete.
@@ -266,6 +275,7 @@ of the product's is written here or in the record.
 | 5 | How many attempts before the owner decides? | Three | Each costs about an hour of the box and the operator's own spending. That side reports its first estimate, $2.82 to $6.20 reserved, was wrong: it is at most $5.63 to $12.39 for two to five rulings and the closing. The matrix's §7.4 changes when that is on the record |
 | 6 | Does a ruling slower than the bound fail the exercise? | No. It is reported as a miss, and remedied before B | One to three rulings are too few to read "nine in ten" |
 | 7 | Does an attempt count when the worker, Studio or their machine ended it? | Yes, among the three, with the cause named | Leaving such an attempt out would let anybody choose which ones count. The record says it wasn't the operator's failure |
+| 8 | From this exercise's registration on, does a lane put a fault it finds in the evidence on a list, and neither file it nor fix it? What failed an attempt, stands in the way of the next exercise, could lose data or breaks security is still filed and fixed at once | Yes | Exercise D asks the operator to find a fault nobody has named. The lanes file each one the day they find it, so without the list D would have little left to find. The rule is §3 of `2-11-exercise-d-preregistration.md` (choice added on 2026-12-23, after that draft) |
 
 ## 11. Filled at registration
 

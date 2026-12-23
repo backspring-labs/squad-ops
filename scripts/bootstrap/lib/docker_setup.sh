@@ -190,15 +190,19 @@ ensure_gpu_cdi_spec() {
         exit 1
     fi
     info "Writing the GPU's CDI spec (/etc/cdi/nvidia.yaml)..."
-    run_or_dry sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+    run_or_dry sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml || return 1
     success "GPU CDI spec written"
     if [[ ! -f "$GPU_CDI_DROPIN_SOURCE" ]]; then
         error "$GPU_CDI_DROPIN_SOURCE not found — run the bootstrap from the repository's root"
         exit 1
     fi
     info "Installing the spec's refresh at Docker's start ($GPU_CDI_DROPIN)..."
-    run_or_dry sudo install -D -m 644 -o root -g root "$GPU_CDI_DROPIN_SOURCE" "$GPU_CDI_DROPIN"
-    run_or_dry sudo systemctl daemon-reload
+    # Its directory is made first: `install -D` would make it, and only GNU's install has that flag
+    # (#2402). `-m` gives a directory this makes its mode whatever the caller's umask, since the
+    # doctor reads the drop-in without sudo. One that is already there is left as it is.
+    run_or_dry sudo mkdir -p -m 755 "$(dirname "$GPU_CDI_DROPIN")" || return 1
+    run_or_dry sudo install -m 644 -o root -g root "$GPU_CDI_DROPIN_SOURCE" "$GPU_CDI_DROPIN" || return 1
+    run_or_dry sudo systemctl daemon-reload || return 1
     success "GPU CDI spec is refreshed whenever Docker starts"
 }
 
@@ -245,11 +249,12 @@ wait_for_services() {
     local elapsed=0
     local interval=5
     while [[ $elapsed -lt $timeout ]]; do
-        # Check if all services are running
+        # Check if all services are running. BSD's wc pads its count with spaces, which the line
+        # below would print.
         local running
-        running=$(docker compose ps --services --filter "status=running" 2>/dev/null | wc -l)
+        running=$(docker compose ps --services --filter "status=running" 2>/dev/null | wc -l | tr -d ' ')
         local total
-        total=$(docker compose ps --services 2>/dev/null | wc -l)
+        total=$(docker compose ps --services 2>/dev/null | wc -l | tr -d ' ')
 
         if [[ "$running" == "$total" ]] && [[ "$total" -gt 0 ]]; then
             success "All ${total} services running"
