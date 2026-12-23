@@ -87,6 +87,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a pinned revision's content, read through the port from the live tree only while it matches its pin (§11i; SIP-0112's E.4.3 capture) | **shipped** | 2.4.0, PR #2461 |
 | a seeded workspace released through the port, the operation journal kept by every removal (§11j) | **shipped** | 2.4.0, PR #2527, issue #2473 |
 | a started tree's client routes read by the scenario runner, with the evaluator image's own Chromium as its entrypoint, for a repository-backed product's acceptance (§11k; SIP-0109 §24co) | **shipped** | 2.5.0, PR #2777 |
+| the service's working folder closed to the host's other accounts (§11l; the network's half waits for the owner, #3757) | **shipped** | 2.11.0, PR #0000 |
 
 **What closes this SIP:** Steps 3, 5, 6, 7 shipped or dropped. Until a clean-room requirement returns, they are unplaced by ruling (§11c, 2026-10-04).
 
@@ -890,3 +891,40 @@ SIP-0109 §24co records: the `-7` image's Chromium as its entrypoint, on a throw
 
 **Who ruled it.** The implementer, building SIP-0109 §24co, for the owner's review. The sandbox's service is the Spark
 lane's by ownership.
+
+### 11l. The sandbox's folder is closed to the host's other accounts, and its network isn't yet (2026-12-23, §4.3, §7 item 9; §11h; #3757; implementer's record, for the owner)
+
+**Why.** §11h took an internal network with no host port as out of everybody's reach but the service's. It isn't.
+- **The network:** Docker gives the host an address on an internal network too, so any account on the host can open
+  the application's pages and routes. Docker's documentation says so ("processes on the Docker host can access the
+  network").
+- **The folder:** the service's working folder was made at 0755, and its files at 0644.
+
+So while a scenario is evaluated, another account on the host could read what its steps make the application save. It
+matters for a held-out scenario on a host where an operator's building roles have accounts.
+
+**What changed.** The service closes its working folder (`workspace_root`) at each start, so its own account alone can
+enter it. That covers each cycle's workspace and journal, and the copy that an evaluation runs in. Docker's daemon mounts
+what is inside it, so a build or an application sees no difference. Nothing in this repository reads the folder from
+the host.
+
+**What it doesn't close yet.** The network needs one option on `sandbox-apps` in `docker-compose.yml`:
+`com.docker.network.bridge.gateway_mode_ipv4: isolated`, which gives the host no address there. It exists since Docker
+Engine 28. A compose change is the owner's to approve, and #3757 stays open for it.
+
+**Evidence.**
+- **Tried on the deploy's box on 2026-12-23,** with a second sandbox service on throwaway networks and folders. It
+  evaluated an invented application that keeps its data in a file, while an ordinary account tried to read a value that
+  the scenario posted. The scenario passed each time:
+
+  | | from the files | from the network |
+  |---|---|---|
+  | as before | read | read |
+  | the folder closed | nothing | read |
+  | the network isolated | read | nothing |
+  | both | nothing | nothing |
+
+- **The wiring test** enters at `build_app` and goes through the service's evaluation route, with a new folder and with
+  one made open before (`tests/unit/sandbox/test_app_network.py`).
+
+**Who ruled it.** The implementer, for the owner's review.
