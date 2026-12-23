@@ -232,7 +232,8 @@ phases are in its own ledger.
 | The analysis of a failed play is shown the candidate's source, the files the evidence names first, and an operation's console without its repeats (R5.53) | **shipped** | 2.11 (PR #3555, closing #3521) |
 | A played failure that repeats is repaired again until the attempt cap, not ended as a plan defect (R5.54) | **shipped** | 2.11 (PR #3556, closing #3520) |
 | A refused play repair's own play is stored, and shown to the next round (R5.56) | **shipped** | 2.11 (PR #3561, closing #3557) |
-| A text value carries what it read at each state, redacted for the player's account and display names, and shown to the proposer by state (R5.57; #3480's first part) | **shipped** | 2.11 (PR #3616; #3480 stays open for its second and third parts) |
+| A text value carries what it read at each state, redacted for the player's account and display names, and shown to the proposer by state (R5.57; #3480's first part) | **shipped** | 2.11 (PR #3616; #3480 stays open for the live Campaign's reading of it) |
+| The reader says which observation reads a listed value, a container asked for its text is refused from the map with the labels under it named, and the ruler is shown a `contains` on a number's digits in a readout that holds more than one (R5.61; #3480's second and third parts) | **shipped** | 2.11 (PR #3672; #3480 stays open for the live Campaign's reading of R5.57) |
 | A cycle's plays are readable by a person and by the triage role: a list, one play with its result and every claim of it, and each evidence item (R5.58; #3536's first part) | **shipped** | 2.11 (PR #3644; #3536 stays open for the logs) |
 | The Studio worker runs under its service definition and follows a deploy, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; its R5 amendment is written where it is built) | **placed** | 2.11, #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
@@ -4558,3 +4559,86 @@ assertion had been recorded.
 **What changed.** `ran_with` names `assertions_recorded`: `0` when play begins, and one more as each is recorded. It is
 on every result of a play that began, a cancelled one's too. No status, record or wire shape changes, and a worker built
 before it leaves the fact out. No requalification is needed: the provider's version and its harness are the same.
+
+## R5.61 The reader says which observation reads a listed value, and a container's text is refused from the map (#3480's second and third parts, 2026-12-22; R5.39, R5.57)
+
+**What was found (#3480, 2026-12-06 and 2026-12-07).** Two readings beside R5.57's, on uncounted Campaigns. Each cost a
+gate ruling and a revision.
+- **A container asked for its text.** A revised proposal named a panel and asked for its text. The reader answers that
+  a panel has none, so the check never ran. The map listed the panel by its class, and a text-typed property at the
+  label one level below it, so the seam held what it needed to refuse the scenario. It couldn't use it: the label's
+  text is listed as the `property` `Text`, the scenario read it as `gui_state` with `state: text`, and shared code
+  names no observation kind (R5.39).
+- **A number's digits in a readout.** A play check was `contains` a number's digits on a readout of the form "N / M".
+  That also passes on a total ten times too high. The proposal was approved because a headless criterion pinned the
+  total.
+
+**What changes.**
+- **The map carries a third declaration of its reader's, `reads_as`** (`squadops.place_map/1`), beside `enumerates`
+  and `controls`: each observation that reads a value the map lists under another. An entry holds the observation as
+  the vocabulary writes it, with no path and no context (`observe`), and the listed value's `kind` and `name`
+  (`value`). The reader's statement is that its read lists that value at every instance such an observation can read.
+  The key is required. A reader that has none writes an empty list. Refused by name: an entry that names a path or a
+  context, an observation kind the read lists whole, and two entries one observation could match.
+- **The Studio reader declares one** (`place.MAP_READS_AS`): `gui_state` with `state: text` reads the `property`
+  `Text`. `harness/observe.luau` reads a GUI object's `Text`, and `harness/map.luau` lists `Text` for every class that
+  has one. Neither program changes, so no program's digest moves and no requalification is needed.
+- **The check reads such an observation as the value it reads** (`place_findings`). At a mapped path where no state
+  lists the value and the proposal adds none, the scenario is refused as `path_unmapped`. The refusal says what the
+  observation reads, the class the map holds the path as, and the paths under it that hold one: the nearest first,
+  six at most, with the count when there are more. The comparison is typed by the listed value, so a label's text
+  compared with a number is refused as `value_mistyped`.
+- **A value of a kind listed whole gets the same hint.** An attribute read one level too high is told where it is.
+- **`adds` names an added text either way:** as the observation that reads it, or as the map would list it.
+- **The proposer is told before it writes** (the map's request asset, v4): a section names each declared reading, and
+  says a path that lists no such value has nothing to read.
+- **A state read's evidence carries the declaration,** beside `enumerates` and `controls`. A read without it is
+  refused as infrastructure, and the refusal names the key it lacks. Reads that disagree are refused the same way.
+- **A stored map the rules no longer read is read again** (`place_map_read._cached`). A map is read back before it is
+  stored, so a stored one the rules refuse was stored before one of them. The runtime logs
+  `place_map_stored_before_a_rule` with the artifact and reads the place. The key is unchanged, since no tool changed.
+
+**The supervisor's bar on `contains` stays the ruling's (#3480's third part).** The bar, from 2026-12-07: a play check
+that `contains` a number's digits on a readout holding more than one number is returned, unless the proposal says what
+else pins the number. No rail holds it, for two reasons:
+- **Its exception is a reading of the proposal's other criteria.** On 2026-12-07 a headless criterion pinned the
+  total. The seam can't read whether a test that isn't written yet pins a number.
+- **Without the exception, a rail refuses that proposal.** No operator of the reader's anchors an end of a text. So a
+  readout whose other number moves during a play has no play check such a rail would accept.
+
+What is mechanical is shown to the ruler. `scenario_review.md` names each such check under its scenario
+(`digits_in_a_readout`): the assertion, the digits, the text the map read, the state it read it at, and how many
+numbers that text holds. A number written with a separator (`1,200`, `0:42`) is one number. A `gui_state` text is read
+through the reader's declaration. It refuses nothing, and it says nothing where the place has no map or the value has
+no text in it. The exact check is `equals` on the readout's whole text, which R5.57 lets a proposer write. The bar is
+written for the ruler in `docs/ops/CAMPAIGN_RUNBOOK.md` §3.
+
+**Deploying it.** The worker and the runtime take it together. A runtime that has it refuses a state read from a worker
+built before it, naming `reads_as`, and a runtime built before it refuses the read of a worker that has it. Neither is
+read as a reader that declares nothing.
+
+**Not read live.** No play was run for this: neither harness program changed, and the two are held to the declaration
+under Lune. A live proposal shown a stored map is #3480's remaining item. It needs a Campaign on the played product,
+which needs the owner's word.
+
+**Tests.**
+- `tests/unit/capabilities/test_strategy_propose_product_increment.py`, entered at `handle()`: a scenario that reads a
+  panel's text is returned naming the labels under it, and its revision, which reads the label, is accepted. The
+  first prompt names the declared reading. On main the first proposal was accepted (read on `edca814bb`). A second
+  test: a `contains` on a number's digits is accepted, and the review aid names it with the text the map read.
+- `tests/unit/remote_execution/test_roblox_studio_harness_programs_under_lune.py`: each instance the map program lists
+  is asked for its text by the observe program. It reads a value exactly where the map lists a `Text`, and answers
+  `unsupported` everywhere else.
+- `tests/unit/remote_execution/test_roblox_studio_place_map_read.py`, entered at `RobloxStudioRunner.run`: the worker's
+  state read carries the declaration, and the map assembled from it refuses a panel's text and passes the label's.
+- `tests/unit/cycles/test_place_map_read.py`, entered at `place_map_input`: the declaration reaches the map the proposal
+  is given and the stored one; a read from a worker built before it, and reads that disagree, fail as infrastructure; a
+  map stored before the rule is read again, once.
+- `tests/unit/remote_execution/test_place_map.py`: the refusal's text, the typing, each way a proposal adds a text, the
+  hint's count, a reader that declares none, two readings of one kind, each malformed declaration, and the reading of
+  a `contains` on a readout.
+
+**Who ruled.** The owner: #3480's placement in the 2.11 plan (§3, P1, adopted 2026-12-10) and the build of the lane's
+P1 rows (2026-12-13). The MacBook lane, under that word: that the bar on `contains` stays the ruling's, for the two
+reasons above. A rail would need the request to name the criterion that pins the number, which is a change to
+SIP-0109's change request.
