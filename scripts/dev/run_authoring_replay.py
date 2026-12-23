@@ -66,7 +66,9 @@ instead, before any model call:
 Then each changed case is authored in both arms by its own handler, on the deploy's model, every
 call seeded from the generation (the same seeds in both arms). The records hold each authoring's
 verdict, calls and emitted files; the readings are the experiment's own to take from them.
-``--records-dir`` puts them outside the repository, for a case from a private product.
+``--records-dir`` puts them outside the repository, for a case from a private product. A skill
+reaches a task as an input, so both arms keep the captured one's text; ``--own-skills`` hands each
+arm its own copy's, which puts a skill's changed text under test beside the code that reads it.
 
 **A capture taken before the code required an input it lacks** builds no prompt. ``--add-input
 <path>=<json>`` puts one there in every case, before either arm sees it, as in ``--add-input
@@ -1057,6 +1059,7 @@ def tree_manifest(args, envelopes: list[dict], tree_sha: str) -> dict:
         ),
         "generations": args.generations,
         "seed": args.seed,
+        **({"own_skills": True} if args.own_skills else {}),
     }
 
 
@@ -1209,7 +1212,12 @@ def _tree_main(args, envelopes: list[dict], containers: dict[str, str]) -> int:
     readings: dict[str, dict] = {}
     for role, container in sorted(containers.items()):
         cases = [e for e in envelopes if e["role"] == role]
-        base = {"experiment_id": args.experiment, "cases": cases, "seed": args.seed}
+        base = {
+            "experiment_id": args.experiment,
+            "cases": cases,
+            "seed": args.seed,
+            "own_skills": args.own_skills,
+        }
         tree = _lay_tree(container, args.source_tree, args.experiment)
         arms = ((BASELINE_ARM, None), (TREE_ARM, tree))
         try:
@@ -1287,6 +1295,8 @@ def _refuse_mixed_tree_options(ap: argparse.ArgumentParser, args) -> None:
         )
     if (args.prompts_only or args.records_dir) and not args.source_tree:
         ap.error("--prompts-only and --records-dir belong to a --source-tree experiment")
+    if args.own_skills and (args.skill_cases or not args.source_tree):
+        ap.error("--own-skills belongs to a --source-tree experiment of its own")
     if args.source_tree and args.generations < 1:
         ap.error("--generations is at least 1")
     if not args.skill_cases and not args.source_tree and not args.rubric:
@@ -1328,6 +1338,11 @@ def main() -> int:
         "--prompts-only",
         action="store_true",
         help="with --source-tree: compare both arms' first prompts and call no model",
+    )
+    ap.add_argument(
+        "--own-skills",
+        action="store_true",
+        help="with --source-tree: hand each arm its own copy's skills, not the captured text",
     )
     ap.add_argument(
         "--records-dir",

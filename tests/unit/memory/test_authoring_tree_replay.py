@@ -652,6 +652,7 @@ def test_the_entry_point_replays_a_tree_only_from_that_trees_own_code(tmp_path, 
     ("extra", "says"),
     [
         (["--prompts-only"], "a skills replay's no-model pass is --validity-only"),
+        (["--own-skills"], "--own-skills belongs to a --source-tree experiment of its own"),
         (["--rubric", "lesson.x@1"], "--skill-cases is its own experiment"),
         (["--case", "propose-a-lamp"], "propose-a-lamp: fixture-skills@1 holds no such case"),
     ],
@@ -666,6 +667,33 @@ def test_a_skills_replay_on_a_checkout_refuses_what_it_cant_run(
 
     assert says in capsys.readouterr().err + str(stopped.value)
     assert skilled.piped == [] and not skilled.directory.exists()
+
+
+def test_each_arm_is_handed_its_own_copys_skills_in_the_captured_ones_place():
+    """Bugs caught: a skill's changed text never under test, since the capture's stands in both
+    arms; and a task whose cycle required no skillset handed one."""
+    captured = {"skills": [{"skillset": "design", "skill": s, "digest": "old"} for s in "ab"]}
+
+    own = entry.with_own_skills(
+        {**captured, "text": "t"}, lambda name: [{"skillset": name, "skill": "a", "digest": "new"}]
+    )
+
+    assert own == {
+        "text": "t",
+        "skills": [{"skillset": "design", "skill": "a", "digest": "new"}],
+    }
+    assert entry.with_own_skills({"text": "t"}, lambda name: 1 / 0) == {"text": "t"}
+
+
+@pytest.mark.parametrize("asked", [True, False])
+def test_own_skills_reaches_both_arms_and_the_manifest_only_when_asked(wired, monkeypatch, asked):
+    monkeypatch.setattr(sys, "argv", [*wired.argv, *(["--own-skills"] if asked else [])])
+
+    assert runner.main() == 0
+
+    assert [call["own_skills"] for call in wired.calls] == [asked] * 4
+    manifest = json.loads((wired.directory / "manifest.json").read_text())
+    assert manifest.get("own_skills", False) is asked
 
 
 def test_an_input_the_code_requires_is_given_to_a_capture_that_lacks_it(wired, monkeypatch):
