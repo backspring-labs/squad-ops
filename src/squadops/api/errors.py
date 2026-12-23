@@ -39,6 +39,18 @@ def http_error(
     )
 
 
+def note_refusal(request: Request, reason: str) -> None:
+    """Leave the reason for a 403 where the security audit reads it (#3665). The middleware that
+    writes the audit sees the answer's status and not its body. The first reason stands: the scope
+    check names what was missing, and the error's code would say less."""
+    if refusal_noted(request) is None:
+        request.state.refusal = reason
+
+
+def refusal_noted(request: Request) -> str | None:
+    return getattr(request.state, "refusal", None)
+
+
 def mapped_error(
     e: Exception, table: Sequence[ErrorRow], details: dict | None = None
 ) -> tuple[int, dict]:

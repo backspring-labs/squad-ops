@@ -200,6 +200,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A caller refused for what it may not do is in the security audit** (#3665). A valid token without a route's scope got
+  its 403, and nothing recorded that it had asked. Now every 403 of the runtime API leaves an `auth.access_denied` record:
+  who asked, the method and path, and the missing scope, or the code of the route's own refusal. It never holds the
+  request's body or query.
 - **Prefect and Redis answer only a caller that presents the deploy's credential** (#3642). Both answered whoever
   reached the box: Prefect with every task's log lines, through its own port, its container's address and the console's
   `/prefect/*` route.
