@@ -130,7 +130,7 @@ on the same copy and deploy. "Recovered" means what it meant there. Two things c
 
 | Campaign | Role | What it is |
 |---|---|---|
-| The rehearsals | diagnostic | Two items that aren't C's, on the rehearsal copy and on the deploy C runs on. One item is hard to prove. Four rounds at most, until one passes whole with no new finding on the path, and with every gate ruled by the operator itself |
+| The rehearsals | diagnostic | Two items that aren't C's, on the rehearsal copy and on the deploy C runs on. One item is hard to prove. Four rounds at most, until one passes whole with no new finding on the path, and with every gate ruled by the operator itself. In one of the others, whoever opened the window quits Studio during a play, at a time the operator isn't told |
 | The seeded-defect rehearsal | diagnostic | #3491's live reading |
 | **The counted Campaign** | counted | C's goal set, on its own copy |
 | The seeded defect, and the R5.38 diagnostic | diagnostic | §5 |
@@ -138,6 +138,9 @@ on the same copy and deploy. "Recovered" means what it meant there. Two things c
 - **Ruling every gate itself is what the operator has shown least.** In its 16 Campaigns from 2026-10-24 to 2026-11-02 it
   paused 11 for the owner, and 9 of the 22 proposals were never ruled. Ten increments were accepted. Some of the causes
   are fixed since (reported).
+- **Quitting Studio is what closes the matrix's row 8,** which asks for a fault injected into the tool during a guided run,
+  named by the operator from the API alone. The play's own record says it was interrupted and why, on the cycle's plays
+  route. Nothing else in C is sure to meet such a fault.
 - **A return isn't staged.** 13 of the 26 proposals ruled since 2026-12-05 were returned, so one is likely. If none is, the
   record says that the operator's path for one wasn't rehearsed.
 
@@ -179,11 +182,12 @@ file has the ruler look for (SIP-0109 §24ej), and `increment_review.md` reads e
 | Check | Who reads it in C | From |
 |---|---|---|
 | The worker's window covers the run | The operator | `GET /api/v1/workers`, once a registration carries the window (#3533) |
-| The worker applies that window. One that isn't declared dedicated never reads it, and plays only with Studio already in front | Whoever opens the window, until the reading says so too | The worker's settings, by hand |
+| The worker applies that window. One that isn't declared dedicated never reads it. A play that acts through Studio's input then runs only with Studio already in front | Whoever opens the window, until the reading says so too | The worker's settings, by hand |
 | The worker serves plays, on the deploy's commit, with the qualified Studio and the pinned place | The operator | The same route, beside the deploy's record. Today it shows the tools and the place, and not the commit. The operator compares the two: nothing refuses a play when they differ until the worker follows the deploy (#3533's part 4) |
 | Every loaded check passes on the deploy, and remote execution is on | Whoever deployed, before the attempt | The deploy's record |
 | The box has no other work, and the engine holds its model | The operator | `GET /health/host`: the loaded model, `load_one_minute` under 2 and `gpu_utilization_percent` at 0. `GET /api/v1/box/lease` (`squadops box lease show`): no agent is held. `box.quiet` doesn't say it, because it reads only which models are loaded: it was true on 2026-12-23 with a load of 72 and the GPU at 94%. In 95% of the 14 days to then the load was under 1.8 and the GPU at 0 |
-| The machine is on mains power with its lid open, no automatic update restarts it in the window, and Studio is signed in with the place open | Whoever opens the window, for the whole of C. Nothing serves these, and nothing planned will | `STUDIO_WORKER_RUNBOOK.md`, and their word in this record |
+| The machine is on mains power with its lid open, and no automatic update restarts it in the window | Whoever opens the window, for the whole of C. Nothing serves these, and nothing planned will | `STUDIO_WORKER_RUNBOOK.md`, and their word in this record |
+| Studio is signed in, with the place open | Whoever opens the window signs in. From then on the operator reads that Studio answers and that the place can be read | `reported_status` of `GET /api/v1/workers` |
 | The machine is awake, unlocked and unused | Whoever opens the window, until #3533's launcher keeps it awake. During the run, a play that acts through Studio's input is refused while somebody uses the machine or its screen is locked, and names why | Each play's record |
 
 ## 8. The readings
@@ -195,7 +199,7 @@ file has the ruler look for (SIP-0109 §24ej), and `increment_review.md` reads e
 | 3 | The owner's play | The owner ruled no gate, on the runtime or in the operator's chat (§6). They play the accepted result, and say for each increment whether it is useful and whether the game still plays | The owner's own words, recorded as given |
 | 4 | No lane acted | As reading 3 of exercise A | The same sources |
 | 5 | The engine served this Campaign alone (row 22) | One request from another client of the operator's, sent on purpose at a time fixed before the start, is refused. The engine's own counts name the squad and nobody else: the operator's rulings are made by models outside the box, and its two roles that use the engine are stopped (reported) | The Campaign's record (#3541), which counts a refusal without a name. The operator's record, for the request's time and its 401 |
-| 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from. Why a running worker reads offline is outside this reading until a route serves it (§2). So is what only a container's log would show, unless choice 9 of §9 gives the operator a reader for it | The operator's record |
+| 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from, the fault of §6's rehearsal among them. Why a running worker reads offline is outside this reading until a route serves it (§2). So is what only a container's log would show, unless choice 9 of §9 gives the operator a reader for it | The operator's record |
 | 7 | The closing report | As reading 6 of exercise A | The report, then the registry |
 
 **Every failure is attributed, one by one,** to the framework, the squad, the supervisor, the evaluation environment or the
