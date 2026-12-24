@@ -543,7 +543,10 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
     state.review_requests = create_review_requests()
     state.review_request_tokens = dict(config.projects.review_request_tokens)
     # #1976: a transient database failure is retried inside the registry, never by its callers.
-    cycle_registry = create_cycle_registry(
+    # #3795: a request is refused after the quick tries. Nobody waits on what the executor reads
+    # for a run in progress or a cycle at its gate, so its own registry, on the same rows, waits
+    # until Postgres answers again.
+    cycle_registry = executor_registry = create_cycle_registry(
         config.cycles.registry_provider,
         **(
             {"pool": pool, "retry": config.database().retry}
@@ -551,6 +554,10 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
             else {}
         ),
     )
+    if config.cycles.registry_provider == "postgres":
+        executor_registry = create_cycle_registry(
+            "postgres", pool=pool, retry=config.database().retry, waits=True
+        )
     # #1720: the deploy records live beside the cycles, chosen by the same selector.
     deploy_registry = create_deploy_registry(
         config.cycles.registry_provider,
@@ -812,7 +819,7 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
 
     flow_executor = create_flow_executor(
         "dispatched",
-        cycle_registry=cycle_registry,
+        cycle_registry=executor_registry,
         artifact_vault=artifact_vault,
         squad_profile=squad_profile,
         project_registry=project_registry,
@@ -1280,17 +1287,32 @@ async def _resume_campaigns(state) -> None:
     from its recorded ending, and (§24cc) every calibration record a start wrote and nothing
     decided. After the drain, never inside it: a decision launches through the drain, which
     holds its lock. First of all (§24cd point 2), each campaign branch's ref a stop left behind its
-    row is moved to the row. The row is the authority and every reader reads it, so a re-sync that
-    fails is logged and the resumption goes on."""
+    row is moved to the row. The row is the authority and every reader reads it.
+
+    #3794: each step is apart, as the sweep's are, and one that fails is logged. The last runs at a
+    start alone. A step before it that raised left a running cycle with nobody on it until the next
+    start, and nothing said so: no one awaits this task."""
     try:
         await state.campaign_progress.resync_campaign_branches()
     except Exception:
         logger.exception("campaign_branch_resync_failed")
-    await state.campaign_launch.drain()
-    await state.campaign_progress.rehear_ended(await state.campaign_launch.launched_cycles())
-    await state.campaign_progress.rehear_calibration_records()
-    # #1922: what the dying process was running, or waiting on at a gate, is taken up again.
-    await state.campaign_launch.reattach()
+    try:
+        await state.campaign_launch.drain()
+    except Exception:
+        logger.exception("campaign_launch_drain_failed")
+    try:
+        await state.campaign_progress.rehear_ended(await state.campaign_launch.launched_cycles())
+    except Exception:
+        logger.exception("campaign_rehear_start_failed")
+    try:
+        await state.campaign_progress.rehear_calibration_records()
+    except Exception:
+        logger.exception("campaign_record_rehear_start_failed")
+    try:
+        # #1922: what the dying process was running, or waiting on at a gate, is taken up again.
+        await state.campaign_launch.reattach()
+    except Exception:
+        logger.exception("campaign_reattach_failed")
 
 
 async def _stop_work(state) -> None:

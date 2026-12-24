@@ -308,6 +308,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   its finished task again. A send now waits for the connection, for up to a minute each time it is gone. A person's cancel
   doesn't: the notice to an agent that isn't out after two seconds follows by itself. And a send made just after RabbitMQ
   ended a connection no longer leaves a channel open for good.
+- **A cycle waiting at its gate outlasts a restart of Postgres** (#3795). It gave up after 0.15 seconds of trying. With
+  Postgres away for a second or more, the gate could still be ruled on, and no run followed until the runtime was
+  restarted. What the runtime reads for a cycle in progress now waits until Postgres answers, and the log says `db_away`
+  meanwhile. A request is still refused quickly.
+- **A start of the runtime takes up the running cycles whatever failed before that** (#3794). It is the last step, and the
+  steps after a failed one were skipped with nothing in the log. Each step, and each cycle, is on its own now, and the
+  log names the one that failed. A run that RabbitMQ refuses at its first question is recorded as an infrastructure
+  failure.
 - **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
   held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
   a longer value compressed, so the sweep isn't clean until the volume is gone.

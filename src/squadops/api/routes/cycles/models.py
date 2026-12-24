@@ -38,6 +38,9 @@ router = APIRouter(prefix="/api/v1/models", tags=["models"])
 
 _CACHE_HEADERS = {"Cache-Control": "public, max-age=300"}
 
+#: The pulls in progress, kept until each ends: the loop holds a task by a weak reference alone.
+_pulling: set[asyncio.Task] = set()
+
 
 @router.get("", dependencies=[Depends(require_scopes(Scope.CYCLES_READ))])
 async def list_models(response: Response) -> list[ModelSpecResponse]:
@@ -146,7 +149,9 @@ async def pull_model(request: Request, body: PullModelRequest) -> PullStatusResp
         except Exception as e:
             fail_pull_job(job.pull_id, str(e))
 
-    asyncio.create_task(_do_pull())
+    task = asyncio.create_task(_do_pull())
+    _pulling.add(task)
+    task.add_done_callback(_pulling.discard)
 
     return PullStatusResponse(
         pull_id=job.pull_id,

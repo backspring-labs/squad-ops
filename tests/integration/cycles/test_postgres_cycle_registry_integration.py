@@ -127,6 +127,94 @@ async def registry(migrated_pool):
     return PostgresCycleRegistry(pool=migrated_pool, retry=ONE_TRY)
 
 
+class _Interrupted:
+    """The pool of a server that can go away and come back, as its callers meet it."""
+
+    def __init__(self, pool) -> None:
+        self._pool = pool
+        self.away = False
+        self.refused = 0
+
+    def acquire(self):
+        return self if self.away else self._pool.acquire()
+
+    async def __aenter__(self):
+        self.refused += 1
+        raise ConnectionRefusedError("the server is away")
+
+    async def __aexit__(self, *_exc: object) -> bool:
+        return False
+
+
+async def test_a_cycle_at_its_gate_outlasts_an_absent_server_and_acts_on_the_ruling(
+    migrated_pool, tmp_path
+):
+    """#3795, entered at ``execute_cycle``, with the registry the runtime gives its executor. A cycle
+    waits at the gate between two workloads, the server goes away for longer than the quick tries,
+    comes back, and the gate is approved. Bug caught: the wait ending with the first refused read,
+    after which the ruling is stored and the next run never starts."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from adapters.cycles.factory import create_artifact_vault, create_cycle_registry
+    from adapters.noop.ports import NoOpFailurePatternRecall, NoOpProposalEvidence
+    from squadops.config.schema import DBRetryConfig
+    from squadops.execution.dispatched_flow_executor import DispatchedFlowExecutor
+
+    server = _Interrupted(migrated_pool)
+    registry = create_cycle_registry("postgres", pool=server, retry=DBRetryConfig(), waits=True)
+    gate = "progress_plan_review"
+    cycle = _make_cycle(
+        task_flow_policy=TaskFlowPolicy(
+            mode="sequential", gates=(Gate(name=gate, description="", after_task_types=()),)
+        ),
+        applied_defaults={
+            "workload_sequence": [{"type": "framing", "gate": gate}, {"type": "implementation"}]
+        },
+    )
+    first = _make_run(cycle.cycle_id, workload_type="framing")
+    await registry.create_cycle(cycle)
+    await registry.create_run(first)
+    executor = DispatchedFlowExecutor(
+        cycle_registry=registry,
+        artifact_vault=create_artifact_vault("filesystem", base_dir=tmp_path),
+        queue=AsyncMock(),
+        squad_profile=AsyncMock(),
+        task_timeout=5.0,
+        project_registry=None,
+        campaign_registry=None,
+        campaign_progress=None,
+        box_verdict=None,
+        failure_recall=NoOpFailurePatternRecall(),
+        proposal_evidence=NoOpProposalEvidence(),
+    )
+    executor._cycle_event_bus = MagicMock()
+
+    async def execute_run(cycle_id, run_id, profile_id=None, **_kw):
+        for status in (RunStatus.RUNNING, RunStatus.COMPLETED):
+            await registry.update_run_status(run_id, status)
+
+    executor.execute_run = execute_run
+    cycling = asyncio.create_task(executor.execute_cycle(cycle.cycle_id, first.run_id))
+    while (await registry.get_run(first.run_id)).status != RunStatus.COMPLETED.value:
+        await asyncio.sleep(0.02)
+
+    server.away = True
+    while server.refused < 5:  # the gate is read every two seconds, and three tries are quick
+        assert not cycling.done(), "the wait ended with the server"
+        await asyncio.sleep(0.05)
+    server.away = False
+    await registry.record_gate_decision(
+        first.run_id,
+        GateDecision(gate_name=gate, decision="approved", decided_by="t", decided_at=_NOW),
+    )
+    await asyncio.wait_for(cycling, timeout=20)
+
+    ran = [(r.workload_type, r.status) for r in await registry.list_runs(cycle.cycle_id)]
+    assert ran == [("framing", "completed"), ("implementation", "completed")]
+    end = await registry.get_cycle_end(cycle.cycle_id)
+    assert end.stopped_because == "sequence_completed"
+
+
 def _make_cycle(**overrides) -> Cycle:
     """Build a minimal valid Cycle for testing."""
     defaults = dict(

@@ -2237,8 +2237,8 @@ have found it after the exit shakeout and cost another shakeout round.
   sweep treats it.
 
 **Not built:** a re-attach while the process stays up. A cycle stops inside a live process only
-by the process failing, and the restart is what this answers. The proof live is #1803's restart
-diagnostic, on the registered deploy.
+by the process failing (not so: §24fl), and the restart is what this answers. The proof live is
+#1803's restart diagnostic, on the registered deploy.
 
 ### 24an. A run start refuses what a launch refuses (2026-10-03, §9.3, §24ai, #1928; ruled by the owner)
 
@@ -9023,3 +9023,47 @@ are taken up again. Nothing more is recorded for the cycle then either.
 
 **Who ruled.** The Spark lane, under #3747. It is §14's own rule, a projection of the records at the close, kept for a
 close that comes before the records do.
+
+### 24fl. A cycle outlasts an absent database, and each step of a start is on its own (2026-12-24, §12a, §24am, §24dn; #3794, #3795)
+
+**What was wrong.** §24am left out a re-attach while the process stays up, because "a cycle stops inside a live process
+only by the process failing". Two ways were found in which one stands still beside a healthy process.
+- **Postgres away for a second or more.** A cycle at its gate reads its run every two seconds, and a connection that
+  couldn't be made was tried for 0.15 seconds. So the read failed and the wait ended. §24dn's ending met the same absent
+  database, and nothing was recorded. The gate could still be ruled on, and no run followed until the runtime was started
+  again. With the real executor and registry on a throwaway Postgres, away for 3 and for 12 seconds, the next run never
+  started in 4 of 4 tries.
+- **A start whose step fails.** The steps of `main._resume_campaigns` ran in one chain that nobody awaits. A failure in the
+  drain or in a re-hearing ended the chain before the re-attach, which is its last step, and nothing was logged. The
+  sweep repeats every step but that one.
+
+**What changes.**
+1. **What the executor reads and writes of a cycle waits until Postgres answers.** It has no limit, and the log says so
+   about once a minute (`db_away`). Nobody waits on the executor. A request, which somebody waits on, still gives up after
+   three quick tries. A task's reply that landed during the wait is read before its deadline is judged.
+2. **Each step of a start is on its own,** and a failure is logged by name. So is each cycle in the drain and in the
+   re-attach: one that can't be read is named (`campaign_first_run_not_started`, `campaign_cycle_not_reattached`) and
+   stops no other.
+
+**What stays.**
+- **No re-attach while the process stays up** (§24am). A cycle that a start couldn't take up waits for the next start, and
+  the log names it.
+- **A statement whose connection is lost after it was sent isn't sent again,** since a write may have been stored. A cycle
+  that meets this ends by §24dn or as `gate_failed`, and that ending is recorded now.
+- **Another store that a run reads while Postgres is away** (a Campaign's, a squad profile's, the memory's) fails the run,
+  as before.
+
+**The evidence.** On a throwaway Postgres whose server ended and came back while a cycle waited at its gate, with the gate
+approved afterwards: the next run started in 16 of 16 tries, away for 0.4 to 100 seconds. With a read in flight at the
+moment the server ended, 6 of 6 cycles recorded their end.
+
+**Tests.**
+- `tests/integration/cycles/test_postgres_cycle_registry_integration.py` enters at `execute_cycle` on a real Postgres whose
+  connections are refused for a while: the cycle acts on the ruling made afterwards.
+- `tests/unit/api/test_a_cycle_waits_for_postgres_and_a_request_does_not.py` enters at the runtime's own wiring and reads
+  which registry the executor has, and which the requests have.
+- `tests/unit/api/test_campaign_start.py` enters at `main._resume_campaigns` with each earlier step failing in turn, and
+  with a cycle that can't be read.
+
+**Who ruled.** The Spark lane, under #3794 and #3795. It is §12a's own rule, "awaiting ruling: the gate is open again", kept
+for an absence that the process outlives.

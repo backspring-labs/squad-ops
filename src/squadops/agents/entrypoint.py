@@ -1409,10 +1409,14 @@ def _endpoint(url: str | None) -> str | None:
 def setup_signal_handlers(runner: AgentRunner) -> None:
     """Setup signal handlers for graceful shutdown."""
     loop = asyncio.get_event_loop()
+    # The loop holds a task by a weak reference alone: one nobody keeps can go before it ends.
+    stopping: set[asyncio.Task] = set()
 
     def handle_signal(sig):
         logger.info(f"Received signal {sig.name}, initiating shutdown")
-        loop.create_task(runner.stop())
+        task = loop.create_task(runner.stop())
+        stopping.add(task)
+        task.add_done_callback(stopping.discard)
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, lambda s=sig: handle_signal(s))
