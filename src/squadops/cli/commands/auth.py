@@ -24,6 +24,7 @@ from squadops.cli.auth import (
     password_login,
     save_token,
 )
+from squadops.cli.client import named_refusal
 from squadops.cli.output import print_detail, print_error, print_json, print_success
 
 auth_app = typer.Typer(name="auth", help="Authentication management")
@@ -33,6 +34,17 @@ _DEFAULT_KEYCLOAK_HOST = os.environ.get("SQUADOPS_HOST", "localhost")
 _DEFAULT_KEYCLOAK_URL = f"http://{_DEFAULT_KEYCLOAK_HOST}:8180"
 _DEFAULT_REALM = os.environ.get("SQUADOPS_REALM", "squadops-dev")
 _DEFAULT_CLIENT_ID = "squadops-cli"
+
+
+def _the_providers_reason(response: httpx.Response) -> str:
+    """Why the identity provider refused a sign-in, in its own words (RFC 6749 §5.2): nothing else
+    says that an account isn't set up, or that a realm isn't there (#3764)."""
+    try:
+        said = response.json()
+        words = (said.get("error"), said.get("error_description"))
+    except (ValueError, AttributeError):  # not JSON, or JSON of another shape: another server's
+        return ""
+    return named_refusal(*(w if isinstance(w, str) else None for w in words))
 
 
 def login(
@@ -51,7 +63,11 @@ def login(
     ),
     client_id: str = typer.Option(_DEFAULT_CLIENT_ID, "--client-id", help="OIDC client ID"),
     client_secret: str | None = typer.Option(
-        None, "--client-secret", help="Client secret (for client_credentials)"
+        None,
+        "--client-secret",
+        envvar="SQUADOPS_CLIENT_SECRET",
+        help="Client secret (for client_credentials). A script passes it as "
+        "SQUADOPS_CLIENT_SECRET, for the password's reason",
     ),
     keycloak_url: str = typer.Option(
         _DEFAULT_KEYCLOAK_URL, "--keycloak-url", help="Keycloak base URL"
@@ -68,7 +84,9 @@ def login(
     try:
         if client_credentials:
             if not client_secret:
-                print_error("Error: --client-secret is required with --client-credentials")
+                print_error(
+                    "Error: --client-credentials needs the client's secret, in SQUADOPS_CLIENT_SECRET"
+                )
                 raise typer.Exit(code=exit_codes.GENERAL_ERROR)
             token = client_credentials_login(endpoint, client_id, client_secret)
         else:
@@ -80,10 +98,9 @@ def login(
             token = password_login(endpoint, client_id, username, password)
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
-        if status in (401, 403):
-            print_error("Error: invalid credentials")
-        else:
-            print_error(f"Error: authentication failed (HTTP {status})")
+        refused = "invalid credentials" if status in (401, 403) else "authentication failed"
+        why = _the_providers_reason(exc.response)
+        print_error(f"Error: {refused} (HTTP {status})" + (f" — {why}" if why else ""))
         raise typer.Exit(code=exit_codes.AUTH_ERROR) from None
     except httpx.ConnectError:
         print_error(f"Error: cannot reach {endpoint}")

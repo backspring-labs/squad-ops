@@ -595,6 +595,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   nothing read it. `squadops doctor local-spark --check disk` now fails under the floor and names the directories
   that hold the space, largest first: the ones the weekly Docker reclaim never touches. A launch isn't refused
   under the floor. `docs/ops/host_disk.md` says what restores it, who removes a checkpoint and how one comes back.
+- **The CLI says what a refusal is** (#3764). It printed a refusal's message and dropped its code, which is what the pages
+  that explain refusals go by. `squadops login` dropped the sign-in server's own reason, so an account made without a name
+  read `HTTP 400`. A client's secret can come from `SQUADOPS_CLIENT_SECRET`, and no longer has to be an argument that `ps`
+  shows to every account. The reviewer's page says what its account needs, and how it signs in from another computer.
 - **A call the output budget cut while it was writing is asked again with a larger budget** (#3602). A call that
   spent its whole budget reasoning was asked again with twice the budget since #3498, and one cut inside a file was
   asked again with the same budget and told so. On the served model the build task's second ask ended at the budget
