@@ -1,0 +1,32 @@
+# #3817: a run doesn't wait for a Prefect that is away, and what it owes is sent once Prefect answers.
+checks:
+  - id: "3817-an-absence-is-met-once-and-what-is-owed-is-sent"
+    what: "one request meets the absence, a task run has no made-up id, and the ending arrives once Prefect answers"
+    container: squadops-runtime-api
+    code: |
+      import asyncio, json, logging
+      import httpx
+      from adapters.cycles.prefect_workflow_tracker import PrefectWorkflowTracker
+      from squadops.core import absence
+      from squadops.cycles.models import RunStatus
+      logging.disable(logging.CRITICAL)
+      absence.ASK_AGAIN_SECONDS = 0.01
+      away, met, states = [True], [], []
+      def answer(request):
+          if away:
+              met.append(request.url.path)
+              raise httpx.ReadTimeout("late")
+          if request.url.path.endswith("/set_state"):
+              states.append(json.loads(request.content)["state"]["type"])
+          return httpx.Response(200, json=[])
+      async def main():
+          tracker = PrefectWorkflowTracker("http://x", headers={}, timeout=1)
+          tracker._client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+          task_run = await tracker.create_task_run("flow-run", "k", "n")
+          await tracker.set_flow_run_state("flow-run", RunStatus.COMPLETED)
+          waited = [p for p in met if p != "/flows/filter"]
+          away.clear()
+          await asyncio.wait_for(tracker._catching_up, 10)
+          print(task_run, waited, states)
+      asyncio.run(main())
+    expect: "None ['/task_runs/'] ['COMPLETED']"

@@ -131,3 +131,30 @@ Questions from the Revision 1 draft, resolved at acceptance (Revision 2, 2026-04
 4. **Log replay tool — out of scope.** Prefect's 7-day retention on OSS + LangFuse traces + the `agent_task_log` table cover post-hoc analysis. A replay tool can be proposed as a follow-up SIP if a concrete need surfaces.
 
 5. **Failed-batch disk persistence — fire-and-forget.** Matches the LangFuse adapter pattern. Stdout and `agent_task_log` remain the durable record; disk persistence adds corruption risk, cleanup policy, and write-path failure modes for minimal gain.
+
+## 10. Post-implementation amendments
+
+### 10a. A run doesn't wait for a Prefect that is away, and its view is whole again afterwards (2026-12-24, §4, §7 items 6 and 9; #3817; implementer's record, for the owner)
+
+**What was wrong.** §4 left the state transitions as they were, and they were awaited by the run, each made once. So:
+- a Prefect that hung took ten seconds of the run's time for each request, three or four to a task;
+- a creation that failed was answered with a made-up id. Prefect refuses all that is sent under it, and refuses the
+  whole batch of log lines that holds one line with it. A run that started in a second's absence had no view at all;
+- an ending that couldn't be sent was never sent, and read `RUNNING` for good.
+
+**What changes.**
+- **A state that can't be sent is owed,** and sent in its order once Prefect answers.
+- **The absence is met once.** One request waits its time limit. From then on nothing waits for Prefect but the task
+  that asks for it every five seconds.
+- **A run's start asks for its flow run for 30 seconds,** since a run without one has no view.
+- **What couldn't be created has no id.** `WorkflowTrackerPort` answers `None`, and nothing is sent under it.
+- **`prefect.timeout` is in force.** Nothing read it: 30 seconds were configured and 10 were used. Its default is now 10.
+
+**What it doesn't cover.** A task that starts while Prefect is away has no line in the view, and log lines written then
+are dropped (§9 item 5). What is owed when the runtime stops is lost, and the log says how much. The next process ends
+the flow runs that were left open (#2007).
+
+**Evidence.** Tried against a real Prefect 2.14.21, hung and then restarted. The tests enter at `execute_run`
+(`tests/unit/cycles/test_prefect_away_from_a_run.py`). No live occurrence is known.
+
+**Who ruled it.** The implementer, for the owner's review.
