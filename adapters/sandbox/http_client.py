@@ -45,6 +45,7 @@ from squadops.sandbox.models import (
 from squadops.scenarios.runner import (
     DeclaredStart,
     RouteRequest,
+    RunnerNotReached,
     RunnerUnavailable,
     TreeEvaluation,
 )
@@ -87,6 +88,16 @@ class SandboxServiceError(Exception):
 class SandboxServiceFailed(SandboxServiceError, SandboxFault):
     """The service failed by itself (a 5xx), or refused the runtime's token (401): the deploy's
     fault, and no reading of what was asked (#3803)."""
+
+
+class ScenarioRunnerNotReached(RunnerNotReached, SandboxFault):
+    """One failure, read by two that don't know each other: an evaluation records that its runner
+    wasn't reached, and a run ends on the sandbox's fault. The executor imports nothing of the
+    held-out scenarios (SIP-0113 §4.1)."""
+
+    def __init__(self, fault: SandboxFault) -> None:
+        super().__init__(str(fault))
+        self.kind = fault.kind
 
 
 def _told(exc: Exception) -> str:
@@ -392,7 +403,11 @@ class HttpScenarioRunner(ScenarioRunnerPort):
         except SandboxServiceError as e:
             if e.status_code == 503:
                 raise RunnerUnavailable(str(e)) from e
+            if isinstance(e, SandboxFault):
+                raise ScenarioRunnerNotReached(e) from e
             raise
+        except SandboxFault as e:
+            raise ScenarioRunnerNotReached(e) from e
         return TreeEvaluation.from_dict(payload)
 
     async def _post_evaluation(

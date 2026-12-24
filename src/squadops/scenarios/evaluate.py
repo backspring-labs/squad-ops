@@ -42,7 +42,6 @@ import yaml
 from squadops.campaigns import seed_plan
 from squadops.campaigns.evaluator_trees import FileTree
 from squadops.campaigns.increment_tree import accepted_cycle_of, evaluated_tree_refs, route_param
-from squadops.ports.sandbox import SandboxFault
 from squadops.scenarios.evaluation import (
     NO_START_DETAIL,
     Applicability,
@@ -323,7 +322,7 @@ async def _lint_only(
             lint_stack=lint_stack,
             lint_only=True,
         )
-    except (RunnerUnavailable, SandboxFault):
+    except RunnerUnavailable:
         return LintReading.not_measured(NotMeasured.NO_RUNNER)
     except Exception as e:  # noqa: BLE001 — reporting-only: the record is written without it
         logger.warning("lint_only_failed", extra={"tree_identity": identity, "error": str(e)})
@@ -610,7 +609,7 @@ async def _evaluated(
                 pages=pages,
                 **optional,
             )
-        except (RunnerUnavailable, SandboxFault):
+        except RunnerUnavailable:
             blocked = BlockedReason.NO_RUNNER
         else:
             if not evaluated.started:

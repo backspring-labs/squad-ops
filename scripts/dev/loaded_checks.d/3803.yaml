@@ -1,0 +1,39 @@
+# #3803: a cycle's sandbox request waits while the service is away, and a run it couldn't check ends as
+# an infrastructure failure.
+checks:
+  - id: "3803-a-cycles-request-waits-and-a-persons-doesnt"
+    what: "a cycle's request to an absent sandbox is made again until it answers, and a person's is told at once"
+    container: squadops-runtime-api
+    code: |
+      import asyncio, logging
+      import httpx
+      from adapters.sandbox.http_client import HttpExecutionSandbox
+      from squadops.core import absence
+      from squadops.ports.sandbox import SandboxUnreachable
+      logging.disable(logging.CRITICAL)
+      absence.ASK_AGAIN_SECONDS = 0
+      def client(waits, meets):
+          def answer(request):
+              met = meets.pop(0)
+              if isinstance(met, Exception):
+                  raise met
+              return httpx.Response(met)
+          wire = httpx.MockTransport(answer)
+          return HttpExecutionSandbox(base_url="http://x", service_token="t", waits=waits, http_client_factory=lambda: httpx.AsyncClient(transport=wire))
+      left = [httpx.ConnectError("away"), httpx.ReadError("cut"), 204]
+      asyncio.run(client(True, left).release_workspace("c"))
+      told = [httpx.ConnectError("away"), 204]
+      try:
+          asyncio.run(client(False, told).release_workspace("c"))
+      except SandboxUnreachable:
+          print(len(left), len(told))
+    expect: "0 1"
+  - id: "3803-a-change-nobody-could-check-isnt-the-squads-failure"
+    what: "a run that ends on the sandbox's own failure ends as an infrastructure failure"
+    container: squadops-runtime-api
+    code: |
+      from adapters.sandbox.http_client import SandboxServiceFailed
+      from squadops.execution.run_completion import resolve_terminal_outcome
+      ended = resolve_terminal_outcome(SandboxServiceFailed(500, "x"), "run").terminal
+      print(ended.kind, ended.failure_classification)
+    expect: "infrastructure_failed sandbox_failed"

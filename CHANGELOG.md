@@ -334,6 +334,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   ended the run in a tenth of a second, on record as the squad's decision to abort. A cycle's call now waits until the
   server answers, and one cut off in the middle is asked again, once. After fifteen minutes the run ends
   `infrastructure_failed`, which a Campaign starts again and doesn't count against the work.
+- **A finished build outlasts a restart of the sandbox service** (#3803, SIP-0102 §11m). A service away for one second while a
+  run's change was checked ended the run as the squad's failure, and a Campaign answered with a repair cycle. A cycle's
+  request now waits until the service answers, and one cut off is asked again, once. A service that stays away ends the run
+  `infrastructure_failed`. A clean-up that fails no longer ends a run whose change was verified and captured.
 - **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
   held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
   a longer value compressed, so the sweep isn't clean until the volume is gone.

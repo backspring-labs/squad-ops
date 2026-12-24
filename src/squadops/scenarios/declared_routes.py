@@ -63,6 +63,7 @@ from squadops.scenarios.runner import (
     ReadinessUnsupported,
     RouteReading,
     RouteRequest,
+    RunnerNotReached,
     RunnerUnavailable,
     SecretUnavailable,
     StartUndeclared,
@@ -216,6 +217,8 @@ class DeclaredStartRoutes:
                 pages=[],
                 routes=[RouteRequest(r, seeds.get(r)) for r in named],
             )
+        except RunnerNotReached:
+            raise  # #3803: a route blocked by it would send the increment to repair
         except RunnerUnavailable as e:
             return routes_blocked(named, f"{NO_RUNNER}: {e}", sources=sources)
         started = {
