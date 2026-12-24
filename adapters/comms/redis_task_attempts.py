@@ -35,10 +35,13 @@ class RedisTaskAttempts(TaskAttemptsPort):
 
     async def begin_attempt(self, key: str) -> int:
         counter = _ATTEMPTS + key
-        count = int(await self._client.incr(counter))
-        if count == 1:
-            await self._client.expire(counter, self._ttl)
-        return count
+        # The count and its expiry in one step: a connection lost between the two left a count that
+        # never expired. ``nx`` keeps the first delivery's expiry.
+        async with self._client.pipeline(transaction=True) as step:
+            step.incr(counter)
+            step.expire(counter, self._ttl, nx=True)
+            count, _ = await step.execute()
+        return int(count)
 
     async def mark_completed(self, key: str) -> None:
         await self._client.set(_DONE + key, "1", ex=self._ttl)

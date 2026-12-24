@@ -334,6 +334,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   its finished task again. A send now waits for the connection, for up to a minute each time it is gone. A person's cancel
   doesn't: the notice to an agent that isn't out after two seconds follows by itself. And a send made just after RabbitMQ
   ended a connection no longer leaves a channel open for good.
+- **An agent outlasts a restart of LangFuse and of Redis** (#3819, #3820). After a reboot every container starts at once.
+  An agent whose prompts come from LangFuse refused to start when it asked first, and called the registry stale; now it
+  waits, and says `prompt_registry_away`. A redelivered task was failed without running when Redis gave no answer; now its
+  record is asked for during 30 seconds first. A task's attempt count and its expiry are written in one step, so no count
+  stays in Redis for good.
 - **A cycle waiting at its gate outlasts a restart of Postgres** (#3795). It gave up after 0.15 seconds of trying. With
   Postgres away for a second or more, the gate could still be ruled on, and no run followed until the runtime was
   restarted. What the runtime reads for a cycle in progress now waits until Postgres answers, and the log says `db_away`

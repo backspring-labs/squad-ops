@@ -12,14 +12,32 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import httpx
+
 from squadops.ports.prompts.asset_source import PromptAssetSourcePort
 from squadops.prompts.asset_models import AssetVersionInfo, ResolvedAsset
 from squadops.prompts.exceptions import (
     PromptAssetNotFoundError,
+    PromptRegistryAwayError,
     PromptRegistryUnavailableError,
 )
 
 logger = logging.getLogger(__name__)
+
+#: What LangFuse, or a proxy before it, answers when it can't serve the request now.
+_NOT_NOW = frozenset({502, 503, 504})
+
+
+def _why_unresolved(name: str, environment: str, exc: Exception) -> Exception:
+    """What a failed fetch says: the registry has no such asset, it gave no answer, or it refused.
+    Only the first is a fact about the asset."""
+    status = getattr(exc, "status_code", None)
+    if status == 404 or "not found" in str(exc).lower():
+        return PromptAssetNotFoundError(name, environment)
+    said = f"Failed to resolve '{name}': {type(exc).__name__}: {exc}"
+    if isinstance(exc, httpx.TransportError) or status in _NOT_NOW:
+        return PromptRegistryAwayError("langfuse", said)
+    return PromptRegistryUnavailableError("langfuse", said)
 
 
 class LangfusePromptAssetAdapter(PromptAssetSourcePort):
@@ -74,8 +92,11 @@ class LangfusePromptAssetAdapter(PromptAssetSourcePort):
     async def get_asset_version(self, asset_id: str) -> AssetVersionInfo | None:
         try:
             prompt = self._client.get_prompt(asset_id)
-        except Exception:
-            return None
+        except Exception as exc:
+            why = _why_unresolved(asset_id, "production", exc)
+            if isinstance(why, PromptAssetNotFoundError):
+                return None
+            raise why from exc
 
         return AssetVersionInfo(
             asset_id=asset_id,
@@ -88,12 +109,7 @@ class LangfusePromptAssetAdapter(PromptAssetSourcePort):
         try:
             prompt = self._client.get_prompt(name, label=environment)
         except Exception as exc:
-            error_str = str(exc).lower()
-            if "not found" in error_str or "404" in error_str:
-                raise PromptAssetNotFoundError(name, environment) from exc
-            raise PromptRegistryUnavailableError(
-                "langfuse", f"Failed to resolve '{name}': {exc}"
-            ) from exc
+            raise _why_unresolved(name, environment, exc) from exc
 
         content = prompt.prompt if isinstance(prompt.prompt, str) else str(prompt.prompt)
         content_hash = ResolvedAsset.compute_hash(content)

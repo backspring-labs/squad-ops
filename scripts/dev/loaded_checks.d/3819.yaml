@@ -1,0 +1,45 @@
+# #3819, #3820: an agent outlasts a restart of the services it asks at its start and for a redelivery.
+checks:
+  - id: "3819-a-registry-that-is-away-isnt-a-stale-one"
+    what: "an agent's start waits for a prompt registry that gives no answer, and still refuses one that lacks an asset"
+    container: squadops-neo
+    code: |
+      import asyncio, logging
+      from squadops.core import absence
+      from squadops.prompts import registry_check
+      from squadops.prompts.exceptions import PromptRegistryAwayError
+      logging.disable(logging.CRITICAL)
+      absence.ASK_AGAIN_SECONDS = 0
+      class Registry:
+          def __init__(self, meets):
+              self.meets = meets
+          async def get_asset_version(self, asset_id):
+              if self.meets:
+                  raise self.meets.pop()
+              return None if asset_id == "b" else "v1"
+      away = [PromptRegistryAwayError("langfuse", "x"), PromptRegistryAwayError("langfuse", "x")]
+      print(asyncio.run(registry_check.missing_registry_assets(Registry(away), ["a", "b"])), len(away))
+    expect: "['b'] 0"
+  - id: "3820-a-redelivered-tasks-record-is-asked-for-again"
+    what: "a redelivered task asks for its record until Redis answers, and a first delivery asks once"
+    container: squadops-neo
+    code: |
+      import asyncio, logging
+      from squadops.agents import entrypoint
+      from squadops.core import absence
+      logging.disable(logging.CRITICAL)
+      absence.ASK_AGAIN_SECONDS = 0
+      class Record:
+          asked = 0
+          async def completed(self, key):
+              self.asked += 1
+              if self.asked < 3:
+                  raise ConnectionError("away")
+              return True
+      again, first = Record(), Record()
+      ran = asyncio.run(entrypoint._ran_already(again, "k", True))
+      try:
+          asyncio.run(entrypoint._ran_already(first, "k", False))
+      except ConnectionError:
+          print(ran, again.asked, first.asked)
+    expect: "True 3 1"
