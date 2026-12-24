@@ -464,6 +464,54 @@ def test_show_names_the_definition_its_creation_row_records(get_client):
     assert json.loads(result.output)["definition"] == {"path": "s.yaml", "sha256": "f" * 64}
 
 
+_SUBMITTED = {
+    "binding": {
+        "proposal_id": "prop_cap",
+        "version": 2,
+        "content_hash": "h",
+        "baseline_tree": "sha-accepted",
+    },
+    "cycle_id": "cyc_inc",
+    "run_id": "run_prop",
+}
+
+
+@pytest.mark.parametrize(
+    ("answered", "shown"),
+    [
+        (
+            {"proposal": {**_SUBMITTED, "gaps": ["G1", "G2"]}},
+            "prop_cap v2, from run run_prop of cycle cyc_inc; declares gaps: G1, G2",
+        ),
+        (
+            {"proposal": {**_SUBMITTED, "gaps": []}},
+            "prop_cap v2, from run run_prop of cycle cyc_inc; declares gaps: none",
+        ),
+        ({"proposal": None}, "none submitted"),
+        ({}, "not answered: this runtime was built before SIP-0109 §24fm"),
+    ],
+    ids=["two-gaps", "no-gap", "nothing-submitted", "a-runtime-built-before-it"],
+)
+@patch("squadops.cli.commands.campaigns._get_client")
+def test_show_names_the_gaps_an_approval_accepts_by_id(get_client, answered, shown):
+    """SIP-0109 §24fm (#3801). Bugs caught: a person ruling by the CLI still opening the YAML
+    to find the ids ``--accept-gap`` takes; and a runtime that doesn't answer the key read as a
+    Campaign with nothing at its gate."""
+    client = MagicMock()
+    client.get.side_effect = [
+        {"campaign_id": "cmp_1", "state": "awaiting_ruling", "objective": {}, "policy": {}}
+        | answered,
+        [],
+    ]
+    get_client.return_value = client
+
+    result = runner.invoke(app, ["-q", "campaigns", "show", "cmp_1"])
+
+    assert result.exit_code == 0, result.output
+    lines = dict(line.split("\t", 1) for line in result.output.splitlines() if "\t" in line)
+    assert lines["proposal"] == shown
+
+
 @patch("squadops.cli.commands.campaigns._get_client")
 def test_answer_sends_the_answer_to_the_escalations_own_route(get_client):
     """SIP-0109 §24bm. Bugs caught: the answer posted to the campaign rather than to the

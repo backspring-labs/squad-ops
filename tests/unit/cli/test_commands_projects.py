@@ -328,7 +328,14 @@ class TestProjectsSync:
     change, or dropping them, so a sync can't say who changed what."""
 
     @patch("squadops.cli.commands.projects._get_client")
-    def test_the_squads_integrated_paths_are_named_apart_from_outside_change(self, get_client):
+    def test_the_squads_integrated_paths_are_named_apart_from_outside_change(
+        self, get_client, monkeypatch
+    ):
+        # Read at a width that holds each row on one line: at 80 the second path wraps onto a
+        # row of its own.
+        from rich.console import Console
+
+        monkeypatch.setattr("squadops.cli.output._console", Console(width=200))
         client = MagicMock()
         client.post.return_value = {
             "document": {
@@ -352,7 +359,7 @@ class TestProjectsSync:
         assert result.exit_code == 0, result.output
         rows = [" ".join(line.replace("│", " ").split()) for line in result.output.splitlines()]
         assert "source 1 src/c/__init__.py" in rows
-        assert "source, by cyc_709e3a912150 2 src/c/cli.py," in rows
+        assert "source, by cyc_709e3a912150 2 src/c/cli.py, tests/test_cli_version.py" in rows
         assert "evidence to revalidate: instructions" in " ".join(rows)
 
 

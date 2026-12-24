@@ -134,6 +134,12 @@ async def at_the_gate(w: _World, backlog: dict | None = None, gaps: tuple[str, .
             backlog,
         ),
     )
+    await record_the_proposal_run(w)
+
+
+async def record_the_proposal_run(w: _World, campaign_id: str = CID) -> None:
+    """The increment cycle ``cyc_inc`` and its proposal run ``run_prop``, as the cycle registry
+    holds them while the gate waits."""
     await w.cycles.create_cycle(
         Cycle(
             cycle_id="cyc_inc",
@@ -145,7 +151,7 @@ async def at_the_gate(w: _World, backlog: dict | None = None, gaps: tuple[str, .
             squad_profile_snapshot_ref="sha256:abc",
             task_flow_policy=TaskFlowPolicy(mode="sequential", gates=_GATES),
             build_strategy="fresh",
-            campaign_id=CID,
+            campaign_id=campaign_id,
             kind="increment",
         )
     )

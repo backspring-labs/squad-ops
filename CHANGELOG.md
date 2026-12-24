@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The Campaign's answer carries the proposal at its increment gate** (#3801, SIP-0109 §24fm).
+  `GET /api/v1/campaigns/{id}` answers one more top-level key, `proposal`: the binding of the proposal last submitted,
+  the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares. An approval sends those
+  ids back as `accepted_gaps`. They were readable only in the run's `change_request.yaml`, so a client with no YAML
+  reader couldn't approve a proposal that declares a gap. `squadops campaigns show` prints them too.
 - **A worker says of itself what the runtime's reader needs** (#3533's first part, #3554, SIP-0117 R5.62).
   `GET /api/v1/workers` and `squadops workers show` now say when a worker's owner lends its machine and whether the
   worker applies that window, the full commit it runs from, why its tool isn't simply ready, the last stretch in which
