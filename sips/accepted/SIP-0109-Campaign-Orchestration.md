@@ -9112,3 +9112,27 @@ before §24ek hold no gaps. The Campaign holds one current proposal, and it is t
 **Who ruled.** The MacBook lane, under the owner's word of 2026-12-24 to take what advances the 2.11 plan. The
 operator-repository lane asked for the ids and for the top-level key, and the Spark lane for the Campaign's own
 answer. No owner decision was needed: one read route gains a key.
+
+### 24fn. A Campaign's run ends where a person's would pause (2026-12-24, §10, §12a; SIP-0111 §5.2, SIP-0089 §2.5; #3809; implementer's record, for the owner)
+
+**What was wrong.** Two things pause a run and leave a person to resume it: a task held as blocked, whose prompt doesn't
+fit the model's window, and a run deferred because an agent is committed to a duty window. A Campaign doesn't hear a
+paused run, since it may yet go on (`_NOT_ENDED`). Neither pause opens an escalation. So a Campaign stayed in `building`,
+with no next step and nothing in its queue. Found by reading; no live occurrence is known.
+
+**What changes.** In a Campaign such a run ends `failed`, kind `infrastructure_failed`, with the failure classification
+`task_blocked` or `recruitment_deferred` and the reason in its record. §10 then reads it as any other ending outside the
+work: the cycle is started again within `max_retry_cycles_per_increment` (row 10), and a person is asked when that is spent (row 11).
+Nothing counts against the work.
+
+**Why a retry, for a prompt that didn't fit.** The task itself isn't asked again, as SIP-0111 §5.2 has it. A new cycle
+builds the change anew, so its prompts aren't the same. When the second is too long too, a person hears of it.
+
+**What stays.** A run outside a Campaign pauses as before. A run held on its instructions keeps its own hold and
+escalation (§24bw). A calibration cycle that ends this way ends its Campaign (row 2), as any other ending of one does.
+The run keeps its checkpoint, so `squadops runs resume` takes it.
+
+**Tests.** `tests/unit/cycles/test_outcome_routing.py` enters at `execute_run` with a refused task, inside a Campaign and
+outside. `tests/unit/campaigns/test_retry_on_infrastructure.py` goes from both pauses to the decision's row.
+
+**Who ruled it.** The implementer, for the owner's review.

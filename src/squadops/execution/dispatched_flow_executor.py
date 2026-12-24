@@ -1378,7 +1378,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             # run-completion module; this block persists, emits, and logs
             # what the mapping decides (behavior-preserving collapse of the
             # former per-class handlers).
-            outcome = resolve_terminal_outcome(exc, run_id)
+            outcome = resolve_terminal_outcome(exc, run_id, cycle=state.cycle)
             run_status = outcome.run_status
             terminal = outcome.terminal
             await self._safe_transition(
@@ -4258,7 +4258,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 outcome = TaskOutcome.RETRYABLE_FAILURE
 
         if outcome == TaskOutcome.BLOCKED:
-            raise _PausedError(f"Task {envelope.task_id} ({envelope.task_type}) blocked")
+            raise _PausedError(f"Task {envelope.task_id} blocked: {result.error}")
 
         if outcome == TaskOutcome.RETRYABLE_FAILURE:
             # #566: a zero-extraction failure carries a machine marker — thread
