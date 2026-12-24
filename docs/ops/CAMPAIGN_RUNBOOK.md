@@ -373,7 +373,9 @@ operation.
 - **`squadops cycles cancel` on a campaign's cycle stops the campaign and doesn't end it** (SIP-0109
   §24fg). Within seconds, or a minute after a runtime restart, it reads `escalated`, and its digest
   names who cancelled the cycle and at which run. Nothing launches, and the cancelled cycle's gate
-  takes no ruling. Only the owner resumes it, naming what follows (`campaigns resume --action`):
+  takes no ruling. **Two cancels do end it, for good:** its calibration cycle's (`failure`), and that of the last cycle
+  its policy's `max_cycles` allows (`exhausted`). After any other, only the owner resumes it, naming what follows
+  (`campaigns resume --action`):
   - `propose` always has something to run. It is the only one after a cancel at the increment gate;
   - after the proposal was approved, `retry` builds the approved request again, and
     `abandon_and_propose` drops it and counts it as unaccepted.

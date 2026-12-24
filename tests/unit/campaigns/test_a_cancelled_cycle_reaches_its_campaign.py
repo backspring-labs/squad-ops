@@ -27,12 +27,19 @@ from squadops.api.routes.cycles import runs_router
 from squadops.api.routes.cycles.cycles import router as cycles_router
 from squadops.auth.models import Identity, IdentityType, Role, scopes_for_roles
 from squadops.campaigns.continuation import PendingAction
+from squadops.campaigns.escalation import escalating_row, resumable_class
 from squadops.campaigns.models import CampaignOutcome, CampaignState, ControlOperation
 from squadops.campaigns.progress import EVIDENCE_ARTIFACT_TYPE, CannotLaunch
 from squadops.cycles.cycle_end import CycleStopReason
 from tests.unit.campaigns.builders import move
 from tests.unit.campaigns.machinery import PROJECT, compose
-from tests.unit.campaigns.test_machinery_campaign import CID, INCREMENT_RULING, PLAN_REVIEW, _start
+from tests.unit.campaigns.test_machinery_campaign import (
+    CID,
+    INCREMENT_RULING,
+    PLAN_REVIEW,
+    _rule,
+    _start,
+)
 
 pytestmark = [pytest.mark.domain_orchestration]
 
@@ -253,6 +260,43 @@ async def test_a_cycle_cancelled_during_a_run_escalates_as_cancelled(running):
         decision["ending_detail"],
     )
     assert await running.launched() == [framed.cycle_id]
+
+
+async def test_a_repair_cancelled_while_it_runs_launches_nothing(running):
+    """A repair is a cycle of one workload, whose end was told apart from a sequence's. Bugs caught: its
+    cancel heard as a repair that failed, so the Campaign launched the next one on nobody's word; and,
+    with none left, a class of escalation whose retry may be delegated to a supervisor."""
+    world, ruled, cancelled = running.world, set(), {}
+
+    async def cancel_the_repair(reply):
+        for cycle in await world.registry.list_cycles(PROJECT):
+            if cycle.kind == "repair" and cycle.cycle_id not in cancelled:
+                cancelled[cycle.cycle_id] = 0
+                cancelled[cycle.cycle_id] = (await running.cancel(cycle.cycle_id)).status_code
+
+    async def stopped():
+        await _rule(world, ruled)
+        current = await running.campaign()
+        ended = current.state in (CampaignState.ESCALATED, CampaignState.COMPLETED)
+        return current if ended and not world.launch._running else None
+
+    world.broker.on_reply = cancel_the_repair
+    await _start(world, max_repair_cycles_per_increment=2)
+    escalated = await _until(stopped, "the Campaign didn't stop")
+
+    [(repair, answer)] = cancelled.items()
+    decision = await running.decision_on(repair)
+    end = await world.registry.get_cycle_end(repair)
+    assert answer == 200
+    assert (decision["row"], decision["ending"]) == (21, "cycle_cancelled")
+    assert (end.stopped_because, end.detail) == (
+        CycleStopReason.RUN_CANCELLED,
+        f"cancelled by human:owner during run {end.last_run_id}",
+    )
+    assert decision["ending_detail"] == end.detail
+    assert (await running.launched())[-1] == repair
+    row = escalating_row(escalated, await world.campaigns.control_log(CID))
+    assert resumable_class(row) is None
 
 
 async def test_the_owners_word_after_a_cancel_proposes_again(running):

@@ -171,7 +171,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a plan whose every proposal failed is not the tier's: its fifth condition, `squad_authored`, fails on it and on merge decisions it can't read (§24ff) | **shipped** | 2.11 (PR #3626; closes #3618) |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
 | a cycle cancelled between workloads records `cycle_cancelled` (§24ey; that a Campaign isn't told it is superseded by §24fg) | **shipped** | 2.11 (PR #3567, closing #3265) |
-| a cycle cancelled from outside its Campaign escalates the Campaign at row 21, for the owner; its gate takes no decision, and it records who cancelled it (§24fg) | **shipped** | 2.11 (PR #3694, closing #3568) |
+| a cycle cancelled from outside its Campaign escalates the Campaign at row 21, for the owner; its gate takes no decision, and it records who cancelled it (§24fg) | **shipped** | 2.11 (PR #3694, closing #3568; a repair's cancel by PR #3785) |
 | a Campaign's scorecard tells its wait for a ruling from its other waiting; a run's summary holds its tasks' time added up, and its longest chain of tasks in turn; each model call has its time to first token and its wait for the engine (§24fh) | **shipped** | 2.11 (PR #3698; refs #3356) |
 | a Campaign's definition is checked without creating the Campaign, by the function the creation runs; a misspelled field inside `policy` or `objective` is refused by name (§24fj) | **shipped** | 2.11 (PR #3704, closing #3549 and #3703) |
 | an aborted Campaign's package is written again when its cycle has stopped, or when the reading it was taking is stored; packages are written one at a time (§24fk) | **shipped** | 2.11 (PR #3748, closing #3747) |
@@ -8860,6 +8860,14 @@ Campaign before its cycle is cancelled, so nothing is decided after it.
 
 **What was not taken.** #3568's other shape, a cancel route that refuses a Campaign's cycle and points at the Campaign's
 abort. It would take a way to stop work from whoever answers an incident.
+
+**Completed on 2026-12-24: a repair's cancel is heard too.** A repair is a cycle of one workload, and the executor
+recorded every such end as `single_workload_ended`, whatever its run's status. So points 1 to 3 didn't hold for it. When
+a person cancelled a running repair, the Campaign read a repair that had failed. With a repair left it launched the next
+one (row 8). With none left it escalated as `blocked_unverified` (row 9), whose class (`in_cycle_failure`, §24da) a
+delegated supervisor may retry. The completion boundary now records `run_cancelled` for a one-workload cycle whose run
+was cancelled, as a sequence does. Any other end of one, and the older records, read as before. It was found by reading
+what the next deployment brings, and no deploy ran §24fg before this.
 
 **Tests.**
 - `tests/unit/campaigns/test_a_cancelled_cycle_reaches_its_campaign.py` enters at the cycle's cancel route with a
