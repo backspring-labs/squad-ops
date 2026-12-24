@@ -15,7 +15,13 @@ from typing import Any
 
 import httpx
 
-from squadops.ports.sandbox import ExecutionSandboxPort
+from squadops.core.absence import GIVE_UP_SECONDS, Service, asked_through_an_absence
+from squadops.ports.sandbox import (
+    ExecutionSandboxPort,
+    SandboxFault,
+    SandboxRequestCut,
+    SandboxUnreachable,
+)
 from squadops.ports.scenarios import ScenarioRunnerPort
 from squadops.sandbox.models import (
     BuildResult,
@@ -62,6 +68,13 @@ _RESULT_TYPES: dict[str, type[OperationResult]] = {
 #: What a request waits beyond the service's own bounds: the copy, the journal and the answer.
 _MARGIN_SECONDS = 60.0
 
+_SANDBOX = Service(
+    name="sandbox",
+    unreachable=SandboxUnreachable,
+    cut=SandboxRequestCut,
+    stayed_away=lambda said, waited: SandboxUnreachable(f"{said}, away for {waited:.0f} s"),
+)
+
 
 class SandboxServiceError(Exception):
     """The sandbox service rejected or failed a request."""
@@ -69,6 +82,16 @@ class SandboxServiceError(Exception):
     def __init__(self, status_code: int, message: str) -> None:
         super().__init__(f"sandbox service returned {status_code}: {message}")
         self.status_code = status_code
+
+
+class SandboxServiceFailed(SandboxServiceError, SandboxFault):
+    """The service failed by itself (a 5xx), or refused the runtime's token (401): the deploy's
+    fault, and no reading of what was asked (#3803)."""
+
+
+def _told(exc: Exception) -> str:
+    """httpx gives some of its errors no text, and the name alone says which."""
+    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
 
 
 def _rehydrate(payload: dict) -> OperationResult:
@@ -94,31 +117,73 @@ class HttpExecutionSandbox(ExecutionSandboxPort):
         service_token: str,
         http_client_factory: Callable[[], httpx.AsyncClient] | None = None,
         command_timeout_seconds: float = 600.0,
+        waits: bool = False,
     ) -> None:
+        """``waits`` is for a caller that nobody waits on, a cycle or a Campaign's step: a request
+        waits while the service is away, and one the service took with it is made again, once
+        (#3803). A person's request is refused at once."""
         self._base_url = base_url.rstrip("/")
         self._headers = {"Authorization": f"Bearer {service_token}"}
         self._http_client_factory = http_client_factory or (lambda: httpx.AsyncClient(timeout=30.0))
         self._command_timeout = command_timeout_seconds
+        self._waits = waits
+        #: A request waited its whole time out, and none has been answered since. The next ones,
+        #: a failed delivery's clean-up among them, ask once.
+        self._stayed_away = False
 
-    async def _post(self, path: str, payload: dict, *, wait: float | None = None) -> dict:
+    async def _sent(
+        self, method: str, path: str, *, again: bool = True, **request: Any
+    ) -> httpx.Response:
+        """The service's response, or :class:`SandboxFault` when there is none to read."""
+
+        async def send() -> httpx.Response:
+            try:
+                async with self._http_client_factory() as client:
+                    return await client.request(
+                        method, f"{self._base_url}{path}", headers=self._headers, **request
+                    )
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                raise SandboxUnreachable(f"the sandbox service is unreachable: {_told(e)}") from e
+            except (httpx.NetworkError, httpx.RemoteProtocolError) as e:
+                raise SandboxRequestCut(
+                    f"the sandbox service went away with a request in hand: {_told(e)}"
+                ) from e
+            except httpx.TimeoutException as e:
+                raise SandboxFault(f"the sandbox service didn't answer in time: {_told(e)}") from e
+
+        if not self._waits:
+            return await send()
+        try:
+            response, _ = await asked_through_an_absence(
+                send,
+                _SANDBOX,
+                who=f"{method} {path}",
+                patience=0.0 if self._stayed_away else GIVE_UP_SECONDS,
+                again=again,
+            )
+        except SandboxUnreachable:
+            self._stayed_away = True
+            raise
+        self._stayed_away = False
+        return response
+
+    async def _post(
+        self, path: str, payload: dict, *, wait: float | None = None, again: bool = True
+    ) -> dict:
         """``wait`` replaces the client's own bound for a request the service may take longer to
-        answer, so the client never gives up before the service's own bound does (#2586)."""
+        answer, so the client never gives up before the service's own bound does (#2586).
+        ``again`` is false for one that isn't safe to make twice."""
         # As the scenario runner's long call does: a dead service is still found at connect.
         timeout = httpx.USE_CLIENT_DEFAULT if wait is None else httpx.Timeout(wait, connect=10.0)
-        async with self._http_client_factory() as client:
-            response = await client.post(
-                f"{self._base_url}{path}", json=payload, headers=self._headers, timeout=timeout
-            )
-        return self._answer(response)
+        return self._answer(
+            await self._sent("POST", path, again=again, json=payload, timeout=timeout)
+        )
 
     async def _get(self, path: str) -> dict:
-        async with self._http_client_factory() as client:
-            response = await client.get(f"{self._base_url}{path}", headers=self._headers)
-        return self._answer(response)
+        return self._answer(await self._sent("GET", path))
 
     async def _delete(self, path: str) -> None:
-        async with self._http_client_factory() as client:
-            response = await client.delete(f"{self._base_url}{path}", headers=self._headers)
+        response = await self._sent("DELETE", path)
         if response.status_code >= 400:
             self._answer(response)
 
@@ -129,7 +194,10 @@ class HttpExecutionSandbox(ExecutionSandboxPort):
                 message = response.json()["error"]["message"]
             except (KeyError, ValueError):
                 message = response.text
-            raise SandboxServiceError(response.status_code, message)
+            deploys = response.status_code >= 500 or response.status_code == 401
+            raise (SandboxServiceFailed if deploys else SandboxServiceError)(
+                response.status_code, message
+            )
         return response.json()
 
     async def _operate(
@@ -139,11 +207,13 @@ class HttpExecutionSandbox(ExecutionSandboxPort):
         params: dict,
         *,
         wait: float | None = None,
+        again: bool = True,
     ) -> dict:
         return await self._post(
             f"/api/v1/workspaces/{revision.cycle_id}/operations",
             {"operation": operation, "revision": revision.to_dict(), "params": params},
             wait=wait,
+            again=again,
         )
 
     # -- service-level workspace lifecycle -----------------------------------
@@ -270,6 +340,7 @@ class HttpExecutionSandbox(ExecutionSandboxPort):
             base,
             OperationName.APPLY_WORKSPACE_PATCH,
             {**wire_files(files), "origin": origin},
+            again=False,  # one that was applied has moved the tree, and is refused the second time
         )
         return _rehydrate(payload)
 
@@ -278,7 +349,8 @@ class HttpScenarioRunner(ScenarioRunnerPort):
     """SIP-0113's runner over the sandbox service's API (#2414). The runtime API calls it with the
     evaluated tree and the suite's scenarios, so the steps travel in the request, in memory. An
     evaluation installs, builds and starts the tree before any scenario runs, hence the long
-    timeout."""
+    timeout. Only a cycle's acceptance and a Campaign's steps ask it, so it waits while the service
+    is away, and an evaluation, which carries its whole tree, is safe to ask twice (#3803)."""
 
     def __init__(
         self,
@@ -292,6 +364,7 @@ class HttpScenarioRunner(ScenarioRunnerPort):
             service_token=service_token,
             http_client_factory=http_client_factory
             or (lambda: httpx.AsyncClient(timeout=httpx.Timeout(1800.0, connect=10.0))),
+            waits=True,
         )
 
     async def evaluate_tree(
@@ -320,8 +393,6 @@ class HttpScenarioRunner(ScenarioRunnerPort):
             if e.status_code == 503:
                 raise RunnerUnavailable(str(e)) from e
             raise
-        except httpx.ConnectError as e:
-            raise RunnerUnavailable(f"the sandbox service is unreachable: {e}") from e
         return TreeEvaluation.from_dict(payload)
 
     async def _post_evaluation(

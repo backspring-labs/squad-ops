@@ -61,8 +61,10 @@ def _kept_line(text: str) -> str:
 
 
 class RunnerUnavailable(Exception):
-    """The deploy runs no scenario runner, or can't reach it: every applicable scenario is
-    ``blocked_unverified``, reason ``no_runner``, never passed (§4.1)."""
+    """The deploy runs no scenario runner: every applicable scenario is ``blocked_unverified``,
+    reason ``no_runner``, never passed (§4.1). A runner that is there and couldn't be asked raises
+    the port's ``SandboxFault`` (#3803). A reading records it as the same, and an increment's
+    acceptance ends its run on it."""
 
 
 class StartUndeclared(ValueError):
