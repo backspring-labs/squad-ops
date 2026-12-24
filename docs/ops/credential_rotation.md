@@ -20,7 +20,8 @@ restart, and the Keycloak admin password changes before the realm sync signs in 
 | credential | how the running service learns the new value |
 |---|---|
 | `POSTGRES_PASSWORD` | `ALTER ROLE squadops` (step 3), then every service recreated (step 8) |
-| `POSTGRES_TEST_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 3) |
+| `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 3), and **then `docker compose up -d` recreates Keycloak and Langfuse (step 8).** Until that, each goes on with the connections it already has, so nothing looks wrong. Once those end, Langfuse has no database and Keycloak fails at every write. Compose recreates Postgres too, which is given both values, so the database restarts |
+| `POSTGRES_TEST_PASSWORD` | `ensure_test_database.sh` sets the role from `.env` (step 3). Only the integration tests and the doctor read it, each time they run |
 | `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 4) |
 | `REDIS_PASSWORD` | Redis takes it at start, and so does everything that calls it: step 8 recreates Redis first, then the console, the runtime API and the agents. Redis saves its data as it stops |
 | `SQUADOPS_PREFECT_API_KEY` | Prefect reads it from its file at start: step 8 recreates Prefect, the runtime API and the agents. A browser that had the old value asks again |
@@ -73,6 +74,8 @@ OLD=$(ls -t .env.pre-rotation-* | head -1)
 val() { grep "^$1=" "${2:-.env}" | tail -1 | cut -d= -f2-; }
 python3 scripts/dev/ops/deploy_credentials.py ensure                    # secrets/ from the new .env
 ```
+
+**To replace only some of them,** use `rotate --only`, and then take the steps that the table names for those.
 
 `rotate` changes `.env` only. Nothing running has the new values yet. If `REDIS_PASSWORD` is one of
 them, Redis turns `unhealthy` about two minutes from here and stays so until step 8: its health
@@ -138,14 +141,18 @@ docker compose up -d --force-recreate runtime-api max neo nat bob eve data han j
 docker compose --profile sandbox up -d sandbox-service                  # when the sandbox profile is in use
 ```
 
-## 9. Langfuse (if `LANGFUSE_SALT` was rotated)
+## 9. Langfuse (if `LANGFUSE_SALT` was rotated, or its API keys are to be replaced)
 
-The old API keys no longer verify. Sign in to the Langfuse UI (`http://localhost:3001`) as
+After a new salt the old API keys no longer verify. Sign in to the Langfuse UI (`http://localhost:3001`) as
 `admin@squadops.local` with the old `LANGFUSE_ADMIN_PASSWORD` from `$OLD`, and:
 - change the user's password to the new `LANGFUSE_ADMIN_PASSWORD`;
 - create a new API key pair in the `squadops` project, and put it in `.env` as
   `SQUADOPS__LANGFUSE__PUBLIC_KEY` and `SQUADOPS__LANGFUSE__SECRET_KEY`;
 - then `docker compose up -d --force-recreate runtime-api max neo nat bob eve data han joi` again.
+
+**To replace the API keys alone,** because somebody may have seen the secret one, leave the salt and the user's
+password as they are, and take the last two of these steps. Then delete the old pair in the project's settings. It
+works until it is deleted.
 
 ## 10. Verify
 
