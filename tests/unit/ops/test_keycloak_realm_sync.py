@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import itertools
 import json
-import re
 import sys
 import urllib.error
 from pathlib import Path
@@ -22,10 +22,9 @@ _spec.loader.exec_module(sync)
 
 
 class _RealmInPlace:
-    """A live realm that already is what a shipped export declares. Its ids are the names. A write
-    is answered with ``write``, and ``secret`` is what each client holds."""
+    """A live realm that already is what a shipped export declares. Its ids are the names."""
 
-    def __init__(self, export_name: str, *, secret: str = "deploy-own", write: int = 204):
+    def __init__(self, export_name: str):
         export = json.loads((_ROOT / "infra" / "auth" / export_name).read_text())
         self.realm = export["realm"]
         self.descriptions = sync.declared_role_descriptions(export)
@@ -33,16 +32,11 @@ class _RealmInPlace:
             f"service-account-{client}": [{"name": role} for role in roles]
             for client, roles in sync.declared_service_account_roles(export).items()
         }
-        self.secret, self.write = secret, write
-        self.writes: list[tuple[str, str, object]] = []
 
     def __call__(self, base_url, token, method, path, body=None):
         path, _, query = path.removeprefix(f"/admin/realms/{self.realm}").partition("?")
         if path == "/partialImport":
             return 200, {"added": 0, "skipped": 9, "overwritten": 0}
-        if method != "GET":
-            self.writes.append((method, path, body))
-            return self.write, None
         match path.split("/")[1:]:
             case ["roles", name]:
                 return 200, {"name": name, "description": self.descriptions.get(name)}
@@ -51,8 +45,6 @@ class _RealmInPlace:
                 return 200, [{"id": name}]
             case ["clients", client, "service-account-user"]:
                 return 200, {"id": f"service-account-{client}"}
-            case ["clients", _client, "client-secret"]:
-                return 200, {"value": self.secret}
             case ["users", user, "role-mappings", "realm"]:
                 return 200, self.roles_of[user]
             case []:
@@ -411,7 +403,7 @@ def test_the_sync_waits_out_a_keycloak_that_is_recovering(monkeypatch, capsys, a
 
 @pytest.mark.parametrize(
     ("answers", "calls"),
-    [([401], 1), ([400], 1 + sync.TOKEN_RETRY_SECONDS // 3)],
+    [([401], 1), ([400], 1 + sync.RETRY_SECONDS // 3)],
     ids=["wrong-password-at-once", "still-failing-at-the-deadline"],
 )
 def test_the_sync_fails_when_waiting_cannot_help_or_has_run_out(
@@ -431,35 +423,173 @@ def test_the_sync_fails_when_waiting_cannot_help_or_has_run_out(
     assert f"admin token failed: HTTP Error {answers[0]}" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(
-    ("held", "write", "ends", "said", "writes"),
-    [
-        ("deploy-own", 500, 0, "secret already the deploy's", 0),
-        ("the-old-one", 204, 0, "secret set from .env", 1),
-        ("the-old-one", 500, 1, "setting the secret returned 500", 1),
-    ],
-    ids=["in-place", "replaced", "refused"],
-)
-def test_the_sync_ends_1_when_keycloak_refuses_a_clients_secret(
-    monkeypatch, capsys, held, write, ends, said, writes
-):
-    """Entered at the sync's ``main``, as the deploy and a rotation run it. Bug caught: Keycloak
-    answers a write with 500, as it does while its database refuses it, and the sync ends 0. The
-    deploy then reads as synced while the client's old secret is still the realm's."""
-    realm = _RealmInPlace("squadops-realm-local.json", secret=held, write=write)
-    monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "x")
-    monkeypatch.setattr(sync, "admin_token", lambda *a: "t")
-    monkeypatch.setattr(sync, "_request", realm)
+class _RealmBehind:
+    """A live realm that lacks all that the sync brings it, and keeps what is written. Its ids are the
+    names."""
+
+    def __init__(self, export: dict):
+        self.prefix = f"/admin/realms/{export['realm']}"
+        self.descriptions = dict.fromkeys(sync.declared_role_descriptions(export), "an older one")
+        self.secrets: dict[str, str] = {}
+        self.passwords: dict[str, str] = {}
+        self.roles_of: dict[str, set[str]] = {"squadops-admin": set()}
+
+    def holds_password(self, base_url, realm, username, password):
+        return self.passwords.get(username) == password
+
+    def __call__(self, base_url, token, method, path, body=None):
+        path, _, query = path.removeprefix(self.prefix).partition("?")
+        parts = path.split("/")[1:]
+        if method == "GET":
+            return 200, self._read(query.partition("=")[2].partition("&")[0], parts)
+        return self._write(method, parts, body)
+
+    def _read(self, named: str, parts: list[str]):
+        match parts:
+            case []:
+                return {}
+            case ["roles", role]:
+                return {"name": role, "description": self.descriptions[role]}
+            case ["clients"]:
+                return [{"id": named, "clientId": named, "protocolMappers": [{"name": "aud"}]}]
+            case ["clients", client, "service-account-user"]:
+                return {"id": f"service-account-{client}"}
+            case ["clients", client, "client-secret"]:
+                return {"value": self.secrets.get(client)}
+            case ["users"]:
+                return [{"id": named}] if named in self.roles_of else []
+            case ["users", user, "role-mappings", "realm"]:
+                return [{"name": role} for role in self.roles_of.get(user, ())]
+        raise AssertionError(f"the sync read {parts}")
+
+    def _write(self, method: str, parts: list[str], body):
+        match method, *parts:
+            case ["POST", "partialImport"]:
+                return 200, {"added": 0, "skipped": 9, "overwritten": 0}
+            case ["PUT", "roles", role]:
+                self.descriptions[role] = body["description"]
+            case ["PUT", "clients", _] if "protocolMappers" in body:
+                return 500, None  # as 24.0.5 does when it holds one of them twice
+            case ["PUT", "clients", client]:
+                self.secrets[client] = body["secret"]
+            case ["POST", "users"]:
+                self.roles_of[body["username"]] = set()
+            case ["POST", "users", user, "role-mappings", "realm"]:
+                self.roles_of.setdefault(user, set()).update(role["name"] for role in body)
+            case ["PUT", "users", user, "reset-password"]:
+                self.passwords[user] = body["value"]
+            case _:
+                raise AssertionError(f"the sync asked for {method} {parts}")
+        return 204, None
+
+
+class _Failing:
+    """``keycloak``'s answers, but for the request numbered ``at``: it is ``refused`` with a 500,
+    ``dropped`` before it is taken, taken and its answer ``lost``, or answered as done and ``ignored``.
+    ``lasting``: so is each later one like it."""
+
+    def __init__(self, keycloak, at: int = 0, how: str = "", lasting: bool = False):
+        self.keycloak, self.at, self.how, self.lasting = keycloak, at, how, lasting
+        self.asked, self.request, self.now = 0, None, 0.0
+        self.tokens: set[str] = set()
+
+    def __call__(self, base_url, token, method, path, body=None):
+        self.asked += 1
+        self.tokens.add(token)
+        if self.asked == self.at:
+            self.request = (method, path)
+        if self.asked != self.at and not (self.lasting and self.request == (method, path)):
+            return self.keycloak(base_url, token, method, path, body)
+        if self.how in ("refused", "ignored"):
+            return 500 if self.how == "refused" else 204, None
+        if self.how == "lost":
+            self.keycloak(base_url, token, method, path, body)
+        raise ConnectionResetError("reset by peer")
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+_LOCAL = _ROOT / "infra" / "auth" / "squadops-realm-local.json"
+
+
+def _sync_a_realm_behind(monkeypatch, capsys, *failure) -> tuple[int, _Failing, dict]:
+    """The sync's ``main``, as the deploy and a rotation run it: how it ends, and what the realm holds."""
+    realm = _RealmBehind(json.loads(_LOCAL.read_text()))
+    failing, tokens = _Failing(realm, *failure), itertools.count()
+    monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "own-admin-password")
+    monkeypatch.setattr(sync, "admin_token", lambda *a: f"t{next(tokens)}")
+    monkeypatch.setattr(sync, "holds_password", realm.holds_password)
+    monkeypatch.setattr(sync, "_request", failing)
+    monkeypatch.setattr(sync, "_clock", lambda: failing.now)
+    monkeypatch.setattr(sync, "_sleep", failing.sleep)
     monkeypatch.setattr(
-        sync, "read_env", lambda path: {"SQUADOPS_AGENT_CLIENT_SECRET": "deploy-own"}
+        sync, "read_env", lambda path: {c["env"]: f"own-{c['env']}" for c in sync.load_registry()}
     )
+    ends = sync.main([str(_LOCAL)])
+    assert "own-" not in "".join(capsys.readouterr())  # no value is ever printed
+    del realm.prefix
+    return ends, failing, vars(realm)
 
-    assert sync.main([str(_ROOT / "infra" / "auth" / "squadops-realm-local.json")]) == ends
 
-    printed = capsys.readouterr()
-    assert f"squadops-local/squadops-agent: {said}" in printed.out
-    assert ("refused or lacked 1 of the above" in printed.err) is bool(ends)
-    assert len(realm.writes) == writes
+def test_the_sync_brings_a_realm_behind_to_the_export_and_to_env(monkeypatch, capsys):
+    """The control of the two tests below, and every step's wiring at once."""
+    ends, _, held = _sync_a_realm_behind(monkeypatch, capsys)
+
+    assert ends == 0
+    assert held["secrets"] == {
+        "squadops-agent": "own-SQUADOPS_AGENT_CLIENT_SECRET",
+        "squadops-runtime": "own-SQUADOPS_RUNTIME_CLIENT_SECRET",
+        "squadops-worker": "own-SQUADOPS_WORKER_CLIENT_SECRET",
+    }
+    assert held["passwords"] == {
+        "squadops-admin": "own-SQUADOPS_ADMIN_PASSWORD",
+        "squadops-supervisor": "own-SQUADOPS_SUPERVISOR_PASSWORD",
+    }
+    assert held["roles_of"] == {
+        "squadops-admin": set(),  # a person's roles change only on purpose
+        "squadops-supervisor": {"campaign-supervisor"},
+        "service-account-squadops-agent": {"agent"},
+        "service-account-squadops-worker": {"worker"},
+    }
+    assert "an older one" not in held["descriptions"].values()
+
+
+@pytest.mark.parametrize("how", ["refused", "dropped", "lost"])
+def test_a_sync_that_fails_at_one_request_is_taken_again_to_its_end(monkeypatch, capsys, how):
+    """#2426 at every request, where the admin token alone was asked for again. Bugs caught: a deploy
+    that restarts the database under Keycloak read as failed; and the supervisor made, then left
+    without its role for good, because the next pass finds that it exists; and a pass that goes on with
+    the first one's token, which lasts a minute."""
+    _, whole, right = _sync_a_realm_behind(monkeypatch, capsys)
+    assert whole.asked > 40
+    assert whole.tokens == {"t0"}
+
+    wrong = {}
+    for at in range(1, whole.asked + 1):
+        ends, failing, held = _sync_a_realm_behind(monkeypatch, capsys, at, how)
+        # A client's secret that can't be read is written at once, whatever it was.
+        again = how != "refused" or not failing.request[1].endswith("/client-secret")
+        if (ends, held, len(failing.tokens)) != (0, right, 1 + again):
+            wrong[failing.request] = ends
+
+    assert wrong == {}
+
+
+@pytest.mark.parametrize("how", ["refused", "dropped"])
+def test_a_sync_that_keycloak_goes_on_failing_ends_1(monkeypatch, capsys, how):
+    """Bug caught: Keycloak refuses a write, as it does while its database refuses it, and the sync ends
+    0. The deploy then reads as synced while a client's old secret is still the realm's."""
+    _, whole, right = _sync_a_realm_behind(monkeypatch, capsys)
+
+    done = {}
+    for at in range(1, whole.asked + 1):
+        ends, failing, held = _sync_a_realm_behind(monkeypatch, capsys, at, how, True)
+        assert failing.now <= sync.RETRY_SECONDS + 3
+        if ends == 0:
+            done[failing.request[1].rpartition("/")[2]] = held == right
+
+    assert done == ({"client-secret": True} if how == "refused" else {})
 
 
 # --------------------------------------------------------------------------------------------
@@ -468,11 +598,10 @@ def test_the_sync_ends_1_when_keycloak_refuses_a_clients_secret(
 
 
 class _Administrator:
-    """Keycloak's ``master`` realm with its administrator, who signs in with ``held`` alone. It answers
-    a write with ``write``, and keeps it when it ``saves``."""
+    """Keycloak's ``master`` realm with its administrator, who signs in with ``held`` alone."""
 
-    def __init__(self, held: str, *, write: int = 204, saves: bool = True):
-        self.held, self.write, self.saves, self.writes = held, write, saves, []
+    def __init__(self, held: str):
+        self.held = held
 
     def sign_in(self, base_url, admin, password):
         if (admin, password) != ("admin", self.held):
@@ -482,51 +611,75 @@ class _Administrator:
     def __call__(self, base_url, token, method, path, body=None):
         if (method, path) == ("GET", "/admin/realms/master/users?username=admin&exact=true"):
             return 200, [{"id": "u-1"}]
-        self.writes.append((method, path, body))
-        if self.saves:
-            self.held = body["value"]
-        return self.write, None
+        assert (method, path) == ("PUT", "/admin/realms/master/users/u-1/reset-password")
+        assert (body["type"], body["temporary"]) == ("password", False)
+        self.held = body["value"]
+        return 204, None
 
 
 @pytest.mark.parametrize(
-    ("keycloak", "ends", "said", "holds"),
+    ("held", "failure", "ends", "said", "holds"),
     [
-        (_Administrator("the-old-one"), 0, "password set from .env", "the-new-one"),
-        (_Administrator("the-new-one"), 0, "password already the deploy's", "the-new-one"),
-        (_Administrator("another"), 1, "neither the deploy's password nor the one on", "another"),
+        ("the-old-one", (), 0, "password set from .env", "the-new-one"),
+        ("the-new-one", (), 0, "password already .env's", "the-new-one"),
+        ("another", (), 1, "neither .env's password nor the one on the input", "another"),
+        ("the-old-one", (2, "refused"), 0, "password set from .env", "the-new-one"),
+        ("the-old-one", (2, "lost"), 0, "password already .env's", "the-new-one"),
         (
-            _Administrator("the-old-one", write=500, saves=False),
+            "the-old-one",
+            (2, "refused", True),
             1,
             "setting the password returned 500",
             "the-old-one",
         ),
-        (_Administrator("the-old-one", saves=False), 1, "HTTP Error 401", "the-old-one"),
+        ("the-old-one", (2, "dropped", True), 1, "no answer from Keycloak", "the-old-one"),
+        ("the-old-one", (2, "ignored"), 1, "admin token failed", "the-old-one"),
     ],
-    ids=["replaced", "run-again", "neither-signs-in", "refused", "not-saved"],
+    ids=[
+        "replaced",
+        "run again",
+        "neither signs in",
+        "refused once",
+        "its answer lost",
+        "refused",
+        "no answer",
+        "said to be done",
+    ],
 )
-def test_the_administrators_password_is_replaced_by_the_deploys(
-    monkeypatch, capsys, tmp_path, keycloak, ends, said, holds
+def test_the_administrators_password_is_replaced_by_env_s(
+    monkeypatch, capsys, held, failure, ends, said, holds
 ):
-    """Entered at the sync's ``main`` as the rotation page runs it, the present password on the
-    input and the new one in the deploy's file. Bugs caught: a password that Keycloak refused, or
-    that nobody has, read as replaced; the step that can't be taken twice; a value printed."""
-    began = keycloak.held
-    new = tmp_path / "keycloak_admin_password.txt"
-    new.write_text("the-new-one\n")
-    monkeypatch.delenv("KEYCLOAK_ADMIN_PASSWORD", raising=False)
+    """Entered at the sync's ``main`` as the rotation page runs it, the present password on the input.
+    The shell loaded ``.env`` before the rotation, so it exports the old one. Bugs caught: the new
+    one taken from that shell, which reads as already done; a password that Keycloak refused, or that
+    doesn't sign in, read as replaced; the step that can't be taken twice; a value printed."""
+    keycloak = _Administrator(held)
+    failing = _Failing(keycloak, *failure)
+    monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "the-old-one")
+    monkeypatch.setattr(sync, "read_env", lambda path: {"KEYCLOAK_ADMIN_PASSWORD": "the-new-one"})
     monkeypatch.setattr(sync, "admin_token", keycloak.sign_in)
-    monkeypatch.setattr(sync, "_request", keycloak)
+    monkeypatch.setattr(sync, "_request", failing)
+    monkeypatch.setattr(sync, "_clock", lambda: failing.now)
+    monkeypatch.setattr(sync, "_sleep", failing.sleep)
     monkeypatch.setattr(sys, "stdin", io.StringIO("the-old-one\n"))
 
-    assert sync.main(["--replace-admin-password", "--password-file", str(new)]) == ends
+    assert sync.main(["--replace-admin-password"]) == ends
 
     printed = "".join(capsys.readouterr())
     assert said in printed
-    assert not {"the-old-one", "the-new-one", "another"} & set(re.split(r"[\s:]+", printed))
+    assert [v for v in ("the-old-one", "the-new-one") if v in printed] == []
     assert keycloak.held == holds
-    body = {"type": "password", "value": "the-new-one", "temporary": False}
-    asked = [("PUT", "/admin/realms/master/users/u-1/reset-password", body)]
-    assert keycloak.writes == (asked if began == "the-old-one" else [])
+
+
+def test_with_no_password_in_env_nothing_is_replaced(monkeypatch, capsys):
+    """Bug caught: the administrator given an empty password, or the one that the shell has."""
+    monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "the-old-one")
+    monkeypatch.setattr(sync, "read_env", lambda path: {})
+    monkeypatch.setattr(sys, "stdin", io.StringIO("the-old-one\n"))
+
+    assert sync.main(["--replace-admin-password"]) == 2
+
+    assert "no KEYCLOAK_ADMIN_PASSWORD in .env" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("argv", [[], ["--replace-admin-password", "x.json"]], ids=["none", "both"])
@@ -585,7 +738,7 @@ def test_a_declared_user_the_realm_lacks_is_created_with_its_roles_and_no_creden
     realm = _RealmLackingAUser()
     monkeypatch.setattr(sync, "_request", realm)
 
-    line = sync.create_missing_user("http://kc", "t", "squadops-local", _supervisor())
+    line = sync.create_missing_user("http://kc", "t", "squadops-local", _supervisor(), set())
 
     assert line.endswith("user created with ['campaign-supervisor']")
     (_, create_path, created), mapping = realm.writes()
@@ -612,7 +765,7 @@ def test_an_existing_user_is_never_changed_and_a_half_made_one_never_left(monkey
     before its role is found, left in the realm with no role the next sync would add."""
     monkeypatch.setattr(sync, "_request", realm)
 
-    line = sync.create_missing_user("http://kc", "t", "squadops-local", _supervisor())
+    line = sync.create_missing_user("http://kc", "t", "squadops-local", _supervisor(), set())
 
     assert said in line
     assert realm.writes() == []

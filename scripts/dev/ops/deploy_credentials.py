@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -45,7 +46,7 @@ _spec = importlib.util.spec_from_file_location(
 _core = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = _core
 _spec.loader.exec_module(_core)
-Plan, load_registry, plan, problems, read_env, rotation_targets, generate, owner_only = (
+Plan, load_registry, plan, problems, read_env, rotation_targets, generate, owner_only, shadowed = (
     _core.Plan,
     _core.load_registry,
     _core.plan,
@@ -54,6 +55,7 @@ Plan, load_registry, plan, problems, read_env, rotation_targets, generate, owner
     _core.rotation_targets,
     _core.generate,
     _core.owner_only,
+    _core.shadowed,
 )
 
 
@@ -69,6 +71,15 @@ def deploy_exists(repo: Path = REPO) -> bool:
         ["docker", "inspect", DEPLOY_MARKER_CONTAINER], capture_output=True, check=False
     )
     return probe.returncode == 0
+
+
+def refuse_a_shell_that_wins(registry: Sequence[Mapping], env: Mapping[str, str]) -> None:
+    """End here when this shell exports a credential with another value than ``.env`` is to hold."""
+    if names := shadowed(registry, env, os.environ):
+        sys.exit(
+            f"nothing written. This shell exports {', '.join(names)}, with another value than .env's, and "
+            "docker compose and the scripts take the shell's. Run this again in a new shell"
+        )
 
 
 def _write_env(path: Path, updates: Mapping[str, tuple[str, str]]) -> None:
@@ -103,6 +114,8 @@ def ensure(repo: Path, *, existing: bool, dry_run: bool) -> Plan:
         if c.get("secret_file") and (repo / c["secret_file"]).exists()
     }
     decided = plan(registry, read_env(env_path), held, existing=existing)
+    written = {name: value for name, (value, _how) in decided.env_updates.items()}
+    refuse_a_shell_that_wins(registry, {**read_env(env_path), **written})
     for name, (_value, how) in decided.env_updates.items():
         print(f"{'[dry-run] ' if dry_run else ''}{name}: {how} into .env")
     for target in decided.secret_writes:
@@ -126,6 +139,8 @@ def rotate(repo: Path, *, only: Sequence[str], keep: Sequence[str], dry_run: boo
     env_path = repo / ".env"
     registry = load_registry(repo / "infra" / "deploy_credentials.json")
     targets = rotation_targets(registry, read_env(env_path), only=only, keep=keep)
+    fresh = {name: generate() for name in targets}
+    refuse_a_shell_that_wins(registry, {**read_env(env_path), **fresh})
     for name in targets:
         print(f"{'[dry-run] ' if dry_run else ''}{name}: a new value into .env")
     if dry_run or not targets:
@@ -135,7 +150,6 @@ def rotate(repo: Path, *, only: Sequence[str], keep: Sequence[str], dry_run: boo
     backup.write_text(env_path.read_text())
     backup.chmod(0o600)
     print(f"the previous .env: {backup.name}")
-    fresh = {name: generate() for name in targets}
     owner_only(env_path)
     lines = env_path.read_text().splitlines()
     for i, line in enumerate(lines):
@@ -165,7 +179,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 0
     if args.command == "rotate":
-        if rotate(REPO, only=args.only, keep=args.keep, dry_run=args.dry_run):
+        try:
+            replaced = rotate(REPO, only=args.only, keep=args.keep, dry_run=args.dry_run)
+        except ValueError as unknown:
+            r.error(str(unknown))
+        if replaced:
             return 0
         print("nothing replaced: no credential holds a committed value. Name others with --only")
         return 1

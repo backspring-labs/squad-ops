@@ -32,11 +32,12 @@ before the correction, and the console went on showing the old one. Only the des
 written, on a role the export names.
 
 #3770: ``--replace-admin-password`` changes the administrator's own password and does nothing else. It
-reads the one Keycloak has on its input and sets the deploy's. The rotation used Keycloak's
+reads the one Keycloak has on its input and sets the one in ``.env``. The rotation used Keycloak's
 ``kcadm.sh``: with a password piped to it, it can stop reading when its input ends, and then it waits
 forever (17 of 40 sign-ins on 24.0.5).
 
-It ends 1 when Keycloak refused or lacked anything it was asked for, and each such line says so.
+What Keycloak refuses or lacks is asked for again, for up to a minute. It ends 1 when something is
+still refused then, and each such line says so.
 
 stdlib only, so any deploy pipeline can call it. Usage:
 
@@ -48,6 +49,7 @@ stdlib only, so any deploy pipeline can call it. Usage:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import sys
@@ -55,7 +57,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -64,6 +66,15 @@ from deploy_credentials import REPO, load_registry, read_env  # noqa: E402
 #: What a partial import carries. Users are deliberately absent: a realm export's users
 #: are dev seeds, and re-importing them would be the one destructive thing this can do.
 PARTIAL_IMPORT_SECTIONS = ("clients", "roles", "groups", "identityProviders", "clientScopes")
+
+
+class NoToken(Exception):
+    """The administrator got no token, for ``why``, and waiting doesn't change that. ``refused`` says
+    that Keycloak answered, and doesn't take the password."""
+
+    def __init__(self, why: object):
+        super().__init__(str(why))
+        self.refused = getattr(why, "code", None) == 401
 
 
 class Refused(str):
@@ -99,34 +110,40 @@ def admin_token(base_url: str, admin: str, password: str) -> str:
         return json.load(resp)["access_token"]
 
 
-#: #2426: how long the admin-token request is retried. A deploy that recreates Postgres under a
-#: running Keycloak leaves dead connections in Keycloak's pool, and a request that draws one is
-#: answered 400 until the pool discards them: 14 s on the MacBook's 2026-10-18 deploy, whose sync
-#: failed once and was read as a warning.
-TOKEN_RETRY_SECONDS = 60
-_TOKEN_RETRY_PAUSE_SECONDS = 3
+#: #2426: how long a request is retried. A deploy that recreates Postgres under a running Keycloak
+#: leaves dead connections in Keycloak's pool, and a request that draws one is answered 400 or 500
+#: until the pool discards them: 14 s on the MacBook's 2026-10-18 deploy, whose sync failed once and
+#: was read as a warning. It isn't the admin token alone that draws one (#3770).
+RETRY_SECONDS = 60
+_RETRY_PAUSE_SECONDS = 3
 _clock = time.monotonic
 _sleep = time.sleep
 
 
 def admin_token_when_ready(base_url: str, admin: str, password: str) -> str:
-    """``admin_token``, retried for ``TOKEN_RETRY_SECONDS`` while Keycloak answers 400 or 5xx or
-    refuses the connection (#2426). Any other answer, such as 401 for a wrong password, raises at
-    once: waiting does not change it."""
-    give_up = _clock() + TOKEN_RETRY_SECONDS
+    """``admin_token``, retried for ``RETRY_SECONDS`` while Keycloak answers 400 or 5xx or
+    refuses the connection (#2426). Any other answer, such as 401 for a wrong password, raises
+    ``NoToken`` at once: waiting does not change it."""
+    give_up = _clock() + RETRY_SECONDS
     while True:
         try:
             return admin_token(base_url, admin, password)
         except urllib.error.HTTPError as exc:
             if (exc.code != 400 and exc.code < 500) or _clock() >= give_up:
-                raise
+                raise NoToken(exc) from exc
             why = f"answered {exc.code}"
-        except urllib.error.URLError as exc:
+        except OSError as exc:
             if _clock() >= give_up:
-                raise
-            why = f"unreachable ({exc.reason})"
+                raise NoToken(exc) from exc
+            why = f"unreachable ({getattr(exc, 'reason', exc)})"
+        except (KeyError, ValueError) as exc:
+            raise NoToken(f"an answer with no token in it ({exc})") from exc
         print(f"keycloak_realm_sync: admin token {why}; retrying", file=sys.stderr)
-        _sleep(_TOKEN_RETRY_PAUSE_SECONDS)
+        _sleep(_RETRY_PAUSE_SECONDS)
+
+
+#: What a request raises when Keycloak gave no answer: refused, dropped, cut short or too late.
+NO_ANSWER = (OSError, http.client.HTTPException)
 
 
 def _request(base_url: str, token: str, method: str, path: str, body: dict | None = None):
@@ -257,7 +274,11 @@ def client_secrets(registry: list[dict], env: dict[str, str]) -> dict[str, str]:
 
 
 def set_client_secret(base_url: str, token: str, realm: str, client_id: str, secret: str) -> str:
-    """Bring one client's secret to ``secret``; a client already holding it is left alone."""
+    """Bring one client's secret to ``secret``; a client already holding it is left alone.
+
+    The client is sent back without its mappers, which Keycloak then leaves as they are. It adds three
+    at a client's first grant, and adds them twice when first grants arrive together. Sent back like
+    that, it answers 500 every time, so the secret could never be set again (#3770)."""
     query = urllib.parse.urlencode({"clientId": client_id})
     status, found = _request(base_url, token, "GET", f"/admin/realms/{realm}/clients?{query}")
     if status != 200 or not found:
@@ -267,7 +288,8 @@ def set_client_secret(base_url: str, token: str, realm: str, client_id: str, sec
     status, current = _request(base_url, token, "GET", f"{path}/client-secret")
     if status == 200 and (current or {}).get("value") == secret:
         return f"{realm}/{client_id}: secret already the deploy's"
-    status, _ = _request(base_url, token, "PUT", path, {**client, "secret": secret})
+    kept = {key: value for key, value in client.items() if key != "protocolMappers"}
+    status, _ = _request(base_url, token, "PUT", path, {**kept, "secret": secret})
     if status not in (200, 204):
         return Refused(f"{realm}/{client_id}: setting the secret returned {status}")
     return f"{realm}/{client_id}: secret set from .env"
@@ -297,17 +319,20 @@ def declared_users(export: dict, usernames: set[str]) -> dict[str, dict]:
 _USER_FIELDS = ("username", "email", "emailVerified", "enabled", "firstName", "lastName")
 
 
-def create_missing_user(base_url: str, token: str, realm: str, declared: dict) -> str:
+def create_missing_user(
+    base_url: str, token: str, realm: str, declared: dict, making: set[tuple[str, str]]
+) -> str:
     """Create a declared user that ``realm`` lacks, with the realm roles its export declares
     (#2464). A user who exists is left exactly as they are: a person's roles change only on
-    purpose, never by a deploy."""
+    purpose, never by a deploy. ``making`` holds the ones this run has begun, whose roles a later
+    pass still gives (#3770)."""
     username = declared["username"]
     query = urllib.parse.urlencode({"username": username, "exact": "true"})
     users = f"/admin/realms/{realm}/users"
     status, found = _request(base_url, token, "GET", f"{users}?{query}")
     if status != 200:
         return Refused(f"{realm}/{username}: looking the user up returned {status}")
-    if found:
+    if found and (realm, username) not in making:
         return f"{realm}/{username}: user exists, left as it is"
     roles = []
     for name in declared.get("realmRoles") or ():
@@ -317,18 +342,21 @@ def create_missing_user(base_url: str, token: str, realm: str, declared: dict) -
                 f"{realm}/{username}: realm role {name!r} not found ({status}); nothing created"
             )
         roles.append(role)
-    body = {k: declared[k] for k in _USER_FIELDS if k in declared}
-    status, _ = _request(base_url, token, "POST", users, body)
-    if status not in (201, 204):
-        return Refused(f"{realm}/{username}: creating the user returned {status}")
-    status, found = _request(base_url, token, "GET", f"{users}?{query}")
-    if status != 200 or not found:
-        return Refused(f"{realm}/{username}: created, then not found ({status})")
+    if not found:
+        making.add((realm, username))  # before it is asked for: the answer can be lost
+        body = {k: declared[k] for k in _USER_FIELDS if k in declared}
+        status, _ = _request(base_url, token, "POST", users, body)
+        if status not in (201, 204):
+            return Refused(f"{realm}/{username}: creating the user returned {status}")
+        status, found = _request(base_url, token, "GET", f"{users}?{query}")
+        if status != 200 or not found:
+            return Refused(f"{realm}/{username}: created, then not found ({status})")
     if roles:
         mappings = f"{users}/{found[0]['id']}/role-mappings/realm"
         status, _ = _request(base_url, token, "POST", mappings, roles)
         if status not in (200, 204):
             return Refused(f"{realm}/{username}: created, and granting its roles returned {status}")
+    making.discard((realm, username))
     return f"{realm}/{username}: user created with {sorted(r['name'] for r in roles)}"
 
 
@@ -354,7 +382,7 @@ def holds_password(base_url: str, realm: str, username: str, password: str) -> b
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             return resp.status == 200
-    except urllib.error.URLError:
+    except OSError:
         return False
 
 
@@ -384,35 +412,37 @@ def _reset_password(base_url: str, token: str, realm: str, username: str, passwo
 
 
 def replace_admin_password(base_url: str, admin: str, present: str, password: str) -> str:
-    """Bring Keycloak's administrator from the ``present`` password to the deploy's (#3770), and sign
-    in with it. One that already has the deploy's is left alone, so this can be run again."""
+    """Bring Keycloak's administrator from the ``present`` password to ``password`` (#3770), and sign
+    in with it. One that already has it is left alone, so this can be run again."""
     try:
         admin_token_when_ready(base_url, admin, password)
-        return f"master/{admin}: password already the deploy's"
-    except urllib.error.HTTPError as exc:
-        if exc.code != 401:
+        return f"master/{admin}: password already .env's"
+    except NoToken as no:
+        if not no.refused:
             raise
     try:
         token = admin_token_when_ready(base_url, admin, present)
-    except urllib.error.HTTPError as exc:
-        if exc.code != 401:
+    except NoToken as no:
+        if not no.refused:
             raise
-        return Refused(
-            f"master/{admin}: neither the deploy's password nor the one on the input signs in"
-        )
+        raise NoToken("neither .env's password nor the one on the input signs in") from no
     line = _reset_password(base_url, token, "master", admin, password)
     if not isinstance(line, Refused):
         admin_token_when_ready(base_url, admin, password)
     return line
 
 
-def sync_steps(base_url: str, token: str, export: Path) -> Iterator[str]:
+def sync_steps(
+    base_url: str, token: str, export: Path, making: set[tuple[str, str]]
+) -> Iterator[str]:
     """One export's sync: a line for each step, as it is taken."""
     yield sync_export(base_url, token, export)
     document = json.loads(export.read_text())
     realm = document["realm"]
     status, _ = _request(base_url, token, "GET", f"/admin/realms/{realm}")
     if status != 200:
+        if status != 404:  # a realm that isn't there yet has had its line
+            yield Refused(f"{realm}: lookup returned {status}; nothing below it was set")
         return
     registry, env = load_registry(), read_env(REPO / ".env")
     # #3525: a role that already existed keeps its old description through partialImport.
@@ -426,9 +456,35 @@ def sync_steps(base_url: str, token: str, export: Path) -> Iterator[str]:
     # #2464: a user the export declares after its realm was created, before its password.
     passwords = user_passwords(registry, env)
     for _username, declared in sorted(declared_users(document, set(passwords)).items()):
-        yield create_missing_user(base_url, token, realm, declared)
+        yield create_missing_user(base_url, token, realm, declared, making)
     for username, password in sorted(passwords.items()):
         yield set_user_password(base_url, token, realm, username, password)
+
+
+def take(steps: Callable[[], Iterable[str]]) -> int:
+    """Take the steps, and print each one's line. While Keycloak refuses any, take them all again, for
+    up to ``RETRY_SECONDS``: each leaves alone what is already right. Returns the exit code."""
+    give_up = _clock() + RETRY_SECONDS
+    while True:
+        refused = 0
+        try:
+            for line in steps():
+                print(line)
+                refused += isinstance(line, Refused)
+        except NoToken as no:
+            print(f"keycloak_realm_sync: admin token failed: {no}", file=sys.stderr)
+            return 1
+        except NO_ANSWER as exc:
+            print(f"no answer from Keycloak ({exc}), so nothing after this was done")
+            refused += 1
+        if not refused:
+            return 0
+        said = f"keycloak_realm_sync: Keycloak refused or lacked {refused} of the above"
+        if _clock() >= give_up:
+            print(said, file=sys.stderr)
+            return 1
+        print(f"{said}; asking again", file=sys.stderr)
+        _sleep(_RETRY_PAUSE_SECONDS)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -439,7 +495,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--replace-admin-password",
         action="store_true",
-        help="read the administrator's present password on the input and set the deploy's; no sync",
+        help="read the administrator's present password on the input and set .env's; no sync",
     )
     ap.add_argument(
         "--base-url", default=os.environ.get("KEYCLOAK_BASE_URL", "http://localhost:8180")
@@ -451,6 +507,15 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if bool(args.exports) == args.replace_admin_password:
         ap.error("name the exports to sync, or --replace-admin-password alone")
+    if args.replace_admin_password:
+        # .env alone says what the new one is. A shell that loaded .env before the rotation still holds
+        # the one that is being replaced, and with that one this would say that all is well.
+        new = read_env(REPO / ".env").get("KEYCLOAK_ADMIN_PASSWORD")
+        if not new:
+            print("keycloak_realm_sync: no KEYCLOAK_ADMIN_PASSWORD in .env", file=sys.stderr)
+            return 2
+        present = sys.stdin.readline().strip()
+        return take(lambda: [replace_admin_password(args.base_url, args.admin, present, new)])
     password = os.environ.get("KEYCLOAK_ADMIN_PASSWORD") or (
         args.password_file.read_text().strip() if args.password_file.exists() else ""
     )
@@ -460,27 +525,16 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    try:
-        if args.replace_admin_password:
-            present = sys.stdin.readline().strip()
-            line = replace_admin_password(args.base_url, args.admin, present, password)
-            print(line)
-            return 1 if isinstance(line, Refused) else 0
+
+    making: set[tuple[str, str]] = set()
+
+    def every_export() -> Iterator[str]:
+        # A token of its own each time: one of ``master`` lasts a minute.
         token = admin_token_when_ready(args.base_url, args.admin, password)
-    except (urllib.error.URLError, KeyError, ValueError) as exc:
-        print(f"keycloak_realm_sync: admin token failed: {exc}", file=sys.stderr)
-        return 1
-    refused = 0
-    for export in args.exports:
-        for line in sync_steps(args.base_url, token, export):
-            print(line)
-            refused += isinstance(line, Refused)
-    if refused:
-        print(
-            f"keycloak_realm_sync: Keycloak refused or lacked {refused} of the above",
-            file=sys.stderr,
-        )
-    return 1 if refused else 0
+        for export in args.exports:
+            yield from sync_steps(args.base_url, token, export, making)
+
+    return take(every_export)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ from squadops.bootstrap.setup.credentials import (
     plan,
     problems,
     rotation_targets,
+    shadowed,
     value_from_secret_file,
 )
 
@@ -35,6 +36,13 @@ _REPO = Path(__file__).resolve().parents[4]
 REGISTRY_ROWS = load_registry()
 COMMITTED = {v for c in REGISTRY_ROWS for v in c["committed"]}
 _DSN = next(c for c in REGISTRY_ROWS if c["env"] == "KEYCLOAK_DB_PASSWORD")
+
+
+@pytest.fixture(autouse=True)
+def _a_shell_with_no_credential(monkeypatch):
+    """``ensure`` and ``rotate`` refuse a shell that exports another value than ``.env``'s (#3770)."""
+    for credential in REGISTRY_ROWS:
+        monkeypatch.delenv(credential["env"], raising=False)
 
 
 def test_tensorfold_ensure_preserves_independent_callers_and_adopts_only_its_label():
@@ -311,6 +319,71 @@ def test_a_rotation_with_nothing_to_replace_says_so_and_fails(
     assert (tmp_path / ".env").read_text() == held
     assert list(tmp_path.glob(".env.pre-rotation-*")) == []
     assert script.main(["rotate", "--only", "GRAFANA_ADMIN_PASSWORD", *dry_run]) == 0
+
+
+_HELD = {"GRAFANA_ADMIN_PASSWORD": "own-GRAFANA_ADMIN_PASSWORD"}
+
+
+@pytest.mark.parametrize(
+    ("exported", "argv", "ends"),
+    [
+        (_HELD, ["rotate", "--only", "GRAFANA_ADMIN_PASSWORD"], "refused"),
+        (_HELD, ["rotate", "--only", "GRAFANA_ADMIN_PASSWORD", "--dry-run"], "refused"),
+        (_HELD, ["rotate", "--only", "REDIS_PASSWORD"], 0),
+        ({"GRAFANA_ADMIN_PASSWORD": "the-old-one"}, ["ensure", "--existing", "yes"], "refused"),
+        (_HELD, ["ensure", "--existing", "yes"], 0),
+    ],
+    ids=["rotated", "in a dry run", "another is rotated", "after a rotation", "in step"],
+)
+def test_a_shell_that_exports_another_value_is_refused_before_anything_is_written(
+    tmp_path, monkeypatch, exported, argv, ends
+):
+    """#3770, entered at ``main``, as the rotation page and every deploy run it. Bug caught: a shell that
+    loaded ``.env`` before the rotation, as GETTING_STARTED has people do. Compose and the scripts take
+    its values before ``.env``'s, so each step put the old password back and reported success."""
+    (tmp_path / "infra").mkdir()
+    (tmp_path / "infra" / "deploy_credentials.json").write_text(REGISTRY.read_text())
+    held = "".join(f"{c['env']}=own-{c['env']}\n" for c in REGISTRY_ROWS)
+    (tmp_path / ".env").write_text(held)
+    script = _script()
+    monkeypatch.setattr(script, "REPO", tmp_path)
+    for name, value in exported.items():
+        monkeypatch.setenv(name, value)
+
+    if ends != "refused":
+        assert script.main(argv) == ends
+        return
+    with pytest.raises(SystemExit) as said:
+        script.main(argv)
+
+    assert "This shell exports GRAFANA_ADMIN_PASSWORD, with another value" in str(said.value)
+    assert exported["GRAFANA_ADMIN_PASSWORD"] not in str(said.value)
+    assert (tmp_path / ".env").read_text() == held
+    assert sorted(f.name for f in tmp_path.iterdir()) == [".env", "infra"]
+
+
+def test_a_quoted_value_that_the_shell_has_is_the_same_one():
+    """Bug caught: ``KEY="value"`` in ``.env``, which a shell loads without the quotes, refused."""
+    env = {"GRAFANA_ADMIN_PASSWORD": '"own"', "REDIS_PASSWORD": "own"}
+    shell = {"GRAFANA_ADMIN_PASSWORD": "own", "REDIS_PASSWORD": "", "PATH": "/bin"}
+
+    assert shadowed(REGISTRY_ROWS, env, shell) == ["REDIS_PASSWORD"]
+
+
+def test_the_rotation_pages_command_as_it_is_printed_changes_nothing(tmp_path, monkeypatch, capsys):
+    """Its ``NAME`` stands for the credentials to replace. Bug caught: the block pasted as it stands
+    replaces something, or ends in a traceback."""
+    (tmp_path / "infra").mkdir()
+    (tmp_path / "infra" / "deploy_credentials.json").write_text(REGISTRY.read_text())
+    script = _script()
+    monkeypatch.setattr(script, "REPO", tmp_path)
+
+    with pytest.raises(SystemExit) as ended:
+        script.main(["rotate", "--only", "NAME", "NAME"])
+
+    assert ended.value.code == 2
+    assert "not credentials the registry names: ['NAME']" in capsys.readouterr().err
+    assert not (tmp_path / ".env").exists()
 
 
 def test_the_previous_env_a_rotation_keeps_is_ignored_and_the_example_is_not(tmp_path):

@@ -322,14 +322,20 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   and four steps of `docs/ops/credential_rotation.md` did the same with theirs. Each value now goes in on the program's
   input or in its environment, the uploader takes its keys from the environment alone, and a check refuses a shell
   script or an operations page that passes one. The prompt sync writes its log in the checkout, since another account
-  could take its fixed name in `/tmp` first, and then no sync ran. `deploy_credentials.py rotate` says so, and fails,
-  when it finds no value to replace: it did nothing and reported nothing on a deploy that has its own values. The page
-  changes the database roles last, right before the services restart: with the roles first, Keycloak was refused its next
-  database connection, and clients that asked it for a token got errors. Its undo keeps the new values first. It put the
-  old ones over them, and Keycloak's administrator then had a password that nobody held.
+  could take its fixed name in `/tmp` first, and then no sync ran.
+- **The rotation page works as it is printed, and so does its way back from any step** (#3770). Its commands were run on
+  throwaway servers. The database roles change last now, right before the services restart: with the roles first, Keycloak
+  was refused its next database connection, and clients that asked it for a token got errors. The undo keeps the new
+  values. It put the old ones over them, and Keycloak's administrator then had a password that nobody held. A role that
+  the database didn't change ends its step, where `psql` read on and reported success.
+- **`deploy_credentials.py` refuses a shell that exports another value than `.env`** (#3770), as one does that loaded `.env`
+  before a rotation. Compose and the scripts take the shell's, so the old value went back in and read as done. `rotate`
+  fails, and says so, when it finds nothing to replace: on a deploy that has its own values it did nothing and said nothing.
 - **The realm sync ends 1 when Keycloak refuses something** (#3770). It printed the refusal and ended 0, so a deploy read as
-  synced while a client's old secret was still the realm's. `keycloak_realm_sync.py --replace-admin-password` is new: it
-  changes the administrator's own password in a rotation. Keycloak's `kcadm.sh` can wait forever on a piped password.
+  synced while a client's old secret was still the realm's. It asks again first, for up to a minute, because Keycloak
+  refuses requests for a moment after its database has restarted. It sets a client's secret when Keycloak holds one of the
+  client's mappers twice, which it answered with a 500 each time. `--replace-admin-password` is new, for a rotation:
+  Keycloak's own `kcadm.sh` can wait forever on a piped password.
 - **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
   names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
   49 returns since then showed none. A later `campaigns classify` still replaces it.
