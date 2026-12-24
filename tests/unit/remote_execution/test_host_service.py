@@ -94,7 +94,7 @@ def test_the_agent_carries_the_settings_and_doctor_reads_them_back(tmp_path):
     the agent, so the worker starts without it; an agent that runs once and never again after
     an exit, or not at login."""
     values = parse_env_file(_env_text(_env(tmp_path)), "worker.env")
-    paths = ServicePaths(tmp_path)
+    paths = ServicePaths(tmp_path, tmp_path / "Library")
     document = agent_document(
         values, python=Path("/repo/.venv/bin/python"), repo=Path("/repo"), paths=paths
     )
@@ -113,7 +113,7 @@ def test_the_agent_carries_the_settings_and_doctor_reads_them_back(tmp_path):
 
 def _installed(tmp_path: Path, **over: str) -> dict[str, str]:
     values = _env(tmp_path, **over)
-    paths = ServicePaths(tmp_path)
+    paths = ServicePaths(tmp_path, tmp_path / "Library")
     paths.agent.parent.mkdir(parents=True, exist_ok=True)
     paths.agent.write_bytes(
         plistlib.dumps(agent_document(values, python=Path("/p"), repo=Path("/r"), paths=paths))
@@ -150,7 +150,7 @@ def _status(tmp_path: Path, **over) -> None:
 
 def test_a_mac_without_the_service_is_asked_nothing(tmp_path):
     """Bug caught: every dev-mac failing doctor for a worker it never installed."""
-    assert checks_mod.check_worker_service(home=tmp_path) == []
+    assert checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "Library") == []
 
 
 def test_doctor_reports_each_check_by_name_for_a_serving_worker(tmp_path, monkeypatch):
@@ -160,7 +160,7 @@ def test_doctor_reports_each_check_by_name_for_a_serving_worker(tmp_path, monkey
     _launchctl(monkeypatch)
     _status(tmp_path, last_answer_at=datetime.now(UTC).isoformat())
 
-    results = checks_mod.check_worker_service(home=tmp_path)
+    results = checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "Library")
 
     assert [(r.name, r.passed) for r in results] == [
         ("worker:service", True),
@@ -207,7 +207,10 @@ def test_a_stopped_service_and_an_unresolvable_secret_each_fail_by_name(tmp_path
     (Path(values["SQUADOPS__SECRETS__FILE_DIR"]) / "worker_client_secret").unlink()
     _launchctl(monkeypatch, state="not running")
 
-    results = {r.name: r for r in checks_mod.check_worker_service(home=tmp_path)}
+    results = {
+        r.name: r
+        for r in checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "Library")
+    }
 
     assert results["worker:service"].message == f"{LABEL} is not running, and its last exit was 1"
     assert not results["worker:config"].passed

@@ -11,17 +11,20 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from squadops.ports.remote_execution import (
     OperationRunnerPort,
     RemoteExecutionPort,
     WorkerApiPort,
+    WorkerMachinePort,
     WorkerRegistryStorePort,
 )
 
 if TYPE_CHECKING:
     from squadops.ports.tool_authority import ToolAuthorityPort
+    from squadops.remote_execution.launcher import LauncherHost
     from squadops.remote_execution.registry import WorkerRegistry
     from squadops.remote_execution.workers import HostCheck
 
@@ -111,15 +114,42 @@ def create_operation_runner(provider: str, settings: Mapping[str, str]) -> Opera
                 f"the fixture provider takes no settings, and was given {sorted(settings)}"
             )
         return FixtureOperationRunner()
-    found = _provider_packages("worker")
-    serving = [module for module in found if module.PROVIDER == provider]
-    if len(serving) != 1:
-        known = sorted({"fixture", *(module.PROVIDER for module in found)})
-        raise ValueError(
-            f"{len(serving)} provider packages serve {provider!r}, and exactly one must "
-            f"(the providers found: {known})"
-        )
-    return serving[0].create_runner(settings)
+    return _worker_package(provider).create_runner(settings)
+
+
+def create_worker_machine(provider: str, settings: Mapping[str, str]) -> WorkerMachinePort:
+    """The machine ``provider``'s tool takes over, for the worker's launcher (SIP-0117 R5.64),
+    found as its runner is: the provider package's ``worker.create_machine(settings)``."""
+    if provider == "fixture":
+        from adapters.remote_execution.fixture_operation_runner import FixtureMachine
+
+        return FixtureMachine()
+    return _worker_package(provider).create_machine(settings)
+
+
+def create_launcher_host(
+    state: Path,
+    *,
+    env_file: Path,
+    repository: str,
+    worker_log: Path,
+    home: Path,
+    revision: str | None,
+) -> LauncherHost:
+    """The machine a worker's launcher runs on (SIP-0117 R5.64). Its settings name the provider,
+    and are read again while it runs, so the host makes the provider's machine as it reads them."""
+    from adapters.remote_execution.launcher_host import MacLauncherHost
+    from squadops.remote_execution.host_service import LauncherFiles
+
+    return MacLauncherHost(
+        LauncherFiles(state),
+        env_file=env_file,
+        repository=repository,
+        worker_log=worker_log,
+        home=home,
+        machine=create_worker_machine,
+        revision=revision,
+    )
 
 
 def provider_host_checks(provider: str, settings: Mapping[str, str]) -> list[HostCheck]:
@@ -129,6 +159,12 @@ def provider_host_checks(provider: str, settings: Mapping[str, str]) -> list[Hos
     R4.6). ``fixture`` drives no tool and checks nothing. A provider no package serves raises."""
     if provider == "fixture":
         return []
+    return list(_worker_package(provider).host_checks(settings))
+
+
+def _worker_package(provider: str):
+    """The ``worker`` module of the one provider package that serves ``provider``. A provider no
+    package serves, or one two packages serve, raises."""
     found = _provider_packages("worker")
     serving = [module for module in found if module.PROVIDER == provider]
     if len(serving) != 1:
@@ -137,7 +173,7 @@ def provider_host_checks(provider: str, settings: Mapping[str, str]) -> list[Hos
             f"{len(serving)} provider packages serve {provider!r}, and exactly one must "
             f"(the providers found: {known})"
         )
-    return list(serving[0].host_checks(settings))
+    return serving[0]
 
 
 def _provider_packages(module: str) -> list:
