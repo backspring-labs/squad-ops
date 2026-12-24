@@ -20,6 +20,9 @@ It exits 0 when nothing is found, 1 when a marker is, and 2 when a suite can't b
 can't be diffed. A suite's revisions are each named with ``--suite``, since a value an earlier
 revision held is still that suite's.
 
+**A played product's held-out scenario is named the same way,** one ``--suite`` for each file. It is
+read for the values that give it away in any text (``heldout_sweep.play_markers``).
+
 **As a git hook:** ``scripts/dev/hooks/pre-push`` runs it for each ref pushed, when
 ``SQUADOPS_HELDOUT_SUITES`` names the suites (colon-separated), and does nothing otherwise. A clone
 without the suite pushes as before. To install it in a checkout that holds the suite:
@@ -50,21 +53,27 @@ def _sweep() -> Any:
 
 
 def suite_markers(paths: list[Path], *, goals: bool = False) -> dict[str, dict[str, str]]:
-    """Every marker of every suite named, by its keyed id, and with ``goals`` each scenario's goal
-    too (``heldout_sweep.goal_markers``: a public Release must carry neither, #2830). Raises
-    ``ValueError`` naming the file, never quoting it, when one can't be read."""
+    """Every marker of every file named, by its keyed id: a suite's, with ``goals`` each scenario's
+    goal too (``heldout_sweep.goal_markers``: a public Release must carry neither, #2830), or a
+    played product's scenario's. Raises ``ValueError`` naming the file, never quoting it, when one
+    can't be read."""
     import yaml
 
+    from squadops.remote_execution.scenario import SCHEMA
     from squadops.scenarios.models import parse_suite
 
     sweep = _sweep()
     found: dict[str, dict[str, str]] = {}
     for path in paths:
         try:
-            suite = parse_suite(yaml.safe_load(path.read_text(encoding="utf-8")))
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("schema") == SCHEMA:
+                found_here = sweep.play_markers(data)
+            else:
+                suite = parse_suite(data)
+                found_here = sweep.markers(suite) | (sweep.goal_markers(suite) if goals else {})
         except Exception as e:  # noqa: BLE001 — named by file, never by content
             raise ValueError(f"{path}: the suite doesn't parse ({type(e).__name__})") from None
-        found_here = {**sweep.markers(suite), **(sweep.goal_markers(suite) if goals else {})}
         for mid, marker in found_here.items():
             found.setdefault(mid, marker)
     return found

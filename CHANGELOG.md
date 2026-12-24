@@ -172,6 +172,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     more than one number. That bar stays the ruling's, and the runbook's §3 now states it.
   - **To deploy:** the Studio worker restarts on this code with the runtime. A state read from a worker built before
     it is refused, naming `reads_as`. A map stored before it is read again.
+- **A played product's held-out scenarios can be searched for across a deploy** (#3534, SIP-0113 §10an). The held-out
+  acceptance asks for a search of every place a play passes through. The scripts that search for held-out text read a web
+  suite alone.
+  - `scripts/dev/heldout_play_sweep.py` reads the databases, the containers' logs and files, the Project's artifacts and
+    clone, the audit log, `var/` and backups, and the folders named on a worker's host. It prints places and counts, never a
+    match. A play that isn't in the evidence store makes it exit 1, since a clean answer would show nothing.
+  - A short text or number counts only near the place it is read from.
+  - The suites' sweep reads a file of any size, and names what it may not read. It had left out files over 50 MB.
+  - The push and release text scans take a play's scenario beside a suite.
+  - `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8 has the commands, for before a play, during it and after it.
 
 ### Changed
 - **Every refusal of the runtime API is in the standard error body** (#3703). A request its route can't read was

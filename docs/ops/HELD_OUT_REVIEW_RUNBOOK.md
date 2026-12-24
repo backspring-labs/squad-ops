@@ -1,9 +1,9 @@
 # Held-out review runbook: a play set, from its author to the owner's ruling
 
 For a played product (#3535). A reviewer has a set of scenarios played that nobody who builds has seen, on what a
-Campaign accepted, and reads what each found. It takes no lane and no shell on the deploy.
+Campaign accepted, and reads what each found. It takes no lane, and no shell on the deploy but for section 8's search.
 
-- **The rules** are SIP-0113 §10ag to §10ak. `docs/plans/2-11-held-out-evaluation-design.md` §4 says why each is there.
+- **The rules** are SIP-0113 §10ag to §10al, and §10an for section 8. `docs/plans/2-11-held-out-evaluation-design.md` §4 says why each is there.
 - **A web product's held-out suite is another thing:** `squadops scenarios draft`, `review` and `approve`. The runtime
   holds it, and plays it at each cycle's end.
 - **This hasn't run on a deploy yet.** `tests/unit/cli/test_held_out_review_runbook.py` runs this page's commands in this
@@ -191,3 +191,63 @@ A refusal names no step and no value. Nothing was played, and no play was used.
 
 `FORBIDDEN` says that the account doesn't hold the role the command needs: `outcome-reviewer`, or the owner's for
 `approve` and `ruled`.
+
+## 8. Show that the scenarios went nowhere else
+
+A search of everything a play passes through, for what the scenarios expect and name (#3534; the design's §5, items 4
+and 5). Whoever builds runs it first, for a scenario invented for it. The custodian runs it for the real set, after the
+trial of section 4 and again once the Campaign has ended.
+
+- **It needs an account on the deploy's host that can use Docker.** Nothing else on this page does. The owner, who may read
+  the scenarios, can run it in the custodian's place.
+- **The files aren't copied there.** They are sent over the connection, and held in memory while the search runs.
+- **It prints places and counts, never a match.** A value is named by its scenario's id and its step or assertion, such as
+  `s-1 assertion 2`. A place can be a file's path in the product, so a private product's report isn't posted.
+- **This section's commands are run as written** by `tests/unit/scripts/test_heldout_play_sweep.py`, with stand-ins for
+  Docker and for the connection.
+
+**Before the play,** from the folder that holds the files. `<checkout>` is the one the deploy runs from, since the audit log
+and the records under `var/` are in it. The search takes about a minute.
+
+```bash
+send() { for f in s-*.yaml; do echo ---; cat "$f"; echo; done; }
+send | ssh <host> 'cd <checkout> && .venv/bin/python scripts/dev/heldout_play_sweep.py --project <project> --digest <digest> --play -' > before.json
+```
+
+It exits 1, because no play is in the evidence store yet. What it lists under `found` was there already: a scenario of the
+squad's that expects the same number of the same label, for one.
+
+**While a scenario plays,** take a backup, into a folder of its own. A play's request is stored until the play has ended, so
+this backup holds the scenario. Delete it once it has been searched.
+
+```bash
+ssh <host> 'mkdir -m 700 <folder> && cd <checkout> && BACKUP_DIR=<folder> scripts/dev/ops/backup_db.sh'
+```
+
+**After the play,** search again, with that backup and the newest nightly one:
+
+```bash
+send | ssh <host> 'cd <checkout> && .venv/bin/python scripts/dev/heldout_play_sweep.py --project <project> --digest <digest> --play - --backup <folder>/squadops-*.dump --backup "$(ls -t ~/squadops-backups/*.dump | head -1)"' > after.json
+diff before.json after.json
+```
+
+| in the answer | what it is |
+|---|---|
+| `evidence_store` | The play, where it belongs. A scenario that isn't there is named under `plays_not_in_the_evidence_store`, and then the rest shows nothing |
+| `found` | Every other place that holds a value. One that wasn't there before the play is a leak: stop, and tell the owner |
+| `not_searched` | A place that didn't answer, with why. It has to be empty |
+| `backups` | The two tables of a backup that hold a play by design: the evidence store, and a play that hadn't ended |
+
+**On the worker's host,** after the play, the same search reads the folders it is given. Whoever runs that host names them:
+the worker's log, Studio's logs, and the folder that Studio's own menu opens for its autosaves.
+
+```bash
+send | ssh <worker-host> 'cd <checkout> && .venv/bin/python scripts/dev/heldout_play_sweep.py --project <project> --digest <digest> --play - --only-host-roots --host-root ~/Library/Logs/squadops --host-root ~/Library/Logs/Roblox' > worker.json
+```
+
+- **A saved place is compressed,** and the search names each under `not_searched`. One saved since the play began may hold
+  what the play left: whoever runs the host deletes it.
+- **A picture isn't read.** A play's screenshots are in its evidence, and leave the queue with what it found.
+
+The text scan of a change, and of a release's records (`scripts/dev/heldout_text_scan.py`), reads a scenario's file as it
+reads a suite's. It runs under the reviewing identity (the design's §3).
