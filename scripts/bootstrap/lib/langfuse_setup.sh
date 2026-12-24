@@ -108,6 +108,8 @@ _trpc() {
     local json_data="$2"
     local org_id="${3:-}"
 
+    # Empty for the organization's own call. bash 3.2 calls an empty array unbound under set -u, so
+    # it is written ${a[@]+"${a[@]}"} below.
     local extra_headers=()
     if [[ -n "$org_id" ]]; then
         extra_headers=(-H "x-langfuse-org-id: ${org_id}")
@@ -117,7 +119,7 @@ _trpc() {
         "${LANGFUSE_INTERNAL_URL}/api/trpc/${procedure}" \
         -X POST \
         -H "Content-Type: application/json" \
-        "${extra_headers[@]}" \
+        ${extra_headers[@]+"${extra_headers[@]}"} \
         -d "{\"json\":${json_data}}"
 }
 
