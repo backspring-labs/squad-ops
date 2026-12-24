@@ -282,15 +282,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
-- **The sandbox's working folder is closed to the host's other accounts** (#3757, SIP-0102 §11l). It sits in `/tmp`, open to
-  every account, and an evaluated application runs in it, so another account could read what a held-out play made it save.
-  The application's network can be reached from the host too. That needs a line in `docker-compose.yml`, and waits.
 - **Restoring a backup by the page stops when Postgres refuses the first step.** `docs/ops/database_restore.md`'s block went
   on after a refused rename and restored the backup into the database still in service. It also gave the kept database a
   name its own later command couldn't use. The way back, and a backup older than the deployed image, are now tried.
 - **The identity provider's page no longer gives a command that deletes accounts.** Its import replaced a realm in use, with
   every client and account made by hand. Its export wrote the clients' secrets into the checkout. `keycloak-operations.md` is
   written again from a trial: what a realm holds, its backup, the way back, and a new signing key.
+- **The sandbox's working folder is closed to the host's other accounts** (#3757, SIP-0102 §11l). It sits in `/tmp`, open to
+  every account, and an evaluated application runs in it, so another account could read what a held-out play made it save.
+  The application's network can be reached from the host too. That needs a line in `docker-compose.yml`, and waits.
 - **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
   the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
   named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
