@@ -182,6 +182,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - The suites' sweep reads a file of any size, and names what it may not read. It had left out files over 50 MB.
   - The push and release text scans take a play's scenario beside a suite.
   - `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8 has the commands, for before a play, during it and after it.
+  - `scripts/dev/heldout_refusals.py` tries each way to a held-out play as whoever is signed in, and says which wasn't
+    refused. It keeps the answer of every route that identity may read, for the search to read.
 
 ### Changed
 - **Every refusal of the runtime API is in the standard error body** (#3703). A request its route can't read was
