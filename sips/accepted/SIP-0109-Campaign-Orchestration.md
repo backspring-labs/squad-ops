@@ -176,6 +176,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a Campaign's definition is checked without creating the Campaign, by the function the creation runs; a misspelled field inside `policy` or `objective` is refused by name (§24fj) | **shipped** | 2.11 (PR #3704, closing #3549 and #3703) |
 | an aborted Campaign's package is written again when its cycle has stopped, or when the reading it was taking is stored; packages are written one at a time (§24fk) | **shipped** | 2.11 (PR #3748, closing #3747) |
 | the Campaign's own answer carries the proposal last submitted to its increment gate: its binding, the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares, so a client with no YAML reader can approve it (§24fm) | **shipped** | 2.11 (PR #3805, closing #3801) |
+| the owner's pause holds a Campaign whoever paused it before or after, and a resume judged before a pause landed is refused as stale (§24fo, §24az) | **shipped** | 2.11, PR #3823, closes #3811 and #3815 |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -9136,3 +9137,44 @@ The run keeps its checkpoint, so `squadops runs resume` takes it.
 outside. `tests/unit/campaigns/test_retry_on_infrastructure.py` goes from both pauses to the decision's row.
 
 **Who ruled it.** The implementer, for the owner's review.
+
+### 24fo. The owner's pause holds, whoever paused before (2026-12-24, §10, §17, §24az, §24da; #3811)
+
+**What was wrong.** §24az rules that "a pause the *owner* made is the owner's hold, and the supervisor does not lift
+it". The code asked who made the row that moved the Campaign into `paused`. A pause on a Campaign that is already paused
+is answered 200 and recorded as applied, and it isn't that row. So when the supervisor had paused first and the owner
+then paused too, the supervisor's resume was applied and the Campaign ran again. In the other order it was refused. The
+operator-repository lane found it by reading the rules for its client. No live occurrence is known.
+
+**What changes.**
+- **A pause is held by every pause made since the Campaign last went into `paused`** (`lifecycle.holds`): the row that
+  moved it there, and each pause on top of it. The supervisor resumes only a pause that the supervisor made alone. One
+  pause by anyone else holds it for the owner, first, last or between.
+- **A limit's pause stays a limit's.** A pause on top of it leaves its action held (§10), and the owner's resume executes
+  that action as recorded.
+- **The refusal names the row that holds** (`lifecycle.holding_row`): the owner's pause, where it named the supervisor's.
+- **A pause that lands while a resume is being judged isn't lifted by it.** The route reads the control log and then
+  writes. A resume of a paused Campaign now says how far it had read (`CampaignTransition.judged_through`), and the
+  registry, under the Campaign's lock, refuses it as `stale_state` when a pause was laid after that. Asked again, it is
+  judged on the pause it missed. This holds for the owner's plain resume too. The field isn't part of what an
+  idempotency key stands for, so a repeated resume still replays, and every stored row hashes as it did.
+
+- **The digest asks what the Campaign waits for, whatever was recorded since** (#3815, the same cause). It read the last
+  applied row, so a note or a pause after a limit's pause made it say that nothing was waiting. It reads the row that
+  moved the Campaign into its state (§14).
+
+**What stays.** Who may pause, the state a resume returns to, §24da's classes, and the owner's own resume: one resume
+lifts every pause on the Campaign.
+
+**Tests.**
+- `tests/unit/api/test_campaign_routes.py`, through the routes and the real authorization adapter: four orders of
+  pauses; a pause that was lifted holding the next one no more; and an owner's pause that lands between the route's
+  read and its write.
+- `tests/unit/api/test_campaign_owner_word.py`: a limit's action under a pause by the owner, and by the supervisor.
+- `tests/unit/campaigns/pause_contract.py`, on the memory registry and on Postgres: which rows lay a hold, and a
+  repeated resume that replays.
+- `tests/unit/campaigns/test_evidence.py`: the digest's question about a limit's pause and an escalation, each with a
+  row recorded after it.
+
+**Who ruled.** No new ruling was needed: the rule is the owner's of 2026-10-03, as §24az records it. The MacBook lane
+built it under the owner's word of 2026-12-24 to take what advances the 2.11 plan.

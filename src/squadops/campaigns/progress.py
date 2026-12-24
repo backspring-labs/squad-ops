@@ -84,6 +84,7 @@ from squadops.campaigns.increment_tree import (
 )
 from squadops.campaigns.launch_requests import CONTINUED_KEYS, bound_launch, increment_launch
 from squadops.campaigns.ledger import STOPPED_FOR_ITEM_KEY
+from squadops.campaigns.lifecycle import holding_row, holds
 from squadops.campaigns.model_use import campaign_model_use
 from squadops.campaigns.models import (
     AcceptedTree,
@@ -436,22 +437,12 @@ def _heard_now(campaign: Campaign, cycle: Cycle) -> bool:
     return True
 
 
-def _pausing_row(log: list) -> ControlLogEntry | None:
-    """The latest applied row that moved the campaign into ``paused``."""
-    for entry in reversed(log):
-        if entry.outcome != ControlOutcome.APPLIED or entry.next_state != CampaignState.PAUSED:
-            continue
-        if entry.prior_state == CampaignState.PAUSED:
-            continue
-        return entry
-    return None
-
-
 def held_action(log: list) -> PendingAction | None:
     """The action a pausing limit holds (§10): the one recorded on the latest applied row into
     ``paused``, when that row was a decision whose guard paused it. A supervisor's pause holds
-    nothing, and its resume returns the campaign where it was."""
-    entry = _pausing_row(log)
+    nothing, and its resume returns the campaign where it was. A pause made on top of a limit's
+    leaves the action held."""
+    entry = next(iter(holds(log)), None)
     if (
         entry is not None
         and entry.operation == ControlOperation.DECIDE
@@ -463,10 +454,11 @@ def held_action(log: list) -> PendingAction | None:
 
 def owner_held(campaign: Campaign, log: list) -> str | None:
     """Why resuming ``campaign`` is the owner's alone (#1940, §24az), or ``None`` when the
-    supervisor may resume it too. Read from the row that held it, never from the request:
+    supervisor may resume it too. Read from the rows that hold it, never from the request:
     - **escalated** (§10): the owner's word names the action;
     - **paused by a limit** (§9.5): such a pause "resumes only on the owner's recorded word";
-    - **paused by the owner**: the owner's hold, which the supervisor does not lift.
+    - **paused by the owner**: the owner's hold, which the supervisor does not lift, whether the
+      owner paused first or on top of the supervisor's own pause (§24fo).
 
     A pause the supervisor made is the supervisor's to lift. Every other state is nobody's hold,
     and a resume there is refused as stale and recorded, whoever asks."""
@@ -476,8 +468,8 @@ def owner_held(campaign: Campaign, log: list) -> str | None:
         return None
     if held_action(log) is not None:
         return "paused by a limit"
-    pausing = _pausing_row(log)
-    if pausing is None or pausing.actor_role != Role.CAMPAIGN_SUPERVISOR:
+    holding = holding_row(log)
+    if holding is None or holding.actor_role != Role.CAMPAIGN_SUPERVISOR:
         return "paused by the owner"
     return None
 

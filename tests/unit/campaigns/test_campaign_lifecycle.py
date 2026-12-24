@@ -77,17 +77,19 @@ def test_moves_the_diagram_does_not_draw_are_illegal(current, target, bug):
 
 def test_the_adjudication_refuses_an_illegal_move_and_a_stale_one():
     at_proposal = campaign(state=S.AT_PROPOSAL)
-    assert adjudicate(at_proposal, move(S.BUILDING, "k1"), None).refusal is (
+    assert adjudicate(at_proposal, move(S.BUILDING, "k1"), None, last_hold=None).refusal is (
         RefusalReason.ILLEGAL_TRANSITION
     )
     stale = move(S.BUILDING, "k2", expected_state=S.AWAITING_RULING)
-    assert adjudicate(at_proposal, stale, None).refusal is RefusalReason.STALE_STATE
+    assert adjudicate(at_proposal, stale, None, last_hold=None).refusal is RefusalReason.STALE_STATE
 
 
 def test_a_completed_campaign_accepts_only_a_record():
     done = campaign(state=S.COMPLETED, outcome=CampaignOutcome.ABORTED)
     decide = move(S.AT_PROPOSAL, "k1", launch=LaunchRequest(CycleKind.INCREMENT))
-    assert adjudicate(done, decide, None).refusal is RefusalReason.CAMPAIGN_COMPLETED
+    assert (
+        adjudicate(done, decide, None, last_hold=None).refusal is RefusalReason.CAMPAIGN_COMPLETED
+    )
     mark = CampaignTransition(
         operation=ControlOperation.MARK_LAUNCHED,
         actor="launcher-1",
@@ -96,7 +98,7 @@ def test_a_completed_campaign_accepts_only_a_record():
         idempotency_key="lnc_x:launched",
         next_state=None,
     )
-    assert adjudicate(done, mark, None).refusal is None
+    assert adjudicate(done, mark, None, last_hold=None).refusal is None
 
 
 def test_a_refusal_row_leaves_the_state_where_it_was():

@@ -250,7 +250,14 @@ class MemoryCampaignRegistry(CampaignRegistryPort):
     ) -> TransitionResult:
         campaign = self._campaign(campaign_id)
         recorded = self._applied_with_key(campaign_id, transition.idempotency_key)
-        verdict = lifecycle.adjudicate(campaign, transition, recorded)
+        verdict = lifecycle.adjudicate(
+            campaign,
+            transition,
+            recorded,
+            last_hold=max(
+                (e.seq for e in self._log[campaign_id] if lifecycle.lays_a_hold(e)), default=None
+            ),
+        )
         if verdict.replay is not None:
             intent_id = verdict.replay.launch_id
             return TransitionResult(

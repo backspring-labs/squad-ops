@@ -198,6 +198,26 @@ async def test_a_held_action_is_executed_once_by_the_resume_as_recorded(world):
     world.launch.drain.assert_awaited_once()
 
 
+@pytest.mark.parametrize("on_top", [Role.ADMIN, Role.CAMPAIGN_SUPERVISOR])
+async def test_a_pause_on_top_of_a_limits_leaves_its_action_held(world, on_top):
+    """§24fo. Bug caught: the hold read from the pause on top, so the limit's held launch is lost,
+    or its pause becomes the supervisor's to lift."""
+    await world.decided(_HELD)
+    await world.campaigns.transition(
+        CID,
+        move(CampaignState.PAUSED, "on-top", operation=ControlOperation.PAUSE, actor_role=on_top),
+    )
+    world.seat = Role.CAMPAIGN_SUPERVISOR
+    refused = world.resume("sup-1")
+    world.seat = Role.ADMIN
+    resumed = world.resume("owner-1")
+
+    assert "paused by a limit" in refused.json()["detail"]["error"]["message"]
+    assert resumed.status_code == 200, resumed.json()
+    assert resumed.json()["entry"]["binding"] == {"action": "propose", "executes": "held"}
+    assert len(await world.campaigns.launch_intents(CID)) == 1
+
+
 @pytest.mark.parametrize(
     ("decision", "named", "held"),
     [

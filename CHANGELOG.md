@@ -327,6 +327,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The owner's pause holds a Campaign that the supervisor had already paused** (#3811, SIP-0109 §24fo). A pause on top
+  of a pause was answered 200 and held nothing, so the supervisor's resume set the Campaign running again. Any pause the
+  owner makes now holds until the owner's own resume, and a pause that lands while a resume is being judged isn't
+  lifted by it.
+- **A Campaign's digest asks what it waits for whatever was recorded since** (#3815, SIP-0109 §24fo). A note or a pause
+  after a limit's pause or an escalation made it say that nothing was waiting.
 - **A test run in a second worktree tests that worktree's code throughout.** The test's own process did, and a Python it
   started took `squadops` from the checkout that the package is installed from. So such a test passed or failed for another
   revision's code. `tests/conftest.py` now puts its own checkout first for both.

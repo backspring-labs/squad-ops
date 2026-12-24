@@ -12,9 +12,11 @@ import dataclasses
 import hashlib
 import json
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from squadops.auth.models import Role
 from squadops.campaigns.models import (
     RULING_MOVES,
     Campaign,
@@ -153,6 +155,8 @@ def transition_request_hash(transition: CampaignTransition) -> str:
     # its lock, never the caller's content: an abort stored without it replays, and so does one
     # whose log has moved since.
     payload.pop("repository_backed")
+    # §24fo: what the caller had read, never what it asks for: a repeat reads a longer log.
+    payload.pop("judged_through")
     # §24cc, §24bv point 2: a tree is hashed as it was before it could name a calibration record
     # or a commit, so a promotion committed then still replays after a restart on this code.
     for added in ("calibration_record_id", "commit"):
@@ -234,10 +238,47 @@ class Adjudication:
     refusal: RefusalReason | None = None
 
 
+def lays_a_hold(entry: ControlLogEntry) -> bool:
+    """Whether ``entry`` pauses the campaign: a pause, on a paused campaign too, or any other
+    applied row that moved it into ``paused`` (a limit's). A row recorded during a pause holds
+    nothing. The Postgres registry asks its table the same (``last_hold``)."""
+    return (
+        entry.outcome is ControlOutcome.APPLIED
+        and entry.next_state is CampaignState.PAUSED
+        and (
+            entry.operation is ControlOperation.PAUSE
+            or entry.prior_state is not CampaignState.PAUSED
+        )
+    )
+
+
+def holds(log: Sequence[ControlLogEntry]) -> list[ControlLogEntry]:
+    """Every row that holds the pause the campaign last went into, oldest first: the row that
+    moved it into ``paused``, and each pause made on top of it (§24fo)."""
+    laid: list[ControlLogEntry] = []
+    for entry in log:
+        if lays_a_hold(entry):
+            if entry.prior_state is not CampaignState.PAUSED:
+                laid = []
+            laid.append(entry)
+    return laid
+
+
+def holding_row(log: Sequence[ControlLogEntry]) -> ControlLogEntry | None:
+    """The row whose hold says who may lift the pause: the first the supervisor didn't make, or
+    the supervisor's own when it made them all."""
+    laid = holds(log)
+    return next((e for e in laid if e.actor_role != Role.CAMPAIGN_SUPERVISOR), None) or (
+        laid[0] if laid else None
+    )
+
+
 def adjudicate(
     campaign: Campaign,
     transition: CampaignTransition,
     applied_with_key: ControlLogEntry | None,
+    *,
+    last_hold: int | None,
 ) -> Adjudication:
     """Decide a control operation against the campaign's committed state.
 
@@ -245,6 +286,10 @@ def adjudicate(
     this campaign, if any. The idempotency check comes first, so a repeat that arrives after the
     campaign has moved on returns the recorded row instead of a stale refusal: a repeated ruling
     changes nothing (§12a).
+
+    ``last_hold`` is the sequence number of the campaign's last row that lays a hold
+    (``lays_a_hold``), read under the same lock. An operation that says how far its caller had
+    read (``judged_through``) is refused as stale when a hold was laid after that (§24fo).
     """
     if applied_with_key is not None:
         if applied_with_key.request_hash == transition_request_hash(transition):
@@ -255,6 +300,8 @@ def adjudicate(
     if campaign.state is CampaignState.COMPLETED:
         return Adjudication(refusal=RefusalReason.CAMPAIGN_COMPLETED)
     if transition.expected_state is not None and transition.expected_state is not campaign.state:
+        return Adjudication(refusal=RefusalReason.STALE_STATE)
+    if transition.judged_through is not None and (last_hold or 0) > transition.judged_through:
         return Adjudication(refusal=RefusalReason.STALE_STATE)
     if transition.operation.records_only:
         return Adjudication()
