@@ -2,6 +2,8 @@
 Tests for SIP-0079 resume and checkpoints API routes.
 """
 
+import asyncio
+import dataclasses
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
@@ -9,12 +11,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
 from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.cycles.runs import router
 from squadops.cycles.checkpoint import RunCheckpoint
 from squadops.cycles.models import (
     Cycle,
     Run,
+    RunStatus,
     TaskFlowPolicy,
 )
 
@@ -220,6 +224,55 @@ class TestResumeRun:
         mock_cycle_registry.list_runs.return_value = [completed_run]
         resp = client.post(f"{_URL_PREFIX}/run_001/resume")
         assert resp.status_code == 409
+
+    @staticmethod
+    def _registry(client, status: RunStatus) -> MemoryCycleRegistry:
+        """A registry that holds the rules, with one run in ``status`` that left a checkpoint."""
+        registry = client.app.state.cycle_registry = MemoryCycleRegistry()
+
+        async def fill():
+            await registry.create_cycle(_CYCLE)
+            await registry.create_run(dataclasses.replace(_PAUSED_RUN, status="queued"))
+            await registry.save_checkpoint(_CHECKPOINT)
+            for reached in (RunStatus.RUNNING, status):
+                await registry.update_run_status("run_001", reached)
+
+        asyncio.run(fill())
+        return registry
+
+    def test_a_cancelled_cycles_failed_run_is_not_resumed(self, client, mock_flow_executor):
+        """#3769. Bug caught: the cycle's cancel leaves a failed run as it is, so its resume runs
+        the rest of a cycle that somebody stopped."""
+        registry = self._registry(client, RunStatus.FAILED)
+        asyncio.run(registry.cancel_cycle("cyc_001", by="human:owner"))
+
+        resp = client.post(f"{_URL_PREFIX}/run_001/resume")
+
+        assert (resp.status_code, resp.json()["detail"]["error"]["message"]) == (
+            409,
+            "Cannot resume run — parent cycle is cancelled",
+        )
+        assert asyncio.run(registry.get_run("run_001")).status == RunStatus.FAILED
+        mock_flow_executor.execute_cycle.assert_not_called()
+
+    def test_a_resume_that_comes_second_dispatches_nothing(self, client, mock_flow_executor):
+        """#3769. Bug caught: two resumes that both read the run as paused both dispatch it, and
+        its tasks run twice."""
+        registry = self._registry(client, RunStatus.PAUSED)
+        looks_at_the_cycle = registry.get_cycle
+
+        async def after_the_other_resume(cycle_id):
+            await registry.update_run_status("run_001", RunStatus.RUNNING)
+            return await looks_at_the_cycle(cycle_id)
+
+        registry.get_cycle = after_the_other_resume
+        resp = client.post(f"{_URL_PREFIX}/run_001/resume")
+
+        assert (resp.status_code, resp.json()["detail"]["error"]["code"]) == (
+            409,
+            "ILLEGAL_STATE_TRANSITION",
+        )
+        mock_flow_executor.execute_cycle.assert_not_called()
 
     def test_resume_allowed_when_cycle_paused_at_gate(self, client, mock_cycle_registry):
         """SIP-0083 D16: PAUSED cycle (gate_awaiting) allows resume."""

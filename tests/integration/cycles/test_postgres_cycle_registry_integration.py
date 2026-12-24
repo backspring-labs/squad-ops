@@ -1080,6 +1080,7 @@ class TestTwoCallersAtOnce:
             (RunStatus.RUNNING, RunStatus.CANCELLED, RunStatus.FAILED),
             (RunStatus.PAUSED, RunStatus.CANCELLED, RunStatus.RUNNING),
             (RunStatus.RUNNING, RunStatus.COMPLETED, RunStatus.CANCELLED),
+            (RunStatus.PAUSED, RunStatus.RUNNING, RunStatus.RUNNING),  # two resumes (#3769)
         ],
     )
     async def test_the_first_status_change_stands_and_the_second_is_refused(
