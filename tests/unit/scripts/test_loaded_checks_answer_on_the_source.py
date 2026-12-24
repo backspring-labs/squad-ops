@@ -49,14 +49,14 @@ CONTAINER_ONLY = {
     "3504-deploy-record-names-profile-versions": "the deploy's configuration (`SQUADOPS__*`) and "
     "its registry, which only the container reaches",
     "2324-agent": "the agent image's pinned aio-pika, whose version it prints",
+    "3786-an-agent-asks-after-its-queue": "the deploy's RabbitMQ, and the credential its container is "
+    "given",
     "2416": "docker, to inspect the evaluator's image",
     "2451-apps": "the sandbox service's environment, which names its apps network",
     "3757-the-sandboxs-folder-is-closed": "the sandbox service's environment and its folder",
     "3642-runtime": "the deploy's Prefect and Redis, and the credentials its container is given",
     "3642-agent": "the deploy's Prefect and Redis, and the credentials its container is given",
     "3642-console-sessions": "the deploy's Redis, and the console's address of it",
-    "3786-an-agent-asks-after-its-queue": "the deploy's RabbitMQ, and the credential its container is "
-    "given",
 }
 
 #: Runs each row's code in its own namespace, printing ``{id: [returncode, last line]}``.
