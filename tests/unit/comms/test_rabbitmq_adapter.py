@@ -399,14 +399,23 @@ class _FakeIterator:
     After the list drains it either raises ``raise_exc`` (to simulate a
     channel-close mid-subscription) or blocks until the task is cancelled
     (to simulate a healthy, idle long-lived consumer). Records enter/exit so
-    tests can assert the consumer was torn down on cancel.
+    tests can assert the consumer was torn down on cancel, and sets ``idle``
+    once it waits. Closing it raises ``close_exc``, if given.
     """
 
-    def __init__(self, messages, *, raise_exc: BaseException | None = None):
+    def __init__(
+        self,
+        messages,
+        *,
+        raise_exc: BaseException | None = None,
+        close_exc: BaseException | None = None,
+    ):
         self._messages = list(messages)
         self._raise_exc = raise_exc
+        self._close_exc = close_exc
         self.entered = False
         self.exited = False
+        self.idle = asyncio.Event()
 
     async def __aenter__(self) -> _FakeIterator:
         self.entered = True
@@ -414,6 +423,8 @@ class _FakeIterator:
 
     async def __aexit__(self, *_exc) -> bool:
         self.exited = True
+        if self._close_exc is not None:
+            raise self._close_exc
         return False
 
     def __aiter__(self) -> _FakeIterator:
@@ -426,6 +437,7 @@ class _FakeIterator:
             exc, self._raise_exc = self._raise_exc, None
             raise exc
         # Healthy idle consumer: block until cancelled by handle.cancel().
+        self.idle.set()
         await asyncio.sleep(3600)
         raise StopAsyncIteration
 
@@ -442,6 +454,12 @@ def _subscribe_adapter(iterators: list[_FakeIterator]) -> RabbitMQAdapter:
     fake_queue.iterator = MagicMock(side_effect=iterators)
     adapter._get_queue = AsyncMock(return_value=fake_queue)
     return adapter
+
+
+async def _ends(handle) -> bool:
+    """Whether one cancellation ends the subscription. ``wait_for`` would cancel it once more."""
+    done, _ = await asyncio.wait({asyncio.create_task(handle.cancel())}, timeout=2.0)
+    return bool(done) and not handle.active
 
 
 class TestNativeSubscribe:
@@ -604,15 +622,26 @@ class TestACancelledErrorThatIsTheClients:
         with pytest.raises(QueueError, match="neo_replies: CancelledError"):
             await _make_adapter_with_channel(ch).ensure_queue("neo_replies")
 
-    @pytest.mark.parametrize("call", ["publish", "ensure_queue"])
-    async def test_our_own_cancellation_still_ends_the_call_at_once(self, call) -> None:
+    @pytest.mark.parametrize(
+        ("call", "raised"),
+        [
+            ("publish", asyncio.CancelledError()),
+            ("publish", RuntimeError("the channel is closed")),
+            ("ensure_queue", asyncio.CancelledError()),
+        ],
+        ids=["publish", "publish, another error in its place", "ensure_queue"],
+    )
+    async def test_our_own_cancellation_still_ends_the_call_at_once(self, call, raised) -> None:
         """Bug caught: an agent told to stop, or a run told to end, that tries the call again."""
         asked = asyncio.Event()
 
         async def _hangs(*_args, **_kwargs):
             assert not asked.is_set(), "asked again"
             asked.set()
-            await asyncio.sleep(3600)
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                raise raised
 
         ch = MagicMock(is_closed=False)
         ch.declare_queue = AsyncMock(side_effect=_hangs)
@@ -700,9 +729,46 @@ class TestACancelledErrorThatIsTheClients:
             "neo_comms", on_message=on_message, ack_policy=AckPolicy.REDELIVER_ON_FAILURE
         )
         await working.wait()
-        await asyncio.wait_for(handle.cancel(), timeout=2.0)
 
-        assert handle.active is False
+        assert await _ends(handle)
+        assert (message.acked, message.requeued) == (False, False)
+
+    @pytest.mark.parametrize("where", ["the consumer's close", "the callback", "ack", "nack"])
+    async def test_a_cancelled_subscription_ends_when_another_error_takes_its_place(
+        self, where
+    ) -> None:
+        """Bug caught: a queue that is refused closes the channel that all the agent's
+        subscriptions use. One that was being cancelled took that error for a drop and opened
+        again. So an agent that couldn't start stayed, instead of ending and being started again."""
+        message, waiting = _FakeIncoming(1, "a task"), asyncio.Event()
+        closed = RuntimeError("the channel is closed")
+
+        async def _is_cancelled(*_args, **_kwargs):
+            waiting.set()
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                raise closed
+
+        async def on_message(m):
+            if where == "the callback":
+                await _is_cancelled()
+            if where == "nack":
+                raise ValueError("the task's handler failed")
+
+        opened = _FakeIterator([message])
+        if where == "the consumer's close":
+            opened = _FakeIterator([], close_exc=closed)
+            waiting = opened.idle
+        elif where != "the callback":
+            setattr(message, where, _is_cancelled)
+        adapter = _subscribe_adapter([opened, _FakeIterator([])])
+        handle = await adapter.subscribe(
+            "neo_comms", on_message=on_message, ack_policy=AckPolicy.REDELIVER_ON_FAILURE
+        )
+        await asyncio.wait_for(waiting.wait(), timeout=2.0)
+
+        assert (await _ends(handle), adapter._resubscribe_total) == (True, 0)
         assert (message.acked, message.requeued) == (False, False)
 
 

@@ -48,15 +48,21 @@ def _said(error: BaseException | None) -> str:
         return f"{type(error).__name__}{getattr(error, 'args', ())!r}"
 
 
-def _being_cancelled(error: BaseException) -> bool:
-    """Whether ``error`` is this task's own cancellation (#3787).
+def _end_if_cancelled(error: BaseException) -> None:
+    """End this task if it is being cancelled, whatever ``error`` it was given (#3787).
 
-    The client library ends a pending call with ``CancelledError`` too: it gives up a connection
-    on which the broker has sent nothing for about three minutes. That is the transport's fault,
-    like any other. Taken for a cancellation, it ended the subscription of an agent that was
-    sending its reply just then, and the agent never took another task."""
+    ``CancelledError`` alone says neither way:
+
+    - The client library ends a pending call with it too, when it gives up a connection on which the
+      broker has sent nothing for about three minutes. That is the transport's fault, like any other.
+      Taken for a cancellation, it ended the subscription of an agent that was sending its reply just
+      then, and the agent never took another task.
+    - An error that the library meets while it closes a consumer takes our cancellation's place. A
+      subscription that took it for a drop opened again, and whoever had cancelled it waited for good.
+    """
     task = asyncio.current_task()
-    return isinstance(error, asyncio.CancelledError) and task is not None and task.cancelling() > 0
+    if task is not None and task.cancelling():
+        raise asyncio.CancelledError from error
 
 
 # #3786: the longest an agent waits to hear whether its queue has a consumer. It asks at every
@@ -167,8 +173,7 @@ class RabbitMQAdapter(QueuePort):
         try:
             await self._get_queue(queue_name)
         except asyncio.CancelledError as e:
-            if _being_cancelled(e):
-                raise
+            _end_if_cancelled(e)
             raise QueueError(f"Failed to declare queue {queue_name}: {_said(e)}") from e
 
     async def invalidate_queue(self, queue_name: str) -> None:
@@ -249,8 +254,7 @@ class RabbitMQAdapter(QueuePort):
                 return
 
             except (Exception, asyncio.CancelledError) as e:
-                if _being_cancelled(e):
-                    raise
+                _end_if_cancelled(e)
                 # A drop inside connect_robust's reconnect window leaves a stale
                 # channel/Queue handle. Drop the cached handle so the next attempt
                 # re-declares against the live channel (the _get_queue channel-swap
@@ -452,8 +456,7 @@ class RabbitMQAdapter(QueuePort):
                                 message, on_message, queue_name, ack_policy
                             )
                 except (Exception, asyncio.CancelledError) as exc:
-                    if _being_cancelled(exc):
-                        raise
+                    _end_if_cancelled(exc)
                     logger.warning(
                         "subscribe: subscription to %s dropped (%s); will resubscribe",
                         queue_name,
@@ -486,23 +489,20 @@ class RabbitMQAdapter(QueuePort):
             if inspect.isawaitable(result):
                 await result
         except (Exception, asyncio.CancelledError) as exc:
-            if _being_cancelled(exc):
-                raise
+            _end_if_cancelled(exc)
             if ack_policy is AckPolicy.REDELIVER_ON_FAILURE:
                 logger.exception("subscribe: callback raised on %s; handing it back", queue_name)
                 try:
                     await message.nack(requeue=True)
                 except (Exception, asyncio.CancelledError) as nack_exc:
-                    if _being_cancelled(nack_exc):
-                        raise
+                    _end_if_cancelled(nack_exc)
                     logger.exception("subscribe: nack failed on %s", queue_name)
                 return
             logger.exception("subscribe: callback raised on %s; acking and continuing", queue_name)
         try:
             await message.ack()
         except (Exception, asyncio.CancelledError) as exc:
-            if _being_cancelled(exc):
-                raise
+            _end_if_cancelled(exc)
             logger.exception("subscribe: ack failed on %s", queue_name)
 
     async def ack(self, message: QueueMessage) -> None:
@@ -578,8 +578,8 @@ class RabbitMQAdapter(QueuePort):
         No answer counts as no consumer: the broker hangs, or for want of memory it holds back a
         connection that sends. The question runs in a task of its own, which is left to end by
         itself when its time is up. The client's calls can outlast a time limit put on them. And one
-        cancelled while it closes its channel closes it twice, for which the broker ends the whole
-        connection.
+        cancelled while it closes its channel closes it twice, for which the broker can end the
+        whole connection.
         """
         asking = asyncio.create_task(self._count_consumers(queue_name))
         done, _ = await asyncio.wait({asking}, timeout=_ASK_TIMEOUT)

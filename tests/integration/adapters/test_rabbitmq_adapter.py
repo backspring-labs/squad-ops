@@ -364,6 +364,32 @@ class TestNativeSubscribeIntegration:
         assert sorted(json.loads(p)["i"] for p in alpha) == list(range(per_queue))
         assert sorted(json.loads(p)["i"] for p in beta) == list(range(per_queue))
 
+    @pytest.mark.asyncio
+    async def test_a_queue_refused_as_it_opens_never_keeps_it_from_ending(
+        self, adapter, rabbitmq_container
+    ):
+        """Bug caught: the refusal closes the agent's channel while its first subscription opens
+        on it. In one start of a few that error took the place of the subscription's cancellation,
+        so it opened again, and the agent stayed instead of ending and being started again."""
+        await adapter._ensure_connection()
+        await adapter._channel.declare_queue("gh3787_control", exclusive=True)  # nobody else's
+
+        async def _starts(agent) -> None:
+            subscription = await agent.subscribe(
+                "gh3787_comms", on_message=lambda m: None, ack_policy=AckPolicy.ACK_ALWAYS
+            )
+            with pytest.raises(Exception, match="RESOURCE_LOCKED"):
+                await agent.ensure_queue("gh3787_control")
+            await subscription.cancel()
+
+        for _ in range(40):
+            agent = RabbitMQAdapter(url=rabbitmq_container.get_connection_url())
+            starting = asyncio.create_task(_starts(agent))
+            done, _ = await asyncio.wait({starting}, timeout=5)  # wait_for would cancel it again
+            await agent.close()
+            assert done, "the subscription goes on"
+            starting.result()
+
 
 @pytest.mark.integration
 class TestChannelRecovery:
