@@ -1114,27 +1114,65 @@ class TestTwoCallersAtOnce:
 
         assert (await registry.get_run(run_id)).artifact_refs == ("art_a", "art_shared", "art_b")
 
-    async def test_a_gate_takes_no_decision_on_a_run_cancelled_at_that_moment(
-        self, registry, migrated_pool
-    ):
-        """Bug caught: an approval recorded on a run that had just been cancelled."""
-        run_id = await self._run_in(registry, RunStatus.PAUSED)
-        approval = GateDecision(
+    @staticmethod
+    def _approval(decided_by: str) -> GateDecision:
+        return GateDecision(
             gate_name="qa-review",
             decision=GateDecisionValue.APPROVED,
-            decided_by="reviewer",
+            decided_by=decided_by,
             decided_at=_NOW,
         )
+
+    @pytest.mark.parametrize(
+        ("found", "ends"),
+        [
+            (RunStatus.PAUSED, lambda registry, run_id: registry.cancel_run(run_id)),
+            (RunStatus.COMPLETED, lambda registry, run_id: registry.park_run(run_id, "expired")),
+        ],
+        ids=["cancelled", "parked"],
+    )
+    async def test_a_gate_takes_no_decision_on_a_run_ended_at_that_moment(
+        self, registry, migrated_pool, found, ends
+    ):
+        """Bug caught: an approval recorded on a run that had just been cancelled."""
+        run_id = await self._run_in(registry, found)
 
         _, refused = await at_once(
             migrated_pool,
             "cycle_runs, cycle_gate_decisions",
-            registry.cancel_run(run_id),
-            registry.record_gate_decision(run_id, approval),
+            ends(registry, run_id),
+            registry.record_gate_decision(run_id, self._approval("human:owner")),
         )
 
         assert isinstance(refused, RunTerminalError)
-        assert (await registry.get_run(run_id)).gate_decisions == ()
+        run = await registry.get_run(run_id)
+        assert (run.status, run.gate_decisions) == (RunStatus.CANCELLED, ())
+
+    @pytest.mark.parametrize(
+        ("decided_by", "parked", "ends"),
+        [
+            ("human:owner", False, (RunStatus.COMPLETED, None)),
+            ("system:plan_validation", True, (RunStatus.CANCELLED, "expired")),
+        ],
+    )
+    async def test_a_run_is_not_parked_over_a_persons_decision_made_at_that_moment(
+        self, registry, migrated_pool, decided_by, parked, ends
+    ):
+        """Bug caught: a person told that their approval was recorded, and the run they approved
+        cancelled because nobody answered in time."""
+        run_id = await self._run_in(registry, RunStatus.COMPLETED)
+
+        _, was_parked = await at_once(
+            migrated_pool,
+            "cycle_runs, cycle_gate_decisions",
+            registry.record_gate_decision(run_id, self._approval(decided_by)),
+            registry.park_run(run_id, "expired"),
+        )
+
+        run = await registry.get_run(run_id)
+        assert was_parked is parked
+        assert (run.status, run.failure_reason) == ends
+        assert [d.decided_by for d in run.gate_decisions] == [decided_by]
 
     async def test_a_cancelled_cycles_runs_are_all_there_to_cancel(self, registry, migrated_pool):
         """The cancel route cancels the cycle, then every run that it lists. Bug caught: the next

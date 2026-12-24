@@ -21,7 +21,8 @@ async def at_once(pool: Any, tables: str, *calls: Awaitable[Any]) -> list[Any]:
     """What each call returned or raised, when each had begun before any could write.
 
     ``tables`` can be read and not written until every call waits: for a table, or for what an
-    earlier call holds. The calls reach their write in the order given.
+    earlier call holds. A call that waits for neither has ended by then. The calls reach their
+    write in the order given.
     """
     asked: list[asyncio.Task] = []
     async with asyncio.timeout(30), pool.acquire() as looks:
@@ -29,6 +30,6 @@ async def at_once(pool: Any, tables: str, *calls: Awaitable[Any]) -> list[Any]:
             await holds.execute(f"LOCK TABLE {tables} IN SHARE MODE")
             for call in calls:
                 asked.append(asyncio.ensure_future(call))
-                while await looks.fetchval(_WAITING) < len(asked):
+                while await looks.fetchval(_WAITING) < sum(not a.done() for a in asked):
                     await asyncio.sleep(0.005)
         return await asyncio.gather(*asked, return_exceptions=True)

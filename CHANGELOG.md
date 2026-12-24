@@ -399,6 +399,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   own completion were both accepted, and of two artifacts added together one was lost. The second caller is now judged
   by what the first left. A cancel also refuses a run that has just completed, wherever it is asked from, and a run
   cancelled just before its completion ends as cancelled. Its report, its event and its flow run said that it had failed.
+  A person's approval that lands as its gate's time runs out is kept, and the run goes on.
 - **Two edits of a squad profile made at once are two versions.** Each read the version and then wrote it, so both took
   the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
   records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty

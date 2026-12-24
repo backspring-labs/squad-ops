@@ -103,8 +103,9 @@ def validate_run_transition(current: RunStatus, target: RunStatus) -> None:
 def validate_run_cancel(current: RunStatus) -> None:
     """Raise IllegalStateTransitionError for a run that has ended (#3767).
 
-    The table lets a completed run be cancelled by the run that takes its place (``supersede``).
-    A cancel that comes after the completion would rewrite how the run ended.
+    The table lets a completed run be cancelled at its gate, by the run that takes its place
+    (``supersede``) or because nobody decided there in time. A cancel that comes after the
+    completion would rewrite how the run ended.
     """
     if current in TERMINAL_STATES:
         raise IllegalStateTransitionError(

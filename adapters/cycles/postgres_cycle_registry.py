@@ -23,6 +23,7 @@ from squadops.cycles.failure_attribution import (
     FailureEvent,
 )
 from squadops.cycles.failure_records import FailureRecord, FailureRecordState
+from squadops.cycles.gate_attribution import is_machine_decision
 from squadops.cycles.lifecycle import (
     GATE_REJECTED_STATES,
     TERMINAL_STATES,
@@ -520,18 +521,25 @@ class PostgresCycleRegistry(CycleRegistryPort):
         validate: Callable[[RunStatus], None],
         *,
         failure_reason: str | None = None,
-    ) -> None:
-        """``validate`` refuses by the status the run is in. The run's row is held from that read
-        to the write, so of two callers at once the second is judged by what the first left
-        (#3767)."""
+        unless_a_person_decided: bool = False,
+    ) -> bool:
+        """Whether the status was changed. ``validate`` refuses by the status the run is in. The
+        run's row, which a gate's decision holds too, is held from that read to the write: of two
+        callers at once the second is judged by what the first left (#3767)."""
 
-        async def work(conn: Any) -> None:
+        async def work(conn: Any) -> bool:
             row = await conn.fetchrow(
                 "SELECT status FROM cycle_runs WHERE run_id = $1 FOR UPDATE", run_id
             )
             if row is None:
                 raise RunNotFoundError(f"Run not found: {run_id}")
 
+            if unless_a_person_decided:
+                decided = await conn.fetch(
+                    "SELECT decided_by FROM cycle_gate_decisions WHERE run_id = $1", run_id
+                )
+                if any(not is_machine_decision(decision["decided_by"]) for decision in decided):
+                    return False
             validate(RunStatus(row["status"]))
 
             # COALESCE timestamps: set exactly once (§5.2.1)
@@ -562,14 +570,24 @@ class PostgresCycleRegistry(CycleRegistryPort):
                     status.value,
                     run_id,
                 )
+            return True
 
-        await self._retry.transaction(self._pool, work, isolation="read_committed")
+        return await self._retry.transaction(self._pool, work, isolation="read_committed")
 
     async def cancel_run(self, run_id: str) -> None:
         await self._change_status(run_id, RunStatus.CANCELLED, validate_run_cancel)
 
     async def supersede_run(self, run_id: str) -> None:
         await self.update_run_status(run_id, RunStatus.CANCELLED)
+
+    async def park_run(self, run_id: str, reason: str) -> bool:
+        return await self._change_status(
+            run_id,
+            RunStatus.CANCELLED,
+            lambda current: validate_run_transition(current, RunStatus.CANCELLED),
+            failure_reason=reason,
+            unless_a_person_decided=True,
+        )
 
     async def append_artifact_refs(self, run_id: str, artifact_ids: tuple[str, ...]) -> Run:
         async def work(conn: Any) -> None:

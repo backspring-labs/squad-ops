@@ -15,6 +15,7 @@ from typing import Any
 from squadops.cycles.checkpoint import RunCheckpoint
 from squadops.cycles.cycle_end import RecordedEnd
 from squadops.cycles.failure_records import FailureRecord
+from squadops.cycles.gate_attribution import is_machine_decision
 from squadops.cycles.lifecycle import (
     GATE_REJECTED_STATES,
     TERMINAL_STATES,
@@ -199,6 +200,13 @@ class MemoryCycleRegistry(CycleRegistryPort):
 
     async def supersede_run(self, run_id: str) -> None:
         await self.update_run_status(run_id, RunStatus.CANCELLED)
+
+    async def park_run(self, run_id: str, reason: str) -> bool:
+        decided = (await self.get_run(run_id)).gate_decisions
+        if any(not is_machine_decision(decision.decided_by) for decision in decided):
+            return False
+        await self.update_run_status(run_id, RunStatus.CANCELLED, failure_reason=reason)
+        return True
 
     async def append_artifact_refs(self, run_id: str, artifact_ids: tuple[str, ...]) -> Run:
         """Append artifact refs to a run, de-duplicating."""

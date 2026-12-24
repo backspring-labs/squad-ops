@@ -733,7 +733,7 @@ they decide on, and §10 names only those two races.
 
 **What changed.** Both now hold the run's row (`SELECT ... FOR UPDATE`) from the read to the write, in one
 transaction. Of two callers at once, the second is judged by what the first left. `cancel_run`, and the new
-`supersede_run` (SIP-0064 §15b), change the status through the same function.
+`supersede_run` and `park_run` (SIP-0064 §15b), change the status through the same function.
 
 **Why it changed.** Sent to real Postgres together, a cancel was accepted beside the run's own completion,
 failure or resume, and the later write stood. Of two artifacts added together, one was lost.

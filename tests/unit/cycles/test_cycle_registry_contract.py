@@ -136,34 +136,30 @@ async def test_illegal_transition_raises(registry):
         await registry.update_run_status("run_001", RunStatus.QUEUED)
 
 
+@pytest.mark.parametrize("ended", [RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED])
 @pytest.mark.parametrize(
-    ("ended", "takes"),
-    [
-        (RunStatus.COMPLETED, ["supersede_run"]),
-        (RunStatus.FAILED, []),
-        (RunStatus.CANCELLED, []),
-    ],
+    ("act", "takes_completed"),
+    [("cancel_run", False), ("supersede_run", True), ("park_run", True)],
 )
-async def test_only_a_supersession_takes_a_run_that_ended_and_only_a_completed_one(
-    registry, ended, takes
+async def test_a_run_that_ended_is_cancelled_only_at_its_gate_and_only_when_it_completed(
+    registry, act, takes_completed, ended
 ):
     """#3767. Bugs caught: a cancel that comes after the completion rewriting how the run ended,
-    by the edge that is there for a re-roll; and the re-roll refused at that edge (#522)."""
+    by the edge that is there for a gate; and the gate's own two acts refused at it (#522)."""
     await registry.create_cycle(_make_cycle())
-    for n, act in enumerate(("cancel_run", "supersede_run"), start=1):
-        run_id = f"run_00{n}"
-        await registry.create_run(_make_run(run_id=run_id, run_number=n))
-        await registry.update_run_status(run_id, RunStatus.RUNNING)
-        await registry.update_run_status(run_id, ended)
+    await registry.create_run(_make_run())
+    await registry.update_run_status("run_001", RunStatus.RUNNING)
+    await registry.update_run_status("run_001", ended)
+    asked = getattr(registry, act)("run_001", *(["expired"] if act == "park_run" else []))
 
-        if act in takes:
-            await getattr(registry, act)(run_id)
-            assert (await registry.get_run(run_id)).status == RunStatus.CANCELLED
-            continue
-        with pytest.raises(IllegalStateTransitionError) as refused:
-            await getattr(registry, act)(run_id)
-        assert refused.value.current is ended
-        assert (await registry.get_run(run_id)).status == ended
+    if takes_completed and ended is RunStatus.COMPLETED:
+        await asked
+        assert (await registry.get_run("run_001")).status == RunStatus.CANCELLED
+        return
+    with pytest.raises(IllegalStateTransitionError) as refused:
+        await asked
+    assert refused.value.current is ended
+    assert (await registry.get_run("run_001")).status == ended
 
 
 async def test_gate_decision_lifecycle(registry):
