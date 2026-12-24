@@ -9,6 +9,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import threading
 from datetime import UTC, datetime, timedelta
@@ -377,6 +378,30 @@ def test_a_value_the_repository_publishes_is_not_taken_out_of_a_log(tmp_path, mo
     held = archive.deploy_credentials(tmp_path)
 
     assert [(s.source, s.value) for s in held] == [(".env B_PASSWORD", "wax-lantern-9")]
+
+
+def test_no_program_is_given_a_credential_as_an_argument(tmp_path, monkeypatch):
+    """#3770. Bug caught: every secret of the deploy on git's command line, one after another, at each
+    pass, where every account on the box can read them. Read from a real repository."""
+    commands, run = [], subprocess.run
+
+    def recorded(command, **options):
+        commands.append(command)
+        return run(command, **options)
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "compose.yml").write_text("the service is called orchardist\n")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "compose.yml"], check=True)
+    (tmp_path / ".env").write_text("A_PASSWORD=orchardist\nB_PASSWORD=wax-lantern-9\n")
+    monkeypatch.setattr(archive, "deploy_env_pairs", lambda: [])
+    monkeypatch.setattr(sys.modules["deploy_secrets"], "TENSORFOLD_KEY", tmp_path / "none")
+    monkeypatch.setattr(sys.modules["deploy_secrets"].subprocess, "run", recorded)
+
+    held = archive.deploy_credentials(tmp_path)
+
+    assert [s.value for s in held] == ["wax-lantern-9"]
+    assert len(commands) == 2
+    assert not [w for c in commands for w in c if "orchardist" in w or "wax-lantern-9" in w]
 
 
 # --- the pass
