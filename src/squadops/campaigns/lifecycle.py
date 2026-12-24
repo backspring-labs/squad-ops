@@ -273,6 +273,24 @@ def holding_row(log: Sequence[ControlLogEntry]) -> ControlLogEntry | None:
     )
 
 
+def escalated_by(log: Sequence[ControlLogEntry]) -> ControlLogEntry | None:
+    """The row that escalated the campaign when it last was: the latest applied row that moved it
+    into ``escalated``. Two kinds of later row aren't it (§24fp). A record written while the
+    campaign stood there carries the same state and moved nothing. A resume that lifts a pause
+    around the escalation gives it back, and changes nothing about what escalated."""
+    return next(
+        (
+            e
+            for e in reversed(log)
+            if e.outcome is ControlOutcome.APPLIED
+            and e.next_state is CampaignState.ESCALATED
+            and e.prior_state is not CampaignState.ESCALATED
+            and e.operation is not ControlOperation.RESUME
+        ),
+        None,
+    )
+
+
 def adjudicate(
     campaign: Campaign,
     transition: CampaignTransition,

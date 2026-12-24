@@ -32,6 +32,7 @@ from squadops.campaigns.gate import ruling_transition, submission
 from squadops.campaigns.models import (
     AcceptedTree,
     CampaignState,
+    CampaignTransition,
     ControlOperation,
     ControlOutcome,
     CycleKind,
@@ -442,3 +443,85 @@ async def test_the_owners_path_is_unchanged_and_a_reader_is_refused_before_any_r
     else:
         assert resp.json()["detail"]["error"]["code"] == code
         assert len(await w.log()) == rows
+
+
+async def _noted(w: _World, operation: ControlOperation) -> None:
+    """Something recorded while the campaign stands where it is: the row moves nothing."""
+    await w.campaigns.transition(
+        CID,
+        CampaignTransition(
+            operation=operation, actor="ada", actor_role="admin", reason="a note",
+            idempotency_key=f"note-{operation}", next_state=None, target="cyc_inc", binding={"n": 1},
+        ),
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [ControlOperation.CLASSIFY, ControlOperation.INSTRUCT, ControlOperation.ESCALATION_CLOSED],
+)
+async def test_a_note_on_an_escalated_campaign_leaves_its_delegated_resume_as_it_was(operation):
+    """§24fp. A record's row carries the state the campaign stands in. Bug caught: the note read as
+    the row that escalated it, so a resume the owner delegated is refused as "of no class"."""
+    w = await _escalated(["in_cycle_failure"])
+    decided = (await w.log())[-1]
+    await _noted(w, operation)
+
+    resp = w.as_(Role.CAMPAIGN_SUPERVISOR).resume("operator-1", action="retry")
+
+    assert resp.status_code == 200, resp.json()
+    assert resp.json()["entry"]["binding"]["escalation"]["seq"] == decided.seq
+
+
+async def _escalated_over_a_pending_launch(operation: ControlOperation, *since: str) -> _World:
+    """An increment's retry, launched by the owner's word, that ``operation`` escalated over, its
+    intent still pending; then each thing in ``since``."""
+    w = await _escalated([])
+    assert w.as_(Role.ADMIN).resume("first", action="retry").status_code == 200
+    [intent] = await w.campaigns.launch_intents(CID)
+    blocked = operation is ControlOperation.LAUNCH_BLOCKED
+    binding = {"launch_id": intent.launch_id, "refusal": "x"} | (
+        {"attempt": 6, "blocked_from": "retrying"} if blocked else {"refused_from": "retrying"}
+    )
+    await w.campaigns.transition(
+        CID,
+        move(
+            CampaignState.ESCALATED, "over-it", operation=operation,
+            target=intent.launch_id, binding=binding,
+        ),
+    )  # fmt: skip
+    for what in since:
+        if what == "note":
+            await _noted(w, ControlOperation.CLASSIFY)
+        else:
+            assert w.pause("held").status_code == 200
+            assert w.resume("lifted").json()["campaign"]["state"] == "escalated"
+    return w
+
+
+@pytest.mark.parametrize("since", [(), ("note",), ("pause",)], ids=["at-once", "note", "pause"])
+@pytest.mark.parametrize(
+    ("operation", "returns_to"),
+    [
+        (ControlOperation.LAUNCH_REFUSED, CampaignState.RETRYING),
+        (ControlOperation.LAUNCH_BLOCKED, CampaignState.LAUNCH_BLOCKED),
+    ],
+)
+async def test_a_launch_the_campaign_escalated_over_is_the_only_one_a_resume_leaves(
+    operation, returns_to, since
+):
+    """§24fp, §24ba, §9.3: the launch is still pending, so the owner's word retries it. Bugs
+    caught: a resume naming an action writing a second launch beside it, so one increment gets
+    two cycles; and, once the owner had paused the campaign and lifted it, the resume without an
+    action refused, which left naming one as the only way on."""
+    w = await _escalated_over_a_pending_launch(operation, *since)
+
+    named = w.resume("named", action="retry")
+
+    assert named.status_code == 422
+    assert "still pending: resume without an action" in str(named.json())
+    [intent] = await w.campaigns.launch_intents(CID)
+    plain = w.resume("plain")
+    assert plain.status_code == 200, plain.json()
+    assert (await w.campaigns.get_campaign(CID)).state is returns_to
+    assert [i.launch_id for i in await w.campaigns.launch_intents(CID)] == [intent.launch_id]

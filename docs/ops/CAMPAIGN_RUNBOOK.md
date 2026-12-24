@@ -343,6 +343,10 @@ squadops campaigns resume <campaign_id> --action propose --expected-state escala
 The actions are `propose`, `abandon_and_propose`, `repair` and `retry`. A paused campaign resumes on
 its held action: no `--action`, and a named one must match.
 
+**After a `launch_refused` or `launch_blocked` row, name no action.** The launch is still pending, and the resume
+tries it again once what refused it is fixed. A named one is refused (422): it would write a second launch. To go
+another way, abort the campaign.
+
 ### A failed or rejected cycle
 The decision is automatic (§10).
 - **Rejected with repairs left:** a repair, row 12. It runs the build alone, from the failed cycle's

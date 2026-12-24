@@ -9154,3 +9154,31 @@ lifts every pause on the Campaign.
 
 **Who ruled.** No new ruling was needed: the rule is the owner's of 2026-10-03, as §24az records it. The MacBook lane
 built it under the owner's word of 2026-12-24 to take what advances the 2.11 plan.
+
+### 24fp. What escalated a Campaign is read past every later row (2026-12-24, §9.3, §10, §24ba, §24da, §24fo; #3816; implementer's record, for the owner)
+
+**What was wrong.** Three readers looked for the row that escalated a Campaign, each in its own way, and later rows misled
+two of them. Reproduced through the resume route; no live occurrence is known.
+- **A second launch.** A launch that is refused (§24ba) or stays blocked (§9.3) escalates with its launch still pending, and
+  the owner's resume without an action tries it again. When the owner paused the escalated Campaign and lifted the pause,
+  that resume was refused: it asked for an action. Naming one wrote a second launch beside the pending one, so one
+  increment would get two cycles. Over a blocked launch, naming an action did so with no pause at all.
+- **A delegated resume refused.** A row that only records something, such as a classification or an instruction, carries the
+  state the Campaign stands in. Written on an escalated one, it was read as the row that escalated it. It has no class, so a
+  resume the owner had delegated (§24da) was refused.
+
+**What changes.**
+- **One reader** (`lifecycle.escalated_by`): the latest applied row that moved the Campaign into `escalated` and wasn't the
+  resume that lifted a pause around it. The delegated resume, the refused launch and the blocked launch all read it. The
+  digest asks the same of a stored package's rows (#3815).
+- **While the launch it escalated over is pending, a resume that names an action is refused** (422), after a blocked
+  launch as after a refused one. It says to resume without an action, or to abort.
+
+**What stays.** Who may resume, and what a resume without an action does. A Campaign that escalated for any other reason
+still needs a named action.
+
+**Tests.** `tests/unit/api/test_unattended_resume_route.py`, through the routes: a delegated retry after each of three
+notes; and for both kinds of launch, at once, after a note and after a pause, the named action refused, the plain resume
+taken, and one launch left.
+
+**Who ruled it.** The implementer, for the owner's review.

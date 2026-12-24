@@ -1107,20 +1107,21 @@ async def resume_campaign(
         )
 
     refused = escalated_by_a_refused_launch(campaign, log)
+    blocked = escalated_by_a_blocked_launch(campaign, log)
+    if named is not None and (refused is not None or blocked):
+        # The launch it escalated over is still pending: an action writes a second one beside it.
+        raise HTTPException(
+            422,
+            _validation(
+                "the refused launch is still pending: resume without an action to retry it "
+                "once what refused it is fixed, or abort the campaign"
+            ),
+        )
     if refused is not None:
         refused_from, launch_id = refused
         # #1971: the cycle-create path refused the launch, which is still pending. The owner's
         # word returns the campaign to the state it was written from, and the drain re-attempts
-        # it: launched if what refused it is fixed, escalated again if not. An action would write
-        # a second launch beside the pending one.
-        if named is not None:
-            raise HTTPException(
-                422,
-                _validation(
-                    "the refused launch is still pending: resume without an action to retry it "
-                    "once what refused it is fixed, or abort the campaign"
-                ),
-            )
+        # it: launched if what refused it is fixed, escalated again if not.
         transition = _transition(
             ControlOperation.RESUME,
             refused_from,
@@ -1134,23 +1135,23 @@ async def resume_campaign(
         )
         launched = await _retry_launch(request, launch_id, result)
         return await _after_drain(request, result, launched, launch_id=launch_id)
+    if blocked:
+        # §9.3 (#1802): the launch it escalated over is still pending. The owner's word
+        # returns it to launch_blocked, re-attempted at once and counted afresh.
+        transition = _transition(
+            ControlOperation.RESUME,
+            CampaignState.LAUNCH_BLOCKED,
+            body,
+            actor,
+            role,
+            expected_state=CampaignState.ESCALATED,
+        )
+        return _result(
+            await apply_control(
+                request, campaign_id, _with_delegation(transition, delegated), identity
+            )
+        )
     if campaign.state is CampaignState.ESCALATED and named is None:
-        if escalated_by_a_blocked_launch(campaign, log):
-            # §9.3 (#1802): the launch it escalated over is still pending. The owner's word
-            # returns it to launch_blocked, re-attempted at once and counted afresh.
-            transition = _transition(
-                ControlOperation.RESUME,
-                CampaignState.LAUNCH_BLOCKED,
-                body,
-                actor,
-                role,
-                expected_state=CampaignState.ESCALATED,
-            )
-            return _result(
-                await apply_control(
-                    request, campaign_id, _with_delegation(transition, delegated), identity
-                )
-            )
         raise HTTPException(422, _validation("an escalated campaign resumes on a named action"))
     if held is not None and named is not None and named is not held:
         raise HTTPException(
