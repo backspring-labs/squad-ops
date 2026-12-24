@@ -33,9 +33,10 @@ import asyncio
 import json
 import math
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import datetime
 from typing import Any
 
-from squadops.ports.remote_execution import OperationRunnerPort
+from squadops.ports.remote_execution import OperationRunnerPort, WorkerMachinePort
 from squadops.remote_execution.models import (
     RAN_WITH_ENVIRONMENT,
     AssertionOutcome,
@@ -301,3 +302,14 @@ def _play(
             )
         )
     return tuple(records), log
+
+
+class FixtureMachine(WorkerMachinePort):
+    """The machine of a fixture worker, which drives no tool: nobody lends it for a window, and
+    a worker can be started on it at any time (SIP-0117 R5.64)."""
+
+    def lent(self, now: datetime) -> bool:
+        return False
+
+    def in_use(self) -> str | None:
+        return None

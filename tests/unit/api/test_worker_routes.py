@@ -234,6 +234,12 @@ GAP = {
     "failures": 4,
     "last_error": "runtime_no_answer",
 }
+REFUSED = {
+    "commit": "a" * 40,
+    "reason": "failed_to_prepare",
+    "step": "environment",
+    "refused_at": "2026-11-10T14:58:00Z",
+}
 
 
 @pytest.mark.parametrize(
@@ -243,7 +249,7 @@ GAP = {
             {"status_reason": "RuntimeError: the tool held a place it couldn't close"},
             [
                 'status_reason "RuntimeError: the tool held a place it couldn\'t close" is none '
-                "of tool_unreachable, tool_not_ready, tool_not_reset"
+                "of tool_unreachable, tool_not_ready, tool_not_reset, outside_window"
             ],
         ),
         ({"stopping": "crashed"}, ["stopping 'crashed' is none of drained, signal"]),
@@ -265,12 +271,46 @@ GAP = {
             ["gap.first_failure_at and gap.last_failure_at each name a time zone"],
         ),
         (
-            {"status_reason": "outside_window", "stopping": "window_ended"},
+            {"status_reason": "deploy_moved", "stopping": "window_ended"},
             [
-                "status_reason 'outside_window' is none of tool_unreachable, tool_not_ready, "
-                "tool_not_reset",
+                "status_reason 'deploy_moved' is none of tool_unreachable, tool_not_ready, "
+                "tool_not_reset, outside_window",
                 "stopping 'window_ended' is none of drained, signal",
             ],
+        ),
+        (
+            {"refused_revision": {**REFUSED, "commit": "3dccf938", "reason": "too_old"}},
+            [
+                "refused_revision.commit '3dccf938' isn't a full commit id: 40 lowercase "
+                "hexadecimal characters",
+                "refused_revision.reason 'too_old' is none of not_on_main, failed_to_prepare, "
+                "failed_to_start",
+            ],
+        ),
+        (
+            {"refused_revision": {**REFUSED, "step": "ERROR: no matching distribution"}},
+            [
+                "refused_revision.step 'ERROR: no matching distribution' is none of "
+                "failed_to_prepare's: fetch, drain_unknown, source, environment, settings"
+            ],
+        ),
+        (
+            {
+                "refused_revision": {
+                    "commit": "a" * 40,
+                    "reason": "failed_to_start",
+                    "refused_at": "2026-11-10T14:58:00",
+                }
+            },
+            [
+                "refused_revision.step is missing: failed_to_start is at one of "
+                "('exited', 'not_registered')",
+                "refused_revision.refused_at names no time zone",
+            ],
+        ),
+        (
+            {"refused_revision": {**REFUSED, "reason": "not_on_main", "step": "fetch"}},
+            ["refused_revision.step 'fetch' is none of not_on_main's: it has none"],
         ),
     ],
     ids=[
@@ -279,7 +319,11 @@ GAP = {
         "a gap with an error's text and no failure",
         "a gap that ends before it starts",
         "a gap's time with no zone",
-        "what only a launcher says, before one exists",
+        "what only a launcher that follows a deploy says",
+        "a refused revision by half a commit, for a reason outside the list",
+        "a build's own text as the step",
+        "a refused start with no step, at a time with no zone",
+        "a step for a reason that has none",
     ],
 )
 def test_a_heartbeat_that_says_something_outside_the_closed_lists_is_refused_whole(said, errors):

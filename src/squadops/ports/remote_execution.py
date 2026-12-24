@@ -209,6 +209,22 @@ class WorkerApiPort(ABC):
         """Release the connection."""
 
 
+class WorkerMachinePort(ABC):
+    """The machine a worker's tool takes over, as the worker's launcher asks about it (SIP-0117
+    R5.64). It reads and never changes anything."""
+
+    @abstractmethod
+    def lent(self, now: datetime) -> bool:
+        """Whether ``now`` is inside the window in which its owner lends it, as the worker's
+        settings declare it. ``False`` for a tool with no window, and for a declaration that is
+        absent or can't be read."""
+
+    @abstractmethod
+    def in_use(self) -> str | None:
+        """Why a worker can't be started on it now without taking it from a person, or ``None``
+        when it is free. A state that can't be read is never free."""
+
+
 class OperationRunnerPort(ABC):
     """The tool on a worker's machine, running a provider's operations (SIP-0117 R4.2, R5.5).
 

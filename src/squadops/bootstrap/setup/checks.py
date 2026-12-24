@@ -1816,13 +1816,15 @@ def _worker_result(name: str, passed: bool, message: str, fix: str | None = None
 _LAUNCHD_RUNNING = "running"
 
 
-def check_worker_service(home: Path | None = None) -> list[CheckResult]:
+def check_worker_service(
+    home: Path | None = None, library: Path = Path("/Library")
+) -> list[CheckResult]:
     """The worker's service, on a Mac that installed it (#3046). A Mac that didn't is asked
     nothing, as a profile with no memory containment is. Reads only what is on this Mac: the
     agent, its settings, the provider's own checks of its tool, and the status the worker
     records. The runtime is never called from here: the worker connects outward, and its host
     reads what the worker says the runtime last answered."""
-    paths = ServicePaths(home or Path.home())
+    paths = ServicePaths(home or Path.home(), library)
     try:
         settings = installed_settings(paths)
     except (OSError, ValueError) as e:

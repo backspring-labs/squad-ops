@@ -35,6 +35,7 @@ from squadops.remote_execution.models import (
     RemoteOperationResult,
 )
 from squadops.remote_execution.workers import (
+    REFUSAL_STEPS,
     WINDOW_APPLIED,
     WINDOW_NOT_APPLIED,
     ConnectionGap,
@@ -43,6 +44,8 @@ from squadops.remote_execution.workers import (
     NoWorker,
     OperationState,
     QueuedOperation,
+    RefusedRevision,
+    RevisionRefusal,
     StatusReason,
     StopReason,
     UnreachableKind,
@@ -112,11 +115,13 @@ def worker_report(
     reason: str | None,
     stopping: str | None,
     gap: GapSaid | None,
+    refused_revision: RefusedRevision | None = None,
 ) -> WorkerReport:
     """A heartbeat's report as the registry keeps it, or ``ReportInvalid`` naming every defect
     (R5.62): a reason, a stop or a gap's kind outside its closed list, a gap's time with no
-    zone, a gap that ends before it starts, or one with no failure in it. ``status`` is already
-    read (:func:`runtime_status`)."""
+    zone, a gap that ends before it starts, or one with no failure in it, and a refused
+    revision that can't be read as one (R5.64). ``status`` is already read
+    (:func:`runtime_status`)."""
     errors: list[str] = []
     read_reason = _one_of(StatusReason, "status_reason", reason, errors)
     read_stop = _one_of(StopReason, "stopping", stopping, errors)
@@ -133,9 +138,42 @@ def worker_report(
             read_gap = ConnectionGap(
                 gap.first_failure_at, gap.last_failure_at, gap.failures, kind.value
             )
+    if refused_revision is not None:
+        errors += refused_revision_errors(refused_revision)
     if errors:
         raise ReportInvalid(errors)
-    return WorkerReport(status=status, reason=read_reason, gap=read_gap, stopping=read_stop)
+    return WorkerReport(
+        status=status,
+        reason=read_reason,
+        gap=read_gap,
+        stopping=read_stop,
+        refused_revision=refused_revision,
+    )
+
+
+def refused_revision_errors(refused: RefusedRevision) -> list[str]:
+    """What is wrong with a refused revision as a launcher words it (R5.64), or ``[]``: a commit
+    that isn't a full id, a reason outside its closed list, a step that isn't one of that
+    reason's, or a time with no zone."""
+    errors: list[str] = []
+    if not is_full_commit(refused.commit):
+        errors.append(
+            f"refused_revision.commit {refused.commit!r} isn't a full commit id: 40 lowercase "
+            "hexadecimal characters"
+        )
+    reason = _one_of(RevisionRefusal, "refused_revision.reason", refused.reason, errors)
+    if reason is not None:
+        steps = REFUSAL_STEPS[reason]
+        if refused.step is None and steps:
+            errors.append(f"refused_revision.step is missing: {reason.value} is at one of {steps}")
+        elif refused.step is not None and refused.step not in steps:
+            errors.append(
+                f"refused_revision.step {refused.step!r} is none of {reason.value}'s: "
+                f"{', '.join(steps) or 'it has none'}"
+            )
+    if refused.refused_at.tzinfo is None:
+        errors.append("refused_revision.refused_at names no time zone")
+    return errors
 
 
 def _one_of[E: StrEnum](
@@ -474,8 +512,15 @@ def no_worker_for(
         for s in sorted(serving, key=lambda s: s.worker_id)
         if s.stopping is not None
     )
+    # R5.64: a worker still heard from that reported itself offline says why, so work refused
+    # outside a window reads as that and never as a worker that went away.
+    said = "".join(
+        f"; {s.worker_id} reported {s.status_reason}"
+        for s in sorted(serving, key=lambda s: s.worker_id)
+        if s.status_reason is not None and s.stopping is None
+    )
     return NoWorker(
         f"{', '.join(unreachable)} serves {provider}/{operation} and is offline "
-        f"(last heard from at {last_heard.isoformat(timespec='seconds')}{stopped})",
+        f"(last heard from at {last_heard.isoformat(timespec='seconds')}{stopped}{said})",
         unreachable=unreachable,
     )

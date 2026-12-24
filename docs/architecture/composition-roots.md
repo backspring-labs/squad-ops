@@ -54,6 +54,7 @@ with the reason each wires infrastructure (#154):
 | `squadops.agents.entrypoint` | the agent container: queue, LLM, prompts, telemetry, filesystem, messaging, remote execution (SIP-0117 R5.6; no memory store since #2184) |
 | `squadops.sandbox.main` | the sandbox service |
 | `squadops.remote_execution.worker_main` | the remote-execution worker, on the machine that hosts a tool: the runtime API it calls and its provider's runner (SIP-0117 R5.5) |
+| `squadops.remote_execution.launcher_main` | that worker's launcher, on the same machine: its files and processes, and the machine its provider's tool takes over (SIP-0117 R5.64) |
 | `squadops.bootstrap` | system composition, the doctor's checks, the secrets provider |
 
 **This standard adopts that list as the definition** rather than writing a second one. A new

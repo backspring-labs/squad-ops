@@ -24,6 +24,9 @@ so a scenario that clicks finds Studio unlocked and in front. Each window is rec
 **Install it from the main checkout.** The agent runs the worker from the checkout this script
 is in, and a worktree is removed when its work merges.
 
+**With the worker's launcher installed** (``worker_launcher.py``, R5.64) this script reads its
+status and installs and removes nothing: the launcher is the service then.
+
 **After a restart,** the agent starts when you log in. With FileVault on, that's after the
 password at startup, so a restart needs a person at the Mac before the worker can come back.
 """
@@ -46,6 +49,7 @@ from squadops.remote_execution.host_service import (
     LABEL,
     ServicePaths,
     agent_document,
+    installed_launcher,
     installed_settings,
     parse_env_file,
     worker_config,
@@ -67,8 +71,19 @@ def _require_mac() -> None:
         raise SystemExit("worker_service.py runs on the dev-mac profile only (launchd)")
 
 
+def _require_no_launcher(paths: ServicePaths) -> None:
+    """The launcher's agent has this service's label, so loading or unloading the label here
+    would act on the launcher."""
+    if installed_launcher(paths) is not None:
+        raise SystemExit(
+            f"the worker's launcher is installed ({paths.launcher_agent}) and is the service: "
+            "use scripts/dev/worker_launcher.py"
+        )
+
+
 def install(env_file: Path, python: Path, paths: ServicePaths) -> int:
     """Validate the settings whole, then write and load the agent."""
+    _require_no_launcher(paths)
     import plistlib
 
     from adapters.remote_execution.factory import create_operation_runner
@@ -154,6 +169,14 @@ def _resolves(values: dict[str, str], reference: str, manager_from_env) -> None:
 
 
 def uninstall(paths: ServicePaths) -> int:
+    if installed_launcher(paths) is not None:
+        if not paths.agent.exists():
+            _require_no_launcher(paths)
+        # Both are installed under one label, and what is loaded can be the launcher: this
+        # agent's file goes, and nothing is unloaded.
+        paths.agent.unlink()
+        print(f"removed {paths.agent}; the launcher is the service")
+        return 0
     loaded = _launchctl("print", f"{_domain()}/{LABEL}").returncode == 0
     if loaded:
         _unload()

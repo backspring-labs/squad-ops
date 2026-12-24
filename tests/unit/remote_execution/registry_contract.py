@@ -40,6 +40,7 @@ from squadops.remote_execution.workers import (
     OperationState,
     OperationSummary,
     OwnerCancelled,
+    RefusedRevision,
     SendConflict,
     ServedOperation,
     StatusReason,
@@ -1217,8 +1218,11 @@ class WorkerRegistryContract:
         session = await registry.register(replace(registration(), window=window, revision=commit))
 
         clock.advance(15)
+        refused = RefusedRevision("b" * 40, "failed_to_start", "exited", T0 - timedelta(minutes=2))
         await registry.report(
-            session.session_id, WorkerReport("degraded", StatusReason.TOOL_NOT_RESET, gap), None
+            session.session_id,
+            WorkerReport("degraded", StatusReason.TOOL_NOT_RESET, gap, refused_revision=refused),
+            None,
         )
         [(said, _)] = await registry.sessions()
         clock.advance(15)
@@ -1247,6 +1251,12 @@ class WorkerRegistryContract:
             StopReason.SIGNAL,
             T0 + timedelta(seconds=45),
         )
+        # R5.64: so does the revision its launcher last refused, with when it was heard.
+        for later in (said, cleared, stopped):
+            assert (later.refused_revision, later.refused_revision_reported_at) == (
+                refused,
+                T0 + timedelta(seconds=15),
+            )
         # What was registered is the session's for as long as it lives.
         assert (stopped.window, stopped.revision) == (window, commit)
 
@@ -1267,6 +1277,25 @@ class WorkerRegistryContract:
         [(kept, health)] = await registry.sessions()
         assert (kept.window, kept.revision, health) == (window, None, "online")
         assert (kept.status_reason, kept.last_gap, kept.stopping) == (None, None, None)
+
+    async def test_work_asked_for_outside_a_workers_window_is_refused_as_that(
+        self, registry, clock
+    ):
+        """R5.64, decision 9. Bug caught: a play refused because "the worker is offline", which
+        sends an operator to look for a fault in a Mac whose owner has it back until evening."""
+        session = await registry.register(registration())
+        clock.advance(10)
+        await registry.report(
+            session.session_id, WorkerReport("offline", StatusReason.OUTSIDE_WINDOW), None
+        )
+
+        refused = await registry.enqueue(request(), ORIGIN, max_attempts=1, only_with_worker=True)
+
+        assert refused == NoWorker(
+            "macbook serves fixture-editor/play_scenario and is offline "
+            "(last heard from at 2026-11-10T15:00:10+00:00; macbook reported outside_window)",
+            unreachable=("macbook",),
+        )
 
     async def test_a_worker_that_said_it_is_stopping_is_offline_at_once_and_named_as_stopped(
         self, registry, clock

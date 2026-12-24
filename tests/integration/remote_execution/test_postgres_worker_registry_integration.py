@@ -147,12 +147,14 @@ async def test_a_runtime_rolled_back_still_reads_the_session_a_later_revision_wr
             await conn.execute(
                 "ALTER TABLE remote_worker_sessions "
                 "DROP CONSTRAINT remote_worker_sessions_status_reason_check, "
-                "DROP CONSTRAINT remote_worker_sessions_stopping_check"
+                "DROP CONSTRAINT remote_worker_sessions_stopping_check, "
+                "DROP CONSTRAINT remote_worker_sessions_refused_revision_reason_check"
             )
             await conn.execute(
                 "UPDATE remote_worker_sessions SET status_reason = 'a_later_reason', "
                 "stopping = 'a_later_stop', stopping_reported_at = last_heartbeat_at, "
-                "last_gap_reported_at = last_heartbeat_at, last_gap = $2, declared_window = $3 "
+                "last_gap_reported_at = last_heartbeat_at, last_gap = $2, declared_window = $3, "
+                "refused_revision_reported_at = last_heartbeat_at, refused_revision = $4 "
                 "WHERE session_id = $1",
                 session.session_id,
                 {
@@ -170,6 +172,12 @@ async def test_a_runtime_rolled_back_still_reads_the_session_a_later_revision_wr
                     "applied": "a_later_refusal",
                     "a_later_key": True,
                 },
+                {
+                    "commit": "b" * 40,
+                    "reason": "older_without_rollback",
+                    "step": None,
+                    "refused_at": "2026-11-10T14:58:00+00:00",
+                },
             )
 
         [reading] = await registry.readings()
@@ -183,7 +191,8 @@ async def test_a_runtime_rolled_back_still_reads_the_session_a_later_revision_wr
                 "remote_operations, remote_worker_sessions, remote_operation_cancelled_owners"
             )
             # The table as this version's migration declares it, for the tests that follow.
-            await conn.execute((MIGRATIONS / "2304_remote_worker_reports.sql").read_text())
+            for migration in ("2304_remote_worker_reports", "2305_remote_worker_launcher"):
+                await conn.execute((MIGRATIONS / f"{migration}.sql").read_text())
 
     said = reading.session
     assert (said.status_reason, said.stopping, reading.health) == (
@@ -193,5 +202,6 @@ async def test_a_runtime_rolled_back_still_reads_the_session_a_later_revision_wr
     )
     assert (said.last_gap.last_error, said.last_gap.failures) == ("a_later_kind", 2)
     assert said.window.applied == "a_later_refusal"
+    assert said.refused_revision.reason == "older_without_rollback"
     assert nobody.reason.endswith("; macbook said it was stopping: a_later_stop)")
     assert claim.fence.operation_id == queued.operation_id

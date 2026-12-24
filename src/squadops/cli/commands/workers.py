@@ -94,6 +94,17 @@ def _gap(worker: dict) -> str:
     )
 
 
+def _refused_revision(worker: dict) -> str:
+    refused = worker["refused_revision"]
+    if refused is None:
+        return "-"
+    at_step = f" at {refused['step']}" if refused["step"] is not None else ""
+    return (
+        f"{refused['commit']} {refused['reason']}{at_step}, refused {refused['refused_at']}, "
+        f"reported {refused['reported_at']}"
+    )
+
+
 def _holding(worker: dict) -> str:
     held = [
         f"{h['operation_id']} (attempt {h['attempt']} of {h['max_attempts']}"
@@ -154,6 +165,7 @@ def show_worker(ctx: typer.Context, worker_id: str = typer.Argument(..., help="T
             "last gap": _gap(data),
             "window": _window(data),
             "revision": data["revision"] or "not stated",
+            "refused revision": _refused_revision(data),
             "serves": _served(data),
             # #3475: the place it holds is said on its own line, never as a tool's version.
             "place": data["tool_versions"].get(PLACE_FACT) or "-",

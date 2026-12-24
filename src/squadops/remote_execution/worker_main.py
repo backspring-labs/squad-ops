@@ -29,6 +29,10 @@ registers none. Anything there but a full commit is refused at the start.
 abandoned, and its lease runs out. SIGUSR1 drains it: it finishes the claim it holds, submits
 it, and stops. Either way its last heartbeat tells the runtime which.
 
+**A launcher that started it can leave it something to say** (R5.64): the file that
+``SQUADOPS_REFUSED_REVISION_FILE`` names holds the revision the launcher last refused, and the
+worker's next heartbeat carries it. A worker started without a launcher is given none.
+
 A provider with settings of its own takes them in the same section, each required for it and
 refused for any other. ``schema.PROVIDER_SETTINGS`` lists them, and its ``WorkerConfig`` fields
 describe them. Its runner is created by its own package (``create_operation_runner`` finds it).
@@ -51,8 +55,10 @@ from squadops.auth.client_credentials import ServiceTokenClient
 from squadops.config.env_section import section_from_env
 from squadops.config.schema import WorkerConfig
 from squadops.core.secrets import SecretManager
+from squadops.remote_execution.host_service import REFUSED_REVISION_ENV, read_refused_revision
 from squadops.remote_execution.serving import Worker
 from squadops.remote_execution.workers import (
+    RefusedRevision,
     RuntimeAnswerUnreadable,
     StopReason,
     WorkerRefused,
@@ -101,6 +107,15 @@ def worker_revision() -> str | None:
     return stated
 
 
+def refused_revision_reader() -> Callable[[], RefusedRevision | None]:
+    """Reads the revision this worker's launcher last refused (R5.64), from the file the
+    launcher named at the start. With no launcher there is none."""
+    named = os.environ.get(REFUSED_REVISION_ENV)
+    if not named:
+        return lambda: None
+    return lambda: read_refused_revision(Path(named))
+
+
 def status_writer(path: Path) -> Callable[[WorkerStatus], None]:
     """Writes the worker's status to ``path`` whole, so a reader never sees half of one. The
     file is the worker's own: readable by its user alone."""
@@ -137,6 +152,7 @@ def build_worker(
         runtime_api_url=config.runtime_api_url,
         report=status_writer(Path(config.status_file).expanduser()),
         revision=worker_revision(),
+        refused_revision=refused_revision_reader(),
     )
 
     async def close() -> None:
