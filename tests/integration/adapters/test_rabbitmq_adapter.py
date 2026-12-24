@@ -597,18 +597,20 @@ class TestWhetherAQueueHasAConsumer:
         await subscription.cancel()
 
 
-class _BrokerThatHangs:
-    """The broker behind a relay that can fall silent: ``hang()`` holds back every byte on the
-    connections open now, both ways, and closes none. A connection opened later passes, unless it
-    hangs ``for_good``."""
+class _UnsteadyBroker:
+    """The broker behind a relay. ``hang()`` holds back every byte on the connections open now, both
+    ways, and closes none; a connection opened later passes, unless it hangs ``for_good``.
+    ``leave()`` closes them all, and refuses new ones for a while, as a broker that restarts does."""
 
     def __init__(self, url: str) -> None:
         self._broker = urlsplit(url)
         self._silent: list[asyncio.Event] = []
         self._relays: set[asyncio.Task] = set()
         self._for_good = False
+        self._back = asyncio.Event()
+        self._back.set()
 
-    async def __aenter__(self) -> "_BrokerThatHangs":
+    async def __aenter__(self) -> "_UnsteadyBroker":
         self._server = await asyncio.start_server(self._relay, "127.0.0.1", 0)
         port = self._server.sockets[0].getsockname()[1]
         who = self._broker.netloc.rpartition("@")[0]
@@ -627,7 +629,16 @@ class _BrokerThatHangs:
         for silent in self._silent:
             silent.set()
 
+    def leave(self, seconds: float) -> None:
+        self._back.clear()
+        asyncio.get_running_loop().call_later(seconds, self._back.set)
+        for relay in self._relays:
+            relay.cancel()
+
     async def _relay(self, reader, writer) -> None:
+        if not self._back.is_set():
+            writer.close()
+            return
         self._relays.add(asyncio.current_task())
         silent = asyncio.Event()
         if self._for_good:
@@ -650,7 +661,11 @@ class _BrokerThatHangs:
         both = (passes(reader, to_broker), passes(from_broker, writer))
         ways = [asyncio.create_task(way) for way in both]
         self._relays.update(ways)
-        await asyncio.gather(*ways)
+        try:
+            await asyncio.gather(*ways)
+        finally:
+            writer.close()
+            to_broker.close()
 
 
 @pytest.mark.integration
@@ -676,7 +691,7 @@ class TestABrokerThatHangs:
         await _drain(peer, replies)
         taken: list[str] = []
         done = asyncio.Event()
-        async with _BrokerThatHangs(rabbitmq_container.get_connection_url()) as broker:
+        async with _UnsteadyBroker(rabbitmq_container.get_connection_url()) as broker:
             agent = RabbitMQAdapter(url=broker.url, prefetch_count=1)
 
             async def on_message(message):
@@ -706,7 +721,7 @@ class TestABrokerThatHangs:
         """Bug caught: the library's reconnect loses a cancellation that comes during an attempt,
         so what a failed start leaves open keeps the process from ending. ``close`` has to end it,
         in the middle of an attempt too."""
-        async with _BrokerThatHangs(rabbitmq_container.get_connection_url()) as broker:
+        async with _UnsteadyBroker(rabbitmq_container.get_connection_url()) as broker:
             agent = RabbitMQAdapter(url=broker.url)
             others = asyncio.all_tasks()
             await agent.ensure_queue("gh3787_replies")
@@ -721,3 +736,34 @@ class TestABrokerThatHangs:
 
             left = asyncio.all_tasks() - others - broker._relays
             assert (attempts, len(broker._silent), left) == (2, 2, set())
+
+
+@pytest.mark.integration
+class TestABrokerThatRestarts:
+    """#3788, with the real client library: it reconnects by itself once the broker is back."""
+
+    @pytest.mark.asyncio
+    async def test_a_message_sent_while_it_is_away_goes_out_once_it_is_back(
+        self, rabbitmq_container
+    ):
+        """Bugs caught: a publish that gave up after a second and a half, so that a dispatch made
+        during a restart failed its run; and one that opened a channel of its own, because the
+        client's wasn't restored yet, and left it open."""
+        url, comms = rabbitmq_container.get_connection_url(), "gh3788_comms"
+        peer = RabbitMQAdapter(url=url)
+        await _drain(peer, comms)
+        async with _UnsteadyBroker(url) as broker:
+            runtime = RabbitMQAdapter(url=broker.url)
+            await runtime.publish(comms, json.dumps({"task": "t1"}))
+            broker.leave(seconds=2.5)
+            await asyncio.sleep(0.1)
+
+            await runtime.publish(comms, json.dumps({"task": "t2"}))
+
+            sent = await peer.consume(comms, max_messages=3)
+            channels = [c for c in runtime._connection.transport.connection.channels.values() if c]
+            await runtime.close()
+        await peer.close()
+
+        assert [json.loads(m.payload)["task"] for m in sent] == ["t1", "t2"]
+        assert len(channels) == 1

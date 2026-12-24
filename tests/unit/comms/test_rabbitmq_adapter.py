@@ -298,6 +298,100 @@ class TestPublishRetry:
         adapter.invalidate_queue.assert_not_awaited()
 
 
+class TestACallMadeWhileTheClientReconnects:
+    """#3788: the client library fails such a call at once, and the retries of a publish are over in
+    a second and a half. So while RabbitMQ restarted, a dispatch failed its run, and a reply that
+    couldn't be sent made the agent run its finished task again."""
+
+    CALLS = [("publish", ("work", "{}")), ("ensure_queue", ("work",))]
+
+    @staticmethod
+    def _away() -> tuple[RabbitMQAdapter, asyncio.Event, MagicMock]:
+        """An adapter whose client is reconnecting; its broker takes a message only once it is."""
+        connected = asyncio.Event()
+        adapter, ch, queue = TestPublishRetry._publish_adapter(None)
+
+        async def _asked(*_args, **_kwargs):
+            if not connected.is_set():
+                raise RuntimeError("Connection was not opened")
+            return queue
+
+        adapter._connection.connected = connected
+        ch.ready = AsyncMock(side_effect=connected.wait)
+        adapter._get_queue = AsyncMock(side_effect=_asked)
+        ch.default_exchange.publish = AsyncMock(side_effect=_asked)
+        return adapter, connected, ch
+
+    @pytest.mark.parametrize(("call", "args"), CALLS)
+    async def test_it_waits_and_then_goes_through(self, call, args) -> None:
+        """Bugs caught: a call that doesn't wait; and one that goes on once the connection is back,
+        before the client has restored its channel, and so opens another (a channel for each)."""
+        adapter, connected, ch = self._away()
+        restored = asyncio.Event()
+        ch.ready.side_effect = restored.wait
+        calling = asyncio.create_task(getattr(adapter, call)(*args))
+        asked = []
+        for comes_back in (connected, restored):
+            await asyncio.sleep(0.02)
+            asked.append(adapter._get_queue.await_count)
+            comes_back.set()
+        await asyncio.wait_for(calling, timeout=2.0)
+
+        assert (asked, adapter._get_queue.await_count) == ([0, 0], 1)
+
+    async def test_it_waits_when_the_connection_ended_before_its_first_channel(self) -> None:
+        adapter, connected, _ = self._away()
+        adapter._channel = None
+        calling = asyncio.create_task(adapter.ensure_queue("work"))
+        await asyncio.sleep(0.02)
+        asked_while_away = adapter._get_queue.await_count
+        connected.set()
+        await asyncio.wait_for(calling, timeout=2.0)
+
+        assert (asked_while_away, adapter._get_queue.await_count) == (0, 1)
+
+    async def test_a_connection_that_ends_during_the_send_is_waited_for(self, monkeypatch) -> None:
+        monkeypatch.setattr(rabbitmq_mod, "_PUBLISH_RETRY_BACKOFF", 0)
+        adapter, connected, ch = self._away()
+        connected.set()
+        sends = ch.default_exchange.publish.side_effect
+
+        async def _ends(*args, **kwargs):
+            if ch.default_exchange.publish.await_count == 1:
+                connected.clear()
+                asyncio.get_running_loop().call_later(0.05, connected.set)
+            return await sends(*args, **kwargs)
+
+        ch.default_exchange.publish.side_effect = _ends
+        await adapter.publish("work", "{}")
+
+        assert ch.default_exchange.publish.await_count == 2
+
+    @pytest.mark.parametrize(("call", "args"), CALLS)
+    async def test_a_broker_that_stays_away_fails_it_after_the_limit(
+        self, monkeypatch, call, args
+    ) -> None:
+        """Bugs caught: a run, or an agent's task, that waits for good, or once for each try."""
+        monkeypatch.setattr(rabbitmq_mod, "_RECONNECT_WAIT", 0.02)
+        monkeypatch.setattr(rabbitmq_mod, "_PUBLISH_RETRY_BACKOFF", 60)
+        adapter, _, _ = self._away()
+
+        with pytest.raises(QueueError, match="No connection to RabbitMQ for"):
+            await asyncio.wait_for(getattr(adapter, call)(*args), timeout=2.0)
+        assert adapter._get_queue.await_count == 0
+
+    async def test_our_own_cancellation_ends_the_wait(self) -> None:
+        """Bug caught: an agent told to stop that waits for RabbitMQ first."""
+        adapter, _, _ = self._away()
+        calling = asyncio.create_task(adapter.publish("work", "{}"))
+        await asyncio.sleep(0.02)
+        calling.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await calling
+        assert adapter._get_queue.await_count == 0
+
+
 class TestDelayCapabilityHonesty:
     """#572: the adapter set a per-message TTL with no dead-letter exchange
     declared, so a "delayed" message was *discarded* at expiry rather than
