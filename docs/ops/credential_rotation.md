@@ -181,6 +181,10 @@ minute, and the runtime API's log names a refused client-credentials grant. The 
 refused Redis password or Prefect key. `GET /health/infra` does: it reads that service `offline` and
 says why (#3642).
 
+**Then delete what the rotation kept:** the folder `$B`, and each `.env.pre-rotation-…` file. The folder holds every
+database of the deploy in the clear, a held-out play's evidence among them. The nightly backups run out by themselves,
+and this one stays until somebody deletes it.
+
 ## Operator keys on TensorFold (#2286)
 
 `secrets/tensorfold_api_key.txt` is the file TensorFold reads at `--api-key-file`. It takes one
