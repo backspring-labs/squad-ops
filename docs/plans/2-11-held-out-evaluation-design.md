@@ -470,8 +470,10 @@ scenario or an assertion (an id, a label, a name, an outcome); 9 are places in t
 - It took three runs, because the eight were read back after each. The first left each scenario's id, and three ids
   described their checks (#3662). The second left words of those three ids in the names the plays were queued under. The
   removal takes both now, and the reading after the third run found nothing left.
-- No copy of the content is kept. The backups that hold it expire as they always do, and restoring one empties the eight
-  again before the runtime starts (`docs/ops/database_restore.md` §5).
+- The backups that hold the content expire as they always do, and restoring one empties the eight again before the
+  runtime starts (`docs/ops/database_restore.md` §5). No other copy is to be kept. The search covered the database and
+  not the rest of the box: on 2026-12-23 a whole copy was found that a rehearsal of 2026-12-16 had left. Its removal is
+  the owner's word (#3775).
 
 **What this sweep doesn't cover:**
 - strings shorter than 14 characters, and numbers;
