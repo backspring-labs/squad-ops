@@ -93,25 +93,28 @@ class TerminalOutcome:
     terminal: RunTerminalDecision = RunTerminalDecision(kind=TerminalKind.OTHER)
 
 
-def resolve_terminal_outcome(exc: BaseException, run_id: str) -> TerminalOutcome:
-    """Map an execute_run exception to its terminal outcome.
+def _paused_or_ended(
+    exc: _RecruitmentRejectedError | _PausedError, run_id: str, cycle: Cycle | None
+) -> TerminalOutcome:
+    """A run that stops for a person to resume it: ``PAUSED``, and in a Campaign an ending (#3809).
 
-    Moved from execute_run's per-class exception handlers; the mapping —
-    including event payload shapes and log wording — is behavior-preserving:
-    cancellation → CANCELLED, recruitment deferral / BLOCKED pause → PAUSED,
-    execution error / unexpected → FAILED.
-
-    #3767: a run cancelled between its last look for a cancel and its next status change is
-    refused that change, and it ended by the cancel.
-    """
-    refused_from = exc.current if isinstance(exc, IllegalStateTransitionError) else None
-    if isinstance(exc, _CancellationError) or refused_from is RunStatus.CANCELLED:
+    A Campaign doesn't hear a paused run, since it may yet go on, and nobody watches an unattended
+    one. So its run ends as what it is, a fault outside the work: the Campaign starts the cycle
+    again, and asks a person once its retries are spent (SIP-0109 §10, §24fn)."""
+    deferred = isinstance(exc, _RecruitmentRejectedError)
+    if cycle is not None and cycle.campaign_id is not None:
         return TerminalOutcome(
-            run_status=RunStatus.CANCELLED,
-            event_type=EventType.RUN_CANCELLED,
-            event_payload=None,
-            log_kind="info",
-            log_message=f"Run {run_id} cancelled",
+            run_status=RunStatus.FAILED,
+            event_type=EventType.RUN_FAILED,
+            event_payload={"error": str(exc)},
+            log_kind="error",
+            log_message=f"Run {run_id} failed, where a run outside a Campaign pauses: {exc}",
+            failure_reason=str(exc),
+            terminal=RunTerminalDecision(
+                kind=TerminalKind.INFRASTRUCTURE_FAILED,
+                termination_reason=str(exc),
+                failure_classification="recruitment_deferred" if deferred else "task_blocked",
+            ),
         )
     if isinstance(exc, _RecruitmentRejectedError):
         # SIP-0089 §2.5: deferral, not failure. PAUSED has a first-class
@@ -128,14 +131,39 @@ def resolve_terminal_outcome(exc: BaseException, run_id: str) -> TerminalOutcome
                 f"(agent={exc.agent_id}, reason={exc.reason})"
             ),
         )
-    if isinstance(exc, _PausedError):
+    return TerminalOutcome(
+        run_status=RunStatus.PAUSED,
+        event_type=EventType.RUN_PAUSED,
+        event_payload=None,
+        log_kind="info",
+        log_message=f"Run {run_id} paused",
+    )
+
+
+def resolve_terminal_outcome(
+    exc: BaseException, run_id: str, *, cycle: Cycle | None = None
+) -> TerminalOutcome:
+    """Map an execute_run exception to its terminal outcome.
+
+    Moved from execute_run's per-class exception handlers; the mapping —
+    including event payload shapes and log wording — is behavior-preserving:
+    cancellation → CANCELLED, recruitment deferral / BLOCKED pause → PAUSED (in a Campaign
+    FAILED: ``_paused_or_ended``), execution error / unexpected → FAILED.
+
+    #3767: a run cancelled between its last look for a cancel and its next status change is
+    refused that change, and it ended by the cancel.
+    """
+    refused_from = exc.current if isinstance(exc, IllegalStateTransitionError) else None
+    if isinstance(exc, _CancellationError) or refused_from is RunStatus.CANCELLED:
         return TerminalOutcome(
-            run_status=RunStatus.PAUSED,
-            event_type=EventType.RUN_PAUSED,
+            run_status=RunStatus.CANCELLED,
+            event_type=EventType.RUN_CANCELLED,
             event_payload=None,
             log_kind="info",
-            log_message=f"Run {run_id} paused",
+            log_message=f"Run {run_id} cancelled",
         )
+    if isinstance(exc, (_RecruitmentRejectedError, _PausedError)):
+        return _paused_or_ended(exc, run_id, cycle)
     if isinstance(exc, _ExecutionError):
         return TerminalOutcome(
             run_status=RunStatus.FAILED,
