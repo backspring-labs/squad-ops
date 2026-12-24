@@ -33,6 +33,7 @@ from squadops.cycles.models import (
     ArtifactNotFoundError,
     ArtifactRef,
     ArtifactUnreadableError,
+    IllegalStateTransitionError,
     RunStatus,
 )
 from squadops.cycles.naming import flow_run_name
@@ -97,8 +98,12 @@ def resolve_terminal_outcome(exc: BaseException, run_id: str) -> TerminalOutcome
     including event payload shapes and log wording — is behavior-preserving:
     cancellation → CANCELLED, recruitment deferral / BLOCKED pause → PAUSED,
     execution error / unexpected → FAILED.
+
+    #3767: a run cancelled between its last look for a cancel and its next status change is
+    refused that change, and it ended by the cancel.
     """
-    if isinstance(exc, _CancellationError):
+    refused_from = exc.current if isinstance(exc, IllegalStateTransitionError) else None
+    if isinstance(exc, _CancellationError) or refused_from is RunStatus.CANCELLED:
         return TerminalOutcome(
             run_status=RunStatus.CANCELLED,
             event_type=EventType.RUN_CANCELLED,

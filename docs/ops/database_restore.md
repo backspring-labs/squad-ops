@@ -116,8 +116,9 @@ docker compose run --rm --no-deps -T --entrypoint python -e PYTHONPATH=/main/src
 - **It takes its code from main and not from the image,** because an older revision's image doesn't have the rule.
 - **Rehearsed on 2026-12-22** on a throwaway server, with the oldest backup there was (2026-12-20). All eight held their
   steps, checks and evidence after the restore, and none did after the command. The other 521 stored plays were unchanged.
-- **The backups themselves aren't edited, and no copy of the content is kept.** They expire as section 2 says: the seven
-  newest are kept.
+- **The backups themselves aren't edited.** They expire as section 2 says: the seven newest are kept.
+- **No other copy of the content is to be kept.** One was found on 2026-12-23, left behind by the rehearsal of
+  2026-12-16 (section 9). Its removal is the owner's word (#3775).
 
 ## 6. What was written after the backup
 
@@ -174,6 +175,20 @@ docker logs squadops-runtime-api 2>&1 | grep -E 'Applied migration|Failed to app
 **A rehearsal restores a backup into a scratch deploy and starts the runtime against it, touching nothing in
 service.** It is how a backup, a revision's migrations or this page are tried. The deploy route's `rehearse` action
 is the same steps (§3.8).
+
+**Its copy of the database stays in memory, so that nothing of it is left.** The copy holds whatever the database holds,
+a private product's text and held-out evidence included. Started like this, the scratch Postgres loses its data when
+it stops. It takes about 3 GB of memory.
+
+```bash
+docker network create --internal scratch-net                    # docker network rm scratch-net, at the end
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"               # this rehearsal's own
+docker run -d --rm --name scratch-pg --network scratch-net --tmpfs /var/lib/postgresql/data:size=8g \
+  -e POSTGRES_USER=squadops -e POSTGRES_PASSWORD -e POSTGRES_DB=squadops postgres:15
+```
+
+Without `--tmpfs` the image keeps its data in a volume, and `docker rm -f` leaves that behind, where no retention
+reaches it. The rehearsal of 2026-12-16 left a whole copy that way, with section 5's eight plays in it (#3775).
 
 The scratch deploy of 2026-12-16:
 - **A Docker network made with `--internal`,** so nothing on it reaches a live service.

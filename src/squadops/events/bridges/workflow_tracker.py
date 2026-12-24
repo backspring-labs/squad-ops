@@ -48,6 +48,9 @@ class WorkflowTrackerBridge:
 
     def __init__(self, workflow_tracker: WorkflowTrackerPort) -> None:
         self._tracker = workflow_tracker
+        #: The writes in progress, kept until each ends: the loop holds a task by a weak reference
+        #: alone.
+        self._writing: set[asyncio.Task] = set()
 
     def on_event(self, event: CycleEvent) -> None:
         flow_run_id = event.context.get("flow_run_id", "")
@@ -56,12 +59,14 @@ class WorkflowTrackerBridge:
             run_status = _RUN_STATE_MAP[event.event_type]
             self._schedule(self._tracker.set_flow_run_state(flow_run_id, run_status))
 
-    @staticmethod
-    def _schedule(coro) -> None:  # noqa: ANN001
+    def _schedule(self, coro) -> None:  # noqa: ANN001
         """Schedule an async coroutine from synchronous context."""
         try:
             loop = asyncio.get_running_loop()
-            loop.create_task(coro)
         except RuntimeError:
             # No running event loop — run synchronously as fallback
             asyncio.run(coro)
+            return
+        task = loop.create_task(coro)
+        self._writing.add(task)
+        task.add_done_callback(self._writing.discard)

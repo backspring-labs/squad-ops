@@ -108,6 +108,9 @@ class FakeQueue(QueuePort):
     async def retry(self, message, delay_seconds):  # pragma: no cover
         pass
 
+    async def has_consumer(self, queue_name):  # pragma: no cover
+        return None
+
     async def health(self):  # pragma: no cover
         return {"status": "healthy"}
 

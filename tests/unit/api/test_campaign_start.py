@@ -112,6 +112,16 @@ class _World:
         app.state.authz_port = KeycloakAuthzAdapter()
         self.client = TestClient(app)
 
+    def restarted(self) -> CampaignLaunchService:
+        """The launch service of the next process, over the same stores."""
+        return CampaignLaunchService(
+            campaigns=self.campaigns,
+            creation=self.launch._creation,
+            flow_executor=self.executor,
+            event_bus=MagicMock(),
+            box_verdict=quiet_box,
+        )
+
     def start(self, key: str = "start-1"):
         return self.client.post(
             f"/api/v1/campaigns/{CID}/start",
@@ -396,6 +406,103 @@ async def test_a_restart_takes_up_the_campaign_cycle_it_died_inside(world, left,
     await asyncio.sleep(0)
 
     assert world.executor.reentered == ([(cycle.cycle_id, run.run_id)] if taken_up else [])
+
+
+@pytest.mark.parametrize(
+    ("step", "said"),
+    [
+        ("drain", "campaign_launch_drain_failed"),
+        ("launched_cycles", "campaign_rehear_start_failed"),
+        ("rehear_ended", "campaign_rehear_start_failed"),
+        ("rehear_calibration_records", "campaign_record_rehear_start_failed"),
+    ],
+)
+async def test_a_start_whose_earlier_step_fails_still_takes_up_the_running_cycle(
+    world, monkeypatch, caplog, step, said
+):
+    """#3794, entered at ``main._resume_campaigns``. Taking up is the last step and runs at a start
+    alone, and nobody awaits the task the steps run in. Bugs caught: a step whose failure ends the
+    steps after it, so a running cycle has nobody on it; or a failure that the log doesn't name."""
+    from types import SimpleNamespace
+
+    from squadops.api.runtime.main import _resume_campaigns
+    from squadops.cycles.models import RunStatus
+
+    world.start()
+    await asyncio.sleep(0)
+    [cycle] = await world.cycles.list_cycles("group_run")
+    [run] = await world.cycles.list_runs(cycle.cycle_id)
+    await world.cycles.update_run_status(run.run_id, RunStatus.RUNNING)
+    restarted = world.restarted()
+    progress = SimpleNamespace(
+        resync_campaign_branches=AsyncMock(),
+        rehear_ended=AsyncMock(return_value=[]),
+        rehear_calibration_records=AsyncMock(return_value=[]),
+    )
+    # The list of launched cycles is read by three steps: it fails for the second of them alone.
+    launched = await restarted.launched_cycles()
+    failing = {"launched_cycles": [launched, OSError("the database is away"), launched]}
+    owner = restarted if hasattr(restarted, step) else progress
+    monkeypatch.setattr(
+        owner, step, AsyncMock(side_effect=failing.get(step, OSError("the database is away")))
+    )
+
+    await _resume_campaigns(SimpleNamespace(campaign_launch=restarted, campaign_progress=progress))
+    await asyncio.sleep(0)
+
+    assert world.executor.reentered == [(cycle.cycle_id, run.run_id)]
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert [(r.getMessage(), str(r.exc_info[1])) for r in errors] == [
+        (said, "the database is away")
+    ]
+
+
+@pytest.mark.parametrize("left", ["queued", "running"])
+async def test_a_cycle_that_cannot_be_read_keeps_no_other_waiting(world, monkeypatch, caplog, left):
+    """#3794, the same entry, with a cycle before it in the list that the registry can't read. Bug
+    caught: one unreadable cycle ending the list, so that no later one is started (``queued``) or
+    taken up (``running``)."""
+    from types import SimpleNamespace
+
+    from squadops.api.runtime.main import _resume_campaigns
+    from squadops.cycles.models import RunStatus
+
+    world.start()
+    await asyncio.sleep(0)
+    [cycle] = await world.cycles.list_cycles("group_run")
+    [run] = await world.cycles.list_runs(cycle.cycle_id)
+    if left == "running":
+        await world.cycles.update_run_status(run.run_id, RunStatus.RUNNING)
+    world.executor.started.clear()
+    restarted = world.restarted()
+    monkeypatch.setattr(
+        restarted, "launched_cycles", AsyncMock(return_value=["cyc_unreadable", cycle.cycle_id])
+    )
+    read = world.cycles.list_runs
+
+    async def list_runs(cycle_id: str, **filters):
+        if cycle_id == "cyc_unreadable":
+            raise ValueError("a run's row doesn't parse")
+        return await read(cycle_id, **filters)
+
+    monkeypatch.setattr(world.cycles, "list_runs", list_runs)
+    progress = SimpleNamespace(
+        resync_campaign_branches=AsyncMock(),
+        rehear_ended=AsyncMock(return_value=[]),
+        rehear_calibration_records=AsyncMock(return_value=[]),
+    )
+
+    await _resume_campaigns(SimpleNamespace(campaign_launch=restarted, campaign_progress=progress))
+    await asyncio.sleep(0)
+
+    if left == "running":
+        assert world.executor.reentered == [(cycle.cycle_id, run.run_id)]
+    else:
+        assert world.executor.started == [(cycle.cycle_id, run.run_id, "full-38")]
+    assert {r.getMessage() for r in caplog.records if r.levelname == "ERROR"} == {
+        "campaign_first_run_not_started cycle=cyc_unreadable",
+        "campaign_cycle_not_reattached cycle=cyc_unreadable",
+    }
 
 
 @pytest.mark.parametrize(

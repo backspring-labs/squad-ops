@@ -95,6 +95,10 @@ class NoOpQueuePort(QueuePort):
             extra={"message_id": message.message_id, "delay_seconds": delay_seconds},
         )
 
+    async def has_consumer(self, queue_name: str) -> None:
+        """Nothing is delivered here, so there is no consumer to count (#3786)."""
+        return None
+
     async def health(self) -> dict[str, Any]:
         """Return healthy status.
 

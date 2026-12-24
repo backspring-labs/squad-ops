@@ -1,0 +1,21 @@
+# #3761: a refusal is kept apart from the accepted requests, which would push it out in days.
+checks:
+  - id: "3761"
+    what: a refused request is written to the audit's own file of acts and refusals, and an accepted one isn't
+    container: squadops-runtime-api
+    code: |
+      import json
+      import os
+      import urllib.error
+      import urllib.request
+      path = os.environ["SQUADOPS_AUDIT_LOG_PATH"].removesuffix(".jsonl") + ".acts.jsonl"
+      before = os.path.getsize(path)
+      try:
+          urllib.request.urlopen("http://localhost:8001/api/v1/campaigns", timeout=10)
+      except urllib.error.HTTPError:
+          pass
+      with open(path) as acts:
+          acts.seek(before)
+          written = {json.loads(line)["action"] for line in acts}
+      print("auth.token_rejected" in written, "auth.token_validated" in written)
+    expect: "True False"

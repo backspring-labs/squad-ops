@@ -35,6 +35,10 @@ _SUBSCRIBE_RECONNECT_BACKOFF = 0.5
 _PUBLISH_MAX_ATTEMPTS = 3
 _PUBLISH_RETRY_BACKOFF = 0.5
 
+# #3788: the longest a call waits for the client to have its connection back, before it is tried.
+# The client tries every five seconds, and a broker that restarts is away for about fifteen.
+_RECONNECT_WAIT = 60.0
+
 
 def _said(error: BaseException | None) -> str:
     """What a publish's failure says, for the log and the ``QueueError`` (#3101). A library's
@@ -43,10 +47,31 @@ def _said(error: BaseException | None) -> str:
     returned-publish error reads its frame to describe itself, and one built without it raised
     from ``str()`` inside this adapter's retry."""
     try:
-        return str(error)
+        return str(error) or type(error).__name__
     except Exception:  # noqa: BLE001 - the failure being described must stay the failure
         return f"{type(error).__name__}{getattr(error, 'args', ())!r}"
 
+
+def _end_if_cancelled(error: BaseException) -> None:
+    """End this task if it is being cancelled, whatever ``error`` it was given (#3787).
+
+    ``CancelledError`` alone says neither way:
+
+    - The client library ends a pending call with it too, when it gives up a connection on which the
+      broker has sent nothing for about three minutes. That is the transport's fault, like any other.
+      Taken for a cancellation, it ended the subscription of an agent that was sending its reply just
+      then, and the agent never took another task.
+    - An error that the library meets while it closes a consumer takes our cancellation's place. A
+      subscription that took it for a drop opened again, and whoever had cancelled it waited for good.
+    """
+    task = asyncio.current_task()
+    if task is not None and task.cancelling():
+        raise asyncio.CancelledError from error
+
+
+# #3786: the longest an agent waits to hear whether its queue has a consumer. It asks at every
+# heartbeat, and a broker that hangs must not hold that up.
+_ASK_TIMEOUT = 3.0
 
 # #158: default poll window for the bounded consume() wait (how long a single
 # collect_messages() cycle blocks before returning). Tunable via the constructor.
@@ -112,6 +137,23 @@ class RabbitMQAdapter(QueuePort):
                 await self._channel.set_qos(prefetch_count=self._prefetch_count)
             logger.debug("RabbitMQ channel created")
 
+    async def _reconnected(self) -> None:
+        """Wait while the client reconnects (#3788). A call made meanwhile fails at once, and the
+        retries of a publish are over in a second and a half: a broker that restarts takes longer.
+
+        The client restores its channel a moment after its connection. A call that went on before
+        that opened another channel, which stayed open for as long as the process ran."""
+        connection = self._connection
+        if connection is None or connection.is_closed or connection.connected.is_set():
+            return
+        logger.warning("no connection to RabbitMQ: waiting for the client to reconnect")
+        channel = self._channel  # a robust one, which has `ready`
+        back = connection.connected.wait() if channel is None else channel.ready()  # type: ignore[attr-defined]
+        try:
+            await asyncio.wait_for(back, _RECONNECT_WAIT)
+        except TimeoutError as e:
+            raise QueueError(f"No connection to RabbitMQ for {_RECONNECT_WAIT:.0f} seconds") from e
+
     def _apply_namespace(self, queue_name: str) -> str:
         """Apply namespace prefix to queue name if configured."""
         if self.namespace:
@@ -149,7 +191,14 @@ class RabbitMQAdapter(QueuePort):
         publish to, never consume from — so the lazy declaration on
         :meth:`consume` never creates it.
         """
-        await self._get_queue(queue_name)
+        try:
+            await self._reconnected()
+            await self._get_queue(queue_name)
+        except (Exception, asyncio.CancelledError) as e:
+            # A first connection that is refused raises aio_pika's own error. A run is told by
+            # ``QueueError`` that the queue failed it, and not its work (#1824, #3794).
+            _end_if_cancelled(e)
+            raise QueueError(f"Failed to declare queue {queue_name}: {_said(e)}") from e
 
     async def invalidate_queue(self, queue_name: str) -> None:
         """Drop the cached Queue handle for ``queue_name``.
@@ -202,8 +251,9 @@ class RabbitMQAdapter(QueuePort):
             **message_properties,
         )
 
-        last_exc: Exception | None = None
+        last_exc: BaseException | None = None
         for attempt in range(1, _PUBLISH_MAX_ATTEMPTS + 1):
+            await self._reconnected()
             try:
                 await self._ensure_connection()
                 queue = await self._get_queue(queue_name)
@@ -228,9 +278,8 @@ class RabbitMQAdapter(QueuePort):
                     logger.debug("Published message to queue: %s", queue.name)
                 return
 
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:
+            except (Exception, asyncio.CancelledError) as e:
+                _end_if_cancelled(e)
                 # A drop inside connect_robust's reconnect window leaves a stale
                 # channel/Queue handle. Drop the cached handle so the next attempt
                 # re-declares against the live channel (the _get_queue channel-swap
@@ -431,13 +480,12 @@ class RabbitMQAdapter(QueuePort):
                             await self._dispatch_subscription_delivery(
                                 message, on_message, queue_name, ack_policy
                             )
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
+                except (Exception, asyncio.CancelledError) as exc:
+                    _end_if_cancelled(exc)
                     logger.warning(
                         "subscribe: subscription to %s dropped (%s); will resubscribe",
                         queue_name,
-                        exc,
+                        _said(exc),
                     )
                     continue
                 # Iterator ended without error (consumer cancelled server-side):
@@ -465,24 +513,21 @@ class RabbitMQAdapter(QueuePort):
             result = on_message(queue_message)
             if inspect.isawaitable(result):
                 await result
-        except asyncio.CancelledError:
-            raise
-        except Exception:
+        except (Exception, asyncio.CancelledError) as exc:
+            _end_if_cancelled(exc)
             if ack_policy is AckPolicy.REDELIVER_ON_FAILURE:
                 logger.exception("subscribe: callback raised on %s; handing it back", queue_name)
                 try:
                     await message.nack(requeue=True)
-                except asyncio.CancelledError:
-                    raise
-                except Exception:
+                except (Exception, asyncio.CancelledError) as nack_exc:
+                    _end_if_cancelled(nack_exc)
                     logger.exception("subscribe: nack failed on %s", queue_name)
                 return
             logger.exception("subscribe: callback raised on %s; acking and continuing", queue_name)
         try:
             await message.ack()
-        except asyncio.CancelledError:
-            raise
-        except Exception:
+        except (Exception, asyncio.CancelledError) as exc:
+            _end_if_cancelled(exc)
             logger.exception("subscribe: ack failed on %s", queue_name)
 
     async def ack(self, message: QueueMessage) -> None:
@@ -546,6 +591,42 @@ class RabbitMQAdapter(QueuePort):
         except Exception as e:
             logger.error(f"Failed to retry message {message.message_id}: {e}")
             raise QueueError(f"Failed to retry message: {e}") from e
+
+    async def has_consumer(self, queue_name: str) -> bool:
+        """Whether the broker counts a consumer on ``queue_name`` (#3786).
+
+        The broker is asked, because nothing here knows: a robust connection isn't ``closed``
+        while its reconnects are refused, and a subscription waits for it in silence. It is asked
+        on a channel of its own. The broker closes the channel that names a queue it doesn't
+        have, and closing the shared one would end the consumer.
+
+        No answer counts as no consumer: the broker hangs, or for want of memory it holds back a
+        connection that sends. The question runs in a task of its own, which is left to end by
+        itself when its time is up. The client's calls can outlast a time limit put on them. And one
+        cancelled while it closes its channel closes it twice, for which the broker can end the
+        whole connection.
+        """
+        asking = asyncio.create_task(self._count_consumers(queue_name))
+        done, _ = await asyncio.wait({asking}, timeout=_ASK_TIMEOUT)
+        if not done:
+            logger.info("the broker didn't say in time who consumes %s", queue_name)
+        return bool(done) and asking.result() > 0
+
+    async def _count_consumers(self, queue_name: str) -> int:
+        """What the broker counts on the queue, 0 when it doesn't say. Never raises."""
+        transport = self._connection.transport if self._connection is not None else None
+        if transport is None or transport.connection.is_closed:
+            return 0
+        try:
+            channel = await transport.connection.channel(publisher_confirms=False)
+            try:
+                queue = await channel.queue_declare(self._apply_namespace(queue_name), passive=True)
+            finally:
+                await channel.close()
+        except (Exception, asyncio.CancelledError) as exc:
+            logger.info("the broker didn't say who consumes %s: %s", queue_name, _said(exc))
+            return 0
+        return queue.consumer_count or 0
 
     async def health(self) -> dict[str, Any]:
         """

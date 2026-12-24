@@ -256,10 +256,13 @@ class World:
         self.app.state.held_out_evaluations = self.service
         return self.service
 
-    async def call(self, method: str, path: str, *roles: str, body: Any = None) -> httpx.Response:
+    async def call(
+        self, method: str, path: str, *roles: str, body: Any = None, user: str = ""
+    ) -> httpx.Response:
+        """As ``user``, or as an account named for its first role."""
         roles = roles or (Role.OUTCOME_REVIEWER,)
-        scopes = tuple(sorted(scopes_for_roles(roles)))
-        self.identity = Identity(roles[0], roles[0], roles, scopes, IdentityType.SERVICE)
+        scopes, user = tuple(sorted(scopes_for_roles(roles))), user or roles[0]
+        self.identity = Identity(user, user, roles, scopes, IdentityType.SERVICE)
         transport = httpx.ASGITransport(app=self.app)
         async with httpx.AsyncClient(transport=transport, base_url="http://runtime") as client:
             return await client.request(method, path, json=body)

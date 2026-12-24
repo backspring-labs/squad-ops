@@ -105,7 +105,10 @@ async def assemble_cycle_evidence(
         if loop is not None:
             loop_summaries[run.run_id] = loop
 
-    refs = await vault.list_artifacts(project_id=cycle.project_id, cycle_id=cycle_id)
+    # What no run wrote (the text of the squad's skills, the map of a place) says nothing of how the
+    # cycle went, and it is in the listing only since #3752. It never moves a recorded identity.
+    listed = await vault.list_artifacts(project_id=cycle.project_id, cycle_id=cycle_id)
+    refs = [r for r in listed if r.run_id]
     artifacts = []
     rejections = []
     terminations = []

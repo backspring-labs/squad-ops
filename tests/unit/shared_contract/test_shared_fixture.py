@@ -9,6 +9,7 @@ consumer's refusal test pass for the wrong reason.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import socket
 import subprocess
@@ -198,10 +199,13 @@ def test_the_start_declaration_starts_the_product(repository):
     start = recorded("development_configuration", "valid")["configuration"]["technical"][
         "commands"
     ]["start"]
+    # On a free port, put in each place that names the declared one, so two runs of the tests on one
+    # machine don't meet. A place that names another port is left alone, and nothing answers there.
+    declared = start["start"][start["start"].index("--port") + 1]
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        start = json.loads(json.dumps(start).replace(declared, str(free.getsockname()[1])))
     readiness, (entry,) = start["readiness"], start["entry_points"]
-    port = int(start["start"][start["start"].index("--port") + 1])
-    with socket.socket() as probe:
-        assert probe.connect_ex(("127.0.0.1", port)) != 0, f"port {port} is already in use"
     cwd = repository.path / start["working_directory"]
     for argv in start["build"]:
         subprocess.run(argv, cwd=cwd, check=True, capture_output=True, timeout=60)

@@ -23,6 +23,7 @@ from squadops.cycles.cycle_end import (
     RecordedEnd,
     declared_detail,
     declared_stop_reason,
+    stop_on_its_run,
 )
 from squadops.cycles.lifecycle import cancel_detail, ending_owed_at_cancel
 from squadops.cycles.models import Cycle, RunStatus
@@ -62,6 +63,7 @@ class CycleCompletion:
         """``detail`` is what the stop names beyond its reason (#3128: the artifact a gate
         couldn't read). It is recorded with the ending, before the campaign is told. An ending
         the run declared names its own (#3496: the skill and the line a run was stopped on)."""
+        stopped_because = stop_on_its_run(stopped_because, last_run.status)
         cancelled = await self._stopped_by_its_cancel(cycle_id, stopped_because)
         if cancelled is not None and last_run.status == RunStatus.COMPLETED.value:
             return await self._end_cancelled(cancelled, last_run)

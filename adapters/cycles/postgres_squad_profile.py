@@ -137,33 +137,38 @@ class PostgresSquadProfile(SquadProfilePort):
         return self._row_to_profile(row)
 
     async def delete_profile(self, profile_id: str) -> None:
+        """One statement decides and deletes, so a profile that another caller activates at that
+        moment is refused, never deleted as the active one."""
         async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT is_active FROM squad_profiles WHERE profile_id = $1",
+            deleted = await conn.fetchval(
+                "DELETE FROM squad_profiles WHERE profile_id = $1 AND NOT is_active "
+                "RETURNING profile_id",
                 profile_id,
             )
-            if row is None:
-                raise ProfileNotFoundError(f"Squad profile not found: {profile_id}")
-            if row["is_active"]:
-                raise ActiveProfileDeletionError(f"Cannot delete active profile: {profile_id}")
-            await conn.execute("DELETE FROM squad_profiles WHERE profile_id = $1", profile_id)
+            if deleted is not None:
+                return
+            held = await conn.fetchval(
+                "SELECT 1 FROM squad_profiles WHERE profile_id = $1", profile_id
+            )
+        if held is None:
+            raise ProfileNotFoundError(f"Squad profile not found: {profile_id}")
+        raise ActiveProfileDeletionError(f"Cannot delete active profile: {profile_id}")
 
     async def activate_profile(self, profile_id: str) -> SquadProfile:
-        async with self._pool.acquire() as conn:
-            async with conn.transaction():
-                row = await conn.fetchrow(
-                    "SELECT * FROM squad_profiles WHERE profile_id = $1", profile_id
-                )
-                if row is None:
-                    raise ProfileNotFoundError(f"Squad profile not found: {profile_id}")
-                await conn.execute(
-                    "UPDATE squad_profiles SET is_active = FALSE WHERE is_active = TRUE"
-                )
-                updated_row = await conn.fetchrow(
-                    "UPDATE squad_profiles SET is_active = TRUE WHERE profile_id = $1 RETURNING *",
-                    profile_id,
-                )
-        return self._row_to_profile(updated_row)
+        """Every profile's row is held first, in one order: a second activation then sees the first
+        one's choice, and no profile is deleted between being found and being made active."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            held = await conn.fetch(
+                "SELECT profile_id FROM squad_profiles ORDER BY profile_id FOR UPDATE"
+            )
+            if profile_id not in {row["profile_id"] for row in held}:
+                raise ProfileNotFoundError(f"Squad profile not found: {profile_id}")
+            await conn.execute("UPDATE squad_profiles SET is_active = FALSE WHERE is_active = TRUE")
+            activated = await conn.fetchrow(
+                "UPDATE squad_profiles SET is_active = TRUE WHERE profile_id = $1 RETURNING *",
+                profile_id,
+            )
+        return self._row_to_profile(activated)
 
     async def get_active_profile_id(self) -> str | None:
         async with self._pool.acquire() as conn:

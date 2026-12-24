@@ -22,13 +22,18 @@ One definition for both readers: the P2 sweep (``scripts/dev/heldout_sweep.py``)
 for every marker, and the proposal's evidence holds back a goal that contains one, since a goal that
 quotes a step's value would carry it to the proposer (§10t ruling 3). The draft-time public check
 and the pre-push scan read the sweep's.
+
+**A play's scenario** (``squadops.scenario/1``) has its own reading, ``play_values`` (§10an). Most of
+what one holds is a place in the product and the reader's own words, which the squad's scenarios of
+the same screen hold too. What tells it apart is what it expects and what its author named.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -205,3 +210,70 @@ def suite_markers(suite: Any) -> dict[str, tuple[str, str]]:
 def carries_a_marker(text: str, markers: Iterable[str]) -> bool:
     """Whether ``text`` holds any of ``markers`` in any form a store writes it in."""
     return any(form in text for marker in markers for form in forms(marker))
+
+
+#: A number of fewer significant digits is in every log, so it's searched for beside its place.
+MIN_DIGITS = 7
+#: A play's scenario in its reader's own words, and what it takes from the product as it is played.
+_PLAY_WORDS = frozenset({"action", "kind", "context", "op", "as", "per_second", "path", "state"})
+#: How long something is waited for or held, how near is near enough, and which key.
+_PLAY_LIMITS = frozenset({"seconds", "deadline_s", "tolerance", "key"})
+
+
+@dataclass(frozen=True)
+class PlayValue:
+    """One value of a play's scenario, and how it is told from anybody else's text."""
+
+    #: The setup action, step or assertion that holds it.
+    where: str
+    #: A text, or the numbers of one value in their order: a point's three, a band's two.
+    text: str = ""
+    numbers: tuple[str, ...] = ()
+    #: Empty for a value that gives the scenario away wherever it stands. A shorter one does so only
+    #: beside one of these: the place it is read from, or its assertion's id.
+    beside: tuple[str, ...] = ()
+
+
+def _play_leaves(item: Mapping[str, Any], within: str = "") -> Iterator[Any]:
+    """The values of a setup action, a step or an assertion: each text, and each value's numbers.
+    An argument that a later vocabulary adds is a value until it is named above. ``true`` and
+    ``false`` tell nothing apart, and an observation's ``name`` is the product's property."""
+    for key, value in item.items():
+        if key in _PLAY_WORDS or key in _PLAY_LIMITS or (key == "name" and within == "observe"):
+            continue
+        if isinstance(value, Mapping):
+            yield from _play_leaves(value, key)
+            continue
+        leaves = value if isinstance(value, list | tuple) else [value]
+        yield from (leaf for leaf in leaves if isinstance(leaf, str) and leaf.strip())
+        numbers = [n for n in leaves if isinstance(n, int | float) and not isinstance(n, bool)]
+        if numbers:
+            yield tuple(json.dumps(int(n) if float(n).is_integer() else n) for n in numbers)
+
+
+def _digits(numbers: Iterable[str]) -> int:
+    return sum(len(re.sub(r"[^0-9]", "", n).strip("0")) for n in numbers)
+
+
+def play_values(document: Mapping[str, Any]) -> list[PlayValue]:
+    """What a play's scenario is searched for by, each distinct value once. A short value with
+    nothing to stand beside is left out, and so is the scenario's id, a code that is shown with its
+    outcome."""
+    found: dict[tuple[Any, tuple[str, ...]], PlayValue] = {}
+    for part, name in (("setup", "setup"), ("steps", "step"), ("assertions", "assertion")):
+        for n, item in enumerate(document.get(part) or (), start=1):
+            place = (item.get("observe") or item).get("path")
+            for leaf in _play_leaves(item):
+                numeric = isinstance(leaf, tuple)
+                alone = _digits(leaf) >= MIN_DIGITS if numeric else distinctive(leaf)
+                near = tuple(t for t in (place, item.get("id")) if t and t != leaf)
+                if not alone and not near:
+                    continue
+                value = PlayValue(
+                    where=f"{name} {n}",
+                    text="" if numeric else leaf,
+                    numbers=leaf if numeric else (),
+                    beside=() if alone else near,
+                )
+                found.setdefault((leaf, value.beside), value)
+    return list(found.values())

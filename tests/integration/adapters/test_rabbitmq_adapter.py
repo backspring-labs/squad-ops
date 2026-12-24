@@ -5,12 +5,14 @@ Tests RabbitMQ roundtrip, namespace verification, and health checks.
 
 import asyncio
 import json
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
 
+import adapters.comms.rabbitmq as rabbitmq_mod
 from adapters.comms.rabbitmq import RabbitMQAdapter
-from squadops.ports.comms.queue import AckPolicy
+from squadops.ports.comms.queue import AckPolicy, QueueError
 from squadops.ports.secrets import SecretProvider
 
 
@@ -362,6 +364,32 @@ class TestNativeSubscribeIntegration:
         assert sorted(json.loads(p)["i"] for p in alpha) == list(range(per_queue))
         assert sorted(json.loads(p)["i"] for p in beta) == list(range(per_queue))
 
+    @pytest.mark.asyncio
+    async def test_a_queue_refused_as_it_opens_never_keeps_it_from_ending(
+        self, adapter, rabbitmq_container
+    ):
+        """Bug caught: the refusal closes the agent's channel while its first subscription opens
+        on it. In one start of a few that error took the place of the subscription's cancellation,
+        so it opened again, and the agent stayed instead of ending and being started again."""
+        await adapter._ensure_connection()
+        await adapter._channel.declare_queue("gh3787_control", exclusive=True)  # nobody else's
+
+        async def _starts(agent) -> None:
+            subscription = await agent.subscribe(
+                "gh3787_comms", on_message=lambda m: None, ack_policy=AckPolicy.ACK_ALWAYS
+            )
+            with pytest.raises(Exception, match="RESOURCE_LOCKED"):
+                await agent.ensure_queue("gh3787_control")
+            await subscription.cancel()
+
+        for _ in range(40):
+            agent = RabbitMQAdapter(url=rabbitmq_container.get_connection_url())
+            starting = asyncio.create_task(_starts(agent))
+            done, _ = await asyncio.wait({starting}, timeout=5)  # wait_for would cancel it again
+            await agent.close()
+            assert done, "the subscription goes on"
+            starting.result()
+
 
 @pytest.mark.integration
 class TestChannelRecovery:
@@ -495,3 +523,247 @@ class TestRedeliverOnFailure:
 
         assert seen == [False, True]
         assert await adapter.consume(name, max_messages=1) == []
+
+
+@pytest.mark.integration
+class TestWhetherAQueueHasAConsumer:
+    """#3786, against a real broker: what an agent's heartbeat asks of its own queue."""
+
+    @pytest_asyncio.fixture
+    async def adapter(self, rabbitmq_container):
+        a = RabbitMQAdapter(url=rabbitmq_container.get_connection_url(), namespace=None)
+        yield a
+        await a.close()
+
+    @pytest.mark.asyncio
+    async def test_the_broker_counts_one_while_the_subscription_lasts(self, adapter):
+        """Bug caught: an agent that reads its own memory of a subscription, which goes on while
+        the broker refuses the connection."""
+        name = "gh3786_consumed"
+        await _drain(adapter, name)
+        before = await adapter.has_consumer(name)
+        subscription = await adapter.subscribe(
+            name, on_message=lambda m: None, ack_policy=AckPolicy.ACK_ALWAYS
+        )
+        async with asyncio.timeout(10):
+            while not await adapter.has_consumer(name):
+                await asyncio.sleep(0.05)
+        await subscription.cancel()
+
+        assert (before, await adapter.has_consumer(name)) == (False, False)
+
+    @pytest.mark.asyncio
+    async def test_asking_for_a_queue_that_is_not_there_leaves_the_subscription_alone(
+        self, adapter
+    ):
+        """Bug caught: the question put on the adapter's own channel. The broker closes a channel
+        that names a queue it doesn't have, and the agent's consumer went with it."""
+        name = "gh3786_kept"
+        await _drain(adapter, name)
+        taken = asyncio.Event()
+        subscription = await adapter.subscribe(
+            name, on_message=lambda m: taken.set(), ack_policy=AckPolicy.ACK_ALWAYS
+        )
+        channel = adapter._channel
+
+        assert await adapter.has_consumer("gh3786_no_such_queue") is False
+
+        await adapter.publish(name, json.dumps({"task": "t1"}))
+        await asyncio.wait_for(taken.wait(), timeout=10)
+        assert (adapter._channel is channel, adapter._resubscribe_total) == (True, 0)
+        await subscription.cancel()
+
+    @pytest.mark.asyncio
+    async def test_a_question_whose_time_is_up_leaves_the_connection_alone(
+        self, adapter, monkeypatch
+    ):
+        """Bug caught: a question cancelled when its time was up. One in six then closed its
+        channel twice, and the broker ended the agent's whole connection for it."""
+        name = "gh3786_asked"
+        await adapter.ensure_queue(name)
+        connection = adapter._connection.transport
+        for n in range(100):
+            monkeypatch.setattr(rabbitmq_mod, "_ASK_TIMEOUT", n / 20_000)
+            await adapter.has_consumer(name)
+        monkeypatch.undo()
+        subscription = await adapter.subscribe(
+            name, on_message=lambda m: None, ack_policy=AckPolicy.ACK_ALWAYS
+        )
+        async with asyncio.timeout(3):
+            while not await adapter.has_consumer(name):
+                await asyncio.sleep(0.05)
+
+        assert adapter._connection.transport is connection
+        await subscription.cancel()
+
+
+class _UnsteadyBroker:
+    """The broker behind a relay. ``hang()`` holds back every byte on the connections open now, both
+    ways, and closes none; a connection opened later passes, unless it hangs ``for_good``.
+    ``leave()`` closes them all, and refuses new ones for a while, as a broker that restarts does."""
+
+    def __init__(self, url: str) -> None:
+        self._broker = urlsplit(url)
+        self._silent: list[asyncio.Event] = []
+        self._relays: set[asyncio.Task] = set()
+        self._for_good = False
+        self._back = asyncio.Event()
+        self._back.set()
+
+    async def __aenter__(self) -> "_UnsteadyBroker":
+        self._server = await asyncio.start_server(self._relay, "127.0.0.1", 0)
+        port = self._server.sockets[0].getsockname()[1]
+        who = self._broker.netloc.rpartition("@")[0]
+        # The client gives up after (heartbeat + 1) x 3 seconds of silence: six here.
+        self.url = f"amqp://{who}@127.0.0.1:{port}/?heartbeat=1&reconnect_interval=1"
+        return self
+
+    async def __aexit__(self, *_exc) -> None:
+        self._server.close()
+        for relay in self._relays:
+            relay.cancel()
+        await asyncio.gather(*self._relays, return_exceptions=True)
+
+    def hang(self, for_good: bool = False) -> None:
+        self._for_good = for_good
+        for silent in self._silent:
+            silent.set()
+
+    def leave(self, seconds: float) -> None:
+        self._back.clear()
+        asyncio.get_running_loop().call_later(seconds, self._back.set)
+        for relay in self._relays:
+            relay.cancel()
+
+    async def _relay(self, reader, writer) -> None:
+        if not self._back.is_set():
+            writer.close()
+            return
+        self._relays.add(asyncio.current_task())
+        silent = asyncio.Event()
+        if self._for_good:
+            silent.set()
+        self._silent.append(silent)
+        from_broker, to_broker = await asyncio.open_connection(
+            self._broker.hostname, self._broker.port
+        )
+
+        async def passes(source, sink) -> None:
+            while data := await source.read(65536):
+                if silent.is_set():
+                    break
+                sink.write(data)
+                await sink.drain()
+            if silent.is_set():
+                await asyncio.Event().wait()
+            sink.close()
+
+        both = (passes(reader, to_broker), passes(from_broker, writer))
+        ways = [asyncio.create_task(way) for way in both]
+        self._relays.update(ways)
+        try:
+            await asyncio.gather(*ways)
+        finally:
+            writer.close()
+            to_broker.close()
+
+
+@pytest.mark.integration
+class TestABrokerThatHangs:
+    """#3787, with the real client library: it gives up a silent connection, and ends each call in
+    flight on it with ``CancelledError``."""
+
+    @pytest_asyncio.fixture
+    async def peer(self, rabbitmq_container):
+        a = RabbitMQAdapter(url=rabbitmq_container.get_connection_url(), namespace=None)
+        yield a
+        await a.close()
+
+    @pytest.mark.asyncio
+    async def test_an_agent_that_sends_its_reply_meanwhile_takes_its_next_task(
+        self, peer, rabbitmq_container
+    ):
+        """Bug caught: the reply's ``CancelledError`` ended the agent's subscription. The library
+        restored the consumer, so the broker counted one and gave it the next task, which nothing
+        took. Now the task whose reply was lost comes back, and the next one after it."""
+        comms, replies = "gh3787_comms", "gh3787_replies"
+        await _drain(peer, comms)
+        await _drain(peer, replies)
+        taken: list[str] = []
+        done = asyncio.Event()
+        async with _UnsteadyBroker(rabbitmq_container.get_connection_url()) as broker:
+            agent = RabbitMQAdapter(url=broker.url, prefetch_count=1)
+
+            async def on_message(message):
+                task = json.loads(message.payload)["task"]
+                taken.append(task)
+                if len(taken) == 1:
+                    broker.hang()
+                await agent.publish(replies, message.payload)
+                if task == "t2":
+                    done.set()
+
+            await agent.ensure_queue(replies)
+            subscription = await agent.subscribe(
+                comms, on_message=on_message, ack_policy=AckPolicy.REDELIVER_ON_FAILURE
+            )
+            for task in ("t1", "t2"):
+                await peer.publish(comms, json.dumps({"task": task}))
+            await asyncio.wait_for(done.wait(), timeout=60)
+
+            assert taken == ["t1", "t1", "t2"]
+            assert (subscription.active, await peer.has_consumer(comms)) == (True, True)
+            await subscription.cancel()
+            await agent.close()
+
+    @pytest.mark.asyncio
+    async def test_an_agent_whose_start_it_ends_can_close_its_connection(self, rabbitmq_container):
+        """Bug caught: the library's reconnect loses a cancellation that comes during an attempt,
+        so what a failed start leaves open keeps the process from ending. ``close`` has to end it,
+        in the middle of an attempt too."""
+        async with _UnsteadyBroker(rabbitmq_container.get_connection_url()) as broker:
+            agent = RabbitMQAdapter(url=broker.url)
+            others = asyncio.all_tasks()
+            await agent.ensure_queue("gh3787_replies")
+            broker.hang(for_good=True)
+
+            with pytest.raises(QueueError, match="gh3787_comms: CancelledError"):
+                await agent.ensure_queue("gh3787_comms")
+            await asyncio.sleep(1.5)  # the next attempt is under way
+            attempts = len(broker._silent)
+            await asyncio.wait_for(agent.close(), timeout=10)
+            await asyncio.sleep(1.5)  # another attempt would have begun
+
+            left = asyncio.all_tasks() - others - broker._relays
+            assert (attempts, len(broker._silent), left) == (2, 2, set())
+
+
+@pytest.mark.integration
+class TestABrokerThatRestarts:
+    """#3788, with the real client library: it reconnects by itself once the broker is back."""
+
+    @pytest.mark.asyncio
+    async def test_a_message_sent_while_it_is_away_goes_out_once_it_is_back(
+        self, rabbitmq_container
+    ):
+        """Bugs caught: a publish that gave up after a second and a half, so that a dispatch made
+        during a restart failed its run; and one that opened a channel of its own, because the
+        client's wasn't restored yet, and left it open."""
+        url, comms = rabbitmq_container.get_connection_url(), "gh3788_comms"
+        peer = RabbitMQAdapter(url=url)
+        await _drain(peer, comms)
+        async with _UnsteadyBroker(url) as broker:
+            runtime = RabbitMQAdapter(url=broker.url)
+            await runtime.publish(comms, json.dumps({"task": "t1"}))
+            broker.leave(seconds=2.5)
+            await asyncio.sleep(0.1)
+
+            await runtime.publish(comms, json.dumps({"task": "t2"}))
+
+            sent = await peer.consume(comms, max_messages=3)
+            channels = [c for c in runtime._connection.transport.connection.channels.values() if c]
+            await runtime.close()
+        await peer.close()
+
+        assert [json.loads(m.payload)["task"] for m in sent] == ["t1", "t2"]
+        assert len(channels) == 1

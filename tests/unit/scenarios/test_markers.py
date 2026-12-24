@@ -7,6 +7,9 @@ that holds it back; and a goal held back for containing nothing of the suite's. 
 a value a step puts in its path never searched for, while a declared route's word, or a ``{name}``
 reference to a saved value, is counted as one, so a suite reads clean while saying little.
 
+And a play's scenario (§10an): what only it expects never searched for; the product's own places and
+names counted as its; and a short number searched for alone, so every log holds it.
+
 Every suite here is invented.
 """
 
@@ -14,7 +17,13 @@ from __future__ import annotations
 
 import pytest
 
-from squadops.scenarios.markers import carries_a_marker, distinctive, suite_markers
+from squadops.scenarios.markers import (
+    PlayValue,
+    carries_a_marker,
+    distinctive,
+    play_values,
+    suite_markers,
+)
 from squadops.scenarios.models import parse_suite
 
 pytestmark = [pytest.mark.domain_contracts]
@@ -190,3 +199,74 @@ def test_a_patterns_reference_ends_a_run_and_is_none():
     steps = [{"action": "visit", "path": "/varnholts/{varnholt_id}"}]
     checks = [{"check": "text", "step": 2, "pattern": "{varnholt_title}\\s+\\(Sorvane Quay\\)"}]
     assert _markers(steps, checks) == {_FILED, "(Sorvane Quay)"}
+
+
+_COUNT = "@player.PlayerGui.Basket.Count"
+
+
+def _play(**parts) -> dict:
+    return {"scenario_id": "s-1", "setup": [], "steps": [], "assertions": [], **parts}
+
+
+def _label(**expect) -> dict:
+    observe = {"kind": "gui_state", "path": _COUNT, "state": "text", "context": "client"}
+    return {"id": "a-1", "observe": observe, "expect": expect}
+
+
+def test_a_plays_scenario_is_told_by_what_it_expects_and_what_its_author_named():
+    """The rest of it, a squad's own scenario of the same screen holds too: where it looks, by which
+    property, which key it holds, how long it waits, and that something is visible."""
+    coins = {"kind": "attribute", "path": "@player", "name": "CoinsEverEarned", "context": "server"}
+    document = _play(
+        setup=[
+            {"action": "wait_until", "observe": {**_label()["observe"], "state": "visible"},
+             "expect": {"op": "equals", "value": True}, "deadline_s": 20},
+            {"action": "move_to", "point": [7319.25, 4, -88.5], "deadline_s": 30},
+        ],
+        steps=[
+            {"action": "take_reading", "name": "coins-before-the-sale", "observe": coins},
+            {"action": "hold_key", "key": "LeftShift", "seconds": 2.5},
+        ],
+        assertions=[
+            _label(op="equals", value="Ostrich ledger eighty"),
+            _label(op="equals", value="3/5"),
+            _label(op="less_than", value=73194.2586),
+            _label(**{"op": "changed_by", "from": "coins-before-the-sale", "band": [8, 12.5]}),
+        ],
+    )  # fmt: skip
+
+    assert play_values(document) == [
+        PlayValue("setup 2", numbers=("7319.25", "4", "-88.5")),
+        PlayValue("step 1", text="coins-before-the-sale"),
+        PlayValue("assertion 1", text="a-1", beside=(_COUNT,)),
+        PlayValue("assertion 1", text="Ostrich ledger eighty"),
+        PlayValue("assertion 2", text="3/5", beside=(_COUNT, "a-1")),
+        PlayValue("assertion 3", numbers=("73194.2586",)),
+        PlayValue("assertion 4", numbers=("8", "12.5"), beside=(_COUNT, "a-1")),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "alone"),
+    [(1048576, True), (10_000_000, False), (0.0000025, False), ("Pier 9", True), ("Pier", False)],
+)
+def test_a_value_that_any_log_may_hold_is_looked_for_beside_its_place(value, alone):
+    """A round number has few digits that say anything, however long it is."""
+    held = [
+        v
+        for v in play_values(_play(assertions=[_label(op="equals", value=value)]))
+        if v.text != "a-1"
+    ]
+
+    assert [v.beside for v in held] == [() if alone else (_COUNT, "a-1")]
+
+
+def test_an_argument_a_later_reader_adds_is_a_value_until_it_is_named_here():
+    """Bug caught: a new action's text left out in silence, so the sweep reads clean without it."""
+    step = {"action": "type_text", "path": _COUNT, "typed": "Quince ledger ninety"}
+
+    assert [v.text for v in play_values(_play(steps=[step]))] == ["Quince ledger ninety"]
+
+
+def test_a_short_value_with_nothing_to_stand_beside_is_left_out():
+    assert play_values(_play(setup=[{"action": "move_to", "point": [0, 5, 0]}])) == []

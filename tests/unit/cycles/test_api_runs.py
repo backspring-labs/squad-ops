@@ -7,10 +7,12 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
 from adapters.remote_execution.memory_worker_registry_store import MemoryWorkerRegistryStore
 from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.cycles.runs import router
@@ -249,6 +251,29 @@ class TestCancelRun:
             "cancelled before a worker claimed it: run run_001 of cycle cyc_001 was cancelled",
         )
         assert isinstance(next_runs, Enqueued)
+
+    def test_a_run_that_ended_is_not_cancelled_and_nothing_is_torn_down(self, client):
+        """#3767, over a registry that holds the rule. Bug caught: a cancel of a completed run
+        accepted, which rewrites how the run ended and ends the work of the cycle's next one."""
+        registry = client.app.state.cycle_registry = MemoryCycleRegistry()
+        client.app.state.workflow_tracker = tracker = AsyncMock()
+
+        async def completed():
+            await registry.create_cycle(_CYCLE)
+            await registry.create_run(_RUN)
+            await registry.update_run_status("run_001", RunStatus.RUNNING)
+            await registry.update_run_status("run_001", RunStatus.COMPLETED)
+
+        asyncio.run(completed())
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles/cyc_001/runs/run_001/cancel")
+
+        assert (resp.status_code, resp.json()["detail"]["error"]["message"]) == (
+            409,
+            "Cannot transition Run from 'completed' to 'cancelled'",
+        )
+        assert asyncio.run(registry.get_run("run_001")).status == RunStatus.COMPLETED
+        assert tracker.mock_calls == []
 
     def test_cancel_propagates_to_prefect(self, client, monkeypatch):
         """#77: cancelling a single run transitions its still-running Prefect
@@ -581,23 +606,47 @@ class TestACancelReachesTheAgentsHoldingTheRunsTasks:
             "payload": {"cycle_id": "cyc_001", "run_ids": ["run_001"]},
         }
 
-    def test_a_failed_notice_never_fails_the_cancel(self, client, monkeypatch):
-
+    @pytest.mark.parametrize("fault", ["refused", "RabbitMQ is away"])
+    async def test_a_notice_that_fails_or_waits_never_holds_the_cancel_up(
+        self, client, monkeypatch, fault
+    ):
+        """Bugs caught: a cancel that fails with its notice; one that keeps a person waiting while
+        a send waits for RabbitMQ to come back (#3788), or that waits for each agent in turn; and a
+        late notice that is cut off, so the agent works on."""
+        monkeypatch.setattr("squadops.api.routes.cycles.cancellation._NOTICES_WITHIN", 0.05)
+        back, asked, asked_together, sent = asyncio.Event(), [], [], []
         activity_port = AsyncMock()
         activity_port.list_active_activities.return_value = [
             SimpleNamespace(runtime_activity_id="a", agent_id="neo", cycle_id="cyc_001"),
             SimpleNamespace(runtime_activity_id="b", agent_id="eve", cycle_id="cyc_001"),
         ]
         activity_port.abort_activity.return_value = None
+
+        async def _publish(name, body):
+            asked.append(name)
+            await asyncio.sleep(0.01)
+            asked_together.append(len(asked))
+            if name == "eve_control" and fault == "refused":
+                raise RuntimeError("broker down")
+            if name == "eve_control":
+                await back.wait()
+            sent.append(name)
+
         queue = AsyncMock()
-        queue.publish.side_effect = lambda name, body: (
-            (_ for _ in ()).throw(RuntimeError("broker down")) if name == "eve_control" else None
-        )
+        queue.publish.side_effect = _publish
         client.app.state.activity_port = activity_port
         client.app.state.cancel_queue_port = queue
 
-        resp = client.post("/api/v1/projects/hello_squad/cycles/cyc_001/runs/run_001/cancel")
+        runtime = httpx.ASGITransport(app=client.app)
+        async with httpx.AsyncClient(transport=runtime, base_url="http://runtime") as person:
+            resp = await asyncio.wait_for(
+                person.post("/api/v1/projects/hello_squad/cycles/cyc_001/runs/run_001/cancel"), 2
+            )
+        back.set()
+        await asyncio.sleep(0.01)
 
         assert resp.status_code == 200
         assert resp.json()["status"] == "cancelled"
         assert resp.json()["agents_notified"] == 1
+        assert asked_together == [2, 2]
+        assert sent == ["neo_control"] + ["eve_control"] * (fault != "refused")

@@ -1,0 +1,24 @@
+# #3788: a send waits while the RabbitMQ client reconnects.
+checks:
+  - id: "3788-a-send-waits-for-the-reconnect"
+    what: "a send waits up to a minute for RabbitMQ to come back, and a person's cancel waits two seconds for its notices"
+    container: squadops-runtime-api
+    code: |
+      import asyncio
+      from unittest.mock import AsyncMock, MagicMock
+      from adapters.comms import rabbitmq
+      from squadops.api.routes.cycles import cancellation
+      async def main():
+          queue = rabbitmq.RabbitMQAdapter(url="amqp://nowhere")
+          queue._connection = MagicMock(is_closed=False, connected=asyncio.Event())
+          queue._ensure_connection, queue._get_queue = AsyncMock(), AsyncMock(return_value=MagicMock())
+          queue._channel = MagicMock(ready=queue._connection.connected.wait)
+          sent = queue._channel.default_exchange.publish = AsyncMock()
+          sending = asyncio.create_task(queue.publish("neo_comms", "{}"))
+          await asyncio.sleep(0.05)
+          while_away = sent.await_count
+          queue._connection.connected.set()
+          await sending
+          print(while_away, sent.await_count, rabbitmq._RECONNECT_WAIT, cancellation._NOTICES_WITHIN)
+      asyncio.run(main())
+    expect: "0 1 60.0 2.0"

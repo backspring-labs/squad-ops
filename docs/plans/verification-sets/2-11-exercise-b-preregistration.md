@@ -179,7 +179,8 @@ next attempt says what changed.
 3. **The rehearsal,** before the attempt.
 4. **The scripts of §4's first interruption and of the chat turns,** armed before the window. Both are written, and are
    tried in the rehearsal.
-5. **The opening checks:** the box quiet, the engine loaded, the product's baseline accepted.
+5. **The opening checks:** the box quiet, the engine loaded, every squad agent `online` in `GET /health/agents` (it
+   takes tasks), the product's baseline accepted.
 
 ## 7. What the owner is asked to adopt with this file
 
