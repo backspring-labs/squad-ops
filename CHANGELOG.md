@@ -294,6 +294,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A test run in a second worktree tests that worktree's code throughout.** The test's own process did, and a Python it
+  started took `squadops` from the checkout that the package is installed from. So such a test passed or failed for another
+  revision's code. `tests/conftest.py` now puts its own checkout first for both.
 - **An agent that takes no tasks says so** (#3786). One that RabbitMQ no longer let in kept its container `healthy` and read
   `online`, and nothing took the tasks it was sent. An agent now asks RabbitMQ at each heartbeat whether its own queue
   has a consumer. After a minute without one, `GET /health/agents` reads it `degraded`, and its container turns
