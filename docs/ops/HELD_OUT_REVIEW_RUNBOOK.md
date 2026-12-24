@@ -249,8 +249,9 @@ squadops login -u <account>
 python scripts/dev/heldout_refusals.py --project <project> --digest <digest> --evaluation <evaluation_id> --operation <operation_id> --campaign <campaign_id> --out <answers>
 ```
 
-It exits 1 when something wasn't refused, and names it under `not_refused`. A trial has no Campaign, so `--campaign` is left
-out. For the reviewing account, add `--as-reviewer`: what that one has to be refused is the owner's. The custodian then
+It exits 1 when something wasn't refused, and names it under `not_refused`. An agent is answered 404 for the play's request,
+which doesn't tell it that the play exists. A wrong id reads the same, so take it from the first command. A trial has no
+Campaign, so `--campaign` is left out. For the reviewing account, add `--as-reviewer`: what that one has to be refused is the owner's. The custodian then
 searches the folder of answers, where `found` and `not_searched` both have to be empty:
 
 ```bash
