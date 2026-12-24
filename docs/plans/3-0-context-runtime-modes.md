@@ -163,7 +163,7 @@ Ended leases and activities stay as rows. No table holds a mode's history, a dut
 **This depends on:**
 - Postgres. Without a pool there is no coordinator, scheduler or guard (`scheduler_bootstrap.py:58–59, 109–111`; `main.py:667–703`).
 - One runtime API process. There is no leader election (`scheduler_bootstrap.py:24–29`; `docker-compose.yml:270–272`).
-- Heartbeats, every 30 s and stale after 90 s (`src/squadops/agents/readiness.py:29`; `schema.py:1022–1024`). RabbitMQ and the model engine, for any work an agent does.
+- Heartbeats, every 30 s and stale after 90 s (`src/squadops/agents/readiness.py:29`; `schema.py:1022–1024`). RabbitMQ and the model engine, for any work an agent does. A restart keeps what waits in RabbitMQ. A container that is made again, for a new password or image, starts empty (#3781).
 
 **What depends on it:**
 - Every run's admission and release, Campaigns' runs included (`run_admission.py:137–198`; SIP-0109 §12).
