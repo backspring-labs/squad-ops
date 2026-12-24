@@ -17,6 +17,7 @@ from squadops.remote_execution.workers import (
     AttemptOutcome,
     FenceRefusal,
     OperationState,
+    RevisionRefusal,
     StatusReason,
     StopReason,
 )
@@ -30,7 +31,7 @@ _SQL = [path.read_text() for path in sorted(_MIGRATIONS.glob("23??_remote_*.sql"
 def _check_values(column: str) -> set[str]:
     declared = []
     for sql in _SQL:
-        found = re.findall(rf"CHECK \({column} IN \(([^)]*)\)\)", sql)
+        found = re.findall(rf"CHECK \({re.escape(column)} IN \(([^)]*)\)\)", sql)
         assert len(found) <= 1, f"{column}: {len(found)} CHECK lists in one migration"
         declared.extend(found)
     assert declared, f"{column}: 0 CHECK lists, and a migration declares each column's"
@@ -45,9 +46,11 @@ def _check_values(column: str) -> set[str]:
         ("outcome", {member.value for member in AttemptOutcome}),
         ("refusal", {member.value for member in FenceRefusal}),
         ("owner_key", set(OWNER_KEYS)),
-        # R5.62 (2304): what a worker says beside its status, and why it is stopping.
+        # R5.62 (2304, 2305): what a worker says beside its status, and why it is stopping.
         ("status_reason", {member.value for member in StatusReason}),
         ("stopping", {member.value for member in StopReason}),
+        # R5.64 (2305): why a worker's launcher doesn't run a revision.
+        ("refused_revision->>'reason'", {member.value for member in RevisionRefusal}),
     ],
     ids=[
         "runtime_status",
@@ -57,6 +60,7 @@ def _check_values(column: str) -> set[str]:
         "owner_key",
         "status_reason",
         "stopping",
+        "refused_revision",
     ],
 )
 def test_each_check_list_is_its_vocabulary(column, vocabulary):

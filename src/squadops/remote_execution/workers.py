@@ -97,6 +97,9 @@ class StatusReason(StrEnum):
     #: The worker's last reset of the tool failed. It is tried again at the next claim, which is
     #: answered ``not_executed`` when it fails again.
     TOOL_NOT_RESET = "tool_not_reset"
+    #: The clock is outside the window in which the worker's owner lends its machine (R5.64).
+    #: The tool isn't asked, and the worker takes no work.
+    OUTSIDE_WINDOW = "outside_window"
 
 
 class StopReason(StrEnum):
@@ -106,6 +109,53 @@ class StopReason(StrEnum):
     DRAINED = "drained"
     #: It was told to stop at once. A claim it held is abandoned, and its lease runs out.
     SIGNAL = "signal"
+
+
+class RevisionRefusal(StrEnum):
+    """Why the worker's launcher doesn't run a revision it was given (SIP-0117 R5.64)."""
+
+    #: The commit isn't on the repository's main.
+    NOT_ON_MAIN = "not_on_main"
+    #: It couldn't be made ready to run. The worker that was running serves on.
+    FAILED_TO_PREPARE = "failed_to_prepare"
+    #: Its worker didn't come to serve, and the revision before it was put back.
+    FAILED_TO_START = "failed_to_start"
+
+
+#: The step at which each refusal happened, by a closed list. The host's log has the rest: what
+#: a build or a worker printed can hold a path or a setting, so it stays on the host.
+REFUSAL_STEPS: Mapping[RevisionRefusal, tuple[str, ...]] = {
+    RevisionRefusal.NOT_ON_MAIN: (),
+    RevisionRefusal.FAILED_TO_PREPARE: (
+        "fetch",
+        "drain_unknown",
+        "source",
+        "environment",
+        "settings",
+    ),
+    RevisionRefusal.FAILED_TO_START: ("exited", "not_registered"),
+}
+
+
+@dataclass(frozen=True)
+class RefusedRevision:
+    """A revision the worker's launcher was given and doesn't run (SIP-0117 R5.64). The launcher
+    holds no credential, so the worker it runs says this for it, in its next heartbeat."""
+
+    commit: str
+    #: A ``RevisionRefusal``'s value, and one of its ``REFUSAL_STEPS`` or ``None`` where it has
+    #: none. Plain words, because a session keeps them as they were said (``WorkerSession``).
+    reason: str
+    step: str | None
+    refused_at: datetime
+
+    def to_document(self) -> dict[str, str | None]:
+        return {
+            "commit": self.commit,
+            "reason": self.reason,
+            "step": self.step,
+            "refused_at": self.refused_at.isoformat(),
+        }
 
 
 class UnreachableKind(StrEnum):
@@ -167,6 +217,8 @@ class WorkerReport:
     gap: ConnectionGap | None = None
     #: Set on a worker's last heartbeat alone.
     stopping: StopReason | None = None
+    #: The revision the worker's launcher last refused, until a heartbeat has said it (R5.64).
+    refused_revision: RefusedRevision | None = None
 
 
 @dataclass(frozen=True)
@@ -227,6 +279,9 @@ class WorkerSession:
     #: was lost.
     stopping: str | None = None
     stopping_reported_at: datetime | None = None
+    #: The last revision its launcher refused, and when the runtime received that (R5.64).
+    refused_revision: RefusedRevision | None = None
+    refused_revision_reported_at: datetime | None = None
 
     def serves(self, provider: str, operation: str) -> bool:
         return ServedOperation(provider, operation) in self.operations

@@ -79,6 +79,15 @@ class ConnectionGapDTO(_Strict):
     last_error: str
 
 
+class RefusedRevisionDTO(_Strict):
+    """A revision the worker's launcher was given and doesn't run (R5.64)."""
+
+    commit: str
+    reason: str
+    step: str | None = None
+    refused_at: datetime
+
+
 class HeartbeatRequest(_Strict):
     runtime_status: str
     #: The claim the worker holds, to renew its lease. Absent when it holds none.
@@ -89,6 +98,8 @@ class HeartbeatRequest(_Strict):
     gap: ConnectionGapDTO | None = None
     #: Why the worker is stopping. Its last heartbeat alone carries it.
     stopping: str | None = None
+    #: Carried by the first heartbeat after the worker's launcher refused a revision (R5.64).
+    refused_revision: RefusedRevisionDTO | None = None
 
 
 class LeaseDTO(BaseModel):
@@ -302,6 +313,18 @@ class StopReading(BaseModel):
     reported_at: datetime
 
 
+class RefusedRevisionReading(BaseModel):
+    """The last revision the worker's launcher was given and doesn't run (R5.64): why, and at
+    which step, each from a closed list. The worker's host has the log."""
+
+    commit: str
+    reason: str
+    step: str | None
+    refused_at: datetime
+    #: When the runtime received it.
+    reported_at: datetime
+
+
 class WorkerReadingResponse(BaseModel):
     """One live session as an operator reads it (#3047)."""
 
@@ -325,5 +348,6 @@ class WorkerReadingResponse(BaseModel):
     revision: str | None
     last_gap: ConnectionGapReading | None
     stopping: StopReading | None
+    refused_revision: RefusedRevisionReading | None
     held: list[HeldOperationDTO]
     recent_refusals: list[RefusedResultDTO]

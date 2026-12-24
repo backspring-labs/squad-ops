@@ -29,6 +29,7 @@ from squadops.api.worker_schemas import (
     HeartbeatRequest,
     HeartbeatResponse,
     LeaseDTO,
+    RefusedRevisionDTO,
     ResultRequest,
     ResultResponse,
     WorkerRegistrationRequest,
@@ -45,6 +46,7 @@ from squadops.remote_execution.wire import (
 )
 from squadops.remote_execution.workers import (
     Fence,
+    RefusedRevision,
     ServedOperation,
     UnknownSession,
     WorkerRegistration,
@@ -86,6 +88,12 @@ def _gap(body: ConnectionGapDTO | None) -> leasing.GapSaid | None:
     return leasing.GapSaid(
         body.first_failure_at, body.last_failure_at, body.failures, body.last_error
     )
+
+
+def _refused_revision(body: RefusedRevisionDTO | None) -> RefusedRevision | None:
+    if body is None:
+        return None
+    return RefusedRevision(body.commit, body.reason, body.step, body.refused_at)
 
 
 @router.post("/sessions", status_code=201)
@@ -143,7 +151,11 @@ async def heartbeat(request: Request, session_id: str, body: HeartbeatRequest) -
         ) from None
     try:
         said = leasing.worker_report(
-            reported, reason=body.status_reason, stopping=body.stopping, gap=_gap(body.gap)
+            reported,
+            reason=body.status_reason,
+            stopping=body.stopping,
+            gap=_gap(body.gap),
+            refused_revision=_refused_revision(body.refused_revision),
         )
     except leasing.ReportInvalid as e:
         raise http_error(

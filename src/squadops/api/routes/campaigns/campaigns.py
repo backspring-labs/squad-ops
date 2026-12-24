@@ -1192,6 +1192,7 @@ async def resume_campaign(
         role,
         expected_state=CampaignState.PAUSED,
     )
+    transition = dataclasses.replace(transition, judged_through=log[-1].seq if log else 0)
     return _result(
         await apply_control(request, campaign_id, _as_judged(transition, log, delegated), identity)
     )
