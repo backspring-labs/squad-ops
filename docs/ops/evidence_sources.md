@@ -29,6 +29,7 @@ there reaches neither.
 | Which skills was the squad given, word for word? | the cycle's record, and its artifacts | 2 |
 | What did an agent emit, parse and decide, line by line? | the agent's container log | 3 |
 | What did the runtime decide between tasks? | the runtime API's container log | 3 |
+| What did a command of the product's own print, when no artifact holds it? | the sandbox's journal | 3 |
 | What did a play return, and which worker ran it? | the cycle's remote operations | 2 |
 | What happened on the worker's host? | the worker's own log | 3 |
 | Which identity asked for something it may not have? | the security audit | 3 |
@@ -85,6 +86,7 @@ token also carries a role that implements is refused, and so is one that acted i
 | An agent's container log: emission shape and parse, typed checks, self-evaluation, the suite line, an applied fault | the container, until the next rebuild | `docker logs squadops-<role>` on the box |
 | The runtime API's container log: repair targets, refunds, patch verification, retries | the container, until the next rebuild | `docker logs squadops-runtime-api` on the box |
 | Each container's log for one cycle's window, kept past a rebuild | `var/campaigns/<campaign>/logs/<cycle>/` | `scripts/dev/campaign_log_archive.py` writes it; a shell reads it |
+| Each command the sandbox ran for a product with its own repository: its exit code, its findings and the end of its output. On 2026-12-23, 17 of 40 failed commands' output was in no other record | the sandbox's folder, `cycles/<workspace>/evidence/operations.jsonl`. A workspace's name holds its run's id. It is under `/tmp`, so a restart of the box empties it, and the system removes what is 30 days old | from a shell on the box: `docker exec squadops-sandbox-service sh -c 'cat "$SQUADOPS__SANDBOX__WORKSPACE_ROOT"/*<run>*/evidence/operations.jsonl'`. The folder itself is closed to every account but the service's (#3757) |
 | The worker's own log | the worker's host | `STUDIO_WORKER_RUNBOOK.md` |
 | The security audit: each token accepted or rejected, and each caller refused for what it may not do (`auth.access_denied`: who, the method and path, and the missing scope or the refusal's code) | `data/audit/runtime-api.jsonl` on the box | a shell reads it, one JSON record a line |
 | The prompt a model was given | the LLM observability service, on the box | its own API and keys. It shows a prompt cut at 10,000 characters, and a longer one is kept whole in the generation's metadata: `scripts/dev/read_full_prompt.py <generation_id>` prints it |
@@ -116,6 +118,7 @@ gate, and is decided there before a route is added.
 |---|---|---|
 | Container and agent logs | a route that serves a cycle's archived log window, to a scope no implementing identity holds | the gate |
 | The records under `var/` | no route. They leave the box with a line's Release. A recovery diagnostic or a lease proof takes a shell on the box to make, so whoever has one to read has that shell | nothing |
+| The sandbox's journal | no route: what decided a run is in its artifacts | nothing |
 | A play no cycle owns | no route: some are held out | nothing |
 | Prompts | proposed: a route that serves the ones SquadOps keeps itself, under `cycles:read` (`docs/plans/verification-sets/2-11-exercise-d-preregistration.md` §8, choice 2). Until then a diagnosis names the service and the observation's id | the owner's decision on who may read them |
 | Task logs | no route: the workflow server has its own interface on the box. The page a diagnosis cites names the service and the task-run id | nothing |

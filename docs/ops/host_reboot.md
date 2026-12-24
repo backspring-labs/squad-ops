@@ -47,7 +47,7 @@ which is what keeps the fallback engine down beside the serving one.
 | Anything started from a shell: a verification-set driver, a merge waiter, a capture | whoever started it | start it again; the driver re-attaches to its set (`docs/plans/verification-sets/README.md`) |
 | The remote-execution worker's session, when the worker's host stayed up | the worker's host | `STUDIO_WORKER_RUNBOOK.md`; #3533 |
 | A CLI login older than the realm's session limit | the person or client | `squadops login`; a client with its own secret takes a new token by itself |
-| Files under `/tmp` | nobody | they are gone; nothing the deploy needs lives there |
+| Files under `/tmp` | nobody | they are gone, and the deploy needs none of them. The sandbox makes its folder there again, but its journal of what each command printed goes with them: read what a diagnosis still needs first (`evidence_sources.md` §3) |
 
 ## 4. What is read to call the deploy healthy
 

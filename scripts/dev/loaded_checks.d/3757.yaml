@@ -1,0 +1,9 @@
+# #3757: no other account on the host can enter the folder an evaluated application saves in.
+checks:
+  - id: "3757-the-sandboxs-folder-is-closed"
+    what: the running sandbox's working folder can be entered by its own account alone (#3757)
+    container: squadops-sandbox-service
+    code: |
+      import os, stat
+      print(oct(stat.S_IMODE(os.stat(os.environ["SQUADOPS__SANDBOX__WORKSPACE_ROOT"]).st_mode)))
+    expect: "0o700"

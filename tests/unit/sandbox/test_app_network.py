@@ -11,7 +11,9 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from squadops.campaigns.evaluator_trees import FileTree
 from squadops.sandbox.main import build_app
+from squadops.scenarios.runner import DeclaredStart
 from squadops.tools.exceptions import ToolContainerError
 from tests.unit.sandbox.test_container_backend_runtime import RuntimeFakeContainer
 
@@ -78,18 +80,8 @@ def test_compose_puts_the_service_on_an_internal_network_named_as_it_reads_it():
     assert service_env["SQUADOPS__SANDBOX__APP_NETWORK"] == network["name"]
 
 
-def test_the_env_reaches_the_scenario_runners_app_through_the_services_root(service_env):
-    """The runner's wiring (the MacBook lane's review of #2460): entered at ``build_app`` with
-    the env compose writes, through the service's evaluation route. Bug caught: the factory
-    building the runner without the network, so the app holding the evaluation secrets still
-    publishes to loopback on a network with egress."""
-    from squadops.campaigns.evaluator_trees import FileTree
-    from squadops.scenarios.runner import DeclaredStart
-
-    service_env.setenv("SQUADOPS__SANDBOX__APP_NETWORK", "squadops-sandbox-apps")
-    container = RuntimeFakeContainer(detach_error=ToolContainerError("stop here"))
-    service_env.setattr("adapters.sandbox.factory.DockerAdapter", lambda: container)
-    client = TestClient(build_app())
+def _evaluate(client: TestClient) -> None:
+    """One evaluation of a product that declares its start, through the service's route."""
     tree = {"app.py": "print('app')\n"}
     declared = DeclaredStart(
         start=("python3", "app.py"),
@@ -98,7 +90,6 @@ def test_the_env_reaches_the_scenario_runners_app_through_the_services_root(serv
         ready_path="/healthz",
         ready_timeout_seconds=1.0,
     )
-
     client.post(
         "/api/v1/evaluations",
         json={
@@ -112,5 +103,46 @@ def test_the_env_reaches_the_scenario_runners_app_through_the_services_root(serv
         headers={"Authorization": "Bearer t"},
     )
 
+
+def test_the_env_reaches_the_scenario_runners_app_through_the_services_root(service_env):
+    """The runner's wiring (the MacBook lane's review of #2460): entered at ``build_app`` with
+    the env compose writes, through the service's evaluation route. Bug caught: the factory
+    building the runner without the network, so the app holding the evaluation secrets still
+    publishes to loopback on a network with egress."""
+    service_env.setenv("SQUADOPS__SANDBOX__APP_NETWORK", "squadops-sandbox-apps")
+    container = RuntimeFakeContainer(detach_error=ToolContainerError("stop here"))
+    service_env.setattr("adapters.sandbox.factory.DockerAdapter", lambda: container)
+
+    _evaluate(TestClient(build_app()))
+
     [spec] = container.specs
     assert (spec.network, spec.publish_ports) == ("squadops-sandbox-apps", ())
+
+
+@pytest.mark.parametrize("before", [None, 0o755], ids=["a-new-folder", "one-made-open"])
+def test_no_other_account_can_enter_the_folder_an_evaluated_application_saves_in(
+    service_env, tmp_path, before
+):
+    """#3757. The application runs in a copy under this folder, so what a held-out scenario's steps
+    make it save is there while it runs. Bug caught: the folder left open to every account on the
+    host, or closed only where the service makes it anew, while the deploy's is there already."""
+    root = tmp_path / "squadops-sandbox" / "cycles"
+    if before is not None:
+        root.mkdir(parents=True)
+        root.chmod(before)
+    service_env.setenv("SQUADOPS__SANDBOX__WORKSPACE_ROOT", str(root))
+    service_env.setenv("SQUADOPS__SANDBOX__APP_NETWORK", "squadops-sandbox-apps")
+    modes = []
+
+    class Starts(RuntimeFakeContainer):
+        async def run_detached(self, spec):
+            copy = Path(spec.volumes[0][0])
+            modes.append((copy.is_relative_to(root), oct(root.stat().st_mode & 0o777)))
+            return await super().run_detached(spec)
+
+    container = Starts(detach_error=ToolContainerError("stop here"))
+    service_env.setattr("adapters.sandbox.factory.DockerAdapter", lambda: container)
+
+    _evaluate(TestClient(build_app()))
+
+    assert modes == [(True, "0o700")]
