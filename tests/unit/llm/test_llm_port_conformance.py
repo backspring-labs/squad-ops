@@ -23,13 +23,15 @@ import httpx
 import pytest
 
 from squadops.llm.exceptions import (
+    LLMCallCutError,
     LLMConnectionError,
     LLMModelNotFoundError,
     LLMTimeoutError,
+    LLMUnreachableError,
 )
 from squadops.llm.models import ChatMessage, LLMRequest, ModelInfo, ReasoningLevel
 from squadops.ports.llm.provider import LLMCapability
-from tests.unit.llm.conformance import ADAPTER_CASES, raises, status, wire
+from tests.unit.llm.conformance import ADAPTER_CASES, cut_in_the_middle, raises, status, wire
 
 # A wall-clock-derived rate is machine-dependent, so it is bounded rather than
 # pinned. The window is wide because the defect it guards against — a duration
@@ -332,6 +334,15 @@ class TestErrorTranslation:
         with wire(wire_failure), pytest.raises(expected):
             async for _ in case.build().chat_stream(_messages()):
                 pass
+
+    async def test_a_cycles_call_tells_an_absent_server_from_one_that_went_away(self, case):
+        """#3799: a cycle waits out an absent server, and asks again once for a call the server
+        had. Bug caught: an adapter that names both alike, or leaks the transport's own error, ends
+        the run as the squad's failure when its server restarts."""
+        with wire(raises(httpx.ConnectError("refused"))), pytest.raises(LLMUnreachableError):
+            await case.build().chat_stream_with_usage(_messages())
+        with wire(cut_in_the_middle(case.ok)), pytest.raises(LLMCallCutError):
+            await case.build().chat_stream_with_usage(_messages())
 
 
 class TestCapabilityHonesty:
