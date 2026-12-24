@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The Campaign's answer carries the proposal at its increment gate** (#3801, SIP-0109 §24fm).
+  `GET /api/v1/campaigns/{id}` answers one more top-level key, `proposal`: the binding of the proposal last submitted,
+  the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares. An approval sends those
+  ids back as `accepted_gaps`. They were readable only in the run's `change_request.yaml`, so a client with no YAML
+  reader couldn't approve a proposal that declares a gap. `squadops campaigns show` prints them too.
 - **Two scripts for a long window with nobody there** (#3540).
   - `campaign_recovery_diagnostics.py next:<project> restart-squad:<from>-<to>` is armed before its Campaign exists. It
     restarts the runtime and the squad's agents at once, while a run is going, at a moment drawn between two hours of the

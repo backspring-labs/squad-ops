@@ -169,6 +169,7 @@ def show_campaign(ctx: typer.Context, campaign_id: str = typer.Argument(...)):
                 **data,
                 "objective": json.dumps(data["objective"]),
                 "policy": json.dumps(data["policy"]),
+                "proposal": _submitted(data),
                 "definition": (
                     f"{recorded['path']} (sha256 {recorded['sha256']})"
                     if recorded
@@ -177,6 +178,23 @@ def show_campaign(ctx: typer.Context, campaign_id: str = typer.Argument(...)):
             },
             quiet=quiet,
         )
+
+
+def _submitted(campaign: dict) -> str:
+    """The proposal last submitted to the increment gate, with the ids an approval accepts by
+    name (SIP-0109 §24ek, §24fm): what ``runs gate --accept-gap`` takes. A runtime built before
+    §24fm answers without it, and that is said: it isn't read as a Campaign with no proposal."""
+    if "proposal" not in campaign:
+        return "not answered: this runtime was built before SIP-0109 §24fm"
+    proposal = campaign["proposal"]
+    if proposal is None:
+        return "none submitted"
+    binding = proposal["binding"]
+    gaps = ", ".join(proposal["gaps"]) if proposal["gaps"] else "none"
+    return (
+        f"{binding['proposal_id']} v{binding['version']}, from run {proposal['run_id']} of "
+        f"cycle {proposal['cycle_id']}; declares gaps: {gaps}"
+    )
 
 
 @app.command("log")

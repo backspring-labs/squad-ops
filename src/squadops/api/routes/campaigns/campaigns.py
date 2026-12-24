@@ -60,11 +60,13 @@ from squadops.api.campaign_schemas import (
     ResumeRequest,
     ReviewPushRequest,
     ReviewPushResponse,
+    SubmittedProposalDTO,
     WorkClassDTO,
 )
 from squadops.api.cycle_schemas import (
     CampaignAssessmentsResponse,
     ContributionResponse,
+    ProposalBindingDTO,
     ResultStandingResponse,
 )
 from squadops.api.errors import error_body, http_error
@@ -1595,6 +1597,21 @@ def _campaign(c: Campaign) -> CampaignResponse:
                 commit=c.accepted.commit,
             )
             if c.accepted
+            else None
+        ),
+        proposal=(
+            SubmittedProposalDTO(
+                binding=ProposalBindingDTO(
+                    proposal_id=c.proposal.binding.proposal_id,
+                    version=c.proposal.binding.version,
+                    content_hash=c.proposal.binding.content_hash,
+                    baseline_tree=c.proposal.binding.baseline_tree,
+                ),
+                cycle_id=c.proposal.cycle_id,
+                run_id=c.proposal.run_id,
+                gaps=list(c.proposal.gaps),
+            )
+            if c.proposal
             else None
         ),
     )
