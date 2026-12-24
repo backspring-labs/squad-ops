@@ -24,11 +24,31 @@ class ServedOperationDTO(_Strict):
     operation: str
 
 
+class WorkerWindowDTO(_Strict):
+    """When a worker's owner lends its machine (SIP-0117 R5.62): the four settings as written,
+    and whether the worker applies them, as it reads its own declaration."""
+
+    #: ISO 8601 with a UTC offset, as written. ``None`` where nothing is written.
+    start: str | None
+    end: str | None
+    #: Daily hours inside the span, ``HH:MM-HH:MM`` in the start's UTC offset.
+    daily: str | None
+    #: Seconds without input before the tool may take the machine's front.
+    idle_threshold_s: str | None
+    #: ``yes``, or what is wrong with the declaration: ``not_dedicated``, ``window_unreadable``
+    #: or ``threshold_too_low``.
+    applied: str
+
+
 class WorkerRegistrationRequest(_Strict):
     worker_id: str
     platform: str
     tool_versions: dict[str, str]
     operations: list[ServedOperationDTO]
+    #: Absent from a tool that declares no window, and from a worker built before R5.62.
+    window: WorkerWindowDTO | None = None
+    #: The full commit the worker runs from. Absent when whatever started it stated none.
+    revision: str | None = None
 
 
 class WorkerSessionResponse(BaseModel):
@@ -48,10 +68,27 @@ class FenceDTO(_Strict):
     lease_id: str
 
 
+class ConnectionGapDTO(_Strict):
+    """The calls that got no answer since the runtime last answered this worker (R5.62)."""
+
+    first_failure_at: datetime
+    last_failure_at: datetime
+    failures: int
+    #: What didn't answer last: the runtime or the identity provider, and whether it gave no
+    #: answer or a server error. Never the error's text.
+    last_error: str
+
+
 class HeartbeatRequest(_Strict):
     runtime_status: str
     #: The claim the worker holds, to renew its lease. Absent when it holds none.
     fence: FenceDTO | None = None
+    #: Why the status isn't simply ready, from a closed list (R5.62). Absent when it is.
+    status_reason: str | None = None
+    #: Carried by the first heartbeat that gets through after calls that didn't.
+    gap: ConnectionGapDTO | None = None
+    #: Why the worker is stopping. Its last heartbeat alone carries it.
+    stopping: str | None = None
 
 
 class LeaseDTO(BaseModel):
@@ -236,6 +273,35 @@ class RefusedResultDTO(BaseModel):
     received_at: datetime
 
 
+class WorkerWindowReading(BaseModel):
+    """The window a worker registered (R5.62): its settings as written, and whether the worker
+    applies them. A window that covers a run means nothing where ``applied`` isn't ``yes``."""
+
+    start: str | None
+    end: str | None
+    daily: str | None
+    idle_threshold_s: str | None
+    applied: str
+
+
+class ConnectionGapReading(BaseModel):
+    """The last stretch in which the worker's calls got no answer, as it counted them (R5.62)."""
+
+    first_failure_at: datetime
+    last_failure_at: datetime
+    failures: int
+    last_error: str
+    #: When the runtime received it.
+    reported_at: datetime
+
+
+class StopReading(BaseModel):
+    """The worker said it was stopping (R5.62): a silence after this is a stop, not a loss."""
+
+    reason: str
+    reported_at: datetime
+
+
 class WorkerReadingResponse(BaseModel):
     """One live session as an operator reads it (#3047)."""
 
@@ -246,9 +312,18 @@ class WorkerReadingResponse(BaseModel):
     health: str
     #: What it last reported, whether or not it is still heard from.
     reported_status: str
+    #: Why the reported status isn't simply ready, from a closed list, or ``None`` (R5.62).
+    status_reason: str | None
     registered_at: datetime
     last_heartbeat_at: datetime
     tool_versions: dict[str, str]
     operations: list[ServedOperationDTO]
+    #: When it accepts work that takes its machine, or ``None`` for a tool with no window and
+    #: for a worker built before R5.62.
+    window: WorkerWindowReading | None
+    #: The full commit it runs from, or ``None`` when it stated none.
+    revision: str | None
+    last_gap: ConnectionGapReading | None
+    stopping: StopReading | None
     held: list[HeldOperationDTO]
     recent_refusals: list[RefusedResultDTO]

@@ -14,6 +14,9 @@ What bugs would these catch?
 
 from __future__ import annotations
 
+import asyncio
+from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -24,6 +27,7 @@ from squadops.cli.client import CLIError
 from squadops.cli.main import app
 from squadops.remote_execution import leasing
 from squadops.remote_execution.wire import result_to_wire
+from squadops.remote_execution.workers import ConnectionGap, WorkerWindow
 from tests.unit.api.worker_world import World, identity
 from tests.unit.remote_execution.registry_contract import passing
 
@@ -150,3 +154,172 @@ def test_the_place_a_worker_holds_is_shown_on_its_own_line_never_as_a_tools_vers
     }
     assert lines["place"] == (holds or "-")
     assert "place" not in lines["tool versions"]
+
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+WINDOW = {
+    "start": "2026-12-24T09:00:00-05:00",
+    "end": "2026-12-31T17:00:00-05:00",
+    "daily": "09:00-17:00",
+    "idle_threshold_s": "300",
+    "applied": "yes",
+}
+
+
+def _shown(w: World) -> dict[str, str]:
+    """``workers show macbook``, as its labelled values. Tab-separated: the console wraps a
+    long value at its width."""
+    shown = _cli(w, "-q", "workers", "show", "macbook")
+    assert shown.exit_code == 0, shown.output
+    return dict(line.split("\t", 1) for line in shown.output.splitlines() if "\t" in line)
+
+
+def test_an_operator_reads_why_a_worker_isnt_ready_and_that_it_stopped():
+    """R5.62, through the routes and the CLI an operator reads. Bug caught: a worker that said
+    it was stopping shown as one that lost its connection; a gap or a reason the runtime holds
+    and no command prints; or a window shown without whether the worker applies it."""
+    from tests.unit.api.worker_world import REGISTRATION
+
+    w = World()
+    w.tokens["operator"] = identity(Role.OPERATOR)
+    session = w.client.post(
+        "/api/v1/workers/sessions", json={**REGISTRATION, "window": WINDOW, "revision": COMMIT}
+    ).json()["session_id"]
+    beats = f"/api/v1/workers/sessions/{session}/heartbeats"
+    w.clock.advance(15)
+    not_ready = w.client.post(
+        beats,
+        json={
+            "runtime_status": "offline",
+            "status_reason": "tool_not_ready",
+            "gap": {
+                "first_failure_at": "2026-11-10T14:58:00Z",
+                "last_failure_at": "2026-11-10T14:59:30Z",
+                "failures": 4,
+                "last_error": "identity_provider_no_answer",
+            },
+        },
+    )
+    listed_not_ready = _cli(w, "-q", "workers", "list")
+    shown_not_ready = _shown(w)
+    w.clock.advance(15)
+    stopped = w.client.post(beats, json={"runtime_status": "offline", "stopping": "drained"})
+    listed_stopped = _cli(w, "-q", "workers", "list")
+    shown_stopped = _shown(w)
+
+    assert (not_ready.status_code, stopped.status_code) == (200, 200), not_ready.text
+    assert listed_not_ready.output.split("\t")[1] == "offline (tool_not_ready)"
+    assert shown_not_ready["health"] == "offline (tool_not_ready)"
+    assert shown_not_ready["stopping"] == "-"
+    assert shown_not_ready["window"] == (
+        "applied: from 2026-12-24T09:00:00-05:00, to 2026-12-31T17:00:00-05:00, "
+        "daily 09:00-17:00, idle threshold (s) 300"
+    )
+    assert shown_not_ready["revision"] == COMMIT
+    assert shown_not_ready["last gap"] == (
+        "4 calls unanswered from 2026-11-10T14:58:00Z to 2026-11-10T14:59:30Z "
+        "(last: identity_provider_no_answer), reported 2026-11-10T15:00:15Z"
+    )
+    assert listed_stopped.output.split("\t")[1] == "offline (stopping: drained)"
+    assert shown_stopped["health"] == "offline"
+    assert shown_stopped["stopping"] == "drained, said at 2026-11-10T15:00:30Z"
+    assert shown_stopped["last gap"] == shown_not_ready["last gap"]
+
+
+def test_a_session_a_later_version_wrote_is_shown_with_its_words_as_stored():
+    """R5.62's way back: a deploy's rollback leaves the sessions a later revision wrote. Bug
+    caught: the reading or the CLI holding a session's word to this version's lists, so an
+    operator's first look at the worker after a rollback is an error."""
+    w = World()
+    w.tokens["operator"] = identity(Role.OPERATOR)
+    session_id = w.register("macbook")
+
+    async def as_a_later_version_left_it() -> None:
+        async with w.store.exclusive() as tx:
+            session = await tx.session(session_id)
+            await tx.save_session(
+                replace(
+                    session,
+                    window=WorkerWindow(None, None, None, None, "a_later_refusal"),
+                    status_reason="a_later_reason",
+                    last_gap=ConnectionGap(
+                        w.clock() - timedelta(minutes=2), w.clock(), 2, "a_later_kind"
+                    ),
+                    last_gap_reported_at=w.clock(),
+                    stopping="a_later_stop",
+                    stopping_reported_at=w.clock(),
+                )
+            )
+
+    asyncio.run(as_a_later_version_left_it())
+
+    body = w.client.get(
+        "/api/v1/workers/macbook", headers={"Authorization": "Bearer operator"}
+    ).json()
+    listed = _cli(w, "-q", "workers", "list")
+    shown = _shown(w)
+
+    assert (
+        body["health"],
+        body["status_reason"],
+        body["stopping"]["reason"],
+        body["last_gap"]["last_error"],
+        body["window"]["applied"],
+    ) == ("offline", "a_later_reason", "a_later_stop", "a_later_kind", "a_later_refusal")
+    assert listed.output.split("\t")[1] == "offline (stopping: a_later_stop)"
+    assert shown["stopping"] == "a_later_stop, said at 2026-11-10T15:00:00Z"
+    assert shown["window"] == "not applied (a_later_refusal): nothing written"
+    assert shown["last gap"] == (
+        "2 calls unanswered from 2026-11-10T14:58:00Z to 2026-11-10T15:00:00Z "
+        "(last: a_later_kind), reported 2026-11-10T15:00:00Z"
+    )
+
+
+@pytest.mark.parametrize(
+    ("registered", "window", "revision"),
+    [
+        ({}, "-", "not stated"),
+        (
+            {
+                "window": {
+                    "start": None,
+                    "end": None,
+                    "daily": None,
+                    "idle_threshold_s": None,
+                    "applied": "not_dedicated",
+                }
+            },
+            "not applied (not_dedicated): nothing written",
+            "not stated",
+        ),
+        (
+            {"window": {**WINDOW, "idle_threshold_s": "20", "applied": "threshold_too_low"}},
+            "not applied (threshold_too_low): from 2026-12-24T09:00:00-05:00, to "
+            "2026-12-31T17:00:00-05:00, daily 09:00-17:00, idle threshold (s) 20",
+            "not stated",
+        ),
+    ],
+    ids=["a-worker-built-before-the-report", "nothing-written", "a-threshold-under-the-floor"],
+)
+def test_a_window_the_worker_doesnt_apply_is_never_shown_as_one_it_does(
+    registered, window, revision
+):
+    """R5.62's first addition. Bug caught: a window that covers a run shown beside a worker
+    that refuses every play for its declaration, which is how a run was planned against a
+    window that meant nothing; or a worker built before the report failing the reading."""
+    from tests.unit.api.worker_world import REGISTRATION
+
+    w = World()
+    w.tokens["operator"] = identity(Role.OPERATOR)
+    reply = w.client.post("/api/v1/workers/sessions", json={**REGISTRATION, **registered})
+    assert reply.status_code == 201, reply.text
+    w.clock.advance(leasing.SESSION_SILENT_SECONDS + 1)
+
+    shown = _shown(w)
+
+    assert (shown["window"], shown["revision"]) == (window, revision)
+    assert (shown["health"], shown["last gap"], shown["stopping"]) == (
+        "offline (last reported online)",
+        "-",
+        "-",
+    )
