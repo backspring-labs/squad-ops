@@ -121,7 +121,7 @@ class Mac:
 
     def workers(self) -> list[int]:
         done = subprocess.run(
-            ["ps", "-axo", "pid=,uid=,command="], capture_output=True, text=True, check=False
+            ["ps", "-axwwo", "pid=,uid=,command="], capture_output=True, text=True, check=False
         )
         if done.returncode != 0:
             raise OSError(f"ps failed: {done.stderr.strip() or done.returncode}")

@@ -365,7 +365,7 @@ class MacLauncherHost(LauncherHost):
 
     def workers(self) -> list[int]:
         done = subprocess.run(
-            ["/bin/ps", "-axo", "pid=,uid=,command="], capture_output=True, text=True, check=False
+            ["/bin/ps", "-axwwo", "pid=,uid=,command="], capture_output=True, text=True, check=False
         )
         if done.returncode != 0:
             raise OSError(f"ps failed: {done.stderr.strip() or done.returncode}")

@@ -314,7 +314,7 @@ async def test_a_cancelled_preparation_leaves_nothing_running(home, origin, monk
     python = str(LauncherFiles(home / "state").revision(origin.first) / "venv/bin/python")
 
     def building() -> bool:
-        listed = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True).stdout
+        listed = subprocess.run(["ps", "-axwwo", "command="], capture_output=True, text=True).stdout
         return any(line.startswith(python) and "sleep(600)" in line for line in listed.splitlines())
 
     for _ in range(600):

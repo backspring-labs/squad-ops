@@ -202,7 +202,7 @@ def worker_environment(
 
 
 def worker_pids_in(ps: str, uid: int) -> list[int]:
-    """The ids of ``uid``'s worker processes in ``ps -axo pid=,uid=,command=``'s output: each
+    """The ids of ``uid``'s worker processes in ``ps -axwwo pid=,uid=,command=``'s output: each
     process whose command runs the worker's module with ``-m``."""
     found = []
     for line in ps.splitlines():
