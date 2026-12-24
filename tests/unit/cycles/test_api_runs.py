@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
 from adapters.remote_execution.memory_worker_registry_store import MemoryWorkerRegistryStore
 from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.cycles.runs import router
@@ -249,6 +250,29 @@ class TestCancelRun:
             "cancelled before a worker claimed it: run run_001 of cycle cyc_001 was cancelled",
         )
         assert isinstance(next_runs, Enqueued)
+
+    def test_a_run_that_ended_is_not_cancelled_and_nothing_is_torn_down(self, client):
+        """#3767, over a registry that holds the rule. Bug caught: a cancel of a completed run
+        accepted, which rewrites how the run ended and ends the work of the cycle's next one."""
+        registry = client.app.state.cycle_registry = MemoryCycleRegistry()
+        client.app.state.workflow_tracker = tracker = AsyncMock()
+
+        async def completed():
+            await registry.create_cycle(_CYCLE)
+            await registry.create_run(_RUN)
+            await registry.update_run_status("run_001", RunStatus.RUNNING)
+            await registry.update_run_status("run_001", RunStatus.COMPLETED)
+
+        asyncio.run(completed())
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles/cyc_001/runs/run_001/cancel")
+
+        assert (resp.status_code, resp.json()["detail"]["error"]["message"]) == (
+            409,
+            "Cannot transition Run from 'completed' to 'cancelled'",
+        )
+        assert asyncio.run(registry.get_run("run_001")).status == RunStatus.COMPLETED
+        assert tracker.mock_calls == []
 
     def test_cancel_propagates_to_prefect(self, client, monkeypatch):
         """#77: cancelling a single run transitions its still-running Prefect

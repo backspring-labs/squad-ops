@@ -420,7 +420,7 @@ class WorkloadGate:
                     and framing_rerolls < max_framing_rerolls
                 ):
                     framing_rerolls += 1
-                    await self._cycle_registry.cancel_run(current_run_id)
+                    await self._cycle_registry.supersede_run(current_run_id)
                     # #669: the re-roll must revise, not re-dice — thread
                     # what died and why into the new framing's authoring
                     # prompts on the §6.6 forwarding rail. The rail is
@@ -612,7 +612,7 @@ class WorkloadGate:
                         current_run_id,
                     )
                     return step(GateOutcome.STOP, CycleStopReason.REVISION_UNAVAILABLE)
-                await self._cycle_registry.cancel_run(current_run_id)
+                await self._cycle_registry.supersede_run(current_run_id)
                 forwarding_overrides = {
                     **(forwarding_overrides or {}),
                     "campaign_proposal": revised,
@@ -641,7 +641,7 @@ class WorkloadGate:
                 # Cancel FIRST: the positional run↔workload invariant (#257/D14) is
                 # exactly one non-cancelled run per position, and the superseded run
                 # still occupies this one.
-                await self._cycle_registry.cancel_run(current_run_id)
+                await self._cycle_registry.supersede_run(current_run_id)
                 revision_context: dict[str, Any] = {
                     "rejection_reasons": [
                         decision.notes.strip() or "The reviewer returned this design for revision."

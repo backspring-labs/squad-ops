@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -28,6 +28,7 @@ from squadops.cycles.lifecycle import (
     TERMINAL_STATES,
     cancelled_cycle_refusal,
     cycle_reading,
+    validate_run_cancel,
     validate_run_transition,
 )
 from squadops.cycles.models import (
@@ -504,13 +505,34 @@ class PostgresCycleRegistry(CycleRegistryPort):
     async def update_run_status(
         self, run_id: str, status: RunStatus, *, failure_reason: str | None = None
     ) -> Run:
-        async with self._retry.acquire(self._pool) as conn:
-            row = await conn.fetchrow("SELECT status FROM cycle_runs WHERE run_id = $1", run_id)
+        await self._change_status(
+            run_id,
+            status,
+            lambda current: validate_run_transition(current, status),
+            failure_reason=failure_reason,
+        )
+        return await self.get_run(run_id)
+
+    async def _change_status(
+        self,
+        run_id: str,
+        status: RunStatus,
+        validate: Callable[[RunStatus], None],
+        *,
+        failure_reason: str | None = None,
+    ) -> None:
+        """``validate`` refuses by the status the run is in. The run's row is held from that read
+        to the write, so of two callers at once the second is judged by what the first left
+        (#3767)."""
+
+        async def work(conn: Any) -> None:
+            row = await conn.fetchrow(
+                "SELECT status FROM cycle_runs WHERE run_id = $1 FOR UPDATE", run_id
+            )
             if row is None:
                 raise RunNotFoundError(f"Run not found: {run_id}")
 
-            current = RunStatus(row["status"])
-            validate_run_transition(current, status)
+            validate(RunStatus(row["status"]))
 
             # COALESCE timestamps: set exactly once (§5.2.1)
             if status == RunStatus.RUNNING:
@@ -540,15 +562,20 @@ class PostgresCycleRegistry(CycleRegistryPort):
                     status.value,
                     run_id,
                 )
-        return await self.get_run(run_id)
+
+        await self._retry.transaction(self._pool, work, isolation="read_committed")
 
     async def cancel_run(self, run_id: str) -> None:
+        await self._change_status(run_id, RunStatus.CANCELLED, validate_run_cancel)
+
+    async def supersede_run(self, run_id: str) -> None:
         await self.update_run_status(run_id, RunStatus.CANCELLED)
 
     async def append_artifact_refs(self, run_id: str, artifact_ids: tuple[str, ...]) -> Run:
-        async with self._retry.acquire(self._pool) as conn:
+        async def work(conn: Any) -> None:
+            # #3767: held from the read to the write, or one of two lists added at once is lost.
             row = await conn.fetchrow(
-                "SELECT artifact_refs FROM cycle_runs WHERE run_id = $1", run_id
+                "SELECT artifact_refs FROM cycle_runs WHERE run_id = $1 FOR UPDATE", run_id
             )
             if row is None:
                 raise RunNotFoundError(f"Run not found: {run_id}")
@@ -566,6 +593,8 @@ class PostgresCycleRegistry(CycleRegistryPort):
                 existing,
                 run_id,
             )
+
+        await self._retry.transaction(self._pool, work, isolation="read_committed")
         return await self.get_run(run_id)
 
     # --- Gate decisions ---

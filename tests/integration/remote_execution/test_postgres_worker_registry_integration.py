@@ -15,6 +15,7 @@ import pytest_asyncio
 from adapters.persistence.pool import create_pool
 from adapters.remote_execution.factory import create_worker_registry_store
 from squadops.remote_execution.registry import WorkerRegistry
+from tests.integration.at_once import at_once
 from tests.integration.conftest import integration_postgres_dsn
 from tests.unit.remote_execution.registry_contract import (
     Clock,
@@ -85,6 +86,23 @@ async def test_a_lease_outlives_the_runtime_that_granted_it(pool):
     assert (reading.refusal, accepted.refusal) == (None, None)
     # #3200: who served it is the registry's word, written at acceptance.
     assert (await restarted.operation(queued.operation_id)).result == as_served(passing())
+
+
+async def test_two_workers_asking_at_once_never_claim_one_operation(pool):
+    """#3767. Bug caught: both read it as queued, so one scenario is played on two machines and
+    the later claim's result is refused as stale."""
+    registry = WorkerRegistry(create_worker_registry_store("postgres", pool=pool))
+    asked = await queue(registry, request(), max_attempts=2)
+    sessions = [await registry.register(registration(worker)) for worker in ("mac-a", "mac-b")]
+
+    claimed, nothing = await at_once(
+        pool,
+        "remote_worker_sessions, remote_operations, remote_operation_attempts",
+        *(registry.claim(session.session_id) for session in sessions),
+    )
+
+    assert (claimed.fence.operation_id, nothing) == (asked.operation_id, None)
+    assert claimed.fence.session_id == sessions[0].session_id
 
 
 async def test_the_table_itself_refuses_a_second_open_claim_for_a_worker(pool):

@@ -451,7 +451,7 @@ async def test_the_operator_answers_an_escalated_plan_gate_only_under_its_grant(
 
 
 async def _cancelled(w: _World) -> None:
-    await w.cycles.cancel_run("run_prop")
+    await w.cycles.supersede_run("run_prop")
 
 
 async def _decided_otherwise(w: _World) -> None:

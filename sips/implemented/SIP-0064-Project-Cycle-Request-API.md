@@ -723,3 +723,24 @@ assert the run's resulting status.
 
 **Who ruled.** The owner, 2026-10-06, on #2094's recommendation (option 1), over starting the run before
 the admission wait (contradicting §9.3) and cancelling it (misreporting the ending).
+
+### 15b. 2026-12-23 — a completed run is cancelled only by the run that takes its place (§6.2; #522, #3767)
+
+**What §6.2 wrote.** `completed` is terminal: no transition leaves it.
+
+**What changed.** Since #522 one does, `completed → cancelled`, and no amendment said so. A framing or
+proposal run completes before its gate is decided, so the re-roll or the revision that takes its place
+cancels a run that has already completed. The port now names the two acts apart:
+
+- `cancel_run` refuses every run that has ended, as its contract always said.
+- `supersede_run`, new, takes a completed run as well. Only the workload gate calls it.
+
+A run that is refused its next status because a cancel was recorded first ends `cancelled`.
+
+**Why it changed.** The run route kept a cancel off that edge by a look of its own before the change. The
+cycle's cancel and an emergency withdrawal's halt had no such look, so each could rewrite a run that had
+completed a moment before. And a run cancelled just before its completion was reported as failed, with the
+refused transition as its error.
+
+**Who ruled.** No ruling was needed. The port's contract and the run route both said already that a cancel
+never rewrites how a run ended.

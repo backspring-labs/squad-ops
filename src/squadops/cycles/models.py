@@ -179,7 +179,12 @@ class RunNotFoundError(CycleError):
 
 
 class IllegalStateTransitionError(CycleError):
-    """Raised when a Run status transition is not legal."""
+    """Raised when a Run status transition is not legal. ``current`` is the status the run was
+    found in, when the transition table is what refused."""
+
+    def __init__(self, message: str = "", *, current: RunStatus | None = None) -> None:
+        super().__init__(message)
+        self.current = current
 
 
 class GateAlreadyDecidedError(CycleError):

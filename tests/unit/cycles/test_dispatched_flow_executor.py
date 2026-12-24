@@ -545,6 +545,31 @@ class TestCancellation:
         warned = [r for r in caplog.records if "Failed to transition" in r.getMessage()]
         assert bool(warned) is warns
 
+    @pytest.mark.parametrize("found", ["at its start", "at its completion"])
+    async def test_a_cancel_found_at_the_runs_next_status_ends_it_cancelled(
+        self, executor, mock_registry, mock_queue, found
+    ):
+        """#3767, entered at ``execute_run``: the registry refuses the status change of a run whose
+        cancel came after the run's last look for one. Bug caught: the refusal read as an
+        unexpected error, so a cancelled run is announced, reported and shown in the workflow
+        server as failed."""
+        held = TestARunStartsOnlyWhenALaunchCould._enforcing_transitions(mock_registry)
+        TestSequentialHappyPath._wire_canned_replies(mock_queue)
+        executor._cycle_event_bus = bus = MagicMock()
+        executor._run_completion.finalize = finalize = AsyncMock()
+
+        async def cancelled(_run_id):
+            held["status"] = RunStatus.CANCELLED
+
+        if found == "at its start":
+            await cancelled("run_001")
+        else:
+            executor._require_proposal_output = cancelled  # the last step before the completion
+        await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        assert bus.emit.call_args.args[0] == EventType.RUN_CANCELLED
+        assert finalize.await_args.args[:3] == ("cyc_001", "run_001", RunStatus.CANCELLED)
+
 
 # ---------------------------------------------------------------------------
 # SIP-0089 §2.5 — reserve-buffer recruitment guard

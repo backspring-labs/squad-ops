@@ -32,6 +32,7 @@ from squadops.cycles.models import (
     TaskFlowPolicy,
     ValidationError,
 )
+from tests.integration.at_once import at_once
 from tests.integration.conftest import integration_postgres_dsn
 
 #: #1976: one try, so a test sees the registry's own behaviour, never a retry.
@@ -1056,6 +1057,103 @@ class TestConcurrentRunCreation:
             numbers.extend(r.run_number for r in created)
 
         assert sorted(numbers) == list(range(1, 61))
+
+
+class TestTwoCallersAtOnce:
+    """#3767: each call has begun before either writes, so what the second is told can only come
+    from the row it waited for."""
+
+    @staticmethod
+    async def _run_in(registry, status: RunStatus) -> str:
+        cycle = _make_cycle()
+        await registry.create_cycle(cycle)
+        run = await registry.create_run(_make_run(cycle.cycle_id))
+        await registry.update_run_status(run.run_id, RunStatus.RUNNING)
+        if status is not RunStatus.RUNNING:
+            await registry.update_run_status(run.run_id, status)
+        return run.run_id
+
+    @pytest.mark.parametrize(
+        ("found", "first", "second"),
+        [
+            (RunStatus.RUNNING, RunStatus.CANCELLED, RunStatus.COMPLETED),
+            (RunStatus.RUNNING, RunStatus.CANCELLED, RunStatus.FAILED),
+            (RunStatus.PAUSED, RunStatus.CANCELLED, RunStatus.RUNNING),
+            (RunStatus.RUNNING, RunStatus.COMPLETED, RunStatus.CANCELLED),
+        ],
+    )
+    async def test_the_first_status_change_stands_and_the_second_is_refused(
+        self, registry, migrated_pool, found, first, second
+    ):
+        """Bug caught: both callers told that they succeeded, so a run whose cancel was accepted
+        reads completed, failed, or running again, and one that completed reads cancelled."""
+        run_id = await self._run_in(registry, found)
+
+        def ask(status: RunStatus):
+            if status is RunStatus.CANCELLED:
+                return registry.cancel_run(run_id)  # as the cancel routes ask
+            return registry.update_run_status(run_id, status)
+
+        _, refused = await at_once(migrated_pool, "cycle_runs", ask(first), ask(second))
+
+        assert isinstance(refused, IllegalStateTransitionError)
+        assert refused.current is first
+        assert (await registry.get_run(run_id)).status == first
+
+    async def test_artifacts_added_at_once_are_all_on_the_run(self, registry, migrated_pool):
+        """Bug caught: the later list written over the earlier, so an artifact that was stored is
+        on no run; or one that both add listed twice."""
+        run_id = await self._run_in(registry, RunStatus.RUNNING)
+
+        await at_once(
+            migrated_pool,
+            "cycle_runs",
+            registry.append_artifact_refs(run_id, ("art_a", "art_shared")),
+            registry.append_artifact_refs(run_id, ("art_shared", "art_b")),
+        )
+
+        assert (await registry.get_run(run_id)).artifact_refs == ("art_a", "art_shared", "art_b")
+
+    async def test_a_gate_takes_no_decision_on_a_run_cancelled_at_that_moment(
+        self, registry, migrated_pool
+    ):
+        """Bug caught: an approval recorded on a run that had just been cancelled."""
+        run_id = await self._run_in(registry, RunStatus.PAUSED)
+        approval = GateDecision(
+            gate_name="qa-review",
+            decision=GateDecisionValue.APPROVED,
+            decided_by="reviewer",
+            decided_at=_NOW,
+        )
+
+        _, refused = await at_once(
+            migrated_pool,
+            "cycle_runs, cycle_gate_decisions",
+            registry.cancel_run(run_id),
+            registry.record_gate_decision(run_id, approval),
+        )
+
+        assert isinstance(refused, RunTerminalError)
+        assert (await registry.get_run(run_id)).gate_decisions == ()
+
+    async def test_a_cancelled_cycles_runs_are_all_there_to_cancel(self, registry, migrated_pool):
+        """The cancel route cancels the cycle, then every run that it lists. Bug caught: the next
+        workload's run created after that listing, which nothing ends."""
+        cycle = _make_cycle()
+        await registry.create_cycle(cycle)
+
+        async def cancel_and_list():
+            await registry.cancel_cycle(cycle.cycle_id, by="human:op")
+            return await registry.list_runs(cycle.cycle_id)
+
+        created, listed = await at_once(
+            migrated_pool,
+            "cycle_runs",
+            registry.create_run(_make_run(cycle.cycle_id)),
+            cancel_and_list(),
+        )
+
+        assert [run.run_id for run in listed] == [created.run_id]
 
 
 class TestMigrationRunnerIdempotent:
