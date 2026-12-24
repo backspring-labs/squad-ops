@@ -238,7 +238,7 @@ ledger.
 | A worker says of itself what the runtime's reader needs: its window and whether it applies it, the commit it runs from, why it isn't ready, a connection gap, and that it is stopping (R5.62; #3533's first part, and the reporting half of #3554) | **shipped** | 2.11 (PR #3800; #3533 stays open for its parts 2 to 6, and #3554 for the live reading) |
 | The Studio worker is restarted by hand with one command, onto a named commit of main that the worker then registers: refused by name before anything changes, the worker stopped before its checkout moves, drained where it is known to drain (R5.63; #3533's second part) | **shipped** | 2.11 (PR #3806; #3533 stays open for its parts 3 to 6) |
 | The Studio worker runs under a launcher that no deploy replaces, on a revision named by hand: prepared while the old one serves, switched when the Mac is free, and put back by itself when it doesn't come to serve; the Mac kept awake exactly while its window is open, and the worker `outside_window` when it isn't (R5.64; #3533's third part) | **shipped** | 2.11 (PR #3813; #3533 stays open for its parts 4 to 6) |
-| The launcher follows a deploy's signed decision, Studio work is refused while the revisions differ, and the whole is tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; R5.62 carries the approved design; its parts 4 to 6) | **placed** | 2.11, #3533 |
+| The launcher follows a deploy's signed decision, Studio work is refused while the revisions differ, and the whole is tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; R5.62 carries the approved design; its parts 4 to 6) | **unplaced**, deliberately: it left 2.11 by the owner's ruling of 2026-12-24, and it returns when the game development capability is built (R5.65) | #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
@@ -5281,3 +5281,38 @@ Six defects, each fixed with a test that fails without the fix.
 
 **Who ruled.** The owner: the build of parts 1 to 3 ahead of the cut (2026-12-24). The MacBook lane, under that word: the
 seven items above.
+
+## R5.65 Studio doesn't start at login, and the rest of the worker's lifecycle leaves 2.11 (2026-12-24; R5.62, R5.64, the 2.11 plan's D7)
+
+**What was ruled.** The owner, in the MacBook lane's session on 2026-12-24: "I just don't want Roblox fired up everytime I
+log into this mac. Testing roblox is a short term patch while we get the game dev capability built out". Then "yes", to
+the lane's question whether to move #3533's three remaining parts out of 2.11, to wait until the game development
+capability is built, and to have the commissioning checks updated to match.
+
+**What changes.**
+- **Parts 4 to 6 of the approved design leave 2.11:** following a deploy's signed decision and refusing Studio work while
+  the revisions differ, the readings on the Mac as it is used, and loading the service. They return when the game
+  development capability is built. R5.62 stays the approved design for them, except for the point below.
+- **A person starts the worker for each window the owner names, and stops it afterwards**
+  (`scripts/dev/restart_studio_worker.py`, R5.63). Nothing on the Mac starts it at login or after a reboot.
+- **The launcher (R5.64) stays built and isn't installed.** Its agent starts at login, as R5.62's design has it. That is
+  what the owner ruled out, so whoever takes these parts up settles it with the owner first.
+
+**The evidence.** The worker's own service (R5.23) was recorded as "installed and not loaded". launchd loads a file in
+`~/Library/LaunchAgents` at the next login when it says `RunAtLoad`, as this one did. The Mac restarted at 12:56 on
+2026-11-16, and at 13:00 the worker had started by itself. A worker resets Studio as it starts, before it registers and
+whatever its window says, so Studio opened too. The service was removed on 2026-12-24 (`worker_service.py uninstall`). Its
+settings are all in the worker's own settings file.
+
+**What whoever takes them up settles, beside the start at login:** a worker that starts outside its window opens Studio
+today. R5.62's design has it register first and reset Studio only once the runtime says that it may take work, which is
+part 4's.
+
+**What stays.** Parts 1 to 3 as built: the worker's reporting, the restart by hand, and the launcher's code. Outside its
+window a worker claims nothing.
+
+**What it costs.** Nothing brings the worker back after its host restarts or after it exits. No rule refuses a play when
+the worker and the runtime are on different commits: `GET /api/v1/workers` shows the worker's commit, and a person
+compares the two.
+
+**Who ruled.** The owner, 2026-12-24, both points.

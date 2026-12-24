@@ -3,6 +3,10 @@
 **Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, with one correction. Revision 4 makes the
 clarification the owner asked for on 2026-12-22, after the outside review, and was approved that evening.**
 
+- **Parts 4 to 6 left 2.11 on 2026-12-24,** by the owner's ruling (SIP-0117's R5.65), and return when the game
+  development capability is built. Parts 1 to 3 are built. **One point of this design doesn't stand:** the launcher
+  starting when the owner logs in (§2.1). Whoever takes the parts up settles that with the owner first.
+
 - **Recorded on 2026-12-24** as SIP-0117's amendment R5.62, in the pull request that builds part 1. The amendment
   carries this design with two additions to §2.4 and a sixth line for §2.6, which the owner ruled on 2026-12-24, and it
   says which of §2.4's rows part 1 builds. This document's text below is unchanged.
