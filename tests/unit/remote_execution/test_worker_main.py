@@ -35,6 +35,9 @@ def env(monkeypatch, tmp_path):
     for key in list(os.environ):
         if key.startswith(("SQUADOPS__WORKER__", "SQUADOPS__SECRETS__")):
             monkeypatch.delenv(key)
+    # The commit a worker registers is its starter's to state (R5.62): never the test
+    # process's own.
+    monkeypatch.delenv("SQUADOPS_GIT_SHA", raising=False)
     for key, value in SECTION.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("SQUADOPS__WORKER__STATUS_FILE", str(tmp_path / "worker-status.json"))
@@ -254,3 +257,61 @@ def test_each_provider_has_its_settings_listed_and_its_package_reads_the_same_on
     provider = typing.get_args(WorkerConfig.model_fields["provider"].annotation)
     assert set(PROVIDER_SETTINGS) == set(provider)
     assert worker.SETTINGS == PROVIDER_SETTINGS["roblox-studio"]
+
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+@pytest.mark.parametrize(
+    ("stated", "registered"),
+    [(None, None), ("unknown", None), (COMMIT, COMMIT), (f"  {COMMIT}\n", COMMIT)],
+    ids=["nothing-stated", "an-image-built-without-the-script", "a-full-commit", "padded"],
+)
+async def test_the_worker_registers_the_commit_its_starter_states_or_none(
+    env, monkeypatch, stated, registered
+):
+    """SIP-0117 R5.62, entered at ``build_worker``. Bug caught: a worker registering the head
+    of the checkout it happens to run in, whatever its files hold; or one started by hand
+    refused for stating nothing."""
+    import adapters.remote_execution.factory as factory
+    from squadops.remote_execution.workers import WorkerRefused
+
+    registrations = []
+
+    class Recording:
+        async def register(self, registration):
+            registrations.append(registration)
+            raise WorkerRefused("the test ends the worker at its first call")
+
+        async def close(self):
+            return None
+
+    monkeypatch.setattr(factory, "create_worker_api", lambda base_url, token: Recording())
+    if stated is not None:
+        env.setenv("SQUADOPS_GIT_SHA", stated)
+    worker, close = build_worker(worker_config_from_env(), _secret_manager())
+
+    with pytest.raises(WorkerRefused):
+        await worker.serve()
+    await close()
+
+    [registration] = registrations
+    assert registration.revision == registered
+    assert registration.window is None  # the fixture provider takes over nothing
+
+
+@pytest.mark.parametrize(
+    "stated",
+    ["0123456", COMMIT[:9] + "-dirty", COMMIT.upper(), COMMIT + "0", "main"],
+    ids=["a-short-commit", "marked-dirty", "upper-case", "41-characters", "a-branch"],
+)
+def test_a_stated_commit_that_isnt_a_full_one_stops_the_worker_before_it_registers(env, stated):
+    """Bug caught: the short hash an image carries, or one marked dirty, registered as the
+    commit the worker runs from: nothing can compare it with a deploy's, and a dirty tree is
+    no commit at all."""
+    env.setenv("SQUADOPS_GIT_SHA", stated)
+
+    with pytest.raises(ValueError, match="registers a full commit id") as refused:
+        build_worker(worker_config_from_env(), _secret_manager())
+
+    assert repr(stated) in str(refused.value)

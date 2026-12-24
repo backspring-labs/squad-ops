@@ -17,14 +17,18 @@ than the proved one; and one that does any of it on a reading it couldn't make.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
+import re
 import sys
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from adapters.remote_execution.game_dev_roblox_studio import front as front_module
 from adapters.remote_execution.game_dev_roblox_studio import runner as runner_module
 from adapters.remote_execution.game_dev_roblox_studio import studio_app
 from adapters.remote_execution.game_dev_roblox_studio.front import (
@@ -38,17 +42,25 @@ from adapters.remote_execution.game_dev_roblox_studio.runner import ProvedOn, Ro
 from adapters.remote_execution.game_dev_roblox_studio.session import StudioMcpSession
 from adapters.remote_execution.game_dev_roblox_studio.stages import STAGES_NAME, PlayStages
 from adapters.remote_execution.memory_worker_registry_store import MemoryWorkerRegistryStore
-from squadops.remote_execution import held_lease
+from squadops.remote_execution import held_lease, leasing
 from squadops.remote_execution.held_lease import HeldLease
 from squadops.remote_execution.models import OperationStatus
 from squadops.remote_execution.registry import WorkerRegistry
 from squadops.remote_execution.serving import Worker, _kept
 from squadops.remote_execution.workers import (
+    WINDOW_NOT_APPLIED,
     FenceRefusal,
     LeaseReading,
     OperationState,
+    WorkerWindow,
 )
-from tests.unit.remote_execution.registry_contract import Clock, passing, queue, request
+from tests.unit.remote_execution.registry_contract import (
+    Clock,
+    passing,
+    queue,
+    registration,
+    request,
+)
 from tests.unit.remote_execution.test_roblox_studio_cancel import _Deploy
 from tests.unit.remote_execution.test_roblox_studio_play_scenario import (
     DRIFTED,
@@ -908,9 +920,9 @@ class _CountingApi(RegistryWorkerApi):
         super().__init__(registry, clock)
         self.renewals_asked = 0
 
-    async def renew(self, session_id, runtime_status, fence):
+    async def renew(self, session_id, report, fence):
         self.renewals_asked += 1
-        return await super().renew(session_id, runtime_status, fence)
+        return await super().renew(session_id, report, fence)
 
 
 @pytest.mark.parametrize("renewal", ["reaches-the-runtime", "doesnt"])
@@ -972,3 +984,83 @@ def test_a_renewals_answer_is_kept_on_the_record(was_accepted, reading, held):
     _kept(record, reading)
 
     assert record.held() is held
+
+
+# --- R5.62: the declaration as the worker registers it ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("policy", "applied"),
+    [
+        (DEDICATED, "yes"),
+        (AFTERNOON_ONLY, "yes"),
+        (None, "not_dedicated"),
+        (FrontPolicy(None, START, END, "120"), "not_dedicated"),
+        (FrontPolicy("true", START, None, "120"), "not_dedicated"),
+        (FrontPolicy("true", "eight in the morning", END, "120"), "window_unreadable"),
+        (FrontPolicy("true", START, END, "120", "8pm-6am"), "window_unreadable"),
+        (FrontPolicy("true", START, END, "59"), "threshold_too_low"),
+    ],
+    ids=[
+        "dedicated",
+        "dedicated-with-daily-hours",
+        "nothing-written",
+        "a-window-and-no-flag",
+        "no-end",
+        "a-start-that-isnt-a-time",
+        "daily-hours-that-arent-hours",
+        "a-threshold-under-the-floor",
+    ],
+)
+def test_the_worker_registers_its_window_as_written_and_whether_it_applies_it(
+    tmp_path, policy, applied
+):
+    """R5.62, entered at the runner's ``window()``, which the worker's loop registers. Bug
+    caught: a window registered as one the worker applies while it refuses every input play
+    for its declaration; a setting rewritten on its way to the reading, so an operator can't
+    see the owner's typo; or a registration the runtime then refuses."""
+    world = _played(tmp_path)
+    written = policy or FrontPolicy()
+
+    window = _runner(world, _FrontMac(world), policy=policy).window()
+
+    assert window == WorkerWindow(
+        start=written.window_start,
+        end=written.window_end,
+        daily=written.window_daily,
+        idle_threshold_s=written.idle_threshold_s,
+        applied=applied,
+    )
+    assert leasing.registration_errors(replace(registration(), window=window)) == []
+
+
+@pytest.mark.parametrize(
+    ("policy", "mac"),
+    [
+        (None, {}),
+        (FrontPolicy("true", "eight in the morning", END, "120"), {}),
+        (FrontPolicy("true", START, END, "59"), {"idle": (3600.0,)}),
+    ],
+    ids=["not-dedicated", "window-unreadable", "threshold-too-low"],
+)
+async def test_a_play_is_refused_for_the_declaration_under_the_word_the_worker_registered(
+    tmp_path, policy, mac
+):
+    """Bug caught: the registration and the play reading the declaration by two rules, so the
+    reading says the window is applied and each play is refused for it, or the reverse."""
+    world = _played(tmp_path)
+
+    refused = await _run(world, _FrontMac(world, **mac), policy=policy)
+    registered = _runner(world, _FrontMac(world, **mac), policy=policy).window()
+
+    assert _front(refused)["front.refused"] == registered.applied
+    assert registered.applied in WINDOW_NOT_APPLIED
+
+
+def test_every_way_the_declaration_is_refused_is_a_word_the_runtime_accepts():
+    """Bug caught: a fourth refusal added to the declaration's reading and not to the
+    registration's list. The worker is then refused when it registers, on its owner's Mac, and
+    in no test."""
+    raised = set(re.findall(r'_Refused\(\s*"([a-z_]+)"', inspect.getsource(front_module._declared)))
+
+    assert raised == set(WINDOW_NOT_APPLIED)

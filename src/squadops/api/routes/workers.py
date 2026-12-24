@@ -2,8 +2,10 @@
 
 A worker connects outward to these and nothing connects to it:
 
-- **register** a session: its identity, platform, tool versions and the operations it serves;
-- **heartbeat**: its health in the canonical vocabulary, and the lease of the claim it holds;
+- **register** a session: its identity, platform, tool versions and the operations it serves,
+  with the window its owner declared and the commit it runs from (R5.62);
+- **heartbeat**: its health in the canonical vocabulary, and the lease of the claim it holds,
+  with why it isn't ready, a connection gap just ended, and that it is stopping (R5.62);
 - **claim** at most one operation, under a lease;
 - **result**: accepted only under the current operation, attempt, session and lease ids. A
   result whose ids aren't current is refused with the reason, and the refusal is recorded.
@@ -22,6 +24,7 @@ from squadops.api.runtime.deps import get_worker_registry
 from squadops.api.worker_schemas import (
     ClaimDTO,
     ClaimResponse,
+    ConnectionGapDTO,
     FenceDTO,
     HeartbeatRequest,
     HeartbeatResponse,
@@ -45,6 +48,7 @@ from squadops.remote_execution.workers import (
     ServedOperation,
     UnknownSession,
     WorkerRegistration,
+    WorkerWindow,
 )
 
 router = APIRouter(
@@ -76,6 +80,14 @@ def _fence(session_id: str, body: FenceDTO) -> Fence:
     return Fence(body.operation_id, body.attempt, session_id, body.lease_id)
 
 
+def _gap(body: ConnectionGapDTO | None) -> leasing.GapSaid | None:
+    if body is None:
+        return None
+    return leasing.GapSaid(
+        body.first_failure_at, body.last_failure_at, body.failures, body.last_error
+    )
+
+
 @router.post("/sessions", status_code=201)
 async def register(request: Request, body: WorkerRegistrationRequest) -> WorkerSessionResponse:
     """Register a session for the worker. A worker that registers again has restarted: its
@@ -85,6 +97,18 @@ async def register(request: Request, body: WorkerRegistrationRequest) -> WorkerS
         platform=body.platform,
         tool_versions=body.tool_versions,
         operations=tuple(ServedOperation(o.provider, o.operation) for o in body.operations),
+        window=(
+            WorkerWindow(
+                start=body.window.start,
+                end=body.window.end,
+                daily=body.window.daily,
+                idle_threshold_s=body.window.idle_threshold_s,
+                applied=body.window.applied,
+            )
+            if body.window is not None
+            else None
+        ),
+        revision=body.revision,
     )
     errors = leasing.registration_errors(registration)
     if errors:
@@ -117,9 +141,20 @@ async def heartbeat(request: Request, session_id: str, body: HeartbeatRequest) -
             "runtime_status is outside the health vocabulary; busy is the lease, never a status",
             {"runtime_status": body.runtime_status, "known": list(leasing.RUNTIME_STATUSES)},
         ) from None
+    try:
+        said = leasing.worker_report(
+            reported, reason=body.status_reason, stopping=body.stopping, gap=_gap(body.gap)
+        )
+    except leasing.ReportInvalid as e:
+        raise http_error(
+            422,
+            "WORKER_REPORT_INVALID",
+            "what the heartbeat says beside its status can't be read",
+            {"errors": list(e.errors)},
+        ) from None
     fence = _fence(session_id, body.fence) if body.fence is not None else None
     try:
-        reading = await _registry(request).heartbeat(session_id, reported, fence)
+        reading = await _registry(request).report(session_id, said, fence)
     except UnknownSession:
         raise _unknown_session(session_id) from None
     if reading is None:

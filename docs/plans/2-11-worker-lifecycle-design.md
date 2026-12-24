@@ -3,6 +3,10 @@
 **Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, with one correction. Revision 4 makes the
 clarification the owner asked for on 2026-12-22, after the outside review, and was approved that evening.**
 
+- **Recorded on 2026-12-24** as SIP-0117's amendment R5.62, in the pull request that builds part 1. The amendment
+  carries this design with two additions to §2.4 and a sixth line for §2.6, which the owner ruled on 2026-12-24, and it
+  says which of §2.4's rows part 1 builds. This document's text below is unchanged.
+
 - **Revision 4** documents what the correction leaves open. For up to ten seconds after the last signed answer, a rollback
   can still be missed, so **a superseded worker can start.** The owner accepted that for 2.11 "provided a superseded
   worker cannot claim or execute Studio work, including already queued work, and promptly converges to the current

@@ -23,7 +23,11 @@ from typing import Any
 
 import httpx
 
-from squadops.remote_execution.workers import RuntimeAnswerUnreadable, RuntimeUnreachable
+from squadops.remote_execution.workers import (
+    RuntimeAnswerUnreadable,
+    RuntimeUnreachable,
+    UnreachableKind,
+)
 
 #: A call that takes longer than this got no answer. Well inside a lease, so a renewal that
 #: hangs is tried again before the lease runs out.
@@ -81,9 +85,15 @@ class RuntimeApiCalls:
         try:
             reply = await self._client.request(method, path, json=body, headers=headers)
         except httpx.TransportError as e:
-            raise RuntimeUnreachable(f"no answer from {path}: {type(e).__name__}: {e}") from e
+            raise RuntimeUnreachable(
+                f"no answer from {path}: {type(e).__name__}: {e}",
+                kind=UnreachableKind.RUNTIME_NO_ANSWER,
+            ) from e
         if reply.status_code >= 500:
-            raise RuntimeUnreachable(f"HTTP {reply.status_code} from {path}: {reply.text[:300]}")
+            raise RuntimeUnreachable(
+                f"HTTP {reply.status_code} from {path}: {reply.text[:300]}",
+                kind=UnreachableKind.RUNTIME_SERVER_ERROR,
+            )
         try:
             return reply.status_code, reply.json()
         except ValueError as e:
@@ -99,12 +109,16 @@ class RuntimeApiCalls:
             return {"Authorization": f"Bearer {await self._token()}"}
         except httpx.TransportError as e:
             raise RuntimeUnreachable(
-                f"no answer from the identity provider: {type(e).__name__}: {e}"
+                f"no answer from the identity provider: {type(e).__name__}: {e}",
+                kind=UnreachableKind.IDENTITY_PROVIDER_NO_ANSWER,
             ) from e
         except httpx.HTTPStatusError as e:
             status = e.response.status_code
             if status >= 500:
-                raise RuntimeUnreachable(f"HTTP {status} from the identity provider") from e
+                raise RuntimeUnreachable(
+                    f"HTTP {status} from the identity provider",
+                    kind=UnreachableKind.IDENTITY_PROVIDER_SERVER_ERROR,
+                ) from e
             raise self._refused(
                 f"the identity provider refused {self._caller} client credentials "
                 f"(HTTP {status}): {e.response.text[:300]}"

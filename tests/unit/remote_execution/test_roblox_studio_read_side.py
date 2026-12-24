@@ -23,7 +23,7 @@ from adapters.remote_execution.game_dev_roblox_studio.session import (
     ToolDenied,
 )
 from squadops.remote_execution.models import OperationStatus
-from squadops.remote_execution.workers import ServedOperation
+from squadops.remote_execution.workers import ServedOperation, StatusReason, ToolHealth
 from tests.unit.remote_execution.registry_contract import request
 
 STANDIN = Path(__file__).with_name("studio_mcp_standin.py")
@@ -290,5 +290,31 @@ async def test_the_runner_registers_what_it_runs_with_and_serves_its_two_operati
         "runs roblox-studio/play_scenario and roblox-studio/read_place_state, and was asked for "
         "roblox-studio/capture" in result.reason
     )
-    assert await runner.health() == "online"
-    assert await _runner(_world(tmp_path, studios=[])).health() == "offline"
+
+
+@pytest.mark.parametrize(
+    ("changes", "health"),
+    [
+        ({}, ToolHealth("online")),
+        ({"studios": []}, ToolHealth("offline", StatusReason.TOOL_NOT_READY)),
+        (
+            {"studios": [STUDIO, {**STUDIO, "id": "s-2"}]},
+            ToolHealth("offline", StatusReason.TOOL_NOT_READY),
+        ),
+        (
+            {"state": "- Current Studio Mode: Play"},
+            ToolHealth("offline", StatusReason.TOOL_NOT_READY),
+        ),
+        (None, ToolHealth("offline", StatusReason.TOOL_UNREACHABLE)),
+    ],
+    ids=["ready", "no-studio", "two-studios", "a-play-left-running", "no-tool-server"],
+)
+async def test_the_probe_says_which_of_two_things_is_wrong_and_never_what_was_raised(
+    tmp_path, changes, health
+):
+    """SIP-0117 R5.62. Bug caught: a Studio that isn't up and a tool server that doesn't answer
+    reported alike, so whoever reads the worker can't tell which to look at; or the reason
+    being what was raised, which names the place's file."""
+    world = _world(tmp_path, **changes) if changes is not None else tmp_path / "no-world.json"
+
+    assert await _runner(world).health() == health
