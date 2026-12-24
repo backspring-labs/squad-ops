@@ -697,18 +697,33 @@ def _limit_question(binding: dict) -> str:
     )
 
 
+def _put_there_by(state: str, applied: list[dict]) -> dict | None:
+    """The row that moved the campaign into ``state``, whatever was recorded since (#3815). Never a
+    resume: lifting a pause around an escalation changes nothing about what escalated."""
+    return next(
+        (
+            r
+            for r in reversed(applied)
+            if r["next_state"] == state
+            and r["prior_state"] != state
+            and r["operation"] != ControlOperation.RESUME
+        ),
+        None,
+    )
+
+
 def _questions(campaign: dict, rows: list[dict]) -> list[str]:
     applied = [r for r in rows if r["outcome"] == ControlOutcome.APPLIED]
-    last = applied[-1] if applied else None
+    waits_on = _put_there_by(campaign["state"], applied)
     asks = []
-    if campaign["state"] == CampaignState.ESCALATED and last is not None:
-        asks.append(_escalation_question(last))
+    if campaign["state"] == CampaignState.ESCALATED and waits_on is not None:
+        asks.append(_escalation_question(waits_on))
     if (
         campaign["state"] == CampaignState.PAUSED
-        and last is not None
-        and last["binding"].get("guard")
+        and waits_on is not None
+        and waits_on["binding"].get("guard")
     ):
-        asks.append(_limit_question(last["binding"]))
+        asks.append(_limit_question(waits_on["binding"]))
     if campaign["state"] == CampaignState.AWAITING_RULING:
         asks.append(_awaiting_ruling(campaign, applied))
     waiting = _plan_gate_waiting(applied)

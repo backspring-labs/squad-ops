@@ -957,7 +957,15 @@ async def test_the_pause_on_skill_stops_names_the_skill_and_its_line(calibrating
     )
     [question] = _questions(
         {"state": CampaignState.PAUSED, "policy": {}},
-        [{"operation": "decide", "outcome": "applied", "binding": paused.binding}],
+        [
+            {
+                "operation": "decide",
+                "outcome": "applied",
+                "binding": paused.binding,
+                "prior_state": "building",
+                "next_state": "paused",
+            }
+        ],
     )
     assert question == (
         "A limit (skill_stops_in_row) holds `abandon_and_propose`. Your resume executes it as "
@@ -979,6 +987,8 @@ def test_a_pause_on_another_limit_asks_what_it_always_asked():
                 "operation": "decide",
                 "outcome": "applied",
                 "binding": {"action": "propose", "guard": "paused", "paused_by": "max_cycles"},
+                "prior_state": "building",
+                "next_state": "paused",
             }
         ],
     )
