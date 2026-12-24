@@ -6,6 +6,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The Studio worker is restarted by hand with one command** (#3533's second part, SIP-0117 R5.63).
+  `scripts/dev/restart_studio_worker.py --commit <full commit> --env-file <the worker's>` moves the worker to a named
+  commit of main, and the worker registers that commit as its revision. It refuses by name before anything changes,
+  waits until the Mac is unlocked and untouched, stops the worker before its checkout moves (drained where the
+  worker is known to drain), and reads the worker's own status to say whether it registered. It installs nothing,
+  ends no process by force and never moves a checkout back. `--dry-run` reads and changes nothing. The runbook has
+  it: `docs/ops/STUDIO_WORKER_RUNBOOK.md`.
 - **The Campaign's answer carries the proposal at its increment gate** (#3801, SIP-0109 §24fm).
   `GET /api/v1/campaigns/{id}` answers one more top-level key, `proposal`: the binding of the proposal last submitted,
   the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares. An approval sends those
