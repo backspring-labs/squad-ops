@@ -345,6 +345,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `online`, and nothing took the tasks it was sent. An agent now asks RabbitMQ at each heartbeat whether its own queue
   has a consumer. After a minute without one, `GET /health/agents` reads it `degraded`, and its container turns
   `unhealthy` a minute or two later. Its first heartbeat goes out once its queues are open, no longer before.
+- **A play that a restart of the runtime interrupts is played again** (#3829, SIP-0117 R5.66). The agent gave its
+  interruption back as the play's answer when the restarted runtime asked again, so sound work read as not verified and a
+  repair was spent on it.
 - **An agent that sends its reply while RabbitMQ hangs still takes its next task** (#3787). After about three minutes of
   silence the RabbitMQ client gives the connection up, and it ends the calls in flight the way a cancellation does. The
   agent took it for one and stopped listening for good. In the same way, a run whose task was being sent stayed
@@ -360,9 +363,6 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   longer lifts the pause, leaves the proposal at a gate that takes no ruling, or starts a second launch.
 - **A Campaign's resume that is sent again after its answer was lost replays** (#3826, SIP-0109 §24fr). It answered that its
   key conflicts, though the first one had been applied. It now answers with the first one's row and `replayed: true`.
-- **A play that a restart of the runtime interrupts is played again** (#3829, SIP-0117 R5.66). The agent gave its
-  interruption back as the play's answer when the restarted runtime asked again, so sound work read as not verified and a
-  repair was spent on it.
 - **A Campaign whose run would pause goes on, and tells a person when it can't** (#3809, SIP-0109 §24fn). A task whose prompt
   doesn't fit the model's window, or an agent committed to a duty, paused the run for a person to resume. A Campaign never
   heard of it, and waited for good. Its run now ends `infrastructure_failed`, so the Campaign starts the cycle again
