@@ -5,6 +5,7 @@ Root pytest configuration for SquadOps test suite.
 This file contains ONLY shared configuration:
 - pytest hooks for path-based marker assignment
 - the signal guard: no test may signal every process (``pytest_configure``)
+- the checkout a test's subprocess imports: this one (``pytest_configure``)
 - TEST_CONFIG constants
 
 Unit-specific fixtures are in tests/unit/conftest.py
@@ -14,6 +15,7 @@ Part of SIP-0.8.9 Phase 3: conftest.py split.
 """
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -36,6 +38,10 @@ TEST_CONFIG = {
 
 #: The real ``os.kill``/``os.killpg``, kept while the run's guards stand in for them.
 _REAL_SIGNALLERS: dict = {}
+
+#: The run's own PYTHONPATH, kept while this checkout stands before it.
+_GIVEN_PYTHONPATH: list = []
+_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _refusing(name: str, real, lowest: int):
@@ -60,17 +66,32 @@ def pytest_configure(config):
     subprocess reaching a group kill is ``kill -9 -1``; #1983's first draft did that twice on
     2026-10-05. ``bounded_run.signal_group`` refuses such a target in the code; this is the layer
     under it, for the next signal site that does not go through the helper.
+
+    A test's subprocess imports this checkout, as the test does. ``pythonpath`` in pyproject.toml
+    reaches the test's own process alone. In a second worktree the editable install is the first
+    one's, so a subprocess took ``squadops`` from there: such a test passed or failed for code
+    that wasn't the one under test.
     """
     for name, lowest in (("kill", 1), ("killpg", 2)):
         real = getattr(os, name)
         _REAL_SIGNALLERS[name] = real
         setattr(os, name, _refusing(name, real, lowest))
 
+    given = os.environ.get("PYTHONPATH")
+    _GIVEN_PYTHONPATH.append(given)
+    paths = [str(_ROOT / "src"), str(_ROOT), *([given] if given else [])]
+    os.environ["PYTHONPATH"] = os.pathsep.join(paths)
+
 
 def pytest_unconfigure(config):
     for name, real in _REAL_SIGNALLERS.items():
         setattr(os, name, real)
     _REAL_SIGNALLERS.clear()
+    given = _GIVEN_PYTHONPATH.pop()
+    if given is None:
+        del os.environ["PYTHONPATH"]
+    else:
+        os.environ["PYTHONPATH"] = given
 
 
 def pytest_collection_modifyitems(config, items):
