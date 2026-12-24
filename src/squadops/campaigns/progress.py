@@ -327,6 +327,7 @@ def decision_transition(
         actor_role=COMPLETION_ROLE,
         reason=f"cycle {decision.cycle_id} ended ({ending}); §10 row {decision.row}",
         idempotency_key=decision_key(decision.cycle_id),
+        expected_state=campaign.state,
         next_state=next_state,
         outcome=outcome,
         target=decision.cycle_id,
@@ -359,6 +360,7 @@ def record_decision_transition(
         reason=f"calibration record {record.record_id} at {record.commit[:12]}; "
         f"§10 row {decision.row}",
         idempotency_key=decision_key(record.record_id),
+        expected_state=CampaignState.CALIBRATING,
         next_state=next_state,
         outcome=outcome,
         target=record.record_id,
@@ -627,6 +629,14 @@ def _approved_version(log: list, block: Mapping) -> Any:
     return approved[-1] if approved else None
 
 
+def _decided_already(log: list, unit: str) -> bool:
+    """Whether ``unit``'s decision was applied. One refused as stale decided nothing: it is on the
+    log under the same key, and the re-hearing decides the unit then."""
+    return any(
+        e.idempotency_key == decision_key(unit) and e.outcome is ControlOutcome.APPLIED for e in log
+    )
+
+
 def decision_key(cycle_id: str) -> str:
     """One decision per campaign cycle (§10): the key is the cycle's."""
     return f"decide:{cycle_id}"
@@ -827,7 +837,7 @@ class CampaignProgress:
         if not _heard_now(campaign, cycle):
             return None
         log = await self._campaigns.control_log(campaign.campaign_id)
-        if any(e.idempotency_key == decision_key(cycle.cycle_id) for e in log):
+        if _decided_already(log, cycle.cycle_id):
             return None
 
         latest = await self._assess(cycle.cycle_id)
@@ -1243,7 +1253,7 @@ class CampaignProgress:
         record = recorded_calibration(log)
         if record is None or record.record_id in self._hearing:
             return None
-        if any(e.idempotency_key == decision_key(record.record_id) for e in log):
+        if _decided_already(log, record.record_id):
             return None
         self._hearing.add(record.record_id)
         try:
@@ -1262,6 +1272,7 @@ class CampaignProgress:
         await self._baseline_evaluated(campaign_id, record)
         # The second review of #2788 (P2-A): the reading took minutes, and the owner may have
         # paused or aborted meanwhile. Promote and decide from the campaign as it is now.
+        read = await self._campaigns.control_log(campaign_id)
         campaign = await self._campaigns.get_campaign(campaign_id)
         if campaign.state is not CampaignState.CALIBRATING:
             logger.warning(
@@ -1270,7 +1281,7 @@ class CampaignProgress:
             )
             return None
         try:
-            campaign = await self._promote_record(campaign, record)
+            campaign = await self._promote_record(campaign, record, read[-1].seq)
         except ControlOperationRefused as refused:
             logger.error(
                 "campaign_record_promotion_refused",
@@ -1329,13 +1340,16 @@ class CampaignProgress:
                 extra={"campaign_id": campaign_id, "record_id": record.record_id},
             )
 
-    async def _promote_record(self, campaign: Campaign, record: CalibrationRecord) -> Campaign:
+    async def _promote_record(
+        self, campaign: Campaign, record: CalibrationRecord, judged_through: int
+    ) -> Campaign:
         """§12a for a calibration record: the accepted tree is the record's commit, by its tree
         identity, naming the record (§24cc). Nothing is stored in the vault: the tree is the
         managed clone's at that commit, and nothing is frozen, since no criterion was judged.
 
         The campaign's branch starts there (§24bv point 2): its ref is created once the row has
-        committed. A replayed promotion finds it made."""
+        committed. A replayed promotion finds it made. A pause that lands after ``judged_through``
+        refuses it as stale (§24fp); the row's own content is what it always was, so it replays."""
         accepted = record.accepted_tree
         result = await self._campaigns.transition(
             campaign.campaign_id,
@@ -1358,6 +1372,7 @@ class CampaignProgress:
                     "retired_criteria": [],
                 },
                 accepted=accepted,
+                judged_through=judged_through,
             ),
         )
         if self._campaign_branch is not None:

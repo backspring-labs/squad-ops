@@ -333,11 +333,16 @@ async def delegated_plan_gate_answer(
     await apply_control(request, campaign_id, transition, identity)
 
 
-def _with_delegation(transition: CampaignTransition, delegated: dict | None) -> CampaignTransition:
-    """The resume's row carrying the delegation it was made under (§24da), when it was."""
-    if delegated is None:
-        return transition
-    return dataclasses.replace(transition, binding={**transition.binding, **delegated})
+def _as_judged(
+    transition: CampaignTransition, log: list[ControlLogEntry], delegated: dict | None
+) -> CampaignTransition:
+    """The resume as it was judged: on ``log``, so a move that landed since refuses it as stale
+    (§24fp), and under the delegation it was made with (§24da), when it was."""
+    return dataclasses.replace(
+        transition,
+        judged_through=log[-1].seq if log else 0,
+        binding={**transition.binding, **(delegated or {})},
+    )
 
 
 async def _delegated_resume(
@@ -1131,7 +1136,7 @@ async def resume_campaign(
             expected_state=CampaignState.ESCALATED,
         )
         result = await apply_control(
-            request, campaign_id, _with_delegation(transition, delegated), identity
+            request, campaign_id, _as_judged(transition, log, delegated), identity
         )
         launched = await _retry_launch(request, launch_id, result)
         return await _after_drain(request, result, launched, launch_id=launch_id)
@@ -1148,7 +1153,7 @@ async def resume_campaign(
         )
         return _result(
             await apply_control(
-                request, campaign_id, _with_delegation(transition, delegated), identity
+                request, campaign_id, _as_judged(transition, log, delegated), identity
             )
         )
     if campaign.state is CampaignState.ESCALATED and named is None:
@@ -1172,7 +1177,7 @@ async def resume_campaign(
         except CannotLaunch as e:
             raise HTTPException(422, _validation(str(e))) from e
         result = await apply_control(
-            request, campaign_id, _with_delegation(transition, delegated), identity
+            request, campaign_id, _as_judged(transition, log, delegated), identity
         )
         return await _after_drain(request, result, await launch_pending(request, result))
     paused_from = _paused_from(log)
@@ -1187,9 +1192,8 @@ async def resume_campaign(
         role,
         expected_state=CampaignState.PAUSED,
     )
-    transition = dataclasses.replace(transition, judged_through=log[-1].seq if log else 0)
     return _result(
-        await apply_control(request, campaign_id, _with_delegation(transition, delegated), identity)
+        await apply_control(request, campaign_id, _as_judged(transition, log, delegated), identity)
     )
 
 
