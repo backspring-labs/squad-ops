@@ -36,6 +36,7 @@ from squadops.campaigns.models import (
     ControlOperation,
     ControlOutcome,
     CycleKind,
+    LaunchRequest,
     ProposalBinding,
     RefusalReason,
     SubmittedProposal,
@@ -268,13 +269,13 @@ def _launch_refused(conflict: str):
     return row
 
 
-def _limit_pause(stored):
+def _limit_pause(stored, action=PendingAction.REPAIR):
     return decision_transition(
         stored,
         ContinuationDecision(
             "cyc_inc",
             12,
-            action=PendingAction.REPAIR,
+            action=action,
             guard=Guard.PAUSED,
             paused_by=CampaignLimit.BUDGET,
         ),
@@ -525,3 +526,39 @@ async def test_a_launch_the_campaign_escalated_over_is_the_only_one_a_resume_lea
     assert plain.status_code == 200, plain.json()
     assert (await w.campaigns.get_campaign(CID)).state is returns_to
     assert [i.launch_id for i in await w.campaigns.launch_intents(CID)] == [intent.launch_id]
+
+
+@pytest.mark.parametrize(
+    ("last", "asked"),
+    [(None, {"action": "retry"}), (lambda c: _limit_pause(c, PendingAction.RETRY), {})],
+    ids=["escalated", "a-limits-pause"],
+)
+async def test_a_resume_judged_before_another_one_landed_writes_no_second_launch(last, asked):
+    """§24fp. The route reads the control log and then writes, and by then the campaign can stand in
+    the same state for another reason. Here another resume was applied meanwhile, and its launch was
+    escalated or paused over. Bug caught: the late one applied to that, so one increment has two
+    launches."""
+    w = await _escalated([], last)
+    state = (await w.campaigns.get_campaign(CID)).state
+    read = w.campaigns.control_log
+
+    async def then_another_resume(campaign_id: str):
+        log = await read(campaign_id)
+        w.campaigns.control_log = read
+        launch = LaunchRequest(CycleKind.INCREMENT, {"request_profile": "campaign-increment"})
+        await w.campaigns.transition(
+            CID,
+            move(CampaignState.RETRYING, "other", operation=ControlOperation.RESUME, launch=launch),
+        )
+        back = ControlOperation.LAUNCH_BLOCKED if last is None else ControlOperation.PAUSE
+        await w.campaigns.transition(CID, move(state, "back", operation=back))
+        return log
+
+    w.campaigns.control_log = then_another_resume
+
+    late = w.resume("late", **asked)
+
+    assert late.status_code == 409, late.json()
+    assert late.json()["detail"]["error"]["details"]["refusal"] == "stale_state"
+    assert (await w.campaigns.get_campaign(CID)).state is state
+    assert len(await w.campaigns.launch_intents(CID)) == 1

@@ -349,6 +349,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   could put a second launch beside the one still waiting, and a resume the owner had delegated was refused. While a launch
   waits, a resume that names an action is now refused and says to resume without one. The digest also asks about a waiting
   plan gate again once a pause is lifted.
+- **A Campaign's pause is lifted by its resume alone** (#3824, SIP-0109 §24fq). A ruling on the proposal lifted it, the
+  owner's too, and the Campaign built. A ruling on a paused Campaign is now refused (409 `stale_state`), and taken once the
+  Campaign is resumed. A proposal, a decision or a second resume that lands in the same instant as a pause or a resume no
+  longer lifts the pause, leaves the proposal at a gate that takes no ruling, or starts a second launch.
 - **A Campaign whose run would pause goes on, and tells a person when it can't** (#3809, SIP-0109 §24fn). A task whose prompt
   doesn't fit the model's window, or an agent committed to a duty, paused the run for a person to resume. A Campaign never
   heard of it, and waited for good. Its run now ends `infrastructure_failed`, so the Campaign starts the cycle again

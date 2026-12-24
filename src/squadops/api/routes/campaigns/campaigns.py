@@ -1083,12 +1083,13 @@ async def resume_campaign(
 
     - **Paused by a limit:** the action the decision held is executed as recorded, never
       recomputed, and a launch action's intent is written in this row.
-    - **Paused by the supervisor:** the campaign returns to the state it was paused from. A
-      pause that lands after this request read the log refuses it as stale (§24fo).
+    - **Paused by the supervisor:** the campaign returns to the state it was paused from.
     - **Escalated:** the action this ruling names is executed the same way. A delegated resume's
       row says so (``delegated``, the class, the escalation and the definition hash).
 
-    Anything else refuses the resume as stale, and the refusal is recorded.
+    Anything else refuses the resume as stale, and the refusal is recorded. So does a move that
+    lands after this request read the log (``_as_judged``): asked again, it is judged on what
+    the campaign is then.
     """
 
     actor, role = actor_from(identity)
@@ -1192,7 +1193,6 @@ async def resume_campaign(
         role,
         expected_state=CampaignState.PAUSED,
     )
-    transition = dataclasses.replace(transition, judged_through=log[-1].seq if log else 0)
     return _result(
         await apply_control(request, campaign_id, _as_judged(transition, log, delegated), identity)
     )

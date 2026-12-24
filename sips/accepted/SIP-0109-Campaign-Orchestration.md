@@ -9211,3 +9211,43 @@ notes; and for both kinds of launch, at once, after a note and after a pause, th
 taken, and one launch left. `tests/unit/campaigns/test_plan_gate_bound.py`: the digest's ask is back once a pause is lifted.
 
 **Who ruled it.** The implementer, for the owner's review.
+
+### 24fq. A Campaign's hold is lifted by its resume alone (2026-12-24, §9.2, §10, §17, §24az, §24cq, §24fo; #3824; implementer's record, for the owner)
+
+**What was wrong.** §17 has a paused Campaign wait for its resume. Its control operations were tried in random orders through
+the real routes, launcher, completion boundary and gate, on the memory registry. Five of them moved a Campaign out of a pause,
+or started a second launch, without one. No live occurrence is known.
+- **A ruling.** The supervisor's ruling on a proposal was applied while the owner's pause held the Campaign, which then built,
+  or proposed again. This needed no timing.
+- **A proposal submitted in the same instant as a pause** opened the gate over it.
+- **A proposal submitted in the same instant as a resume** was recorded as if the pause still held. The Campaign went back to
+  `at_proposal` with a proposal at its gate, where no ruling is taken and nothing moves it again.
+- **An ending decided in the same instant as a pause** moved the Campaign on. §24cq reads the Campaign again before the
+  decision, and two reads still came between that and the write. A calibration record's promotion and decision had the same gap.
+- **A resume judged on a log that has moved since.** The Campaign can leave a state and come back to it: a resume meant for one
+  escalation was applied to the next, or a limit's held action was executed twice. One increment then had two launches.
+
+**What changes.**
+- **A ruling needs a Campaign that waits for one** (`lifecycle.ruling_refusal`). In any other state it is refused as
+  `stale_state`, and recorded. The proposal stays at the gate, and the same ruling is taken after the resume.
+- **`judged_through` refuses an operation when the Campaign moved after its caller read the log** (`lifecycle.last_move`),
+  where §24fo asked only whether a pause was laid. A row that records a fact moves nothing. Every resume carries it, and so do
+  a proposal's submission and a calibration record's promotion.
+- **A submission refused that way is made again** from the state the Campaign was left in, up to five times. Any other refusal
+  is logged, as before.
+- **A decision carries the state it was made in** (`expected_state`). One that a pause overtook decides nothing, and the
+  re-hearing decides the ending after the resume. Any other refused decision stands, so no sweep tries it again.
+
+**What stays.** Who may rule and who may resume. A repeated request replays under its key, whatever moved since. Every stored
+row hashes as it did: a decision is never replayed, because a recorded one is skipped before it is built.
+
+**For a client:** a ruling on a paused Campaign answers 409 `stale_state`, where it was applied. A resume answers it too when
+the Campaign moved while the request was being judged. Asked again, both are judged on the Campaign as it then is.
+
+**Tests.** `tests/unit/api/test_increment_gate_route.py`: a ruling during a pause, and the same one after the resume.
+`tests/unit/cycles/test_increment_gate_wiring.py`, at the executor's gate: a pause and a resume that overtake a submission.
+`tests/unit/campaigns/test_hearing_holds_the_owners_word.py` and `tests/unit/scenarios/test_campaign_baseline_reading.py`: a
+pause in the instant before each write. `tests/unit/api/test_unattended_resume_route.py`: a resume judged before another one
+landed. `tests/unit/campaigns/pause_contract.py`, on the memory registry and on Postgres: which rows count as a move.
+
+**Who ruled it.** The implementer, for the owner's review. The rule itself is the owner's: §17, and §24az of 2026-10-03.

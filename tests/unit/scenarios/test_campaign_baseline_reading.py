@@ -59,6 +59,7 @@ from squadops.scenarios.steps import ScenarioRun
 from squadops.scenarios.suites import approve_suite, draft_suite
 from tests.fixtures.shared_contract.repository import tracked_files
 from tests.unit.api.test_campaign_calibration_record import PROJECT
+from tests.unit.campaigns.builders import LandsFirst
 from tests.unit.campaigns.test_campaign_branch import CID, _added, _World
 from tests.unit.scenarios.test_campaign_cycles_declared_start import (
     SUITE,
@@ -721,6 +722,39 @@ async def test_a_promotion_refused_in_the_last_instant_is_logged_never_raised(tm
     assert [r.getMessage() for r in errors] == ["campaign_record_promotion_refused"]
     assert not await _decided(world, record)
     assert (await world.campaigns.get_campaign(CID)).state is CampaignState.COMPLETED
+
+
+@pytest.mark.parametrize("write", [ControlOperation.PROMOTE, ControlOperation.DECIDE])
+async def test_a_pause_in_the_instant_before_a_records_write_is_not_lifted_by_it(tmp_path, write):
+    """SIP-0109 §24fp, on the record's path. Bugs caught: the record's promotion or its decision
+    moving the campaign out of a pause that was answered as applied; and the refused decision read
+    as the record's own, so the resumed campaign never proposes."""
+    world = _World(tmp_path)
+    world.projects.configuration = _without_secret(world.projects.configuration)
+    store, runner = await _store(), _Runner(world)
+    racing = LandsFirst(
+        world.campaigns,
+        lambda t: t.operation is write,
+        _owners(ControlOperation.PAUSE, CampaignState.PAUSED, "pause-instant"),
+    )
+    world.progress = _progress(world, _evaluator(world, store, runner), store, campaigns=racing)
+
+    await world.started()
+
+    record = recorded_calibration(await world.campaigns.control_log(CID))
+    assert (await world.campaigns.get_campaign(CID)).state is CampaignState.PAUSED
+
+    await world.campaigns.transition(
+        CID, _owners(ControlOperation.RESUME, CampaignState.CALIBRATING, "resume-instant")
+    )
+    assert await world.progress.rehear_calibration_records() == [CID]
+    log = await world.campaigns.control_log(CID)
+    [decision] = _rows(log, ControlOperation.DECIDE)
+    assert (len(_rows(log, ControlOperation.PROMOTE)), decision.idempotency_key) == (
+        1,
+        decision_key(record.record_id),
+    )
+    assert len(runner.calls) == 1
 
 
 class _SweptMeanwhile(_Runner):

@@ -30,11 +30,13 @@ from squadops.campaigns.models import (
     CampaignOutcome,
     CampaignState,
     ControlOperation,
+    ControlOperationRefused,
     ControlOutcome,
     RefusalReason,
 )
-from squadops.campaigns.progress import EVIDENCE_ARTIFACT_TYPE
+from squadops.campaigns.progress import EVIDENCE_ARTIFACT_TYPE, decision_key
 from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
+from tests.unit.campaigns.builders import LandsFirst, move
 from tests.unit.campaigns.test_campaign_branch import CID, _added, _World
 from tests.unit.scenarios.test_campaign_baseline_reading import (
     _AbortsAsItPromotes,
@@ -225,6 +227,45 @@ async def test_a_pause_after_the_promotion_holds_the_decision_and_the_resume_dec
     promotions, decisions = await _increment_rows(world)
     assert (len(promotions), len(_decided(decisions))) == (1, 1)
     assert len(await store.evaluations_for_cycle(INCREMENT)) == 1
+
+
+async def test_a_pause_in_the_instant_before_the_decision_is_not_lifted_by_it(tmp_path):
+    """§24fp: no read closes the window to the write itself, so the decision says which state it was
+    made in. Bugs caught: the decision moving the campaign out of a pause that was answered as
+    applied; and the refused decision read as the cycle's own, so the resumed campaign waits for a
+    cycle that is over."""
+    world, store, _runner, cycle, run, progress = await _delivered(
+        tmp_path,
+        campaigns=lambda inner: LandsFirst(inner, lambda t: "row" in t.binding, PAUSE),
+    )
+
+    assert await progress.cycle_ended(cycle, run, CycleStopReason.SEQUENCE_COMPLETED) is None
+    promotions, decisions = await _increment_rows(world)
+    assert (len(promotions), _decided(decisions)) == (1, [])
+    assert (await world.campaigns.get_campaign(CID)).state is CampaignState.PAUSED
+
+    await world.campaigns.transition(
+        CID, _owners(ControlOperation.RESUME, CampaignState.EVALUATING, "resume-eval")
+    )
+    assert await progress.rehear_ended([INCREMENT]) == [INCREMENT]
+    promotions, decisions = await _increment_rows(world)
+    assert (len(promotions), len(_decided(decisions))) == (1, 1)
+    assert len(await store.evaluations_for_cycle(INCREMENT)) == 1
+
+
+async def test_a_decision_refused_as_illegal_is_not_tried_again_on_every_sweep(tmp_path):
+    """The other refusals stand. Bug caught: the sweep trying one each minute, a refused row and a
+    decision's reads every time, on a campaign that only a person can move."""
+    world, _store_, _runner, _cycle, _run, progress = await _delivered(tmp_path)
+    with pytest.raises(ControlOperationRefused) as refused:
+        await world.campaigns.transition(
+            CID, move(CampaignState.AWAITING_RULING, decision_key(INCREMENT))
+        )
+    assert refused.value.entry.refusal is RefusalReason.ILLEGAL_TRANSITION
+
+    assert await progress.rehear_ended([INCREMENT]) == []
+
+    assert await _increment_rows(world) == ([], [])
 
 
 async def test_a_campaign_paused_before_its_cycle_ends_is_decided_once_it_is_resumed(tmp_path):

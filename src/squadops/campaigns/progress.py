@@ -100,6 +100,7 @@ from squadops.campaigns.models import (
     LaunchIntentState,
     LaunchRequest,
     PlanGate,
+    RefusalReason,
     StopWhen,
     TransitionResult,
 )
@@ -630,10 +631,12 @@ def _approved_version(log: list, block: Mapping) -> Any:
 
 
 def _decided_already(log: list, unit: str) -> bool:
-    """Whether ``unit``'s decision was applied. One refused as stale decided nothing: it is on the
-    log under the same key, and the re-hearing decides the unit then."""
+    """Whether ``unit``'s decision is on the log. One refused as stale decided nothing: a pause
+    landed first, and the re-hearing decides the unit once it is lifted. Any other refusal stands,
+    since the same decision would be refused again on every sweep."""
     return any(
-        e.idempotency_key == decision_key(unit) and e.outcome is ControlOutcome.APPLIED for e in log
+        e.idempotency_key == decision_key(unit) and e.refusal is not RefusalReason.STALE_STATE
+        for e in log
     )
 
 
@@ -803,8 +806,8 @@ class CampaignProgress:
         self, cycle: Cycle, last_run: Run, stopped_because: CycleStopReason
     ) -> ContinuationDecision | None:
         """Decide the campaign's next step for an ended cycle. ``None`` when the cycle did not
-        end, the campaign has completed, the decision was already recorded, or the cycle is being
-        heard already (#1972: the hook and the sweep, at once)."""
+        end, the campaign has completed, the decision was already recorded or refused, or the cycle
+        is being heard already (#1972: the hook and the sweep, at once)."""
         if stopped_because in _NOT_ENDED or cycle.cycle_id in self._hearing:
             return None
         self._hearing.add(cycle.cycle_id)
@@ -926,7 +929,7 @@ class CampaignProgress:
                 "campaign_decision_refused",
                 extra={"cycle_id": cycle.cycle_id, "refusal": str(refused.entry.refusal)},
             )
-            return decision
+            return None
         if result.intent is not None:
             await self._launch()
         return decision
