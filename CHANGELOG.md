@@ -330,8 +330,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **The rotation page works as it is printed, and so does its way back from any step** (#3770). Its commands were run on
   throwaway servers. The database roles change last now, right before the services restart: with the roles first, Keycloak
   was refused its next database connection, and clients that asked it for a token got errors. The undo keeps the new
-  values. It put the old ones over them, and Keycloak's administrator then had a password that nobody held. A role that
-  the database didn't change ends its step, where `psql` read on and reported success.
+  values. It put the old ones over them, and Keycloak's administrator then had a password that nobody held. It starts the
+  database first, which a restart that was cut short leaves stopped. A role that the database didn't change ends its step,
+  where `psql` read on and reported success. The last check reads whether each agent reports and takes tasks: its container
+  goes on saying `healthy` when Keycloak or RabbitMQ refuses it, where both credential pages said `unhealthy`.
 - **`deploy_credentials.py` refuses a shell that exports another value than `.env`** (#3770), as one does that loaded `.env`
   before a rotation. Compose and the scripts take the shell's, so the old value went back in and read as done. `rotate`
   fails, and says so, when it finds nothing to replace: on a deploy that has its own values it did nothing and said nothing.

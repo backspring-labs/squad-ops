@@ -27,7 +27,8 @@ The database roles change last, right before the services that use them restart 
 | `REDIS_PASSWORD` | Redis takes it at start, and so does everything that calls it: step 8 recreates Redis, then the console, the runtime API and the agents. Redis saves its data as it stops |
 | `SQUADOPS_PREFECT_API_KEY` | Prefect reads it from its file at start: step 8 recreates Prefect, the runtime API and the agents. A browser that had the old value asks again |
 | `KEYCLOAK_ADMIN_PASSWORD` | the realm sync signs in with the old one and sets the new (step 4) |
-| `SQUADOPS_AGENT_CLIENT_SECRET`, `SQUADOPS_RUNTIME_CLIENT_SECRET` | the realm sync sets each client's secret from `.env` (step 5) |
+| `SQUADOPS_AGENT_CLIENT_SECRET` | the realm sync sets the `squadops-agent` client's secret from `.env` (step 5). The agents read it at start, so step 8's third line recreates them |
+| `SQUADOPS_RUNTIME_CLIENT_SECRET` | the realm sync sets the `squadops-runtime` client's secret from `.env` (step 5). No service signs in with it |
 | `SQUADOPS_WORKER_CLIENT_SECRET` | the realm sync sets the `squadops-worker` client's secret from `.env` (step 5). **The worker runs on another host and isn't told:** the owner copies the new value to that host and restarts the worker (`credential_lifetimes.md` §4). Until then its grant is refused and it stops |
 | `SQUADOPS_ADMIN_PASSWORD` | the realm sync sets `squadops-admin`'s password from `.env` in every synced realm (step 5, #2079). **It is how the owner and the scripts sign in:** after rotating it, `squadops login` takes the new value |
 | `SQUADOPS_SUPERVISOR_PASSWORD` | the realm sync creates `squadops-supervisor` in a realm that lacks it, with only `campaign-supervisor`, and sets its password from `.env` (step 5, #2464). It is how the supervisor signs in to draft a held-out suite, which it can never approve |
@@ -148,7 +149,7 @@ is done before this step. Until 2026-12-24 this page had the roles first. On thr
 Keycloak for tokens meanwhile, some of them then got errors in five runs of five. With the roles here, none did in five.
 
 ```bash
-bash scripts/dev/ops/ensure_test_database.sh                            # squadops_test, keycloak, langfuse from .env
+bash scripts/dev/ops/ensure_test_database.sh &&                         # squadops_test, keycloak, langfuse from .env
 ( export NEW="$(val POSTGRES_PASSWORD)"; [ "$NEW" ] &&                  # an empty one would leave the role with none
   docker exec -i -e NEW squadops-postgres psql -v ON_ERROR_STOP=1 -U squadops -d squadops ) <<'SQL'
 \getenv pw NEW
@@ -191,10 +192,18 @@ the old pair in the project's settings. It works until it is deleted.
 .venv/bin/squadops doctor local-spark                                   # the rest of the deploy
 ```
 
-Then one smoke cycle, read to its end. Agents that cannot authenticate show as `unhealthy` within a
-minute, and the runtime API's log names a refused client-credentials grant. The doctor doesn't see a
-refused Redis password or Prefect key. `GET /health/infra` does: it reads that service `offline` and
-says why (#3642).
+**Then the agents, three minutes after step 8.** `GET /health/agents` reads each one `online`, and each one's queue has a
+consumer:
+
+```bash
+docker exec squadops-rabbitmq rabbitmqctl -q list_queues name consumers | grep _comms
+```
+
+**A container that says `healthy` shows neither** (#3786). An agent whose own sign-in is refused goes on saying it. So does
+one that RabbitMQ refuses, and that one's heartbeats go on as well: it reads `online`, and nothing takes its tasks.
+
+Then one smoke cycle, read to its end. The doctor doesn't see a refused Redis password or Prefect key.
+`GET /health/infra` does: it reads that service `offline` and says why (#3642).
 
 **If the worker's secret changed, the worker on the other host is stopped** until the owner copies the new value there and
 restarts it (`credential_lifetimes.md` §4).
@@ -288,7 +297,8 @@ administrator may have the new password by now, and then nothing else signs in t
 
 ```bash
 [ -e "${B:?}/env.undone" ] || cp -p .env "$B/env.undone"
-cp -p "${B:?}/env" .env && python3 scripts/dev/ops/deploy_credentials.py ensure
+cp -p "${B:?}/env" .env && python3 scripts/dev/ops/deploy_credentials.py ensure &&
+docker compose up -d --wait postgres                                    # a restart that was cut short leaves it down
 ```
 
 **Then, wherever the rotation stopped, take these in order:** step 7, the first line of step 8, step 3, this in place of
@@ -299,6 +309,10 @@ val KEYCLOAK_ADMIN_PASSWORD "$B/env.undone" | python3 scripts/dev/ops/keycloak_r
 ```
 
 - **Keycloak has to reach its database before it can change anything.** So the roles and the restart come first.
+- **The box is idle for this too** (section 0), unless the rotation stopped halfway: step 8 empties the task queue (#3781).
+- **It puts back the whole file.** A line of `.env` that changed after the rotation goes back too. `$B/env.undone` keeps it.
 - A value that was never changed is found in place, and each step can be taken again.
+- **After a restart that you ended yourself, wait half a minute first.** Docker finishes what it was stopping, and until
+  then the next start takes it for running.
 - If the worker's new secret is on its host already, the owner puts the old one back there.
 - To rotate again, begin at step 1. As a last resort, `psql` the dump into a fresh volume.
