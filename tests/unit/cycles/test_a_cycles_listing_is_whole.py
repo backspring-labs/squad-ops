@@ -14,11 +14,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from adapters.cycles.filesystem_artifact_vault import FilesystemArtifactVault
+from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
 from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.cycles.artifacts import router
 from squadops.campaigns.box import LaunchRefusal, LaunchVerdict
-from squadops.cycles.models import ArtifactRef, RunStatus
+from squadops.cycles.cycle_assessment import AssessorIdentity
+from squadops.cycles.models import ArtifactRef, Cycle, Run, RunStatus, TaskFlowPolicy
 from squadops.cycles.skillset_content import keep_skillset_content
+from squadops.execution.cycle_evidence import assess_cycle
 from tests.unit.cycles.test_flow_runs_left_open import _executor, _Prefect
 
 pytestmark = [pytest.mark.domain_orchestration]
@@ -79,6 +82,33 @@ async def test_what_no_run_wrote_is_in_its_cycles_listing_and_in_no_other(vault,
     assert _names(client, "/api/v1/projects/hello_squad/cycles/cyc_001/runs/run_001/artifacts") == [
         "plan.md"
     ]
+
+
+async def test_what_no_run_wrote_never_moves_the_cycles_evidence_identity(vault):
+    """#1813's rule. Bug caught: the wider listing read as evidence, so a cycle that ended long ago
+    read back under another identity than its Campaign's package and the set records hold."""
+    registry, now = MemoryCycleRegistry(), datetime(2026, 12, 23, tzinfo=UTC)
+    policy = TaskFlowPolicy(mode="sequential")
+    await registry.create_cycle(
+        Cycle("cyc_001", "hello_squad", now, "admin", None, "full", "sha256:x", policy, "fresh")
+    )
+    await registry.create_run(
+        Run("run_001", "cyc_001", 1, "completed", "api", "h", finished_at=now)
+    )
+    assessor = AssessorIdentity(framework_version="2.11.0", git_sha="abc1234")
+
+    async def identity() -> str:
+        read = await assess_cycle(registry, vault, "cyc_001", assessor=assessor)
+        return read.evidence_identity
+
+    none_stored = await identity()
+    await _by_the_run(vault, "cyc_001")
+    recorded = await identity()
+    await keep_skillset_content(
+        vault, project_id="hello_squad", cycle_id="cyc_001", document={"of": "cyc_001"}
+    )
+
+    assert await identity() == recorded != none_stored
 
 
 async def test_a_run_the_box_refused_leaves_its_report_in_its_cycles_listing(
