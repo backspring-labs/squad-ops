@@ -20,7 +20,7 @@ restart, and the Keycloak admin password changes before the realm sync signs in 
 | credential | how the running service learns the new value |
 |---|---|
 | `POSTGRES_PASSWORD` | `ALTER ROLE squadops` (step 3), then every service recreated (step 8) |
-| `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 3), and **then `docker compose up -d` recreates Keycloak and Langfuse (step 8).** Until that, each goes on with the connections it already has, so nothing looks wrong. Once those end, Langfuse has no database and Keycloak fails at every write. Compose recreates Postgres too, which is given both values, so the database restarts |
+| `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 3), and **then `docker compose up -d` recreates Keycloak and Langfuse (step 8).** Until that, each goes on with the connections it already has, so nothing looks wrong. Once those end, Langfuse has no database and Keycloak fails at every write. Compose recreates Postgres too, which is given both values, so the database restarts. The runtime API and the workflow server stay up and reconnect by themselves |
 | `POSTGRES_TEST_PASSWORD` | `ensure_test_database.sh` sets the role from `.env` (step 3). Only the integration tests and the doctor read it, each time they run |
 | `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 4) |
 | `REDIS_PASSWORD` | Redis takes it at start, and so does everything that calls it: step 8 recreates Redis first, then the console, the runtime API and the agents. Redis saves its data as it stops |
