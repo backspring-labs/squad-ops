@@ -100,7 +100,10 @@ from squadops.cycles.task_plan import (
 from squadops.events.types import EventType
 from squadops.execution.correction_ids import RETEST_PREFIX, correction_task_id
 from squadops.execution.correction_repair import OWNERSHIP_DROPPED_KEY, CorrectionRepair
-from squadops.execution.execution_errors import _ExecutionError
+from squadops.execution.execution_errors import (
+    _ExecutionError,
+    end_the_run_if_its_model_server_stayed_away,
+)
 from squadops.execution.product_suite import RETEST_SUITE_KEY
 from squadops.sandbox.models import RevisionOrigin, WorkspaceRevision
 from squadops.stacks.scaffold import error_seam_instructions, model_surface_instructions
@@ -784,6 +787,8 @@ class CorrectionRunner:
                 context=task_context,
                 payload={"task_type": step_envelope.task_type, "error": result.error or ""},
             )
+            # Before a caller reads it: a decision nobody could take reads as "abort".
+            end_the_run_if_its_model_server_stayed_away(result, step_envelope.task_type)
         return result
 
     async def _check_progress_termination(

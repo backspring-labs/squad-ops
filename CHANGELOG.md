@@ -319,6 +319,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   steps after a failed one were skipped with nothing in the log. Each step, and each cycle, is on its own now, and the
   log names the one that failed. A run that RabbitMQ refuses at its first question is recorded as an infrastructure
   failure.
+- **A cycle outlasts a restart of its model server** (#3799, SIP-0111 §9zb). A server away for one second between two calls
+  ended the run in a tenth of a second, on record as the squad's decision to abort. A cycle's call now waits until the
+  server answers, and one cut off in the middle is asked again, once. After fifteen minutes the run ends
+  `infrastructure_failed`, which a Campaign starts again and doesn't count against the work.
 - **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
   held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
   a longer value compressed, so the sweep isn't clean until the volume is gone.

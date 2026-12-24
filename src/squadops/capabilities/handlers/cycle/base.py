@@ -9,6 +9,7 @@ import logging
 import tempfile
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -46,9 +47,15 @@ from squadops.cycles.implementation_plan import TypedCheck
 from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
 from squadops.cycles.patch_verification import materialize_artifacts
 from squadops.cycles.verification_integrity import ResultStatus
-from squadops.llm.exceptions import LLMContextOverflowError, LLMError
+from squadops.llm.exceptions import (
+    MODEL_SERVER_AWAY,
+    LLMContextOverflowError,
+    LLMError,
+    LLMServerAwayError,
+)
 from squadops.llm.model_registry import get_model_spec, thinking_headroom
 from squadops.llm.models import ChatMessage, Termination
+from squadops.llm.server_absence import GIVE_UP_SECONDS, asked_through_an_absence
 from squadops.stacks.app_invocation import JS_SUITE_SUFFIXES
 from squadops.stacks.scaffold import scaffold_stack_for
 from squadops.tasks.task_types import first_call_keeps_reasoning_short
@@ -1541,23 +1548,12 @@ class _CycleTaskHandler(CapabilityHandler):
             # SIP-0108 §4.1: every invocation is accounted exactly once, including one that
             # raises before any usage exists — undercounting failed calls makes the worse arm
             # cheaper.
-            call_started = time.perf_counter()
-            try:
-                response = await context.ports.llm.chat_stream_with_usage(
-                    call_messages, **call_kwargs
-                )
-            except BaseException as exc:
-                context.llm_usage.record_failed_call(
-                    (time.perf_counter() - call_started) * 1000, self_eval_pass=self_eval_pass
-                )
-                # SIP-0111 §5.2: the prompt did not fit the served window. Every site's own
-                # ``except LLMError`` still runs; the executor holds the task with this.
-                if isinstance(exc, LLMContextOverflowError):
-                    context.infrastructure_block = exc.evidence()
-                raise
+            response, took_ms = await self._answer(
+                context, call_messages, call_kwargs, label=label, self_eval_pass=self_eval_pass
+            )
             context.llm_usage.record_generation(
                 response,
-                (time.perf_counter() - call_started) * 1000,
+                took_ms,
                 self_eval_pass=self_eval_pass,
                 ended_at_budget=reached_cap(
                     response.completion_tokens, call_kwargs.get("max_tokens"), response.termination
@@ -1665,6 +1661,42 @@ class _CycleTaskHandler(CapabilityHandler):
             call_messages = [*first_messages, ChatMessage(role="user", content=retry_fact)]
             if retry_cap is not None:
                 call_kwargs = {**chat_kwargs, "max_tokens": retry_cap}
+
+    @staticmethod
+    async def _answer(
+        context: ExecutionContext,
+        messages: list[ChatMessage],
+        kwargs: dict[str, Any],
+        *,
+        label: str,
+        self_eval_pass: bool,
+    ) -> tuple[ChatMessage, float]:
+        """The model's answer to one call and the milliseconds it took, waited for while the
+        server is away (#3799), with each failed call in the task's usage.
+
+        A failure of the infrastructure is left on ``context.infrastructure_block``: a prompt that
+        did not fit the served window (SIP-0111 §5.2), or a server that stayed away. Every site's
+        own ``except LLMError`` still runs, and the executor ends the task on the block. A task
+        waits out one absence: its later calls ask an absent server once.
+        """
+
+        async def ask() -> ChatMessage:
+            return await context.ports.llm.chat_stream_with_usage(messages, **kwargs)
+
+        away = (context.infrastructure_block or {}).get("reason") == MODEL_SERVER_AWAY
+        try:
+            answered = await asked_through_an_absence(
+                ask,
+                failed=partial(context.llm_usage.record_failed_call, self_eval_pass=self_eval_pass),
+                who=f"{label} task={context.task_id}",
+                patience=0.0 if away else GIVE_UP_SECONDS,
+            )
+        except (LLMContextOverflowError, LLMServerAwayError) as exc:
+            context.infrastructure_block = exc.evidence()
+            raise
+        if away:
+            context.infrastructure_block = None  # it came back, so the task's end is its own
+        return answered
 
     def _capture_authoring_envelope(
         self,

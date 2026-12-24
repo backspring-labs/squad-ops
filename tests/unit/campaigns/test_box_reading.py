@@ -78,7 +78,7 @@ async def test_an_engine_that_cannot_be_read_is_never_quiet():
     [reading] = await read_engines({"ollama": _ollama(refused)})
 
     assert reading.loaded is None
-    assert "LLMConnectionError" in reading.error
+    assert "LLMUnreachableError" in reading.error
     assert box_quietness((), (reading,)).quiet is False
 
 
