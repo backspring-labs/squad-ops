@@ -11,8 +11,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   worker serves on, switches to it when the Mac is unlocked and untouched, and goes back to the revision before it when
   the new worker doesn't come to serve. It starts a worker that exited, restarts one whose settings changed, and keeps
   the Mac awake exactly while its window is open.
-  - Outside the window its owner lends the Mac in, the worker reads `offline` with the reason `outside_window`, and a
-    play asked for then is refused with it.
+  - Outside the window its owner lends the Mac in, the worker reads `offline` with the reason `outside_window`, a play
+    asked for then is refused with it, and a play that was already queued isn't claimed.
   - `GET /api/v1/workers` and `squadops workers show` read the revision the launcher last refused, why and at which step.
   - It isn't installed anywhere yet. `worker_launcher.py install` is the Mac's owner's to run: its files belong to root.
   - The runtime is deployed before the worker (migration 2305).

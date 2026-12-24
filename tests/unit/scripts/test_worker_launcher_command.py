@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import plistlib
 import shutil
+import signal
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -34,6 +36,15 @@ command = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(command)
 
 FIRST, SECOND = "a" * 40, "b" * 40
+_SETTINGS = """SQUADOPS__WORKER__WORKER_ID=macbook
+SQUADOPS__WORKER__RUNTIME_API_URL=http://r
+SQUADOPS__WORKER__TOKEN_ENDPOINT=http://t
+SQUADOPS__WORKER__CLIENT_ID=c
+SQUADOPS__WORKER__CLIENT_SECRET=secret://s
+SQUADOPS__WORKER__PROVIDER=fixture
+SQUADOPS__WORKER__STATUS_FILE=/s
+SQUADOPS__SECRETS__PROVIDER=file
+"""
 #: The only programs an install may run as root.
 SYSTEM_TOOLS = {
     "/bin/mkdir", "/usr/bin/ditto", "/usr/sbin/chown", "/bin/chmod", "/bin/mv",
@@ -200,6 +211,45 @@ def test_a_launcher_that_doesnt_come_to_serve_is_replaced_by_the_one_that_was_th
     assert mac.machine.history[-1] == "load a"
 
 
+def test_a_terminal_that_closes_twice_doesnt_stop_the_way_back(mac, monkeypatch, capsys):
+    """Entered at the install, with real signals: a shell that closes can send two, and the second
+    arrives while launchd still waits for the new launcher to end. Bug caught: that one raised out
+    of the way back, and the Mac left with nothing loaded and a traceback."""
+    mac.machine.on_sleep = lambda: mac.says(FIRST)
+    mac.replace(FIRST)
+    mac.files.named.write_text("{}")
+    env_file = mac.tmp_path / "worker.env"
+    env_file.write_text(_SETTINGS)
+    monkeypatch.setattr(command, "_must", lambda *words, **_: "")
+    monkeypatch.setattr(
+        command, "_run", lambda *words, **_: subprocess.CompletedProcess(words, 0, "", "")
+    )
+    monkeypatch.setattr(command, "build", lambda commit, staged, **_: staged.mkdir(parents=True))
+    before = {ends: signal.getsignal(ends) for ends in command.ENDS}
+    unload = mac.machine.unload
+
+    def closes() -> None:
+        os.kill(os.getpid(), signal.SIGHUP)
+
+    def unload_as_it_closes() -> None:
+        if mac.machine.running == SECOND:
+            closes()
+        unload()
+
+    mac.machine.on_sleep = closes
+    mac.machine.unload = unload_as_it_closes
+    try:
+        with pytest.raises(command.PutBack, match="interrupted. The launcher that was there is"):
+            command.install(_options(SECOND, env_file), mac.paths, mac.files, mac.machine)
+    except KeyboardInterrupt:
+        pytest.fail("the second signal stopped the way back")
+    finally:
+        for ends, handler in before.items():
+            signal.signal(ends, handler)
+
+    assert (mac.installed, mac.machine.running) == (FIRST, FIRST)
+
+
 def test_a_way_back_that_fails_too_says_that_no_worker_may_run(mac):
     """Bug caught: an owner told the old launcher is back when launchd refused it."""
     mac.machine.on_sleep = lambda: mac.says(FIRST)
@@ -263,17 +313,7 @@ def test_an_install_that_cant_be_right_changes_nothing(
 ):
     """Bugs caught: root asked for before the refusal; two services with one label."""
     env_file = mac.tmp_path / "worker.env"
-    env_file.write_text(
-        "".join(
-            f"SQUADOPS__WORKER__{k}={v}\n"
-            for k, v in {
-                "WORKER_ID": "macbook", "RUNTIME_API_URL": "http://r", "TOKEN_ENDPOINT": "http://t",
-                "CLIENT_ID": "c", "CLIENT_SECRET": "secret://s", "PROVIDER": "fixture",
-                "STATUS_FILE": "/s",
-            }.items()
-        )
-        + "SQUADOPS__SECRETS__PROVIDER=file\n"
-    )  # fmt: skip
+    env_file.write_text(_SETTINGS)
     if beside:
         mac.paths.agent.parent.mkdir(parents=True)
         mac.paths.agent.write_text("")

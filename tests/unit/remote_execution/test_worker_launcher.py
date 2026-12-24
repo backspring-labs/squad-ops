@@ -90,6 +90,8 @@ class _Host:
         self.awake = False
         self.kept: list[set[str]] = []
         self.doing = ""
+        self.disk_full = False
+        self.takes_long_to_drop = 0
 
     def name(self, commit: str) -> Naming:
         self.named = Naming(f"naming-{self._clock().isoformat()}", commit, self._clock())
@@ -105,6 +107,8 @@ class _Host:
         return self.memory
 
     def remember(self, memory):
+        if self.disk_full:
+            raise OSError(28, "No space left on device")
         self.memory = memory
 
     def settings(self):
@@ -118,6 +122,8 @@ class _Host:
         return self.named
 
     def show(self, doing, commit, pid):
+        if self.disk_full:
+            raise OSError(28, "No space left on device")
         self.doing = doing
 
     async def prepare(self, commit, settings):
@@ -126,6 +132,8 @@ class _Host:
             if self.preparing_waits is not None:
                 await self.preparing_waits.wait()
         except asyncio.CancelledError:
+            for _ in range(self.takes_long_to_drop):
+                await asyncio.sleep(0)
             self.abandoned.append(commit)
             raise
         if commit in self.refuses:
@@ -178,10 +186,15 @@ class _World:
     def __init__(self, memory: Memory | None = None) -> None:
         self.clock = Clock()
         self.host = _Host(self.clock, memory)
-        self.launcher = Launcher(self.host, clock=self.clock, sleep=self._sleep)
+        #: How long the Mac has been awake. ``clock`` alone goes on while it sleeps.
+        self.awake = 0.0
+        self.launcher = Launcher(
+            self.host, clock=self.clock, awake=lambda: self.awake, sleep=self._sleep
+        )
 
     async def _sleep(self, seconds: float) -> None:
         self.clock.advance(seconds)
+        self.awake += seconds
         await asyncio.sleep(0)
 
     async def steps(self, count: int = 1) -> None:
@@ -317,6 +330,42 @@ async def test_a_revision_that_doesnt_come_to_serve_is_replaced_by_the_one_befor
     if how.startswith("never"):
         [tried] = [p for p in w.host.processes if p.commit == NEW]
         assert tried.signals == [signal.SIGTERM]
+
+
+async def test_the_start_is_bound_by_the_time_the_mac_was_awake():
+    """Outside a window nothing keeps the Mac awake. Bug caught: a Mac that slept through the five
+    minutes refusing a revision that had seconds to run, and starting the old one over the person
+    who woke it."""
+    w = await _serving()
+    w.host.never_registers.add(NEW)
+    w.host.name(NEW)
+    await w.steps(6)
+    w.clock.advance(3 * 3600)
+
+    await w.steps(3)
+    after_the_sleep = (w.host.running.commit, w.host.memory.refused)
+    w.host.never_registers.clear()
+    await w.steps(2)
+
+    assert after_the_sleep == (NEW, None)
+    assert w.host.memory.serving == NEW
+
+
+async def test_a_trial_that_hangs_when_told_to_drain_is_still_bound():
+    """Bug caught: settings changed during a start, and a worker that neither registers nor
+    drains waited for without end, with the revision that served never put back."""
+    w = await _serving()
+    w.host.never_registers.add(NEW)
+    w.host.name(NEW)
+    await w.steps(6)
+    w.host.running.ends_on = (signal.SIGKILL,)
+    w.host.values["window"] = "second"
+
+    await w.pass_time(START_BOUND + timedelta(minutes=1))
+
+    assert w.host.processes[1].signals == [signal.SIGUSR1, signal.SIGTERM, signal.SIGKILL]
+    assert (w.host.running.commit, w.host.running.settings["window"]) == (OLD, "second")
+    assert w.host.memory.refused.step == "not_registered"
 
 
 async def test_a_worker_that_wont_stop_is_ended_and_the_one_before_it_still_starts():
@@ -503,6 +552,74 @@ async def test_a_worker_started_by_hand_is_waited_for_and_never_joined_by_a_seco
         f"waiting to start {OLD}: a worker this launcher didn't start is running (pids 4242)",
     )
     assert w.started == [OLD]
+
+
+async def test_a_full_disk_stops_no_worker_and_loses_nothing_that_was_decided(caplog):
+    """Entered at ``run``. Bugs caught: a reading for ``status`` that can't be written ending the
+    launcher, which stops a worker in the middle of a play; what was decided on a full disk
+    never written once there is room; the revision to go back to lost on the way."""
+    w = await _serving()
+    running = asyncio.ensure_future(w.launcher.run())
+    w.host.disk_full = True
+    first = w.host.running
+    for _ in range(50):
+        await asyncio.sleep(0)
+    unhurt = (running.done(), list(first.signals))
+    w.host.name(NEW)
+    while w.host.running is None or w.host.running.commit != NEW:
+        await asyncio.sleep(0)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    unwritten = w.host.memory
+    w.host.disk_full = False
+    for _ in range(50):
+        await asyncio.sleep(0)
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    assert unhurt == (False, [])
+    assert unwritten == Memory(serving=OLD)
+    assert (w.host.memory.serving, w.host.memory.previous) == (NEW, OLD)
+    said = [r.getMessage() for r in caplog.records if "No space left" in r.getMessage()]
+    assert len(said) == len(set(said)) == 2, "each is said once, and not at each look"
+
+
+async def test_a_look_that_fails_is_followed_by_the_next(caplog):
+    """Bug caught: a failure nobody foresaw ending the launcher, and its worker with it."""
+    w = await _serving()
+    listed, w.host.workers = w.host.workers, lambda: (_ for _ in ()).throw(OSError("ps failed"))
+    w.host.running.code = 1
+    running = asyncio.ensure_future(w.launcher.run())
+    for _ in range(100):
+        await asyncio.sleep(0)
+    none_ran = w.host.running
+    w.host.workers = listed
+    for _ in range(100):
+        await asyncio.sleep(0)
+    restarted = w.host.running
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    assert (none_ran, restarted.commit) == (None, OLD)
+    assert [r.getMessage() for r in caplog.records].count("OSError: ps failed") == 1
+
+
+async def test_a_preparation_that_fails_in_an_unknown_way_is_refused_once():
+    """Bug caught: one naming prepared again at every look, for ever."""
+    w = await _serving()
+    w.host.refuses[NEW] = RuntimeError("nobody foresaw this")
+    w.host.name(NEW)
+
+    await w.steps(20)
+
+    assert w.host.prepares == [NEW]
+    assert (w.host.memory.refused.reason, w.host.memory.refused.step) == (
+        "failed_to_prepare",
+        "environment",
+    )
+    assert w.host.running.commit == OLD
 
 
 async def test_a_naming_that_cant_be_read_changes_nothing_and_is_read_again():

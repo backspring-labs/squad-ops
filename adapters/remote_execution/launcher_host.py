@@ -27,7 +27,9 @@ import shutil
 import signal
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+import tempfile
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -131,6 +133,34 @@ def read_memory(path: Path) -> Memory:
     )
 
 
+@contextmanager
+def _files_of(step: str) -> Iterator[None]:
+    """A file of this step that can't be written or isn't there refuses the revision at it, and
+    ends neither the launcher nor its worker."""
+    try:
+        yield
+    except (OSError, ValueError) as e:
+        raise RevisionRefused(RevisionRefusal.FAILED_TO_PREPARE, step, str(e)) from e
+
+
+def _end_with_what_it_started(pid: int) -> None:
+    """End a process and every process under it. They stay in the launcher's own group, so that
+    launchd ends them too when the launcher ends in any other way."""
+    listed = subprocess.run(
+        ["/bin/ps", "-axo", "pid=,ppid="], capture_output=True, text=True, check=False
+    ).stdout
+    under: dict[int, list[int]] = {}
+    for line in listed.splitlines():
+        child, parent = map(int, line.split())
+        under.setdefault(parent, []).append(child)
+    ending = [pid]
+    for found in ending:
+        ending += under.get(found, [])
+    for found in ending:
+        with suppress(ProcessLookupError):
+            os.kill(found, signal.SIGKILL)
+
+
 class MacLauncherHost(LauncherHost):
     def __init__(
         self,
@@ -215,26 +245,25 @@ class MacLauncherHost(LauncherHost):
             shown, at = self._shown
             if shown == document and now < at + SHOWN_EVERY:
                 return
-        self._shown = (document, now)
         write_whole(self._files.doing, {"at": now.isoformat(timespec="seconds"), **document})
+        self._shown = (document, now)
 
     # ------------------------------------------------------------------ a revision
 
     async def prepare(self, commit: str, settings: WorkerSettings) -> None:
         if self.is_prepared(commit):
             return
-        await self._read_main(commit)
+        with _files_of("fetch"):
+            await self._read_main(commit)
         directory = self._files.revision(commit)
-        shutil.rmtree(directory, ignore_errors=True)
         source, python = directory / "source", directory / "venv" / "bin" / "python"
-        try:
+        with _files_of("source"):
+            shutil.rmtree(directory, ignore_errors=True)
             source.mkdir(parents=True)
-        except OSError as e:
-            raise RevisionRefused(RevisionRefusal.FAILED_TO_PREPARE, "source", str(e)) from e
-        archive = directory / "source.tar"
-        await self._git("source", "archive", "--format=tar", "-o", str(archive), commit)
-        await self._step("source", TAR, "-x", "-f", str(archive), "-C", str(source))
-        archive.unlink()
+            archive = directory / "source.tar"
+            await self._git("source", "archive", "--format=tar", "-o", str(archive), commit)
+            await self._step("source", TAR, "-x", "-f", str(archive), "-C", str(source))
+            archive.unlink()
         await self._step(
             "environment", str(self._python), "-I", "-m", "venv", str(directory / "venv")
         )
@@ -243,14 +272,18 @@ class MacLauncherHost(LauncherHost):
             "--disable-pip-version-check", "--no-input", "--only-binary", ":all:",
             "-r", str(source / "requirements" / "base.lock"),
         )  # fmt: skip
-        [packages] = (directory / "venv" / "lib").glob("python3.*/site-packages")
-        (packages / "squadops.pth").write_text(f"{source / 'src'}\n{source}\n", encoding="utf-8")
+        with _files_of("environment"):
+            [packages] = (directory / "venv" / "lib").glob("python3.*/site-packages")
+            (packages / "squadops.pth").write_text(
+                f"{source / 'src'}\n{source}\n", encoding="utf-8"
+            )
         await self._step("environment", str(python), "-I", "-c", IMPORTS)
         await self._step(
             "settings", str(python), "-c", READS_SETTINGS,
             env=worker_environment(settings.values, commit, self._home), cwd=source,
         )  # fmt: skip
-        write_whole(directory / "prepared.json", self._marker(commit))
+        with _files_of("environment"):
+            write_whole(directory / "prepared.json", self._marker(commit))
 
     def is_prepared(self, commit: str) -> bool:
         directory = self._files.revision(commit)
@@ -324,7 +357,10 @@ class MacLauncherHost(LauncherHost):
         self, *command: str, env: Mapping[str, str] | None = None, cwd: Path | None = None
     ) -> tuple[int, str]:
         """Run ``command`` and return its exit code and output. One that can't be started, or
-        that takes longer than a step may, is reported as a failure of its own."""
+        that takes longer than a step may, is reported as a failure of its own.
+
+        Its output goes to a file: a pipe is held open by whatever the command started, and
+        waiting for its end would wait for that too (git's connection to a silent server)."""
         # Neither the user's git settings nor a prompt has a part in what is fetched.
         environment = env or {
             "HOME": str(self._home),
@@ -333,26 +369,28 @@ class MacLauncherHost(LauncherHost):
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_TERMINAL_PROMPT": "0",
         }
-        try:
-            process = await asyncio.create_subprocess_exec(
-                *command,
-                env=dict(environment),
-                cwd=cwd,
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-            )
-        except OSError as e:
-            return 127, f"it can't be started: {e}"
-        try:
-            out, _ = await asyncio.wait_for(process.communicate(), STEP_SECONDS)
-        except TimeoutError:
-            return 124, f"it was ended after {STEP_SECONDS:g} s"
-        finally:
-            if process.returncode is None:
-                process.kill()
-                await process.wait()
-        return process.returncode or 0, out.decode("utf-8", errors="replace")
+        with tempfile.TemporaryFile() as said:
+            try:
+                process = await asyncio.create_subprocess_exec(
+                    *command,
+                    env=dict(environment),
+                    cwd=cwd,
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=said,
+                    stderr=asyncio.subprocess.STDOUT,
+                )
+            except OSError as e:
+                return 127, f"it can't be started: {e}"
+            try:
+                code = await asyncio.wait_for(process.wait(), STEP_SECONDS)
+            except TimeoutError:
+                return 124, f"it was ended after {STEP_SECONDS:g} s"
+            finally:
+                if process.returncode is None:
+                    _end_with_what_it_started(process.pid)
+                    await process.wait()
+            said.seek(0)
+            return code, said.read().decode("utf-8", errors="replace")
 
     def keep_only(self, commits: set[str]) -> None:
         revisions = self._files.revision("x").parent

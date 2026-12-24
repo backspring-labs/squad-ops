@@ -40,8 +40,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import signal
+import time
 from collections.abc import Awaitable, Callable, Mapping
-from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -202,6 +202,8 @@ class _Child:
     commit: str
     settings: WorkerSettings
     started_at: datetime
+    #: How long the machine had been awake then: the start's bound is counted in that.
+    started_awake: float
     #: The naming this start decides, or ``None`` for a revision that already served.
     trial: Naming | None
     #: Asked to drain: its exit is the launcher's doing.
@@ -218,11 +220,18 @@ class Launcher:
         host: LauncherHost,
         *,
         clock: Callable[[], datetime] = _utc_now,
+        awake: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        """``awake`` counts the seconds this machine was awake, which Python's monotonic clock
+        does on macOS and Linux: it stands still while the machine sleeps."""
         self._host = host
         self._memory = host.recall()
+        #: What is remembered hasn't reached the machine's files yet. At the start neither has
+        #: the refused revision, which the first worker is told again.
+        self._unsaved = True
         self._clock = clock
+        self._awake = awake
         self._sleep = sleep
         self._settings: WorkerSettings | None = None
         self._settings_read_at: datetime | None = None
@@ -240,11 +249,16 @@ class Launcher:
     async def run(self) -> None:
         """Run until the call is cancelled. The worker is then stopped at once, and the machine
         let go."""
-        # A launcher that restarts tells its first worker again what was last refused.
-        self._host.remember(self._memory)
         try:
             while True:
-                await self.step()
+                try:
+                    await self.step()
+                except Exception as e:
+                    # A look that failed is no reason to stop the worker, which ending would.
+                    if self._say("step", f"{type(e).__name__}: {e}", logging.ERROR):
+                        logger.exception("this look wasn't finished, and the next one goes on")
+                else:
+                    self._say("step", "every look is finished", logging.DEBUG)
                 await self._sleep(POLL.total_seconds())
         finally:
             await self._drop_preparing()
@@ -255,6 +269,7 @@ class Launcher:
     async def step(self) -> None:
         """Look once, and do what is due."""
         now = self._clock()
+        self._save()
         self._read_settings(now)
         self._keep_awake(now)
         self._take_exit(now)
@@ -318,7 +333,7 @@ class Launcher:
         """Whether the revision being tried serves: registered since it was started, and a
         heartbeat accepted after that."""
         child = self._child
-        if child is None or child.trial is None or child.draining:
+        if child is None or child.trial is None:
             return
         reading = self._host.start_reading(child.settings.status_file)
         registered = reading.registered_at if reading is not None else None
@@ -337,7 +352,7 @@ class Launcher:
             child.trial = None
             logger.info("%s serves, and %s is kept to go back to", child.commit, before)
             return
-        if now < child.started_at + START_BOUND:
+        if self._awake() < child.started_awake + START_BOUND.total_seconds():
             return
         logger.warning(
             "the worker on %s hasn't had a heartbeat accepted in %s. Its last lines:\n%s",
@@ -407,17 +422,32 @@ class Launcher:
         self._prepare(named.commit, named, self._settings)
 
     def _prepare(self, commit: str, naming: Naming | None, settings: WorkerSettings) -> None:
-        task = asyncio.ensure_future(self._host.prepare(commit, settings))
+        task = asyncio.ensure_future(self._prepared(commit, settings))
         self._preparing = _Preparing(commit, naming, task)
 
+    async def _prepared(self, commit: str, settings: WorkerSettings) -> None:
+        """Every failure to prepare is a refusal, so a naming is decided once whatever failed."""
+        try:
+            await self._host.prepare(commit, settings)
+        except RevisionRefused:
+            raise
+        except Exception as e:
+            logger.exception("preparing %s failed in a way the launcher doesn't know", commit)
+            raise RevisionRefused(
+                RevisionRefusal.FAILED_TO_PREPARE, "environment", f"{type(e).__name__}: {e}"
+            ) from e
+
     async def _drop_preparing(self) -> None:
-        """Cancel a preparation and wait until nothing of it runs."""
+        """Cancel a preparation and wait until nothing of it runs. Cancelled itself meanwhile, it
+        says so, and the launcher's own stop goes on."""
         if self._preparing is None:
             return
-        preparing, self._preparing = self._preparing, None
-        preparing.task.cancel()
-        with suppress(asyncio.CancelledError, RevisionRefused):
-            await preparing.task
+        task = self._preparing.task
+        task.cancel()
+        await asyncio.wait({task})
+        self._preparing = None
+        if not task.cancelled() and task.exception() is not None:
+            logger.info("the preparation that was dropped had ended: %s", task.exception())
 
     def _take_prepared(self, done: _Preparing, now: datetime) -> None:
         try:
@@ -445,8 +475,20 @@ class Launcher:
         self._remember(replace(self._memory, decided=naming.naming_id, refused=refused))
 
     def _remember(self, memory: Memory) -> None:
-        self._memory = memory
-        self._host.remember(memory)
+        self._memory, self._unsaved = memory, True
+        self._save()
+
+    def _save(self) -> None:
+        """Write what is remembered, and again at the next look when it can't be."""
+        if not self._unsaved:
+            return
+        try:
+            self._host.remember(self._memory)
+        except OSError as e:
+            self._say("memory", f"what it remembers can't be written: {e}", logging.ERROR)
+            return
+        self._unsaved = False
+        self._say("memory", "what it remembers is written")
 
     # ------------------------------------------------------------------ what is due
 
@@ -518,12 +560,15 @@ class Launcher:
             else:
                 self._not_before = now + RESTART_AFTER
             return f"{commit} couldn't be started"
-        self._child = _Child(pid, commit, settings, now, trial)
+        self._child = _Child(pid, commit, settings, now, self._awake(), trial)
         logger.info("started the worker on %s (pid %s)", commit, pid)
         return f"started {commit}"
 
-    def _say(self, about: str, what: str, level: int = logging.INFO) -> None:
-        """Log what changed since it was last said of the same thing, and nothing twice."""
-        if self._said.get(about) != what:
-            self._said[about] = what
-            logger.log(level, "%s", what)
+    def _say(self, about: str, what: str, level: int = logging.INFO) -> bool:
+        """Log what changed since it was last said of the same thing, and nothing twice. Returns
+        whether it was said now."""
+        if self._said.get(about) == what:
+            return False
+        self._said[about] = what
+        logger.log(level, "%s", what)
+        return True

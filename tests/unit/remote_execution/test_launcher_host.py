@@ -167,11 +167,11 @@ def origin(tmp_path):
     return _Origin(tmp_path / "origin")
 
 
-def _host(home: Path, origin: _Origin, **over) -> MacLauncherHost:
+def _host(home: Path, origin: _Origin, *, repository: str | None = None, **over) -> MacLauncherHost:
     return MacLauncherHost(
         LauncherFiles(home / "state"),
         env_file=home / "worker.env",
-        repository=str(origin.root),
+        repository=repository or str(origin.root),
         worker_log=home / "worker.log",
         home=home,
         machine=lambda provider, settings: _Machine(),
@@ -327,6 +327,75 @@ async def test_a_cancelled_preparation_leaves_nothing_running(home, origin, monk
         await preparing
 
     assert (was_building, building()) == (True, False)
+
+
+@pytest.fixture
+async def silent():
+    """A server that takes a connection and never answers, as a network that hangs does."""
+    held = []
+
+    async def take(reader, writer):
+        held.append(writer)
+        await reader.read()
+
+    server = await asyncio.start_server(take, "127.0.0.1", 0)
+    yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/main.git", held
+    for writer in held:
+        writer.close()
+    server.close()
+
+
+def _fetching(url: str) -> bool:
+    listed = subprocess.run(["ps", "-axwwo", "command="], capture_output=True, text=True).stdout
+    return any(url in line for line in listed.splitlines())
+
+
+@pytest.mark.parametrize("how", ["its time is up", "it is dropped"])
+async def test_a_fetch_that_hangs_is_ended_with_what_it_started(
+    home, origin, silent, monkeypatch, how
+):
+    """git leaves the connection to a process of its own. Bugs caught: the step's bound waiting
+    for that process, which ends when the server likes, so nothing is ever decided and the
+    launcher's loop stands still; or that process left behind."""
+    url, held = silent
+    host = _host(home, origin, repository=url)
+    if how == "its time is up":
+        monkeypatch.setattr(launcher_host, "STEP_SECONDS", 1.0)
+    preparing = asyncio.ensure_future(host.prepare(origin.first, host.settings()))
+    async with asyncio.timeout(20):
+        while not held:
+            await asyncio.sleep(0.02)
+    was_fetching = _fetching(url)
+
+    if how == "it is dropped":
+        preparing.cancel()
+    done, _ = await asyncio.wait({preparing}, timeout=10)
+
+    assert (was_fetching, bool(done), _fetching(url)) == (True, True, False)
+    if how == "its time is up":
+        assert (preparing.exception().reason, preparing.exception().step) == (
+            RevisionRefusal.FAILED_TO_PREPARE,
+            "fetch",
+        )
+        assert "it was ended after 1 s" in str(preparing.exception())
+
+
+async def test_a_file_that_cant_be_written_refuses_the_revision_at_its_step(
+    home, origin, monkeypatch
+):
+    """Bug caught: a full disk raised out of the preparation, and the launcher ended by it."""
+    host = _host(home, origin)
+
+    def full(path, document):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(launcher_host, "write_whole", full)
+
+    with pytest.raises(RevisionRefused, match="No space left") as refused:
+        await host.prepare(origin.first, host.settings())
+
+    assert (refused.value.reason, refused.value.step) == ("failed_to_prepare", "environment")
+    assert not host.is_prepared(origin.first)
 
 
 def test_only_the_revisions_that_may_serve_are_kept(home, origin):

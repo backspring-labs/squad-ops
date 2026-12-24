@@ -98,7 +98,7 @@ python scripts/dev/worker_launcher.py status
 - It is prepared in a few seconds to a few minutes, while the running worker serves on.
 - The switch waits until the Mac is unlocked and untouched for the window's idle threshold (120 seconds when no window
   applies). `status` says what it waits for.
-- The new worker has five minutes to be heard by the runtime. When it isn't, the revision before it runs again, and
+- The new worker has five minutes to be heard by the runtime, not counting time the Mac sleeps. When it isn't, the revision before it runs again, and
   `status` and `squadops workers show` name the refusal. **Name the commit again to try it again.**
 
 | the refusal | what it says |
@@ -119,6 +119,14 @@ The cause is in `~/Library/Logs/squadops/worker-launcher.log`, with the worker's
 - Your settings are read again each minute. When they changed, the worker finishes the play it holds and is started on
   the new ones, so a changed window needs no restart from you.
 - The Mac is kept awake while the window is open and only then, so `worker_service.py run-window` isn't needed.
+- Outside the window the worker claims no play. One that was already queued waits until the window opens or its requester
+  stops waiting.
+- When the disk is full, the worker goes on. The launcher's log says what couldn't be written, and it is written once
+  there is room.
+
+**What it takes from the Mac,** measured on 2026-12-24 without Studio or plays: about 36 MB of memory for the launcher and
+63 MB for the worker, and 0.02 s of processor time in 45 s for the two. On disk, about 220 MB for the launcher, 100 MB
+for each of the two revisions it keeps, and 100 MB for its copy of main.
 
 **Install it, or change it to another commit:**
 

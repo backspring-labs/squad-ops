@@ -425,6 +425,22 @@ async def test_outside_the_window_is_the_reason_given_before_a_reset_that_failed
     assert (opened.runtime_status, opened.status_reason) == ("online", "tool_not_reset")
 
 
+async def test_a_play_queued_before_the_window_closed_isnt_claimed_until_it_opens(w):
+    """R5.62's §2.3: the window is when the owner lends the Mac, whatever the play does. Bug
+    caught: a play that was waiting run in Studio on a Mac its owner has back."""
+    async with Serving(w.worker) as serving:
+        await serving.until(w.registered)
+        w.tool.probe = ToolHealth("offline", StatusReason.OUTSIDE_WINDOW)
+        await serving.until(w.heard_since(w.clock() + HEARTBEAT))
+        waiting = await queue(w.registry)
+        await serving.until(w.heard_since(w.clock() + 3 * HEARTBEAT))
+        outside = (await w.state(waiting.operation_id, OperationState.QUEUED)(), len(w.tool.runs))
+        w.tool.probe = ToolHealth("online")
+        await serving.until(w.state(waiting.operation_id, OperationState.SETTLED))
+
+    assert (outside, len(w.tool.runs)) == ((True, 0), 1)
+
+
 async def test_a_drained_worker_finishes_the_claim_it_holds_and_takes_no_other(w):
     """R5.62's drain. Bug caught: a drain that stops the operation in flight (a play lost to a
     restart), or one that goes on claiming, so the worker never stops."""

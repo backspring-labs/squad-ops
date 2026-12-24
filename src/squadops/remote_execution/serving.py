@@ -281,7 +281,10 @@ class Worker:
                     self._delivered(report)
                     heartbeat_due = self._clock() + enrolment.heartbeat
                     self._record(last_answer_at=self._clock())
-                claim = await self._api.claim(enrolment.session_id)
+                # A play queued before the window closed stays queued: outside it the machine is
+                # its owner's again, whatever the play does (R5.64). One heartbeat late at most.
+                if self._health_held().reason is not StatusReason.OUTSIDE_WINDOW:
+                    claim = await self._api.claim(enrolment.session_id)
             except RuntimeUnreachable as e:
                 logger.warning("worker %s can't reach the runtime: %s", self._worker_id, e)
                 self._unreachable(e)

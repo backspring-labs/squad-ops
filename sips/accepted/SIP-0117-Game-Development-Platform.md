@@ -5170,8 +5170,9 @@ serve, or it is refused. Naming the same commit again is a new naming and a new 
 3. **It drains the worker** (SIGUSR1), waits again until the Mac is free, and starts the prepared revision with the
    commit in `SQUADOPS_GIT_SHA`.
 4. **The new worker has five minutes to register and have a heartbeat accepted after that,** read from the status file
-   it writes. The registration alone doesn't count. When it exits first, or hasn't by then, it is stopped, its naming is
-   refused as `failed_to_start`, and the revision before it starts at once.
+   it writes and counted in time the Mac is awake. The registration alone doesn't count. When it exits first, or hasn't
+   by then, it is stopped, its naming is refused as `failed_to_start`, and the revision before it starts at once. A
+   worker told to drain before it was heard keeps the same five minutes.
 
 **What else it does.**
 - **A worker that exits by itself** is started again after 30 seconds, on its own revision, whether or not another
@@ -5182,12 +5183,18 @@ serve, or it is refused. Naming the same commit again is a new naming and a new 
 - **The Mac is kept awake exactly while its window is open** (`caffeinate -d -i`, tied to the launcher's process),
   daily hours included, whether or not a worker runs. A window the worker doesn't apply keeps nothing awake.
 - **A worker the launcher didn't start is waited for and never signalled.**
+- **A failure of the launcher's own work never stops a worker that serves.** A file it can't write is said in its log and
+  written at a later look. A look that fails is followed by the next. Any failure to prepare is a refusal of that naming.
+- **A worker that served and was told to drain is waited for without a bound,** since it may hold a play. `status` says
+  that it is being waited for. A play has its own bound, and a worker that hangs is `offline` at the runtime.
 
 **What reaches the runtime.** Migration 2305.
 - **`outside_window`.** Outside a window its worker applies, the Studio worker's probe reads `offline` with that reason
   and doesn't ask Studio. It is the reason given even when the last reset failed. A play asked for then is refused with
   it: "macbook serves … and is offline (last heard from at <time>; macbook reported outside_window)". A window that is
   undeclared or unreadable changes nothing here.
+- **Outside that window the worker claims nothing.** A play queued before the window closed stays queued, until the
+  window opens or its requester stops waiting. The worker's reading is one heartbeat old at most (15 seconds).
 - **The refused revision.** `refused_revision` in a heartbeat: the commit, `reason`, `step` and `refused_at`. The reasons
   and steps are closed lists: `not_on_main`; `failed_to_prepare` at `fetch`, `drain_unknown`, `source`, `environment` or
   `settings`; `failed_to_start` at `exited` or `not_registered`. The session keeps the last one, `GET /api/v1/workers` and
@@ -5259,6 +5266,18 @@ are parts 5 and 6.
 - Fifty bugs were put back one at a time. Forty-seven were caught at once, and the other three after a test was made
   stricter: a registration taken for a heartbeat, the way back waiting for a person, and a prepared revision fetched
   again.
+
+**What an independent review found** (2026-12-24, before the merge: a second reader with the code and no account of it).
+Six defects, each fixed with a test that fails without the fix.
+
+| what it found | what it does now |
+|---|---|
+| A fetch from a server that goes silent wasn't ended at the step's 15 minutes. git leaves the connection to a process of its own, which held the output open, and the launcher's loop could wait on it | The step's output goes to a file, and the process is ended with everything it started |
+| A second interrupt during an install stopped the way back. A shell that closes can send two | The first one starts the way back, and the rest are ignored |
+| A full disk ended the launcher, and with it a worker that might hold a play | The three rules on the launcher's own failures, above |
+| A play queued before the window closed was still claimed outside it | Nothing is claimed outside the window |
+| Time the Mac slept counted against the five minutes, so waking it refused a revision that had time left | The bound counts time awake |
+| A worker told to drain before it was heard had no bound | It keeps the five minutes |
 
 **Who ruled.** The owner: the build of parts 1 to 3 ahead of the cut (2026-12-24). The MacBook lane, under that word: the
 seven items above.

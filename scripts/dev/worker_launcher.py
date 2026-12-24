@@ -64,6 +64,8 @@ REPOSITORY = "https://github.com/backspring-labs/squad-ops.git"
 #: new launcher's interpreter before that.
 INSTALL_SECONDS = 900.0
 UNLOAD_SECONDS = 60.0
+#: What a person or their terminal ends an install with.
+ENDS = (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
 SYSTEM = ("/usr/lib/", "/System/")
 LEFT_OUT = ("test", "idlelib", "turtledemo", "site-packages", "__pycache__")
 
@@ -353,6 +355,15 @@ def replace_launcher(
     say(f"the launcher of {commit} serves")
 
 
+def _interrupted(signum: int, frame: object) -> None:
+    """Ctrl-C, a closed terminal or a stop: the install goes back, once. What comes after is
+    ignored, by the system's own tools it starts too, or it would stop the way back: a shell that
+    closes can send two."""
+    for ends in ENDS:
+        signal.signal(ends, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
 def _go_back(paths: ServicePaths, machine: Machine) -> str:
     """Load the launcher that was there, and say what runs now."""
     try:
@@ -404,8 +415,8 @@ def install(
         print(f"dry run: it is built, and its agent is {agent}. Nothing was installed")
         return 0
     status_file = Path(config.status_file).expanduser()
-    for ends in (signal.SIGHUP, signal.SIGTERM):  # a closed terminal goes back as Ctrl-C does
-        signal.signal(ends, signal.default_int_handler)
+    for ends in ENDS:
+        signal.signal(ends, _interrupted)
     replace_launcher(
         staged, commit, agent, paths, machine,
         lambda start: serves(commit, files, status_file, start),
@@ -461,6 +472,9 @@ def main(argv: list[str] | None = None) -> int:
     except PutBack as e:
         print(f"put back: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("interrupted: `status` says what is installed and loaded", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":
