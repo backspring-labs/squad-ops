@@ -320,7 +320,7 @@ class QueuePort(ABC):
         What the transport itself counts, never what this client remembers: a subscription whose
         connection is refused goes on waiting in silence. An agent asks this of its own queue at
         each heartbeat, so the answer comes within seconds and is never an exception: a transport
-        that can't be asked delivers nothing either.
+        that doesn't answer in time counts as none.
 
         Returns:
             True or False, or None from a provider that has nothing to count.

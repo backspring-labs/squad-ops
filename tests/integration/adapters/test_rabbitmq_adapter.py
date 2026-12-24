@@ -10,8 +10,9 @@ from urllib.parse import urlsplit
 import pytest
 import pytest_asyncio
 
+import adapters.comms.rabbitmq as rabbitmq_mod
 from adapters.comms.rabbitmq import RabbitMQAdapter
-from squadops.ports.comms.queue import AckPolicy
+from squadops.ports.comms.queue import AckPolicy, QueueError
 from squadops.ports.secrets import SecretProvider
 
 
@@ -546,15 +547,40 @@ class TestWhetherAQueueHasAConsumer:
         assert (adapter._channel is channel, adapter._resubscribe_total) == (True, 0)
         await subscription.cancel()
 
+    @pytest.mark.asyncio
+    async def test_a_question_whose_time_is_up_leaves_the_connection_alone(
+        self, adapter, monkeypatch
+    ):
+        """Bug caught: a question cancelled when its time was up. One in six then closed its
+        channel twice, and the broker ended the agent's whole connection for it."""
+        name = "gh3786_asked"
+        await adapter.ensure_queue(name)
+        connection = adapter._connection.transport
+        for n in range(100):
+            monkeypatch.setattr(rabbitmq_mod, "_ASK_TIMEOUT", n / 20_000)
+            await adapter.has_consumer(name)
+        monkeypatch.undo()
+        subscription = await adapter.subscribe(
+            name, on_message=lambda m: None, ack_policy=AckPolicy.ACK_ALWAYS
+        )
+        async with asyncio.timeout(3):
+            while not await adapter.has_consumer(name):
+                await asyncio.sleep(0.05)
+
+        assert adapter._connection.transport is connection
+        await subscription.cancel()
+
 
 class _BrokerThatHangs:
     """The broker behind a relay that can fall silent: ``hang()`` holds back every byte on the
-    connections open now, both ways, and closes none. A connection opened later passes."""
+    connections open now, both ways, and closes none. A connection opened later passes, unless it
+    hangs ``for_good``."""
 
     def __init__(self, url: str) -> None:
         self._broker = urlsplit(url)
         self._silent: list[asyncio.Event] = []
         self._relays: set[asyncio.Task] = set()
+        self._for_good = False
 
     async def __aenter__(self) -> "_BrokerThatHangs":
         self._server = await asyncio.start_server(self._relay, "127.0.0.1", 0)
@@ -570,13 +596,16 @@ class _BrokerThatHangs:
             relay.cancel()
         await asyncio.gather(*self._relays, return_exceptions=True)
 
-    def hang(self) -> None:
+    def hang(self, for_good: bool = False) -> None:
+        self._for_good = for_good
         for silent in self._silent:
             silent.set()
 
     async def _relay(self, reader, writer) -> None:
         self._relays.add(asyncio.current_task())
         silent = asyncio.Event()
+        if self._for_good:
+            silent.set()
         self._silent.append(silent)
         from_broker, to_broker = await asyncio.open_connection(
             self._broker.hostname, self._broker.port
@@ -592,7 +621,10 @@ class _BrokerThatHangs:
                 await asyncio.Event().wait()
             sink.close()
 
-        await asyncio.gather(passes(reader, to_broker), passes(from_broker, writer))
+        both = (passes(reader, to_broker), passes(from_broker, writer))
+        ways = [asyncio.create_task(way) for way in both]
+        self._relays.update(ways)
+        await asyncio.gather(*ways)
 
 
 @pytest.mark.integration
@@ -642,3 +674,24 @@ class TestABrokerThatHangs:
             assert (subscription.active, await peer.has_consumer(comms)) == (True, True)
             await subscription.cancel()
             await agent.close()
+
+    @pytest.mark.asyncio
+    async def test_an_agent_whose_start_it_ends_can_close_its_connection(self, rabbitmq_container):
+        """Bug caught: the library's reconnect loses a cancellation that comes during an attempt,
+        so what a failed start leaves open keeps the process from ending. ``close`` has to end it,
+        in the middle of an attempt too."""
+        async with _BrokerThatHangs(rabbitmq_container.get_connection_url()) as broker:
+            agent = RabbitMQAdapter(url=broker.url)
+            others = asyncio.all_tasks()
+            await agent.ensure_queue("gh3787_replies")
+            broker.hang(for_good=True)
+
+            with pytest.raises(QueueError, match="gh3787_comms: CancelledError"):
+                await agent.ensure_queue("gh3787_comms")
+            await asyncio.sleep(1.5)  # the next attempt is under way
+            attempts = len(broker._silent)
+            await asyncio.wait_for(agent.close(), timeout=10)
+            await asyncio.sleep(1.5)  # another attempt would have begun
+
+            left = asyncio.all_tasks() - others - broker._relays
+            assert (attempts, len(broker._silent), left) == (2, 2, set())

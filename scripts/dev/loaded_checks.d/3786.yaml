@@ -1,7 +1,7 @@
 # #3786, #3787: an agent says whether it takes tasks, and a call the RabbitMQ client ends is no cancellation.
 checks:
   - id: "3786-an-agent-asks-after-its-queue"
-    what: "the deploy's RabbitMQ counts the agent's consumer when the agent asks, and an agent whose queue had none for a minute is cut off"
+    what: "the deploy's RabbitMQ counts the agent's consumer when the agent asks, and an agent whose queue had none for a minute, no sooner, is cut off"
     container: squadops-neo
     code: |
       import asyncio
@@ -14,12 +14,12 @@ checks:
           queue = create_queue_adapter(load_config(secret_provider_factory=secret_provider_for).comms)
           await queue.ensure_queue("neo_replies")
           watch = readiness.QueueWatch(queue, SimpleNamespace(active=True, queue_name="no_such_queue"))
-          at_first = await watch.cut_off()
+          said = [await queue.has_consumer("neo_comms"), await watch.takes_tasks(), watch.cut_off]
           watch._none_since -= readiness.CUT_OFF_AFTER_S
-          print(await queue.has_consumer("neo_comms"), at_first, await watch.cut_off())
+          print(*said, watch.cut_off)
           await queue.close()
       asyncio.run(main())
-    expect: "True False True"
+    expect: "True False False True"
   - id: "3787-a-call-the-client-ends-is-tried-again"
     what: "the runtime sends a task again when the RabbitMQ client ends the call with the connection, where it left the run running with nobody on it"
     container: squadops-runtime-api

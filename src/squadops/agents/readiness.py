@@ -6,10 +6,9 @@ on the first "healthy" while every agent restart-looped on the #352 startup guar
 script reported step 5 healthy either way.
 
 Now the running agent marks itself: ``clear()`` as ``start()`` begins, so a restarted process
-never inherits its predecessor's mark, and ``mark()`` on every heartbeat-loop iteration, which
-begins only once the agent takes tasks and marks only while it still does (#3786). The check
-passes only for a mark fresher than three heartbeat intervals, so an agent that stopped looping
-goes unhealthy too.
+never inherits its predecessor's mark, and ``mark()`` on each heartbeat-loop iteration that finds
+the agent taking tasks (#3786). The check passes only for a mark fresher than three heartbeat
+intervals, so an agent that stopped looping goes unhealthy too.
 
     python -m squadops.agents.readiness      # exit 0 ready, 1 not — the Dockerfile HEALTHCHECK
 """
@@ -38,7 +37,7 @@ _DEFAULT_HEARTBEAT_SECONDS = 30
 #: Heartbeats a mark may miss before the agent reads as not ready.
 _MISSED_HEARTBEATS = 3
 #: Seconds an agent's queue may be without its consumer before the agent says so (#3786). The client
-#: tries to reconnect every five seconds, and a broker that restarts is away for about half a minute.
+#: tries to reconnect every five seconds, and it was back 15 seconds after a broker's restart began.
 CUT_OFF_AFTER_S = 60.0
 
 
@@ -84,19 +83,24 @@ class QueueWatch:
         name = self._subscription.queue_name
         return await self._queue.has_consumer(name) is not False  # None: nothing to count
 
-    async def cut_off(self) -> bool:
-        """Whether nothing has consumed the queue for longer than a reconnect takes."""
-        now = time.monotonic()
+    async def takes_tasks(self) -> bool:
+        """Whether the agent's queue has its consumer now."""
         name = self._subscription.queue_name
         if await self._consumed():
             if self._none_since is not None:
-                logger.info("%s has its consumer again", name)
+                logger.info("%s has its consumer", name)
             self._none_since = None
-            return False
+            return True
         if self._none_since is None:
             logger.warning("%s has no consumer: this agent takes no task", name)
-            self._none_since = now
-        return now - self._none_since >= CUT_OFF_AFTER_S
+            self._none_since = time.monotonic()
+        return False
+
+    @property
+    def cut_off(self) -> bool:
+        """Whether that queue has been without it for longer than a reconnect takes."""
+        since = self._none_since
+        return since is not None and time.monotonic() - since >= CUT_OFF_AFTER_S
 
 
 def main() -> int:

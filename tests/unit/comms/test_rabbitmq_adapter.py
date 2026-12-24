@@ -604,20 +604,19 @@ class TestACancelledErrorThatIsTheClients:
         with pytest.raises(QueueError, match="neo_replies: CancelledError"):
             await _make_adapter_with_channel(ch).ensure_queue("neo_replies")
 
-    @pytest.mark.parametrize("call", ["publish", "ensure_queue", "has_consumer"])
+    @pytest.mark.parametrize("call", ["publish", "ensure_queue"])
     async def test_our_own_cancellation_still_ends_the_call_at_once(self, call) -> None:
         """Bug caught: an agent told to stop, or a run told to end, that tries the call again."""
         asked = asyncio.Event()
 
         async def _hangs(*_args, **_kwargs):
+            assert not asked.is_set(), "asked again"
             asked.set()
             await asyncio.sleep(3600)
 
         ch = MagicMock(is_closed=False)
         ch.declare_queue = AsyncMock(side_effect=_hangs)
         adapter = _make_adapter_with_channel(ch)
-        broker = adapter._connection.transport.connection
-        broker.is_closed, broker.channel = False, AsyncMock(side_effect=_hangs)
         args = ("work", "{}") if call == "publish" else ("work",)
         calling = asyncio.create_task(getattr(adapter, call)(*args))
         await asked.wait()
@@ -625,7 +624,7 @@ class TestACancelledErrorThatIsTheClients:
 
         with pytest.raises(asyncio.CancelledError):
             await calling
-        assert ch.declare_queue.await_count + broker.channel.await_count == 1
+        assert ch.declare_queue.await_count == 1
 
     @pytest.mark.parametrize(
         ("policy", "settled"),
@@ -734,17 +733,50 @@ class TestWhetherAQueueHasAConsumer:
         "fault",
         [
             RuntimeError("NOT_FOUND - no queue 'neo_comms' in vhost '/'"),
-            TimeoutError(),
             asyncio.CancelledError(),
         ],
-        ids=["no such queue", "a broker that hangs", "a connection given up"],
+        ids=["no such queue", "a connection given up"],
     )
     async def test_a_question_that_fails_says_no_and_closes_its_channel(self, fault) -> None:
-        """Bug caught: a heartbeat loop ended, or held up, by the broker it asks."""
+        """Bug caught: a heartbeat loop ended by the broker it asks."""
         adapter, asked = self._asking(side_effect=fault)
 
         assert await adapter.has_consumer("neo_comms") is False
         asked.close.assert_awaited_once()
+
+    @pytest.mark.parametrize("part", ["channel", "queue_declare", "close"])
+    @pytest.mark.parametrize("stopped", [False, True], ids=["its time is up", "the agent stops"])
+    async def test_a_broker_that_hangs_holds_the_caller_up_no_longer(
+        self, part, stopped, monkeypatch
+    ) -> None:
+        """Bugs caught: a heartbeat, or an agent's stop, held up by the broker it asks: the client
+        doesn't end each call with the time limit or the cancellation put on it, and behind a large
+        reply that couldn't leave, one question took more than 30 seconds. And a question cancelled
+        when its time is up, which can cost the agent its connection."""
+        monkeypatch.setattr(rabbitmq_mod, "_ASK_TIMEOUT", 60.0 if stopped else 0.05)
+        asked, answers, cancelled = asyncio.Event(), asyncio.Event(), []
+
+        async def _hangs(*_args, **_kwargs):
+            asked.set()
+            try:
+                await answers.wait()
+            except asyncio.CancelledError:
+                cancelled.append(part)
+                await answers.wait()
+
+        adapter, channel = self._asking(return_value=MagicMock(consumer_count=1))
+        broker = adapter._connection.transport.connection
+        setattr(broker if part == "channel" else channel, part, _hangs)
+        asking = asyncio.create_task(adapter.has_consumer("neo_comms"))
+        await asked.wait()
+        if stopped:
+            asking.cancel()
+        done, _ = await asyncio.wait({asking}, timeout=2)
+        await asyncio.sleep(0)
+        answers.set()
+
+        assert (done, cancelled) == ({asking}, [])
+        assert asking.cancelled() if stopped else asking.result() is False
 
     @pytest.mark.parametrize("state", ["never connected", "reconnecting", "closed"])
     async def test_without_a_connection_nothing_is_asked(self, state) -> None:

@@ -59,8 +59,8 @@ def _being_cancelled(error: BaseException) -> bool:
     return isinstance(error, asyncio.CancelledError) and task is not None and task.cancelling() > 0
 
 
-# #3786: the longest the broker may take over each part of "does this queue have a consumer?". An
-# agent asks it at every heartbeat, and a broker that hangs must not hold that up.
+# #3786: the longest an agent waits to hear whether its queue has a consumer. It asks at every
+# heartbeat, and a broker that hangs must not hold that up.
 _ASK_TIMEOUT = 3.0
 
 # #158: default poll window for the bounded consume() wait (how long a single
@@ -574,27 +574,34 @@ class RabbitMQAdapter(QueuePort):
         while its reconnects are refused, and a subscription waits for it in silence. It is asked
         on a channel of its own. The broker closes the channel that names a queue it doesn't
         have, and closing the shared one would end the consumer.
+
+        No answer counts as no consumer: the broker hangs, or for want of memory it holds back a
+        connection that sends. The question runs in a task of its own, which is left to end by
+        itself when its time is up. The client's calls can outlast a time limit put on them. And one
+        cancelled while it closes its channel closes it twice, for which the broker ends the whole
+        connection.
         """
+        asking = asyncio.create_task(self._count_consumers(queue_name))
+        done, _ = await asyncio.wait({asking}, timeout=_ASK_TIMEOUT)
+        if not done:
+            logger.info("the broker didn't say in time who consumes %s", queue_name)
+        return bool(done) and asking.result() > 0
+
+    async def _count_consumers(self, queue_name: str) -> int:
+        """What the broker counts on the queue, 0 when it doesn't say. Never raises."""
         transport = self._connection.transport if self._connection is not None else None
         if transport is None or transport.connection.is_closed:
-            return False
+            return 0
         try:
-            channel = await transport.connection.channel(
-                publisher_confirms=False, timeout=_ASK_TIMEOUT
-            )
+            channel = await transport.connection.channel(publisher_confirms=False)
             try:
-                queue = await channel.queue_declare(
-                    self._apply_namespace(queue_name), passive=True, timeout=_ASK_TIMEOUT
-                )
+                queue = await channel.queue_declare(self._apply_namespace(queue_name), passive=True)
             finally:
-                await asyncio.wait_for(channel.close(), _ASK_TIMEOUT)
+                await channel.close()
         except (Exception, asyncio.CancelledError) as exc:
-            if _being_cancelled(exc):
-                raise
-            # A broker that can't answer delivers nothing either.
             logger.info("the broker didn't say who consumes %s: %s", queue_name, _said(exc))
-            return False
-        return bool(queue.consumer_count)
+            return 0
+        return queue.consumer_count or 0
 
     async def health(self) -> dict[str, Any]:
         """
