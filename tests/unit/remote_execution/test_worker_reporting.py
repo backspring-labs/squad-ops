@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import json
 import signal
+from dataclasses import replace
 from datetime import timedelta
 
 import httpx
@@ -29,10 +30,12 @@ import pytest
 from adapters.remote_execution.http_worker_api import HttpWorkerApi
 from adapters.remote_execution.memory_worker_registry_store import MemoryWorkerRegistryStore
 from squadops.auth.models import Role
+from squadops.cli.commands.workers import _refused_revision as _refused_revision_line
 from squadops.remote_execution import leasing, serving
+from squadops.remote_execution.host_service import write_whole
 from squadops.remote_execution.registry import WorkerRegistry
 from squadops.remote_execution.serving import Worker
-from squadops.remote_execution.worker_main import serve_until_stopped
+from squadops.remote_execution.worker_main import refused_revision_reader, serve_until_stopped
 from squadops.remote_execution.workers import (
     WINDOW_APPLIED,
     ConnectionGap,
@@ -217,6 +220,86 @@ async def _reached(holds: bool) -> bool:
     return holds
 
 
+async def test_what_a_launcher_refused_reaches_the_operators_reading_once_for_each_session(
+    tmp_path, monkeypatch
+):
+    """SIP-0117 R5.64's wiring, from the file the launcher leaves to ``squadops workers show``:
+    the reader the worker's process is built with, the loop, the adapter, the routes, the
+    registry and the CLI. The launcher holds no credential, so this is its only way to say it.
+
+    Bugs caught: a refusal made while the worker serves never sent; one sent with every
+    heartbeat; one lost when the runtime forgets the session; a file nobody can read stopping
+    the worker, or sent and refused by the runtime, which stops it too."""
+    world = World()
+    world.tokens["operator"] = identity(Role.OPERATOR)
+    line = _Line(world)
+    left = tmp_path / "refused-revision.json"
+    monkeypatch.setenv("SQUADOPS_REFUSED_REVISION_FILE", str(left))
+    worker = Worker(
+        HttpWorkerApi("http://runtime.test", _token, transport=line),
+        ScriptedRunner(world.clock),
+        worker_id="macbook",
+        platform="darwin-arm64",
+        clock=world.clock,
+        sleep=sleeping_on(world.clock),
+        refused_revision=refused_revision_reader(),
+    )
+    said = {
+        "commit": "b" * 40,
+        "reason": "failed_to_prepare",
+        "step": "environment",
+        "refused_at": "2026-11-10T14:58:00+00:00",
+    }
+
+    def beats(more: int):
+        wanted = len(line.heartbeats) + more
+
+        async def holds() -> bool:
+            return len(line.heartbeats) >= wanted
+
+        return holds
+
+    def carried() -> list[dict]:
+        return [b["refused_revision"] for _, b in line.heartbeats if "refused_revision" in b]
+
+    async with Serving(worker) as serving:
+        await serving.until(beats(2))
+        before = carried()
+        left.write_text('{"commit": "b')
+        await serving.until(beats(2))
+        half_written = carried()
+        write_whole(left, said)
+        await serving.until(beats(3))
+        once = carried()
+        # The runtime forgets the session, as when another process registers under this id.
+        async with world.store.exclusive() as tx:
+            [session] = await tx.live_sessions()
+            await tx.save_session(replace(session, ended_at=world.clock()))
+        await serving.until(beats(3))
+        [reading] = await _operators_reading(world)
+
+    assert (before, half_written, once) == ([], [], [said])
+    assert carried() == [said, said]
+    refused = reading["refused_revision"]
+    assert {k: refused[k] for k in ("commit", "reason", "step", "refused_at")} == {
+        **said,
+        "refused_at": "2026-11-10T14:58:00Z",
+    }
+    assert _refused_revision_line(reading) == (
+        f"{'b' * 40} failed_to_prepare at environment, refused 2026-11-10T14:58:00Z, "
+        f"reported {refused['reported_at']}"
+    )
+
+
+async def _operators_reading(world: World) -> list[dict]:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=world.app), base_url="http://runtime.test"
+    ) as operator:
+        reply = await operator.get("/api/v1/workers", headers={"Authorization": "Bearer operator"})
+    assert reply.status_code == 200, reply.text
+    return reply.json()
+
+
 # --------------------------------------------------------------------------- the loop
 
 
@@ -323,6 +406,23 @@ async def test_a_reset_that_failed_is_the_reason_given_until_a_reset_holds(w, pr
     )
     assert (reset.runtime_status, reset.status_reason) == (probe.status, probe.reason)
     assert w.tool.resets == 1
+
+
+async def test_outside_the_window_is_the_reason_given_before_a_reset_that_failed(w):
+    """R5.64. Bug caught: a Mac outside its window read as one whose tool is broken, so an
+    operator repairs what its owner simply has back."""
+    w.tool.reset_raises = OSError("the place is open elsewhere")
+    w.tool.probe = ToolHealth("offline", StatusReason.OUTSIDE_WINDOW)
+    async with Serving(w.worker) as serving:
+        await serving.until(w.registered)
+        await serving.until(w.heard_since(w.clock()))
+        outside = await w.session()
+        w.tool.probe = ToolHealth("online")
+        await serving.until(w.heard_since(w.clock() + HEARTBEAT))
+        opened = await w.session()
+
+    assert (outside.runtime_status, outside.status_reason) == ("offline", "outside_window")
+    assert (opened.runtime_status, opened.status_reason) == ("online", "tool_not_reset")
 
 
 async def test_a_drained_worker_finishes_the_claim_it_holds_and_takes_no_other(w):

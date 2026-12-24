@@ -17,13 +17,18 @@ from pathlib import Path
 import pytest
 
 from squadops.bootstrap.setup import checks as checks_mod
+from squadops.remote_execution import launcher_main
 from squadops.remote_execution.host_service import (
     LABEL,
+    InstalledLauncher,
     ServicePaths,
     agent_document,
+    installed_launcher,
     installed_settings,
+    launcher_document,
     parse_env_file,
     worker_config,
+    worker_pids_in,
 )
 
 NOW = datetime(2026, 11, 16, 15, 0, tzinfo=UTC)
@@ -94,7 +99,7 @@ def test_the_agent_carries_the_settings_and_doctor_reads_them_back(tmp_path):
     the agent, so the worker starts without it; an agent that runs once and never again after
     an exit, or not at login."""
     values = parse_env_file(_env_text(_env(tmp_path)), "worker.env")
-    paths = ServicePaths(tmp_path, tmp_path / "Library")
+    paths = ServicePaths(tmp_path, tmp_path / "machine")
     document = agent_document(
         values, python=Path("/repo/.venv/bin/python"), repo=Path("/repo"), paths=paths
     )
@@ -113,7 +118,7 @@ def test_the_agent_carries_the_settings_and_doctor_reads_them_back(tmp_path):
 
 def _installed(tmp_path: Path, **over: str) -> dict[str, str]:
     values = _env(tmp_path, **over)
-    paths = ServicePaths(tmp_path, tmp_path / "Library")
+    paths = ServicePaths(tmp_path, tmp_path / "machine")
     paths.agent.parent.mkdir(parents=True, exist_ok=True)
     paths.agent.write_bytes(
         plistlib.dumps(agent_document(values, python=Path("/p"), repo=Path("/r"), paths=paths))
@@ -148,9 +153,93 @@ def _status(tmp_path: Path, **over) -> None:
     (tmp_path / "worker-status.json").write_text(json.dumps(status))
 
 
+def _launcher_installed(tmp_path: Path) -> tuple[ServicePaths, dict[str, str]]:
+    values = _env(tmp_path)
+    env_file = tmp_path / "worker.env"
+    env_file.write_text(_env_text(values))
+    paths = ServicePaths(tmp_path, tmp_path / "machine")
+    paths.launcher_agent.parent.mkdir(parents=True, exist_ok=True)
+    document = launcher_document(
+        program=paths.launcher_programs / ("a" * 40), commit="a" * 40, env_file=env_file,
+        repository="https://example.test/repo.git", user="owner", paths=paths,
+    )  # fmt: skip
+    paths.launcher_agent.write_bytes(plistlib.dumps(document))
+    return paths, values
+
+
+def test_with_the_launcher_installed_doctor_reads_the_settings_its_agent_names(
+    tmp_path, monkeypatch
+):
+    """R5.64, entered at doctor's call. Bugs caught: a Mac whose worker is the launcher's read as
+    one with no service, so doctor asks it nothing; the settings, or the secret's reference,
+    copied into a document every user of the Mac can read."""
+    paths, values = _launcher_installed(tmp_path)
+    _launchctl(monkeypatch)
+    _status(tmp_path, last_answer_at=datetime.now(UTC).isoformat())
+
+    results = checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "machine")
+
+    assert [(r.name, r.passed) for r in results] == [
+        ("worker:service", True),
+        ("worker:config", True),
+        ("worker:registered", True),
+    ]
+    assert installed_settings(paths) == values
+    assert installed_launcher(paths) == InstalledLauncher("a" * 40, tmp_path / "worker.env")
+    document = paths.launcher_agent.read_text()
+    assert not any(value in document for key, value in values.items() if "CLIENT" in key)
+
+
+def test_the_launchers_agent_starts_again_unless_it_ended_cleanly(tmp_path):
+    """An agent in the machine's library starts for each user who logs in, and a clean end is how
+    the launcher leaves another user's session. Bugs caught: a launcher that crashed or was
+    stopped and never comes back; one restarted every half minute in the other user's session;
+    a second service under a second label, so two workers run."""
+    paths, _ = _launcher_installed(tmp_path)
+    document = plistlib.loads(paths.launcher_agent.read_bytes())
+
+    assert (document["Label"], document["RunAtLoad"]) == (LABEL, True)
+    assert document["KeepAlive"] == {"SuccessfulExit": False, "Crashed": True}
+    parsed = document["ProgramArguments"]
+    assert parsed[:4] == [
+        f"{tmp_path}/machine/SquadOps/worker-launcher/{'a' * 40}/python/bin/python3",
+        "-I",
+        "-m",
+        "squadops.remote_execution.launcher_main",
+    ]
+    assert launcher_main.main([*parsed[4:]]) == 0, "it isn't this user's, and ends cleanly"
+
+
+@pytest.mark.parametrize("broken", ["both", "not-a-launchers"])
+def test_an_installed_service_that_cant_be_told_fails_by_name(tmp_path, broken):
+    """Bug caught: doctor passing the settings of the agent that isn't the one launchd runs."""
+    paths, _ = _launcher_installed(tmp_path)
+    if broken == "both":
+        _installed(tmp_path)
+        says = "two agents are installed for one service"
+    else:
+        paths.launcher_agent.write_bytes(plistlib.dumps({"Label": LABEL, "ProgramArguments": []}))
+        says = "isn't the worker launcher's agent"
+
+    [result] = checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "machine")
+
+    assert (result.name, result.passed) == ("worker:service", False)
+    assert says in result.message
+
+
+def test_a_worker_is_found_among_processes_by_the_module_it_runs():
+    ps = (
+        "  10   501 /x/python -m squadops.remote_execution.worker_main\n"
+        "  11   501 /x/python -m squadops.remote_execution.launcher_main\n"
+        "  12   502 /x/python -m squadops.remote_execution.worker_main\n"
+        "  13   501 grep squadops.remote_execution.worker_main\n"
+    )
+    assert worker_pids_in(ps, 501) == [10]
+
+
 def test_a_mac_without_the_service_is_asked_nothing(tmp_path):
     """Bug caught: every dev-mac failing doctor for a worker it never installed."""
-    assert checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "Library") == []
+    assert checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "machine") == []
 
 
 def test_doctor_reports_each_check_by_name_for_a_serving_worker(tmp_path, monkeypatch):
@@ -160,7 +249,7 @@ def test_doctor_reports_each_check_by_name_for_a_serving_worker(tmp_path, monkey
     _launchctl(monkeypatch)
     _status(tmp_path, last_answer_at=datetime.now(UTC).isoformat())
 
-    results = checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "Library")
+    results = checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "machine")
 
     assert [(r.name, r.passed) for r in results] == [
         ("worker:service", True),
@@ -209,7 +298,7 @@ def test_a_stopped_service_and_an_unresolvable_secret_each_fail_by_name(tmp_path
 
     results = {
         r.name: r
-        for r in checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "Library")
+        for r in checks_mod.check_worker_service(home=tmp_path, library=tmp_path / "machine")
     }
 
     assert results["worker:service"].message == f"{LABEL} is not running, and its last exit was 1"

@@ -83,6 +83,7 @@ class _Host:
         self.prepares: list[str] = []
         self.abandoned: list[str] = []
         self.never_registers: set[str] = set()
+        self.never_answered: set[str] = set()
         self.cant_start: set[str] = set()
         self.processes: list[_Process] = []
         self.others: list[int] = []
@@ -164,7 +165,9 @@ class _Host:
             # What an earlier worker left there.
             return StartReading(T0 - timedelta(hours=2), T0 - timedelta(hours=1))
         now = self._clock()
-        return StartReading(now, now + timedelta(seconds=1))
+        # A registration is an answer of its own, at the same moment as the registration.
+        heartbeat = timedelta(seconds=0 if running.commit in self.never_answered else 1)
+        return StartReading(now, now + heartbeat)
 
     def keep_awake(self, held):
         changed, self.awake = held != self.awake, held
@@ -269,12 +272,15 @@ async def test_a_switch_waits_for_the_claim_and_then_again_for_the_person_who_ca
     assert w.host.memory.serving == NEW
 
 
-@pytest.mark.parametrize("how", ["exits", "never registers", "can't be started"])
+@pytest.mark.parametrize("how", ["exits", "never registers", "never answered", "can't be started"])
 async def test_a_revision_that_doesnt_come_to_serve_is_replaced_by_the_one_before_it(how):
     """Design §2.2's way back. Bugs caught: the Mac left with no worker; a revision that
-    registers nothing left running for good; the old worker's status read as the new one's; one
-    naming tried for ever."""
+    registers nothing left running for good; the old worker's status read as the new one's; a
+    registration with no heartbeat after it taken for serving; one naming tried for ever; the way
+    back waiting for a person who came back, with nothing serving meanwhile."""
     w = await _serving()
+    if how == "never answered":
+        w.host.never_answered.add(NEW)
     if how == "never registers":
         w.host.never_registers.add(NEW)
     if how == "can't be started":
@@ -285,10 +291,13 @@ async def test_a_revision_that_doesnt_come_to_serve_is_replaced_by_the_one_befor
         await w.steps(4)
         assert w.host.running.commit == NEW
         w.host.running.code = 1
+        w.host.machine.used_by = "it was used in the last 300 s"
         refused_by = w.clock()
         await w.steps(2)
     else:
         refused_by = w.clock() + START_BOUND + timedelta(minutes=1)
+        await w.steps(4)
+        w.host.machine.used_by = "it was used in the last 300 s"
         await w.pass_time(START_BOUND + timedelta(seconds=30))
     await w.pass_time(timedelta(minutes=20))
 
@@ -296,7 +305,7 @@ async def test_a_revision_that_doesnt_come_to_serve_is_replaced_by_the_one_befor
     assert (refused.commit, refused.reason, refused.step) == (
         NEW,
         "failed_to_start",
-        "not_registered" if how == "never registers" else "exited",
+        "not_registered" if how.startswith("never") else "exited",
     )
     assert refused.refused_at <= refused_by
     assert (w.host.running.commit, w.host.memory.serving, w.host.memory.decided) == (
@@ -305,7 +314,7 @@ async def test_a_revision_that_doesnt_come_to_serve_is_replaced_by_the_one_befor
         named.naming_id,
     )
     assert w.started.count(NEW) <= 1, "one naming is one try"
-    if how == "never registers":
+    if how.startswith("never"):
         [tried] = [p for p in w.host.processes if p.commit == NEW]
         assert tried.signals == [signal.SIGTERM]
 
