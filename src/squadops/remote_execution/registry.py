@@ -56,6 +56,7 @@ from squadops.remote_execution.workers import (
     UnknownSession,
     WorkerReading,
     WorkerRegistration,
+    WorkerReport,
     WorkerSession,
 )
 from squadops.runtime.models import RuntimeStatus
@@ -112,6 +113,8 @@ class WorkerRegistry:
                 runtime_status="online",
                 registered_at=now,
                 last_heartbeat_at=now,
+                window=registration.window,
+                revision=registration.revision,
             )
             await tx.save_session(session)
             return session
@@ -119,13 +122,72 @@ class WorkerRegistry:
     async def heartbeat(
         self, session_id: str, runtime_status: RuntimeStatus, fence: Fence | None
     ) -> LeaseReading | None:
+        """A heartbeat that says nothing beside its status: ``report`` with that alone."""
+        return await self.report(session_id, WorkerReport(runtime_status), fence)
+
+    async def report(
+        self, session_id: str, report: WorkerReport, fence: Fence | None
+    ) -> LeaseReading | None:
         """Record that the session is alive and what it reports. With a fence, renew that
-        lease and say whether it is still held; without one, return ``None``."""
-        reported = leasing.runtime_status(runtime_status)
+        lease and say whether it is still held; without one, return ``None``.
+
+        What the heartbeat says beside its status is the session's from then on (R5.62): its
+        reason and its stop as this heartbeat gave them, so one that gives neither clears both;
+        and its gap kept as the last one received, with when, until the next, as the revision
+        its launcher refused is (R5.64). The session keeps each as the word that was said."""
+        reported = leasing.runtime_status(report.status)
+        gap = report.gap
+        reason = report.reason.value if report.reason is not None else None
+        stopping = report.stopping.value if report.stopping is not None else None
         now = self._clock()
         async with self._store.exclusive() as tx:
             session = await self._live_session(tx, session_id)
-            await tx.save_session(replace(session, runtime_status=reported, last_heartbeat_at=now))
+            said = replace(
+                session,
+                runtime_status=reported,
+                last_heartbeat_at=now,
+                status_reason=reason,
+                stopping=stopping,
+                stopping_reported_at=now if stopping is not None else None,
+            )
+            if gap is not None:
+                said = replace(said, last_gap=gap, last_gap_reported_at=now)
+                # Each gap is logged, since the session's row keeps the last one alone.
+                logger.info(
+                    "remote_worker_connection_gap",
+                    extra={
+                        "worker_id": session.worker_id,
+                        "session_id": session_id,
+                        "first_failure_at": gap.first_failure_at.isoformat(),
+                        "last_failure_at": gap.last_failure_at.isoformat(),
+                        "failures": gap.failures,
+                        "last_error": gap.last_error,
+                    },
+                )
+            if report.refused_revision is not None:
+                said = replace(
+                    said,
+                    refused_revision=report.refused_revision,
+                    refused_revision_reported_at=now,
+                )
+                logger.warning(
+                    "remote_worker_refused_revision",
+                    extra={
+                        "worker_id": session.worker_id,
+                        "session_id": session_id,
+                        **report.refused_revision.to_document(),
+                    },
+                )
+            if stopping is not None:
+                logger.info(
+                    "remote_worker_stopping",
+                    extra={
+                        "worker_id": session.worker_id,
+                        "session_id": session_id,
+                        "reason": stopping,
+                    },
+                )
+            await tx.save_session(said)
             if fence is None:
                 return None
             if fence.session_id != session_id:

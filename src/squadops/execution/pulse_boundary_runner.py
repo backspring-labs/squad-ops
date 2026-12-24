@@ -50,7 +50,10 @@ from squadops.cycles.pulse_verification import (
 )
 from squadops.events.types import EventType
 from squadops.execution.binding_holds import supplied_or_held
-from squadops.execution.execution_errors import _ExecutionError
+from squadops.execution.execution_errors import (
+    _ExecutionError,
+    end_the_run_if_its_model_server_stayed_away,
+)
 from squadops.execution.skill_supply import SkillSupply
 from squadops.tasks.models import TaskResultStatus
 from squadops.telemetry.models import StructuredEvent
@@ -670,6 +673,7 @@ class PulseBoundaryRunner:
                             "error": result.error or "",
                         },
                     )
+                    end_the_run_if_its_model_server_stayed_away(result, repair_env.task_type)
 
                 # Collect repair artifacts
                 for art in (result.outputs or {}).get("artifacts", []):

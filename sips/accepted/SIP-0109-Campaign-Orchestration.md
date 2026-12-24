@@ -171,11 +171,14 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a plan whose every proposal failed is not the tier's: its fifth condition, `squad_authored`, fails on it and on merge decisions it can't read (§24ff) | **shipped** | 2.11 (PR #3626; closes #3618) |
 | in a scope entry and a footprint, `**/` is zero or more directories, so an entry written for every file of a kind under a folder covers the folder's own files (§24ex) | **shipped** | 2.10 (PR #3510, closing #3493) |
 | a cycle cancelled between workloads records `cycle_cancelled` (§24ey; that a Campaign isn't told it is superseded by §24fg) | **shipped** | 2.11 (PR #3567, closing #3265) |
-| a cycle cancelled from outside its Campaign escalates the Campaign at row 21, for the owner; its gate takes no decision, and it records who cancelled it (§24fg) | **shipped** | 2.11 (PR #3694, closing #3568) |
+| a cycle cancelled from outside its Campaign escalates the Campaign at row 21, for the owner; its gate takes no decision, and it records who cancelled it (§24fg) | **shipped** | 2.11 (PR #3694, closing #3568; a repair's cancel by PR #3785) |
 | a Campaign's scorecard tells its wait for a ruling from its other waiting; a run's summary holds its tasks' time added up, and its longest chain of tasks in turn; each model call has its time to first token and its wait for the engine (§24fh) | **shipped** | 2.11 (PR #3698; refs #3356) |
 | a Campaign's container logs read by its reviewer through the runtime API: the archive holds the Campaign's own lines with every credential taken out, and the runtime mounts it read-only (§24fi) | **shipped** | 2.11 (PR #3666; refs #3536) |
 | a Campaign's definition is checked without creating the Campaign, by the function the creation runs; a misspelled field inside `policy` or `objective` is refused by name (§24fj) | **shipped** | 2.11 (PR #3704, closing #3549 and #3703) |
 | an aborted Campaign's package is written again when its cycle has stopped, or when the reading it was taking is stored; packages are written one at a time (§24fk) | **shipped** | 2.11 (PR #3748, closing #3747) |
+| the Campaign's own answer carries the proposal last submitted to its increment gate: its binding, the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares, so a client with no YAML reader can approve it (§24fm) | **shipped** | 2.11 (PR #3805, closing #3801) |
+| the owner's pause holds a Campaign whoever paused it before or after, and a resume judged before a pause landed is refused as stale (§24fo, §24az) | **shipped** | 2.11, PR #3823, closes #3811 and #3815 |
+| a Campaign's hold is lifted by its resume alone: a ruling, a submission, a decision or a second resume that meets a pause or lands beside one is refused, a pending launch is the only one a resume leaves, and a resume sent again replays (§24fp, §24fq, §24fr) | **shipped** | 2.11, PR #3827, closes #3816, #3824 and #3826 |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -187,7 +190,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | the plan-review tier's fourth condition: no brief conflict the merge escalated to the operator, read from the framing's merge decisions (§24ee) | **shipped** | 2.8.0, PR #3167, closes #3164 |
 | an increment's framing roles are told which footprint files the framework writes, so a scenario criterion's declaration raises no brief conflict (§24ef) | **shipped** | 2.8.0, PR #3175, closes #3173 |
 | an increment whose plan authors no suite dispatches no suite step: each criterion's test file is a plan task's and each scenario's play is the framework's (§24eg) | **shipped** | 2.8.0, PR #3180, closes #3179 |
-| a Campaign's push and contribution carrying the token of its Project's declared contribution identity, with the forge identity on their rows and the accepted head beside the contribution commit (§24ea, ruled 2026-11-17, not yet built; SIP-0112 H.34) | **unplaced**, deliberately: the owner ruled the text as drafted (2026-11-17) and placed its build after the 2.8 cut (2026-11-16), for the next line's plan | #3137 |
+| a Campaign's push and contribution carrying the token of its Project's declared contribution identity, with the forge identity on their rows and the accepted head beside the contribution commit (§24ea, ruled 2026-11-17, not yet built; SIP-0112 H.34) | **deferred to 3.x** (ruled 2026-12-24): the owner placed it in the 3.0 inherited backlog (`docs/plans/3-0-context.md`, §4). Before that it was unplaced, deliberately: the owner ruled the text as drafted (2026-11-17) and placed its build after the 2.8 cut (2026-11-16), for the next line's plan | #3137 stays open for it. 3.0's plan places it |
 | a re-open: a fresh contribution from a dismissed or closed Campaign's accepted state (§24dg) | **unplaced**, deliberately: the owner chose dismiss first (2026-11-05) | — |
 | a criterion file a qa repair rewrote into a pass on the head is refused as that repair, spending the round, and a later pass on the head fails the run rather than abandon it at row 19 (§24dh) | **shipped** | 2.6.0, PR #2934, refs #2933 |
 | a product proposal is shown that what the product already does stays inside the criterion that changes it (§24di); whether row 19 re-queues a goal-set item waits for the owner (SIP-0115 §5.3) | **shipped** | 2.6.0, PR #2936, refs #2935 |
@@ -2238,8 +2241,8 @@ have found it after the exit shakeout and cost another shakeout round.
   sweep treats it.
 
 **Not built:** a re-attach while the process stays up. A cycle stops inside a live process only
-by the process failing, and the restart is what this answers. The proof live is #1803's restart
-diagnostic, on the registered deploy.
+by the process failing (not so: §24fl), and the restart is what this answers. The proof live is
+#1803's restart diagnostic, on the registered deploy.
 
 ### 24an. A run start refuses what a launch refuses (2026-10-03, §9.3, §24ai, #1928; ruled by the owner)
 
@@ -8862,6 +8865,14 @@ Campaign before its cycle is cancelled, so nothing is decided after it.
 **What was not taken.** #3568's other shape, a cancel route that refuses a Campaign's cycle and points at the Campaign's
 abort. It would take a way to stop work from whoever answers an incident.
 
+**Completed on 2026-12-24: a repair's cancel is heard too.** A repair is a cycle of one workload, and the executor
+recorded every such end as `single_workload_ended`, whatever its run's status. So points 1 to 3 didn't hold for it. When
+a person cancelled a running repair, the Campaign read a repair that had failed. With a repair left it launched the next
+one (row 8). With none left it escalated as `blocked_unverified` (row 9), whose class (`in_cycle_failure`, §24da) a
+delegated supervisor may retry. The completion boundary now records `run_cancelled` for a one-workload cycle whose run
+was cancelled, as a sequence does. Any other end of one, and the older records, read as before. It was found by reading
+what the next deployment brings, and no deploy ran §24fg before this.
+
 **Tests.**
 - `tests/unit/campaigns/test_a_cancelled_cycle_reaches_its_campaign.py` enters at the cycle's cancel route with a
   Campaign running on the machinery: at each gate and during a run. The Campaign escalates at row 21 naming who
@@ -9068,3 +9079,245 @@ are taken up again. Nothing more is recorded for the cycle then either.
 
 **Who ruled.** The Spark lane, under #3747. It is §14's own rule, a projection of the records at the close, kept for a
 close that comes before the records do.
+
+### 24fl. A cycle outlasts an absent database, and each step of a start is on its own (2026-12-24, §12a, §24am, §24dn; #3794, #3795)
+
+**What was wrong.** §24am left out a re-attach while the process stays up, because "a cycle stops inside a live process
+only by the process failing". Two ways were found in which one stands still beside a healthy process.
+- **Postgres away for a second or more.** A cycle at its gate reads its run every two seconds, and a connection that
+  couldn't be made was tried for 0.15 seconds. So the read failed and the wait ended. §24dn's ending met the same absent
+  database, and nothing was recorded. The gate could still be ruled on, and no run followed until the runtime was started
+  again. With the real executor and registry on a throwaway Postgres, away for 3 and for 12 seconds, the next run never
+  started in 4 of 4 tries.
+- **A start whose step fails.** The steps of `main._resume_campaigns` ran in one chain that nobody awaits. A failure in the
+  drain or in a re-hearing ended the chain before the re-attach, which is its last step, and nothing was logged. The
+  sweep repeats every step but that one.
+
+**What changes.**
+1. **What the executor reads and writes of a cycle waits until Postgres answers.** It has no limit, and the log says so
+   about once a minute (`db_away`). Nobody waits on the executor. A request, which somebody waits on, still gives up after
+   three quick tries. A task's reply that landed during the wait is read before its deadline is judged.
+2. **Each step of a start is on its own,** and a failure is logged by name. So is each cycle in the drain and in the
+   re-attach: one that can't be read is named (`campaign_first_run_not_started`, `campaign_cycle_not_reattached`) and
+   stops no other.
+
+**What stays.**
+- **No re-attach while the process stays up** (§24am). A cycle that a start couldn't take up waits for the next start, and
+  the log names it.
+- **A statement whose connection is lost after it was sent isn't sent again,** since a write may have been stored. A cycle
+  that meets this ends by §24dn or as `gate_failed`, and that ending is recorded now.
+- **Another store that a run reads while Postgres is away** (a Campaign's, a squad profile's, the memory's) fails the run,
+  as before.
+
+**The evidence.** On a throwaway Postgres whose server ended and came back while a cycle waited at its gate, with the gate
+approved afterwards: the next run started in 16 of 16 tries, away for 0.4 to 100 seconds. With a read in flight at the
+moment the server ended, 6 of 6 cycles recorded their end.
+
+**Tests.**
+- `tests/integration/cycles/test_postgres_cycle_registry_integration.py` enters at `execute_cycle` on a real Postgres whose
+  connections are refused for a while: the cycle acts on the ruling made afterwards.
+- `tests/unit/api/test_a_cycle_waits_for_postgres_and_a_request_does_not.py` enters at the runtime's own wiring and reads
+  which registry the executor has, and which the requests have.
+- `tests/unit/api/test_campaign_start.py` enters at `main._resume_campaigns` with each earlier step failing in turn, and
+  with a cycle that can't be read.
+
+**Who ruled.** The Spark lane, under #3794 and #3795. It is §12a's own rule, "awaiting ruling: the gate is open again", kept
+for an absence that the process outlives.
+
+### 24fm. The Campaign's answer carries the proposal at its gate, with the ids an approval accepts (2026-12-24, §9.2, §13, §24ek; #3801)
+
+**What was wrong.** §24ek has an approval accept each coverage gap the proposal declares, by its id. The ids were in
+two places: the proposal run's `change_request.yaml`, and the Campaign's stored proposal, which no route returned. The
+CLI reads the YAML file its ruler reviewed. The operator's crew rules through a client of its own, which reads JSON
+from the API and has no YAML reader. So its approval of a proposal that declares a gap would be refused however it was
+sent. The operator-repository lane found it on 2026-12-24, while building the approval for exercise A.
+
+**What changes.**
+- **`GET /api/v1/campaigns/{id}` answers one more key, `proposal`:** the proposal the Campaign last submitted to its
+  increment gate, or null before the first. It holds:
+  - `binding`: `proposal_id`, `version`, `content_hash` and `baseline_tree`, in the shape a ruling sends as its own
+    `binding` (§9.2);
+  - `cycle_id` and `run_id`: the gate a ruling decides;
+  - `gaps`: the ids of the coverage gaps the proposal declares, in its own order. Empty when it declares none, and
+    for a proposal submitted before §24ek.
+- **It is the record a ruling is checked against** (`Campaign.proposal`), which the cycle writes when it reaches the
+  gate (`WorkloadGate`, §9.2). So a client that sends `binding` and `gaps` back as it read them sends what the check
+  compares with. The proposal stays the Campaign's after its ruling, until the next one is submitted, and `state` says
+  whether the Campaign waits at the gate (`awaiting_ruling`).
+- **The key is at the answer's top level.** A client compares `objective` and `policy` with the definition it
+  launched, so neither gains a key. The list of Campaigns answers it too, since both use one model.
+- **`squadops campaigns show` prints it:** the proposal, the run and cycle it came from, and the ids `runs gate
+  --accept-gap` takes. Against a runtime built before this amendment, which answers no such key, the line says so.
+
+**Why the Campaign's answer, and not the ledger's row.** A ledger row is the submission's history, and rows written
+before §24ek hold no gaps. The Campaign holds one current proposal, and it is the one the ruling's check reads.
+
+**What stays.** No route is added, and no stored record changes: the ids were already kept with the Campaign
+(§24ek). The CLI's own ruling still reads the binding from the change request its ruler reviewed.
+
+**Tests.**
+- `tests/unit/api/test_coverage_gap_ruling.py` enters at `WorkloadGate.decide`, the seam the live cycle reaches its
+  increment gate through, with a request that declares two gaps. The Campaign's answer is read over HTTP before and
+  after: none, then the binding, the gate and the two ids in the request's order, with `objective` and `policy` as they
+  were. The ruling that sends them back as read is accepted, and its row records them. A second test: a proposal that
+  declares none answers an empty list beside its binding.
+- `tests/unit/cli/test_commands_campaigns.py`: the line `campaigns show` prints for two gaps, for none, for no
+  proposal, and for a runtime that doesn't answer the key.
+
+**Who ruled.** The MacBook lane, under the owner's word of 2026-12-24 to take what advances the 2.11 plan. The
+operator-repository lane asked for the ids and for the top-level key, and the Spark lane for the Campaign's own
+answer. No owner decision was needed: one read route gains a key.
+
+### 24fn. A Campaign's run ends where a person's would pause (2026-12-24, §10, §12a; SIP-0111 §5.2, SIP-0089 §2.5; #3809; implementer's record, for the owner)
+
+**What was wrong.** Two things pause a run and leave a person to resume it: a task held as blocked, whose prompt doesn't
+fit the model's window, and a run deferred because an agent is committed to a duty window. A Campaign doesn't hear a
+paused run, since it may yet go on (`_NOT_ENDED`). Neither pause opens an escalation. So a Campaign stayed in `building`,
+with no next step and nothing in its queue. Found by reading; no live occurrence is known.
+
+**What changes.** In a Campaign such a run ends `failed`, kind `infrastructure_failed`, with the failure classification
+`task_blocked` or `recruitment_deferred` and the reason in its record. §10 then reads it as any other ending outside the
+work: the cycle is started again within `max_retry_cycles_per_increment` (row 10), and a person is asked when that is spent (row 11).
+Nothing counts against the work.
+
+**Why a retry, for a prompt that didn't fit.** The task itself isn't asked again, as SIP-0111 §5.2 has it. A new cycle
+builds the change anew, so its prompts aren't the same. When the second is too long too, a person hears of it.
+
+**What stays.** A run outside a Campaign pauses as before. A run held on its instructions keeps its own hold and
+escalation (§24bw). A calibration cycle that ends this way ends its Campaign (row 2), as any other ending of one does.
+The run keeps its checkpoint, so `squadops runs resume` takes it.
+
+**Tests.** `tests/unit/cycles/test_outcome_routing.py` enters at `execute_run` with a refused task, inside a Campaign and
+outside. `tests/unit/campaigns/test_retry_on_infrastructure.py` goes from both pauses to the decision's row.
+
+**Who ruled it.** The implementer, for the owner's review.
+
+### 24fo. The owner's pause holds, whoever paused before (2026-12-24, §10, §17, §24az, §24da; #3811)
+
+**What was wrong.** §24az rules that "a pause the *owner* made is the owner's hold, and the supervisor does not lift
+it". The code asked who made the row that moved the Campaign into `paused`. A pause on a Campaign that is already paused
+is answered 200 and recorded as applied, and it isn't that row. So when the supervisor had paused first and the owner
+then paused too, the supervisor's resume was applied and the Campaign ran again. In the other order it was refused. The
+operator-repository lane found it by reading the rules for its client. No live occurrence is known.
+
+**What changes.**
+- **A pause is held by every pause made since the Campaign last went into `paused`** (`lifecycle.holds`): the row that
+  moved it there, and each pause on top of it. The supervisor resumes only a pause that the supervisor made alone. One
+  pause by anyone else holds it for the owner, first, last or between.
+- **A limit's pause stays a limit's.** A pause on top of it leaves its action held (§10), and the owner's resume executes
+  that action as recorded.
+- **The refusal names the row that holds** (`lifecycle.holding_row`): the owner's pause, where it named the supervisor's.
+- **A pause that lands while a resume is being judged isn't lifted by it.** The route reads the control log and then
+  writes. A resume of a paused Campaign now says how far it had read (`CampaignTransition.judged_through`), and the
+  registry, under the Campaign's lock, refuses it as `stale_state` when a pause was laid after that. Asked again, it is
+  judged on the pause it missed. This holds for the owner's plain resume too. The field isn't part of what an
+  idempotency key stands for, so a repeated resume still replays, and every stored row hashes as it did.
+
+- **The digest asks what the Campaign waits for, whatever was recorded since** (#3815, the same cause). It read the last
+  applied row, so a note or a pause after a limit's pause made it say that nothing was waiting. It reads the row that
+  moved the Campaign into its state (§14).
+
+**What stays.** Who may pause, the state a resume returns to, §24da's classes, and the owner's own resume: one resume
+lifts every pause on the Campaign.
+
+**Tests.**
+- `tests/unit/api/test_campaign_routes.py`, through the routes and the real authorization adapter: four orders of
+  pauses; a pause that was lifted holding the next one no more; and an owner's pause that lands between the route's
+  read and its write.
+- `tests/unit/api/test_campaign_owner_word.py`: a limit's action under a pause by the owner, and by the supervisor.
+- `tests/unit/campaigns/pause_contract.py`, on the memory registry and on Postgres: which rows lay a hold, and a
+  repeated resume that replays.
+- `tests/unit/campaigns/test_evidence.py`: the digest's question about a limit's pause and an escalation, each with a
+  row recorded after it.
+
+**Who ruled.** No new ruling was needed: the rule is the owner's of 2026-10-03, as §24az records it. The MacBook lane
+built it under the owner's word of 2026-12-24 to take what advances the 2.11 plan.
+
+### 24fp. What escalated a Campaign is read past every later row (2026-12-24, §9.3, §10, §24ba, §24da, §24fo; #3816; implementer's record, for the owner)
+
+**What was wrong.** Three readers looked for the row that escalated a Campaign, each in its own way, and later rows misled
+two of them. Reproduced through the resume route; no live occurrence is known.
+- **A second launch.** A launch that is refused (§24ba) or stays blocked (§9.3) escalates with its launch still pending, and
+  the owner's resume without an action tries it again. When the owner paused the escalated Campaign and lifted the pause,
+  that resume was refused: it asked for an action. Naming one wrote a second launch beside the pending one, so one
+  increment would get two cycles. Over a blocked launch, naming an action did so with no pause at all.
+- **A delegated resume refused.** A row that only records something, such as a classification or an instruction, carries the
+  state the Campaign stands in. Written on an escalated one, it was read as the row that escalated it. It has no class, so a
+  resume the owner had delegated (§24da) was refused.
+- **A question no longer asked.** A plan gate that waits past its bound gets one row (§24ae), and the digest asks for its
+  answer while that row is the Campaign's latest word. After a pause was laid and lifted, the gate still waited and nothing
+  asked.
+
+**What changes.**
+- **One reader** (`lifecycle.escalated_by`): the latest applied row that moved the Campaign into `escalated` and wasn't the
+  resume that lifted a pause around it. The delegated resume, the refused launch and the blocked launch all read it. The
+  digest asks the same of a stored package's rows (#3815).
+- **While the launch it escalated over is pending, a resume that names an action is refused** (422), after a blocked
+  launch as after a refused one. It says to resume without an action, or to abort.
+- **The digest reads a waiting plan gate past a pause and its lifting.** While the Campaign is paused it asks nothing about
+  the gate, as before.
+
+**What stays.** Who may resume, and what a resume without an action does. A Campaign that escalated for any other reason
+still needs a named action.
+
+**Tests.** `tests/unit/api/test_unattended_resume_route.py`, through the routes: a delegated retry after each of three
+notes; and for both kinds of launch, at once, after a note and after a pause, the named action refused, the plain resume
+taken, and one launch left. `tests/unit/campaigns/test_plan_gate_bound.py`: the digest's ask is back once a pause is lifted.
+
+**Who ruled it.** The implementer, for the owner's review.
+
+### 24fq. A Campaign's hold is lifted by its resume alone (2026-12-24, §9.2, §10, §17, §24az, §24cq, §24fo; #3824; implementer's record, for the owner)
+
+**What was wrong.** §17 has a paused Campaign wait for its resume. Its control operations were tried in random orders through
+the real routes, launcher, completion boundary and gate, on the memory registry. Five of them moved a Campaign out of a pause,
+or started a second launch, without one. No live occurrence is known.
+- **A ruling.** The supervisor's ruling on a proposal was applied while the owner's pause held the Campaign, which then built,
+  or proposed again. This needed no timing.
+- **A proposal submitted in the same instant as a pause** opened the gate over it.
+- **A proposal submitted in the same instant as a resume** was recorded as if the pause still held. The Campaign went back to
+  `at_proposal` with a proposal at its gate, where no ruling is taken and nothing moves it again.
+- **An ending decided in the same instant as a pause** moved the Campaign on. §24cq reads the Campaign again before the
+  decision, and two reads still came between that and the write. A calibration record's promotion and decision had the same gap.
+- **A resume judged on a log that has moved since.** The Campaign can leave a state and come back to it: a resume meant for one
+  escalation was applied to the next, or a limit's held action was executed twice. One increment then had two launches.
+
+**What changes.**
+- **A ruling needs a Campaign that waits for one** (`lifecycle.ruling_refusal`). In any other state it is refused as
+  `stale_state`, and recorded. The proposal stays at the gate, and the same ruling is taken after the resume.
+- **`judged_through` refuses an operation when the Campaign moved after its caller read the log** (`lifecycle.last_move`),
+  where §24fo asked only whether a pause was laid. A row that records a fact moves nothing. Every resume carries it, and so do
+  a proposal's submission and a calibration record's promotion.
+- **A submission refused that way is made again** from the state the Campaign was left in, up to five times. Any other refusal
+  is logged, as before.
+- **A decision carries the state it was made in** (`expected_state`). One that a pause overtook decides nothing, and the
+  re-hearing decides the ending after the resume. Any other refused decision stands, so no sweep tries it again.
+
+**What stays.** Who may rule and who may resume. A repeated request replays under its key, whatever moved since. Every stored
+row hashes as it did: a decision is never replayed, because a recorded one is skipped before it is built.
+
+**For a client:** a ruling on a paused Campaign answers 409 `stale_state`, where it was applied. A resume answers it too when
+the Campaign moved while the request was being judged. Asked again, both are judged on the Campaign as it then is.
+
+**Tests.** `tests/unit/api/test_increment_gate_route.py`: a ruling during a pause, and the same one after the resume.
+`tests/unit/cycles/test_increment_gate_wiring.py`, at the executor's gate: a pause and a resume that overtake a submission.
+`tests/unit/campaigns/test_hearing_holds_the_owners_word.py` and `tests/unit/scenarios/test_campaign_baseline_reading.py`: a
+pause in the instant before each write. `tests/unit/api/test_unattended_resume_route.py`: a resume judged before another one
+landed. `tests/unit/campaigns/pause_contract.py`, on the memory registry and on Postgres: which rows count as a move.
+
+**Who ruled it.** The implementer, for the owner's review. The rule itself is the owner's: §17, and §24az of 2026-10-03.
+
+### 24fr. A resume replays under its key (2026-12-24, §12a, §12b, §17; #3826; implementer's record, for the owner)
+
+**What was wrong.** §12a has every control operation carry an idempotency key, so a request sent again after its answer was
+lost replays. No kind of resume did. The route builds a resume from the state the Campaign is in, and the first one had moved
+it, so the second request became another operation under the same key. It answered 409 `conflicting_idempotency_key`, or 422
+because it named no action, though the first was applied. Nothing ran twice.
+
+**What changes.** The resume route looks for the applied row of its own key first. The same caller, reason and action get that
+row back with `replayed: true`, and a launch that the first attempt died before making is made (§12b). Anything else under the
+key is another request and stays a conflict. A refused resume holds no key, so the same request is judged again, as before.
+
+**Tests.** `tests/unit/api/test_unattended_resume_route.py`, through the route: each of the six kinds sent twice, and five
+other requests under an applied one's key.
+
+**Who ruled it.** The implementer, for the owner's review.

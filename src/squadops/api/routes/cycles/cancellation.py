@@ -23,6 +23,7 @@ exists (the failure is logged).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 
@@ -44,9 +45,10 @@ from squadops.cycles.cycle_end import RecordedEnd
 from squadops.cycles.flow_runs import end_open_flow_runs
 from squadops.cycles.gate_attribution import compose_decided_by
 from squadops.cycles.lifecycle import TERMINAL_STATES, ending_owed_at_cancel
-from squadops.cycles.models import RunStatus
+from squadops.cycles.models import IllegalStateTransitionError, RunStatus
 from squadops.cycles.naming import flow_run_name
 from squadops.events.types import EventType
+from squadops.ports.comms.queue import QueuePort
 from squadops.remote_execution.leasing import owner_ended
 from squadops.remote_execution.workers import ORIGIN_CYCLE
 from squadops.runtime import reasons
@@ -118,9 +120,28 @@ async def release_cancelled_run_leases(request: Request, cycle_id: str, run_ids:
     return released
 
 
+#: Seconds a person's cancel waits for the agents' notices. A send waits while RabbitMQ is away
+#: (#3788). A notice that isn't out by then goes out later by itself. It isn't cut off, because that
+#: can close the channel on which every agent's replies arrive.
+_NOTICES_WITHIN = 2.0
+
+#: The notices still on their way: asyncio alone doesn't keep a task alive.
+_telling: set[asyncio.Task[bool]] = set()
+
+
+async def _tell(queue: QueuePort, agent_id: str, notice: str) -> bool:
+    """Send an agent its notice, and say whether it is out. A failure is logged."""
+    try:
+        await queue.publish(control_queue(agent_id), notice)
+    except Exception:
+        logger.warning("#1648: cancel notice to %s failed", agent_id, exc_info=True)
+        return False
+    return True
+
+
 async def notify_agents_of_cancel(request: Request, cycle_id: str, run_ids: list[str]) -> int:
     """Tell every agent holding the cancelled run's work to drop it (#1648). Returns how many
-    agents were told.
+    agents were told by the time this answers.
 
     The agents are the ones with an open activity in the cycle (a dispatched task not yet
     answered) and the ones the run holds a lease on. Read BEFORE the activities are ended and
@@ -154,22 +175,24 @@ async def notify_agents_of_cancel(request: Request, cycle_id: str, run_ids: list
             cycle_id,
             exc_info=True,
         )
+    if not agents:
+        return 0
     notice = json.dumps(run_cancelled_notice(cycle_id, run_ids))
-    told = 0
-    for agent_id in sorted(agents):
-        try:
-            await queue.publish(control_queue(agent_id), notice)
-            told += 1
-        except Exception:
-            logger.warning("#1648: cancel notice to %s failed", agent_id, exc_info=True)
-    if told:
-        logger.info(
-            "#1648: told %d agent(s) to drop cancelled cycle %s's tasks (runs=%s): %s",
-            told,
-            cycle_id,
-            ",".join(run_ids),
-            ",".join(sorted(agents)),
-        )
+    telling = [asyncio.create_task(_tell(queue, agent_id, notice)) for agent_id in sorted(agents)]
+    _telling.update(telling)
+    for task in telling:
+        task.add_done_callback(_telling.discard)
+    done, late = await asyncio.wait(telling, timeout=_NOTICES_WITHIN)
+    told = sum(task.result() for task in done)
+    logger.info(
+        "#1648: told %d agent(s) to drop cancelled cycle %s's tasks (runs=%s), %d notice(s) still on "
+        "the way: %s",
+        told,
+        cycle_id,
+        ",".join(run_ids),
+        len(late),
+        ",".join(sorted(agents)),
+    )
     return told
 
 
@@ -361,6 +384,8 @@ async def cancel_cycle_by_the_existing_path(
             continue
         try:
             await registry.cancel_run(run.run_id)
+        except IllegalStateTransitionError:
+            logger.info("cancel_cycle: run %s ended first", run.run_id)
         except Exception:
             logger.warning("cancel_cycle: run %s could not be cancelled", run.run_id, exc_info=True)
 

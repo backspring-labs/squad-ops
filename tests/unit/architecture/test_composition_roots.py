@@ -35,6 +35,7 @@ _ENTRY_MODULE = {
     "squadops.agents.entrypoint": "squadops.agents.entrypoint",
     "squadops.sandbox.main": "squadops.sandbox.main",
     "squadops.remote_execution.worker_main": "squadops.remote_execution.worker_main",
+    "squadops.remote_execution.launcher_main": "squadops.remote_execution.launcher_main",
     "squadops.bootstrap": "squadops.bootstrap",
 }
 
@@ -218,7 +219,8 @@ _EXPECTED_FACTORY_CALLS: dict[str, dict[str, int]] = {
         "create_queue_adapter": 1,
         "create_a2a_client": 1,
         "create_project_registry": 1,
-        "create_cycle_registry": 1,
+        # #3795: one that a request reads, and one that the executor waits on.
+        "create_cycle_registry": 2,
         "create_deploy_registry": 2,
         "create_squad_profile_port": 3,
         "create_artifact_vault": 1,
@@ -227,7 +229,7 @@ _EXPECTED_FACTORY_CALLS: dict[str, dict[str, int]] = {
         "create_llm_observability_provider": 1,
         "create_flow_executor": 1,
         "create_auth_provider": 1,
-        "create_sandbox_client": 1,  # #2451
+        "create_sandbox_client": 2,  # #2451: the requests' and the executor's (#3803)
     },
     "squadops.agents.entrypoint": {
         "create_llm_provider": 1,
@@ -247,6 +249,8 @@ _EXPECTED_FACTORY_CALLS: dict[str, dict[str, int]] = {
         "create_worker_api": 1,
         "create_operation_runner": 1,
     },
+    # SIP-0117 R5.64: the machine the worker's launcher runs on.
+    "squadops.remote_execution.launcher_main": {"create_launcher_host": 1},
     # secret_provider_for is DEFINED here and called by the other roots; the binding this
     # package performs is the secrets adapter, through adapters.secrets.factory.
     "squadops.bootstrap": {"create_provider": 1},

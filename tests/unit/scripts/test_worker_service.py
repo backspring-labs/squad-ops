@@ -63,7 +63,7 @@ def no_launchctl(monkeypatch):
 def test_install_refuses_a_secret_it_cant_keep_private(tmp_path, provider, mode, says):
     """Bugs caught: the secret's value written into the agent's environment for the env
     provider, in plain text under ~/Library/LaunchAgents; a secret file any user can read."""
-    paths = ServicePaths(tmp_path / "home")
+    paths = ServicePaths(tmp_path / "home", tmp_path / "Library")
 
     with pytest.raises(SystemExit, match=says):
         service.install(_env_file(tmp_path, provider=provider, mode=mode), Path("/p"), paths)
@@ -76,7 +76,7 @@ def test_install_refuses_a_secret_that_doesnt_resolve(tmp_path):
     restarts forever."""
     env_file = _env_file(tmp_path)
     (tmp_path / "secrets" / "worker_client_secret").write_text("")
-    paths = ServicePaths(tmp_path / "home")
+    paths = ServicePaths(tmp_path / "home", tmp_path / "Library")
 
     with pytest.raises(SystemExit, match="secret://worker_client_secret doesn't resolve"):
         service.install(env_file, Path("/p"), paths)

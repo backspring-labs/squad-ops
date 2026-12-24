@@ -30,7 +30,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | 93.4 console hooks: the gate card shows a run's gates, pending ones included, with the plan gate's review packet and warnings (§15g) | **shipped** | 2.11 (PR #3622; closes #3621, refs #950) |
 | #950's synthesis: the plan gate's review packet quotes the lead's own sections (what is built, why this decomposition, what is deferred and open), which the lead's review is asked for (§15h) | **shipped** | 2.11 (PR #3624; refs #950) |
 | §15i: a plan whose every proposal failed waits for a person at the plan gate, whatever the tier or #807's pass-through would decide | **shipped** | 2.11 (PR #3626; closes #3618) |
-| #950's rendering addendum: the review packet as PDF, with diagrams derived from the manifest (§15j) | **unplaced**: the owner, 2026-12-13, kept it out of 2.11 (it adds a rendering dependency) | #950 stays open for it |
+| #950's rendering addendum: the review packet as PDF, with diagrams derived from the manifest (§15j) | **deferred to 3.x** (ruled 2026-12-24): the owner placed it in the 3.0 inherited backlog (`docs/plans/3-0-context.md`, §4). Before that it was unplaced: the owner, 2026-12-13, kept it out of 2.11 (it adds a rendering dependency) | #950 stays open for it. 3.0's plan places it, or drops it by an amendment |
 | §5.8 merge rules 2–5 (compatible-criteria merge, strictest-wins, `rejected_tasks`, conflicts block the gate) | **dropped** (§15a) | re-proposed on evidence |
 | §10 required tests (sole-author handler, gate package) | **shipped** (§15e) | 2.11 (PR #3617; refs #950) |
 | §5.11 parallel fan-out | **dropped** by §15a: built sequential | `task_plan.py:147-149` |

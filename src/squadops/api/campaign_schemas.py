@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_serializer
 
+from squadops.api.cycle_schemas import ProposalBindingDTO
 from squadops.campaigns.models import PlanGate
 
 
@@ -288,6 +289,21 @@ class AcceptedTreeDTO(BaseModel):
     commit: str | None = None
 
 
+class SubmittedProposalDTO(BaseModel):
+    """The proposal a Campaign last submitted to its increment gate (SIP-0109 §9.2, §24fm): what
+    a ruling at that gate is checked against. A client sends ``binding`` back as the ruling's
+    ``binding``, to the gate of ``run_id`` in ``cycle_id``, and an approval sends ``gaps`` back
+    as its ``accepted_gaps`` (§24ek). It stays the Campaign's after its ruling, until the next
+    proposal is submitted."""
+
+    binding: ProposalBindingDTO
+    cycle_id: str
+    run_id: str
+    #: The ids of the coverage gaps the proposal declares, in its own order. Empty when it
+    #: declares none, and for a proposal submitted before gaps were declared (§24ek).
+    gaps: list[str]
+
+
 class CampaignResponse(BaseModel):
     campaign_id: str
     project_id: str
@@ -301,6 +317,10 @@ class CampaignResponse(BaseModel):
     #: The accepted tree every increment is proposed against; ``None`` until the calibration
     #: cycle's tree is promoted.
     accepted: AcceptedTreeDTO | None = None
+    #: §24fm: the proposal last submitted to the increment gate; ``None`` before the first. At
+    #: the answer's top level, since a client compares ``objective`` and ``policy`` with the
+    #: definition it launched.
+    proposal: SubmittedProposalDTO | None = None
 
 
 class ControlLogEntryResponse(BaseModel):

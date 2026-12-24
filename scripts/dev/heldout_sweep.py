@@ -33,8 +33,8 @@ The places searched, as §4 lists them:
 
 **An unsearched place is not a clean one.** A database that didn't dump, a container that didn't
 answer, a root that doesn't exist, a file or a folder it may not read, a walk that read no file, an
-agent the compose file defines that isn't running, or no window cycle to walk, is reported and exits
-1, as a found marker does.
+agent the compose file defines that isn't running, a database at rest in a volume that nothing
+running uses (#3775), or no window cycle to walk, is reported and exits 1, as a found marker does.
 
 Run on the Spark after the window's last campaign, before any later deploy, as the supervisor:
 
@@ -484,6 +484,52 @@ def running_containers() -> set[str]:
     return {line.strip() for line in done.stdout.splitlines() if line.strip()}
 
 
+#: Runs in a container that has the volumes mounted: the size and the name of each one that holds a
+#: Postgres cluster, at its top or up to two folders down.
+RESTING = """
+set -e
+cd /volumes
+for volume in *; do
+  for mark in "$volume"/PG_VERSION "$volume"/*/PG_VERSION "$volume"/*/*/PG_VERSION; do
+    if [ -f "$mark" ]; then du -sm "$volume"; break; fi
+  done
+done
+"""
+
+
+def resting_databases() -> dict[str, str]:
+    """Each Docker volume that holds a database and that no running container uses, and why it's
+    named. A copy of the deploy's database outlives the container it was made for: one lay in such a
+    volume for a week, with eight held-out plays in it (#3775). It isn't searched, since Postgres
+    stores a longer value compressed, and a search of the files would read as clean."""
+
+    def ask(*command: str) -> list[str]:
+        done = subprocess.run(
+            ["docker", *command], capture_output=True, text=True, check=True, timeout=600
+        )
+        return done.stdout.splitlines()
+
+    mounted = '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}'
+    try:
+        running = ask("ps", "-q")
+        used = set(" ".join(ask("inspect", "-f", mounted, *running)).split()) if running else set()
+        resting = [volume for volume in ask("volume", "ls", "-q") if volume not in used]
+        if not resting:
+            return {}
+        [image] = ask("inspect", "-f", "{{.Image}}", "squadops-runtime-api")
+        found = ask(
+            "run", "--rm", "--network", "none", "--user", "0", "--entrypoint", "sh",
+            *(part for volume in resting for part in ("-v", f"{volume}:/volumes/{volume}:ro")),
+            image, "-c", RESTING,
+        )  # fmt: skip
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return {"the volumes that nothing running uses": f"not looked at: {type(e).__name__}"}
+    return {
+        f"volume {name}": f"a database of {size} MB at rest, which nothing running uses"
+        for size, _, name in (line.partition("\t") for line in found)
+    }
+
+
 def found_outside(report: dict, *, goals: bool = False) -> list[str]:
     """Every place a marker was found that it shouldn't be, or that couldn't be searched. With
     ``goals``, ``EXCUSED_FOR_GOALS`` isn't."""
@@ -552,6 +598,7 @@ def sweep(
             report["containers"][agent] = walk(agent, AGENT_ROOTS, values)
         else:
             report["unsearched"].append(f"agent {agent}: not running")
+    report["unsearched"] += [f"{place}: {why}" for place, why in resting_databases().items()]
     return report
 
 

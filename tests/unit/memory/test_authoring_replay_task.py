@@ -19,6 +19,7 @@ from squadops.capabilities.handlers.authoring_replay_task import (
     RECORDS_OUTPUT,
     AuthoringReplayHandler,
 )
+from squadops.llm.exceptions import LLMUnreachableError
 from squadops.tasks.task_types import TaskType
 from tests.unit.memory.test_authoring_reconstruct import _captured_envelope, _tools
 from tests.unit.memory.test_authoring_replay_runner import _Model, _payload
@@ -53,6 +54,30 @@ async def test_a_dispatched_replay_runs_on_the_agents_own_handlers_and_answers_i
     assert by_arm["baseline"]["first_call_is_the_capture"] is True
     assert model.asked == 3
     assert result.evidence.task_type == "memory.replay_authoring"
+
+
+async def test_a_replay_whose_model_server_stayed_away_ends_with_that_named(monkeypatch):
+    """Bugs caught (#3799): an authoring no model answered recorded as that arm's failure, which
+    the lesson's score would count; and the wait made again for every authoring left."""
+    monkeypatch.setattr("squadops.capabilities.handlers.cycle.base.GIVE_UP_SECONDS", 0.0)
+    asked = []
+
+    async def _away(messages, **kwargs):
+        asked.append(messages[-1].content)
+        raise LLMUnreachableError("Failed to connect to the model server")
+
+    model = _Model()
+    model.chat_stream_with_usage = _away
+    envelope = await _captured_envelope()
+    handler = create_handler_registry(roles=["strat"]).get(TaskType.MEMORY_REPLAY_AUTHORING)
+
+    result = await handler.handle(_context(model), {EXPERIMENT_INPUT: _payload(envelope)})
+
+    assert result.success is False and result.outputs == {}
+    assert result.error == (
+        "the replay stopped: LLMUnreachableError: Failed to connect to the model server, away for 0 s"
+    )
+    assert len(set(asked)) == 1, "an authoring after the one that gave up was asked too"
 
 
 async def test_an_agent_whose_handlers_dont_author_the_envelope_answers_a_failure_with_its_kind():

@@ -48,7 +48,9 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, time
 
 from adapters.remote_execution.game_dev_roblox_studio.studio_app import StudioApp
+from squadops.ports.remote_execution import WorkerMachinePort
 from squadops.remote_execution.held_lease import HeldLease
+from squadops.remote_execution.workers import WINDOW_APPLIED, WorkerWindow
 
 #: The worker's optional settings that declare it dedicated (R5.33). Written by the person who
 #: owns the Mac; no code ships with a value.
@@ -63,6 +65,9 @@ SETTINGS = (
 _DAILY = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
 #: The least the idle threshold may be. A lower setting is refused as a setting.
 THRESHOLD_FLOOR_S = 60
+#: What a worker that applies no declared threshold waits for before it is restarted, as the hand
+#: restart does (R5.63, R5.64). No play is permitted by it.
+UNDECLARED_IDLE_S = 120
 #: The longest the activation is given, and never longer than the lease has left.
 ACTIVATION_SECONDS = 30.0
 #: The least lease the activation needs left. Under it, nothing is moved.
@@ -522,6 +527,69 @@ def _declared(policy: FrontPolicy) -> tuple[_Window, int]:
             f"the idle threshold isn't a whole number of seconds of at least {THRESHOLD_FLOOR_S}",
         )
     return _Window(start, end, daily), threshold
+
+
+def declared_window(policy: FrontPolicy) -> WorkerWindow:
+    """The worker's window as it registers it (SIP-0117 R5.62): the four settings as written,
+    and whether this worker applies them, by the reading every input play gets (:func:`_declared`).
+    A declaration that play refuses is named as play names it, so an operator reads a window
+    beside whether it means anything here."""
+    try:
+        _declared(policy)
+    except _Refused as r:
+        applied = r.refused
+    else:
+        applied = WINDOW_APPLIED
+    return WorkerWindow(
+        start=policy.window_start,
+        end=policy.window_end,
+        daily=policy.window_daily,
+        idle_threshold_s=policy.idle_threshold_s,
+        applied=applied,
+    )
+
+
+def outside_declared_window(policy: FrontPolicy, now: datetime) -> bool:
+    """Whether ``now`` is outside a window that this worker applies (SIP-0117 R5.64). ``False``
+    for a declaration that is absent or can't be read: there is no window to be outside of, and
+    the worker registers which of the two it is (:func:`declared_window`)."""
+    try:
+        window, _threshold = _declared(policy)
+    except _Refused:
+        return False
+    return not window.holds(now)
+
+
+class StudioMachine(WorkerMachinePort):
+    """The Mac a Studio worker takes over, as its launcher reads it (SIP-0117 R5.64)."""
+
+    def __init__(self, app: StudioApp, policy: FrontPolicy) -> None:
+        self._app = app
+        self._policy = policy
+
+    def lent(self, now: datetime) -> bool:
+        try:
+            window, _threshold = _declared(self._policy)
+        except _Refused:
+            return False
+        return window.holds(now)
+
+    def in_use(self) -> str | None:
+        try:
+            threshold: float = _declared(self._policy)[1]
+        except _Refused:
+            threshold = UNDECLARED_IDLE_S
+        try:
+            if self._app.locked():
+                return "the screen is locked"
+            if not self._app.session_available():
+                return "its session isn't on the console"
+            idle = self._app.idle_seconds()
+        except Exception as e:  # noqa: BLE001 - an unread condition never counts as free
+            return f"its state can't be read ({type(e).__name__})"
+        if idle < threshold:
+            return f"it was used in the last {threshold:g} s"
+        return None
 
 
 def _instant(value: str) -> datetime | None:

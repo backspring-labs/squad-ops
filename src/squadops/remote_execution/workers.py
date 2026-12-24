@@ -71,6 +71,156 @@ class FenceRefusal(StrEnum):
 PLACE_FACT = "place"
 
 
+#: A worker applies its window (SIP-0117 R5.62).
+WINDOW_APPLIED = "yes"
+#: Why a worker doesn't apply the window it carries, as it reads its own declaration (R5.62):
+#: the names a play's refusal already gives the same defects (R5.33).
+WINDOW_NOT_APPLIED = ("not_dedicated", "window_unreadable", "threshold_too_low")
+
+#: A full commit id. A worker names what it runs from by nothing shorter (R5.62).
+_FULL_COMMIT_LENGTH = 40
+
+
+def is_full_commit(value: str) -> bool:
+    return len(value) == _FULL_COMMIT_LENGTH and all(c in "0123456789abcdef" for c in value)
+
+
+class StatusReason(StrEnum):
+    """Why a worker's tool isn't simply ready, said beside the status it reports (SIP-0117
+    R5.62). A closed list: the reading an operator and the triage role make of a worker never
+    carries what a tool raised."""
+
+    #: The tool didn't answer the worker's probe.
+    TOOL_UNREACHABLE = "tool_unreachable"
+    #: The tool answered, and it isn't in a state the worker runs an operation in.
+    TOOL_NOT_READY = "tool_not_ready"
+    #: The worker's last reset of the tool failed. It is tried again at the next claim, which is
+    #: answered ``not_executed`` when it fails again.
+    TOOL_NOT_RESET = "tool_not_reset"
+    #: The clock is outside the window in which the worker's owner lends its machine (R5.64).
+    #: The tool isn't asked, and the worker takes no work.
+    OUTSIDE_WINDOW = "outside_window"
+
+
+class StopReason(StrEnum):
+    """Why a worker's last heartbeat says it is stopping (SIP-0117 R5.62)."""
+
+    #: It was asked to drain: it finished and submitted the claim it held, if any.
+    DRAINED = "drained"
+    #: It was told to stop at once. A claim it held is abandoned, and its lease runs out.
+    SIGNAL = "signal"
+
+
+class RevisionRefusal(StrEnum):
+    """Why the worker's launcher doesn't run a revision it was given (SIP-0117 R5.64)."""
+
+    #: The commit isn't on the repository's main.
+    NOT_ON_MAIN = "not_on_main"
+    #: It couldn't be made ready to run. The worker that was running serves on.
+    FAILED_TO_PREPARE = "failed_to_prepare"
+    #: Its worker didn't come to serve, and the revision before it was put back.
+    FAILED_TO_START = "failed_to_start"
+
+
+#: The step at which each refusal happened, by a closed list. The host's log has the rest: what
+#: a build or a worker printed can hold a path or a setting, so it stays on the host.
+REFUSAL_STEPS: Mapping[RevisionRefusal, tuple[str, ...]] = {
+    RevisionRefusal.NOT_ON_MAIN: (),
+    RevisionRefusal.FAILED_TO_PREPARE: (
+        "fetch",
+        "drain_unknown",
+        "source",
+        "environment",
+        "settings",
+    ),
+    RevisionRefusal.FAILED_TO_START: ("exited", "not_registered"),
+}
+
+
+@dataclass(frozen=True)
+class RefusedRevision:
+    """A revision the worker's launcher was given and doesn't run (SIP-0117 R5.64). The launcher
+    holds no credential, so the worker it runs says this for it, in its next heartbeat."""
+
+    commit: str
+    #: A ``RevisionRefusal``'s value, and one of its ``REFUSAL_STEPS`` or ``None`` where it has
+    #: none. Plain words, because a session keeps them as they were said (``WorkerSession``).
+    reason: str
+    step: str | None
+    refused_at: datetime
+
+    def to_document(self) -> dict[str, str | None]:
+        return {
+            "commit": self.commit,
+            "reason": self.reason,
+            "step": self.step,
+            "refused_at": self.refused_at.isoformat(),
+        }
+
+
+class UnreachableKind(StrEnum):
+    """What didn't answer when a call to the runtime failed (SIP-0117 R5.62). A gap names the
+    last one, never the error's text."""
+
+    RUNTIME_NO_ANSWER = "runtime_no_answer"
+    RUNTIME_SERVER_ERROR = "runtime_server_error"
+    IDENTITY_PROVIDER_NO_ANSWER = "identity_provider_no_answer"
+    IDENTITY_PROVIDER_SERVER_ERROR = "identity_provider_server_error"
+
+
+@dataclass(frozen=True)
+class WorkerWindow:
+    """When a worker's owner lends its machine to the tool, as the worker's settings declare it
+    (SIP-0117 R5.33, R5.62). The four settings are as written, unparsed, and ``None`` where
+    nothing is written: an operator reads what the owner wrote. ``applied`` is the worker's own
+    reading of them: ``WINDOW_APPLIED``, or one of ``WINDOW_NOT_APPLIED``. A window that covers
+    a run means nothing on a worker that doesn't apply it."""
+
+    #: ISO 8601 with a UTC offset.
+    start: str | None
+    end: str | None
+    #: Daily hours inside the span, ``HH:MM-HH:MM`` in the start's UTC offset.
+    daily: str | None
+    #: Seconds without keyboard or mouse input before the tool may take the machine's front.
+    idle_threshold_s: str | None
+    applied: str
+
+
+@dataclass(frozen=True)
+class ToolHealth:
+    """What a worker's probe of its tool found: the status, and why it isn't simply ready."""
+
+    status: RuntimeStatus
+    reason: StatusReason | None = None
+
+
+@dataclass(frozen=True)
+class ConnectionGap:
+    """A stretch in which a worker's calls to the runtime got no answer, as the worker counted
+    it (SIP-0117 R5.62). The first heartbeat that gets through carries it."""
+
+    first_failure_at: datetime
+    last_failure_at: datetime
+    failures: int
+    #: What didn't answer last: an ``UnreachableKind``'s value. A plain word, because a session
+    #: keeps it as its worker said it (see ``WorkerSession``).
+    last_error: str
+
+
+@dataclass(frozen=True)
+class WorkerReport:
+    """What a heartbeat says beside the lease it renews (SIP-0117 R5.62)."""
+
+    status: RuntimeStatus
+    reason: StatusReason | None = None
+    #: The calls that got no answer since the runtime last answered, or ``None`` when all did.
+    gap: ConnectionGap | None = None
+    #: Set on a worker's last heartbeat alone.
+    stopping: StopReason | None = None
+    #: The revision the worker's launcher last refused, until a heartbeat has said it (R5.64).
+    refused_revision: RefusedRevision | None = None
+
+
 @dataclass(frozen=True)
 class ServedOperation:
     """One operation of one provider that a worker can run."""
@@ -88,6 +238,11 @@ class WorkerRegistration:
     platform: str
     tool_versions: Mapping[str, str]
     operations: tuple[ServedOperation, ...]
+    #: When its owner lends the machine, or ``None`` for a tool that declares no window (R5.62).
+    window: WorkerWindow | None = None
+    #: The full commit the worker runs from, as whatever started it states it, or ``None`` when
+    #: it was started without one (R5.62).
+    revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +260,28 @@ class WorkerSession:
     registered_at: datetime
     last_heartbeat_at: datetime
     ended_at: datetime | None = None
+    # What the worker said of itself (R5.62). Each word below is kept as it was said and
+    # accepted: its closed list is held where a worker's word enters (``leasing.worker_report``
+    # and ``leasing.registration_errors``) and by the table, never where a session is read. So
+    # a runtime rolled back under a session that a later version wrote shows that version's
+    # word, and goes on serving every worker.
+    #: As registered: the window, and the commit the worker runs from.
+    window: WorkerWindow | None = None
+    revision: str | None = None
+    #: Why the reported status isn't simply ready, as the last heartbeat said it: a
+    #: ``StatusReason``'s value.
+    status_reason: str | None = None
+    #: The last connection gap a heartbeat carried, and when the runtime received it.
+    last_gap: ConnectionGap | None = None
+    last_gap_reported_at: datetime | None = None
+    #: The worker said it was stopping, why (a ``StopReason``'s value), and when the runtime
+    #: received that. A session that goes silent with this set was stopped, and one without it
+    #: was lost.
+    stopping: str | None = None
+    stopping_reported_at: datetime | None = None
+    #: The last revision its launcher refused, and when the runtime received that (R5.64).
+    refused_revision: RefusedRevision | None = None
+    refused_revision_reported_at: datetime | None = None
 
     def serves(self, provider: str, operation: str) -> bool:
         return ServedOperation(provider, operation) in self.operations
@@ -439,7 +616,12 @@ class Enrolment:
 
 class RuntimeUnreachable(Exception):
     """A call to the runtime got no answer: the network, the identity provider or the runtime
-    itself is down. The worker tries again."""
+    itself is down. The worker tries again. ``kind`` says which didn't answer, for the gap a
+    worker reports once it is heard again (R5.62)."""
+
+    def __init__(self, message: str, *, kind: UnreachableKind) -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 class WorkerRefused(Exception):

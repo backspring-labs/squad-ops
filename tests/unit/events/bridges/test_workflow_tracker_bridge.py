@@ -6,6 +6,9 @@ transport-owned in ``TaskDispatcher.dispatch_task``, so any task event is
 a no-op here.
 """
 
+import asyncio
+import gc
+import weakref
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
@@ -51,6 +54,35 @@ def mock_reporter():
 @pytest.fixture
 def bridge(mock_reporter):
     return WorkflowTrackerBridge(mock_reporter)
+
+
+@pytest.mark.domain_events
+async def test_a_state_write_is_kept_until_it_ends_and_then_let_go():
+    """#3794: asyncio holds a task by a weak reference alone. Bugs caught: a flow run's last state
+    that is collected before it is written, so Prefect shows the run as running for good; and each
+    write kept for as long as the runtime runs, which is weeks."""
+    waiting: list[weakref.ref] = []
+    written: list[RunStatus] = []
+
+    class Tracker:
+        async def set_flow_run_state(self, flow_run_id: str, run_status: RunStatus) -> None:
+            answer = asyncio.get_running_loop().create_future()
+            waiting.append(weakref.ref(answer))
+            await answer
+            written.append(run_status)
+
+    bridge = WorkflowTrackerBridge(Tracker())
+    bridge.on_event(_make_event(event_type=EventType.RUN_COMPLETED))
+    await asyncio.sleep(0)
+    gc.collect()
+
+    answer = waiting[0]()
+    assert answer is not None, "the write was collected while it waited for its answer"
+    answer.set_result(None)
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert written == [RunStatus.COMPLETED]
+    assert bridge._writing == set()
 
 
 @pytest.mark.domain_events

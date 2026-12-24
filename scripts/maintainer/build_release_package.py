@@ -44,10 +44,14 @@ sys.path.insert(0, str(REPO_ROOT / "scripts" / "dev"))
 from closing_refs import closing_refs, quoted_refs  # noqa: E402
 
 
-def run(*args: str, check: bool = True, env: dict[str, str] | None = None) -> str:
-    """``env`` is added to this process's environment: where a secret goes, never ``args``."""
+def run(
+    *args: str, check: bool = True, env: dict[str, str] | None = None, stdin: str | None = None
+) -> str:
+    """``env`` is added to this process's environment. A secret goes there or in ``stdin``, never
+    in ``args``."""
     result = subprocess.run(
         args,
+        input=stdin,
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -371,10 +375,8 @@ def cycle_evidence(
     for cycle_id in cycle_ids:
         role = roles.get(cycle_id)
         url = f"{api}/api/v1/projects/{project}/cycles/{cycle_id}"
-        args = ["curl", "-s", "--max-time", "10"]
-        if token:
-            args += ["-H", f"Authorization: Bearer {token}"]
-        raw = run(*args, url, check=False)
+        args = ["curl", "-s", "--max-time", "10", "-H", "@-", url]
+        raw = run(*args, check=False, stdin=f"Authorization: Bearer {token}\n" if token else "")
 
         try:
             data = json.loads(raw)

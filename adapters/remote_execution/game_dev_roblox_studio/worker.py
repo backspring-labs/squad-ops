@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from adapters.remote_execution.game_dev_roblox_studio.front import SETTINGS as FRONT_SETTINGS
-from adapters.remote_execution.game_dev_roblox_studio.front import FrontPolicy
+from adapters.remote_execution.game_dev_roblox_studio.front import FrontPolicy, StudioMachine
 from adapters.remote_execution.game_dev_roblox_studio.qualification import Qualifications
 from adapters.remote_execution.game_dev_roblox_studio.runner import (
     PROVIDER,
@@ -34,7 +34,15 @@ from adapters.remote_execution.game_dev_roblox_studio.studio_app import (
 )
 from squadops.remote_execution.workers import HostCheck
 
-__all__ = ["PROVIDER", "SETTINGS", "create_qualifier", "create_runner", "held_place", "host_checks"]
+__all__ = [
+    "PROVIDER",
+    "SETTINGS",
+    "create_machine",
+    "create_qualifier",
+    "create_runner",
+    "held_place",
+    "host_checks",
+]
 
 #: The settings the runner is created with.
 SETTINGS = (
@@ -78,6 +86,15 @@ def create_qualifier(
     files, mcp = _place(settings)
     qualifications = Qualifications(Path(settings["roblox_studio_qualifications"]).expanduser())
     return qualifications, lambda pins: RobloxStudioRunner(mcp, place_files=files, proved_on=pins)
+
+
+def create_machine(settings: Mapping[str, str]) -> StudioMachine:
+    """This Mac as the worker's launcher asks about it (SIP-0117 R5.64). It reads the lock, the
+    console session and the idle counter, which are the host's, and nothing of Studio."""
+    mcp = Path(settings["roblox_studio_mcp"]).expanduser()
+    # ``StudioMCP`` sits at ``…/RobloxStudio.app/Contents/MacOS/StudioMCP``.
+    app = mcp.parents[2] if len(mcp.parents) > 2 else mcp
+    return StudioMachine(MacStudioApp(app), FrontPolicy.from_settings(settings))
 
 
 def _place(settings: Mapping[str, str]) -> tuple[PlaceFiles, Path]:

@@ -40,6 +40,7 @@ from typing import Protocol
 
 from squadops.campaigns.continuation import CycleEnding, PendingAction
 from squadops.campaigns.gate import EXECUTOR_ROLE, SWEEP_ROLE
+from squadops.campaigns.lifecycle import escalated_by, holding_row
 from squadops.campaigns.models import (
     Campaign,
     CampaignState,
@@ -661,34 +662,14 @@ def resumable_class(entry: ControlLogEntry) -> ResumableClass | None:
 
 
 def escalating_row(campaign: Campaign, log: Sequence[ControlLogEntry]) -> ControlLogEntry | None:
-    """The row that escalated ``campaign``, when it is escalated: the latest applied row that
-    moved it to ``escalated`` and wasn't the owner's resume out of a pause around it (the pause
-    and its lifting change nothing about what escalated). A paused campaign's is the row that
-    paused it: a pause is never delegated, and the audit row names what held it. ``None`` for any
-    other state."""
+    """The row that says what the campaign waits for a person over: the one that escalated it
+    (``escalated_by``), or the one that holds its pause (``holding_row``), since a pause is never
+    delegated and the audit row names what held it. ``None`` for any other state."""
     if campaign.state is CampaignState.PAUSED:
-        return next(
-            (
-                e
-                for e in reversed(log)
-                if e.outcome is ControlOutcome.APPLIED
-                and e.next_state is CampaignState.PAUSED
-                and e.prior_state is not CampaignState.PAUSED
-            ),
-            None,
-        )
-    if campaign.state is not CampaignState.ESCALATED:
-        return None
-    return next(
-        (
-            e
-            for e in reversed(log)
-            if e.outcome is ControlOutcome.APPLIED
-            and e.next_state is CampaignState.ESCALATED
-            and e.operation is not ControlOperation.RESUME
-        ),
-        None,
-    )
+        return holding_row(log)
+    if campaign.state is CampaignState.ESCALATED:
+        return escalated_by(log)
+    return None
 
 
 def pending_plan_gate_escalation(

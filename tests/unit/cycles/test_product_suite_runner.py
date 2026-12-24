@@ -370,6 +370,18 @@ async def test_a_sandbox_failure_leaves_the_agents_result_and_releases_the_works
     assert sandbox.released == ["suite-run_1-t_qa", "suite-run_1-t_qa"]
 
 
+async def test_a_sandbox_that_stayed_away_ends_the_run_and_spends_no_correction():
+    """#3803, against #2845's rule above. Bug caught: the suite nobody ran left to the correction
+    loop, round after round, in a run whose delivery needs the same sandbox."""
+    from squadops.ports.sandbox import SandboxUnreachable
+
+    sandbox = _Sandbox()
+    sandbox.run_declared_command = AsyncMock(side_effect=SandboxUnreachable("away for 900 s"))
+
+    with pytest.raises(SandboxUnreachable, match="away for 900 s"):
+        await _judge(_failed(_TESTS_PASS_RED), sandbox)
+
+
 def test_the_suite_workspace_id_is_one_the_sandbox_accepts(tmp_path):
     """#2845, against the real workspace store's check: the spike's id carried the task id's ``.``
     (``task-run_4af68354-m001-qa.test``) and the sandbox refused it."""

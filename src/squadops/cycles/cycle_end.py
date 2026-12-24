@@ -21,7 +21,8 @@ class CycleStopReason(StrEnum):
 
     #: The last workload ran and its run finished.
     SEQUENCE_COMPLETED = "sequence_completed"
-    #: A single-workload cycle's one run ended (D7's fast path); how, is its run's status.
+    #: A single-workload cycle's one run ended (D7's fast path), and wasn't cancelled; how, is its
+    #: run's status. Until 2026-12-24 a cancelled one was recorded so too.
     SINGLE_WORKLOAD_ENDED = "single_workload_ended"
     RUN_FAILED = "run_failed"
     RUN_CANCELLED = "run_cancelled"
@@ -78,6 +79,18 @@ STOP_REASON_FOR_TERMINAL_KIND: dict[TerminalKind, CycleStopReason] = {
     TerminalKind.CRITERIA_NOT_CHECKABLE: CycleStopReason.CRITERIA_NOT_CHECKABLE,
     TerminalKind.SKILL_STOPPED: CycleStopReason.SKILL_STOPPED,
 }
+
+
+def stop_on_its_run(stopped_because: CycleStopReason, run_status: str) -> CycleStopReason:
+    """``stopped_because``, or ``run_cancelled`` for a single-workload cycle whose one run was
+    cancelled: it stopped as a sequence does on such a run. Whoever asks whether a cancel stopped a
+    cycle asks for that reason (#3568), and a campaign's repair is a single-workload cycle."""
+    if (
+        stopped_because is CycleStopReason.SINGLE_WORKLOAD_ENDED
+        and run_status == RunStatus.CANCELLED.value
+    ):
+        return CycleStopReason.RUN_CANCELLED
+    return stopped_because
 
 
 #: The stops a run's own ending reaches the boundary by: a sequence's failed run, and the one run

@@ -30,6 +30,12 @@ Postgres 15, started as `docker-compose.yml` starts them.
 
 **No backup runs for this database.** The nightly one holds `squadops` alone (`database_restore.md` §2).
 
+**An account for a person,** made in the admin console: under the realm's **Users**, then **Add user**.
+- **It needs an email, a first name and a last name,** as well as the user name.
+- **Its password is set with "Temporary" off.** The form has it on.
+- **Without any one of these it can't sign in** from the CLI: `Account is not fully set up`.
+- **Its role is given under Role mapping.** `docs/architecture/route-access.md` says what each may do.
+
 ## 3. Back it up before any change by hand
 
 ```bash
@@ -40,6 +46,8 @@ Postgres 15, started as `docker-compose.yml` starts them.
 - **The dump is a secret.** It holds password hashes, the clients' secrets and the signing keys. `umask 077` lets the
   deploy's account alone read it, and it never goes into a checkout.
 - **It stays until somebody deletes it.** The nightly prune deletes only `squadops-*.dump`.
+- **It brings back the administrator's password of its day.** So after `KEYCLOAK_ADMIN_PASSWORD` is replaced, make a new
+  one and delete the older.
 
 ## 4. Put it back
 
@@ -68,7 +76,7 @@ python3 scripts/dev/ops/keycloak_realm_sync.py infra/auth/squadops-realm.json in
 - **A refused rename ends the block, and nothing has changed.** Something is still connected (`database_restore.md` §4 says
   how to find it).
 - **The sync sets today's secrets and passwords,** which a dump from before a rotation doesn't hold. It signs in as `admin`.
-  If that password has changed since the dump, `credential_rotation.md` §5 sets it first.
+  If that password has changed since the dump, `credential_rotation.md` §4 sets it first, given the old one.
 - **It is back when** `squadops login` works, `GET /health/agents` reads every agent online, and each client made by hand
   takes a token.
 - **The database that was there is renamed, never dropped.** The way back is the two renames of `database_restore.md` §8,
@@ -122,4 +130,6 @@ rename the classes it styles, so section 7's trial looks at the page too.
 | Tokens that were good are refused with `401` after a restore or a change of keys | They were signed with a key that the realm no longer serves | Take new ones: `squadops login`, and a client by its own grant |
 | A client's token is refused for its audience | The client lacks the mapper `runtime-api-audience`, which every client in the realm's file has | Add it to the client in the admin console |
 | `Invalid redirect_uri` at a sign-in | The address isn't in the client's list | Add it in the admin console, and in the realm's file |
+| `squadops login` answers `Account is not fully set up` | The account has no email or no name, or its password is still temporary | Section 2's last part |
+| `squadops login` succeeds, and every command after it is refused with `INVALID_TOKEN` | It signed in under another address or realm than the deploy's own. The runtime takes a token from those alone | `squadops login -u <account> --keycloak-url http://<SQUADOPS_HOST>:8180 --realm <SQUADOPS_REALM>`, with the two values in the deploy's `.env` |
 | Nothing answers on port 8180 | Keycloak is stopped or still starting. A start took 9 to 13 seconds in the trial | `docker compose ps squadops-keycloak`, then its log |

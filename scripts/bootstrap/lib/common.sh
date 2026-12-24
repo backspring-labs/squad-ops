@@ -99,5 +99,5 @@ required_step() {
 # the same way by both, and the backup is removed.
 sed_in_place() {
     local expr="$1" file="$2"
-    sed -i.squadops-bak "$expr" "$file" && rm -f "${file}.squadops-bak"
+    sed -i.squadops-bak -f /dev/stdin "$file" <<< "$expr" && rm -f "${file}.squadops-bak"
 }

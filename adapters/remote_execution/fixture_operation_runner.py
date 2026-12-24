@@ -33,9 +33,10 @@ import asyncio
 import json
 import math
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import datetime
 from typing import Any
 
-from squadops.ports.remote_execution import OperationRunnerPort
+from squadops.ports.remote_execution import OperationRunnerPort, WorkerMachinePort
 from squadops.remote_execution.models import (
     RAN_WITH_ENVIRONMENT,
     AssertionOutcome,
@@ -57,8 +58,7 @@ from squadops.remote_execution.scenario import (
     expectation_met,
     handed_scenario_defects,
 )
-from squadops.remote_execution.workers import ServedOperation
-from squadops.runtime.models import RuntimeStatus
+from squadops.remote_execution.workers import ServedOperation, ToolHealth, WorkerWindow
 
 PROVIDER = "fixture"
 OPERATION = "declared_scenario"
@@ -107,8 +107,12 @@ class FixtureOperationRunner(OperationRunnerPort):
     async def tool_versions(self) -> Mapping[str, str]:
         return {PROVIDER: VERSION, "reader": VOCABULARY.reader}
 
-    async def health(self) -> RuntimeStatus:
-        return "online"
+    def window(self) -> WorkerWindow | None:
+        """None: the fixture drives no tool, so it takes over nothing a person lends."""
+        return None
+
+    async def health(self) -> ToolHealth:
+        return ToolHealth("online")
 
     async def reset(self) -> None:
         """Nothing to reset: the fixture keeps nothing between operations."""
@@ -298,3 +302,14 @@ def _play(
             )
         )
     return tuple(records), log
+
+
+class FixtureMachine(WorkerMachinePort):
+    """The machine of a fixture worker, which drives no tool: nobody lends it for a window, and
+    a worker can be started on it at any time (SIP-0117 R5.64)."""
+
+    def lent(self, now: datetime) -> bool:
+        return False
+
+    def in_use(self) -> str | None:
+        return None

@@ -31,6 +31,13 @@ coordinator's §11.3 `offline → duty` guard sees a fresh value.
 - **Lifecycle state** (`lifecycle_state`, on `agent_status`) — the agent process /
   heartbeat lifecycle (`READY`, etc.). It **feeds** health via
   `runtime_status_from_lifecycle()`; it is not itself the health signal.
+  - An agent sends `READY` (`online`) when its own queue has its consumer, so while it takes
+    tasks (#3786). After a minute without one it sends `BLOCKED` (`degraded`), and its log says
+    why. In between it repeats its last state.
+  - Its heartbeats begin once it has opened its queues. One that hasn't had a consumer yet sends
+    `STARTING` (`recovering`), and never `READY`.
+  - Its container is `healthy` on the same terms (`src/squadops/agents/readiness.py`), and takes a
+    minute or two longer to turn.
 
 ## The rule for surfaces (APIs / dashboard / CLI)
 

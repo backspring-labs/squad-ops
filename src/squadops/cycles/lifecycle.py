@@ -96,7 +96,20 @@ def validate_run_transition(current: RunStatus, target: RunStatus) -> None:
     valid = _VALID_TRANSITIONS.get(current, set())
     if target not in valid:
         raise IllegalStateTransitionError(
-            f"Cannot transition Run from {current.value!r} to {target.value!r}"
+            f"Cannot transition Run from {current.value!r} to {target.value!r}", current=current
+        )
+
+
+def validate_run_cancel(current: RunStatus) -> None:
+    """Raise IllegalStateTransitionError for a run that has ended (#3767).
+
+    The table lets a completed run be cancelled at its gate, by the run that takes its place
+    (``supersede``) or because nobody decided there in time. A cancel that comes after the
+    completion would rewrite how the run ended.
+    """
+    if current in TERMINAL_STATES:
+        raise IllegalStateTransitionError(
+            f"Cannot transition Run from {current.value!r} to 'cancelled'", current=current
         )
 
 
@@ -213,9 +226,10 @@ STATUS_OF_ENDING: dict[CycleStopReason, CycleStatus | None] = {
 
 _LIVE_RUN = frozenset({RunStatus.QUEUED.value, RunStatus.RUNNING.value, RunStatus.PAUSED.value})
 
-#: Endings whose status is their one run's (#3244). A one-workload cycle (a Campaign's repair or
-#: retry) ends ``single_workload_ended``, and how it ended is how that run ended. The record is
-#: still the cycle's ending, and the reading names it.
+#: Endings whose status is their one run's (#3244). A one-workload cycle (a Campaign's repair)
+#: ends ``single_workload_ended``, and how it ended is how that run ended. The record is still the
+#: cycle's ending, and the reading names it. One whose run was cancelled ends ``run_cancelled``
+#: since 2026-12-24 (#3568), and the older records of it are read here.
 _ENDINGS_READ_FROM_THEIR_RUN = frozenset({CycleStopReason.SINGLE_WORKLOAD_ENDED})
 
 #: How an ended run reads on its cycle, for an ending read from its run.

@@ -8,10 +8,10 @@ errors; the leading underscore is deliberate.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from squadops.cycles.run_loop_summary import RunTerminalDecision
+from squadops.cycles.failure_attribution import TerminalKind
+from squadops.cycles.run_loop_summary import RunTerminalDecision
+from squadops.llm.exceptions import MODEL_SERVER_AWAY
+from squadops.tasks.models import TaskResult
 
 
 class _ExecutionError(Exception):
@@ -24,6 +24,25 @@ class _ExecutionError(Exception):
     def __init__(self, message: str, *, terminal: RunTerminalDecision | None = None) -> None:
         super().__init__(message)
         self.terminal = terminal
+
+
+def end_the_run_if_its_model_server_stayed_away(result: TaskResult, task_type: str) -> None:
+    """#3799: a failed task whose model server stayed away for as long as a call waits for it ends
+    the run ``infrastructure_failed``. A retry or a correction would ask the same absent server, and
+    the correction would then blame the work. Its Campaign starts the cycle again, and a person
+    resumes the run from its checkpoint. A pause would leave a Campaign waiting with nobody told."""
+    block = (result.outputs or {}).get("infrastructure_block") or {}
+    if block.get("reason") != MODEL_SERVER_AWAY:
+        return
+    raise _ExecutionError(
+        f"Task {result.task_id} ({task_type}) had no model server: {block.get('message')}",
+        terminal=RunTerminalDecision(
+            kind=TerminalKind.INFRASTRUCTURE_FAILED,
+            termination_reason=block.get("message"),
+            failure_classification=MODEL_SERVER_AWAY,
+            task_id=result.task_id,
+        ),
+    )
 
 
 class _CancellationError(Exception):

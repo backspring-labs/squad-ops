@@ -43,8 +43,13 @@ from squadops.campaigns.models import (
 )
 from squadops.cycles.models import GateDecisionValue
 from squadops.projects.models import Rebased
+from tests.integration.at_once import at_once
 from tests.integration.conftest import integration_postgres_dsn
 from tests.unit.campaigns.builders import campaign, cycle_for, move, quiet_box
+from tests.unit.campaigns.pause_contract import (
+    a_hold_laid_after_the_judgement_refuses,
+    a_move_after_the_judgement_refuses,
+)
 
 #: #1976: one try, so a test sees the registry's own behaviour, never a retry.
 ONE_TRY = TransientRetry(attempts=1, backoff_seconds=0.0)
@@ -336,6 +341,14 @@ async def test_a_submitted_proposal_and_a_stale_rulings_refusal_are_stored(campa
         ControlOperation.SUBMIT,
         RefusalReason.STALE_BINDING,
     )
+
+
+async def test_a_hold_laid_after_a_resume_was_judged_refuses_it(campaigns):
+    await a_hold_laid_after_the_judgement_refuses(campaigns, CID)
+
+
+async def test_a_move_after_a_resume_was_judged_refuses_it(campaigns):
+    await a_move_after_the_judgement_refuses(campaigns, CID)
 
 
 async def test_a_refusal_row_survives_the_refusal(campaigns):
@@ -645,6 +658,9 @@ def _lease_change(op, held_by: str, key: str):
     )
 
 
+_LEASE_TABLES = "campaigns, campaign_control_log, box_lease, box_lease_log"
+
+
 async def _two_at_the_gate(pool) -> PostgresCampaignRegistry:
     reg = PostgresCampaignRegistry(pool=pool)
     for cid in ("cmp_lease0000001", "cmp_lease0000002"):
@@ -673,7 +689,9 @@ async def test_two_supervisors_racing_for_the_box_leave_exactly_one_holding_it(p
 
     reg = await _two_at_the_gate(pool)
     other = PostgresCampaignRegistry(pool=pool)
-    outcomes = await asyncio.gather(
+    _, refused = await at_once(
+        pool,
+        _LEASE_TABLES,
         reg.change_box_lease(
             "cmp_lease0000001",
             _lease_change(ControlOperation.LEASE_ACQUIRE, "operator-a", "a"),
@@ -684,14 +702,12 @@ async def test_two_supervisors_racing_for_the_box_leave_exactly_one_holding_it(p
             _lease_change(ControlOperation.LEASE_ACQUIRE, "operator-b", "b"),
             runs_in_flight=(),
         ),
-        return_exceptions=True,
     )
 
-    refused = [o for o in outcomes if isinstance(o, ControlOperationRefused)]
-    assert len(refused) == 1 and str(refused[0].entry.refusal) == "box_held"
-    holder = (await reg.box_lease()).held_by
-    winner = "cmp_lease0000001" if holder == "operator-a" else "cmp_lease0000002"
-    assert (await reg.box_lease()).campaign_id == winner
+    assert isinstance(refused, ControlOperationRefused)
+    assert str(refused.entry.refusal) == "box_held"
+    lease = await reg.box_lease()
+    assert (lease.held_by, lease.campaign_id) == ("operator-a", "cmp_lease0000001")
 
 
 async def test_the_holder_gives_the_box_back_and_the_lease_reads_back_as_the_squads(pool):
@@ -747,24 +763,24 @@ async def test_two_operators_racing_for_the_box_leave_one_holding_it_and_both_ro
     from squadops.campaigns.box import LeaseHolder, OperatorLeaseRefused
 
     reg = await _squad_holds(pool)
-    outcomes = await asyncio.gather(
+    _, refused = await at_once(
+        pool,
+        _LEASE_TABLES,
         reg.change_operator_lease(_operator_change("acquire", "ada", "a"), runs_in_flight=()),
         PostgresCampaignRegistry(pool=pool).change_operator_lease(
             _operator_change("acquire", "grace", "g"), runs_in_flight=()
         ),
-        return_exceptions=True,
     )
 
-    refused = [o for o in outcomes if isinstance(o, OperatorLeaseRefused)]
-    assert [str(r.entry.refusal) for r in refused] == ["box_held"]
+    assert isinstance(refused, OperatorLeaseRefused)
+    assert str(refused.entry.refusal) == "box_held"
     lease = await reg.box_lease()
-    assert (lease.holder, lease.campaign_id) == (LeaseHolder.OPERATOR, None)
+    assert (lease.holder, lease.held_by, lease.campaign_id) == (LeaseHolder.OPERATOR, "ada", None)
     log = await reg.operator_lease_log()
-    [loser] = {"ada", "grace"} - {lease.held_by}
-    assert sorted((e.actor, e.outcome.value) for e in log) == sorted(
-        [(lease.held_by, "applied"), (loser, "refused")]
-    )
-    assert [e.seq for e in log] == [2, 1]
+    assert [(e.seq, e.actor, e.outcome.value) for e in log] == [
+        (2, "grace", "refused"),
+        (1, "ada", "applied"),
+    ]
 
 
 async def test_a_live_campaign_refuses_the_operator_and_a_release_returns_the_box(pool):

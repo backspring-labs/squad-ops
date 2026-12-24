@@ -309,6 +309,18 @@ class TestResolveTerminalOutcome:
         assert outcome.log_kind == "info"
         assert outcome.log_message == "Run run_1 cancelled"
 
+    def test_a_status_refused_for_any_other_reason_is_still_a_failure(self):
+        """#3767: only a cancel ends a run by refusing its next status. Bug caught: a run that
+        something else had already completed told as cancelled, and its error never recorded."""
+        from squadops.cycles.models import IllegalStateTransitionError, RunStatus
+        from squadops.execution.run_completion import resolve_terminal_outcome
+
+        refused = IllegalStateTransitionError("not from there", current=RunStatus.COMPLETED)
+        outcome = resolve_terminal_outcome(refused, "run_1")
+
+        assert outcome.run_status is RunStatus.FAILED
+        assert outcome.failure_reason == "IllegalStateTransitionError: not from there"
+
     def test_recruitment_rejection_maps_to_paused_with_reason_payload(self):
         """A duty deferral must stay distinguishable from a BLOCKED pause —
         losing the reason/agent payload would break the operator's resume

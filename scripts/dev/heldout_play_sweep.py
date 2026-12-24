@@ -30,8 +30,9 @@ that doesn't find it there says nothing of the rest. A backup holds that store t
 while a play was queued holds its request: both are named apart, under ``backups``.
 
 **An unsearched place isn't a clean one:** it is named, and the exit is 1. So is a compressed file
-under a ``--host-root``, a saved place among them. Not read at all: the message queue and the cache,
-which a held-out play passes through neither of.
+under a ``--host-root``, a saved place among them, and a database at rest in a Docker volume that
+nothing running uses (#3775). Not read at all: the message queue and the cache, which a held-out
+play passes through neither of.
 
     python scripts/dev/heldout_play_sweep.py --project <project> --digest <the set's> --play s-1.yaml
 
@@ -263,6 +264,7 @@ def sweep(
                 lambda r, p=name: report.streamed(f"log {p}", r),
                 lambda p=name: _streamed(["docker", "logs", p], searches),
             ))  # fmt: skip
+        work.append((report.not_searched.update, lib.resting_databases))
     with ThreadPoolExecutor(max_workers=8) as pool:
         for record, answer in [(record, pool.submit(search)) for record, search in work]:
             record(answer.result())

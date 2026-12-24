@@ -14,6 +14,7 @@ from squadops.scenarios.models import parse_suite
 from squadops.scenarios.runner import (
     DeclaredStart,
     ReadinessUnsupported,
+    RunnerNotReached,
     RunnerUnavailable,
     StartUndeclared,
     TreeEvaluation,
@@ -150,6 +151,8 @@ async def test_a_scenario_whose_surface_the_project_lacks_is_not_applicable_and_
     [
         (None, {}, BlockedReason.NO_RUNNER),
         (_Runner(raises=RunnerUnavailable("503")), {}, BlockedReason.NO_RUNNER),
+        # #3803: cut, late or failed left no record of the evaluation at all.
+        (_Runner(raises=RunnerNotReached("cut")), {}, BlockedReason.NO_RUNNER),
         (_Runner(started=False), {}, BlockedReason.START_FAILED),
         (
             _Runner(),
@@ -165,6 +168,7 @@ async def test_a_scenario_whose_surface_the_project_lacks_is_not_applicable_and_
     ids=[
         "no-runner",
         "runner-unreachable",
+        "runner-not-reached",
         "start-failed",
         "no-start-declaration",
         "a-readiness-no-runner-checks",

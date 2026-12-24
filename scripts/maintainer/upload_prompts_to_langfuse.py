@@ -13,18 +13,13 @@ Usage:
     # Dry-run (show what would be uploaded, no Langfuse calls)
     python scripts/maintainer/upload_prompts_to_langfuse.py --dry-run
 
-    # Upload to local Langfuse
-    python scripts/maintainer/upload_prompts_to_langfuse.py \\
-        --host http://localhost:3001 \\
-        --public-key pk-lf-... \\
-        --secret-key sk-lf-...
-
-    # Upload with environment label
+    # Upload to local Langfuse, with an environment label
     python scripts/maintainer/upload_prompts_to_langfuse.py \\
         --environment local \\
-        --host http://localhost:3001 \\
-        --public-key pk-lf-... \\
-        --secret-key sk-lf-...
+        --host http://localhost:3001
+
+The project's keys come from ``LANGFUSE_PUBLIC_KEY`` and ``LANGFUSE_SECRET_KEY`` alone. An argument is
+readable by every account on the box (#3770).
 """
 
 from __future__ import annotations
@@ -237,8 +232,6 @@ def main() -> None:
     )
     parser.add_argument("--dry-run", action="store_true", help="Show what would be uploaded")
     parser.add_argument("--host", default="http://localhost:3001", help="Langfuse host URL")
-    parser.add_argument("--public-key", default=os.environ.get("LANGFUSE_PUBLIC_KEY", ""))
-    parser.add_argument("--secret-key", default=os.environ.get("LANGFUSE_SECRET_KEY", ""))
     parser.add_argument(
         "--environment",
         default=_default_environment(),
@@ -260,19 +253,17 @@ def main() -> None:
         return
 
     # Validate credentials
-    if not args.public_key or not args.secret_key:
-        print(
-            "ERROR: --public-key and --secret-key required (or set "
-            "LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY env vars).",
-            file=sys.stderr,
-        )
+    public_key = os.environ.get("LANGFUSE_PUBLIC_KEY", "")
+    secret_key = os.environ.get("LANGFUSE_SECRET_KEY", "")
+    if not public_key or not secret_key:
+        print("ERROR: set LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY.", file=sys.stderr)
         sys.exit(1)
 
     print(f"Uploading {len(all_entries)} assets to {args.host} (environment: {args.environment})")
     print()
 
     success, errors = upload_to_langfuse(
-        all_entries, args.host, args.public_key, args.secret_key, args.environment
+        all_entries, args.host, public_key, secret_key, args.environment
     )
 
     print(f"\nDone: {success} uploaded, {errors} failed.")

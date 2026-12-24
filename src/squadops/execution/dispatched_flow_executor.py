@@ -84,7 +84,7 @@ from squadops.cycles.failure_attribution import (
     TerminalKind,
 )
 from squadops.cycles.failure_evidence import failing_cases_from_evidence
-from squadops.cycles.flow_runs import end_open_flow_runs
+from squadops.cycles.flow_runs import open_flow_run
 from squadops.cycles.gate_decisions import record_gate_decision
 from squadops.cycles.implementation_plan import ImplementationPlan
 from squadops.cycles.manifest_authoring import (
@@ -218,7 +218,6 @@ from squadops.projects.models import SourceUnavailable
 from squadops.projects.source_context import ProjectSourceContext
 from squadops.projects.verification import REGRESSED as VERIFICATION_REGRESSED
 from squadops.projects.verification import RepairOf
-from squadops.projects.workspaces import SandboxUnavailable
 from squadops.sandbox.models import RevisionOrigin, WorkspaceRevision
 from squadops.stacks.scaffold import (
     InterfaceManifest,
@@ -1378,7 +1377,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             # run-completion module; this block persists, emits, and logs
             # what the mapping decides (behavior-preserving collapse of the
             # former per-class handlers).
-            outcome = resolve_terminal_outcome(exc, run_id)
+            outcome = resolve_terminal_outcome(exc, run_id, cycle=state.cycle)
             run_status = outcome.run_status
             terminal = outcome.terminal
             await self._safe_transition(
@@ -3005,11 +3004,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                     read_profile=self._derived_profile_for,
                     remote_execution=self._remote_execution,
                 )
-            except (
-                ProductAcceptanceRefused,
-                CandidateNotDelivered,
-                SandboxUnavailable,
-            ) as e:
+            except (ProductAcceptanceRefused, CandidateNotDelivered) as e:
                 raise _ExecutionError(f"increment acceptance: {e}") from e
             produced.all_artifact_refs.append(evaluation)
             if self._cycle_registry is not None:
@@ -3033,7 +3028,6 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         except (
             SourceDeliveryRefused,
             SourceUnavailable,
-            SandboxUnavailable,
             InheritedBaselineNotFoundError,
         ) as e:
             raise _ExecutionError(f"source delivery: {e}") from e
@@ -4258,7 +4252,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 outcome = TaskOutcome.RETRYABLE_FAILURE
 
         if outcome == TaskOutcome.BLOCKED:
-            raise _PausedError(f"Task {envelope.task_id} ({envelope.task_type}) blocked")
+            raise _PausedError(f"Task {envelope.task_id} blocked: {result.error}")
 
         if outcome == TaskOutcome.RETRYABLE_FAILURE:
             # #566: a zero-extraction failure carries a machine marker — thread
@@ -5088,36 +5082,17 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 ),
             )
 
-        # Prefect: create flow run
         if self._workflow_tracker:
-            # #2007: an open flow run with this run's name belongs to a process that died (a
-            # restart, then this re-attach). Ended first, so the run shows one live flow run.
-
-            left = await end_open_flow_runs(
-                self._workflow_tracker, [flow_run_name(cycle.project_id, cycle_id, run_id)]
+            flow_run_id = await open_flow_run(
+                self._workflow_tracker,
+                flow_run_name(cycle.project_id, cycle_id, run_id),
+                parameters={
+                    "cycle_id": cycle_id,
+                    "run_id": run_id,
+                    "project_id": cycle.project_id,
+                },
+                tags=_flow_run_tags_for(cycle),
             )
-            if left:
-                logger.warning(
-                    "flow_runs_left_open_ended run=%s count=%d: a previous process opened them "
-                    "and died (#2007)",
-                    run_id,
-                    len(left),
-                )
-            try:
-                flow_id = await self._workflow_tracker.ensure_flow()
-                flow_run_id = await self._workflow_tracker.create_flow_run(
-                    flow_id,
-                    run_name=flow_run_name(cycle.project_id, cycle_id, run_id),
-                    parameters={
-                        "cycle_id": cycle_id,
-                        "run_id": run_id,
-                        "project_id": cycle.project_id,
-                    },
-                    tags=_flow_run_tags_for(cycle),
-                )
-                await self._workflow_tracker.set_flow_run_state(flow_run_id, RunStatus.RUNNING)
-            except Exception:
-                logger.warning("Prefect flow run creation failed", exc_info=True)
 
         return obs_ctx, flow_run_id
 

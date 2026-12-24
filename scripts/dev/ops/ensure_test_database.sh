@@ -42,16 +42,20 @@ from_env_or_dotenv() {
 password="$(from_env_or_dotenv "$PASSWORD_VAR")"
 [[ -n "$password" ]] \
     || die "${PASSWORD_VAR} is not set: run scripts/dev/ops/deploy_credentials.py ensure (#2006)"
-role_passwords=()
+# Every account on the box can read a program's arguments, so docker gets the names there and takes
+# each value from its own environment (#3770).
+export "${PASSWORD_VAR}=${password}"
+names=(-e "$PASSWORD_VAR")
 for name in KEYCLOAK_DB_PASSWORD LANGFUSE_DB_PASSWORD; do
     value="$(from_env_or_dotenv "$name")"
     if [[ -n "$value" ]]; then
-        role_passwords+=(-e "${name}=${value}")
+        export "${name}=${value}"
+        names+=(-e "$name")
     fi
 done
 
 if [[ "${DRY_RUN:-0}" == "1" ]]; then
-    say "[dry-run] docker exec -i -e ${PASSWORD_VAR}=… $CONTAINER bash -s < $INIT_SCRIPT"
+    say "[dry-run] docker exec -i ${names[*]} $CONTAINER bash -s < $INIT_SCRIPT"
     exit 0
 fi
 
@@ -75,7 +79,7 @@ docker exec "$CONTAINER" sh -c 'pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER" -
 # Piped in rather than run from the compose mount, so the checked-out version runs and
 # this does not depend on where docker-compose.yml mounts it.
 say "applying $INIT_SCRIPT in $CONTAINER"
-docker exec -i -e "${PASSWORD_VAR}=${password}" ${role_passwords[@]+"${role_passwords[@]}"} "$CONTAINER" bash -s < "$INIT_SCRIPT"
+docker exec -i "${names[@]}" "$CONTAINER" bash -s < "$INIT_SCRIPT"
 
 # --- 4. What the cluster now says ------------------------------------------------------
 docker exec -i "$CONTAINER" sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA' <<'SQL' \

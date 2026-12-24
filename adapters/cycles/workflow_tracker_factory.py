@@ -28,7 +28,9 @@ def create_workflow_tracker(prefect_cfg: PrefectConfig | None) -> WorkflowTracke
         from adapters.cycles.prefect_workflow_tracker import PrefectWorkflowTracker
 
         tracker = PrefectWorkflowTracker(
-            api_url=prefect_cfg.api_url, headers=prefect_cfg.request_headers()
+            api_url=prefect_cfg.api_url,
+            headers=prefect_cfg.request_headers(),
+            timeout=prefect_cfg.timeout,
         )
         logger.info(
             "Workflow tracker initialized (backend=prefect, api_url=%s)",

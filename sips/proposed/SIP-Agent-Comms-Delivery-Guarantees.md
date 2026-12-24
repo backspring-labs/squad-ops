@@ -29,7 +29,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 |---|---|---|
 | §5.2 publisher confirms and mandatory routing: a publish the broker cannot route raises into the publish retry | **shipped** | 2.3.0, PR #2323, issue #1977 |
 | §5.1 bounded redelivery and quarantine, as amended by §5.3b (the agent's attempt count, its own dead-letter queue) | **shipped** | 2.3.0, PR #2324, issue #1977 |
-| §5.3 consumer idempotency, with §5.3a's death-path marker replacing the interim redelivery rule (§5.3b) | **shipped** | 2.3.0, PR #2324, issue #1977; kept per send by §5.3c, PR #2334, issue #2333 |
+| §5.3 consumer idempotency, with §5.3a's death-path marker replacing the interim redelivery rule (§5.3b) | **shipped** | 2.3.0, PR #2324, issue #1977; kept per send by §5.3c, PR #2334, issue #2333; asked for through a restart by §5.3d, issue #3820 |
 | §5.4 deferred redelivery | **unplaced, deliberately**: not part of the owner's ruling of 2026-10-14 | — |
 | §5.5 observability | **unplaced, deliberately**: not part of the owner's ruling of 2026-10-14 | — |
 | the duty-gated parts | **deferred to 3.x (ruled 2026-10-04)**: with the duty cluster | `sips/PORTFOLIO.md` §2 |
@@ -220,6 +220,22 @@ The same check also silenced #1929's case, a restarted runtime asking again for 
 **What it costs.** The bound is now per send. A task whose every delivery kills its agent is quarantined after three deliveries of one send. The runtime's next send of it, when its retry budget sends one, gets three more. So the total is bounded by the runtime's retry budget and the cycle's correction budget, never left to the broker: #1626's 37 restarts were all on one send.
 
 **Ruled by the owner, 2026-10-15** (on PR #2334): accepted, with the per-send bound.
+
+### 5.3d Amendment: a redelivered task's record is asked for through a restart of Redis (2026-12-24, #3820; implementer's record, for the owner)
+
+**What §5.3a says.** With no readable record, a redelivered task is failed unrun.
+
+**The evidence.** Tasks are redelivered when a box comes back, and Docker then starts every container at once. So an agent
+can take its redelivered task some seconds before Redis is up. It asked once, and failed the task: one of its attempts
+gone, or a failure sent after the success of a task that had finished. Tried with the agent's own path against a stopped
+Redis. No live occurrence is known.
+
+**What it means, as built.**
+- **A redelivered task's record is asked for every five seconds, for 30 seconds.** Then §5.3a's rule stands in as before.
+- **A first delivery asks once and runs,** with or without its record, as before.
+- **The attempt count and its expiry are one step in Redis.** A connection lost between the two left a count for good.
+
+**Who ruled it.** The implementer, for the owner's review.
 
 ### 5.4 Deferred redelivery (fixes Gap D)
 

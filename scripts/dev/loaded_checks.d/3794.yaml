@@ -1,0 +1,52 @@
+# #3794: a start goes on with the rest when one of its steps fails.
+# #3795: a cycle in progress waits while Postgres is away, and a request is refused.
+checks:
+  - id: "3794-a-start-goes-on-past-a-failed-step"
+    what: "a start whose earlier steps all fail still takes up the running cycles"
+    container: squadops-runtime-api
+    code: |
+      import asyncio, logging
+      from types import SimpleNamespace
+      from unittest.mock import AsyncMock
+      from squadops.api.runtime.main import _resume_campaigns
+      logging.disable(logging.CRITICAL)
+      def fails():
+          return AsyncMock(side_effect=OSError("away"))
+      launch = SimpleNamespace(drain=fails(), launched_cycles=fails(), reattach=AsyncMock())
+      progress = SimpleNamespace(
+          resync_campaign_branches=fails(), rehear_ended=AsyncMock(), rehear_calibration_records=fails()
+      )
+      state = SimpleNamespace(campaign_launch=launch, campaign_progress=progress)
+      asyncio.run(_resume_campaigns(state))
+      print(launch.drain.await_count, progress.rehear_calibration_records.await_count, launch.reattach.await_count)
+    expect: "1 1 1"
+  - id: "3795-a-cycle-waits-for-postgres"
+    what: "while Postgres is away a request is refused after three tries, and the executor's registry goes on asking"
+    container: squadops-runtime-api
+    code: |
+      import asyncio, logging
+      from adapters.cycles.factory import create_cycle_registry
+      from squadops.config.schema import DBRetryConfig
+      logging.disable(logging.CRITICAL)
+      class Away:
+          asked = 0
+          def acquire(self):
+              return self
+          async def __aenter__(self):
+              self.asked += 1
+              raise RuntimeError("closed") if self.asked > 40 else ConnectionRefusedError("away")
+          async def __aexit__(self, *exc):
+              return False
+      async def asks(**policy):
+          pool = Away()
+          registry = create_cycle_registry("postgres", pool=pool, retry=DBRetryConfig(), **policy)
+          try:
+              await registry.get_run("run_1")
+          except (ConnectionRefusedError, RuntimeError):
+              return pool.asked
+      async def main():
+          at_once = asyncio.sleep
+          asyncio.sleep = lambda seconds: at_once(0)
+          print(await asks(), await asks(waits=True))
+      asyncio.run(main())
+    expect: "3 41"

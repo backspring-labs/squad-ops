@@ -956,7 +956,9 @@ class DispatchConfig(BaseModel):
         description=(
             "Seconds the orchestrator waits for a dispatched task before calling the agent "
             "hung (SQUADOPS__DISPATCH__TASK_TIMEOUT). Required by the runtime API, which "
-            "dispatches; absent in processes that do not. Never follows llm.timeout."
+            "dispatches; absent in processes that do not. Never follows llm.timeout. Keep it well "
+            "over the 900 s a task waits for a model server that is away, so the task ends with "
+            "that named and not as a hung agent (#3799)."
         ),
     )
 
@@ -970,7 +972,9 @@ class PrefectConfig(BaseModel):
         description="The deploy's Prefect key, which its server asks of every caller (#3642; use "
         "secret:// reference)",
     )
-    timeout: int = Field(default=30, ge=1, description="Prefect API timeout in seconds")
+    timeout: int = Field(
+        default=10, ge=1, description="How long the runtime waits for one of Prefect's answers, s"
+    )
     log_forwarding: bool = Field(
         default=True,
         description="Forward squadops/adapters log records to Prefect /api/logs (SIP-0087)",

@@ -60,11 +60,13 @@ from squadops.api.campaign_schemas import (
     ResumeRequest,
     ReviewPushRequest,
     ReviewPushResponse,
+    SubmittedProposalDTO,
     WorkClassDTO,
 )
 from squadops.api.cycle_schemas import (
     CampaignAssessmentsResponse,
     ContributionResponse,
+    ProposalBindingDTO,
     ResultStandingResponse,
 )
 from squadops.api.errors import error_body, http_error
@@ -151,6 +153,7 @@ from squadops.campaigns.models import (
 )
 from squadops.campaigns.progress import (
     EVIDENCE_ARTIFACT_TYPE,
+    HELD_ACTION,
     CannotLaunch,
     held_action,
     owner_held,
@@ -331,11 +334,56 @@ async def delegated_plan_gate_answer(
     await apply_control(request, campaign_id, transition, identity)
 
 
-def _with_delegation(transition: CampaignTransition, delegated: dict | None) -> CampaignTransition:
-    """The resume's row carrying the delegation it was made under (§24da), when it was."""
-    if delegated is None:
-        return transition
-    return dataclasses.replace(transition, binding={**transition.binding, **delegated})
+def _as_judged(
+    transition: CampaignTransition, log: list[ControlLogEntry], delegated: dict | None
+) -> CampaignTransition:
+    """The resume as it was judged: on ``log``, so a move that landed since refuses it as stale
+    (§24fp), and under the delegation it was made with (§24da), when it was."""
+    return dataclasses.replace(
+        transition,
+        judged_through=log[-1].seq if log else 0,
+        binding={**transition.binding, **(delegated or {})},
+    )
+
+
+def _named_action(body: ResumeRequest) -> PendingAction | None:
+    if body.action is None:
+        return None
+    try:
+        return PendingAction(body.action)
+    except ValueError as e:
+        raise HTTPException(422, _validation(f"unknown action {body.action!r}")) from e
+
+
+async def _resumed_already(
+    request: Request,
+    campaign: Campaign,
+    log: list[ControlLogEntry],
+    body: ResumeRequest,
+    actor: str,
+) -> TransitionResult | None:
+    """The row an applied resume left, for the same request sent again under its key (§12a). The
+    registry can't find the replay itself: a resume is built from the state the campaign is in,
+    which the first one moved. Another caller, reason or action under the key is another request,
+    and goes on to be refused."""
+    row = next(
+        (
+            e
+            for e in log
+            if e.idempotency_key == body.idempotency_key
+            and e.operation is ControlOperation.RESUME
+            and e.outcome is ControlOutcome.APPLIED
+        ),
+        None,
+    )
+    if row is None or (row.actor, row.reason) != (actor, body.reason):
+        return None
+    executed = row.binding.get("action")
+    unnamed = body.action is None and row.binding.get("executes") == HELD_ACTION
+    if body.action != executed and not unnamed:
+        return None
+    intent = await _registry(request).get_launch_intent(row.launch_id) if row.launch_id else None
+    return TransitionResult(entry=row, campaign=campaign, intent=intent, replayed=True)
 
 
 async def _delegated_resume(
@@ -1066,7 +1114,7 @@ async def resume_campaign(
     """The owner's word (§10, §17), or the supervisor's on its own pause (#1940, §24az), or the
     operator's supervisor principal's on an escalation the campaign delegated to it (§24da).
 
-    Who may resume is read from the row that held the campaign (``owner_held``): an escalation,
+    Who may resume is read from the rows that hold the campaign (``owner_held``): an escalation,
     a limit's pause and the owner's pause need ``campaigns:control``. A caller on
     ``campaigns:supervise`` without it asks for a delegated resume (``_delegated_resume``): the
     escalation's class must be in the campaign's ``unattended_resume``, the resume the move that
@@ -1080,20 +1128,20 @@ async def resume_campaign(
     - **Escalated:** the action this ruling names is executed the same way. A delegated resume's
       row says so (``delegated``, the class, the escalation and the definition hash).
 
-    Anything else refuses the resume as stale, and the refusal is recorded.
+    Anything else refuses the resume as stale, and the refusal is recorded. So does a move that
+    lands after this request read the log (``_as_judged``): asked again, it is judged on what
+    the campaign is then. Once applied, it replays under its key (``_resumed_already``).
     """
 
     actor, role = actor_from(identity)
     registry = _registry(request)
     log = await registry.control_log(campaign_id)
     campaign = await registry.get_campaign(campaign_id)
+    already = await _resumed_already(request, campaign, log, body, actor)
+    if already is not None:
+        return await _after_drain(request, already, await launch_pending(request, already))
     held = held_action(log) if campaign.state is CampaignState.PAUSED else None
-    named = None
-    if body.action is not None:
-        try:
-            named = PendingAction(body.action)
-        except ValueError as e:
-            raise HTTPException(422, _validation(f"unknown action {body.action!r}")) from e
+    named = _named_action(body)
     held_by_owner = owner_held(campaign, log)
     delegated: dict | None = None
     if held_by_owner is not None and not holds_scopes(request, Scope.CAMPAIGNS_CONTROL):
@@ -1104,20 +1152,21 @@ async def resume_campaign(
         )
 
     refused = escalated_by_a_refused_launch(campaign, log)
+    blocked = escalated_by_a_blocked_launch(campaign, log)
+    if named is not None and (refused is not None or blocked):
+        # The launch it escalated over is still pending: an action writes a second one beside it.
+        raise HTTPException(
+            422,
+            _validation(
+                "the refused launch is still pending: resume without an action to retry it "
+                "once what refused it is fixed, or abort the campaign"
+            ),
+        )
     if refused is not None:
         refused_from, launch_id = refused
         # #1971: the cycle-create path refused the launch, which is still pending. The owner's
         # word returns the campaign to the state it was written from, and the drain re-attempts
-        # it: launched if what refused it is fixed, escalated again if not. An action would write
-        # a second launch beside the pending one.
-        if named is not None:
-            raise HTTPException(
-                422,
-                _validation(
-                    "the refused launch is still pending: resume without an action to retry it "
-                    "once what refused it is fixed, or abort the campaign"
-                ),
-            )
+        # it: launched if what refused it is fixed, escalated again if not.
         transition = _transition(
             ControlOperation.RESUME,
             refused_from,
@@ -1127,27 +1176,27 @@ async def resume_campaign(
             expected_state=CampaignState.ESCALATED,
         )
         result = await apply_control(
-            request, campaign_id, _with_delegation(transition, delegated), identity
+            request, campaign_id, _as_judged(transition, log, delegated), identity
         )
         launched = await _retry_launch(request, launch_id, result)
         return await _after_drain(request, result, launched, launch_id=launch_id)
+    if blocked:
+        # §9.3 (#1802): the launch it escalated over is still pending. The owner's word
+        # returns it to launch_blocked, re-attempted at once and counted afresh.
+        transition = _transition(
+            ControlOperation.RESUME,
+            CampaignState.LAUNCH_BLOCKED,
+            body,
+            actor,
+            role,
+            expected_state=CampaignState.ESCALATED,
+        )
+        return _result(
+            await apply_control(
+                request, campaign_id, _as_judged(transition, log, delegated), identity
+            )
+        )
     if campaign.state is CampaignState.ESCALATED and named is None:
-        if escalated_by_a_blocked_launch(campaign, log):
-            # §9.3 (#1802): the launch it escalated over is still pending. The owner's word
-            # returns it to launch_blocked, re-attempted at once and counted afresh.
-            transition = _transition(
-                ControlOperation.RESUME,
-                CampaignState.LAUNCH_BLOCKED,
-                body,
-                actor,
-                role,
-                expected_state=CampaignState.ESCALATED,
-            )
-            return _result(
-                await apply_control(
-                    request, campaign_id, _with_delegation(transition, delegated), identity
-                )
-            )
         raise HTTPException(422, _validation("an escalated campaign resumes on a named action"))
     if held is not None and named is not None and named is not held:
         raise HTTPException(
@@ -1168,7 +1217,7 @@ async def resume_campaign(
         except CannotLaunch as e:
             raise HTTPException(422, _validation(str(e))) from e
         result = await apply_control(
-            request, campaign_id, _with_delegation(transition, delegated), identity
+            request, campaign_id, _as_judged(transition, log, delegated), identity
         )
         return await _after_drain(request, result, await launch_pending(request, result))
     paused_from = _paused_from(log)
@@ -1184,7 +1233,7 @@ async def resume_campaign(
         expected_state=CampaignState.PAUSED,
     )
     return _result(
-        await apply_control(request, campaign_id, _with_delegation(transition, delegated), identity)
+        await apply_control(request, campaign_id, _as_judged(transition, log, delegated), identity)
     )
 
 
@@ -1595,6 +1644,21 @@ def _campaign(c: Campaign) -> CampaignResponse:
                 commit=c.accepted.commit,
             )
             if c.accepted
+            else None
+        ),
+        proposal=(
+            SubmittedProposalDTO(
+                binding=ProposalBindingDTO(
+                    proposal_id=c.proposal.binding.proposal_id,
+                    version=c.proposal.binding.version,
+                    content_hash=c.proposal.binding.content_hash,
+                    baseline_tree=c.proposal.binding.baseline_tree,
+                ),
+                cycle_id=c.proposal.cycle_id,
+                run_id=c.proposal.run_id,
+                gaps=list(c.proposal.gaps),
+            )
+            if c.proposal
             else None
         ),
     )

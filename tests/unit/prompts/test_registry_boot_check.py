@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from squadops.core import absence
 from squadops.prompts import registry_check as rc
 from squadops.prompts.asset_models import AssetVersionInfo
+from squadops.prompts.exceptions import PromptRegistryAwayError, PromptRegistryUnavailableError
 
 pytestmark = [pytest.mark.unit]
 
@@ -59,3 +61,37 @@ async def test_a_stale_registry_refuses_boot_naming_what_is_missing():
 async def test_a_fragment_another_role_ships_is_not_this_roles_problem():
     reg = _Registry(missing={"identity--dev"})
     assert await rc.verify_registry_serves_shipped_assets(reg, role="qa", provider="langfuse")
+
+
+class _Restarting(_Registry):
+    """A registry that gives no answer to its first ``away`` questions."""
+
+    def __init__(self, away: float) -> None:
+        super().__init__()
+        self.away = away
+
+    async def get_asset_version(self, asset_id):
+        if self.away > 0:
+            self.away -= 1
+            raise PromptRegistryAwayError("langfuse", "connection refused")
+        return await super().get_asset_version(asset_id)
+
+
+async def test_a_registry_that_is_only_away_is_waited_for(monkeypatch):
+    """#3819. Bug caught: an agent that starts beside a restarting LangFuse, as each does after a
+    reboot, refusing to start for a stale registry."""
+    monkeypatch.setattr(absence, "ASK_AGAIN_SECONDS", 0)
+    reg = _Restarting(away=3)
+    n = await rc.verify_registry_serves_shipped_assets(reg, role="qa", provider="langfuse")
+    assert n == len(reg.asked) == len(set(reg.asked))
+
+
+async def test_a_registry_that_stays_away_is_named_as_away_not_stale(monkeypatch):
+    monkeypatch.setattr(absence, "ASK_AGAIN_SECONDS", 0)
+    monkeypatch.setattr(rc, "GIVE_UP_SECONDS", 0)
+    with pytest.raises(PromptRegistryUnavailableError) as exc:
+        await rc.verify_registry_serves_shipped_assets(
+            _Restarting(away=float("inf")), role="qa", provider="langfuse"
+        )
+    assert not isinstance(exc.value, rc.PromptRegistryStaleError)
+    assert "no answer in 0 s" in str(exc.value) and "stale" not in str(exc.value)

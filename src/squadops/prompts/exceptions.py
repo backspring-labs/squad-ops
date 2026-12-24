@@ -85,3 +85,9 @@ class TemplateMissingVariableError(PromptDomainError):
         self.template_id = template_id
         self.variable = variable
         super().__init__(f"Required variable '{variable}' missing for template '{template_id}'")
+
+
+class PromptRegistryAwayError(PromptRegistryUnavailableError):
+    """The registry gave no answer: nothing listens, its answer is late, or it says that it can't
+    serve now. A registry that restarts is away for some seconds, so the question can be asked
+    again."""

@@ -22,6 +22,7 @@ at it rather than repeating it.
 |---|---|---|
 | the deploy carries main | `GET /health/agents` names each agent's revision, and whether it is the one its deploy recorded (`revision_matches_deploy`). No route names the runtime API's own yet (#3532), so a deploy of it alone doesn't show there. A deploy of another revision is asked for (§10). Once the owner has named it, under the deploy account on the box: `./scripts/dev/ops/rebuild_and_deploy.sh runtime-api agents`, then read `rebuild_deploy.log` in the repo root for the `deploy record dep_…` line | the images bake the source tree; `docker compose up` alone restarts old code |
 | the new code is loaded | whoever deployed has run `python scripts/dev/verify_loaded.py` on the box, and gives the deploy record's id it passed on (`ENGINEERING_RUNBOOK.md` §1, row 11). It asks each container for facts only the new code has | a rebuild can exit 0 with a stale container |
+| every agent takes tasks | `GET /health/agents`: each agent reads `runtime_status: online`. One that is cut off from its task queue reads `degraded`, and one that hasn't reached it yet `recovering` (#3786). `host_reboot.md` §5 says who acts | a task given to such an agent waits in its queue until the agent is back, or until the time for one task runs out and the task fails |
 | main is green | read every job of main's run for the deployed commit | an unexplained red is a stop |
 | the box is idle | `squadops box lease show` says that the squad holds the box and that no agent is held: a run that is going holds its agents. For every Project, `squadops campaigns list --project <project>` shows no Campaign that isn't `completed`, and `squadops cycles list <project> --status active` shows no cycle created since the last deploy. That second list also keeps every cycle whose later stage never started, so old ones on it aren't running | a rebuild restarts agents mid-run |
 | disk | `GET /health/host`: `verdicts.disk.state` is `ok`, above the 150 GB floor | each full rebuild costs 5–8 GB |
@@ -238,6 +239,8 @@ squadops runs gate <project> <cycle_id> <proposal_run_id> progress_increment_rul
   strategy role, which writes the next version.
 - **Reject** (`--reject --classification <class>`) ends the cycle `rejected_at_gate`; it counts toward
   `max_rejected_proposals_in_row`.
+- **A paused campaign takes no ruling.** It is refused (409 `stale_state`), and the proposal waits. Resume the
+  campaign, then send the same ruling.
 - **Never edit the proposal.** The supervisor is not an author (§9.2).
 - **The ruling bound** (`ruling_bound_s`) is the supervisor's, whoever holds the seat, the
   owner or the operator (§24al). Once it passes, a `ruling_overdue` row is recorded and the digest
@@ -352,6 +355,10 @@ squadops campaigns resume <campaign_id> --action propose --expected-state escala
 The actions are `propose`, `abandon_and_propose`, `repair` and `retry`. A paused campaign resumes on
 its held action: no `--action`, and a named one must match.
 
+**After a `launch_refused` or `launch_blocked` row, name no action.** The launch is still pending, and the resume
+tries it again once what refused it is fixed. A named one is refused (422): it would write a second launch. To go
+another way, abort the campaign.
+
 ### A failed or rejected cycle
 The decision is automatic (§10).
 - **Rejected with repairs left:** a repair, row 12. It runs the build alone, from the failed cycle's
@@ -375,7 +382,8 @@ operation.
   `docker logs squadops-<service> > ~/squadops-deploy-logs/<campaign>/<service>.log` for each service.
 
 ### A stuck gate, or a wedged campaign
-- **The brake:** `squadops campaigns pause <id> --reason …`.
+- **The brake:** `squadops campaigns pause <id> --reason …`. Only a resume lifts it. A run that is under way
+  finishes, and what follows it waits.
 - **The end:** `squadops campaigns abort <id> --reason …` is terminal, and it cancels the running
   cycle. Abort only when the campaign cannot continue by its own rules. Shakeout 3 was aborted on
   #1887: a partial accepted tree that no later cycle could converge on.
@@ -383,7 +391,9 @@ operation.
 - **`squadops cycles cancel` on a campaign's cycle stops the campaign and doesn't end it** (SIP-0109
   §24fg). Within seconds, or a minute after a runtime restart, it reads `escalated`, and its digest
   names who cancelled the cycle and at which run. Nothing launches, and the cancelled cycle's gate
-  takes no ruling. Only the owner resumes it, naming what follows (`campaigns resume --action`):
+  takes no ruling. **Two cancels do end it, for good:** its calibration cycle's (`failure`), and that of the last cycle
+  its policy's `max_cycles` allows (`exhausted`). After any other, only the owner resumes it, naming what follows
+  (`campaigns resume --action`):
   - `propose` always has something to run. It is the only one after a cancel at the increment gate;
   - after the proposal was approved, `retry` builds the approved request again, and
     `abandon_and_propose` drops it and counts it as unaccepted.
@@ -490,7 +500,7 @@ This isn't `squadops campaigns classify`, which says what was wrong with a retur
 - every entry into `building` is an approving `rule`;
 - every PROMOTE row carries `tree_ref`, and a `bundle_ref` on each frozen criterion;
 - no `refused` row, no `ruling_overdue`, no lease or `launch_blocked` row you did not expect;
-- the audit sink (`data/audit/runtime-api.jsonl`) holds the same campaign events as the control log,
+- the audit's acts (`data/audit/runtime-api.acts.jsonl`) hold the same campaign events as the control log,
   and no `cycle.launch_refused`; the runtime log holds no `run_start_waiting_for_box`.
 
 **Record the campaign's run in your log:**

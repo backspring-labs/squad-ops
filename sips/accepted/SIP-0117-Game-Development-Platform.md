@@ -235,7 +235,10 @@ ledger.
 | A text value carries what it read at each state, redacted for the player's account and display names, and shown to the proposer by state (R5.57; #3480's first part) | **shipped** | 2.11 (PR #3616; #3480 stays open for the live Campaign's reading of it) |
 | The reader says which observation reads a listed value, a container asked for its text is refused from the map with the labels under it named, and the ruler is shown a `contains` on a number's digits in a readout that holds more than one (R5.61; #3480's second and third parts) | **shipped** | 2.11 (PR #3673; #3480 stays open for the live Campaign's reading of R5.57) |
 | A cycle's plays are readable by a person and by the triage role: a list, one play with its result and every claim of it, and each evidence item (R5.58; #3536's first part) | **shipped** | 2.11 (PR #3644; #3536 stays open for the logs) |
-| The Studio worker runs under its service definition and follows a deploy, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; its R5 amendment is written where it is built) | **placed** | 2.11, #3533 |
+| A worker says of itself what the runtime's reader needs: its window and whether it applies it, the commit it runs from, why it isn't ready, a connection gap, and that it is stopping (R5.62; #3533's first part, and the reporting half of #3554) | **shipped** | 2.11 (PR #3800; #3533 stays open for its parts 2 to 6, and #3554 for the live reading) |
+| The Studio worker is restarted by hand with one command, onto a named commit of main that the worker then registers: refused by name before anything changes, the worker stopped before its checkout moves, drained where it is known to drain (R5.63; #3533's second part) | **shipped** | 2.11 (PR #3806; #3533 stays open for its parts 3 to 6) |
+| The Studio worker runs under a launcher that no deploy replaces, on a revision named by hand: prepared while the old one serves, switched when the Mac is free, and put back by itself when it doesn't come to serve; the Mac kept awake exactly while its window is open, and the worker `outside_window` when it isn't (R5.64; #3533's third part) | **shipped** | 2.11 (PR #3813; #3533 stays open for its parts 4 to 6) |
+| The launcher follows a deploy's signed decision, Studio work is refused while the revisions differ, and the whole is tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; R5.62 carries the approved design; its parts 4 to 6) | **unplaced**, deliberately: it left 2.11 by the owner's ruling of 2026-12-24, and it returns when the game development capability is built (R5.65) | #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
@@ -4642,3 +4645,674 @@ which needs the owner's word.
 P1 rows (2026-12-13). The MacBook lane, under that word: that the bar on `contains` stays the ruling's, for the two
 reasons above. A rail would need the request to name the criterion that pins the number, which is a change to
 SIP-0109's change request.
+
+## R5.62 The Studio worker's lifecycle as designed, and what a worker says of itself as built (#3533's first part, 2026-12-24; the 2.11 plan's D7; R3.3, R5.4, R5.33)
+
+**What this amendment is.** The permanent record of the worker lifecycle design the owner approved at the 2.11 gate, and
+of its first part as built. The gate's copy is `docs/plans/2-11-worker-lifecycle-design.md`, revision 4, written by the
+Spark lane. A plan is superseded at its cut, so the design is carried here, as its own decision 1 says. The section
+numbers §2.1 to §2.7 and §3 to §5 in this amendment are that document's, kept so the issues and plans that cite them
+still resolve. Where this amendment adds to the gate's copy or differs from it, it says so and gives the ruling.
+
+**What was found** (the gap assessment, #3531; the commissioning matrix's rows 4, 8, 14 and 20; read on the MacBook on
+2026-12-20, and on #3533 on 2026-12-23):
+- **The worker was started by hand,** in the MacBook lane's session, from a script in that session's scratch directory.
+  It ran from the checkout the lane also works in. Its service definition (#3046) was installed and never loaded.
+- **Nothing followed a deploy.** A deploy's commit reached the worker when the lane restarted it, in a play window the
+  owner had named.
+- **The runtime's reading of a worker showed neither its window nor the code it ran.** `GET /api/v1/workers` couldn't
+  say when a worker accepts plays.
+- **Outside its window the worker stayed registered and `online`.** A play queued to it that acts through Studio's input
+  was refused only once it was claimed.
+- **A stop reached the runtime as silence:** `health: offline` beside `reported_status: online`.
+- **A connection that failed was only in a log on the worker's host.** #3554's week, 504 calls to the identity provider
+  unanswered while the Mac slept, never reached the runtime.
+- **Why the worker's own probe read `offline` reached nobody.** A Studio that didn't answer, a place that couldn't be
+  read and a failed reset read alike.
+- **Nothing read the power source or the lid.** #3554's first cause was a host asleep, closed and on battery.
+
+**Who ruled, and when.**
+- **2026-12-10, the 2.11 plan's D7.** The worker's lifecycle is built in 2.11 as hardening. It and the deploy route
+  "remove operational dependencies rather than extend product capabilities".
+- **2026-12-21, at the gap assessment's gate.** The owner approved the design's thirteen decisions (§5) as recommended,
+  with one correction to decision 6: "Immediately before activating a prepared revision, obtain and validate a fresh
+  signed deployment decision. Discard any superseded decision."
+- **2026-12-22, revision 4.** For up to ten seconds after the last signed answer a rollback can still be missed, so a
+  superseded worker can start. The owner accepted that for 2.11 "provided a superseded worker cannot claim or execute
+  Studio work, including already queued work, and promptly converges to the current decision."
+- **2026-12-24, in the MacBook lane's session.** The owner took two additions to §2.4 and a sixth line for §2.6. They
+  were put on #3533 on 2026-12-23, and the design's author read them the same day and saw no reason against. The owner
+  also had parts 1 to 3 built ahead of the 2.11.0 cut ("go ahead", on the lane's question that named them). Parts 4 to
+  6 keep the 2.11 plan's step 6, and part 6 keeps its own word from the owner.
+
+**A launcher that no deploy replaces, with the worker as its child (§2.1).** The service runs one small program, the
+launcher, and the launcher runs the worker as its child. The launcher decides which revision runs, prepares it, starts
+it and recovers from it, and it isn't part of any revision it runs. A deploy moves the worker and never the launcher.
+- **Where it is:** its own directory and its own virtual environment, outside every checkout, installed by hand from a
+  commit the owner names. Its files and its service definition belong to root, so no revision it runs can rewrite the
+  rule that picks what runs next.
+- **What it holds:** the deploy service's public key, the last sequence number it accepted, and which revisions it has
+  prepared. It keeps the running revision and the one before it.
+- **Why the worker, or a supervisor deployed with it, doesn't decide** (revision 1's design). A replaced supervisor
+  that starts and then fails takes its own recovery with it. And a revision that carries the rule for accepting
+  revisions can change it.
+- **How the launcher itself is changed:** by the owner's hand, rarely, from a named commit. The install keeps the
+  launcher that was there. It starts the new one and waits for its first reading of a decision and its worker's first
+  heartbeat. When either doesn't come in time, it puts the old one back by itself and says so.
+- **When the launcher exits,** launchd starts the same one again.
+
+**Following a deploy (§2.2).**
+- **What it reads:** the deploy service's signed decision (`GET /health/decision`, the deploy route's §3.9), every 60
+  seconds, with a fresh nonce each time. It doesn't read the runtime for this. The runtime's `/health/deploy` is
+  unauthenticated, and the runtime is itself what a deploy replaces.
+- **What it accepts:** a decision signed by the key it holds and carrying the nonce it just sent; whose sequence number
+  isn't lower than the last one it accepted; and that names a full commit on `origin/main`, read with the launcher's
+  own fetch from GitHub.
+
+| the decision | what the launcher does |
+|---|---|
+| `matched`, and the commit runs already | Nothing |
+| `matched`, a `deploy` of a commit that comes after the running one on `main` | Prepares it, then switches |
+| `matched`, a commit that comes before the running one | Follows it only when the action is `rollback` and its sequence number is higher than that of the decision the running revision came from. Otherwise refuses it (`older_without_rollback`) and reports it |
+| `pending` | Waits, and reads it again at the next poll |
+| `not_matched` | Doesn't follow it, and reports it |
+| Not signed, a wrong nonce, a lower sequence number, or not on `main` | Refuses it and reports it. The worker goes on as it is |
+
+- **A decision is judged by its sequence number and its verification together, never by its commit alone.** Revision 1
+  refused a deploy that wasn't verified yet, and didn't try again until the commit changed. The commit doesn't change
+  when a deploy is verified, so that deploy would never have been followed.
+- **What the launcher remembers is never enough to act on.** After a restart it may hold a prepared revision, and it
+  asks for the decision again and judges it from the start. An older commit is compared with the decision the running
+  revision came from, and not with the last one read, so a rollback read before a restart is still followed after it.
+- **A revision that failed to prepare or to start isn't tried again on the same decision.** A new decision, for the
+  same commit or another, is a new try. Verifying the deploy again makes one.
+- **Preparing it:** a checkout at exactly that commit in the launcher's directory for revisions, with its own virtual
+  environment installed from that commit's locks, while the old worker still serves. When preparing fails, the old
+  worker goes on serving.
+
+The switch, and the way back:
+1. The launcher waits for the Mac unlocked and idle at or over the worker's idle threshold. The old worker keeps
+   running meanwhile. This can take hours.
+2. It asks the worker to drain (SIGUSR1). The worker finishes the claim it holds, submits it, sends its last heartbeat
+   (§2.4) and exits. When the Mac has been used since, the launcher waits again.
+3. **As the last thing before the start, it asks for the decision again,** with a new nonce, and starts the prepared
+   revision only when the answer is signed, fresh, `matched`, and has the same sequence number and commit as the one it
+   was prepared for. The answer is used within ten seconds, counted from when it was asked for until the worker's
+   process exists, or it is asked for again.
+   - **Any other valid answer supersedes the one it prepared for.** The prepared revision isn't started, the reading
+     says so, and the new decision is judged from the start by the table above.
+   - **No answer, or one that isn't valid,** starts nothing new.
+   - In both cases the worker that was running starts again. It takes no work that needs Studio while the revisions
+     differ (§2.7).
+4. **The new worker has to register and have a heartbeat accepted** inside a bound, five minutes to begin with. When it
+   doesn't, or exits first, the launcher stops it and starts the revision before it, and reports `failed_to_start` with
+   the worker's last lines.
+5. A worker that was put back runs an older revision than the deploy, so it takes no work that needs Studio (§2.7), and
+   the reading says why. Nobody finds out from a silence.
+
+- **SIGTERM stays a stop:** the claim in flight is abandoned, and the last heartbeat says so.
+- **What the last answer leaves open.** The service can record a rollback just after it signed that answer, and the
+  launcher can't know. For up to ten seconds it can still start the revision that was just superseded. The design holds
+  what such a worker can do, and for how long:
+  - **It gets no work.** The runtime gives a claim only to a worker on the revision in service, and gives none at all
+    while a deploy holds the box. That covers work already queued (§2.7). A rollback's decision can be read only once
+    its hold is on, or the runtime is shown stopped (the deploy route's §3.9), so a superseded worker never finds a
+    runtime that would give it work.
+  - **It leaves Studio alone.** A worker resets the tool before it registers (`Worker.serve`): it quits Studio and
+    reopens it on the baseline. Under the launcher it registers first, as not ready, with the commit it runs from. It
+    resets Studio only once the runtime has answered that it may take work.
+  - **It is gone within about a minute.** The launcher asks again as soon as the worker's process exists, and every 60
+    seconds after that. The first answer that supersedes the one the worker started on stops it at once, a `pending`
+    one included. It holds no claim and has left Studio alone, so this doesn't wait for the Mac to be idle.
+  - **While the deploy service can't be reached,** the superseded worker stays up, and the runtime still gives it
+    nothing.
+- A play already under way when a rollback begins was claimed by a worker that was current then. It goes on until its
+  lease runs out, a minute at most after the runtime is stopped, and is then stopped too.
+
+**The window, as one declaration (§2.3).**
+- **The window keeps the Mac awake.** The launcher holds a `caffeinate -d -i` assertion exactly while the clock is
+  inside the declared window, including its daily hours, and releases it outside. `run-window` stays as a manual step
+  for a window the owner wants without changing the settings.
+- **Outside the window the worker reads unready.** Its health probe reports `offline` with the reason
+  `outside_window`, so nothing is queued to it only to be refused. This holds for a play without input too: the window
+  is when the owner lends the Mac, whatever the play does.
+- **The settings stay the owner's.** The launcher reads them and never writes them, and it re-reads them each minute,
+  so a changed window needs no restart.
+
+**What reaches the runtime (§2.4), with the two additions of 2026-12-24.**
+
+| what | how | before this amendment |
+|---|---|---|
+| The window | The registration carries the four settings as written, beside the tool versions. `GET /api/v1/workers` shows them | Absent |
+| **Whether the worker applies its window** (added 2026-12-24) | The registration carries, beside the four settings, the worker's own reading of its declaration: a yes, or the name a play is already refused with (`not_dedicated`, `window_unreadable`, `threshold_too_low`). The worker builds its policy once at its start, so the answer holds for the session | Absent. The reading could show a window that covers a run on a worker that doesn't apply it |
+| A connection gap | The first heartbeat that gets through carries the gap: when the first failure was, when the last was, how many, and the last error's kind | Only in the Mac's log |
+| **Why the reported status isn't simply ready** (added 2026-12-24) | Each heartbeat carries a reason beside its status, from a closed list, in the one field §2.3's `outside_window` uses. It never carries what the tool raised, since the triage role reads that route | Absent |
+| A decision superseded | The next heartbeat carries the prepared revision that was discarded, and the sequence number of the decision that replaced it | Absent |
+| A stop | A last heartbeat with `stopping` and its reason: `deploy_moved` (to which commit), `drained`, `signal` or `window_ended` | Silence |
+| A decision refused | The next heartbeat carries its sequence number, its commit and why: not signed, not fresh, out of sequence, older without a rollback, not on main, not verified, failed to prepare (with the step that failed) or failed to start | Absent |
+| The running revision | The registration carries the full commit the worker runs from, and the last sequence number accepted | Absent |
+| A play refused while a person uses the Mac | Unchanged: `not_executed` with `idle_below_threshold` | Reaches the runtime |
+
+The heartbeat's fields are additive on the existing route (`POST /api/v1/workers/sessions/{id}/heartbeats`), and the
+reading adds them to `GET /api/v1/workers`. No route is added. This is #3554's second half.
+
+**Tested on the Mac as it is used (§2.5).** Each is a recorded reading on the MacBook, with the runtime's reading of the
+worker beside the Mac's own log. Nothing is assumed.
+
+| condition | what the record must show |
+|---|---|
+| The screen locks during a window | Plays are refused `locked` and the refusal reaches the runtime. The worker stays registered. Once the screen is unlocked, the next play runs |
+| A reboot | After a person logs in, the service starts the worker on its own. The record gives the time to the first heartbeat and the revision it runs |
+| A person using the Mac | A play inside the window is refused `idle_below_threshold`, and the refusal is in the runtime's record |
+| The deploy moves while a play runs | The play finishes and is submitted. The switch waits for it, then for the Mac unlocked and idle. The last heartbeat names the new commit |
+| A revision not on main, and one that fails to prepare | The old worker keeps serving, and the runtime's reading carries the refusal with its reason |
+| A decision with a wrong signature, one replayed with an old nonce, and one with a lower sequence number | Each is refused by name, and the worker goes on as it is |
+| An older commit named by a `deploy`, then by a `rollback` | The first is refused (`older_without_rollback`), the second is followed |
+| A deploy read as `pending`, then verified with the same commit | It is followed once it reads `matched` |
+| A revision whose worker exits at once, and one that starts and never registers | The revision before it serves again inside the bound, with nobody at the Mac, and the reading says `failed_to_start` |
+| The Mac in use, a revision prepared and waiting, and the deploy rolls back. Then the Mac falls idle | The last answer reads the rollback, so the prepared revision isn't started. It is reported superseded, and the worker runs the revision the rollback returned to |
+| The same, with the launcher restarted while it waits: once before the rollback, and once after it | The same. Nothing is started from what the launcher remembered |
+| The same, with the rollback not yet verified when the Mac falls idle | The prepared revision isn't started. The rollback is followed once it reads `matched` |
+| A rollback recorded in the last ten seconds: the launcher is held after the signed answer and before the worker's process exists, and the deploy rolls back then | The superseded worker may start. It registers, gets no claim and leaves Studio as it was, read from Studio's own log and process. A play queued before the rollback and one asked for after it both go to the revision the rollback returned to, and never to it. The record gives the time from the rollback to its end |
+| The launcher restarted between preparing a revision and starting it: once before the last answer, and once between that answer and the start. Each is done with the decision unchanged, and with a rollback meanwhile | It asks again every time, with a new nonce. With the decision unchanged the prepared revision starts. With a rollback it isn't started |
+| The deploy service unreachable when the Mac falls idle | Nothing new starts, and the worker that was running serves on |
+| A launcher replaced by one that can't start | The install puts the old launcher back by itself |
+| A play asked for while the worker is on another revision than the deploy | It is refused `worker_revision_mismatch`, and a cycle that needs no Studio launches in the same minute |
+| The Mac asleep outside the window | The worker reads `offline` and the reading shows the window, so the silence is expected |
+| The network lost for a while | The first heartbeat after it carries the gap |
+| Starting while the screen is locked | Read, not assumed: whether the tool's reset at start works under a lock. If it doesn't, the launcher waits for an unlocked screen before every start, not only after a deploy |
+
+**What stays a person's (§2.6), with the sixth of 2026-12-24.** The design names these so nothing waits on them unseen,
+and the worker's runbook lists them (`docs/ops/STUDIO_WORKER_RUNBOOK.md`):
+- **Logging in after a reboot.** FileVault asks for the password at startup, and only a person types it.
+- **A Studio update, and the re-qualification that follows it.**
+- **Setting a window.** The owner writes the window's settings.
+- **Installing the launcher and loading its service.** Its files belong to root, so it takes the owner's password, once
+  and at each change of the launcher. The deploy service's public key is put in place then.
+- **Keeping the Mac free during a window.** The idle threshold refuses a play when a person is using the Mac. It doesn't
+  keep them off it.
+- **Mains power, with the lid open** (added 2026-12-24). Nothing in the design or the code reads the power source or the
+  lid. The awake assertion holds on battery too, until the battery ends.
+
+**While the worker and the deploy are on different revisions (§2.7).** A deploy gives the box back once it is verified.
+The worker switches later, when the Mac is unlocked and idle. In between, a play would be run by one revision's worker
+for another revision's runtime.
+- **Work that needs Studio is refused** (`worker_revision_mismatch`) while no worker that serves it runs the deployed
+  revision. That covers a cycle's launch that needs the tool, a play asked for, and a claim of one already queued.
+- **The claim itself is where it's decided,** in the transaction that would grant it (`WorkerRegistry.claim`). It is
+  granted only when all three hold: the worker registered the runtime's own full commit, the deploy's record in
+  service reads `matched`, and no deploy holds the box. A worker that registered no commit is refused too. Otherwise
+  the work stays queued for a worker that is current.
+- **The worker is told.** The runtime's answers to a registration and to each heartbeat say whether it may take work,
+  and why not. Until one says that it may, the worker doesn't touch Studio (§2.2).
+- **Nothing else is held.** A cycle that needs no Studio launches as usual.
+- **It is the rule a missing worker already follows,** with one more reason. `leasing.no_worker_for` already narrows the
+  workers that serve an operation to those that hold the right place, and says which don't, and `leasing.claimable_by`
+  decides a claim. Both take the revision the same way. A Campaign's launch then waits and escalates as it does when
+  no worker is there.
+- **Full commits are compared.** The runtime knew nine characters of its own (`SOURCE_HASH`), so its image is given the
+  full id.
+- **It ships with following a deploy, and not before.** Until then the worker moves by hand, and this rule would refuse
+  every play from a deploy until someone moved it.
+
+**What following a deploy trusts (§3).** A worker that follows a deploy runs, under the owner's login on the Mac, the
+code of whichever commit the deploy names. So whoever can get a commit onto main and deployed can run code on that Mac.
+Before this design the same was true, except that a lane's session picked the moment.
+- **The design binds it to the deploy's authorization.** The launcher follows only a signed decision for a verified
+  deploy of a commit on main, and the owner authorizes each revision until graduation (the deploy route's §5 row 4).
+- **Something on the network path can't choose the revision.** It can't sign, it can't replay, and it can't name an
+  older commit. It can keep the launcher from hearing anything, and then the worker stays where it is and stops
+  matching the deploy, which is refused and seen (§2.7).
+- **What remains at risk:**
+  - **The signing key is on the deploy's box,** under the account the lanes share there until the handover. Whoever
+    has that shell can sign a decision. They still can't name a commit off `main`.
+  - **The launcher and the worker run as the owner's user,** because Studio needs a person's login session. The
+    launcher's files are out of the worker's reach. What the launcher remembers and its process aren't, so a hostile
+    revision could stop it or make it forget. The nonce still keeps an old decision from being played back.
+- **Until the deploy route is built,** the launcher follows nothing: it runs a revision named by hand. The hand script
+  moves into `scripts/dev/` and the runbook, so the lane's restart is in the repository and repeatable.
+
+**The thirteen decisions (§5),** approved by the owner on 2026-12-21 as recommended, with the correction to row 6:
+
+| # | decision | approved |
+|---|---|---|
+| 1 | Where the design is recorded | A numbered amendment to SIP-0117, in the pull request that builds part 1. This one |
+| 2 | What runs under the service | A launcher that no deploy replaces, installed by the owner and owned by root, with the worker as its child (§2.1) |
+| 3 | What the worker follows | The deploy service's signed decision for a verified deploy of a commit on main, fresh and in sequence (§2.2) |
+| 4 | When it follows an older revision | Only on a rollback's own decision, newer than the one the running revision came from (§2.2) |
+| 5 | Where a revision runs from | Its own directory and virtual environment in the launcher's directory. The lane's checkouts are never the worker's |
+| 6 | When a switch happens, and what if it fails | After the claim in flight is submitted, with the Mac unlocked and idle at or over its threshold, and on a decision read again at that moment. A worker that doesn't register inside the bound is replaced by the revision before it |
+| 7 | While the worker and the deploy differ | Work that needs Studio is refused, and nothing else is (§2.7) |
+| 8 | What keeps the Mac awake | The declared window, held by the launcher. `run-window` stays for a one-off |
+| 9 | The worker outside its window | `offline`, with the reason `outside_window` |
+| 10 | What the runtime is told | §2.4's additions, on the existing registration and heartbeat routes |
+| 11 | Until the deploy route is built | The launcher runs a revision named by hand. The hand script and its runbook are in the repository |
+| 12 | What is tested, and how | §2.5's conditions, each a recorded reading on the MacBook as it is used |
+| 13 | What stays a person's | §2.6's five, named in the runbook. Six since 2026-12-24 |
+
+Loading the service changes a host setting, so that step waits for the owner's word, as every host setting does. No
+credential is added: the worker keeps its one client secret.
+
+**In what order it is built (§4), and what each part carries.**
+1. **The reporting** (§2.4). Built here.
+2. **The hand restart script** in `scripts/dev/`, and the worker's runbook under `docs/ops/`.
+3. **The launcher, its recovery and the window's awake assertion** (§2.1, §2.3), running a revision named by hand.
+4. **Following a deploy, and refusing Studio work on a mismatch** (§2.2, §2.7), after the deploy route verifies its
+   deploys and signs its decisions (#3532).
+5. **The readings on the Mac** (§2.5), each recorded.
+6. **Loading the service:** on the owner's word.
+
+**A field ships with its sender.** §4 gives part 1 "the window and revision in the registration, the gap, the last
+heartbeat and the refused revision". Part 1 carries what a worker knows by itself. What only the launcher knows comes
+with the launcher, so the refused revision moves to parts 3 and 4. A field with no sender would be a column nothing
+writes and a reading that always says nothing.
+
+| §2.4's row | part 1 carries | comes later, with what sends it |
+|---|---|---|
+| The window, and whether the worker applies it | All of it | |
+| A connection gap | All of it | |
+| Why the status isn't simply ready | `tool_unreachable`, `tool_not_ready`, `tool_not_reset` | `outside_window`, with part 3 (§2.3) |
+| A stop | `drained`, `signal` | `window_ended`, with part 3. `deploy_moved` and its commit, with part 4 |
+| The running revision | The full commit | The last sequence number accepted, with part 4 |
+| A decision refused | | `failed_to_prepare` and `failed_to_start`, with part 3: a revision named by hand can fail both. The signed decision's refusals, with part 4 |
+| A decision superseded | | Part 4 |
+
+**Part 1 as built: the wire.** Each key is optional, and a body without it means what it meant before.
+- **A registration** (`POST /api/v1/workers/sessions`) carries two more keys:
+  - `window`: `start`, `end`, `daily` and `idle_threshold_s` as the owner wrote them, each a text of 64 characters at
+    most or null where nothing is written, and `applied`: `yes`, `not_dedicated`, `window_unreadable` or
+    `threshold_too_low`. A tool that declares no window sends null. A setting that can't be read as a time is
+    registered as written, and `applied` says so.
+  - `revision`: the full commit the worker runs from, 40 lowercase hexadecimal characters, or null.
+  - A value outside `applied`'s list, a setting over 64 characters or a revision of another form is refused
+    (`WORKER_REGISTRATION_INVALID`, 422), with every defect named.
+- **A heartbeat** (`POST /api/v1/workers/sessions/{id}/heartbeats`) carries three more keys:
+  - `status_reason`, from `workers.StatusReason`. `tool_unreachable`: the tool didn't answer the worker's probe.
+    `tool_not_ready`: it answered, and it isn't in a state an operation runs in. `tool_not_reset`: the worker's last
+    reset of the tool failed.
+  - `gap`: `first_failure_at`, `last_failure_at`, `failures` and `last_error`, from `workers.UnreachableKind`
+    (`runtime_no_answer`, `runtime_server_error`, `identity_provider_no_answer`, `identity_provider_server_error`).
+  - `stopping`, from `workers.StopReason`: `drained` or `signal`.
+  - A word outside its list, a gap's time with no zone, a gap that ends before it starts or one with no failure is
+    refused (`WORKER_REPORT_INVALID`, 422), with every defect named. Nothing of a refused heartbeat is applied
+    (`leasing.worker_report`).
+- **The reading** (`GET /api/v1/workers` and `GET /api/v1/workers/{worker_id}`) adds `status_reason`, `window`,
+  `revision`, `last_gap` with when the runtime received it, and `stopping` with its reason and when. `squadops workers
+  list` shows a stop or a reason beside the health, and `squadops workers show` adds a line for each.
+
+**Part 1 as built: the runtime.**
+- **The session keeps what the worker said** (`WorkerRegistry.report`): its reason and its stop as each heartbeat gave
+  them, so a heartbeat that gives neither clears both, and the last gap with when it was received, until the next.
+  The row holds one gap, so each gap and each stop is also logged (`remote_worker_connection_gap`,
+  `remote_worker_stopping`).
+- **A session whose worker said it is stopping reads `offline` from that heartbeat** (`leasing.health`), whatever
+  status came with it. It stays the worker's live session until the worker registers again, so the reading goes on
+  showing the stop. A play asked of it meanwhile is refused with the stop named: "macbook serves
+  fixture-editor/play_scenario and is offline (last heard from at <time>; macbook said it was stopping: drained)"
+  (`leasing.no_worker_for`).
+- **Migration 2304** adds seven columns to `remote_worker_sessions`, each nullable with no default
+  (`declared_window`, `revision`, `status_reason`, `last_gap`, `last_gap_reported_at`, `stopping`,
+  `stopping_reported_at`), and four constraints: the two closed lists, and a gap or a stop held with when it arrived.
+- **A session's reported words are read as stored.** The closed lists are held where a worker's word enters (the
+  route, and the table's constraints), and never where a session is read. A stored window or gap must hold every key
+  this version reads, and is refused by name when one is missing. A key beside them is a later version's and is left,
+  as a later version's column is.
+
+**Part 1 as built: the worker.**
+- **The window** is the provider's to declare (`OperationRunnerPort.window`). The Studio runner answers from the
+  policy it built at its start (`front.declared_window`), by the reading every input play gets, so the registered
+  word and a play's refusal can't differ. A tool with no window answers none.
+- **The commit** is stated by whatever starts the worker, in `SQUADOPS_GIT_SHA` (`worker_main.worker_revision`). The
+  worker never reads its own checkout for it: a checkout's head says nothing of what its files hold. Started without
+  one it registers none. Anything there but a full commit stops the worker before it registers.
+- **The probe says which of two things is wrong** (`RobloxStudioRunner.health`): Studio's tool server didn't answer,
+  or it answered and no Studio is connected, several are, the place is saved to the cloud, or Studio isn't in Edit
+  mode. A failed reset is the reason whatever the probe read, until a reset holds. The status itself is still the
+  probe's, so which worker is given work is unchanged by this part.
+- **Every call that gets no answer is counted** (`Worker._unreachable`): a registration, a heartbeat, a claim, a
+  renewal and a result. Each heartbeat and each renewal carries the gap until one that carried it is answered, so a
+  heartbeat that is itself lost loses nothing. The worker's own status file is unchanged.
+- **Two ways to stop** (`worker_main.serve_until_stopped`). SIGTERM and SIGINT stop the worker at once, and its last
+  heartbeat says `signal`. SIGUSR1 drains it (`Worker.drain`): it takes no new claim, finishes and submits the one it
+  holds, says `drained` and exits. A drain before it ever registered ends with no session to say so in.
+- **The last heartbeat is sent once and waits ten seconds at most** (`Worker.say_stopping`). When the runtime doesn't
+  answer in that time, can't be reached or no longer knows the session, the worker's log says the runtime wasn't told,
+  and the worker stops. The runtime then reads the stop as silence, which is what it saw.
+
+**Where part 1 differs from the approved text, or settles what it left open.** Each is the MacBook lane's, under the
+owner's word to build the part (2026-12-24), for the reason given.
+1. **The refused revision moves from part 1 to parts 3 and 4** (the table above). §4 lists it under part 1. Nothing
+   in part 1 can refuse a revision.
+2. **A stop reads `offline` at once.** §2.4 gives a stop a last heartbeat and doesn't say how the session reads
+   afterwards. The rule holds whatever status comes with the stop, so no worker's wording of its last heartbeat
+   decides whether a stopped worker is given the next play.
+3. **The commit is stated to the worker, never found by it.** §2.4 says the registration carries "the full commit the
+   worker runs from" and not where the worker learns it. The hand script (part 2) and the launcher (part 3) prepare
+   the checkout, so they state it. The per-user agent of #3046 states none, so a worker under it reads `revision: not
+   stated` until part 3.
+4. **The last heartbeat isn't retried.** §2.2 says the worker "sends its last heartbeat (§2.4) and exits". A stop
+   that waited for an unreachable runtime would hold the Mac's switch for as long as the network was away.
+5. **A session's reported words are read as stored,** where the registry's protocol states (`OperationState`,
+   `AttemptOutcome`, `FenceRefusal`) are read through their lists. A protocol state this version doesn't know can't
+   be acted on, and raising is right. A worker's word about itself is only shown. Every registry call reads the live
+   sessions, and nothing ends a session but its worker's next registration, which is one of those calls. Read
+   through this version's lists, one word a later part added would stop every registration, claim and reading on a
+   runtime rolled back across that part, until the row was repaired by hand.
+6. **"With the worker's last lines"** (§2.2's step 4, for `failed_to_start`). The addition of 2026-12-24 keeps what a
+   tool or a process raised out of this reading. Part 3 builds that report, and its amendment says how the two are
+   held together.
+
+**Deploying it.** The runtime is deployed before a worker is moved to this part.
+- **A runtime with this part and a worker built before it:** the worker registers and heartbeats as before. Its
+  reading shows no window and no revision.
+- **A worker with this part and a runtime built before it:** the worker's registration always names `window` and
+  `revision`, null when it has none. The older runtime refuses a body with a key it doesn't know, so the worker is
+  refused when it registers (422) and stops with its reason in its log, and never hours later at its first heartbeat
+  that has a gap to carry. Under the per-user agent, launchd would start it again every 30 seconds, and each start
+  resets Studio first. So the order is kept.
+- **The way back across this part.** The columns stay, and the older code never selects them. A worker with this part
+  is refused when it registers again, and one already registered is refused at its first heartbeat that carries a
+  reason, a gap or a stop, and stops. So the worker is stopped before the runtime is rolled back.
+- **The way back across a later part** that adds to what a worker says: the sessions it wrote are read as stored
+  (item 5), and shown with that part's words.
+- **For a later part.** A word added to a closed list is added to its `StrEnum` and to the table's constraint in a new
+  migration named `23NN_remote_*.sql`, which `test_migration_vocabularies.py` holds to each other. A stored window or
+  gap may gain a key. It never loses or renames one that an earlier version reads.
+
+**Not read live.** Nothing here was run against a deployed runtime, the Mac's worker or Studio. The worker starts only
+in a play window the owner names, and none was open. The Studio runner's window and probe are held by unit tests over
+the runner with Studio's session stood in for. The live reading is #3554's remaining item and part 5's.
+
+**Tests.**
+- `tests/unit/remote_execution/test_worker_reporting.py`, entered at `Worker.serve()` and at
+  `worker_main.serve_until_stopped`, the two callers the worker's process uses:
+  - over HTTP, through the real routes and registry, to `GET /api/v1/workers` as an operator: the window, the
+    commit, `tool_not_ready`, a gap with its exact times, count and kind carried by exactly one heartbeat, and the
+    stop;
+  - a gap while an operation runs is carried by the renewal that gets through; a failed reset is the reason until a
+    reset holds; a drained worker finishes its claim and takes no other; a drain before the runtime ever answered;
+    each signal stops the process its own way; a stop the runtime can't be told of, away or hanging, still stops.
+- `tests/unit/remote_execution/registry_contract.py`, over the memory store and, in the integration suite, over
+  Postgres: what a worker registers and reports is kept as it said it; a worker that states no window or commit; a
+  worker that said it is stopping is offline at once and named as stopped.
+- `tests/integration/remote_execution/test_postgres_worker_registry_integration.py`: the way back. The table's lists
+  are widened as a later part's migration would, a session is left holding that part's words, and this version's
+  registry reads it, rules on it, takes the worker's next registration and grants its claim.
+- `tests/unit/remote_execution/test_worker_session_rows.py`, entered at the row reader: a later version's row is read
+  as stored, and a stored document without a key this version reads is refused by name.
+- `tests/unit/api/test_worker_routes.py`: a heartbeat or a registration outside the lists is refused whole with every
+  defect named, and a window written unreadably is registered as written.
+- `tests/unit/api/test_worker_readings.py`, through the routes and the CLI: a reason, a gap, a window, a commit and a
+  stop as an operator reads them; a window the worker doesn't apply; a worker built before this part; a session a
+  later version wrote.
+- `tests/unit/remote_execution/test_http_worker_api.py`: each kind of call that got no answer, and the body a worker
+  with nothing to state still sends.
+- `tests/unit/remote_execution/test_roblox_studio_front.py` and `test_roblox_studio_read_side.py`: the window as
+  written and whether it is applied, a play refused under the word the worker registered, every refusal of the
+  declaration being a word the runtime accepts, and the probe's two reasons.
+- `tests/unit/remote_execution/test_worker_main.py`: the commit the starter states or none, and a stated commit that
+  isn't a full one stopping the worker before it registers.
+- Fifteen bugs were put back one at a time, and each was caught by a test named above.
+
+**Who ruled.** The owner: the design (2026-12-21 and 2026-12-22), the two additions and the sixth line, and the build
+of parts 1 to 3 ahead of the cut (2026-12-24). The MacBook lane, under that word: the six items above. The Spark lane
+wrote the design and read the additions, and neither lane's reading is an approval.
+
+## R5.63 The worker's restart by hand, as one command (#3533's second part, 2026-12-24; R5.62's §4 item 2 and decision 11)
+
+**What this amendment is.** Part 2 of the worker's lifecycle as built: `scripts/dev/restart_studio_worker.py`, and its
+section of `docs/ops/STUDIO_WORKER_RUNBOOK.md`. Until the launcher of part 3 is installed, the worker moves to a
+deploy's commit by hand, and R5.62's decision 11 puts that hand restart in the repository. The script the lane used
+until now was in a session's scratch directory and is gone, so this one is written from the design's description of
+it (§1: "waits for the Mac unlocked and idle for at least 120 seconds, fast-forwards the main checkout to one named
+commit of main, stops the running worker and starts the new one").
+
+**What it does, in order.**
+1. **It reads, and refuses by name before anything changes.** The commit is a full id on `origin/main`. The
+   checkout is on `main`, has no tracked change, and is at the commit or behind it. The worker's service isn't
+   loaded. The env file is a worker's settings. At most one worker runs. The commit installs nothing the
+   environment lacks, or the person has said it is installed.
+2. **It waits until the Mac is free:** unlocked, its session on the console, untouched for the idle time. It reads
+   them with the Studio adapter's own readers (R5.37), and a state that can't be read is refused.
+3. **It stops the running worker.**
+4. **It moves the checkout to the commit,** forward only.
+5. **It starts the worker,** stating the commit as `SQUADOPS_GIT_SHA`.
+6. **It waits for the worker's own status file to say it registered.**
+
+It exits 0 when the worker registered, 2 when it refused and changed nothing, and 1 when it stopped part-way, saying
+what runs now.
+
+**Where it differs from the design's description, and why.** The design describes the lane's script in one sentence.
+Each of these is a choice that sentence leaves open or that building it changed.
+1. **The worker is stopped before the checkout moves.** The sentence names the fast-forward first. A worker imports
+   its modules as it goes, so a checkout moved under a running worker would run two revisions at once.
+2. **A drain is the default stop, and only a worker known to drain is drained.** R5.62 gave the worker its drain
+   (SIGUSR1). A worker from before it has no handler for that signal and ends at once with no word to the runtime.
+   The script records the worker it starts (its process id and commit, in
+   `~/Library/Logs/squadops/worker-hand-start.json`), and drains a running worker only when that record names it
+   and its commit is R5.62's merge or later. Any other is refused until the person asks for `--stop at-once`.
+3. **A stop that outlasts its time ends the restart there.** The worker is never ended by force. The checkout isn't
+   moved and no second worker is started beside one still finishing its play.
+4. **The commit is stated, so the worker registers it** (R5.62's third item). The lane's script stated none.
+5. **A loaded service refuses the hand restart.** launchd restarts that worker itself, and a worker started beside
+   it would be a second one under the same id.
+6. **A commit that changes what the environment is installed from is refused until the person says it is
+   installed.** The script installs nothing: the checkout's environment is the lane's too. What it compares is the
+   lock files and what `pyproject.toml` declares to install. A version or a tool's settings in that file install
+   nothing, and a first dry run on the Mac was refused for a lint rule. The launcher of part 3 prepares an
+   environment per revision, and this refusal goes with the hand restart.
+7. **It moves a checkout forward only.** The way back is the person's: they put the checkout at the earlier commit
+   and name it, and a checkout already at the commit is restarted where it stands.
+8. **The start is confirmed from the worker's own status file,** written since the start. An earlier worker's status
+   isn't read as the new one's. A worker that exited is reported with its last log lines. One that runs and hasn't
+   registered is left running, since it may still be opening Studio, and what its status says is printed.
+9. **The worker is started with the service's environment:** the env file's settings and the search path launchd
+   gives an agent, and no variable of the shell that ran the script. What starts by hand then starts under the
+   service.
+10. **What was read before the wait is read again after it.** The wait can be an hour. A worker that came or went,
+    or a checkout that moved or was edited meanwhile, refuses the restart before anything is stopped.
+
+**What it doesn't do.** It doesn't keep the Mac awake (`worker_service.py run-window` stays its own step until part
+3's assertion), follow a deploy (part 4), or install. It is run in a play window the owner names, as every restart of
+the worker is.
+
+**Not run live.** The script hasn't restarted the worker: that takes a play window. On the Mac it has only read:
+- its host readings, on the real machine: the service not loaded, no worker running, the screen unlocked, the
+  session on the console, and "touched 0 s ago" refused at the idle time;
+- a dry run against the main checkout, which named the commit it would move to and what it would do;
+- a dry run from a worktree on another branch, refused by name.
+
+**Tests.** `tests/unit/scripts/test_restart_studio_worker.py`, entered at the script's `main` over a real git checkout
+with an origin behind it, and a stand-in for the Mac:
+- the whole restart: the drain is asked while the checkout is still at the old commit, the worker is started at the
+  new one with the commit stated, the env file's settings, the service's search path and no variable of the shell,
+  an untracked file is left alone, and the start is recorded;
+- nineteen refusals that change nothing, each by name;
+- the wait for the Mac; a worker or a checkout that changed during it;
+- a worker that outlasts its drain or its stop; one that exits at its start; one that doesn't register, and an
+  earlier worker's status still in the file;
+- a dependency change once the environment is said installed; a checkout already at the commit; a dry run;
+- which processes in `ps`'s output are this user's workers.
+
+Twenty-seven bugs were put back one at a time, and each was caught. Two defects were found by the tests before any
+of that: a status file path read as a path when the setting is text, and a changed file's name printed without its
+first letter.
+
+**Who ruled.** The owner: the build of parts 1 to 3 ahead of the cut (2026-12-24). The MacBook lane, under that
+word: the ten items above.
+
+## R5.64 The worker's launcher, on a revision named by hand (#3533's third part, 2026-12-24; R5.62's §2.1, §2.3 and decision 11)
+
+**What this amendment is.** Part 3 of the worker's lifecycle as built: the launcher, its recovery and the window's awake
+assertion. It runs a revision named by hand until the deploy route signs its decisions (part 4). It is built and tested,
+and it isn't installed: installing it loads a service on the Mac, which is part 6 and the owner's word.
+
+**Where it is.**
+- The rules are `src/squadops/remote_execution/launcher.py`. What they do on a Mac is
+  `adapters/remote_execution/launcher_host.py`, behind `LauncherHost`. The composition root is
+  `squadops.remote_execution.launcher_main`.
+- `scripts/dev/worker_launcher.py` has `name <commit>`, `status`, `install` and `uninstall`.
+- Installed, its programs are in `/Library/SquadOps/worker-launcher/<commit>` and its agent is
+  `/Library/LaunchAgents/xyz.backspring.squadops.worker.plist`, all of it root's. What it remembers, and the revisions
+  it prepares, are the user's, in `~/.local/state/squadops/worker-launcher`.
+- The label is the worker's own service's (#3046), so launchd can't run both. Each installer refuses while the other's
+  agent is there, and `squadops doctor` fails when it finds two.
+
+**What it runs.** A *naming* is one full commit and an id of its own. Each naming is decided once: its revision comes to
+serve, or it is refused. Naming the same commit again is a new naming and a new try, as a new decision is in §2.2.
+1. **It prepares the revision while the worker that runs serves on.** It fetches main into a repository of its own. It
+   refuses a commit that isn't on main (`not_on_main`). It exports the commit's files, makes an environment from that
+   commit's `requirements/base.lock` with wheels only, imports what the worker imports, and has that revision read this
+   Mac's settings. A marker written last says it is prepared.
+2. **It waits until the Mac is free,** by the declaration every play is held to: unlocked, the session on the console,
+   and untouched for the window's idle threshold, or for 120 seconds when no window applies. A state it can't read isn't
+   free.
+3. **It drains the worker** (SIGUSR1), waits again until the Mac is free, and starts the prepared revision with the
+   commit in `SQUADOPS_GIT_SHA`.
+4. **The new worker has five minutes to register and have a heartbeat accepted after that,** read from the status file
+   it writes and counted in time the Mac is awake. The registration alone doesn't count. When it exits first, or hasn't
+   by then, it is stopped, its naming is refused as `failed_to_start`, and the revision before it starts at once. A
+   worker told to drain before it was heard keeps the same five minutes.
+
+**What else it does.**
+- **A worker that exits by itself** is started again after 30 seconds, on its own revision, whether or not another
+  revision is waiting for the Mac.
+- **The owner's settings are read again each minute and never written.** A worker that runs on changed settings is
+  drained at once, so a window that was closed isn't played in, and it is started on the new ones when the Mac is free.
+  Settings that can't be read twice running drain it the same way, and nothing starts until they can be read.
+- **The Mac is kept awake exactly while its window is open** (`caffeinate -d -i`, tied to the launcher's process),
+  daily hours included, whether or not a worker runs. A window the worker doesn't apply keeps nothing awake.
+- **A worker the launcher didn't start is waited for and never signalled.**
+- **A failure of the launcher's own work never stops a worker that serves.** A file it can't write is said in its log and
+  written at a later look. A look that fails is followed by the next. Any failure to prepare is a refusal of that naming.
+- **A worker that served and was told to drain is waited for without a bound,** since it may hold a play. `status` says
+  that it is being waited for. A play has its own bound, and a worker that hangs is `offline` at the runtime.
+
+**What reaches the runtime.** Migration 2305.
+- **`outside_window`.** Outside a window its worker applies, the Studio worker's probe reads `offline` with that reason
+  and doesn't ask Studio. It is the reason given even when the last reset failed. A play asked for then is refused with
+  it: "macbook serves … and is offline (last heard from at <time>; macbook reported outside_window)". A window that is
+  undeclared or unreadable changes nothing here.
+- **Outside that window the worker claims nothing.** A play queued before the window closed stays queued, until the
+  window opens or its requester stops waiting. The worker's reading is one heartbeat old at most (15 seconds).
+- **The refused revision.** `refused_revision` in a heartbeat: the commit, `reason`, `step` and `refused_at`. The reasons
+  and steps are closed lists: `not_on_main`; `failed_to_prepare` at `fetch`, `drain_unknown`, `source`, `environment` or
+  `settings`; `failed_to_start` at `exited` or `not_registered`. The session keeps the last one, `GET /api/v1/workers` and
+  `squadops workers show` read it, and the runtime logs each (`remote_worker_refused_revision`).
+- **The launcher holds no credential and calls nothing,** so its worker carries that word. The launcher leaves it in a
+  file it names to the worker (`SQUADOPS_REFUSED_REVISION_FILE`). The worker reads the file before each heartbeat and
+  says it once in each session. A file it can't read is logged and not sent.
+
+**Where it differs from the approved text, or settles what it left open.**
+1. **A revision's source is an export of the commit's files** (`git archive`), where §2.2 says a checkout. No git state
+   can then move under a running worker.
+2. **"With the worker's last lines"** (§2.2's step 4) are kept in the launcher's log on the Mac. The runtime gets the
+   closed reason and step alone. This settles R5.62's item 6: what a process raised can name a path or an app, and the
+   reading's rule is that none does.
+3. **A commit from before a worker drained is refused** (`drain_unknown`; R5.62's merge, `a7210b61e`). SIGUSR1 ends such a
+   worker at once with no word to the runtime, so the launcher could start it and never switch away from it cleanly.
+4. **The revision before starts at once,** without waiting for the Mac to be free. The Mac was free when the switch
+   began, and waiting would leave it with no worker for as long as a person used it.
+5. **`window_ended` isn't built.** R5.62's table gave it to this part. Outside its window the worker stays registered and
+   says `outside_window` (§2.3), so nothing stops because a window ended.
+6. **Settings that change drain the worker.** §2.3 says "a changed window needs no restart". A worker reads its settings
+   once, at its start, so the launcher restarts it and the owner doesn't have to.
+7. **Naming a revision is this user's.** The file that names one is in the user's own directory. It can name only a
+   commit of main, and part 4 replaces it with the signed decision.
+
+**The install, and what it asks.** The owner runs it as themselves. It builds the launcher in their own directory: a copy
+of the interpreter with every library that interpreter took from outside the system copied beside it and signed again,
+its packages from the lock file, and the source of the commit named. Then it asks for the password. Only the system's own
+tools run as root, and none of this repository's code does. The launcher that was there is kept. The new one is loaded
+from its own directory and has 15 minutes for its worker's heartbeat to be accepted. Only then does its agent replace the
+one that starts at login. When it isn't heard, or the install is interrupted, the old one is loaded again and the install
+says so. Going back takes no password, since nobody may be at the terminal by then. The first install on a Mac with
+nothing named yet waits for the launcher's own word instead. **What this leaves open:** the install trusts the account it
+is run from at that moment, since that account builds what root then owns.
+
+An agent in the machine's library starts for every user who logs in. The launcher is told whose it is and ends cleanly
+for anyone else, and launchd starts it again after any other end.
+
+**Deploying it.** The runtime goes first, as for R5.62: a runtime without migration 2305 refuses `outside_window` and
+`refused_revision` (422), and the worker stops. For the same reason the worker goes back before the runtime does.
+
+**Run on the Mac, 2026-12-24,** in a scratch directory with the fixture provider and a runtime's worker routes on the
+loopback. Studio, launchd and the deployed worker weren't touched.
+
+| what was done | what happened |
+|---|---|
+| The launcher built to stand alone, then moved | Built in 29 s, 223 MB. It ran with 891 libraries loaded, none from outside the system and itself |
+| A first revision named (`c3ba6eae2`) | Prepared in 10 s, and it served |
+| A second revision named | Prepared, the first drained, the second started 5 s later and served |
+| A revision whose worker exits at once | `failed_to_start` at `exited`; the one before started in the same step, and the operator's reading showed the refusal |
+| The worker killed | Started again after 30 s. Its new session said the refusal again |
+| A setting changed | The worker was drained and started on the new one |
+| The launcher stopped (SIGTERM) | It ended in 2 s with its worker, whose last heartbeat said `signal` |
+
+**Not run live.** The install itself, launchd, the real worker and Studio, a reboot, a lock and a person at the Mac. Those
+are parts 5 and 6.
+
+**Tests.**
+- `tests/unit/remote_execution/test_worker_launcher.py`: the rules, entered at `Launcher.step` and `Launcher.run` over a
+  host that keeps time: each way a start fails, the waits, the restarts, the settings and the window.
+- `tests/unit/remote_execution/test_launcher_host.py`: the host over a real git repository, real environments and real
+  processes: each step a revision is refused at, a half-written revision, the drain, and the assertion's process.
+- `tests/unit/scripts/test_worker_launcher_command.py`: an install on a scripted Mac and each way it is put back, what
+  runs as root, and what is refused before anything changes.
+- `tests/unit/remote_execution/test_worker_reporting.py`: the wiring, from the file a launcher leaves, through the
+  worker's loop, HTTP, the routes and the registry, to the line `squadops workers show` prints.
+- `registry_contract.py`, over memory and Postgres: a refused revision is kept until another, and a play refused outside
+  the window says so. The Postgres suite reads a later part's reason as stored.
+- Fifty bugs were put back one at a time. Forty-seven were caught at once, and the other three after a test was made
+  stricter: a registration taken for a heartbeat, the way back waiting for a person, and a prepared revision fetched
+  again.
+
+**What an independent review found** (2026-12-24, before the merge: a second reader with the code and no account of it).
+Six defects, each fixed with a test that fails without the fix.
+
+| what it found | what it does now |
+|---|---|
+| A fetch from a server that goes silent wasn't ended at the step's 15 minutes. git leaves the connection to a process of its own, which held the output open, and the launcher's loop could wait on it | The step's output goes to a file, and the process is ended with everything it started |
+| A second interrupt during an install stopped the way back. A shell that closes can send two | The first one starts the way back, and the rest are ignored |
+| A full disk ended the launcher, and with it a worker that might hold a play | The three rules on the launcher's own failures, above |
+| A play queued before the window closed was still claimed outside it | Nothing is claimed outside the window |
+| Time the Mac slept counted against the five minutes, so waking it refused a revision that had time left | The bound counts time awake |
+| A worker told to drain before it was heard had no bound | It keeps the five minutes |
+
+**Who ruled.** The owner: the build of parts 1 to 3 ahead of the cut (2026-12-24). The MacBook lane, under that word: the
+seven items above.
+
+## R5.65 Studio doesn't start at login, and the rest of the worker's lifecycle leaves 2.11 (2026-12-24; R5.62, R5.64, the 2.11 plan's D7)
+
+**What was ruled.** The owner, in the MacBook lane's session on 2026-12-24: "I just don't want Roblox fired up everytime I
+log into this mac. Testing roblox is a short term patch while we get the game dev capability built out". Then "yes", to
+the lane's question whether to move #3533's three remaining parts out of 2.11, to wait until the game development
+capability is built, and to have the commissioning checks updated to match.
+
+**What changes.**
+- **Parts 4 to 6 of the approved design leave 2.11:** following a deploy's signed decision and refusing Studio work while
+  the revisions differ, the readings on the Mac as it is used, and loading the service. They return when the game
+  development capability is built. R5.62 stays the approved design for them, except for the point below.
+- **A person starts the worker for each window the owner names, and stops it afterwards**
+  (`scripts/dev/restart_studio_worker.py`, R5.63). Nothing on the Mac starts it at login or after a reboot.
+- **The launcher (R5.64) stays built and isn't installed.** Its agent starts at login, as R5.62's design has it. That is
+  what the owner ruled out, so whoever takes these parts up settles it with the owner first.
+
+**The evidence.** The worker's own service (R5.23) was recorded as "installed and not loaded". launchd loads a file in
+`~/Library/LaunchAgents` at the next login when it says `RunAtLoad`, as this one did. The Mac restarted at 12:56 on
+2026-11-16, and at 13:00 the worker had started by itself. A worker resets Studio as it starts, before it registers and
+whatever its window says, so Studio opened too. The service was removed on 2026-12-24 (`worker_service.py uninstall`). Its
+settings are all in the worker's own settings file.
+
+**What whoever takes them up settles, beside the start at login:** a worker that starts outside its window opens Studio
+today. R5.62's design has it register first and reset Studio only once the runtime says that it may take work, which is
+part 4's.
+
+**What stays.** Parts 1 to 3 as built: the worker's reporting, the restart by hand, and the launcher's code. Outside its
+window a worker claims nothing.
+
+**What it costs.** Nothing brings the worker back after its host restarts or after it exits. No rule refuses a play when
+the worker and the runtime are on different commits: `GET /api/v1/workers` shows the worker's commit, and a person
+compares the two.
+
+**Who ruled.** The owner, 2026-12-24, both points.

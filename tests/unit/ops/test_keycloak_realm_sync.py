@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import itertools
 import json
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -16,6 +19,46 @@ _spec = importlib.util.spec_from_file_location(
 sync = importlib.util.module_from_spec(_spec)
 sys.modules["keycloak_realm_sync"] = sync
 _spec.loader.exec_module(sync)
+
+
+class _RealmInPlace:
+    """A live realm that already is what a shipped export declares. Its ids are the names."""
+
+    def __init__(self, export_name: str):
+        export = json.loads((_ROOT / "infra" / "auth" / export_name).read_text())
+        self.realm = export["realm"]
+        self.descriptions = sync.declared_role_descriptions(export)
+        self.roles_of = {
+            f"service-account-{client}": [{"name": role} for role in roles]
+            for client, roles in sync.declared_service_account_roles(export).items()
+        }
+
+    def __call__(self, base_url, token, method, path, body=None):
+        path, _, query = path.removeprefix(f"/admin/realms/{self.realm}").partition("?")
+        if path == "/partialImport":
+            return 200, {"added": 0, "skipped": 9, "overwritten": 0}
+        match path.split("/")[1:]:
+            case ["roles", name]:
+                return 200, {"name": name, "description": self.descriptions.get(name)}
+            case ["clients" | "users"]:
+                name = query.partition("=")[2].partition("&")[0]
+                return 200, [{"id": name}]
+            case ["clients", client, "service-account-user"]:
+                return 200, {"id": f"service-account-{client}"}
+            case ["users", user, "role-mappings", "realm"]:
+                return 200, self.roles_of[user]
+            case []:
+                return 200, {"realm": self.realm}
+        return 404, None
+
+    def but_for(self, other):
+        """``other``'s answers, and this realm's to whatever ``other`` doesn't know."""
+
+        def answering(*call):
+            status, found = other(*call)
+            return self(*call) if status == 404 else (status, found)
+
+        return answering
 
 
 def test_the_payload_carries_the_shipped_sections_and_never_users():
@@ -208,16 +251,9 @@ def test_the_sync_grants_a_live_realms_service_account_its_declared_role(monkeyp
     deploy runs."""
     realm = _ServiceAccountRealm(held=[])
 
-    def answering(base_url, token, method, path, body=None):
-        if method == "GET" and path == "/admin/realms/squadops-dev":
-            return 200, {"realm": "squadops-dev"}
-        if path.endswith("/partialImport"):
-            return 200, {"added": 0, "skipped": 9, "overwritten": 0}
-        return realm(base_url, token, method, path, body)
-
     monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "x")
     monkeypatch.setattr(sync, "admin_token", lambda *a: "t")
-    monkeypatch.setattr(sync, "_request", answering)
+    monkeypatch.setattr(sync, "_request", _RealmInPlace("squadops-realm.json").but_for(realm))
     monkeypatch.setattr(sync, "client_secrets", lambda registry, env: {})
     monkeypatch.setattr(sync, "user_passwords", lambda registry, env: {})
 
@@ -287,18 +323,9 @@ def test_the_sync_brings_each_realm_users_password_to_env(monkeypatch, capsys):
     reaches every synced realm."""
     realm = _UserRealm()
 
-    def answering(base_url, token, method, path, body=None):
-        if method == "GET" and path == "/admin/realms/squadops-dev":
-            return 200, {"realm": "squadops-dev"}
-        if path.endswith("/partialImport"):
-            return 200, {"added": 0, "skipped": 9, "overwritten": 0}
-        if "/clients?" in path or "/service-account-user" in path or "/role-mappings" in path:
-            return 404, None
-        return realm(base_url, token, method, path, body)
-
     monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "x")
     monkeypatch.setattr(sync, "admin_token", lambda *a: "t")
-    monkeypatch.setattr(sync, "_request", answering)
+    monkeypatch.setattr(sync, "_request", _RealmInPlace("squadops-realm.json").but_for(realm))
     monkeypatch.setattr(sync, "holds_password", lambda *a: False)
     monkeypatch.setattr(sync, "client_secrets", lambda registry, env: {})
     monkeypatch.setattr(sync, "read_env", lambda path: {"SQUADOPS_ADMIN_PASSWORD": "deploy-own"})
@@ -335,8 +362,6 @@ class _ScriptedToken:
         self.answers, self.calls, self.now = list(answers), 0, 0.0
 
     def __call__(self, base_url, admin, password):
-        import urllib.error
-
         self.calls += 1
         answer = self.answers.pop(0) if self.answers else self.last
         self.last = answer
@@ -378,7 +403,7 @@ def test_the_sync_waits_out_a_keycloak_that_is_recovering(monkeypatch, capsys, a
 
 @pytest.mark.parametrize(
     ("answers", "calls"),
-    [([401], 1), ([400], 1 + sync.TOKEN_RETRY_SECONDS // 3)],
+    [([401], 1), ([400], 1 + sync.RETRY_SECONDS // 3)],
     ids=["wrong-password-at-once", "still-failing-at-the-deadline"],
 )
 def test_the_sync_fails_when_waiting_cannot_help_or_has_run_out(
@@ -396,6 +421,276 @@ def test_the_sync_fails_when_waiting_cannot_help_or_has_run_out(
 
     assert token.calls == calls
     assert f"admin token failed: HTTP Error {answers[0]}" in capsys.readouterr().err
+
+
+class _RealmBehind:
+    """A live realm that lacks all that the sync brings it, and keeps what is written. Its ids are the
+    names."""
+
+    def __init__(self, export: dict):
+        self.prefix = f"/admin/realms/{export['realm']}"
+        self.descriptions = dict.fromkeys(sync.declared_role_descriptions(export), "an older one")
+        self.secrets: dict[str, str] = {}
+        self.passwords: dict[str, str] = {}
+        self.roles_of: dict[str, set[str]] = {"squadops-admin": set()}
+
+    def holds_password(self, base_url, realm, username, password):
+        return self.passwords.get(username) == password
+
+    def __call__(self, base_url, token, method, path, body=None):
+        path, _, query = path.removeprefix(self.prefix).partition("?")
+        parts = path.split("/")[1:]
+        if method == "GET":
+            return 200, self._read(query.partition("=")[2].partition("&")[0], parts)
+        return self._write(method, parts, body)
+
+    def _read(self, named: str, parts: list[str]):
+        match parts:
+            case []:
+                return {}
+            case ["roles", role]:
+                return {"name": role, "description": self.descriptions[role]}
+            case ["clients"]:
+                return [{"id": named, "clientId": named, "protocolMappers": [{"name": "aud"}]}]
+            case ["clients", client, "service-account-user"]:
+                return {"id": f"service-account-{client}"}
+            case ["clients", client, "client-secret"]:
+                return {"value": self.secrets.get(client)}
+            case ["users"]:
+                return [{"id": named}] if named in self.roles_of else []
+            case ["users", user, "role-mappings", "realm"]:
+                return [{"name": role} for role in self.roles_of.get(user, ())]
+        raise AssertionError(f"the sync read {parts}")
+
+    def _write(self, method: str, parts: list[str], body):
+        match method, *parts:
+            case ["POST", "partialImport"]:
+                return 200, {"added": 0, "skipped": 9, "overwritten": 0}
+            case ["PUT", "roles", role]:
+                self.descriptions[role] = body["description"]
+            case ["PUT", "clients", _] if "protocolMappers" in body:
+                return 500, None  # as 24.0.5 does when it holds one of them twice
+            case ["PUT", "clients", client]:
+                self.secrets[client] = body["secret"]
+            case ["POST", "users"]:
+                self.roles_of[body["username"]] = set()
+            case ["POST", "users", user, "role-mappings", "realm"]:
+                self.roles_of.setdefault(user, set()).update(role["name"] for role in body)
+            case ["PUT", "users", user, "reset-password"]:
+                self.passwords[user] = body["value"]
+            case _:
+                raise AssertionError(f"the sync asked for {method} {parts}")
+        return 204, None
+
+
+class _Failing:
+    """``keycloak``'s answers, but for the request numbered ``at``: it is ``refused`` with a 500,
+    ``dropped`` before it is taken, taken and its answer ``lost``, or answered as done and ``ignored``.
+    ``lasting``: so is each later one like it."""
+
+    def __init__(self, keycloak, at: int = 0, how: str = "", lasting: bool = False):
+        self.keycloak, self.at, self.how, self.lasting = keycloak, at, how, lasting
+        self.asked, self.request, self.now = 0, None, 0.0
+        self.tokens: set[str] = set()
+
+    def __call__(self, base_url, token, method, path, body=None):
+        self.asked += 1
+        self.tokens.add(token)
+        if self.asked == self.at:
+            self.request = (method, path)
+        if self.asked != self.at and not (self.lasting and self.request == (method, path)):
+            return self.keycloak(base_url, token, method, path, body)
+        if self.how in ("refused", "ignored"):
+            return 500 if self.how == "refused" else 204, None
+        if self.how == "lost":
+            self.keycloak(base_url, token, method, path, body)
+        raise ConnectionResetError("reset by peer")
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+_LOCAL = _ROOT / "infra" / "auth" / "squadops-realm-local.json"
+
+
+def _sync_a_realm_behind(monkeypatch, capsys, *failure) -> tuple[int, _Failing, dict]:
+    """The sync's ``main``, as the deploy and a rotation run it: how it ends, and what the realm holds."""
+    realm = _RealmBehind(json.loads(_LOCAL.read_text()))
+    failing, tokens = _Failing(realm, *failure), itertools.count()
+    monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "own-admin-password")
+    monkeypatch.setattr(sync, "admin_token", lambda *a: f"t{next(tokens)}")
+    monkeypatch.setattr(sync, "holds_password", realm.holds_password)
+    monkeypatch.setattr(sync, "_request", failing)
+    monkeypatch.setattr(sync, "_clock", lambda: failing.now)
+    monkeypatch.setattr(sync, "_sleep", failing.sleep)
+    monkeypatch.setattr(
+        sync, "read_env", lambda path: {c["env"]: f"own-{c['env']}" for c in sync.load_registry()}
+    )
+    ends = sync.main([str(_LOCAL)])
+    assert "own-" not in "".join(capsys.readouterr())  # no value is ever printed
+    del realm.prefix
+    return ends, failing, vars(realm)
+
+
+def test_the_sync_brings_a_realm_behind_to_the_export_and_to_env(monkeypatch, capsys):
+    """The control of the two tests below, and every step's wiring at once."""
+    ends, _, held = _sync_a_realm_behind(monkeypatch, capsys)
+
+    assert ends == 0
+    assert held["secrets"] == {
+        "squadops-agent": "own-SQUADOPS_AGENT_CLIENT_SECRET",
+        "squadops-runtime": "own-SQUADOPS_RUNTIME_CLIENT_SECRET",
+        "squadops-worker": "own-SQUADOPS_WORKER_CLIENT_SECRET",
+    }
+    assert held["passwords"] == {
+        "squadops-admin": "own-SQUADOPS_ADMIN_PASSWORD",
+        "squadops-supervisor": "own-SQUADOPS_SUPERVISOR_PASSWORD",
+    }
+    assert held["roles_of"] == {
+        "squadops-admin": set(),  # a person's roles change only on purpose
+        "squadops-supervisor": {"campaign-supervisor"},
+        "service-account-squadops-agent": {"agent"},
+        "service-account-squadops-worker": {"worker"},
+    }
+    assert "an older one" not in held["descriptions"].values()
+
+
+@pytest.mark.parametrize("how", ["refused", "dropped", "lost"])
+def test_a_sync_that_fails_at_one_request_is_taken_again_to_its_end(monkeypatch, capsys, how):
+    """#2426 at every request, where the admin token alone was asked for again. Bugs caught: a deploy
+    that restarts the database under Keycloak read as failed; and the supervisor made, then left
+    without its role for good, because the next pass finds that it exists; and a pass that goes on with
+    the first one's token, which lasts a minute."""
+    _, whole, right = _sync_a_realm_behind(monkeypatch, capsys)
+    assert whole.asked > 40
+    assert whole.tokens == {"t0"}
+
+    wrong = {}
+    for at in range(1, whole.asked + 1):
+        ends, failing, held = _sync_a_realm_behind(monkeypatch, capsys, at, how)
+        # A client's secret that can't be read is written at once, whatever it was.
+        again = how != "refused" or not failing.request[1].endswith("/client-secret")
+        if (ends, held, len(failing.tokens)) != (0, right, 1 + again):
+            wrong[failing.request] = ends
+
+    assert wrong == {}
+
+
+@pytest.mark.parametrize("how", ["refused", "dropped"])
+def test_a_sync_that_keycloak_goes_on_failing_ends_1(monkeypatch, capsys, how):
+    """Bug caught: Keycloak refuses a write, as it does while its database refuses it, and the sync ends
+    0. The deploy then reads as synced while a client's old secret is still the realm's."""
+    _, whole, right = _sync_a_realm_behind(monkeypatch, capsys)
+
+    done = {}
+    for at in range(1, whole.asked + 1):
+        ends, failing, held = _sync_a_realm_behind(monkeypatch, capsys, at, how, True)
+        assert failing.now <= sync.RETRY_SECONDS + 3
+        if ends == 0:
+            done[failing.request[1].rpartition("/")[2]] = held == right
+
+    assert done == ({"client-secret": True} if how == "refused" else {})
+
+
+# --------------------------------------------------------------------------------------------
+# #3770: the administrator's own password, which a rotation changes without Keycloak's kcadm.sh
+# --------------------------------------------------------------------------------------------
+
+
+class _Administrator:
+    """Keycloak's ``master`` realm with its administrator, who signs in with ``held`` alone."""
+
+    def __init__(self, held: str):
+        self.held = held
+
+    def sign_in(self, base_url, admin, password):
+        if (admin, password) != ("admin", self.held):
+            raise urllib.error.HTTPError(base_url, 401, "Unauthorized", None, None)
+        return "t"
+
+    def __call__(self, base_url, token, method, path, body=None):
+        if (method, path) == ("GET", "/admin/realms/master/users?username=admin&exact=true"):
+            return 200, [{"id": "u-1"}]
+        assert (method, path) == ("PUT", "/admin/realms/master/users/u-1/reset-password")
+        assert (body["type"], body["temporary"]) == ("password", False)
+        self.held = body["value"]
+        return 204, None
+
+
+@pytest.mark.parametrize(
+    ("held", "failure", "ends", "said", "holds"),
+    [
+        ("the-old-one", (), 0, "password set from .env", "the-new-one"),
+        ("the-new-one", (), 0, "password already .env's", "the-new-one"),
+        ("another", (), 1, "neither .env's password nor the one on the input", "another"),
+        ("the-old-one", (2, "refused"), 0, "password set from .env", "the-new-one"),
+        ("the-old-one", (2, "lost"), 0, "password already .env's", "the-new-one"),
+        (
+            "the-old-one",
+            (2, "refused", True),
+            1,
+            "setting the password returned 500",
+            "the-old-one",
+        ),
+        ("the-old-one", (2, "dropped", True), 1, "no answer from Keycloak", "the-old-one"),
+        ("the-old-one", (2, "ignored"), 1, "admin token failed", "the-old-one"),
+    ],
+    ids=[
+        "replaced",
+        "run again",
+        "neither signs in",
+        "refused once",
+        "its answer lost",
+        "refused",
+        "no answer",
+        "said to be done",
+    ],
+)
+def test_the_administrators_password_is_replaced_by_env_s(
+    monkeypatch, capsys, held, failure, ends, said, holds
+):
+    """Entered at the sync's ``main`` as the rotation page runs it, the present password on the input.
+    The shell loaded ``.env`` before the rotation, so it exports the old one. Bugs caught: the new
+    one taken from that shell, which reads as already done; a password that Keycloak refused, or that
+    doesn't sign in, read as replaced; the step that can't be taken twice; a value printed."""
+    keycloak = _Administrator(held)
+    failing = _Failing(keycloak, *failure)
+    monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "the-old-one")
+    monkeypatch.setattr(sync, "read_env", lambda path: {"KEYCLOAK_ADMIN_PASSWORD": "the-new-one"})
+    monkeypatch.setattr(sync, "admin_token", keycloak.sign_in)
+    monkeypatch.setattr(sync, "_request", failing)
+    monkeypatch.setattr(sync, "_clock", lambda: failing.now)
+    monkeypatch.setattr(sync, "_sleep", failing.sleep)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("the-old-one\n"))
+
+    assert sync.main(["--replace-admin-password"]) == ends
+
+    printed = "".join(capsys.readouterr())
+    assert said in printed
+    assert [v for v in ("the-old-one", "the-new-one") if v in printed] == []
+    assert keycloak.held == holds
+
+
+def test_with_no_password_in_env_nothing_is_replaced(monkeypatch, capsys):
+    """Bug caught: the administrator given an empty password, or the one that the shell has."""
+    monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "the-old-one")
+    monkeypatch.setattr(sync, "read_env", lambda path: {})
+    monkeypatch.setattr(sys, "stdin", io.StringIO("the-old-one\n"))
+
+    assert sync.main(["--replace-admin-password"]) == 2
+
+    assert "no KEYCLOAK_ADMIN_PASSWORD in .env" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [[], ["--replace-admin-password", "x.json"]], ids=["none", "both"])
+def test_the_sync_is_asked_for_one_thing(argv, capsys):
+    """Bug caught: ``--replace-admin-password`` beside the exports, which would replace the password
+    and leave the realms as they were without a word."""
+    with pytest.raises(SystemExit) as ended:
+        sync.main(argv)
+
+    assert ended.value.code == 2
+    assert "--replace-admin-password alone" in capsys.readouterr().err
 
 
 # --------------------------------------------------------------------------------------------
@@ -443,7 +738,7 @@ def test_a_declared_user_the_realm_lacks_is_created_with_its_roles_and_no_creden
     realm = _RealmLackingAUser()
     monkeypatch.setattr(sync, "_request", realm)
 
-    line = sync.create_missing_user("http://kc", "t", "squadops-local", _supervisor())
+    line = sync.create_missing_user("http://kc", "t", "squadops-local", _supervisor(), set())
 
     assert line.endswith("user created with ['campaign-supervisor']")
     (_, create_path, created), mapping = realm.writes()
@@ -470,7 +765,7 @@ def test_an_existing_user_is_never_changed_and_a_half_made_one_never_left(monkey
     before its role is found, left in the realm with no role the next sync would add."""
     monkeypatch.setattr(sync, "_request", realm)
 
-    line = sync.create_missing_user("http://kc", "t", "squadops-local", _supervisor())
+    line = sync.create_missing_user("http://kc", "t", "squadops-local", _supervisor(), set())
 
     assert said in line
     assert realm.writes() == []
@@ -495,18 +790,9 @@ def test_the_sync_creates_the_supervisor_then_gives_it_the_deploys_password(monk
     created before its password is set, from ``.env``'s value."""
     realm = _RealmLackingAUser()
 
-    def answering(base_url, token, method, path, body=None):
-        if method == "GET" and path == "/admin/realms/squadops-local":
-            return 200, {"realm": "squadops-local"}
-        if path.endswith("/partialImport"):
-            return 200, {"added": 0, "skipped": 9, "overwritten": 0}
-        if "/clients?" in path or "/service-account-user" in path:
-            return 404, None
-        return realm(base_url, token, method, path, body)
-
     monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "x")
     monkeypatch.setattr(sync, "admin_token", lambda *a: "t")
-    monkeypatch.setattr(sync, "_request", answering)
+    monkeypatch.setattr(sync, "_request", _RealmInPlace("squadops-realm-local.json").but_for(realm))
     monkeypatch.setattr(sync, "holds_password", lambda *a: False)
     monkeypatch.setattr(sync, "client_secrets", lambda registry, env: {})
     monkeypatch.setattr(

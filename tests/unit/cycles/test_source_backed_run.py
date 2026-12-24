@@ -70,6 +70,7 @@ from squadops.execution.source_delivery import (
     squad_changes,
 )
 from squadops.llm.models import ChatMessage
+from squadops.ports.sandbox import SandboxUnreachable
 from squadops.projects.baseline import parse_baseline
 from squadops.projects.checkout import CHECKOUT_MANIFEST_TYPE, SOURCE_CHECKOUT
 from squadops.projects.derived_profile import parse_profile
@@ -635,6 +636,21 @@ async def test_a_failed_delivery_reports_its_own_error_when_the_release_fails_to
         await _end_of_plan(executor, cycle, run, vault, {"tally/report.py": report + _SUMMARY_LINE})
 
     assert release.await_count == 2  # before seeding, and at the teardown that failed
+
+
+async def test_a_verified_and_captured_change_stands_when_the_release_fails(world):
+    """#3803. Bug caught: a finished, captured build ended as the squad's failure because its
+    workspace couldn't be cleaned up."""
+    repo, vault, executor, cycle, run = world
+    report = tracked_files(repo.path, repo.second_commit)["tally/report.py"]
+    real = executor._sandbox.release_workspace
+    release = AsyncMock(side_effect=[await real("none"), SandboxUnreachable("sandbox gone")])
+    executor._sandbox.release_workspace = release
+
+    await _end_of_plan(executor, cycle, run, vault, {"tally/report.py": report + _SUMMARY_LINE})
+
+    assert release.await_count == 2
+    assert len(_of_type(vault, SOURCE_PATCH_TYPE)) == 1
 
 
 async def test_a_change_that_breaks_a_passing_check_fails_the_run_once_the_budget_is_spent(

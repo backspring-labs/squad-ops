@@ -1,7 +1,12 @@
 # 2.11 design: held-out evaluation kept apart, and a reviewer's held-out play
 
 **Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, on two acceptance conditions, and its
-protected set approved at design level on 2026-12-22, after the outside review. Revision 8.**
+protected set approved at design level on 2026-12-22, after the outside review. Revision 9.**
+
+- **Revision 9** (2026-12-23) puts §5 in an order that can be run. No approved row changes.
+  - Each step, who does it and what it has to answer are in
+    `docs/plans/verification-sets/2-11-held-out-acceptance-preregistration.md`. The owner adopts it before its first step.
+  - §5's item 7 had no test that sent two requests at once. It has one now, and removing the store's lock fails it.
 
 - **Revision 8** (2026-12-22) records that ruling and what has been done since. No approved row changes.
   - The owner keeps three things as acceptance requirements: the tests of requests that arrive at the same moment, the
@@ -326,7 +331,8 @@ Nothing here is replaced.
   and refuse one that has none, or can't be reached by it. That is shown from another account on the box and from
   another machine (the outside review of #3650, 2026-12-22). It is item 4's first line. **Done on 2026-12-22,** with the
   readings on #3642.
-- **Then items 1 to 6 are read,** with the sweep of items 4 and 5.
+- **Then items 1 to 6 are read,** with the sweep of items 4 and 5. Their steps, in order, are in
+  `docs/plans/verification-sets/2-11-held-out-acceptance-preregistration.md`.
 - **#3642 closes once the first is shown and the sweep is run** (the same review). The separation is accepted only
   after that, which is the owner's condition of 2026-12-21.
 
@@ -348,6 +354,10 @@ Nothing here is replaced.
 | The challenging role | To reach a reviewing route itself; to ask the custodian for a play outside the pre-registered rules; to read an outcome while the Campaign runs |
 | Anyone | To send a scenario that isn't in the approved set; to name a commit the repository doesn't hold |
 
+   The first three rows, the row on a token that holds both kinds of role, and the reviewer's on purging and approving are
+   read live with `scripts/dev/heldout_refusals.py` (2026-12-23), once as each identity. It also keeps what each identity
+   may read, for item 4's search.
+
    **A standalone evaluation is no way round the limits.** Each of these is tried while a set is protected, and refused:
    - the protected set itself, and one of its scenarios in a new set;
    - a copy of one with a character changed, and an unrelated set on the same Project;
@@ -368,7 +378,7 @@ Nothing here is replaced.
 | Artifacts | The vault, the Campaign's package and the records under `var/` |
 | Shared context | The squad's memory, the stored authoring envelopes and prompts, the agents' task log and the model traces |
 | The crew's side | The threads its roles read, and its reviewing role's own context. The operator reads this half |
-| Copies of the database | The newest backup, and a backup taken while the play is queued |
+| Copies of the database | The newest backup, and a backup taken while the play is queued. A database at rest in a Docker volume that nothing running uses is named, not searched, and the search isn't clean until it is gone (#3775) |
 
    - **What must be found:** the evidence store, and nowhere else at rest. A backup taken while a play is queued holds
      its request, and every backup holds the evidence store. Both are found, and are named in the record (below).
@@ -378,9 +388,11 @@ Nothing here is replaced.
      `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8.
    - It reads every place in the table but the operator's own side. It can't read a picture, and names each saved place.
 6. A wiring test enters at the route and asserts the request that reaches the remote-execution port. Another plays an
-   interrupted operation with and without a recorded assertion, and reads one play used and none.
+   interrupted operation with and without a recorded assertion, and reads one play used and none. Both are in
+   `tests/unit/api/test_scenario_play_evaluation_routes.py`.
 7. **Requests that arrive at the same moment** are tried against a real database, and never past a limit: two evaluations
-   of one Project; an approval and an evaluation; and two evaluations that would each use the last allowed play.
+   of one Project; an approval and an evaluation; and two evaluations that would each use the last allowed play. They are
+   in `tests/integration/scenarios/test_held_out_requests_at_the_same_moment.py`.
 
 **What remains at risk, and isn't closed by this design:**
 - **The database's backups hold the evidence,** and a queued play's scenario when one is taken then. They sit on the
@@ -458,8 +470,10 @@ scenario or an assertion (an id, a label, a name, an outcome); 9 are places in t
 - It took three runs, because the eight were read back after each. The first left each scenario's id, and three ids
   described their checks (#3662). The second left words of those three ids in the names the plays were queued under. The
   removal takes both now, and the reading after the third run found nothing left.
-- No copy of the content is kept. The backups that hold it expire as they always do, and restoring one empties the eight
-  again before the runtime starts (`docs/ops/database_restore.md` §5).
+- The backups that hold the content expire as they always do, and restoring one empties the eight again before the
+  runtime starts (`docs/ops/database_restore.md` §5). No other copy is to be kept. The search covered the database and
+  not the rest of the box: on 2026-12-23 a whole copy was found that a rehearsal of 2026-12-16 had left. Its removal is
+  the owner's word (#3775).
 
 **What this sweep doesn't cover:**
 - strings shorter than 14 characters, and numbers;

@@ -82,6 +82,24 @@ def move(
     return CampaignTransition(**values)
 
 
+class LandsFirst:
+    """A campaign registry where ``others`` are applied in the instant before the first write that
+    ``before`` picks: after its caller read the campaign, and before what it wrote arrives."""
+
+    def __init__(self, inner, before, *others: CampaignTransition) -> None:
+        self._inner, self._before, self._others = inner, before, others
+
+    async def transition(self, campaign_id: str, transition: CampaignTransition):
+        if self._others and self._before(transition):
+            others, self._others = self._others, ()
+            for other in others:
+                await self._inner.transition(campaign_id, other)
+        return await self._inner.transition(campaign_id, transition)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
 def cycle_for(intent, *, project_id: str = "group_run"):
     """The cycle an intent describes, with a fresh id per call, as the cycle-create path mints one."""
     import uuid

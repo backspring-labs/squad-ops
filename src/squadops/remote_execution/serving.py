@@ -23,7 +23,10 @@ What it does with each thing that can happen while it holds a claim:
   the worker registers again.
 - **the tool raises:** ``interrupted`` is submitted with what it raised, since it had started.
 - **the worker is stopped:** the operation is stopped and nothing is submitted. The lease runs
-  out, and the operation is queued again while it has an attempt left.
+  out, and the operation is queued again while it has an attempt left. Its process then says so
+  in a last heartbeat (``say_stopping``, R5.62), so the silence that follows reads as a stop.
+- **the worker is asked to drain** (``drain``, R5.62): it finishes the claim it holds, submits
+  it, says in a last heartbeat that it drained, and ``serve`` returns.
 
 **The tool's state is the worker's to know.** After any ending but a returned result the tool
 is reset before it runs again. When the reset fails, the next operation is answered
@@ -34,6 +37,12 @@ the tool can run an operation now, and a tool that is running one can't be asked
 reaching into it. A renewal carries the health as last read between claims, and nothing the
 tool does can hold a renewal back: the lease is the runtime's only sign that the operation is
 still held. The heartbeat between claims still waits on its probe, which holds no lease.
+
+**What the worker says of itself goes with each heartbeat** (R5.62): why its tool isn't simply
+ready, from a closed list, and the calls that got no answer since the runtime last did. The
+gap is kept until a heartbeat that carried it is answered, so a heartbeat that is itself lost
+loses nothing. It says for its launcher, which holds no credential, the revision that the
+launcher last refused (R5.64): once to each session, and again when it is another.
 """
 
 from __future__ import annotations
@@ -55,25 +64,34 @@ from squadops.remote_execution.models import (
 )
 from squadops.remote_execution.workers import (
     Claim,
+    ConnectionGap,
     Enrolment,
     Fence,
     LeaseReading,
+    RefusedRevision,
     RuntimeAnswerUnreadable,
     RuntimeUnreachable,
+    StatusReason,
+    StopReason,
+    ToolHealth,
     UnknownSession,
     WorkerRegistration,
+    WorkerReport,
     WorkerStatus,
 )
 
 if TYPE_CHECKING:
     from squadops.ports.remote_execution import OperationRunnerPort, WorkerApiPort
-    from squadops.runtime.models import RuntimeStatus
 
 logger = logging.getLogger(__name__)
 
 #: How long the worker waits before it asks again: for work when it holds none, and for the
 #: runtime when it can't be reached.
 IDLE_POLL = timedelta(seconds=3)
+
+#: How long a stopping worker waits for the runtime to answer its last heartbeat (R5.62). A
+#: stop is never held longer by a runtime or an identity provider that is slow to answer.
+LAST_HEARTBEAT_SECONDS = 10.0
 
 REASON_CANCELLED = "cancelled while the operation was running"
 
@@ -95,7 +113,16 @@ class Worker:
         idle_poll: timedelta = IDLE_POLL,
         runtime_api_url: str = "",
         report: Callable[[WorkerStatus], None] | None = None,
+        revision: str | None = None,
+        refused_revision: Callable[[], RefusedRevision | None] = lambda: None,
     ) -> None:
+        """``revision`` is the full commit this worker runs from, as whatever started it states
+        it, or ``None`` when it states none (R5.62). The worker registers it and never reads
+        its own checkout for it: a checkout's head says nothing of what its files hold.
+
+        ``refused_revision`` reads the revision its launcher last refused, or ``None`` when it
+        refused none or there is no launcher (R5.64). It is read before each heartbeat, since a
+        launcher refuses a revision while this worker serves."""
         self._api = api
         self._runner = runner
         self._worker_id = worker_id
@@ -110,14 +137,72 @@ class Worker:
         #: The tool's last run ended with a result it returned, so what it left is known (#3185).
         self._returned = False
         #: The tool's health as last read between claims: what a renewal reports (#3185).
-        self._health: RuntimeStatus | None = None
+        self._health: ToolHealth | None = None
+        self._revision = revision
+        #: The last reset of the tool failed, and is tried again at the next claim.
+        self._not_reset = False
+        #: The calls that got no answer since the runtime last answered a heartbeat (R5.62).
+        self._gap: ConnectionGap | None = None
+        #: The launcher's last refused revision, and the one this session has been told of.
+        self._refused_revision = refused_revision
+        self._refused_said: RefusedRevision | None = None
+        #: The session the worker serves as, once it has registered.
+        self._session_id: str | None = None
+        #: Asked to drain: finish the claim held, say so, and stop serving.
+        self._draining = False
         #: Where the worker's own status goes (#3046), and what it is.
         self._report = report
         self._status = WorkerStatus(self._worker_id, runtime_api_url, clock())
 
+    def drain(self) -> None:
+        """Ask the worker to finish the claim it holds, submit it, say it drained and stop
+        serving (R5.62). It takes no new claim from now. Safe to call from a signal handler on
+        the worker's loop."""
+        self._draining = True
+
+    async def say_stopping(self, reason: StopReason) -> None:
+        """The worker's last heartbeat: it is stopping, and why (R5.62). Sent once, and it
+        waits ``LAST_HEARTBEAT_SECONDS`` at most. A runtime that doesn't answer in that time,
+        that can't be reached, or that no longer knows the session, isn't told, and that is
+        logged: the silence that follows then reads as a loss, which is what the runtime saw.
+        A runtime that refuses the heartbeat raises ``WorkerRefused`` as on any call."""
+        if self._session_id is None:
+            logger.info(
+                "the worker is stopping (%s) and holds no session to say so in", reason.value
+            )
+            return
+        report = WorkerReport(status="offline", gap=self._gap, stopping=reason)
+        try:
+            await asyncio.wait_for(
+                self._api.heartbeat(self._session_id, report), LAST_HEARTBEAT_SECONDS
+            )
+        except TimeoutError:
+            logger.warning(
+                "the runtime wasn't told that the worker is stopping (%s): no answer in %g s",
+                reason.value,
+                LAST_HEARTBEAT_SECONDS,
+            )
+            return
+        except RuntimeUnreachable as e:
+            logger.warning(
+                "the runtime wasn't told that the worker is stopping (%s): %s", reason.value, e
+            )
+            return
+        except UnknownSession:
+            logger.warning(
+                "the runtime wasn't told that the worker is stopping (%s): it has no live "
+                "session %s",
+                reason.value,
+                self._session_id,
+            )
+            return
+        self._gap = None
+        logger.info("the worker told the runtime it is stopping (%s)", reason.value)
+
     async def serve(self) -> None:
-        """Serve until the call is cancelled. ``WorkerRefused`` and ``RuntimeAnswerUnreadable``
-        end it: trying again would change neither.
+        """Serve until the call is cancelled, or until a drain it was asked for is done.
+        ``WorkerRefused`` and ``RuntimeAnswerUnreadable`` end it: trying again would change
+        neither.
 
         The tool is reset first, before the worker registers (#3046): what an earlier process
         left in it is unknown, and a worker whose tool isn't up is offline, so nothing would be
@@ -127,8 +212,12 @@ class Worker:
         await self._reset()
         while True:
             enrolment = await self._enrol()
+            if enrolment is None:
+                logger.info("the worker drained while it had no session")
+                return
             try:
                 await self._serve_session(enrolment)
+                return
             except UnknownSession:
                 logger.warning(
                     "the runtime has no live session %s for worker %s: another process "
@@ -141,14 +230,22 @@ class Worker:
 
     # ------------------------------------------------------------------ a session
 
-    async def _enrol(self) -> Enrolment:
+    async def _enrol(self) -> Enrolment | None:
+        """Register, trying again while the runtime can't be reached. ``None`` when the worker
+        was asked to drain first: it holds nothing, and has no session to say so in."""
+        self._session_id = None
+        self._refused_said = None
         registration = WorkerRegistration(
             worker_id=self._worker_id,
             platform=self._platform,
             tool_versions=dict(await self._runner.tool_versions()),
             operations=tuple(self._runner.serves()),
+            window=self._runner.window(),
+            revision=self._revision,
         )
         while True:
+            if self._draining:
+                return None
             try:
                 enrolment = await self._api.register(registration)
             except RuntimeUnreachable as e:
@@ -157,6 +254,7 @@ class Worker:
                 await self._sleep(self._idle_poll)
                 continue
             now = self._clock()
+            self._session_id = enrolment.session_id
             self._record(session_id=enrolment.session_id, registered_at=now, last_answer_at=now)
             logger.info(
                 "worker %s registered as session %s, serving %s",
@@ -167,16 +265,26 @@ class Worker:
             return enrolment
 
     async def _serve_session(self, enrolment: Enrolment) -> None:
+        """Serve the session until the worker is stopped, or returns once a drain is done."""
         heartbeat_due = self._clock()
         while True:
+            if self._draining:
+                # Between claims: whatever it held is submitted, or was given up.
+                await self.say_stopping(StopReason.DRAINED)
+                return
             claim: Claim | None = None
             try:
                 if self._clock() >= heartbeat_due:
                     self._health = await self._runner.health()
-                    await self._api.heartbeat(enrolment.session_id, self._health)
+                    report = self._report_of(self._health)
+                    await self._api.heartbeat(enrolment.session_id, report)
+                    self._delivered(report)
                     heartbeat_due = self._clock() + enrolment.heartbeat
                     self._record(last_answer_at=self._clock())
-                claim = await self._api.claim(enrolment.session_id)
+                # A play queued before the window closed stays queued: outside it the machine is
+                # its owner's again, whatever the play does (R5.64). One heartbeat late at most.
+                if self._health_held().reason is not StatusReason.OUTSIDE_WINDOW:
+                    claim = await self._api.claim(enrolment.session_id)
             except RuntimeUnreachable as e:
                 logger.warning("worker %s can't reach the runtime: %s", self._worker_id, e)
                 self._unreachable(e)
@@ -256,7 +364,9 @@ class Worker:
             if task.done():
                 return await self._result_of(task, claim.request.dispatch_id), expires
             try:
-                lease = await self._api.renew(enrolment.session_id, self._health_held(), fence)
+                report = self._report_of(self._health_held())
+                lease = await self._api.renew(enrolment.session_id, report, fence)
+                self._delivered(report)
                 self._record(last_answer_at=self._clock())
             except RuntimeUnreachable as e:
                 held.accepted = False
@@ -367,8 +477,50 @@ class Worker:
             dispatch_id=dispatch_id,
         )
 
-    def _unreachable(self, error: Exception) -> None:
-        self._record(last_unreachable_at=self._clock(), last_unreachable=str(error))
+    def _unreachable(self, error: RuntimeUnreachable) -> None:
+        """A call got no answer: on the worker's own status as before, and counted in the gap
+        the next answered heartbeat carries (R5.62)."""
+        now = self._clock()
+        self._gap = ConnectionGap(
+            first_failure_at=self._gap.first_failure_at if self._gap is not None else now,
+            last_failure_at=now,
+            failures=(self._gap.failures if self._gap is not None else 0) + 1,
+            last_error=error.kind.value,
+        )
+        self._record(last_unreachable_at=now, last_unreachable=str(error))
+
+    def _report_of(self, health: ToolHealth) -> WorkerReport:
+        """What a heartbeat says now (R5.62). A reset that failed is the reason whatever the
+        probe read: it is why the next claim may be answered ``not_executed``. Outside its
+        owner's window the worker takes no claim, so that is the reason first (R5.64)."""
+        reason = health.reason
+        if self._not_reset and reason is not StatusReason.OUTSIDE_WINDOW:
+            reason = StatusReason.TOOL_NOT_RESET
+        return WorkerReport(
+            status=health.status,
+            reason=reason,
+            gap=self._gap,
+            refused_revision=self._refused_unsaid(),
+        )
+
+    def _refused_unsaid(self) -> RefusedRevision | None:
+        """The revision this worker's launcher last refused, when this session hasn't been told
+        of it (R5.64). A record that can't be read is logged and isn't sent: a runtime refuses
+        a report it can't read, and a refusal stops the worker."""
+        try:
+            refused = self._refused_revision()
+        except (OSError, ValueError) as e:
+            logger.error("the launcher's refused revision can't be read: %s", e)
+            return None
+        return refused if refused != self._refused_said else None
+
+    def _delivered(self, report: WorkerReport) -> None:
+        """The runtime answered a heartbeat that carried ``report``: its gap and its refused
+        revision are on the runtime's record. A call that failed since is a new gap's first."""
+        if report.gap is not None and report.gap == self._gap:
+            self._gap = None
+        if report.refused_revision is not None:
+            self._refused_said = report.refused_revision
 
     def _record(self, **changes: object) -> None:
         """Update the worker's status and report it. A report that fails is logged, and the
@@ -382,7 +534,7 @@ class Worker:
         except Exception as e:  # noqa: BLE001 - the report is the host's; serving goes on
             logger.error("the worker's status could not be recorded: %s", e)
 
-    def _health_held(self) -> RuntimeStatus:
+    def _health_held(self) -> ToolHealth:
         """The tool's health as read before the claim. A claim is only ever made after a
         heartbeat that read it, so its absence is a defect in this loop and is raised."""
         if self._health is None:
@@ -423,11 +575,13 @@ class Worker:
         except Exception as e:  # noqa: BLE001 - whatever the tool raised is the reason given
             logger.error("the tool could not be reset (%s)", self._unknown_state, exc_info=e)
             failure = f"{type(e).__name__}: {e}"
+            self._not_reset = True
             self._record(tool_ready=False, tool_note=failure)
             return failure
         logger.info("the tool was reset (%s)", self._unknown_state)
         self._unknown_state = None
         self._fresh = True
+        self._not_reset = False
         self._record(tool_ready=True, tool_note="")
         return None
 
@@ -441,6 +595,7 @@ class Worker:
             try:
                 reading = await self._api.submit_result(fence, result)
             except RuntimeUnreachable as e:
+                self._unreachable(e)
                 if self._clock() >= min(expires, give_up_at):
                     logger.error(
                         "the %s result of operation %s attempt %s was not delivered, and "
@@ -454,9 +609,12 @@ class Worker:
                 logger.warning("the result was not delivered, and will be tried again: %s", e)
                 await self._sleep(self._idle_poll)
                 try:
-                    lease = await self._api.renew(enrolment.session_id, self._health_held(), fence)
-                except RuntimeUnreachable:
+                    report = self._report_of(self._health_held())
+                    lease = await self._api.renew(enrolment.session_id, report, fence)
+                except RuntimeUnreachable as again:
+                    self._unreachable(again)
                     continue
+                self._delivered(report)
                 if lease.refusal is not None:
                     logger.error(
                         "the %s result of operation %s attempt %s was not delivered: the "

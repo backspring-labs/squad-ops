@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from squadops.agents import readiness
 from squadops.comms.queue_message import QueueMessage
 from squadops.config.schema import CommsDeliveryConfig
 from squadops.ports.comms.queue import AckPolicy
@@ -24,13 +25,17 @@ from squadops.tasks.models import TaskEnvelope, TaskResult
 class _Attempts(TaskAttemptsPort):
     """A task delivery record in this process (#1977), or one that can't be read (``down``)."""
 
-    def __init__(self, *, down: bool = False) -> None:
+    def __init__(self, *, down: bool = False, back_after: int = 0) -> None:
         self.attempts: dict[str, int] = {}
         self.done: set[str] = set()
         self.down = down
+        #: How many questions meet a Redis that isn't up yet.
+        self.back_after = back_after
+        self.asked = 0
 
     async def completed(self, key: str) -> bool:
-        if self.down:
+        self.asked += 1
+        if self.down or self.asked <= self.back_after:
             raise ConnectionError("redis unreachable")
         return key in self.done
 
@@ -222,6 +227,11 @@ class TestConsumeTasksPushConsumer:
     """`_consume_tasks` registers ONE persistent subscribe() consumer (#323),
     declares the reply queue first (SIP-0094 D9), and tears the consumer down
     on shutdown."""
+
+    @pytest.fixture(autouse=True)
+    def _own_mark(self, tmp_path, monkeypatch):
+        """The heartbeats start with the consuming (#3786), and they mark the container ready."""
+        monkeypatch.setattr(readiness, "READY_FILE", tmp_path / "ready")
 
     def _runner(self):
         from squadops.agents.entrypoint import AgentRunner
@@ -478,10 +488,13 @@ class TestADispatchedTaskIsBoundedByItsAttempts:
         assert attempts.attempts == {}
 
     @pytest.mark.parametrize("redelivered", [True, False], ids=["redelivered", "first-delivery"])
-    async def test_with_no_readable_record_a_redelivery_is_failed_unrun(self, redelivered):
+    async def test_with_no_readable_record_a_redelivery_is_failed_unrun(
+        self, redelivered, monkeypatch
+    ):
         """Redis unreachable. Bug caught: losing the record reopening #1626's crash loop. The
         rule it replaces stands in: a redelivery proves only that a prior delivery was not
         acknowledged, so the task is failed, claiming no more than that; a first delivery runs."""
+        monkeypatch.setattr("squadops.agents.entrypoint._RECORD_WITHIN_SECONDS", 0)
         r = self._runner(_Attempts(down=True))
 
         await r._process_comms_message(self._message(self.PAYLOAD, redelivered=redelivered))
@@ -495,6 +508,35 @@ class TestADispatchedTaskIsBoundedByItsAttempts:
         else:
             r._handle_task_envelope.assert_awaited_once()
             r._queue.publish.assert_not_awaited()
+
+    @pytest.mark.parametrize("ran_before", [False, True], ids=["unfinished", "finished"])
+    async def test_a_redelivery_waits_for_a_redis_that_is_only_restarting(
+        self, ran_before, monkeypatch
+    ):
+        """#3820. A box that comes back starts every container at once, and the tasks its agents had
+        in hand are redelivered, some before Redis is up. Bug caught: such a task failed unrun on
+        its first question, which costs the cycle one of its attempts; a finished one is answered
+        with a failure after its success."""
+        monkeypatch.setattr("squadops.core.absence.ASK_AGAIN_SECONDS", 0)
+        attempts = _Attempts(back_after=3)
+        attempts.done |= {self.TASK} if ran_before else set()
+        r = self._runner(attempts)
+
+        await r._process_comms_message(self._message(self.PAYLOAD, redelivered=True))
+
+        assert r._handle_task_envelope.await_count == (0 if ran_before else 1)
+        assert attempts.attempts == ({} if ran_before else {self.TASK: 1})
+        r._queue.publish.assert_not_awaited()
+
+    async def test_a_first_delivery_runs_at_once_without_its_record(self):
+        """It is never refused for a missing record, so a wait for one would only delay it."""
+        attempts = _Attempts(down=True)
+        r = self._runner(attempts)
+
+        await r._process_comms_message(self._message(self.PAYLOAD, redelivered=False))
+
+        r._handle_task_envelope.assert_awaited_once()
+        assert attempts.asked == 1
 
     async def test_a_task_with_no_id_is_quarantined_and_failed_not_run(self):
         """Nothing to count its attempts under, so it can't be bounded. The failure must not

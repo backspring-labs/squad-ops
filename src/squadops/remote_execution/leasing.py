@@ -17,14 +17,16 @@ The rules:
   worker to see at its next heartbeat. A marked operation whose lease then runs out settles
   as ``interrupted``, whatever attempts it had left: nobody wants it run again (R5.6).
 - **Health is what the worker last reported, while it is being heard from.** A session silent
-  past ``SESSION_SILENT_SECONDS`` reads ``offline``. Busy is the lease, never a health value.
+  past ``SESSION_SILENT_SECONDS`` reads ``offline``, and so does one whose worker said it was
+  stopping (R5.62). Busy is the lease, never a health value.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import replace
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import cast, get_args
 
 from squadops.remote_execution.models import (
@@ -33,13 +35,25 @@ from squadops.remote_execution.models import (
     RemoteOperationResult,
 )
 from squadops.remote_execution.workers import (
+    REFUSAL_STEPS,
+    WINDOW_APPLIED,
+    WINDOW_NOT_APPLIED,
+    ConnectionGap,
     Fence,
     FenceRefusal,
     NoWorker,
     OperationState,
     QueuedOperation,
+    RefusedRevision,
+    RevisionRefusal,
+    StatusReason,
+    StopReason,
+    UnreachableKind,
     WorkerRegistration,
+    WorkerReport,
     WorkerSession,
+    WorkerWindow,
+    is_full_commit,
 )
 from squadops.runtime.models import RuntimeStatus
 
@@ -51,6 +65,11 @@ HEARTBEAT_SECONDS = 15
 SESSION_SILENT_SECONDS = 45
 
 RUNTIME_STATUSES: tuple[str, ...] = get_args(RuntimeStatus)
+#: What a registration's ``window.applied`` may read (R5.62).
+WINDOW_APPLIED_VALUES: tuple[str, ...] = (WINDOW_APPLIED, *WINDOW_NOT_APPLIED)
+#: The longest a window setting may be. Each is a time, daily hours or a number of seconds as
+#: its owner wrote it, and the reading that shows them is no place for anything longer.
+WINDOW_SETTING_MAX = 64
 
 REASON_CANCELLED_UNCLAIMED = "cancelled before a worker claimed it"
 #: A held-out play's stored result, once its evaluation has recorded it (#3535).
@@ -71,10 +90,111 @@ def runtime_status(value: str) -> RuntimeStatus:
     return cast(RuntimeStatus, value)
 
 
+class ReportInvalid(ValueError):
+    """What a heartbeat says beside its status can't be read (R5.62). ``errors`` names every
+    defect, as a registration's refusal does."""
+
+    def __init__(self, errors: Sequence[str]) -> None:
+        super().__init__("; ".join(errors))
+        self.errors = tuple(errors)
+
+
+@dataclass(frozen=True)
+class GapSaid:
+    """A connection gap as a heartbeat words it, before it is read."""
+
+    first_failure_at: datetime
+    last_failure_at: datetime
+    failures: int
+    last_error: str
+
+
+def worker_report(
+    status: RuntimeStatus,
+    *,
+    reason: str | None,
+    stopping: str | None,
+    gap: GapSaid | None,
+    refused_revision: RefusedRevision | None = None,
+) -> WorkerReport:
+    """A heartbeat's report as the registry keeps it, or ``ReportInvalid`` naming every defect
+    (R5.62): a reason, a stop or a gap's kind outside its closed list, a gap's time with no
+    zone, a gap that ends before it starts, or one with no failure in it, and a refused
+    revision that can't be read as one (R5.64). ``status`` is already read
+    (:func:`runtime_status`)."""
+    errors: list[str] = []
+    read_reason = _one_of(StatusReason, "status_reason", reason, errors)
+    read_stop = _one_of(StopReason, "stopping", stopping, errors)
+    read_gap: ConnectionGap | None = None
+    if gap is not None:
+        kind = _one_of(UnreachableKind, "gap.last_error", gap.last_error, errors)
+        if gap.first_failure_at.tzinfo is None or gap.last_failure_at.tzinfo is None:
+            errors.append("gap.first_failure_at and gap.last_failure_at each name a time zone")
+        elif gap.last_failure_at < gap.first_failure_at:
+            errors.append("gap.last_failure_at is before gap.first_failure_at")
+        if gap.failures < 1:
+            errors.append(f"gap.failures is {gap.failures}, and a gap has at least one")
+        if kind is not None and not errors:
+            read_gap = ConnectionGap(
+                gap.first_failure_at, gap.last_failure_at, gap.failures, kind.value
+            )
+    if refused_revision is not None:
+        errors += refused_revision_errors(refused_revision)
+    if errors:
+        raise ReportInvalid(errors)
+    return WorkerReport(
+        status=status,
+        reason=read_reason,
+        gap=read_gap,
+        stopping=read_stop,
+        refused_revision=refused_revision,
+    )
+
+
+def refused_revision_errors(refused: RefusedRevision) -> list[str]:
+    """What is wrong with a refused revision as a launcher words it (R5.64), or ``[]``: a commit
+    that isn't a full id, a reason outside its closed list, a step that isn't one of that
+    reason's, or a time with no zone."""
+    errors: list[str] = []
+    if not is_full_commit(refused.commit):
+        errors.append(
+            f"refused_revision.commit {refused.commit!r} isn't a full commit id: 40 lowercase "
+            "hexadecimal characters"
+        )
+    reason = _one_of(RevisionRefusal, "refused_revision.reason", refused.reason, errors)
+    if reason is not None:
+        steps = REFUSAL_STEPS[reason]
+        if refused.step is None and steps:
+            errors.append(f"refused_revision.step is missing: {reason.value} is at one of {steps}")
+        elif refused.step is not None and refused.step not in steps:
+            errors.append(
+                f"refused_revision.step {refused.step!r} is none of {reason.value}'s: "
+                f"{', '.join(steps) or 'it has none'}"
+            )
+    if refused.refused_at.tzinfo is None:
+        errors.append("refused_revision.refused_at names no time zone")
+    return errors
+
+
+def _one_of[E: StrEnum](
+    vocabulary: type[E], name: str, value: str | None, errors: list[str]
+) -> E | None:
+    """``value`` as a member of the closed list, or ``None`` with the defect added when it is
+    outside it. ``None`` is a heartbeat that didn't say."""
+    if value is None:
+        return None
+    try:
+        return vocabulary(value)
+    except ValueError:
+        known = ", ".join(member.value for member in vocabulary)
+        errors.append(f"{name} {value!r} is none of {known}")
+        return None
+
+
 def registration_errors(registration: WorkerRegistration) -> list[str]:
     """Everything wrong with a registration, or ``[]``. A worker that names nothing it serves,
     or names one operation twice, is refused: it could never be matched, or would be matched
-    ambiguously."""
+    ambiguously. So is one whose window or revision can't be read as what it says (R5.62)."""
     errors: list[str] = []
     if not registration.worker_id.strip():
         errors.append("worker_id is empty")
@@ -93,13 +213,45 @@ def registration_errors(registration: WorkerRegistration) -> list[str]:
     for tool, version in registration.tool_versions.items():
         if not str(tool).strip() or not str(version).strip():
             errors.append(f"a tool version with an empty name or value: {tool!r}: {version!r}")
+    return errors + _window_errors(registration.window) + _revision_errors(registration.revision)
+
+
+def _window_errors(window: WorkerWindow | None) -> list[str]:
+    """What is wrong with a registered window (R5.62). Its settings are as their owner wrote
+    them, so a time that can't be read is no defect here: ``applied`` says so. A value outside
+    ``applied``'s list, and a setting too long to be one, are."""
+    if window is None:
+        return []
+    errors: list[str] = []
+    if window.applied not in WINDOW_APPLIED_VALUES:
+        errors.append(
+            f"window.applied {window.applied!r} is none of {', '.join(WINDOW_APPLIED_VALUES)}"
+        )
+    settings = {
+        "start": window.start,
+        "end": window.end,
+        "daily": window.daily,
+        "idle_threshold_s": window.idle_threshold_s,
+    }
+    for name, written in settings.items():
+        if written is not None and len(written) > WINDOW_SETTING_MAX:
+            errors.append(f"window.{name} is {len(written)} characters, over {WINDOW_SETTING_MAX}")
     return errors
 
 
+def _revision_errors(revision: str | None) -> list[str]:
+    if revision is None or is_full_commit(revision):
+        return []
+    return [
+        f"revision {revision!r} isn't a full commit id: 40 lowercase hexadecimal characters, "
+        "or none at all"
+    ]
+
+
 def health(session: WorkerSession, now: datetime) -> RuntimeStatus:
-    """The session's health now: ``offline`` once it has ended or gone silent, and otherwise
-    what it last reported."""
-    if session.ended_at is not None:
+    """The session's health now: ``offline`` once it has ended, said it was stopping or gone
+    silent, and otherwise what it last reported."""
+    if session.ended_at is not None or session.stopping is not None:
         return "offline"
     if now - session.last_heartbeat_at > timedelta(seconds=SESSION_SILENT_SECONDS):
         return "offline"
@@ -331,9 +483,9 @@ def no_worker_for(
     """Why no registered worker can run ``provider``'s ``operation`` now, or ``None`` when one
     can. The words go into a ``not_executed`` result, so they say which it is: nobody serves
     the operation, none that does holds the ``place`` asked for (#3475), or the workers that do
-    aren't being heard from. With no ``place``, any worker that serves the operation counts.
-    With one, only a worker that registered that place: one that named none is never assumed
-    to hold it."""
+    aren't being heard from, with each one that said it was stopping named as that (R5.62).
+    With no ``place``, any worker that serves the operation counts. With one, only a worker
+    that registered that place: one that named none is never assumed to hold it."""
     serving = [s for s in sessions if s.ended_at is None and s.serves(provider, operation)]
     if not serving:
         return NoWorker(f"no registered worker serves {provider}/{operation}")
@@ -353,8 +505,22 @@ def no_worker_for(
         return None
     unreachable = tuple(sorted({s.worker_id for s in serving}))
     last_heard = max(s.last_heartbeat_at for s in serving)
+    # R5.62: a worker that said it was stopping is named as that, so the result reads as a
+    # stop and never as a connection lost.
+    stopped = "".join(
+        f"; {s.worker_id} said it was stopping: {s.stopping}"
+        for s in sorted(serving, key=lambda s: s.worker_id)
+        if s.stopping is not None
+    )
+    # R5.64: a worker still heard from that reported itself offline says why, so work refused
+    # outside a window reads as that and never as a worker that went away.
+    said = "".join(
+        f"; {s.worker_id} reported {s.status_reason}"
+        for s in sorted(serving, key=lambda s: s.worker_id)
+        if s.status_reason is not None and s.stopping is None
+    )
     return NoWorker(
         f"{', '.join(unreachable)} serves {provider}/{operation} and is offline "
-        f"(last heard from at {last_heard.isoformat(timespec='seconds')})",
+        f"(last heard from at {last_heard.isoformat(timespec='seconds')}{stopped}{said})",
         unreachable=unreachable,
     )

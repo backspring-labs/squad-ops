@@ -15,9 +15,10 @@
 #
 # KEYCLOAK_DB_PASSWORD and LANGFUSE_DB_PASSWORD are those roles' passwords (#2006: they were
 # 'keycloak' and 'langfuse', written here, the same on every deploy). Compose passes both at
-# initdb and the helper on every deploy, and each run sets them, so .env is the truth and a
-# rotation is .env plus a deploy. Without one (CI's database, which needs neither service) the
-# role is created with no password, so it owns its database and cannot sign in.
+# initdb and the helper on every deploy, and each run sets them, so .env is the truth. A new
+# value needs more than a deploy, which starts Keycloak with it before this has set the role:
+# docs/ops/credential_rotation.md has the order. Without one (CI's database, which needs neither
+# service) the role is created with no password, so it owns its database and cannot sign in.
 
 set -e
 
@@ -34,18 +35,18 @@ if [[ -n "${LANGFUSE_DB_PASSWORD:-}" ]]; then
     have_langfuse_password=1
 fi
 
+# psql reads each password from its environment (\getenv). An argument is readable by every account
+# on the host, from outside the container too (#3770).
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
      -v deployment_db="$POSTGRES_DB" \
      -v have_test_password="$have_test_password" \
-     -v test_password="${POSTGRES_TEST_PASSWORD:-}" \
      -v have_keycloak_password="$have_keycloak_password" \
-     -v keycloak_password="${KEYCLOAK_DB_PASSWORD:-}" \
-     -v have_langfuse_password="$have_langfuse_password" \
-     -v langfuse_password="${LANGFUSE_DB_PASSWORD:-}" <<-EOSQL
+     -v have_langfuse_password="$have_langfuse_password" <<-EOSQL
     -- Keycloak database and role (SIP-0062); the password is the deploy's own (#2006).
     SELECT 'CREATE ROLE keycloak LOGIN'
         WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'keycloak')\gexec
     \if :have_keycloak_password
+        \getenv keycloak_password KEYCLOAK_DB_PASSWORD
         SELECT format('ALTER ROLE keycloak PASSWORD %L', :'keycloak_password')\gexec
     \else
         \echo 'KEYCLOAK_DB_PASSWORD not set: the keycloak role has no password here'
@@ -57,6 +58,7 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
     SELECT 'CREATE ROLE langfuse LOGIN'
         WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'langfuse')\gexec
     \if :have_langfuse_password
+        \getenv langfuse_password LANGFUSE_DB_PASSWORD
         SELECT format('ALTER ROLE langfuse PASSWORD %L', :'langfuse_password')\gexec
     \else
         \echo 'LANGFUSE_DB_PASSWORD not set: the langfuse role has no password here'
@@ -74,6 +76,7 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
     REVOKE CONNECT ON DATABASE :"deployment_db" FROM PUBLIC;
 
     \if :have_test_password
+        \getenv test_password POSTGRES_TEST_PASSWORD
         -- The role: create if missing, then set the password every run so .env is the truth.
         SELECT format('CREATE ROLE squadops_test LOGIN PASSWORD %L', :'test_password')
             WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'squadops_test')\gexec

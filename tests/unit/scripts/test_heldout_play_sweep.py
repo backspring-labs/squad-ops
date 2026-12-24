@@ -11,6 +11,7 @@ What bugs would these catch?
 - a short value missed in a layout its store writes, or read into a longer number, or into one that
   has nothing to do with its place;
 - a place that didn't answer, or a play that was never recorded, read as a clean sweep;
+- a copy of the database left in a volume, which the sweep passes over in silence;
 - the evidence store, or a backup's queued play, read as a leak;
 - a file changed since the set was registered, or two files run together, searched for anyway;
 - a command of the reviewer's page that the shell, a host or the script refuses.
@@ -47,7 +48,7 @@ CLEAN = "nothing of the scenario"
 
 #: Answers as the deploy's containers would, from the folder it is given.
 _DOCKER = """#!{python}
-import pathlib, shutil, subprocess, sys
+import pathlib, shutil, subprocess, sys, tempfile
 world, asked = pathlib.Path({world!r}), sys.argv[1:]
 with (world / "asked.txt").open("a") as f:
     f.write(" ".join(asked) + "\\n")
@@ -55,10 +56,24 @@ def answer(path):
     if not path.is_file():
         sys.exit(1)
     shutil.copyfileobj(path.open("rb"), sys.stdout.buffer)
-if asked[0] == "ps":
-    print("\\n".join(p.name for p in (world / "containers").iterdir()))
+if asked[0] == "ps":  # with -a, the stopped ones too
+    folders = ["containers", "mounts"] if asked[1] in ("-a", "-aq", "-qa") else ["containers"]
+    print("\\n".join({{p.name for folder in folders for p in (world / folder).iterdir()}}))
 elif asked[0] == "logs":
     answer(world / "logs" / asked[1])
+elif asked[:3] == ["inspect", "-f", "{{{{.Image}}}}"]:
+    print("sha256:runtime")
+elif asked[0] == "inspect":  # what each container has mounted
+    for name in asked[3:]:
+        mounts = world / "mounts" / name
+        print(mounts.read_text() if mounts.exists() else "")
+elif asked[:2] == ["volume", "ls"]:
+    print("\\n".join(sorted(p.name for p in (world / "volumes").iterdir())))
+elif asked[0] == "run":  # the program itself, over a copy of what was mounted and nothing else
+    with tempfile.TemporaryDirectory() as root:
+        for name in [mount.split(":")[0] for flag, mount in zip(asked, asked[1:]) if flag == "-v"]:
+            shutil.copytree(world / "volumes" / name, pathlib.Path(root) / name)
+        sys.exit(subprocess.run(["sh", "-c", asked[-1].replace("/volumes", root)]).returncode)
 elif "pg_dump" in asked:
     answer(world / "databases" / asked[asked.index("-d") + 1])
 elif "pg_restore" in asked:
@@ -109,6 +124,8 @@ class World:
             self.write(f"databases/{db}", _table("notes", f"1\t{CLEAN}"))
         self.write("databases/squadops", _table("scenario_held_out_plays", *self.evidence()))
         self.write("clone", CLEAN)
+        self.write("volumes/deploy_data/PG_VERSION", "15")
+        self.write("mounts/squadops-runtime-api", "deploy_data ")
         for record in play_sweep.HOST_RECORDS:
             self.write(f"checkout/{record}/a.txt", CLEAN)
         for document in self.documents:
@@ -286,6 +303,7 @@ def test_a_backup_may_hold_the_evidence_and_a_queued_play_and_nothing_else(world
             "the Project's artifacts",
         ),
         ("checkout/var", "host "),
+        ("volumes", "the volumes that nothing running uses"),
     ],
 )
 def test_a_place_that_doesnt_answer_is_named_and_the_sweep_isnt_clean(
@@ -298,6 +316,29 @@ def test_a_place_that_doesnt_answer_is_named_and_the_sweep_isnt_clean(
     report = _report(capsys)
     assert report["found"] == {}
     assert [name for name in report["not_searched"] if name.startswith(place)]
+
+
+def test_a_database_at_rest_in_a_volume_is_named_and_isnt_clean(world, capsys):
+    """#3775: a rehearsal had left a whole copy of the deploy's database, with eight held-out plays
+    in it, and the sweep said that every place was searched. The deploy's own database is in use, so
+    it is neither named nor mounted."""
+    world.write("volumes/left-over/PG_VERSION", "15")
+    world.write("mounts/a-stopped-trial", "left-over ")
+    world.write("volumes/deeper/18/docker/PG_VERSION", "18")
+    world.write("volumes/another-programs/a.txt", CLEAN)
+
+    assert world.sweep() == 1
+
+    report = _report(capsys)
+    assert (report["found"], sorted(report["not_searched"])) == (
+        {},
+        ["volume deeper", "volume left-over"],
+    )
+    [looked] = [line for line in world.asked().splitlines() if line.startswith("run ")]
+    assert sorted(re.findall(r"-v (\S+)", looked)) == [
+        f"{name}:/volumes/{name}:ro" for name in ("another-programs", "deeper", "left-over")
+    ]
+    assert {"--rm", "--network none"} <= set(re.findall(r"--rm|--network \S+", looked))
 
 
 def test_a_play_the_evidence_store_doesnt_hold_makes_the_sweep_say_nothing(world, capsys):
@@ -373,7 +414,8 @@ def test_the_reviewers_page_is_followed_as_it_is_written(tmp_path, world, monkey
     world = World(tmp_path, _scenario("s-1"), _scenario("s-2", said="Quince ledger ninety"))
     page = (_REPO / "docs/ops/HELD_OUT_REVIEW_RUNBOOK.md").read_text(encoding="utf-8")
     section = re.search(r"^## 8\. .*?(?=^## |\Z)", page, re.S | re.M).group()
-    before, backup, after, worker = re.findall(r"^```bash\n(.*?)^```", section, re.S | re.M)
+    blocks = re.findall(r"^```bash\n(.*?)^```", section, re.S | re.M)
+    before, backup, after, _refusals, _answers, worker = blocks  # test_heldout_refusals.py has two
     send, checkout, home = before.splitlines()[0], world.root / "checkout", world.root / "home"
     for name in ("heldout_sweep.py", "heldout_play_sweep.py", "ops/backup_db.sh"):
         _program(checkout / "scripts/dev" / name, (_SCRIPT.parent / name).read_text())

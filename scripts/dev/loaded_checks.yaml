@@ -208,7 +208,7 @@ checks:
       # A source read: re-attaching needs a live registry and executor.
       import inspect
       from squadops.api.campaign_launch import CampaignLaunchService
-      print("queued_successor" in inspect.getsource(CampaignLaunchService.reattach))
+      print("queued_successor" in inspect.getsource(CampaignLaunchService._take_up))
     expect: "True"
   - id: "2029"
     what: a refinement approval's notes are promoted when they are stored

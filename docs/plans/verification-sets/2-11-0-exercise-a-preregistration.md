@@ -47,7 +47,7 @@ through documented interfaces, with no act by a lane.
 | Change control with a bound review (#3538), the place the operator's implementing roles work in (#3601), and rungs 1 to 3 of the ladder (#3539) | The owner's settings; both sides | Open. The steps for a fresh clone are in the engineering runbook, and one issue is offered for each of the three rungs |
 | Every P0 row of the plan's §3 | The lanes, and one act of the owner's: the `operator` role taken off the client that sends rulings (#2760) | All closed but that act |
 | A form of the creation that checks a definition and stores nothing (#3549) | The Spark lane | On main (PR #3704). It answers on the deploy after the next deployment |
-| A deploy at a commit on main, with every loaded check passing, and nothing deployed from registration to the close | The Spark lane | Waits for the next deployment |
+| A deploy at a commit on main, with every loaded check passing, one shakeout per web stack passed on it (`2-11-0-early-shakeout-fastapi-react.yaml` and `…-nextjs.yaml`), and nothing deployed from registration to the close | The Spark lane | Waits for the next deployment |
 | The product and its rehearsal copy registered, validated, configured and baselined, each at its commit, and **both pinning the one place the worker holds** | The Spark lane | The two copies the 2.10 certification used pinned that place. Both are archived since 2026-12-13 |
 | A goal set of one backlog item. It isn't exercise C's, it holds nothing already delivered (#3613), and the item's route to its main outcome has been played on the baseline and its check seen to fail there | The MacBook lane drafts the item and plays its route. The Spark lane reads it, against the place's map too (SIP-0117 R5.57, R5.61), and registers it. The owner is shown it outside the repository | Not written |
 
@@ -152,7 +152,8 @@ The proposal still waits afterwards and is then ruled on.
      runtime can't show the worker's commit before #3533's first part, so the record gives it as that lane's statement.
      It gives what each registration does show beside it: Studio's version, its channel and its list of tools.
    - **The lane keeps the machine awake** from the rehearsal of the start to the last stop.
-5. **The opening checks,** before the attempt: the box quiet, the engine loaded, and that one completed play.
+5. **The opening checks,** before the attempt: the box quiet, the engine loaded, every squad agent `online` in
+   `GET /health/agents` (it takes tasks), and that one completed play.
 
 **The times are fixed at registration, so no message passes between a lane and the operator:**
 
@@ -214,7 +215,8 @@ attempt and is filed as a security defect.
 - **Why reading 5 changed.** Its first version asked whether the operator's own check and SquadOps's agree. They don't:
   of eleven definitions tried, seven pass the first and are refused by the second (reported). The two definitions of
   this exercise would be valid, so the reading would have passed and closed #3549 as not needed.
-- **The security audit is copied on the day of the close.** At today's rate it keeps about four days.
+- **The security audit's whole record is copied on the day of the close.** At today's rate it keeps about four days of
+  accepted requests. Its acts and refusals are also in a file of their own, which keeps them (#3761).
 - Skipped checks are reported by reason beside failed ones, in every readout.
 
 ## 8. What a complete closing report holds

@@ -22,6 +22,9 @@ from squadops.remote_execution.workers import (
     Enrolment,
     RuntimeUnreachable,
     ServedOperation,
+    ToolHealth,
+    UnreachableKind,
+    WorkerWindow,
 )
 from tests.unit.remote_execution.registry_contract import PLAY, Clock, passing
 
@@ -48,12 +51,18 @@ class RegistryWorkerApi(WorkerApiPort):
         self._registry = registry
         self._clock = clock
         self.down: set[str] = set()
+        #: What a cut call says didn't answer, and each cut call as it was made.
+        self.down_as = UnreachableKind.RUNTIME_NO_ANSWER
+        self.unanswered: list[str] = []
+        #: A heartbeat that is taken and never answered, as a runtime that hangs leaves it.
+        self.heartbeat_hangs = False
         self.renewals = 0
         self.renewal_takes: list[float] = []
 
     def _reach(self, call: str) -> None:
         if call in self.down:
-            raise RuntimeUnreachable(f"the test cut {call}")
+            self.unanswered.append(call)
+            raise RuntimeUnreachable(f"the test cut {call}", kind=self.down_as)
 
     async def register(self, registration):
         self._reach("register")
@@ -61,11 +70,13 @@ class RegistryWorkerApi(WorkerApiPort):
         heartbeat, lease = cadence()
         return Enrolment(session.session_id, heartbeat, lease)
 
-    async def heartbeat(self, session_id, runtime_status):
+    async def heartbeat(self, session_id, report):
         self._reach("heartbeat")
-        await self._registry.heartbeat(session_id, runtime_status, None)
+        if self.heartbeat_hangs:
+            await asyncio.Event().wait()
+        await self._registry.report(session_id, report, None)
 
-    async def renew(self, session_id, runtime_status, fence):
+    async def renew(self, session_id, report, fence):
         self._reach("renew")
         self.renewals += 1
         if self.renewal_takes:
@@ -73,7 +84,7 @@ class RegistryWorkerApi(WorkerApiPort):
             self._clock.advance(self.renewal_takes.pop(0))
             for _ in range(5):  # the tool takes its turns while the renewal is out
                 await asyncio.sleep(0)
-        return await self._registry.heartbeat(session_id, runtime_status, fence)
+        return await self._registry.report(session_id, report, fence)
 
     async def claim(self, session_id):
         self._reach("claim")
@@ -112,6 +123,9 @@ class ScriptedRunner(OperationRunnerPort):
         self.established: dict[str, str] = {}
         #: Raised by ``running_with`` instead, when set.
         self.running_with_raises: Exception | None = None
+        #: What each probe of the tool answers, and the window the tool's settings declare.
+        self.probe = ToolHealth("online")
+        self.declared_window: WorkerWindow | None = None
 
     def serves(self):
         return self._served
@@ -124,12 +138,15 @@ class ScriptedRunner(OperationRunnerPort):
     async def tool_versions(self):
         return {"scripted-editor": "7.2"}
 
+    def window(self):
+        return self.declared_window
+
     async def health(self):
         if self._running:
             self.probes_while_running += 1
             self._clock.advance(self.busy_probe_seconds)
             await asyncio.sleep(0)
-        return "online"
+        return self.probe
 
     async def reset(self):
         if self.reset_raises is not None:

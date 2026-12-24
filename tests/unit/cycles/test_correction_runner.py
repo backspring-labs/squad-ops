@@ -1036,6 +1036,38 @@ class TestCorrectionTerminalPaths:
         assert RunStatus.FAILED in terminal_statuses
 
 
+class TestACorrectionWithoutItsModelServer:
+    @pytest.mark.parametrize("step", ["analysis", "decision"])
+    async def test_a_step_nobody_could_take_is_no_decision_to_abort(
+        self, executor, mock_queue, mock_registry, step
+    ):
+        """#3799. A decision step that fails reads as "abort". Bug caught: a correction whose model
+        server stayed away put on record as the squad's decision to end the run."""
+        away = (
+            "FAILED",
+            {
+                "outcome_class": TaskOutcome.BLOCKED,
+                "infrastructure_block": {"reason": "model_server_away", "message": "away"},
+            },
+            "away",
+        )
+        analysis = {"classification": "execution", "analysis_summary": "issue", "role": "data"}
+        failed = {"outcome_class": TaskOutcome.SEMANTIC_FAILURE, "role": "strat"}
+        script = [("FAILED", failed, "bad"), ("SUCCEEDED", analysis, None), away]
+        if step == "analysis":
+            script[1] = away
+        _script_replies(mock_queue.reply_router, script)
+
+        await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        assert mock_queue.publish.call_count == (2 if step == "analysis" else 3)
+        last = mock_registry.update_run_status.call_args_list[-1]
+        assert last.args[1] == RunStatus.FAILED
+        assert "had no model server" in last.kwargs["failure_reason"]
+        _, summary = mock_registry.record_run_loop_summary.await_args.args
+        assert summary.terminal.kind == TerminalKind.INFRASTRUCTURE_FAILED
+
+
 class TestAProposalFailsWithoutCorrection:
     """#2212: an increment's proposal the rails refused after its revision budget is a failed
     proposal run. The live case (the 2.2 cut's tier diagnostic, ``run_526cd42ff8a9``) entered the

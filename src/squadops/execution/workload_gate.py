@@ -58,6 +58,7 @@ from squadops.campaigns.models import (
     ControlOperationRefused,
     CycleKind,
     PlanGate,
+    RefusalReason,
     SubmittedProposal,
 )
 from squadops.campaigns.plan_review_tier import (
@@ -119,6 +120,9 @@ def refusals_so_far(
         *(f"framing attempt {attempt}: {str(e).strip()}" for e in plan_errors if str(e).strip()),
     ]
 
+
+#: How often a proposal is submitted when a pause or a resume keeps landing first (§24fp).
+_SUBMISSIONS = 5
 
 #: The decider of a plan-validation refusal: a re-rolled framing's earlier run carries it (§24bj).
 PLAN_VALIDATION_DECIDER = "system:plan_validation"
@@ -420,7 +424,7 @@ class WorkloadGate:
                     and framing_rerolls < max_framing_rerolls
                 ):
                     framing_rerolls += 1
-                    await self._cycle_registry.cancel_run(current_run_id)
+                    await self._cycle_registry.supersede_run(current_run_id)
                     # #669: the re-roll must revise, not re-dice — thread
                     # what died and why into the new framing's authoring
                     # prompts on the §6.6 forwarding rail. The rail is
@@ -612,7 +616,7 @@ class WorkloadGate:
                         current_run_id,
                     )
                     return step(GateOutcome.STOP, CycleStopReason.REVISION_UNAVAILABLE)
-                await self._cycle_registry.cancel_run(current_run_id)
+                await self._cycle_registry.supersede_run(current_run_id)
                 forwarding_overrides = {
                     **(forwarding_overrides or {}),
                     "campaign_proposal": revised,
@@ -641,7 +645,7 @@ class WorkloadGate:
                 # Cancel FIRST: the positional run↔workload invariant (#257/D14) is
                 # exactly one non-cancelled run per position, and the superseded run
                 # still occupies this one.
-                await self._cycle_registry.cancel_run(current_run_id)
+                await self._cycle_registry.supersede_run(current_run_id)
                 revision_context: dict[str, Any] = {
                     "rejection_reasons": [
                         decision.notes.strip() or "The reviewer returned this design for revision."
@@ -935,9 +939,10 @@ class WorkloadGate:
         """Pin the proposal this run produced at its campaign's increment gate (SIP-0109 §9.2).
 
         The gate then waits for the supervisor's ruling, which binds to exactly this proposal.
-        Keyed by the run, so re-entering the gate after a restart replays the row. A refusal is
-        recorded by the registry and logged here: the gate still waits, and a ruling against a
-        proposal the campaign does not hold is refused as stale.
+        Keyed by the run, so re-entering the gate after a restart replays the row. One that a pause
+        or a resume overtook is made again from the state the campaign was left in (§24fp). Any
+        other refusal is recorded by the registry and logged here: the gate still waits, and a
+        ruling against a proposal the campaign does not hold is refused as stale.
         """
         if not cycle.campaign_id:
             raise ValueError(
@@ -957,21 +962,30 @@ class WorkloadGate:
             # §24ek (#3335): the gaps it declares, each of which the approval accepts by id.
             gaps=gap_ids_from_change_request(document),
         )
-        campaign = await self._campaign_registry.get_campaign(cycle.campaign_id)
-        try:
-            await self._campaign_registry.transition(
-                cycle.campaign_id,
-                submission(campaign.state, proposal, backlog_binding_from_change_request(document)),
+        backlog = backlog_binding_from_change_request(document)
+        refused: ControlOperationRefused | None = None
+        for _ in range(_SUBMISSIONS):
+            log = await self._campaign_registry.control_log(cycle.campaign_id)
+            campaign = await self._campaign_registry.get_campaign(cycle.campaign_id)
+            opening = submission(
+                campaign.state, proposal, backlog, judged_through=log[-1].seq if log else 0
             )
-        except ControlOperationRefused as refused:
-            logger.error(
-                "proposal_submission_refused",
-                extra={
-                    "cycle_id": cycle.cycle_id,
-                    "run_id": run.run_id,
-                    "refusal": str(refused.entry.refusal),
-                },
-            )
+            try:
+                await self._campaign_registry.transition(cycle.campaign_id, opening)
+                return
+            except ControlOperationRefused as e:
+                refused = e
+                if e.entry.refusal is not RefusalReason.STALE_STATE:
+                    break
+        assert refused is not None  # each pass returned or was refused
+        logger.error(
+            "proposal_submission_refused",
+            extra={
+                "cycle_id": cycle.cycle_id,
+                "run_id": run.run_id,
+                "refusal": str(refused.entry.refusal),
+            },
+        )
 
     async def _change_request_document(self, run: Any) -> str:
         """The change request the proposal run stored. A proposal workload that completed

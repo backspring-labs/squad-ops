@@ -17,10 +17,16 @@ import pytest
 
 from adapters.cycles.memory_campaign_registry import MemoryCampaignRegistry
 from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
-from squadops.campaigns.continuation import ContinuationDecision, CycleEnding, PendingAction
+from squadops.campaigns.continuation import (
+    CampaignLimit,
+    ContinuationDecision,
+    CycleEnding,
+    Guard,
+    PendingAction,
+)
 from squadops.campaigns.evidence import CycleRecords, digest, package, serialized, size_bound
 from squadops.campaigns.launch_requests import start_transition
-from squadops.campaigns.models import CampaignState
+from squadops.campaigns.models import CampaignState, ControlOperation
 from squadops.campaigns.progress import (
     EVIDENCE_ARTIFACT_TYPE,
     CampaignProgress,
@@ -385,6 +391,65 @@ async def test_an_escalated_campaign_tells_the_owner_what_to_rule():
     assert "The campaign is escalated (§10 row 9). Resume it naming an action, or abort it." in text
 
 
+_LIMIT = ContinuationDecision(
+    "cyc_1", 5, action=PendingAction.PROPOSE, guard=Guard.PAUSED, paused_by=CampaignLimit.BUDGET
+)
+_LIMIT_ASK = "A limit (budget) holds `propose`. Your resume executes it as recorded."
+_ESCALATED = ContinuationDecision("cyc_1", 9, action=PendingAction.ESCALATE)
+_ESCALATED_ASK = "The campaign is escalated (§10 row 9). Resume it naming an action, or abort it."
+_NOTE = move(None, "k-note", operation=ControlOperation.INSTRUCT, reason="a note")
+_PAUSE = move(CampaignState.PAUSED, "k-pause", operation=ControlOperation.PAUSE)
+_LIFTED = move(CampaignState.ESCALATED, "k-resume", operation=ControlOperation.RESUME)
+
+
+@pytest.mark.parametrize(
+    ("decision", "after", "asked"),
+    [
+        (_LIMIT, [_NOTE], _LIMIT_ASK),
+        (_LIMIT, [_PAUSE], _LIMIT_ASK),
+        (_ESCALATED, [_NOTE], _ESCALATED_ASK),
+        (_ESCALATED, [_PAUSE, _LIFTED], _ESCALATED_ASK),
+    ],
+    ids=["limit-note", "limit-pause-on-top", "escalation-note", "escalation-paused-and-resumed"],
+)
+async def test_what_waits_for_the_owner_is_asked_whatever_was_recorded_after(
+    decision, after, asked
+):
+    """#3815. Bug caught: a note or a pause recorded after the row that waits, and the digest
+    telling the owner that nothing is waiting, or asking about "§10 row None"."""
+    registry = MemoryCampaignRegistry()
+    await registry.create_campaign(
+        campaign(CID), actor="o", actor_role="admin", reason="r", idempotency_key="k"
+    )
+    await registry.transition(CID, move(CampaignState.CALIBRATING, "cal"))
+    await registry.transition(
+        CID,
+        decision_transition(
+            await registry.get_campaign(CID),
+            decision,
+            ending=CycleEnding.ASSESSED,
+            verdict=RunVerdict.BLOCKED_UNVERIFIED,
+            launch=None,
+        ),
+    )
+    for transition in after:
+        await registry.transition(CID, transition)
+
+    text = digest(
+        package(
+            await registry.get_campaign(CID),
+            await registry.control_log(CID),
+            [],
+            [],
+            outcomes=None,
+            interventions=None,
+            assessments=None,
+        )
+    )
+
+    assert asked in text
+
+
 @pytest.mark.parametrize(
     ("detail", "said"),
     [
@@ -568,7 +633,15 @@ def test_a_launch_escalation_asks_for_a_resume_without_an_action(operation, bind
 
     [question] = _questions(
         {"state": CampaignState.ESCALATED, "policy": {}},
-        [{"operation": operation, "outcome": "applied", "binding": binding}],
+        [
+            {
+                "operation": operation,
+                "outcome": "applied",
+                "binding": binding,
+                "prior_state": "building",
+                "next_state": "escalated",
+            }
+        ],
     )
 
     assert question == f"The campaign is escalated: {asked}"
