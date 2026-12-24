@@ -726,7 +726,7 @@ def _questions(campaign: dict, rows: list[dict]) -> list[str]:
         asks.append(_limit_question(waits_on["binding"]))
     if campaign["state"] == CampaignState.AWAITING_RULING:
         asks.append(_awaiting_ruling(campaign, applied))
-    waiting = _plan_gate_waiting(applied)
+    waiting = None if campaign["state"] == CampaignState.PAUSED else _plan_gate_waiting(applied)
     if waiting:
         asks.append(waiting)
     refused = [r for r in rows if r["outcome"] == ControlOutcome.REFUSED]
@@ -737,16 +737,22 @@ def _questions(campaign: dict, rows: list[dict]) -> list[str]:
     return asks
 
 
+#: The rows that lay a pause and lift it: the cycle under it, and the gate it waits at, are as
+#: they were.
+_AROUND_A_PAUSE = frozenset({ControlOperation.PAUSE, ControlOperation.RESUME})
+
+
 def _plan_gate_waiting(applied: list[dict]) -> str | None:
     """A gate after framing still waiting past a ruling bound (#1708): its overdue rows are the
-    campaign's latest word, with nothing that moved the campaign since. Once the gate is answered,
-    the campaign moves on and the ask goes with it."""
+    campaign's latest word, with nothing that moved the campaign since but a pause and its lifting,
+    which change nothing about the gate (#3816). Once the gate is answered, the campaign moves on
+    and the ask goes with it."""
     since: list[dict] = []
     for r in reversed(applied):
         operation = ControlOperation(r["operation"])
         if operation is ControlOperation.RULING_OVERDUE and r["binding"].get("gate"):
             since.append(r)
-        elif not operation.records_only:
+        elif not operation.records_only and operation not in _AROUND_A_PAUSE:
             break
     if not since:
         return None

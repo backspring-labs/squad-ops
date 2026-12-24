@@ -20,6 +20,7 @@ from adapters.noop.ports import NoOpFailurePatternRecall, NoOpProposalEvidence
 from squadops.campaigns.gate import INCREMENT_RULING_GATE
 from squadops.campaigns.models import (
     AcceptedTree,
+    CampaignOutcome,
     CampaignState,
     ControlOperation,
     ProposalBinding,
@@ -32,7 +33,7 @@ from squadops.cycles.models import (
     Run,
     TaskFlowPolicy,
 )
-from tests.unit.campaigns.builders import campaign, move
+from tests.unit.campaigns.builders import LandsFirst, campaign, move
 
 NOW = datetime(2026, 10, 2, 14, 0, tzinfo=UTC)
 CID = "cmp_wire00000001"
@@ -253,6 +254,62 @@ async def test_re_entering_the_gate_after_a_restart_replays_the_submission(execu
 
     submits = [e for e in await campaigns.control_log(CID) if e.operation == "submit"]
     assert len(submits) == 1
+
+
+_PAUSE = move(CampaignState.PAUSED, "k-pause", operation=ControlOperation.PAUSE)
+
+
+@pytest.mark.parametrize(
+    ("before", "lands", "state"),
+    [
+        ((), _PAUSE, CampaignState.PAUSED),
+        (
+            (_PAUSE,),
+            move(CampaignState.AT_PROPOSAL, "k-resume", operation=ControlOperation.RESUME),
+            CampaignState.AWAITING_RULING,
+        ),
+    ],
+    ids=["a-pause", "a-resume"],
+)
+async def test_a_submission_a_pause_or_a_resume_overtook_is_made_from_the_state_it_left(
+    executor, campaigns, before, lands, state
+):
+    """§24fp. The gate reads the campaign and then writes. Bugs caught: the gate opening over a
+    pause that was answered as applied, the owner's too; and a proposal recorded in a pause that was
+    already lifted, which leaves the campaign at ``at_proposal``, where no ruling is taken and
+    nothing moves it again."""
+    for transition in before:
+        await campaigns.transition(CID, transition)
+    executor._campaign_registry = LandsFirst(
+        campaigns, lambda t: t.operation is ControlOperation.SUBMIT, lands
+    )
+
+    await _reach_the_gate(executor, _cycle(CID))
+
+    stored = await campaigns.get_campaign(CID)
+    assert (stored.state, stored.proposal.run_id) == (state, "run_prop")
+
+
+async def test_a_submission_to_a_campaign_that_ended_is_tried_once_and_logged(
+    executor, campaigns, caplog
+):
+    """Bug caught: a refusal that no second try can change retried, one refused row each time."""
+    abort = move(
+        CampaignState.COMPLETED,
+        "k-abort",
+        operation=ControlOperation.ABORT,
+        outcome=CampaignOutcome.ABORTED,
+    )
+    executor._campaign_registry = LandsFirst(
+        campaigns, lambda t: t.operation is ControlOperation.SUBMIT, abort
+    )
+
+    with caplog.at_level("ERROR"):
+        await _reach_the_gate(executor, _cycle(CID))
+
+    submits = [e for e in await campaigns.control_log(CID) if e.operation == "submit"]
+    assert [e.refusal for e in submits] == ["campaign_completed"]
+    assert "proposal_submission_refused" in [r.getMessage() for r in caplog.records]
 
 
 async def test_a_cycle_without_a_campaign_cannot_reach_the_increment_gate(executor):

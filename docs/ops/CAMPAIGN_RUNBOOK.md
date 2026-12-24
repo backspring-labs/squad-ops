@@ -229,6 +229,8 @@ squadops runs gate <project> <cycle_id> <proposal_run_id> progress_increment_rul
   strategy role, which writes the next version.
 - **Reject** (`--reject --classification <class>`) ends the cycle `rejected_at_gate`; it counts toward
   `max_rejected_proposals_in_row`.
+- **A paused campaign takes no ruling.** It is refused (409 `stale_state`), and the proposal waits. Resume the
+  campaign, then send the same ruling.
 - **Never edit the proposal.** The supervisor is not an author (§9.2).
 - **The ruling bound** (`ruling_bound_s`) is the supervisor's, whoever holds the seat, the
   owner or the operator (§24al). Once it passes, a `ruling_overdue` row is recorded and the digest
@@ -343,6 +345,10 @@ squadops campaigns resume <campaign_id> --action propose --expected-state escala
 The actions are `propose`, `abandon_and_propose`, `repair` and `retry`. A paused campaign resumes on
 its held action: no `--action`, and a named one must match.
 
+**After a `launch_refused` or `launch_blocked` row, name no action.** The launch is still pending, and the resume
+tries it again once what refused it is fixed. A named one is refused (422): it would write a second launch. To go
+another way, abort the campaign.
+
 ### A failed or rejected cycle
 The decision is automatic (§10).
 - **Rejected with repairs left:** a repair, row 12. It runs the build alone, from the failed cycle's
@@ -366,7 +372,8 @@ operation.
   `docker logs squadops-<service> > ~/squadops-deploy-logs/<campaign>/<service>.log` for each service.
 
 ### A stuck gate, or a wedged campaign
-- **The brake:** `squadops campaigns pause <id> --reason …`.
+- **The brake:** `squadops campaigns pause <id> --reason …`. Only a resume lifts it. A run that is under way
+  finishes, and what follows it waits.
 - **The end:** `squadops campaigns abort <id> --reason …` is terminal, and it cancels the running
   cycle. Abort only when the campaign cannot continue by its own rules. Shakeout 3 was aborted on
   #1887: a partial accepted tree that no later cycle could converge on.

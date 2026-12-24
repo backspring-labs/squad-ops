@@ -1,4 +1,5 @@
-"""What both campaign registries hold of a pause laid after a resume was judged (SIP-0109 §24fo).
+"""What both campaign registries hold of a move made after an operation was judged (SIP-0109 §24fo,
+§24fp): a pause laid after a resume was, and any other move of the campaign.
 
 The memory suite and the Postgres suite call it: one judges from a list, the other by a query.
 """
@@ -57,3 +58,31 @@ async def a_hold_laid_after_the_judgement_refuses(registry, campaign_id: str) ->
     with pytest.raises(ControlOperationRefused):
         await resume("k-r2", limits - 1)
     assert (await resume("k-r2", limits)).campaign.state is S.CALIBRATING
+
+
+async def a_move_after_the_judgement_refuses(registry, campaign_id: str) -> None:
+    """Bugs caught: a campaign that left a state and came back to it read as one that never moved,
+    so a resume judged on the first escalation is applied to the second; and a note, which moves
+    nothing, read as a move, which refuses a resume for no reason."""
+
+    async def resume(key: str, judged_through: int):
+        return await registry.transition(
+            campaign_id,
+            move(S.RETRYING, key, operation=Op.RESUME, expected_state=S.ESCALATED,
+                 judged_through=judged_through),
+        )  # fmt: skip
+
+    async def escalate(key: str) -> int:
+        return (await registry.transition(campaign_id, move(S.ESCALATED, key))).entry.seq
+
+    await registry.transition(campaign_id, move(S.CALIBRATING, "k-run"))
+    first = await escalate("k-e1")
+    await registry.transition(campaign_id, move(None, "k-note", operation=Op.INSTRUCT, reason="n"))
+    assert (await resume("k-r1", first)).campaign.state is S.RETRYING
+    second = await escalate("k-e2")
+
+    with pytest.raises(ControlOperationRefused) as stale:
+        await resume("k-r2", first)
+
+    assert stale.value.entry.refusal is RefusalReason.STALE_STATE
+    assert (await resume("k-r2", second)).campaign.state is S.RETRYING
