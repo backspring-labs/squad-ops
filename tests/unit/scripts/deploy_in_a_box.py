@@ -164,7 +164,6 @@ def deploy(
     _program(checkout / "scripts/maintainer/upload_prompts_to_langfuse.py", UPLOADER)
     if dotenv:
         (checkout / ".env").write_text(dotenv)
-    (box / "tmp").mkdir()
     _program(box / "bin/docker", DOCKER)
     _program(box / "bin/curl", CURL)
     if prefect_reads is not None:
@@ -186,7 +185,6 @@ def deploy(
             "OLLAMA": "ollama" if ollama else "",
             "RECORD": record,
             "REGISTRY_SAYS": registry_says,
-            "TMPDIR": str(box / "tmp"),
         },
         stdin=subprocess.DEVNULL,
         capture_output=True,

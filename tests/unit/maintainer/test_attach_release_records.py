@@ -423,17 +423,24 @@ def test_a_secret_the_repository_already_carries_is_named_not_refused(
     assert (named in out) is bool(public)
 
 
-def test_only_a_tracked_file_makes_a_value_public(tmp_path):
+def test_only_a_tracked_file_makes_a_value_public(tmp_path, monkeypatch):
     """Bug this catches: the deploy's own untracked ``.env`` counted as "the repository", so every
-    real secret it holds would be skipped as public. Read from a real git repository."""
+    real secret it holds would be skipped as public. Read from a real git repository. Or the value on
+    git's command line, where each release showed every secret to every account on the box (#3770)."""
     repo = tmp_path / "repo"
     _write(repo / "docker-compose.yml", "KC_DB_PASSWORD: provider-word\n")
     _write(repo / ".env", "REAL_SECRET=never-committed-value\n")
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     subprocess.run(["git", "-C", str(repo), "add", "docker-compose.yml"], check=True)
+    started, run = [], subprocess.run
+    monkeypatch.setattr(
+        subprocess, "run", lambda a, **k: started.append(" ".join(a)) or run(a, **k)
+    )
 
     assert attach.tracked_files_with(repo, "provider-word") == ["docker-compose.yml"]
     assert attach.tracked_files_with(repo, "never-committed-value") == []
+    assert len(started) == 2
+    assert "provider-word" not in started[0] and "never-committed-value" not in started[1]
 
 
 @pytest.fixture

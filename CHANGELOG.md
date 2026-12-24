@@ -310,13 +310,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
   the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
   named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
-- **A deploy's secrets are never on a command line** (#3770). Every account on the box can read a running program's
-  arguments, a container's included. Each deploy gave `docker` and `psql` the database passwords of the sign-in server,
-  of LangFuse and of the tests that way, and gave the prompts' uploader LangFuse's secret key. The bootstrap, a
-  release's package builder and four steps of `docs/ops/credential_rotation.md` did the same with theirs. Each value now
-  goes in on the program's input or in its environment, the uploader takes its keys from the environment alone, and a
-  check refuses a script or an operations page that passes one. The prompt sync's log has a name of its own for each
-  deploy, since another account could take the one fixed name in `/tmp` first, and then no sync ran.
+- **No script and no operations page puts a deploy's secret on a command line** (#3770). Every account on the box can read
+  a running program's arguments, a container's included. Each deploy gave `docker` and `psql` the database passwords of
+  the sign-in server, of LangFuse and of the tests that way, and gave the prompts' uploader LangFuse's secret key. Each
+  release looked for every secret in the repository by giving it to `git`. The bootstrap, the release's package builder
+  and four steps of `docs/ops/credential_rotation.md` did the same with theirs. Each value now goes in on the program's
+  input or in its environment, the uploader takes its keys from the environment alone, and a check refuses a shell
+  script or an operations page that passes one. The prompt sync writes its log in the checkout, since another account
+  could take its fixed name in `/tmp` first, and then no sync ran.
 - **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
   names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
   49 returns since then showed none. A later `campaigns classify` still replaces it.

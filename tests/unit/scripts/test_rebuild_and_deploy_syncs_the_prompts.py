@@ -32,12 +32,12 @@ def test_the_uploader_gets_its_keys_and_no_call_shows_the_secret_one(tmp_path):
 
 
 def test_a_refused_sync_fails_the_deploy_and_names_the_file_that_says_why(tmp_path):
-    """Bug caught: the message naming a file that isn't there. Each deploy's log has a name of its own:
-    the one fixed name in /tmp could be made first by another account, and then no sync ran."""
+    """Bug caught: the message naming a file that isn't there. Or the log in /tmp, where another account
+    could take its name first, and then no sync ran."""
     done = deploy(tmp_path, dotenv=DOTENV, registry_says="401 Unauthorized")
 
     assert done.returncode != 0
     (named,) = re.findall(r"Prompt sync FAILED \(see (\S+)\)", done.said)
-    assert Path(named).parent == tmp_path / "tmp"
+    assert Path(named).parent == tmp_path / "checkout"
     assert "401 Unauthorized" in Path(named).read_text()
     assert [call for call in done.calls if call.startswith(RESTART)] == []

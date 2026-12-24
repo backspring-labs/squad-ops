@@ -577,8 +577,8 @@ print(" ".join(sorted(n for n, v in services.items() if (v.get("build") or {}).g
         PROMPT_SYNC_PY="$REPO_ROOT/.venv/bin/python3"
         [ -x "$PROMPT_SYNC_PY" ] || PROMPT_SYNC_PY=python3
         LF_HOSTPORT=""
-        # A name of its own for each deploy: one fixed name in /tmp is anyone's to take first (#3770).
-        PROMPT_SYNC_LOG=$(mktemp "${TMPDIR:-/tmp}/squadops-prompt-sync.XXXXXX")
+        # In the checkout, not /tmp, where another account can take the name first (#3770).
+        PROMPT_SYNC_LOG="$REPO_ROOT/prompt_sync.log"
         if docker compose up -d --wait langfuse > "$PROMPT_SYNC_LOG" 2>&1; then
             LF_HOSTPORT=$(derive_binding "$(docker compose port langfuse 3000 2>/dev/null)") || LF_HOSTPORT=""
         fi
@@ -596,7 +596,6 @@ print(" ".join(sorted(n for n, v in services.items() if (v.get("build") or {}).g
             --host "http://${LF_ADDR}:${LF_PORT}" \
             > "$PROMPT_SYNC_LOG" 2>&1; then
             echo -e "     ${GREEN}✅ Prompt assets synced${NC} ($(grep -c '^  OK' "$PROMPT_SYNC_LOG") assets)"
-            rm -f "$PROMPT_SYNC_LOG"
         else
             echo -e "${RED}  ❌ Prompt sync FAILED (see ${PROMPT_SYNC_LOG})${NC}"
             PROMPT_SYNC_FAILED=1

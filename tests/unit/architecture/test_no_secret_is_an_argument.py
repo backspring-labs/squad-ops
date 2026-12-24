@@ -6,6 +6,9 @@ sign-in server's database password, and with it an account can give itself any r
 
 A secret goes in on the program's input (``val NAME | program``, ``-d @-``, ``--password-from-stdin``) or in
 its environment (``NAME="$SECRET" program``, ``docker exec -e NAME``).
+
+It reads shell, and knows a secret by its name. So it can't see one under another name (``$1``, ``${!name}``),
+one that a Python program gives to the program it starts, or what an image's own start does.
 """
 
 from __future__ import annotations
@@ -19,16 +22,22 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 PAGES = sorted((ROOT / "docs/ops").rglob("*.md"))
-SCRIPTS = sorted(p for folder in ("scripts", "infra") for p in (ROOT / folder).rglob("*.sh"))
+SCRIPTS = sorted(
+    p
+    for folder in ("scripts", "infra", "tests")
+    for p in (ROOT / folder).rglob("*")
+    if p.suffix == ".sh"
+    or (not p.suffix and p.is_file() and re.match(rb"#!.*\b(ba|z)?sh\b", p.read_bytes()[:40]))
+)
 
-#: A name that says it holds a secret. ``PASSWORD_VAR`` holds a name, ``TOKEN_FILE`` a path, and
-#: ``have_password`` a 0 or a 1.
+#: A name that says it holds a secret, or an address with one in it. ``PASSWORD_VAR`` holds a name,
+#: ``TOKEN_FILE`` a path, and ``have_password`` a 0 or a 1.
 _SECRET = (
-    r"\w*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|SALT|password|secret|token)"
-    r"(?!\w*_(?:VAR|FILE|PATH|NAME|URL)\b)\w*"
+    r"(?!have_)\w*(?:PASSWORD|PASSWD|_PASS\b|\bpw\b|SECRET|TOKEN(?!S)|API_?KEY|SALT|DSN"
+    r"|(?:DATABASE|POSTGRES|REDIS|RABBITMQ|AMQP)_URL)(?!\w*_(?:VAR|FILE|PATH|NAME|URL)\b)\w*"
 )
 #: Its value: ``$NAME``, ``${NAME}``, or a command that reads it, as the rotation page's ``val`` does.
-_VALUE = re.compile(rf"\$\{{?(?!have_){_SECRET}|\$\((?:val|grep|cat|sed|awk)\b[^)]*{_SECRET}")
+_VALUE = re.compile(rf"\$\{{?{_SECRET}|\$\([^)]*(?<![$\w{{]){_SECRET}", re.IGNORECASE)
 _LEADS_IN = {"if", "elif", "while", "until", "!", "then", "else", "do", "{", "time"}
 #: What starts no program: the shell's own words, the scripts' functions that print, and
 #: ``sed_in_place``, which gives sed its expression on the input.
@@ -38,55 +47,77 @@ _NO_PROGRAM = set(
 )
 
 
-def _inner(word: str) -> Iterator[str]:
-    """The commands substituted into ``word``, without their ``$(`` and ``)``."""
-    for start in (m.end() for m in re.finditer(r"\$\(", word)):
+def _substituted(line: str) -> tuple[str, list[str]]:
+    """``line`` with a mark for each ``$(...)``, and the commands the marks stand for. The shell reads those
+    apart, whatever quotes and spaces they hold."""
+    inner: list[str] = []
+    while (start := line.find("$(")) >= 0:
         depth = 1
-        for end in range(start, len(word)):
-            depth += {"(": 1, ")": -1}.get(word[end], 0)
+        for end in range(start + 2, len(line)):
+            depth += {"(": 1, ")": -1}.get(line[end], 0)
             if not depth:
-                yield word[start:end]
                 break
+        else:  # it closes on a later line
+            break
+        inner.append(line[start + 2 : end])
+        line = f"{line[:start]}\0{len(inner) - 1}\0{line[end + 1 :]}"
+    return line, inner
 
 
-def _commands(line: str) -> Iterator[list[str]]:
+def _commands(line: str) -> Iterator[tuple[str, list[str]]]:
+    """Each command of ``line``, with what stands before it: nothing, or ``|``, ``&&``, ``(``."""
+    line, inner = _substituted(line)
+    for text in inner:
+        yield from _commands(text)
     lexer = shlex.shlex(line, posix=True, punctuation_chars="|&;()")
     lexer.whitespace_split, lexer.commenters = True, ""
-    command: list[str] = []
+    before, command = "", []
     for word in lexer:
-        for inner in _inner(word):
-            yield from _commands(inner)
         if set(word) <= set("|&;()"):
-            yield command
-            command = []
+            yield before, command
+            before, command = word, []
         else:
-            command.append(word)
-    yield command
+            command.append(re.sub(r"\0(\d+)\0", lambda m: f"$({inner[int(m[1])]})", word))
+    yield before, command
 
 
 def secrets_given_as_arguments(text: str) -> list[str]:
-    """Each command of ``text`` that starts a program with a secret among its arguments."""
+    """Each command of ``text`` that starts a program with a secret among its arguments, and each list of
+    options kept for one (``args+=(-e "NAME=$NAME")``)."""
     found = []
-    for line in re.sub(r"\\\n\s*", " ", text).splitlines():
+    text = re.sub(r"\\\n\s*", " ", re.sub(r"`([^`\n]*)`", r"$(\1)", text))
+    for line in text.splitlines():
         if line.lstrip().startswith("#") or not _VALUE.search(line):
             continue
-        for words in _commands(line):
+        for before, words in _commands(line):
             while words and (words[0] in _LEADS_IN or re.match(r"\w+\+?=", words[0])):
                 words = words[1:]
-            if not words or words[0] in _NO_PROGRAM or words[0].startswith("-"):
+            if not words or words[0] in _NO_PROGRAM:
                 continue
-            given = [w for before, w in zip(words, words[1:], strict=False) if before != "<<<"]
+            if words[0].startswith("-"):
+                if before not in ("", "("):  # a condition's next part: [[ -z "$A" || -z "$B" ]]
+                    continue
+                words = ["", *words]
+            given = [w for ahead, w in zip(words, words[1:], strict=False) if ahead != "<<<"]
             if any(_VALUE.search(w) for w in given):
-                found.append(" ".join(words))
+                found.append(" ".join(words).strip())
     return found
 
 
 def _shell(path: Path) -> str:
-    text = path.read_text()
+    """A script whole. A page's commands: its shell blocks, those with no language named, and what stands
+    in backticks."""
     if path.suffix != ".md":
-        return text
-    blocks = re.findall(r"^```(?:bash|sh|shell)\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
-    return "\n".join(blocks)
+        return path.read_text()
+    lines, block = [], None
+    for line in path.read_text().splitlines():
+        if fence := re.match(r"\s*```(\w*)", line):
+            block = fence[1] if block is None else None
+        elif block is None:
+            lines += re.findall(r"`([^`]+)`", line)
+        elif block in ("", "bash", "sh", "shell"):
+            lines.append(line)
+    return "\n".join(lines)
 
 
 @pytest.mark.parametrize("path", [*SCRIPTS, *PAGES], ids=lambda p: str(p.relative_to(ROOT)))
@@ -105,10 +136,21 @@ def test_a_secret_is_never_an_argument(path):
         'sed -i "s|^KEY=.*|KEY=${LANGFUSE_SECRET_KEY}|" .env',
         'answer=$(curl -s -d "{\\"name\\":\\"x\\",\\"password\\":\\"${LANGFUSE_PASSWORD}\\"}" "$URL")',
         'answer="$(curl -s -H "Authorization: Bearer $TOKEN" "$URL")"',
+        'args+=(-e "${name}=${password}")',
+        '    -e "POSTGRES_PASSWORD=$POSTGRES_PASSWORD"',
+        'psql "$DATABASE_URL" -c "select 1"',
+        'mongo -p "$DB_PASS"',
+        'program --key "${api_key}"',
+        'program --password "$(from_env_or_dotenv POSTGRES_PASSWORD)"',
+        "program --password `cat secrets/db_password.txt`",
+        'program --password "$(<secrets/db_password.txt)"',
+        "docker exec -e TOKEN=$(grep ^SERVICE_TOKEN= .env | cut -d= -f2-) box program",
+        'program --password "$(val "POSTGRES_PASSWORD" "$OLD")"',
     ],
 )
 def test_each_way_it_was_done_is_found(command):
-    """Bug caught: a guard that reads past one of them. The first five shipped."""
+    """Bug caught: a guard that reads past one of them. The first five shipped, and the first release of
+    #3770 wrote the ninth."""
     assert len(secrets_given_as_arguments(command)) == 1
 
 
@@ -123,6 +165,11 @@ def test_each_way_it_was_done_is_found(command):
         'printf "password=%s" "$LANGFUSE_PASSWORD" | curl -s -d @- "$URL"',
         'if [[ -z "$PUBLIC" || -z "$LANGFUSE_SECRET_KEY" ]]; then',
         'program <<< "$PASSWORD"',
+        'if [[ -n "$HOST" &&  -n "$TOKEN" && -n "$PORT" ]]; then',
+        'say "$have_keycloak_password"',
+        'psql -v have_test_password="$have_test_password"',
+        'keycloak_realm_sync.py --password-file "$REPO/secrets/keycloak_admin_password.txt"',
+        'curl -s "$TOKEN_URL"',
     ],
 )
 def test_a_secret_the_shell_keeps_or_pipes_is_allowed(command):

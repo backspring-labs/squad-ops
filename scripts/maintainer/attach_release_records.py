@@ -319,9 +319,12 @@ def known_secrets(main: Path, deploy_pairs: Sequence[tuple[str, str]]) -> list[S
 def tracked_files_with(main: Path, value: str) -> list[str]:
     """The repository's tracked files whose text holds ``value`` (``git grep -F``). A value
     committed there is public already, so the tarball cannot leak it. An untracked file (the
-    deploy's ``.env``) never counts: only what the public repository already carries is public."""
+    deploy's ``.env``) never counts: only what the public repository already carries is public.
+    The value is a secret, so it goes in on git's input: an argument is readable by every account
+    on the box (#3770)."""
     done = subprocess.run(
-        ["git", "-C", str(main), "grep", "-F", "-l", "-z", "-e", value, "--"],
+        ["git", "-C", str(main), "grep", "-F", "-l", "-z", "-f", "-", "--"],
+        input=f"{value}\n",
         capture_output=True,
         text=True,
     )

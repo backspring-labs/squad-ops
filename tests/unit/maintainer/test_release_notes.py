@@ -183,27 +183,32 @@ class TestCycleEvidenceCapture:
         assert got["verified"] == ["a", "b"]
         assert got["unverified"] == ["x"]
 
-    def test_the_request_is_project_scoped_and_authorized(self, monkeypatch):
+    def test_the_request_is_project_scoped_and_authorized(self, tmp_path, monkeypatch):
         """The route is `/api/v1/projects/{project}/cycles/{id}` and the API rejects an
         unauthenticated call — the script used the unscoped path and sent no header, so
-        every capture 404'd before any field mapping mattered."""
+        every capture 404'd before any field mapping mattered. Read at curl itself: the header
+        goes in on its input, never as an argument `ps` shows (#3770)."""
         brp = build_release_package
-
-        seen: dict = {}
-
-        def _fake_run(*args, stdin=None, **kwargs):
-            seen.update(args=args, stdin=stdin)
-            return '{"cycle_outcome": {"verdict": "accepted", "run_count": 1}}'
-
-        monkeypatch.setattr(brp, "run", _fake_run)
+        curl = tmp_path / "curl"
+        curl.write_text(
+            f"""#!/bin/sh
+printf '%s\\n' "$@" > "{tmp_path}/arguments"
+cat > "{tmp_path}/input"
+echo '{{"cycle_outcome": {{"verdict": "accepted", "run_count": 1}}}}'
+"""
+        )
+        curl.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
         monkeypatch.setattr(brp, "_bearer_token", lambda: "tok-123")
-        brp.cycle_evidence(["cyc_1"], "http://api", "proj")
 
-        assert "http://api/api/v1/projects/proj/cycles/cyc_1" in seen["args"]
-        # #3770: the header goes in on curl's input, never as an argument `ps` shows.
-        assert seen["args"][seen["args"].index("-H") + 1] == "@-"
-        assert seen["stdin"] == "Authorization: Bearer tok-123\n"
-        assert not [word for word in seen["args"] if "tok-123" in word]
+        got = brp.cycle_evidence(["cyc_1"], "http://api", "proj")[0]
+
+        assert (got["captured"], got["verdict"]) == (True, "accepted")
+        arguments = (tmp_path / "arguments").read_text().splitlines()
+        assert "http://api/api/v1/projects/proj/cycles/cyc_1" in arguments
+        assert arguments[arguments.index("-H") + 1] == "@-"
+        assert (tmp_path / "input").read_text() == "Authorization: Bearer tok-123\n"
+        assert "tok-123" not in "".join(arguments)
 
     def test_a_missing_token_says_so_in_the_reason(self, monkeypatch):
         """The maintainer needs to know WHICH failure this was — a token that could not be

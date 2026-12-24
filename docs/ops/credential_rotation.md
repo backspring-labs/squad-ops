@@ -11,7 +11,8 @@ the exact commands brought to the owner). Every command below is read before it 
 
 **No command here gives a password to a program as an argument.** Every account on the box can read a
 running program's arguments, a container's included. Each password goes in on the program's input or in
-its environment (#3770).
+its environment (#3770). Langfuse's image doesn't do that: its own start gives a program the address of
+its database, password included. So `LANGFUSE_DB_PASSWORD` can be read whenever that container starts.
 
 Each service learns a credential in its own way, so a new value in `.env` reaches it by a different
 step. The order matters: a database role's password changes before the services that use it
@@ -20,7 +21,7 @@ restart, and the Keycloak admin password changes before the realm sync signs in 
 | credential | how the running service learns the new value |
 |---|---|
 | `POSTGRES_PASSWORD` | `ALTER ROLE squadops` (step 3), then every service recreated (step 8) |
-| `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 3), and **then `docker compose up -d` recreates Keycloak and Langfuse (step 8).** Until that, each goes on with the connections it already has, so nothing looks wrong. Once those end, Langfuse has no database and Keycloak fails at every write. Compose recreates Postgres too, which is given both values, so the database restarts. The runtime API and the workflow server stay up and reconnect by themselves |
+| `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 3), and **then Keycloak and Langfuse are recreated (step 8's second line).** Until that, each goes on with the connections it already has, so nothing looks wrong. Once those end, Langfuse has no database and Keycloak fails at every write. Compose recreates Postgres too, which is given both values, so the database restarts. The runtime API and the workflow server stay up and reconnect by themselves |
 | `POSTGRES_TEST_PASSWORD` | `ensure_test_database.sh` sets the role from `.env` (step 3). Only the integration tests and the doctor read it, each time they run |
 | `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 4) |
 | `REDIS_PASSWORD` | Redis takes it at start, and so does everything that calls it: step 8 recreates Redis first, then the console, the runtime API and the agents. Redis saves its data as it stops |
@@ -135,11 +136,14 @@ val GRAFANA_ADMIN_PASSWORD | docker exec -i squadops-grafana grafana cli admin r
 ## 8. Recreate every service that reads one
 
 ```bash
-docker compose up -d --force-recreate redis prefect-server              # they read theirs at start, and the console asks Redis once, at its own start
-docker compose up -d                                                    # recreates what the new .env changes
-docker compose up -d --force-recreate runtime-api max neo nat bob eve data han joi   # secrets are read at start
+docker compose up -d --force-recreate redis prefect-server              # they read theirs at start
+docker compose up -d postgres rabbitmq squadops-keycloak langfuse grafana   # what the new .env changes
+docker compose up -d --force-recreate runtime-api squadops-console max neo nat bob eve data han joi   # secrets are read at start, and the console asks Redis only then
 docker compose --profile sandbox up -d sandbox-service                  # when the sandbox profile is in use
 ```
+
+**Each line names its services.** A start that names none starts them all. On a deploy that runs on
+TensorFold, that includes Ollama, which is there as the fallback and stopped (`inference_engine.md`).
 
 ## 9. Langfuse (if `LANGFUSE_SALT` was rotated, or its API keys are to be replaced)
 
@@ -151,8 +155,8 @@ After a new salt the old API keys no longer verify. Sign in to the Langfuse UI (
 - then `docker compose up -d --force-recreate runtime-api max neo nat bob eve data han joi` again.
 
 **To replace the API keys alone,** because somebody may have seen the secret one, leave the salt and the user's
-password as they are, and take the last two of these steps. Then delete the old pair in the project's settings. It
-works until it is deleted.
+password as they are. Sign in with the password the user has now, and take the last two of these steps. Then delete
+the old pair in the project's settings. It works until it is deleted.
 
 ## 10. Verify
 

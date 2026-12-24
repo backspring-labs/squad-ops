@@ -26,11 +26,11 @@ PASSWORDS = {
     "KEYCLOAK_DB_PASSWORD": "invented-for-sign-in",
     "LANGFUSE_DB_PASSWORD": "invented-for-traces",
 }
-#: The variable each password has in the SQL.
-READ_AS = {
-    "POSTGRES_TEST_PASSWORD": "test_password",
-    "KEYCLOAK_DB_PASSWORD": "keycloak_password",
-    "LANGFUSE_DB_PASSWORD": "langfuse_password",
+#: The role each one belongs to.
+ROLES = {
+    "POSTGRES_TEST_PASSWORD": "squadops_test",
+    "KEYCLOAK_DB_PASSWORD": "keycloak",
+    "LANGFUSE_DB_PASSWORD": "langfuse",
 }
 
 DOCKER = f"""#!{sys.executable}
@@ -58,7 +58,8 @@ from pathlib import Path
 box = Path(__file__).parents[1]
 with (box / "calls").open("a") as calls:
     calls.write(json.dumps(["psql", *sys.argv[1:]]) + "\\n")
-(box / "psql.json").write_text(json.dumps({{"sql": sys.stdin.read(), "environment": dict(os.environ)}}))
+given = {{"arguments": sys.argv[1:], "environment": dict(os.environ), "sql": sys.stdin.read()}}
+(box / "psql.json").write_text(json.dumps(given))
 """
 
 
@@ -88,12 +89,28 @@ class Box:
     def calls(self) -> list[list[str]]:
         return [json.loads(line) for line in (self.root / "bin/calls").read_text().splitlines()]
 
-    def passwords_in_the_sql(self) -> dict[str, str]:
-        """Each variable that the SQL asks psql to read from its environment, with what it finds."""
-        reached = json.loads((self.root / "bin/psql.json").read_text())
-        asked = re.findall(r"\\getenv (\w+) (\w+)", reached["sql"])
-        assert set(re.findall(r":'(\w+)'", reached["sql"])) == {variable for variable, _ in asked}
-        return {variable: reached["environment"].get(name, "") for variable, name in asked}
+    def passwords_set(self) -> dict[str, set[str | None]]:
+        """Each role with what it is given as its password, the SQL read as psql reads it: line by line,
+        the branch taken alone, and a variable holding nothing until its ``\\getenv``."""
+        psql = json.loads((self.root / "bin/psql.json").read_text())
+        flags = zip(psql["arguments"], psql["arguments"][1:], strict=False)
+        held = dict(word.split("=", 1) for flag, word in flags if flag == "-v")
+        given: dict[str, set[str | None]] = {}
+        taken = [True]
+        for line in psql["sql"].splitlines():
+            words = line.partition("--")[0].split()
+            role = re.search(r"(?:CREATE|ALTER) ROLE (\w+) .*PASSWORD %L', :'(\w+)'", line)
+            if words[:1] == ["\\if"]:
+                taken.append(held[words[1].lstrip(":")] == "1")
+            elif words == ["\\else"]:
+                taken[-1] = not taken[-1]
+            elif words == ["\\endif"]:
+                taken.pop()
+            elif all(taken) and words[:1] == ["\\getenv"]:
+                held[words[1]] = psql["environment"][words[2]]
+            elif all(taken) and words and role:
+                given.setdefault(role[1], set()).add(held.get(role[2]))
+        return given
 
 
 def test_each_role_gets_its_password_and_no_program_has_one_as_an_argument(tmp_path):
@@ -102,7 +119,7 @@ def test_each_role_gets_its_password_and_no_program_has_one_as_an_argument(tmp_p
     done = box.run()
 
     assert done.returncode == 0, done.stderr
-    assert box.passwords_in_the_sql() == {READ_AS[name]: value for name, value in PASSWORDS.items()}
+    assert box.passwords_set() == {ROLES[name]: {value} for name, value in PASSWORDS.items()}
     assert {call[0] for call in box.calls} == {"docker", "psql"}
     on_a_command_line = [c for c in box.calls if any(p in w for p in PASSWORDS.values() for w in c)]
     assert on_a_command_line == []
@@ -117,9 +134,8 @@ def test_a_service_with_no_password_in_the_env_file_keeps_the_one_its_role_has(t
     done = box.run()
 
     assert done.returncode == 0, done.stderr
-    (psql,) = [call for call in box.calls if call[0] == "psql"]
-    assert f"have_{READ_AS[absent]}=0" in psql
-    assert box.passwords_in_the_sql()[READ_AS[absent]] == ""
+    others = {name: value for name, value in PASSWORDS.items() if name != absent}
+    assert box.passwords_set() == {ROLES[name]: {value} for name, value in others.items()}
 
 
 def test_without_the_tests_password_it_stops_and_says_what_writes_it(tmp_path):

@@ -15,9 +15,10 @@
 #
 # KEYCLOAK_DB_PASSWORD and LANGFUSE_DB_PASSWORD are those roles' passwords (#2006: they were
 # 'keycloak' and 'langfuse', written here, the same on every deploy). Compose passes both at
-# initdb and the helper on every deploy, and each run sets them, so .env is the truth and a
-# rotation is .env plus a deploy. Without one (CI's database, which needs neither service) the
-# role is created with no password, so it owns its database and cannot sign in.
+# initdb and the helper on every deploy, and each run sets them, so .env is the truth. A new
+# value needs more than a deploy, which starts Keycloak with it before this has set the role:
+# docs/ops/credential_rotation.md has the order. Without one (CI's database, which needs neither
+# service) the role is created with no password, so it owns its database and cannot sign in.
 
 set -e
 

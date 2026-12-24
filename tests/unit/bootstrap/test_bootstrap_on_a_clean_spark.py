@@ -88,7 +88,7 @@ exec {shutil.which("sed")} "$@"
 """
 #: What reads LangFuse's answers is a line of Python, run for real.
 PYTHON3_READS_JSON = f"""#!/bin/sh
-case "$1 $2" in "-c import sys,json"*) exec {sys.executable} "$@" ;; esac
+case "$1 $2" in "-c import sys,json"*) echo "python3 $*" >> "$MACHINE/log"; exec {sys.executable} "$@" ;; esac
 """
 UPLOADER = """#!/bin/sh
 case "$1" in */upload_prompts_to_langfuse.py)
@@ -219,7 +219,7 @@ def test_langfuse_is_set_up_and_no_program_has_a_secret_as_an_argument(spark):
     sent = (spark.root / "sent").read_text().splitlines()
     assert [x.split(" ")[0] for x in sent if "example-password" in x] == ["signup", "credentials"]
     started = {x.split(" ")[0] for x in spark.log()}
-    assert {"curl", "sed", "python"} <= started
+    assert {"curl", "sed", "python", "python3"} <= started
     assert [x for x in spark.log() if "example-password" in x or "example-secret" in x] == []
 
 
