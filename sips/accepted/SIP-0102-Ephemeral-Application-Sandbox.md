@@ -87,7 +87,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a pinned revision's content, read through the port from the live tree only while it matches its pin (§11i; SIP-0112's E.4.3 capture) | **shipped** | 2.4.0, PR #2461 |
 | a seeded workspace released through the port, the operation journal kept by every removal (§11j) | **shipped** | 2.4.0, PR #2527, issue #2473 |
 | a started tree's client routes read by the scenario runner, with the evaluator image's own Chromium as its entrypoint, for a repository-backed product's acceptance (§11k; SIP-0109 §24co) | **shipped** | 2.5.0, PR #2777 |
-| the service's working folder and its applications' network closed to the host's other accounts (§11l) | **shipped** | 2.11.0, PR #3758, PR #0000 |
+| the service's working folder and its applications' network closed to the host's other accounts (§11l) | **shipped** | 2.11.0, PR #3758, PR #3759 |
 
 **What closes this SIP:** Steps 3, 5, 6, 7 shipped or dropped. Until a clean-room requirement returns, they are unplaced by ruling (§11c, 2026-10-04).
 
