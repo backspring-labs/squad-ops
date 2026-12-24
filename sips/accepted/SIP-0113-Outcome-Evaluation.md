@@ -3146,6 +3146,9 @@ passes through. The three scripts that search for held-out text read a web suite
   folders it is given.
 - **It has to find the play,** in the evidence store by its scenario's digest. Otherwise it exits 1, whatever the rest says.
   A place that didn't answer is named, and that is an exit of 1 too.
+- **A database at rest is named too** (added 2026-12-24, #3775): one in a Docker volume that nothing running uses. A
+  rehearsal had left a whole copy of the deploy's database there, with eight held-out plays in it. It isn't searched,
+  because Postgres stores a longer value compressed. The suites' sweep names it as well.
 - **It prints places and counts, never a match.**
 - **The suites' sweep shares its matcher.** It now reads a file of any size, where it left out one over 50 MB. It names a
   file or a folder it may not read, where it counted a file as skipped and passed over a folder in silence.
