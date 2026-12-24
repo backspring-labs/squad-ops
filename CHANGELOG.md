@@ -338,11 +338,6 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   its finished task again. A send now waits for the connection, for up to a minute each time it is gone. A person's cancel
   doesn't: the notice to an agent that isn't out after two seconds follows by itself. And a send made just after RabbitMQ
   ended a connection no longer leaves a channel open for good.
-- **An agent outlasts a restart of LangFuse and of Redis** (#3819, #3820). After a reboot every container starts at once.
-  An agent whose prompts come from LangFuse refused to start when it asked first, and called the registry stale; now it
-  waits, and says `prompt_registry_away`. A redelivered task was failed without running when Redis gave no answer; now its
-  record is asked for during 30 seconds first. A task's attempt count and its expiry are written in one step, so no count
-  stays in Redis for good.
 - **A cycle waiting at its gate outlasts a restart of Postgres** (#3795). It gave up after 0.15 seconds of trying. With
   Postgres away for a second or more, the gate could still be ruled on, and no run followed until the runtime was
   restarted. What the runtime reads for a cycle in progress now waits until Postgres answers, and the log says `db_away`
@@ -359,6 +354,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   run's change was checked ended the run as the squad's failure, and a Campaign answered with a repair cycle. A cycle's
   request now waits until the service answers, and one cut off is asked again, once. A service that stays away ends the run
   `infrastructure_failed`. A clean-up that fails no longer ends a run whose change was verified and captured.
+- **An agent outlasts a restart of LangFuse and of Redis** (#3819, #3820). After a reboot every container starts at once.
+  An agent whose prompts come from LangFuse refused to start when it asked first, and called the registry stale; now it
+  waits, and says `prompt_registry_away`. A redelivered task was failed without running when Redis gave no answer; now its
+  record is asked for during 30 seconds first. A task's attempt count and its expiry are written in one step, so no count
+  stays in Redis for good.
 - **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
   held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
   a longer value compressed, so the sweep isn't clean until the volume is gone.
