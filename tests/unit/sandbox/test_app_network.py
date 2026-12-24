@@ -65,7 +65,8 @@ def test_the_env_reaches_the_runtime_unit_through_the_services_root(service_env)
 def test_compose_puts_the_service_on_an_internal_network_named_as_it_reads_it():
     """Bug caught: a network compose prefixes with the project's name, so the name the service
     reads matches no network; one with a route out, so an app holding the evaluation secrets can
-    reach the internet; or another service joining it, which can then reach every app."""
+    reach the internet; another service joining it, which can then reach every app; or one the host
+    has an address on, so any account there can open what a held-out play made an app save (#3757)."""
     compose = yaml.safe_load(_COMPOSE.read_text())
     network = compose["networks"]["sandbox-apps"]
     joined = {
@@ -75,6 +76,7 @@ def test_compose_puts_the_service_on_an_internal_network_named_as_it_reads_it():
     }
 
     assert network["internal"] is True
+    assert network["driver_opts"] == {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"}
     assert joined == {"sandbox-service"}
     service_env = compose["services"]["sandbox-service"]["environment"]
     assert service_env["SQUADOPS__SANDBOX__APP_NETWORK"] == network["name"]
