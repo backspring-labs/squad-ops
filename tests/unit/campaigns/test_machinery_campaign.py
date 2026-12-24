@@ -244,9 +244,8 @@ async def _start(world, *, increments: int = 2, **policy_overrides) -> None:
         policy=policy(
             proposal_profile="campaign-increment-source",
             squad_profile="machinery",
-            max_repair_cycles_per_increment=1,
             llm_scripts=_pinned(world.scripts),
-            **policy_overrides,
+            **{"max_repair_cycles_per_increment": 1, **policy_overrides},
         ),
     )
     await world.campaigns.create_campaign(

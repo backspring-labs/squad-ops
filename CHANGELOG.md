@@ -294,6 +294,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
+  held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
+  a longer value compressed, so the sweep isn't clean until the volume is gone.
 - **The unit tests pass for a second account on the same machine, and beside another run.** The executor's tests wrote to
   `/tmp/squadops/runs`, which the first account to run them owns, and 154 of them failed for the next one. Each run has a
   temporary folder of its own now, and leaves nothing outside it. One test used a fixed port, so two runs at the same
@@ -313,7 +316,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   every account, and an evaluated application runs in it, so another account could read what a held-out play made it save.
   The application's network can be reached from the host too. That needs a line in `docker-compose.yml`, and waits.
 - **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
-  the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
+  the skills its squad was given and the map of its place. Both have no `run_id` there, and the cycle's evidence
+  identity stays as it was recorded. And a run the box refused filed its report under a project
   named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
 - **No script and no operations page puts a deploy's secret on a command line** (#3770). Every account on the box can read
   a running program's arguments, a container's included. Each deploy gave `docker` and `psql` the database passwords of
@@ -402,21 +406,24 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
   is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
   unchanged version fails a test that says what to add. `roblox-luau-dev` is raised to 2 and `roblox-studio-qa` to 3,
-  with no change to their text. **Deploy with no Campaign live:** both digests move.
+  with no change to their text. **Deploy with no Campaign live:** both digests move, so a Roblox cycle created before the
+  deploy doesn't go on after it, nor does a failed run of one resume.
 - **A call that waits for one of the engine's lanes gets its answer** (#3695, SIP-0111 §9za). The production engine runs
   two requests at a time, and a third hears nothing until its turn. After two minutes the adapter gave up on it as a
   silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
-  are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
-  longer reads as refused.
+  are waiting, up to the call's own deadline. When that page fails or comes too late, the two minutes count as before. A
+  proposal that ended on a call the engine never answered says so, and no longer reads as refused.
 - **A Next.js request type takes the types its entity declares** (#3727). The frozen `lib/models.ts` typed every request
   field `string`, so `RunCreate.capacity` was text beside a `Run.capacity` and a contract that say a number. FastAPI's
   models had the same fault until #1876. Of 36 delivered apps with such a field, four had a form that posts the number as
-  text, and `next build` now says so.
+  text, and `next build` now says so. An increment on such an app, accepted before this, can't build unless its change
+  covers the form's page. So deploy with no Campaign live.
 - **A Campaign hears that its cycle was cancelled from outside it** (#3568, SIP-0109 §24fg). `squadops cycles cancel` on
   a Campaign's cycle that waited at a gate told the Campaign nothing. It waited there for good, an approval given
   afterwards left it `building` with nothing running, and a rejection launched the next cycle.
   - The Campaign now reads `escalated`, naming who cancelled the cycle and at which run, and only the owner resumes it.
-    A cancel during a run reads the same way, where it read as a failure a delegated supervisor may retry.
+    A cancel during a run reads the same way, where it read as a failure a delegated supervisor may retry. So does the
+    cancel of a repair, after which the Campaign launched the next repair.
   - A cancelled cycle's gate takes no decision.
   - Each cycle records who cancelled it (migration 1055), and its API reading has `cancelled_by`.
   - Deploy with no Campaign live.
