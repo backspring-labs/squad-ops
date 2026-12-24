@@ -133,8 +133,8 @@ class WorkerRegistry:
 
         What the heartbeat says beside its status is the session's from then on (R5.62): its
         reason and its stop as this heartbeat gave them, so one that gives neither clears both;
-        and its gap kept as the last one received, with when, until the next. The session keeps
-        each as the word that was said."""
+        and its gap kept as the last one received, with when, until the next, as the revision
+        its launcher refused is (R5.64). The session keeps each as the word that was said."""
         reported = leasing.runtime_status(report.status)
         gap = report.gap
         reason = report.reason.value if report.reason is not None else None
@@ -162,6 +162,20 @@ class WorkerRegistry:
                         "last_failure_at": gap.last_failure_at.isoformat(),
                         "failures": gap.failures,
                         "last_error": gap.last_error,
+                    },
+                )
+            if report.refused_revision is not None:
+                said = replace(
+                    said,
+                    refused_revision=report.refused_revision,
+                    refused_revision_reported_at=now,
+                )
+                logger.warning(
+                    "remote_worker_refused_revision",
+                    extra={
+                        "worker_id": session.worker_id,
+                        "session_id": session_id,
+                        **report.refused_revision.to_document(),
                     },
                 )
             if stopping is not None:

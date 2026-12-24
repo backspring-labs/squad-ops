@@ -1,7 +1,7 @@
 """Tests for PrefectWorkflowTracker (adapters/cycles/prefect_workflow_tracker.py).
 
 Covers ensure_flow (create + find existing), create_flow_run,
-create_task_run, set_state methods, and graceful degradation.
+create_task_run, set_state methods, and what Prefect refuses.
 
 Uses httpx mock transport to simulate Prefect REST API responses.
 """
@@ -43,7 +43,7 @@ def _mock_response(status_code: int = 200, json_data: dict | list | None = None)
 
 class TestEnsureFlow:
     async def test_creates_flow_when_none_exists(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
+        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={}, timeout=10)
         reporter._client = AsyncMock(spec=httpx.AsyncClient)
 
         # First call: filter returns empty
@@ -70,7 +70,7 @@ class TestEnsureFlow:
         assert "/flows/" in create_call.args[0]
 
     async def test_finds_existing_flow(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
+        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={}, timeout=10)
         reporter._client = AsyncMock(spec=httpx.AsyncClient)
 
         reporter._client.post = AsyncMock(
@@ -83,7 +83,7 @@ class TestEnsureFlow:
         reporter._client.post.assert_called_once()  # Only filter, no create
 
     async def test_returns_cached_flow_id(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
+        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={}, timeout=10)
         reporter._flow_id = "cached-flow-789"
         reporter._client = AsyncMock(spec=httpx.AsyncClient)
 
@@ -95,7 +95,7 @@ class TestEnsureFlow:
 
 class TestCreateFlowRun:
     async def test_creates_flow_run(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
+        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={}, timeout=10)
         reporter._client = AsyncMock(spec=httpx.AsyncClient)
         reporter._client.post = AsyncMock(return_value=_mock_response(201, {"id": "run-abc"}))
 
@@ -126,7 +126,7 @@ class TestCreateFlowRun:
     async def test_the_flow_runs_tags_are_posted(self, tags, sent):
         """#1722. Bug this catches: the adapter accepting tags and dropping them, so every flow
         run reads ``tags: []`` in Prefect as deploy A′'s did."""
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
+        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={}, timeout=10)
         reporter._client = AsyncMock(spec=httpx.AsyncClient)
         reporter._client.post = AsyncMock(return_value=_mock_response(201, {"id": "run-abc"}))
 
@@ -137,7 +137,7 @@ class TestCreateFlowRun:
 
 class TestCreateTaskRun:
     async def test_creates_task_run(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
+        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={}, timeout=10)
         reporter._client = AsyncMock(spec=httpx.AsyncClient)
         reporter._client.post = AsyncMock(return_value=_mock_response(201, {"id": "taskrun-xyz"}))
 
@@ -157,7 +157,7 @@ class TestCreateTaskRun:
 
 class TestSetStateMethods:
     async def test_set_flow_run_state(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
+        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={}, timeout=10)
         reporter._client = AsyncMock(spec=httpx.AsyncClient)
         reporter._client.post = AsyncMock(return_value=_mock_response(200, {"status": "ok"}))
 
@@ -170,7 +170,7 @@ class TestSetStateMethods:
         assert body["state"]["name"] == "Running"
 
     async def test_set_task_run_state(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
+        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={}, timeout=10)
         reporter._client = AsyncMock(spec=httpx.AsyncClient)
         reporter._client.post = AsyncMock(return_value=_mock_response(200, {"status": "ok"}))
 
@@ -182,60 +182,27 @@ class TestSetStateMethods:
         assert body["state"]["type"] == "COMPLETED"
 
 
-class TestGracefulDegradation:
-    """Prefect down -> warning logged, no exception raised."""
+class TestRefused:
+    """Prefect answers and refuses. What an absence does is in ``test_prefect_away_from_a_run.py``."""
 
-    async def test_ensure_flow_handles_connection_error(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
+    @pytest.mark.parametrize("status", [401, 422, 500])
+    async def test_what_was_refused_has_no_id_and_a_state_isnt_asked_again(self, status):
+        """Bug this catches: a made-up id for what Prefect never created, sent back to it with
+        every state and log line."""
+        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={}, timeout=10)
         reporter._client = AsyncMock(spec=httpx.AsyncClient)
-        reporter._client.post = AsyncMock(side_effect=httpx.ConnectError("Connection refused"))
+        reporter._client.post = AsyncMock(return_value=_mock_response(status, {"detail": "x"}))
 
-        # Should not raise
-        flow_id = await reporter.ensure_flow()
-        assert flow_id  # Returns a placeholder
-
-    async def test_create_flow_run_handles_error(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
-        reporter._client = AsyncMock(spec=httpx.AsyncClient)
-        reporter._client.post = AsyncMock(side_effect=httpx.ConnectError("Connection refused"))
-
-        run_id = await reporter.create_flow_run("flow-1", "run-1")
-        assert run_id  # Returns a placeholder
-
-    async def test_create_task_run_handles_error(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
-        reporter._client = AsyncMock(spec=httpx.AsyncClient)
-        reporter._client.post = AsyncMock(side_effect=httpx.ConnectError("Connection refused"))
-
-        task_run_id = await reporter.create_task_run("run-1", "key", "name")
-        assert task_run_id  # Returns a placeholder
-
-    async def test_set_flow_run_state_handles_error(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
-        reporter._client = AsyncMock(spec=httpx.AsyncClient)
-        reporter._client.post = AsyncMock(side_effect=httpx.ConnectError("Connection refused"))
-
-        # Should not raise
+        made = [
+            await reporter.ensure_flow(),
+            await reporter.create_flow_run("flow-1", "run-1"),
+            await reporter.create_task_run("run-1", "key", "name"),
+        ]
         await reporter.set_flow_run_state("run-1", RunStatus.RUNNING)
 
-    async def test_set_task_run_state_handles_error(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
-        reporter._client = AsyncMock(spec=httpx.AsyncClient)
-        reporter._client.post = AsyncMock(side_effect=httpx.ConnectError("Connection refused"))
-
-        # Should not raise
-        await reporter.set_task_run_state("taskrun-1", "FAILED", "Failed")
-
-    async def test_http_500_does_not_raise(self):
-        reporter = PrefectWorkflowTracker(api_url=PREFECT_URL, headers={})
-        reporter._client = AsyncMock(spec=httpx.AsyncClient)
-        reporter._client.post = AsyncMock(
-            return_value=_mock_response(500, {"detail": "Internal Server Error"})
-        )
-
-        # Should not raise — raise_for_status will throw but it's caught
-        flow_id = await reporter.ensure_flow()
-        assert flow_id  # Returns a placeholder
+        assert made == [None, None, None]
+        assert reporter._client.post.await_count == 4
+        assert not reporter._owed
 
 
 class TestTheAdapterOwnsThePrefectVocabulary:
@@ -266,7 +233,7 @@ class TestTheAdapterOwnsThePrefectVocabulary:
         from adapters.cycles.prefect_workflow_tracker import PrefectWorkflowTracker
         from squadops.cycles.models import RunStatus
 
-        tracker = PrefectWorkflowTracker(api_url="http://prefect:4200/api", headers={})
+        tracker = PrefectWorkflowTracker(api_url="http://prefect:4200/api", headers={}, timeout=10)
         resp = MagicMock()
         resp.raise_for_status = MagicMock()
         tracker._client = MagicMock(post=AsyncMock(return_value=resp))

@@ -161,6 +161,10 @@ COMPOSITION_ROOTS: dict[str, str] = {
         "the remote-execution worker's wiring: the runtime API it calls and its provider's "
         "runner (SIP-0117 R5.5)"
     ),
+    "squadops.remote_execution.launcher_main": (
+        "the worker launcher's wiring: its machine's files and processes, and the machine its "
+        "provider's tool takes over (SIP-0117 R5.64)"
+    ),
     "squadops.bootstrap": "the bootstrap package: system composition, the doctor's checks, the secrets provider",
 }
 

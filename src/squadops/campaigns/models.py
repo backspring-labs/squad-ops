@@ -974,6 +974,10 @@ class CampaignTransition:
     #: as repository-backed, and a Campaign with a branch is one whatever it read. ``None`` derives
     #: nothing. Never the caller's content: it is left out of the request's hash.
     repository_backed: bool | None = None
+    #: The last control-log row the caller had read when it judged this operation (§24fo). A move
+    #: after it (``lifecycle.last_move``) refuses the operation as stale, under the registry's
+    #: lock. Never the caller's content: it is left out of the request's hash.
+    judged_through: int | None = None
 
     def __post_init__(self) -> None:
         if self.repository_backed is not None and self.next_state is not CampaignState.COMPLETED:

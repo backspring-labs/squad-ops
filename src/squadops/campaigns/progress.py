@@ -84,6 +84,7 @@ from squadops.campaigns.increment_tree import (
 )
 from squadops.campaigns.launch_requests import CONTINUED_KEYS, bound_launch, increment_launch
 from squadops.campaigns.ledger import STOPPED_FOR_ITEM_KEY
+from squadops.campaigns.lifecycle import holding_row, holds
 from squadops.campaigns.model_use import campaign_model_use
 from squadops.campaigns.models import (
     AcceptedTree,
@@ -99,6 +100,7 @@ from squadops.campaigns.models import (
     LaunchIntentState,
     LaunchRequest,
     PlanGate,
+    RefusalReason,
     StopWhen,
     TransitionResult,
 )
@@ -326,6 +328,7 @@ def decision_transition(
         actor_role=COMPLETION_ROLE,
         reason=f"cycle {decision.cycle_id} ended ({ending}); §10 row {decision.row}",
         idempotency_key=decision_key(decision.cycle_id),
+        expected_state=campaign.state,
         next_state=next_state,
         outcome=outcome,
         target=decision.cycle_id,
@@ -358,6 +361,7 @@ def record_decision_transition(
         reason=f"calibration record {record.record_id} at {record.commit[:12]}; "
         f"§10 row {decision.row}",
         idempotency_key=decision_key(record.record_id),
+        expected_state=CampaignState.CALIBRATING,
         next_state=next_state,
         outcome=outcome,
         target=record.record_id,
@@ -436,22 +440,17 @@ def _heard_now(campaign: Campaign, cycle: Cycle) -> bool:
     return True
 
 
-def _pausing_row(log: list) -> ControlLogEntry | None:
-    """The latest applied row that moved the campaign into ``paused``."""
-    for entry in reversed(log):
-        if entry.outcome != ControlOutcome.APPLIED or entry.next_state != CampaignState.PAUSED:
-            continue
-        if entry.prior_state == CampaignState.PAUSED:
-            continue
-        return entry
-    return None
+#: What a resume's row says it executed (``executes``): the action a limit's pause held, or the one
+#: the resume named.
+HELD_ACTION, NAMED_ACTION = "held", "ruling"
 
 
 def held_action(log: list) -> PendingAction | None:
     """The action a pausing limit holds (§10): the one recorded on the latest applied row into
     ``paused``, when that row was a decision whose guard paused it. A supervisor's pause holds
-    nothing, and its resume returns the campaign where it was."""
-    entry = _pausing_row(log)
+    nothing, and its resume returns the campaign where it was. A pause made on top of a limit's
+    leaves the action held."""
+    entry = next(iter(holds(log)), None)
     if (
         entry is not None
         and entry.operation == ControlOperation.DECIDE
@@ -463,10 +462,11 @@ def held_action(log: list) -> PendingAction | None:
 
 def owner_held(campaign: Campaign, log: list) -> str | None:
     """Why resuming ``campaign`` is the owner's alone (#1940, §24az), or ``None`` when the
-    supervisor may resume it too. Read from the row that held it, never from the request:
+    supervisor may resume it too. Read from the rows that hold it, never from the request:
     - **escalated** (§10): the owner's word names the action;
     - **paused by a limit** (§9.5): such a pause "resumes only on the owner's recorded word";
-    - **paused by the owner**: the owner's hold, which the supervisor does not lift.
+    - **paused by the owner**: the owner's hold, which the supervisor does not lift, whether the
+      owner paused first or on top of the supervisor's own pause (§24fo).
 
     A pause the supervisor made is the supervisor's to lift. Every other state is nobody's hold,
     and a resume there is refused as stale and recorded, whoever asks."""
@@ -476,8 +476,8 @@ def owner_held(campaign: Campaign, log: list) -> str | None:
         return None
     if held_action(log) is not None:
         return "paused by a limit"
-    pausing = _pausing_row(log)
-    if pausing is None or pausing.actor_role != Role.CAMPAIGN_SUPERVISOR:
+    holding = holding_row(log)
+    if holding is None or holding.actor_role != Role.CAMPAIGN_SUPERVISOR:
         return "paused by the owner"
     return None
 
@@ -633,6 +633,16 @@ def _approved_version(log: list, block: Mapping) -> Any:
         and entry.binding.get("proposal_id") == block.get("proposal_id")
     ]
     return approved[-1] if approved else None
+
+
+def _decided_already(log: list, unit: str) -> bool:
+    """Whether ``unit``'s decision is on the log. One refused as stale decided nothing: a pause
+    landed first, and the re-hearing decides the unit once it is lifted. Any other refusal stands,
+    since the same decision would be refused again on every sweep."""
+    return any(
+        e.idempotency_key == decision_key(unit) and e.refusal is not RefusalReason.STALE_STATE
+        for e in log
+    )
 
 
 def decision_key(cycle_id: str) -> str:
@@ -801,8 +811,8 @@ class CampaignProgress:
         self, cycle: Cycle, last_run: Run, stopped_because: CycleStopReason
     ) -> ContinuationDecision | None:
         """Decide the campaign's next step for an ended cycle. ``None`` when the cycle did not
-        end, the campaign has completed, the decision was already recorded, or the cycle is being
-        heard already (#1972: the hook and the sweep, at once)."""
+        end, the campaign has completed, the decision was already recorded or refused, or the cycle
+        is being heard already (#1972: the hook and the sweep, at once)."""
         if stopped_because in _NOT_ENDED or cycle.cycle_id in self._hearing:
             return None
         self._hearing.add(cycle.cycle_id)
@@ -835,7 +845,7 @@ class CampaignProgress:
         if not _heard_now(campaign, cycle):
             return None
         log = await self._campaigns.control_log(campaign.campaign_id)
-        if any(e.idempotency_key == decision_key(cycle.cycle_id) for e in log):
+        if _decided_already(log, cycle.cycle_id):
             return None
 
         latest = await self._assess(cycle.cycle_id)
@@ -924,7 +934,7 @@ class CampaignProgress:
                 "campaign_decision_refused",
                 extra={"cycle_id": cycle.cycle_id, "refusal": str(refused.entry.refusal)},
             )
-            return decision
+            return None
         if result.intent is not None:
             await self._launch()
         return decision
@@ -1251,7 +1261,7 @@ class CampaignProgress:
         record = recorded_calibration(log)
         if record is None or record.record_id in self._hearing:
             return None
-        if any(e.idempotency_key == decision_key(record.record_id) for e in log):
+        if _decided_already(log, record.record_id):
             return None
         self._hearing.add(record.record_id)
         try:
@@ -1270,6 +1280,7 @@ class CampaignProgress:
         await self._baseline_evaluated(campaign_id, record)
         # The second review of #2788 (P2-A): the reading took minutes, and the owner may have
         # paused or aborted meanwhile. Promote and decide from the campaign as it is now.
+        read = await self._campaigns.control_log(campaign_id)
         campaign = await self._campaigns.get_campaign(campaign_id)
         if campaign.state is not CampaignState.CALIBRATING:
             logger.warning(
@@ -1278,7 +1289,7 @@ class CampaignProgress:
             )
             return None
         try:
-            campaign = await self._promote_record(campaign, record)
+            campaign = await self._promote_record(campaign, record, read[-1].seq)
         except ControlOperationRefused as refused:
             logger.error(
                 "campaign_record_promotion_refused",
@@ -1337,13 +1348,16 @@ class CampaignProgress:
                 extra={"campaign_id": campaign_id, "record_id": record.record_id},
             )
 
-    async def _promote_record(self, campaign: Campaign, record: CalibrationRecord) -> Campaign:
+    async def _promote_record(
+        self, campaign: Campaign, record: CalibrationRecord, judged_through: int
+    ) -> Campaign:
         """§12a for a calibration record: the accepted tree is the record's commit, by its tree
         identity, naming the record (§24cc). Nothing is stored in the vault: the tree is the
         managed clone's at that commit, and nothing is frozen, since no criterion was judged.
 
         The campaign's branch starts there (§24bv point 2): its ref is created once the row has
-        committed. A replayed promotion finds it made."""
+        committed. A replayed promotion finds it made. A pause that lands after ``judged_through``
+        refuses it as stale (§24fp); the row's own content is what it always was, so it replays."""
         accepted = record.accepted_tree
         result = await self._campaigns.transition(
             campaign.campaign_id,
@@ -1366,6 +1380,7 @@ class CampaignProgress:
                     "retired_criteria": [],
                 },
                 accepted=accepted,
+                judged_through=judged_through,
             ),
         )
         if self._campaign_branch is not None:
@@ -1674,7 +1689,7 @@ class CampaignProgress:
             idempotency_key=idempotency_key,
             next_state=_LAUNCH_STATES[action],
             expected_state=campaign.state,
-            binding={"action": action.value, "executes": "held" if held else "ruling"},
+            binding={"action": action.value, "executes": HELD_ACTION if held else NAMED_ACTION},
             launch=built,
         )
 

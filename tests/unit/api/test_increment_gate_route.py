@@ -247,6 +247,41 @@ async def test_a_ruling_repeated_after_its_cycle_was_cancelled_replays(world):
     assert await world.gate_decisions() == [(INCREMENT_RULING_GATE, "approved")]
 
 
+@pytest.mark.parametrize(
+    ("body", "leaves"),
+    [
+        ({}, CampaignState.BUILDING),
+        (
+            {"decision": "rejected", "classification": "scope_too_large"},
+            CampaignState.AT_PROPOSAL,
+        ),
+    ],
+    ids=["approved", "rejected"],
+)
+async def test_a_ruling_on_a_paused_campaign_waits_for_its_resume(world, body, leaves):
+    """§17, §24fp: a pause is lifted by its resume alone. Bugs caught: the supervisor's ruling
+    moving the campaign out of the owner's pause and the increment built (or the next one proposed)
+    while the owner believes it stands still; and the ruling lost, so that once resumed the same
+    request is refused."""
+    await world.campaigns.transition(
+        CID, move(CampaignState.PAUSED, "k-pause", operation=ControlOperation.PAUSE)
+    )
+
+    paused = world.rule(**body)
+
+    error = paused.json()["detail"]["error"]
+    assert (paused.status_code, error["details"]["refusal"]) == (409, "stale_state")
+    assert (await world.campaigns.get_campaign(CID)).state is CampaignState.PAUSED
+    assert await world.gate_decisions() == []
+
+    await world.campaigns.transition(
+        CID, move(CampaignState.AWAITING_RULING, "k-resume", operation=ControlOperation.RESUME)
+    )
+    assert world.rule(**body).status_code == 200
+    assert (await world.campaigns.get_campaign(CID)).state is leaves
+    assert len(await world.gate_decisions()) == 1
+
+
 async def test_an_approval_records_one_row_and_one_decision_and_a_repeat_neither(world):
     first = world.rule()
     again = world.rule()

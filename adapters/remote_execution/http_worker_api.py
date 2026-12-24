@@ -202,6 +202,8 @@ def _report(report: WorkerReport) -> dict[str, Any]:
         }
     if report.stopping is not None:
         body["stopping"] = report.stopping.value
+    if report.refused_revision is not None:
+        body["refused_revision"] = report.refused_revision.to_document()
     return body
 
 

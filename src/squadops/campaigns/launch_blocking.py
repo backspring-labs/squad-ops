@@ -38,7 +38,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from squadops.campaigns.box import LaunchRefusal, LaunchVerdict
-from squadops.campaigns.lifecycle import LAUNCHER_ROLE
+from squadops.campaigns.lifecycle import LAUNCHER_ROLE, escalated_by
 from squadops.campaigns.models import (
     Campaign,
     CampaignState,
@@ -292,19 +292,15 @@ def escalated_by_a_refused_launch(
     """The state a refused launch was written from, and its launch id, when the campaign is
     escalated because the cycle-create path refused it (#1971); otherwise ``None``. The owner's
     resume returns it there, and the next drain re-attempts the launch still pending."""
-    if campaign.state is not CampaignState.ESCALATED:
+    row = escalated_by(log) if campaign.state is CampaignState.ESCALATED else None
+    if row is None or row.operation is not ControlOperation.LAUNCH_REFUSED:
         return None
-    moved = [e for e in _applied(log) if not e.operation.records_only]
-    if moved and moved[-1].operation is ControlOperation.LAUNCH_REFUSED:
-        return CampaignState(moved[-1].binding["refused_from"]), str(moved[-1].binding["launch_id"])
-    return None
+    return CampaignState(row.binding["refused_from"]), str(row.binding["launch_id"])
 
 
 def escalated_by_a_blocked_launch(campaign: Campaign, log: list[ControlLogEntry]) -> bool:
     """The campaign is escalated because its launch stayed blocked past the policy's count. The
     owner's resume then returns it to ``launch_blocked`` rather than naming an action: the
     intent it would launch is still pending."""
-    if campaign.state is not CampaignState.ESCALATED:
-        return False
-    moved = [e for e in _applied(log) if not e.operation.records_only]
-    return bool(moved) and moved[-1].operation is ControlOperation.LAUNCH_BLOCKED
+    row = escalated_by(log) if campaign.state is CampaignState.ESCALATED else None
+    return row is not None and row.operation is ControlOperation.LAUNCH_BLOCKED

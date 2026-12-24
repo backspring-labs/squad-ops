@@ -14,8 +14,8 @@ models and decisions around them, and `adapters/` implements the ports against r
 - **Only the composition roots import `adapters.*`** (#154, `test_forbidden_imports.py`): the runtime
   API's wiring (`squadops.api.runtime`), the agent container's (`squadops.agents.entrypoint`), the
   sandbox service's (`squadops.sandbox.main`), the remote worker's
-  (`squadops.remote_execution.worker_main`) and the bootstrap package (`squadops.bootstrap`). Every
-  other domain module receives its ports by injection. `docs/architecture/composition-roots.md` is
+  and its launcher's (`squadops.remote_execution.worker_main`, `launcher_main`) and the bootstrap
+  package (`squadops.bootstrap`). Every other domain module receives its ports by injection. `docs/architecture/composition-roots.md` is
   the full standard: a root delegates each binding to the adapter package's factory, with typed
   configuration and a required selector.
 - **The runtime-state layer stays pure:** `squadops.runtime` imports neither `adapters` nor
@@ -173,7 +173,9 @@ capability contract in a verification mode, the provider's result, and the asser
 is read from. And the worker registry (R3.3, R5.4): a worker's sessions, the operations queued
 for workers, the lease rules as pure decisions (`leasing`), and the registry that applies them
 (`registry`). And the worker (R5.5): its loop (`serving`) and its entrypoint (`worker_main`, a
-composition root), run on the machine that hosts a tool. Its ports are in
+composition root), run on the machine that hosts a tool. And the worker's launcher (R5.64): the
+rules for which revision runs there (`launcher`) and its entrypoint (`launcher_main`, a composition
+root). Its ports are in
 `squadops.ports.remote_execution`; the store, the worker's way to the runtime, the providers'
 runners and an agent's way to the queue (R5.6) are adapters'.
 

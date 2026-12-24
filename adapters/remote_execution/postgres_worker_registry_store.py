@@ -36,6 +36,7 @@ from squadops.remote_execution.workers import (
     OperationSummary,
     QueuedOperation,
     RecordedRefusal,
+    RefusedRevision,
     ServedOperation,
     WorkerSession,
     WorkerWindow,
@@ -47,7 +48,8 @@ _LOCK_CLASS = 117
 _SESSION_COLUMNS = (
     "session_id, worker_id, platform, tool_versions, operations, runtime_status, "
     "registered_at, last_heartbeat_at, ended_at, declared_window, revision, status_reason, "
-    "last_gap, last_gap_reported_at, stopping, stopping_reported_at"
+    "last_gap, last_gap_reported_at, stopping, stopping_reported_at, refused_revision, "
+    "refused_revision_reported_at"
 )
 #: A session's columns that change after it is registered. What it registered never does.
 _SESSION_CHANGES = (
@@ -59,8 +61,11 @@ _SESSION_CHANGES = (
     "last_gap_reported_at",
     "stopping",
     "stopping_reported_at",
+    "refused_revision",
+    "refused_revision_reported_at",
 )
 _WINDOW_KEYS = frozenset({"start", "end", "daily", "idle_threshold_s", "applied"})
+_REFUSED_KEYS = frozenset({"commit", "reason", "step", "refused_at"})
 _GAP_KEYS = frozenset({"first_failure_at", "last_failure_at", "failures", "last_error"})
 _OPERATION_COLUMNS = (
     "operation_id, provider, operation, request, origin, max_attempts, state, created_at, "
@@ -113,7 +118,7 @@ class _PostgresTransaction(WorkerRegistryTransaction):
     async def save_session(self, session: WorkerSession) -> None:
         await self._conn.execute(
             f"INSERT INTO remote_worker_sessions ({_SESSION_COLUMNS}) "
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) "
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) "
             "ON CONFLICT (session_id) DO UPDATE SET "
             + ", ".join(f"{column} = EXCLUDED.{column}" for column in _SESSION_CHANGES),
             session.session_id,
@@ -132,6 +137,8 @@ class _PostgresTransaction(WorkerRegistryTransaction):
             session.last_gap_reported_at,
             session.stopping,
             session.stopping_reported_at,
+            session.refused_revision.to_document() if session.refused_revision else None,
+            session.refused_revision_reported_at,
         )
 
     async def operation(self, operation_id: str) -> QueuedOperation | None:
@@ -358,6 +365,8 @@ def _session(row: asyncpg.Record) -> WorkerSession:
         last_gap_reported_at=row["last_gap_reported_at"],
         stopping=row["stopping"],
         stopping_reported_at=row["stopping_reported_at"],
+        refused_revision=_refused_revision(row["refused_revision"], row["session_id"]),
+        refused_revision_reported_at=row["refused_revision_reported_at"],
     )
 
 
@@ -425,6 +434,18 @@ def _gap(document: Any, session_id: str) -> ConnectionGap | None:
         last_failure_at=datetime.fromisoformat(stored["last_failure_at"]),
         failures=stored["failures"],
         last_error=stored["last_error"],
+    )
+
+
+def _refused_revision(document: Any, session_id: str) -> RefusedRevision | None:
+    if document is None:
+        return None
+    stored = _stored(document, _REFUSED_KEYS, "refused revision", session_id)
+    return RefusedRevision(
+        commit=stored["commit"],
+        reason=stored["reason"],
+        step=stored["step"],
+        refused_at=datetime.fromisoformat(stored["refused_at"]),
     )
 
 

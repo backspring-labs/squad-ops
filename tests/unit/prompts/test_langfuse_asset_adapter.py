@@ -11,12 +11,16 @@ import sys
 import types
 from dataclasses import dataclass
 from typing import Any
+from unittest.mock import MagicMock
 
+import httpx
 import pytest
 
 from squadops.prompts.asset_models import AssetVersionInfo, ResolvedAsset
 from squadops.prompts.exceptions import (
     PromptAssetNotFoundError,
+    PromptDomainError,
+    PromptRegistryAwayError,
     PromptRegistryUnavailableError,
 )
 
@@ -194,3 +198,43 @@ class TestGetAssetVersion:
         adapter = _make_adapter()
         info = await adapter.get_asset_version("unknown.asset")
         assert info is None
+
+
+class _Answered(Exception):
+    """What the SDK raises for an answer that is no asset: its ``ApiError`` carries the status."""
+
+    def __init__(self, status_code: int) -> None:
+        self.status_code = status_code
+        super().__init__(f"status_code: {status_code}, body: x")
+
+
+class TestWhyAnAssetIsntThere:
+    """#3819. "The registry lacks it" is one answer. No answer is not it, and neither is a refusal."""
+
+    @pytest.mark.parametrize(
+        ("raised", "read_as"),
+        [
+            (_Answered(404), PromptAssetNotFoundError),
+            (httpx.ConnectError("Connection refused"), PromptRegistryAwayError),
+            (httpx.ReadTimeout("late"), PromptRegistryAwayError),
+            (_Answered(503), PromptRegistryAwayError),
+            (_Answered(401), PromptRegistryUnavailableError),
+        ],
+        ids=lambda v: getattr(v, "__name__", None) or str(v),
+    )
+    async def test_each_failure_is_read_as_what_it_is(self, raised, read_as):
+        """Bug this catches: every failure read as a missing asset, so an agent that asked while
+        LangFuse restarted refused to start and named a stale registry as the cause."""
+        adapter = _make_adapter()
+        adapter._client.get_prompt = MagicMock(side_effect=raised)
+
+        with pytest.raises(PromptDomainError) as resolved:
+            await adapter.resolve_request_template("request.x")
+
+        assert type(resolved.value) is read_as
+        if read_as is PromptAssetNotFoundError:
+            assert await adapter.get_asset_version("request.x") is None
+        else:
+            with pytest.raises(PromptRegistryUnavailableError) as asked:
+                await adapter.get_asset_version("request.x")
+            assert type(asked.value) is read_as

@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from adapters.remote_execution.factory import create_worker_machine
 from adapters.remote_execution.game_dev_roblox_studio import front as front_module
 from adapters.remote_execution.game_dev_roblox_studio import runner as runner_module
 from adapters.remote_execution.game_dev_roblox_studio import studio_app
@@ -36,6 +37,7 @@ from adapters.remote_execution.game_dev_roblox_studio.front import (
     REFUSALS,
     FrontPolicy,
     FrontRecord,
+    StudioMachine,
     permit_input,
 )
 from adapters.remote_execution.game_dev_roblox_studio.runner import ProvedOn, RobloxStudioRunner
@@ -852,6 +854,56 @@ def test_a_front_record_is_from_the_closed_lists():
         FrontRecord(False, "other", refused="somebody_was_typing")
     with pytest.raises(ValueError, match="never activated"):
         FrontRecord(True, "studio")
+
+
+@pytest.mark.parametrize(
+    ("policy", "mac", "in_use", "lent"),
+    [
+        (DEDICATED, {"idle": (120.0,)}, None, True),
+        (DEDICATED, {"idle": (119.0,)}, "it was used in the last 120 s", True),
+        (DEDICATED, {"lock": (True,), "idle": (9000.0,)}, "the screen is locked", True),
+        (DEDICATED, {"session": False}, "its session isn't on the console", True),
+        (DEDICATED, {"idle": (OSError("ioreg said …"),)}, "its state can't be read (OSError)", True),
+        (AFTERNOON_ONLY, {"idle": (121.0,)}, None, False),
+        # Undeclared, or not readable: no window, and the hand restart's own wait.
+        (FrontPolicy(), {"idle": (119.0,)}, "it was used in the last 120 s", False),
+        (FrontPolicy("true", START, END, "59"), {"idle": (121.0,)}, None, False),
+    ],
+    ids=["free", "used", "locked", "another-user", "unread", "outside-hours", "undeclared",
+         "threshold-too-low"],
+)  # fmt: skip
+def test_the_launcher_reads_whether_the_mac_is_free_and_whether_it_is_lent(
+    tmp_path, policy, mac, in_use, lent
+):
+    """SIP-0117 R5.64, by the declaration every play is held to. Bugs caught: a worker started,
+    which quits and reopens Studio, over a person or on a state nobody could read; the Mac kept
+    awake for a window its worker doesn't apply."""
+    machine = StudioMachine(_FrontMac(tmp_path, **mac), policy)
+
+    assert machine.in_use() == in_use
+    assert machine.lent(NOON) is lent
+
+
+def test_the_worker_package_makes_the_machine_its_settings_declare():
+    """The wiring from the worker's settings, by the factory the launcher's host calls. Bug
+    caught: the owner's declaration dropped on the way, so no window ever keeps the Mac awake."""
+    settings = {
+        "roblox_studio_mcp": "/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP",
+        "roblox_studio_dedicated": "true",
+        "roblox_studio_window_start": START,
+        "roblox_studio_window_end": END,
+        "roblox_studio_idle_threshold_s": "120",
+    }
+
+    declared = create_worker_machine("roblox-studio", settings)
+    undeclared = create_worker_machine(
+        "roblox-studio", {"roblox_studio_mcp": settings["roblox_studio_mcp"]}
+    )
+
+    assert (declared.lent(NOON), undeclared.lent(NOON)) == (True, False)
+    assert create_worker_machine("fixture", {}).in_use() is None
+    with pytest.raises(ValueError, match="0 provider packages serve 'unity-editor'"):
+        create_worker_machine("unity-editor", {})
 
 
 def test_a_policy_reads_its_settings_and_nothing_else():

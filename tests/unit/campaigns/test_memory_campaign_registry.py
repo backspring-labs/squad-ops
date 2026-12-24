@@ -25,6 +25,10 @@ from squadops.campaigns.models import (
     RefusalReason,
 )
 from tests.unit.campaigns.builders import campaign, move
+from tests.unit.campaigns.pause_contract import (
+    a_hold_laid_after_the_judgement_refuses,
+    a_move_after_the_judgement_refuses,
+)
 
 S = CampaignState
 CID = "cmp_aaaaaaaaaaaa"
@@ -178,6 +182,14 @@ async def test_a_refused_operation_writes_its_row_and_nothing_else(registry, tra
     # The refusal holds no key: the same key, now legal, still applies.
     applied = await registry.transition(CID, move(S.AWAITING_RULING, transition.idempotency_key))
     assert not applied.replayed
+
+
+async def test_a_hold_laid_after_a_resume_was_judged_refuses_it(registry):
+    await a_hold_laid_after_the_judgement_refuses(registry, CID)
+
+
+async def test_a_move_after_a_resume_was_judged_refuses_it(registry):
+    await a_move_after_the_judgement_refuses(registry, CID)
 
 
 async def test_no_launch_follows_an_abort(registry):

@@ -26,6 +26,7 @@ from squadops.api.worker_schemas import (
     ConnectionGapReading,
     HeldOperationDTO,
     RefusedResultDTO,
+    RefusedRevisionReading,
     ServedOperationDTO,
     StopReading,
     WorkerReadingResponse,
@@ -89,6 +90,21 @@ def _stopping(session: WorkerSession) -> StopReading | None:
     return StopReading(reason=session.stopping, reported_at=session.stopping_reported_at)
 
 
+def _refused_revision(session: WorkerSession) -> RefusedRevisionReading | None:
+    refused, reported_at = session.refused_revision, session.refused_revision_reported_at
+    if refused is None:
+        return None
+    if reported_at is None:
+        raise RuntimeError(f"session {session.session_id} holds a refusal and not when it arrived")
+    return RefusedRevisionReading(
+        commit=refused.commit,
+        reason=refused.reason,
+        step=refused.step,
+        refused_at=refused.refused_at,
+        reported_at=reported_at,
+    )
+
+
 def _response(reading: WorkerReading) -> WorkerReadingResponse:
     session = reading.session
     return WorkerReadingResponse(
@@ -109,6 +125,7 @@ def _response(reading: WorkerReading) -> WorkerReadingResponse:
         revision=session.revision,
         last_gap=_gap(session),
         stopping=_stopping(session),
+        refused_revision=_refused_revision(session),
         held=[
             HeldOperationDTO(
                 operation_id=h.operation_id,

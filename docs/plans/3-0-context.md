@@ -66,7 +66,7 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 
 **Thirteen of these are in the inherited backlog by the owner's ruling of 2026-12-24,** which took what the 2.11 backlog
 reconciliation proposed: #557, #950, #1469, #1965, #1978, #2421, #2826, #2834, #3137, #3138, #3444, #3613 and #3625,
-with #3297's other asks (§3). The ruling places them in the line and orders nothing. Each keeps the condition in its
+with #3297's other asks (§3). A second ruling the same day added #3533's parts 4 to 6. The rulings place them in the line and order nothing. Each keeps the condition in its
 row, and the decisions inside them stay the owner's (§9). #3274 and #3471 weren't part of it. #1039 left the list the
 same day: the owner closed it as delivered in substance.
 
@@ -85,6 +85,7 @@ same day: the owner closed it as delivered in substance.
 | #3274 | A cycle with more than 50 runs reads differently on the list than on its own route | A cycle nears 50 runs. It is a contained fix with a test |
 | #3444 | The squad drafts a place's states, and the owner approves them at a gate | The second game, or a route written by hand that holds a Campaign up. The design goes to the owner first |
 | #3471 | A private product's name in recorded definitions, in the history and in the records | Three rulings of the owner's. The lanes recommend leaving all three as they are |
+| #3533 | The Studio worker following a deploy by itself, Studio work refused while the two are on different commits, its readings on the Mac as it is used, and its service loaded. Parts 1 to 3 are built (SIP-0117 R5.62 to R5.65) | When the game development capability is built. The owner doesn't want Studio to start at login, which the approved design does, so that is settled with the owner first. Part 4 also needs the deploy route's signed decision (#3532) |
 | #3613 | A later Campaign proposes an item an earlier one delivered | A series of Campaigns on one goal set. It is evidence for a row of SIP-0115 |
 | #3625 | A plan-review prompt can't be replayed, because the lead's review isn't captured | A change to that prompt. First, a ruling on whether a task can be captured without being a memory seam |
 
@@ -134,7 +135,7 @@ last cut.
 | 0112 Project Lifecycle Management | The contribution identity (#3137) and vitest 4 (#3138), both ruled 2026-12-24 | Writing in place in an existing checkout | |
 | 0113 Outcome Evaluation | A surface kind for a played product (#3477) | The objective's scenario measure, and quality gates, both held for evidence | #3534, #3535 |
 | 0115 Project Goals and Backlog | | An item accepted in another Campaign (#3613), candidates the runtime records itself, the export to a repository | |
-| 0117 Game Development Platform | | Godot, Unity, and one benchmark on more than one engine | #3533, #3535 |
+| 0117 Game Development Platform | | Godot, Unity, and one benchmark on more than one engine; the rest of the Studio worker's lifecycle (#3533; ruled 2026-12-24) | #3535 |
 | 0118 Game Development Capability | The client criterion kind (#3462) | Unity, as the check that the contracts generalize | #3464 |
 | 0104 Deterministic Verification Scaffolding (implemented) | | One reading its §13d describes, left out of the record | |
 
@@ -173,7 +174,7 @@ Each of these is written in a SIP, a ledger or a ruling, and is listed so that n
 
 ## 8. What 2.11 finishes itself
 
-These are the commissioning's own items, and none is inherited: #2760, #3491, #3526, #3532, #3533, #3534, #3535, #3536,
+These are the commissioning's own items, and none is inherited: #2760, #3491, #3526, #3532, #3534, #3535, #3536,
 #3538, #3539, #3540, #3541, #3543, #3544, #3545, #3547, #3554, #3578, #3601 and #3642. Three found on 2026-12-23 join
 them, since the held-out acceptance waits for each: #3757, #3770 and #3775. One that is still open at the line's last cut
 goes on the handover record (#3544), with who accepted it.

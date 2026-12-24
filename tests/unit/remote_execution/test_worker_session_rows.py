@@ -19,7 +19,7 @@ import pytest
 
 from adapters.remote_execution import postgres_worker_registry_store as store
 from squadops.remote_execution import leasing
-from squadops.remote_execution.workers import ConnectionGap, WorkerWindow
+from squadops.remote_execution.workers import ConnectionGap, RefusedRevision, WorkerWindow
 
 NOW = datetime(2026, 12, 24, 15, 0, tzinfo=UTC)
 WINDOW = {
@@ -56,6 +56,8 @@ def _row(**said):
         "last_gap_reported_at": None,
         "stopping": None,
         "stopping_reported_at": None,
+        "refused_revision": None,
+        "refused_revision_reported_at": None,
     }
     assert set(said) <= set(row), sorted(set(said) - set(row))
     return {**row, **said}
@@ -72,6 +74,14 @@ def test_a_row_a_later_version_wrote_is_read_as_stored_and_its_worker_still_rule
             last_gap_reported_at=NOW,
             stopping="a_later_stop",
             stopping_reported_at=NOW,
+            refused_revision={
+                "commit": "0" * 40,
+                "reason": "a_later_refusal",
+                "step": "a_later_step",
+                "refused_at": "2026-12-24T14:55:00+00:00",
+                "a_later_key": 1,
+            },
+            refused_revision_reported_at=NOW,
         )
     )
 
@@ -87,6 +97,9 @@ def test_a_row_a_later_version_wrote_is_read_as_stored_and_its_worker_still_rule
         "a_later_kind",
     )
     assert (session.status_reason, session.stopping) == ("a_later_reason", "a_later_stop")
+    assert session.refused_revision == RefusedRevision(
+        "0" * 40, "a_later_refusal", "a_later_step", datetime(2026, 12, 24, 14, 55, tzinfo=UTC)
+    )
     assert leasing.health(session, NOW) == "offline"
     assert nobody.reason == (
         "macbook serves fixture-editor/play_scenario and is offline (last heard from at "

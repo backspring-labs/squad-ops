@@ -6,6 +6,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A launcher runs the Studio worker, and changes its revision by itself** (#3533's third part, SIP-0117 R5.64).
+  `scripts/dev/worker_launcher.py name <commit>` names a commit of main. The launcher prepares it while the running
+  worker serves on, switches to it when the Mac is unlocked and untouched, and goes back to the revision before it when
+  the new worker doesn't come to serve. It starts a worker that exited, restarts one whose settings changed, and keeps
+  the Mac awake exactly while its window is open.
+  - Outside the window its owner lends the Mac in, the worker reads `offline` with the reason `outside_window`, a play
+    asked for then is refused with it, and a play that was already queued isn't claimed.
+  - `GET /api/v1/workers` and `squadops workers show` read the revision the launcher last refused, why and at which step.
+  - It isn't installed anywhere yet. `worker_launcher.py install` is the Mac's owner's to run: its files belong to root.
+  - The runtime is deployed before the worker (migration 2305).
 - **The Studio worker is restarted by hand with one command** (#3533's second part, SIP-0117 R5.63).
   `scripts/dev/restart_studio_worker.py --commit <full commit> --env-file <the worker's>` moves the worker to a named
   commit of main, and the worker registers that commit as its revision. It refuses by name before anything changes,
@@ -317,9 +327,20 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The owner's pause holds a Campaign that the supervisor had already paused** (#3811, SIP-0109 §24fo). A pause on top
+  of a pause was answered 200 and held nothing, so the supervisor's resume set the Campaign running again. Any pause the
+  owner makes now holds until the owner's own resume, and a pause that lands while a resume is being judged isn't
+  lifted by it.
+- **A Campaign's digest asks what it waits for whatever was recorded since** (#3815, SIP-0109 §24fo). A note or a pause
+  after a limit's pause or an escalation made it say that nothing was waiting.
 - **A test run in a second worktree tests that worktree's code throughout.** The test's own process did, and a Python it
   started took `squadops` from the checkout that the package is installed from. So such a test passed or failed for another
   revision's code. `tests/conftest.py` now puts its own checkout first for both.
+- **A run doesn't wait for a Prefect that is away** (#3817, SIP-0087 §10a). A Prefect that hung took ten seconds of the
+  run's time for each request, three or four to a task. One that was away for a second at a run's start cost the run its
+  whole view, and an ending that couldn't be sent read `RUNNING` there for good. Now one request meets the absence,
+  what couldn't be sent goes out in order once Prefect answers, and a run's start asks for its flow run for 30 seconds.
+  `SQUADOPS__PREFECT__TIMEOUT` is in force: nothing read it before.
 - **An agent that takes no tasks says so** (#3786). One that RabbitMQ no longer let in kept its container `healthy` and read
   `online`, and nothing took the tasks it was sent. An agent now asks RabbitMQ at each heartbeat whether its own queue
   has a consumer. After a minute without one, `GET /health/agents` reads it `degraded`, and its container turns
@@ -329,6 +350,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   agent took it for one and stopped listening for good. In the same way, a run whose task was being sent stayed
   `running` with nobody on it. Such a call now fails like any other, and a send is tried again. If it still fails, a run
   ends as failed, and an agent's task comes back to it.
+- **An escalated Campaign keeps what escalated it in view** (#3816, SIP-0109 §24fp). After a pause, or a note, a resume
+  could put a second launch beside the one still waiting, and a resume the owner had delegated was refused. While a launch
+  waits, a resume that names an action is now refused and says to resume without one. The digest also asks about a waiting
+  plan gate again once a pause is lifted.
+- **A Campaign's pause is lifted by its resume alone** (#3824, SIP-0109 §24fq). A ruling on the proposal lifted it, the
+  owner's too, and the Campaign built. A ruling on a paused Campaign is now refused (409 `stale_state`), and taken once the
+  Campaign is resumed. A proposal, a decision or a second resume that lands in the same instant as a pause or a resume no
+  longer lifts the pause, leaves the proposal at a gate that takes no ruling, or starts a second launch.
+- **A Campaign's resume that is sent again after its answer was lost replays** (#3826, SIP-0109 §24fr). It answered that its
+  key conflicts, though the first one had been applied. It now answers with the first one's row and `replayed: true`.
 - **A Campaign whose run would pause goes on, and tells a person when it can't** (#3809, SIP-0109 §24fn). A task whose prompt
   doesn't fit the model's window, or an agent committed to a duty, paused the run for a person to resume. A Campaign never
   heard of it, and waited for good. Its run now ends `infrastructure_failed`, so the Campaign starts the cycle again
@@ -354,6 +385,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   run's change was checked ended the run as the squad's failure, and a Campaign answered with a repair cycle. A cycle's
   request now waits until the service answers, and one cut off is asked again, once. A service that stays away ends the run
   `infrastructure_failed`. A clean-up that fails no longer ends a run whose change was verified and captured.
+- **An agent outlasts a restart of LangFuse and of Redis** (#3819, #3820). After a reboot every container starts at once.
+  An agent whose prompts come from LangFuse refused to start when it asked first, and called the registry stale; now it
+  waits, and says `prompt_registry_away`. A redelivered task was failed without running when Redis gave no answer; now its
+  record is asked for during 30 seconds first. A task's attempt count and its expiry are written in one step, so no count
+  stays in Redis for good.
 - **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
   held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
   a longer value compressed, so the sweep isn't clean until the volume is gone.

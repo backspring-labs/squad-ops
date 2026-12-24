@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from adapters.remote_execution.game_dev_roblox_studio import place
+from adapters.remote_execution.game_dev_roblox_studio.front import FrontPolicy
 from adapters.remote_execution.game_dev_roblox_studio.runner import RobloxStudioRunner
 from adapters.remote_execution.game_dev_roblox_studio.session import (
     READ_ONLY_TOOLS,
@@ -318,3 +320,53 @@ async def test_the_probe_says_which_of_two_things_is_wrong_and_never_what_was_ra
     world = _world(tmp_path, **changes) if changes is not None else tmp_path / "no-world.json"
 
     assert await _runner(world).health() == health
+
+
+@pytest.mark.parametrize(
+    ("policy", "health"),
+    [
+        (("true", "2026-12-24T18:00:00-05:00", "2026-12-25T06:00:00-05:00", "120"), "online"),
+        (("true", "2026-12-25T18:00:00-05:00", "2026-12-26T06:00:00-05:00", "120"), "outside"),
+        (
+            (
+                "true",
+                "2026-12-20T18:00:00-05:00",
+                "2026-12-30T06:00:00-05:00",
+                "120",
+                "22:00-06:00",
+            ),
+            "outside",
+        ),
+        ((None, "2026-12-25T18:00:00-05:00", "2026-12-26T06:00:00-05:00", "120"), "online"),
+        (("true", "tomorrow evening", "2026-12-26T06:00:00-05:00", "120"), "online"),
+    ],
+    ids=["inside", "before-it-opens", "outside-its-daily-hours", "not-dedicated", "unreadable"],
+)
+async def test_outside_its_window_the_worker_says_so_and_studio_isnt_asked(
+    tmp_path, policy, health
+):
+    """SIP-0117 R5.64, decision 9: 19:00 on 2026-12-24 for the Mac's owner. Bugs caught: a play
+    queued to a Mac its owner has back; Studio started to be asked how it is; a declaration that
+    applies to nothing taken for a window that is closed, so an undedicated worker serves never."""
+    probes = []
+
+    def session():
+        probes.append("asked")
+        return _session(_world(tmp_path))
+
+    runner = RobloxStudioRunner(
+        Path("/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP"),
+        session_factory=session,
+        studio_version_of=lambda _: "0.747.0",
+        discover_seconds=0.2,
+        app=_Channel("production"),
+        front_policy=FrontPolicy(*policy),
+        clock=lambda: datetime(2026, 12, 25, 0, 0, tzinfo=UTC),
+    )
+
+    read = await runner.health()
+
+    if health == "outside":
+        assert (read, probes) == (ToolHealth("offline", StatusReason.OUTSIDE_WINDOW), [])
+    else:
+        assert (read, probes) == (ToolHealth("online"), ["asked"])

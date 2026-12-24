@@ -966,7 +966,9 @@ class PrefectConfig(BaseModel):
         description="The deploy's Prefect key, which its server asks of every caller (#3642; use "
         "secret:// reference)",
     )
-    timeout: int = Field(default=30, ge=1, description="Prefect API timeout in seconds")
+    timeout: int = Field(
+        default=10, ge=1, description="How long the runtime waits for one of Prefect's answers, s"
+    )
     log_forwarding: bool = Field(
         default=True,
         description="Forward squadops/adapters log records to Prefect /api/logs (SIP-0087)",

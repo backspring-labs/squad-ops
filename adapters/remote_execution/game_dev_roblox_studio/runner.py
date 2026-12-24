@@ -58,6 +58,7 @@ from adapters.remote_execution.game_dev_roblox_studio.front import (
     InputGuard,
     InputRefused,
     declared_window,
+    outside_declared_window,
     permit_input,
 )
 from adapters.remote_execution.game_dev_roblox_studio.session import (
@@ -352,10 +353,13 @@ class RobloxStudioRunner(OperationRunnerPort):
         return declared_window(self._front_policy)
 
     async def health(self) -> ToolHealth:
-        """Whether Studio can run an operation now, and which of two things is wrong when it
-        can't (R5.62): its tool server didn't answer, or it answered with a state no operation
+        """Whether Studio can run an operation now, and which of three things is wrong when it
+        can't: the clock is outside the window its owner lends the Mac in (R5.64), and Studio
+        isn't asked; its tool server didn't answer; or it answered with a state no operation
         runs in (no Studio connected or several, a place saved to the cloud, or a mode other
-        than Edit). The reading says which, and never what was raised."""
+        than Edit). The reading says which, and never what was raised (R5.62)."""
+        if outside_declared_window(self._front_policy, self._clock()):
+            return ToolHealth("offline", StatusReason.OUTSIDE_WINDOW)
         session = self._session()
         try:
             await session.open()

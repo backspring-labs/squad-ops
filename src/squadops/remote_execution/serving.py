@@ -41,7 +41,8 @@ still held. The heartbeat between claims still waits on its probe, which holds n
 **What the worker says of itself goes with each heartbeat** (R5.62): why its tool isn't simply
 ready, from a closed list, and the calls that got no answer since the runtime last did. The
 gap is kept until a heartbeat that carried it is answered, so a heartbeat that is itself lost
-loses nothing.
+loses nothing. It says for its launcher, which holds no credential, the revision that the
+launcher last refused (R5.64): once to each session, and again when it is another.
 """
 
 from __future__ import annotations
@@ -67,6 +68,7 @@ from squadops.remote_execution.workers import (
     Enrolment,
     Fence,
     LeaseReading,
+    RefusedRevision,
     RuntimeAnswerUnreadable,
     RuntimeUnreachable,
     StatusReason,
@@ -112,10 +114,15 @@ class Worker:
         runtime_api_url: str = "",
         report: Callable[[WorkerStatus], None] | None = None,
         revision: str | None = None,
+        refused_revision: Callable[[], RefusedRevision | None] = lambda: None,
     ) -> None:
         """``revision`` is the full commit this worker runs from, as whatever started it states
         it, or ``None`` when it states none (R5.62). The worker registers it and never reads
-        its own checkout for it: a checkout's head says nothing of what its files hold."""
+        its own checkout for it: a checkout's head says nothing of what its files hold.
+
+        ``refused_revision`` reads the revision its launcher last refused, or ``None`` when it
+        refused none or there is no launcher (R5.64). It is read before each heartbeat, since a
+        launcher refuses a revision while this worker serves."""
         self._api = api
         self._runner = runner
         self._worker_id = worker_id
@@ -136,6 +143,9 @@ class Worker:
         self._not_reset = False
         #: The calls that got no answer since the runtime last answered a heartbeat (R5.62).
         self._gap: ConnectionGap | None = None
+        #: The launcher's last refused revision, and the one this session has been told of.
+        self._refused_revision = refused_revision
+        self._refused_said: RefusedRevision | None = None
         #: The session the worker serves as, once it has registered.
         self._session_id: str | None = None
         #: Asked to drain: finish the claim held, say so, and stop serving.
@@ -224,6 +234,7 @@ class Worker:
         """Register, trying again while the runtime can't be reached. ``None`` when the worker
         was asked to drain first: it holds nothing, and has no session to say so in."""
         self._session_id = None
+        self._refused_said = None
         registration = WorkerRegistration(
             worker_id=self._worker_id,
             platform=self._platform,
@@ -270,7 +281,10 @@ class Worker:
                     self._delivered(report)
                     heartbeat_due = self._clock() + enrolment.heartbeat
                     self._record(last_answer_at=self._clock())
-                claim = await self._api.claim(enrolment.session_id)
+                # A play queued before the window closed stays queued: outside it the machine is
+                # its owner's again, whatever the play does (R5.64). One heartbeat late at most.
+                if self._health_held().reason is not StatusReason.OUTSIDE_WINDOW:
+                    claim = await self._api.claim(enrolment.session_id)
             except RuntimeUnreachable as e:
                 logger.warning("worker %s can't reach the runtime: %s", self._worker_id, e)
                 self._unreachable(e)
@@ -477,15 +491,36 @@ class Worker:
 
     def _report_of(self, health: ToolHealth) -> WorkerReport:
         """What a heartbeat says now (R5.62). A reset that failed is the reason whatever the
-        probe read: it is why the next claim may be answered ``not_executed``."""
-        reason = StatusReason.TOOL_NOT_RESET if self._not_reset else health.reason
-        return WorkerReport(status=health.status, reason=reason, gap=self._gap)
+        probe read: it is why the next claim may be answered ``not_executed``. Outside its
+        owner's window the worker takes no claim, so that is the reason first (R5.64)."""
+        reason = health.reason
+        if self._not_reset and reason is not StatusReason.OUTSIDE_WINDOW:
+            reason = StatusReason.TOOL_NOT_RESET
+        return WorkerReport(
+            status=health.status,
+            reason=reason,
+            gap=self._gap,
+            refused_revision=self._refused_unsaid(),
+        )
+
+    def _refused_unsaid(self) -> RefusedRevision | None:
+        """The revision this worker's launcher last refused, when this session hasn't been told
+        of it (R5.64). A record that can't be read is logged and isn't sent: a runtime refuses
+        a report it can't read, and a refusal stops the worker."""
+        try:
+            refused = self._refused_revision()
+        except (OSError, ValueError) as e:
+            logger.error("the launcher's refused revision can't be read: %s", e)
+            return None
+        return refused if refused != self._refused_said else None
 
     def _delivered(self, report: WorkerReport) -> None:
-        """The runtime answered a heartbeat that carried ``report``: its gap is on the
-        runtime's record. A call that failed since is a new gap's first."""
+        """The runtime answered a heartbeat that carried ``report``: its gap and its refused
+        revision are on the runtime's record. A call that failed since is a new gap's first."""
         if report.gap is not None and report.gap == self._gap:
             self._gap = None
+        if report.refused_revision is not None:
+            self._refused_said = report.refused_revision
 
     def _record(self, **changes: object) -> None:
         """Update the worker's status and report it. A report that fails is logged, and the

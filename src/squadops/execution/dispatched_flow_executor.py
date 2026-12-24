@@ -84,7 +84,7 @@ from squadops.cycles.failure_attribution import (
     TerminalKind,
 )
 from squadops.cycles.failure_evidence import failing_cases_from_evidence
-from squadops.cycles.flow_runs import end_open_flow_runs
+from squadops.cycles.flow_runs import open_flow_run
 from squadops.cycles.gate_decisions import record_gate_decision
 from squadops.cycles.implementation_plan import ImplementationPlan
 from squadops.cycles.manifest_authoring import (
@@ -5082,36 +5082,17 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 ),
             )
 
-        # Prefect: create flow run
         if self._workflow_tracker:
-            # #2007: an open flow run with this run's name belongs to a process that died (a
-            # restart, then this re-attach). Ended first, so the run shows one live flow run.
-
-            left = await end_open_flow_runs(
-                self._workflow_tracker, [flow_run_name(cycle.project_id, cycle_id, run_id)]
+            flow_run_id = await open_flow_run(
+                self._workflow_tracker,
+                flow_run_name(cycle.project_id, cycle_id, run_id),
+                parameters={
+                    "cycle_id": cycle_id,
+                    "run_id": run_id,
+                    "project_id": cycle.project_id,
+                },
+                tags=_flow_run_tags_for(cycle),
             )
-            if left:
-                logger.warning(
-                    "flow_runs_left_open_ended run=%s count=%d: a previous process opened them "
-                    "and died (#2007)",
-                    run_id,
-                    len(left),
-                )
-            try:
-                flow_id = await self._workflow_tracker.ensure_flow()
-                flow_run_id = await self._workflow_tracker.create_flow_run(
-                    flow_id,
-                    run_name=flow_run_name(cycle.project_id, cycle_id, run_id),
-                    parameters={
-                        "cycle_id": cycle_id,
-                        "run_id": run_id,
-                        "project_id": cycle.project_id,
-                    },
-                    tags=_flow_run_tags_for(cycle),
-                )
-                await self._workflow_tracker.set_flow_run_state(flow_run_id, RunStatus.RUNNING)
-            except Exception:
-                logger.warning("Prefect flow run creation failed", exc_info=True)
 
         return obs_ctx, flow_run_id
 

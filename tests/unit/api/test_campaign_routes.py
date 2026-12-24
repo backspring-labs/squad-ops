@@ -221,6 +221,95 @@ async def test_the_supervisor_cannot_lift_the_owners_own_pause(world):
     assert _control(world, "resume", "k-owner-resume").status_code == 200
 
 
+def _seat(world: _World, who: str) -> _World:
+    owner = who == "owner"
+    return world.as_(_identity(Role.ADMIN if owner else Role.CAMPAIGN_SUPERVISOR, user=who))
+
+
+@pytest.mark.parametrize(
+    ("pauses", "holds"),
+    [
+        (["supervisor", "owner"], True),
+        (["owner", "supervisor"], True),
+        (["supervisor", "owner", "supervisor"], True),
+        (["supervisor", "supervisor"], False),
+    ],
+    ids=["owner-on-top", "owner-first", "owner-between", "supervisor-twice"],
+)
+async def test_the_owners_pause_holds_whoever_paused_before_or_after(world, pauses, holds):
+    """§24fo (#3811). Each pause is answered 200 and recorded as applied. Bugs caught: an owner's
+    pause on an already paused campaign that holds nothing, so the supervisor's resume sets it
+    running again; the refusal naming the supervisor's own pause as what held it; the campaign
+    resumed to ``paused``; or the supervisor unable to lift its own."""
+    _create(world)
+    await world.campaigns.transition("cmp_api000000001", move(CampaignState.CALIBRATING, "k-run"))
+    for n, who in enumerate(pauses):
+        assert _control(_seat(world, who), "pause", f"k-pause-{n}").status_code == 200
+
+    asked = _control(_seat(world, "supervisor"), "resume", "k-sup-resume")
+
+    log = await world.campaigns.control_log("cmp_api000000001")
+    if holds:
+        assert asked.json()["detail"]["error"]["code"] == "RESUME_NOT_DELEGATED"
+        assert "paused by the owner" in asked.json()["detail"]["error"]["message"]
+        [owners] = [e for e in log if e.actor == "owner" and e.operation == "pause"]
+        assert (log[-1].outcome, log[-1].binding["escalation"]["seq"]) == ("refused", owners.seq)
+        assert (await world.campaigns.get_campaign("cmp_api000000001")).state == "paused"
+        asked = _control(_seat(world, "owner"), "resume", "k-owner-resume")
+    assert asked.status_code == 200, asked.json()
+    assert (await world.campaigns.get_campaign("cmp_api000000001")).state == "calibrating"
+
+
+async def test_a_pause_that_was_lifted_holds_the_next_one_no_more(world):
+    """§24fo. Bug caught: any pause the owner ever made read as a hold for good, so the supervisor
+    can never lift its own again."""
+    _create(world)
+    await world.campaigns.transition("cmp_api000000001", move(CampaignState.CALIBRATING, "k-run"))
+    for op, key in (("pause", "k-1"), ("resume", "k-2")):
+        assert _control(_seat(world, "owner"), op, key).status_code == 200
+
+    supervisor = _seat(world, "supervisor")
+
+    assert _control(supervisor, "pause", "k-3").status_code == 200
+    assert _control(supervisor, "resume", "k-4").status_code == 200
+
+
+async def test_an_owners_pause_that_lands_while_a_resume_is_judged_is_not_lifted(world):
+    """§24fo. The route reads the control log and then writes. Bug caught: the owner's pause
+    answered 200 in between, and lifted by a resume that never saw it."""
+    _create(world)
+    await world.campaigns.transition("cmp_api000000001", move(CampaignState.CALIBRATING, "k-run"))
+    assert _control(_seat(world, "supervisor"), "pause", "k-pause").status_code == 200
+    read = world.campaigns.control_log
+
+    async def then_the_owner_pauses(campaign_id: str):
+        log = await read(campaign_id)
+        world.campaigns.control_log = read
+        await world.campaigns.transition(
+            campaign_id,
+            move(
+                CampaignState.PAUSED,
+                "k-owner",
+                operation=ControlOperation.PAUSE,
+                actor="owner",
+                actor_role=Role.ADMIN,
+            ),
+        )
+        return log
+
+    world.campaigns.control_log = then_the_owner_pauses
+
+    late = _control(world, "resume", "k-resume")
+    again = _control(world, "resume", "k-resume")
+
+    assert (late.status_code, late.json()["detail"]["error"]["details"]["refusal"]) == (
+        409,
+        "stale_state",
+    )
+    assert again.json()["detail"]["error"]["code"] == "RESUME_NOT_DELEGATED"
+    assert (await world.campaigns.get_campaign("cmp_api000000001")).state == "paused"
+
+
 async def test_the_creation_row_records_the_definition_file_and_a_replay_needs_the_same_one(world):
     """#1954: a stored campaign names the file that made it. Bugs caught: the definition dropped
     between the request and the row; or a retry under the same key with a different file read as

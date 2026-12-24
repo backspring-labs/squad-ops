@@ -32,9 +32,11 @@ from squadops.campaigns.gate import ruling_transition, submission
 from squadops.campaigns.models import (
     AcceptedTree,
     CampaignState,
+    CampaignTransition,
     ControlOperation,
     ControlOutcome,
     CycleKind,
+    LaunchRequest,
     ProposalBinding,
     RefusalReason,
     SubmittedProposal,
@@ -267,13 +269,13 @@ def _launch_refused(conflict: str):
     return row
 
 
-def _limit_pause(stored):
+def _limit_pause(stored, action=PendingAction.REPAIR):
     return decision_transition(
         stored,
         ContinuationDecision(
             "cyc_inc",
             12,
-            action=PendingAction.REPAIR,
+            action=action,
             guard=Guard.PAUSED,
             paused_by=CampaignLimit.BUDGET,
         ),
@@ -442,3 +444,198 @@ async def test_the_owners_path_is_unchanged_and_a_reader_is_refused_before_any_r
     else:
         assert resp.json()["detail"]["error"]["code"] == code
         assert len(await w.log()) == rows
+
+
+async def _noted(w: _World, operation: ControlOperation) -> None:
+    """Something recorded while the campaign stands where it is: the row moves nothing."""
+    await w.campaigns.transition(
+        CID,
+        CampaignTransition(
+            operation=operation, actor="ada", actor_role="admin", reason="a note",
+            idempotency_key=f"note-{operation}", next_state=None, target="cyc_inc", binding={"n": 1},
+        ),
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [ControlOperation.CLASSIFY, ControlOperation.INSTRUCT, ControlOperation.ESCALATION_CLOSED],
+)
+async def test_a_note_on_an_escalated_campaign_leaves_its_delegated_resume_as_it_was(operation):
+    """§24fp. A record's row carries the state the campaign stands in. Bug caught: the note read as
+    the row that escalated it, so a resume the owner delegated is refused as "of no class"."""
+    w = await _escalated(["in_cycle_failure"])
+    decided = (await w.log())[-1]
+    await _noted(w, operation)
+
+    resp = w.as_(Role.CAMPAIGN_SUPERVISOR).resume("operator-1", action="retry")
+
+    assert resp.status_code == 200, resp.json()
+    assert resp.json()["entry"]["binding"]["escalation"]["seq"] == decided.seq
+
+
+async def _escalated_over_a_pending_launch(operation: ControlOperation, *since: str) -> _World:
+    """An increment's retry, launched by the owner's word, that ``operation`` escalated over, its
+    intent still pending; then each thing in ``since``."""
+    w = await _escalated([])
+    assert w.as_(Role.ADMIN).resume("first", action="retry").status_code == 200
+    [intent] = await w.campaigns.launch_intents(CID)
+    blocked = operation is ControlOperation.LAUNCH_BLOCKED
+    binding = {"launch_id": intent.launch_id, "refusal": "x"} | (
+        {"attempt": 6, "blocked_from": "retrying"} if blocked else {"refused_from": "retrying"}
+    )
+    await w.campaigns.transition(
+        CID,
+        move(
+            CampaignState.ESCALATED, "over-it", operation=operation,
+            target=intent.launch_id, binding=binding,
+        ),
+    )  # fmt: skip
+    for what in since:
+        if what == "note":
+            await _noted(w, ControlOperation.CLASSIFY)
+        else:
+            assert w.pause("held").status_code == 200
+            assert w.resume("lifted").json()["campaign"]["state"] == "escalated"
+    return w
+
+
+@pytest.mark.parametrize("since", [(), ("note",), ("pause",)], ids=["at-once", "note", "pause"])
+@pytest.mark.parametrize(
+    ("operation", "returns_to"),
+    [
+        (ControlOperation.LAUNCH_REFUSED, CampaignState.RETRYING),
+        (ControlOperation.LAUNCH_BLOCKED, CampaignState.LAUNCH_BLOCKED),
+    ],
+)
+async def test_a_launch_the_campaign_escalated_over_is_the_only_one_a_resume_leaves(
+    operation, returns_to, since
+):
+    """§24fp, §24ba, §9.3: the launch is still pending, so the owner's word retries it. Bugs
+    caught: a resume naming an action writing a second launch beside it, so one increment gets
+    two cycles; and, once the owner had paused the campaign and lifted it, the resume without an
+    action refused, which left naming one as the only way on."""
+    w = await _escalated_over_a_pending_launch(operation, *since)
+
+    named = w.resume("named", action="retry")
+
+    assert named.status_code == 422
+    assert "still pending: resume without an action" in str(named.json())
+    [intent] = await w.campaigns.launch_intents(CID)
+    plain = w.resume("plain")
+    assert plain.status_code == 200, plain.json()
+    assert (await w.campaigns.get_campaign(CID)).state is returns_to
+    assert [i.launch_id for i in await w.campaigns.launch_intents(CID)] == [intent.launch_id]
+
+
+@pytest.mark.parametrize(
+    ("last", "asked"),
+    [(None, {"action": "retry"}), (lambda c: _limit_pause(c, PendingAction.RETRY), {})],
+    ids=["escalated", "a-limits-pause"],
+)
+async def test_a_resume_judged_before_another_one_landed_writes_no_second_launch(last, asked):
+    """§24fp. The route reads the control log and then writes, and by then the campaign can stand in
+    the same state for another reason. Here another resume was applied meanwhile, and its launch was
+    escalated or paused over. Bug caught: the late one applied to that, so one increment has two
+    launches."""
+    w = await _escalated([], last)
+    state = (await w.campaigns.get_campaign(CID)).state
+    read = w.campaigns.control_log
+
+    async def then_another_resume(campaign_id: str):
+        log = await read(campaign_id)
+        w.campaigns.control_log = read
+        launch = LaunchRequest(CycleKind.INCREMENT, {"request_profile": "campaign-increment"})
+        await w.campaigns.transition(
+            CID,
+            move(CampaignState.RETRYING, "other", operation=ControlOperation.RESUME, launch=launch),
+        )
+        back = ControlOperation.LAUNCH_BLOCKED if last is None else ControlOperation.PAUSE
+        await w.campaigns.transition(CID, move(state, "back", operation=back))
+        return log
+
+    w.campaigns.control_log = then_another_resume
+
+    late = w.resume("late", **asked)
+
+    assert late.status_code == 409, late.json()
+    assert late.json()["detail"]["error"]["details"]["refusal"] == "stale_state"
+    assert (await w.campaigns.get_campaign(CID)).state is state
+    assert len(await w.campaigns.launch_intents(CID)) == 1
+
+
+async def _paused() -> _World:
+    w = await _escalated([])
+    assert w.pause("held").status_code == 200
+    return w
+
+
+async def _delegated() -> _World:
+    return (await _escalated(["in_cycle_failure"])).as_(Role.CAMPAIGN_SUPERVISOR)
+
+
+@pytest.mark.parametrize(
+    ("world", "asked", "launches"),
+    [
+        (lambda: _escalated([]), {"action": "retry"}, 1),
+        (lambda: _escalated([], lambda c: _limit_pause(c, PendingAction.RETRY)), {}, 1),
+        (_delegated, {"action": "retry"}, 1),
+        (_paused, {}, 0),
+        (lambda: _escalated_over_a_pending_launch(ControlOperation.LAUNCH_BLOCKED), {}, 0),
+        (lambda: _escalated_over_a_pending_launch(ControlOperation.LAUNCH_REFUSED), {}, 0),
+    ],
+    ids=["escalated", "a-limits-pause", "delegated", "plain", "blocked-launch", "refused-launch"],
+)
+async def test_a_resume_sent_again_replays_the_row_it_left(world, asked, launches):
+    """§12a, §12b: its answer was lost, and the client sends it again under its key. Bugs caught:
+    the second one read as another operation, because the first moved the campaign, and refused as a
+    conflict (or as a resume without its action) though it was applied; a second launch; and a
+    launch that the first attempt died before making, never made by the replay."""
+    w = await world()
+    first = w.resume("k", **asked)
+    left = (await w.log(), await w.campaigns.launch_intents(CID))
+    drain = w.client.app.state.campaign_launch.drain
+    drain.reset_mock()
+
+    again = w.resume("k", **asked)
+
+    assert (first.status_code, again.status_code) == (200, 200), again.json()
+    assert (first.json()["replayed"], again.json()["replayed"]) == (False, True)
+    assert again.json()["entry"] == first.json()["entry"]
+    assert again.json()["campaign"]["state"] == first.json()["campaign"]["state"]
+    assert (await w.log(), await w.campaigns.launch_intents(CID)) == left
+    assert drain.await_count == launches
+
+
+def _paused_under_the_key(w: _World):
+    return w.pause("k")
+
+
+def _resumed_under_the_key(w: _World):
+    return w.resume("k", action="retry")
+
+
+@pytest.mark.parametrize(
+    ("applied", "seat", "other"),
+    [
+        (_resumed_under_the_key, Role.ADMIN, {"action": "propose"}),
+        (_resumed_under_the_key, Role.ADMIN, {}),
+        (_resumed_under_the_key, Role.ADMIN, {"action": "retry", "reason": "another"}),
+        (_resumed_under_the_key, Role.CAMPAIGN_SUPERVISOR, {"action": "retry"}),
+        (_paused_under_the_key, Role.ADMIN, {"reason": "hold"}),
+    ],
+    ids=["action", "no-action", "reason", "caller", "operation"],
+)
+async def test_another_request_under_an_applied_ones_key_is_refused(applied, seat, other):
+    """Bug caught: an answer that says a resume was applied when something else was: another
+    action, for another reason, by another caller, or a pause."""
+    w = await _escalated(ALL)
+    assert applied(w).status_code == 200
+    left = await w.campaigns.launch_intents(CID)
+
+    resp = w.as_(seat).resume("k", **other)
+
+    assert resp.status_code == 409, resp.json()
+    refusal = resp.json()["detail"]["error"]["details"]["refusal"]
+    assert refusal == "conflicting_idempotency_key"
+    assert await w.campaigns.launch_intents(CID) == left
