@@ -15,23 +15,23 @@ its environment (#3770). Langfuse's image doesn't do that: its own start gives a
 its database, password included. So `LANGFUSE_DB_PASSWORD` can be read whenever that container starts.
 
 Each service learns a credential in its own way, so a new value in `.env` reaches it by a different
-step. The order matters: a database role's password changes before the services that use it
-restart, and the Keycloak admin password changes before the realm sync signs in with it.
+step. The order matters. The Keycloak admin password changes before the realm sync signs in with it.
+The database roles change last, right before the services that use them restart (step 7 says why).
 
 | credential | how the running service learns the new value |
 |---|---|
-| `POSTGRES_PASSWORD` | `ALTER ROLE squadops` (step 3), then every service recreated (step 8) |
-| `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 3), and **then Keycloak and Langfuse are recreated (step 8's second line).** Until that, each goes on with the connections it already has, so nothing looks wrong. Once those end, Langfuse has no database and Keycloak fails at every write. Compose recreates Postgres too, which is given both values, so the database restarts. The runtime API and the workflow server stay up and reconnect by themselves |
-| `POSTGRES_TEST_PASSWORD` | `ensure_test_database.sh` sets the role from `.env` (step 3). Only the integration tests and the doctor read it, each time they run |
-| `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 4) |
+| `POSTGRES_PASSWORD` | `ALTER ROLE squadops` (step 7), then every service recreated (step 8) |
+| `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 7), and **then Keycloak and Langfuse are recreated (step 8's second line).** Until that, each goes on with the connections it already has, so nothing looks wrong. Once those end, Langfuse has no database and Keycloak fails at every write. Compose recreates Postgres too, which is given both values, so the database restarts. The runtime API and the workflow server stay up and reconnect by themselves |
+| `POSTGRES_TEST_PASSWORD` | `ensure_test_database.sh` sets the role from `.env` (step 7). Only the integration tests and the doctor read it, each time they run |
+| `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 3) |
 | `REDIS_PASSWORD` | Redis takes it at start, and so does everything that calls it: step 8 recreates Redis first, then the console, the runtime API and the agents. Redis saves its data as it stops |
 | `SQUADOPS_PREFECT_API_KEY` | Prefect reads it from its file at start: step 8 recreates Prefect, the runtime API and the agents. A browser that had the old value asks again |
-| `KEYCLOAK_ADMIN_PASSWORD` | `kcadm.sh set-password`, signed in with the old one (step 5) |
-| `SQUADOPS_AGENT_CLIENT_SECRET`, `SQUADOPS_RUNTIME_CLIENT_SECRET` | the realm sync sets each client's secret from `.env` (step 6) |
-| `SQUADOPS_WORKER_CLIENT_SECRET` | the realm sync sets the `squadops-worker` client's secret from `.env` (step 6). **The worker runs on another host and isn't told:** the owner copies the new value to that host and restarts the worker (`credential_lifetimes.md` §4). Until then its grant is refused and it stops |
-| `SQUADOPS_ADMIN_PASSWORD` | the realm sync sets `squadops-admin`'s password from `.env` in every synced realm (step 6, #2079). **It is how the owner and the scripts sign in:** after rotating it, `squadops login` takes the new value |
-| `SQUADOPS_SUPERVISOR_PASSWORD` | the realm sync creates `squadops-supervisor` in a realm that lacks it, with only `campaign-supervisor`, and sets its password from `.env` (step 6, #2464). It is how the supervisor signs in to draft a held-out suite, which it can never approve |
-| `GRAFANA_ADMIN_PASSWORD` | `grafana cli admin reset-admin-password` (step 7) |
+| `KEYCLOAK_ADMIN_PASSWORD` | `kcadm.sh set-password`, signed in with the old one (step 4) |
+| `SQUADOPS_AGENT_CLIENT_SECRET`, `SQUADOPS_RUNTIME_CLIENT_SECRET` | the realm sync sets each client's secret from `.env` (step 5) |
+| `SQUADOPS_WORKER_CLIENT_SECRET` | the realm sync sets the `squadops-worker` client's secret from `.env` (step 5). **The worker runs on another host and isn't told:** the owner copies the new value to that host and restarts the worker (`credential_lifetimes.md` §4). Until then its grant is refused and it stops |
+| `SQUADOPS_ADMIN_PASSWORD` | the realm sync sets `squadops-admin`'s password from `.env` in every synced realm (step 5, #2079). **It is how the owner and the scripts sign in:** after rotating it, `squadops login` takes the new value |
+| `SQUADOPS_SUPERVISOR_PASSWORD` | the realm sync creates `squadops-supervisor` in a realm that lacks it, with only `campaign-supervisor`, and sets its password from `.env` (step 5, #2464). It is how the supervisor signs in to draft a held-out suite, which it can never approve |
+| `GRAFANA_ADMIN_PASSWORD` | `grafana cli admin reset-admin-password` (step 6) |
 | `LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_SALT` | compose recreates Langfuse with them (step 8). **A new `SALT` invalidates every Langfuse API key**: step 9 mints new ones |
 | `LANGFUSE_ADMIN_PASSWORD` | the Langfuse UI user's password, changed in the UI (step 9) |
 | `SQUADOPS_SANDBOX_SERVICE_TOKEN` | compose recreates the sandbox service with it (step 8) |
@@ -90,23 +90,13 @@ file in place, and TensorFold re-reads it (see "Operator keys on TensorFold"). S
 the engine answers only the new key, and every model client still has the old one: each call ends in
 `401`, and no cycle starts, until the clients are recreated (the table says how).
 
-## 3. Postgres roles
-
-```bash
-NEW="$(val POSTGRES_PASSWORD)" docker exec -i -e NEW squadops-postgres psql -U squadops -d squadops <<'SQL'
-\getenv pw NEW
-ALTER ROLE squadops PASSWORD :'pw';
-SQL
-bash scripts/dev/ops/ensure_test_database.sh                            # squadops_test, keycloak, langfuse from .env
-```
-
-## 4. RabbitMQ
+## 3. RabbitMQ
 
 ```bash
 val RABBITMQ_PASSWORD | docker exec -i squadops-rabbitmq rabbitmqctl change_password squadops
 ```
 
-## 5. Keycloak's admin
+## 4. Keycloak's admin
 
 ```bash
 val KEYCLOAK_ADMIN_PASSWORD "$OLD" | docker exec -i squadops-keycloak /opt/keycloak/bin/kcadm.sh \
@@ -115,7 +105,7 @@ val KEYCLOAK_ADMIN_PASSWORD | docker exec -i squadops-keycloak /opt/keycloak/bin
   set-password -r master --username admin
 ```
 
-## 6. The clients' secrets
+## 5. The clients' secrets
 
 ```bash
 python3 scripts/dev/ops/keycloak_realm_sync.py infra/auth/squadops-realm.json infra/auth/squadops-realm-local.json
@@ -128,11 +118,29 @@ step 2's `ensure` wrote. Then sign the CLI in with the new realm password:
 the password in the environment rather than an argument `ps` shows (#2291). The
 verification-set driver and the release capture read it from `.env` themselves.
 
-## 7. Grafana's admin
+## 6. Grafana's admin
 
 ```bash
 val GRAFANA_ADMIN_PASSWORD | docker exec -i squadops-grafana grafana cli admin reset-admin-password \
   --password-from-stdin
+```
+
+## 7. Postgres roles
+
+**These change last, and step 8 follows at once.** From here Postgres refuses the old password at every new connection.
+Keycloak can still answer on the ones it has, and it fails when it needs one more. So everything that Keycloak has to
+save is done before this step.
+
+Until 2026-12-24 this page put the roles first. Tried that day on throwaway servers, with eight clients asking Keycloak
+for tokens all the time: with the roles first, some clients got errors in five runs of five, and in one of them step 4 hung
+and no client's secret was changed. With the roles here, five runs of five had none.
+
+```bash
+NEW="$(val POSTGRES_PASSWORD)" docker exec -i -e NEW squadops-postgres psql -U squadops -d squadops <<'SQL'
+\getenv pw NEW
+ALTER ROLE squadops PASSWORD :'pw';
+SQL
+bash scripts/dev/ops/ensure_test_database.sh                            # squadops_test, keycloak, langfuse from .env
 ```
 
 ## 8. Recreate every service that reads one

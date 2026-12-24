@@ -86,6 +86,28 @@ def test_the_rotation_recreates_every_service_that_holds_a_credential():
     assert holders - set().union(*_started(step)) == set()
 
 
+def _step_that_runs(command: str) -> int:
+    """The number of the rotation page's one step whose commands hold ``command``."""
+    steps = re.findall(r"^## (\d+)\. .*?\n(.*?)(?=^## )", _ROTATION.read_text("utf-8"), re.S | re.M)
+    [step] = [
+        int(n)
+        for n, body in steps
+        if command in "".join(re.findall(r"```bash\n(.*?)```", body, re.S))
+    ]
+    return step
+
+
+def test_the_database_roles_change_after_keycloaks_steps_and_right_before_the_restart():
+    """Bug caught: the roles' step put first, as the page had it until 2026-12-24. Postgres then
+    refuses Keycloak's next connection, and the step that sets its administrator's password can
+    hang, with no client's secret changed yet."""
+    roles = _step_that_runs("ALTER ROLE squadops")
+
+    assert _step_that_runs("ensure_test_database.sh") == roles
+    assert _step_that_runs("kcadm.sh") < _step_that_runs("keycloak_realm_sync.py") < roles
+    assert _step_that_runs("up -d --force-recreate redis") == roles + 1
+
+
 @pytest.mark.parametrize("page", sorted(_ROTATION.parent.rglob("*.md")), ids=lambda p: p.name)
 def test_a_page_names_the_services_it_starts(page):
     """Bug caught: ``docker compose up -d`` with no name, which two pages gave. It starts every
