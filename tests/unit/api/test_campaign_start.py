@@ -370,15 +370,20 @@ async def test_a_restarted_process_starts_a_first_run_left_queued(world):
     [
         (("running", "completed"), True),  # stopped at its gate: the poller died with the process
         (("running",), True),  # a run in flight: resumed from its checkpoint
-        (("running", "failed"), False),  # the campaign's to decide, by the re-hearing
+        # §24fs, ended and its cycle's ending not recorded: the re-entry records that
+        (("running", "failed"), True),
+        (("running", "paused"), True),
+        (("running", "cancelled"), True),
+        ((), False),  # a first run never started is the drain's
     ],
-    ids=["at-its-gate", "run-in-flight", "failed"],
+    ids=["at-its-gate", "run-in-flight", "failed", "paused", "cancelled", "never-started"],
 )
 async def test_a_restart_takes_up_the_campaign_cycle_it_died_inside(world, left, taken_up):
-    """SIP-0109 §12a (#1922), entered at ``main._resume_campaigns``, the startup the runtime
-    runs. Bugs caught: a campaign cycle whose gate poller, or whose run, died with the process,
-    left with nothing to move it but ``runs retry`` or ``runs resume`` outside the interface; or a
-    failed run re-run behind the campaign's decision."""
+    """SIP-0109 §12a (#1922) and §24fs (#3828), entered at ``main._resume_campaigns``, the startup
+    the runtime runs. Bugs caught: a campaign cycle whose gate poller, or whose run, died with the
+    process, left with nothing to move it but ``runs retry`` or ``runs resume`` outside the
+    interface; or a run that ended just before the process did, whose cycle's ending nobody records,
+    so the campaign waits for good and nobody is told."""
     from types import SimpleNamespace
 
     from squadops.api.runtime.main import _resume_campaigns
@@ -507,15 +512,16 @@ async def test_a_cycle_that_cannot_be_read_keeps_no_other_waiting(world, monkeyp
 
 @pytest.mark.parametrize(
     ("earlier", "started"),
-    [("completed", True), ("failed", False)],
-    ids=["after-a-completed-run", "after-a-failed-run"],
+    [("completed", True), ("cancelled", True), ("failed", False)],
+    ids=["after-a-completed-run", "after-a-superseded-run", "after-a-failed-run"],
 )
 async def test_a_restart_starts_a_successor_left_queued(world, earlier, started):
     """#2042, entered at ``main._resume_campaigns``. The process died after a run completed and
     its gate passed, with the successor created and not yet started: neither the drain (which
     starts only a first run) nor the re-attach (which took only running or completed runs) took
-    it up, so the cycle never ended and the campaign never paused or escalated. Bugs caught:
-    that stall, or a successor started behind a run that did not complete."""
+    it up, so the cycle never ended and the campaign never paused or escalated. #3828: a revision's
+    run, left the same way behind the run it supersedes. It is entered as a restart's, so its budget
+    goes on. Bugs caught: that stall, or a successor started behind a run that did not complete."""
     import dataclasses
     from types import SimpleNamespace
 
@@ -552,9 +558,8 @@ async def test_a_restart_starts_a_successor_left_queued(world, earlier, started)
     await _resume_campaigns(SimpleNamespace(campaign_launch=restarted, campaign_progress=progress))
     await asyncio.sleep(0)
 
-    taken_up = [s for s in world.executor.started if s[1] == "run_successor"]
-    assert taken_up == ([(cycle.cycle_id, "run_successor", "full-38")] if started else [])
-    assert world.executor.reentered == []
+    assert world.executor.reentered == ([(cycle.cycle_id, "run_successor")] if started else [])
+    assert "run_successor" not in [run_id for _, run_id, _ in world.executor.started]
 
 
 def _refusing_preflight(monkeypatch, state: dict) -> None:

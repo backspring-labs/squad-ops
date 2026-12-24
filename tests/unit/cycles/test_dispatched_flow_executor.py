@@ -427,6 +427,54 @@ class TestAFailedRunFinalizesWithTheStateItReached:
         assert kwargs["plan"] == (generated if plan_recorded else None)
 
 
+class TestARunsEvidenceIsWrittenBeforeItsStatus:
+    """SIP-0109 §24fs (#3828), entered at ``execute_run``. What reads a run that ended reads its
+    verification summary and its loop summary."""
+
+    @pytest.fixture(params=["completed", "failed"])
+    def ends(self, request, executor):
+        """The run made to end so."""
+        if request.param == "failed":
+            executor._load_contract_for_run = AsyncMock(side_effect=RuntimeError("no contract"))
+        return RunStatus(request.param)
+
+    async def test_the_summaries_are_there_when_the_run_reads_as_ended(
+        self, executor, mock_registry, ends
+    ) -> None:
+        """Bug caught: the status written first. A runtime that stopped in between left a
+        completed run with no verification, and its cycle accepted on its other runs' alone."""
+        await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        written = [
+            c[1][1] if c[0] == "update_run_status" else c[0]
+            for c in mock_registry.mock_calls
+            if c[0]
+            in (
+                "update_run_status",
+                "record_run_verification_summary",
+                "record_run_loop_summary",
+            )
+        ]
+        assert written[-3:] == ["record_run_verification_summary", "record_run_loop_summary", ends]
+        assert written.count("record_run_verification_summary") == 1
+        [(_, summary)] = [c.args for c in mock_registry.record_run_loop_summary.await_args_list]
+        assert (summary.terminal.kind.value == "completed") == (ends == RunStatus.COMPLETED)
+
+    async def test_evidence_that_cant_be_written_first_decides_nothing(
+        self, executor, mock_registry, ends
+    ) -> None:
+        """Bug caught: a completed run failed, or a failed one left running, because its summary
+        couldn't be made."""
+        executor._run_completion.record_evidence = AsyncMock(
+            side_effect=[ValueError("no summary"), None]
+        )
+
+        await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        assert mock_registry.update_run_status.await_args_list[-1].args[1] == ends
+        assert executor._run_completion.record_evidence.await_count == 2
+
+
 class TestFailFast:
     """Outcome routing: persistent failures retry, trigger correction, then abort."""
 

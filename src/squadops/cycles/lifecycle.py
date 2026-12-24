@@ -13,11 +13,12 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 
 from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
-from squadops.cycles.gate_attribution import UNATTRIBUTED
+from squadops.cycles.gate_attribution import UNATTRIBUTED, is_machine_decision
 from squadops.cycles.models import (
     APPROVING_DECISIONS,
     Cycle,
     CycleStatus,
+    GateDecision,
     GateDecisionValue,
     IllegalStateTransitionError,
     Run,
@@ -288,6 +289,21 @@ def ending_owed_at_cancel(
         CycleStopReason.CYCLE_CANCELLED,
         cancel_detail(by, last, during=False),
     )
+
+
+def superseding_decision(run: Run) -> GateDecision | None:
+    """The gate decision whose revision superseded ``run`` (SIP-0109 §24fs): it was returned for
+    revision, or the framework refused its plan. ``None`` for a run cancelled any other way: a
+    person cancelled it, an escalation parked it, or an instruction's withdrawal halted it."""
+    if run.status != RunStatus.CANCELLED.value:
+        return None
+    for decision in reversed(run.gate_decisions):
+        if decision.decision == GateDecisionValue.RETURNED_FOR_REVISION or (
+            decision.decision == GateDecisionValue.REJECTED
+            and is_machine_decision(decision.decided_by)
+        ):
+            return decision
+    return None
 
 
 class StatusConflict(StrEnum):
