@@ -7,7 +7,8 @@ Campaign accepted, and reads what each found. It takes no lane, and no shell on 
 - **A web product's held-out suite is another thing:** `squadops scenarios draft`, `review` and `approve`. The runtime
   holds it, and plays it at each cycle's end.
 - **This hasn't run on a deploy yet.** `tests/unit/cli/test_held_out_review_runbook.py` runs this page's commands in this
-  order against the runtime's own routes, with a stand-in for the worker. The first live run is #3535's acceptance.
+  order against the runtime's own routes, with a stand-in for the worker. The first live run is #3535's acceptance, by
+  the steps of `docs/plans/verification-sets/2-11-held-out-acceptance-preregistration.md`.
 
 ## 1. Who does what
 

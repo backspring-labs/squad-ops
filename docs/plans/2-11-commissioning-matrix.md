@@ -787,7 +787,9 @@ reason stands. Two things follow for B's pre-registration:
 
 **C's first draft** is `verification-sets/2-11-exercise-c-preregistration.md`, written on 2026-12-23. What it needs from
 people takes longest to prepare: two goal sets, a held-out set for each by somebody who is no lane, and three play
-windows.
+windows. The live acceptance of the held-out plays comes before C is registered. Its steps are
+`verification-sets/2-11-held-out-acceptance-preregistration.md`, of the same day, in two sittings. The owner makes two
+accounts for it and names who reviews.
 
 **D's first draft** is `verification-sets/2-11-exercise-d-preregistration.md`, written on the same day. One of its choices
 has to be made before exercise A starts: the lanes file every fault the day they find it, so D would have little left to
