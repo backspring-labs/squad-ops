@@ -106,6 +106,7 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | #3741 | A good backup reads as failed when a Campaign writes while it is made | The same pull request, #3735 |
 | #3755 | The `lab` and `cloud` realm files can't be imported, and nothing reads the identity settings of a profile | Nothing. Whoever first sets up such a deployment meets it. What the deploy's own sign-in server goes without is a risk on the handover record (its §5) |
 | #3777 | On a deploy that runs on TensorFold, a start that names no service starts Ollama beside it | The owner's word: it changes a compose file. The pages that gave such a start now name their services |
+| #3781 | The task queue starts empty each time RabbitMQ's container is made again, though it has a volume and every queue and message is kept on disk | The owner's word: one line in `docker-compose.yml`. A usual deploy, a restart and a reboot keep the queue |
 
 ## 6. The SIPs' ledgers: every row still open
 
@@ -181,7 +182,7 @@ Gathered from the issues and SIPs above, each with the recommendation on record 
 | The three rulings of #3471 | Leave the recorded definitions, the history and the product's name in records as they are |
 | Placement of #3627 and #3631 | 2.11: the first with the deploy route's build, the second before exercise B is registered |
 | Placement of #3297's other asks | None |
-| #3652's change to `docker-compose.yml`, and #3777's to TensorFold's overlay | Yes to both. The first in the shape PR #3650 used for Redis, and the second is one line that keeps Ollama out of a start that doesn't name it |
+| #3652's change to `docker-compose.yml`, #3777's to TensorFold's overlay, and #3781's to the first again | Yes to all three. The first in the shape PR #3650 used for Redis. The second is one line that keeps Ollama out of a start that doesn't name it, and the third is one that gives RabbitMQ a fixed host name |
 | Where an off-box copy of the vault and the database lives (#3627) | None |
 | Whether a task can be captured without being a memory seam (#3625) | Yes |
 | Whether the console may direct a Campaign (#2834) | None. The ruling of 2026-11-03 keeps the controls off it |
