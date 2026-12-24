@@ -1068,7 +1068,7 @@ async def resume_campaign(
     """The owner's word (§10, §17), or the supervisor's on its own pause (#1940, §24az), or the
     operator's supervisor principal's on an escalation the campaign delegated to it (§24da).
 
-    Who may resume is read from the row that held the campaign (``owner_held``): an escalation,
+    Who may resume is read from the rows that hold the campaign (``owner_held``): an escalation,
     a limit's pause and the owner's pause need ``campaigns:control``. A caller on
     ``campaigns:supervise`` without it asks for a delegated resume (``_delegated_resume``): the
     escalation's class must be in the campaign's ``unattended_resume``, the resume the move that
@@ -1078,7 +1078,8 @@ async def resume_campaign(
 
     - **Paused by a limit:** the action the decision held is executed as recorded, never
       recomputed, and a launch action's intent is written in this row.
-    - **Paused by the supervisor:** the campaign returns to the state it was paused from.
+    - **Paused by the supervisor:** the campaign returns to the state it was paused from. A
+      pause that lands after this request read the log refuses it as stale (§24fo).
     - **Escalated:** the action this ruling names is executed the same way. A delegated resume's
       row says so (``delegated``, the class, the escalation and the definition hash).
 
@@ -1185,6 +1186,7 @@ async def resume_campaign(
         role,
         expected_state=CampaignState.PAUSED,
     )
+    transition = dataclasses.replace(transition, judged_through=log[-1].seq if log else 0)
     return _result(
         await apply_control(request, campaign_id, _with_delegation(transition, delegated), identity)
     )

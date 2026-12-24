@@ -40,6 +40,7 @@ from typing import Protocol
 
 from squadops.campaigns.continuation import CycleEnding, PendingAction
 from squadops.campaigns.gate import EXECUTOR_ROLE, SWEEP_ROLE
+from squadops.campaigns.lifecycle import holding_row
 from squadops.campaigns.models import (
     Campaign,
     CampaignState,
@@ -664,19 +665,10 @@ def escalating_row(campaign: Campaign, log: Sequence[ControlLogEntry]) -> Contro
     """The row that escalated ``campaign``, when it is escalated: the latest applied row that
     moved it to ``escalated`` and wasn't the owner's resume out of a pause around it (the pause
     and its lifting change nothing about what escalated). A paused campaign's is the row that
-    paused it: a pause is never delegated, and the audit row names what held it. ``None`` for any
-    other state."""
+    holds the pause (``holding_row``): a pause is never delegated, and the audit row names what
+    held it. ``None`` for any other state."""
     if campaign.state is CampaignState.PAUSED:
-        return next(
-            (
-                e
-                for e in reversed(log)
-                if e.outcome is ControlOutcome.APPLIED
-                and e.next_state is CampaignState.PAUSED
-                and e.prior_state is not CampaignState.PAUSED
-            ),
-            None,
-        )
+        return holding_row(log)
     if campaign.state is not CampaignState.ESCALATED:
         return None
     return next(
