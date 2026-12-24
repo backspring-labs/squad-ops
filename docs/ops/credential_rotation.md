@@ -76,7 +76,9 @@ val() { grep "^$1=" "${2:-.env}" | tail -1 | cut -d= -f2-; }
 python3 scripts/dev/ops/deploy_credentials.py ensure                    # secrets/ from the new .env
 ```
 
-**To replace only some of them,** use `rotate --only`, and then take the steps that the table names for those.
+**`rotate` replaces each credential that holds a value the repository commits.** A deploy that has its own values
+has none, so it changes nothing and says so. To replace others, because somebody may have seen them, name each one
+with `rotate --only NAME …`, and take the steps that the table names for those.
 
 `rotate` changes `.env` only. Nothing running has the new values yet. If `REDIS_PASSWORD` is one of
 them, Redis turns `unhealthy` about two minutes from here and stays so until step 8: its health

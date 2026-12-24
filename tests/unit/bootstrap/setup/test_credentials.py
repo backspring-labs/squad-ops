@@ -292,6 +292,27 @@ def test_rotate_keeps_the_previous_env_and_changes_only_the_targets(tmp_path):
     assert changed[0] != "LANGFUSE_SALT=mysalt"
 
 
+@pytest.mark.parametrize("dry_run", [[], ["--dry-run"]], ids=["for real", "dry run"])
+def test_a_rotation_with_nothing_to_replace_says_so_and_fails(
+    tmp_path, monkeypatch, capsys, dry_run
+):
+    """Bug caught: ``rotate`` on a deploy that has its own values changed nothing, said nothing and
+    exited 0. The page's next steps then set every service to the password it already had."""
+    (tmp_path / "infra").mkdir()
+    (tmp_path / "infra" / "deploy_credentials.json").write_text(REGISTRY.read_text())
+    held = "".join(f"{c['env']}=own-{c['env']}\n" for c in REGISTRY_ROWS)
+    (tmp_path / ".env").write_text(held)
+    script = _script()
+    monkeypatch.setattr(script, "REPO", tmp_path)
+
+    assert script.main(["rotate", *dry_run]) == 1
+
+    assert "Name others with --only" in capsys.readouterr().out
+    assert (tmp_path / ".env").read_text() == held
+    assert list(tmp_path.glob(".env.pre-rotation-*")) == []
+    assert script.main(["rotate", "--only", "GRAFANA_ADMIN_PASSWORD", *dry_run]) == 0
+
+
 def test_the_previous_env_a_rotation_keeps_is_ignored_and_the_example_is_not(tmp_path):
     """#2099. Bug caught: the copy of .env a rotation leaves in the checkout holds every
     credential the deploy had, kept ones still live, and sat untracked, one `git add -A` from a

@@ -317,7 +317,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   and four steps of `docs/ops/credential_rotation.md` did the same with theirs. Each value now goes in on the program's
   input or in its environment, the uploader takes its keys from the environment alone, and a check refuses a shell
   script or an operations page that passes one. The prompt sync writes its log in the checkout, since another account
-  could take its fixed name in `/tmp` first, and then no sync ran.
+  could take its fixed name in `/tmp` first, and then no sync ran. `deploy_credentials.py rotate` says so, and fails,
+  when it finds no value to replace: it did nothing and reported nothing on a deploy that has its own values.
 - **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
   names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
   49 returns since then showed none. A later `campaigns classify` still replaces it.

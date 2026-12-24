@@ -165,8 +165,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 0
     if args.command == "rotate":
-        rotate(REPO, only=args.only, keep=args.keep, dry_run=args.dry_run)
-        return 0
+        if rotate(REPO, only=args.only, keep=args.keep, dry_run=args.dry_run):
+            return 0
+        print("nothing replaced: no credential holds a committed value. Name others with --only")
+        return 1
     found = problems(load_registry(), read_env(REPO / ".env"))
     for line in found:
         print(f"{line}: rotate it (docs/ops/credential_rotation.md)")
