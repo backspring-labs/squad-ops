@@ -107,6 +107,7 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | #3755 | The `lab` and `cloud` realm files can't be imported, and nothing reads the identity settings of a profile | Nothing. Whoever first sets up such a deployment meets it. What the deploy's own sign-in server goes without is a risk on the handover record (its §5) |
 | #3777 | On a deploy that runs on TensorFold, a start that names no service starts Ollama beside it | The owner's word: it changes a compose file. The pages that gave such a start now name their services |
 | #3781 | The task queue starts empty each time RabbitMQ's container is made again, though it has a volume and every queue and message is kept on disk | The owner's word: one line in `docker-compose.yml`. A usual deploy, a restart and a reboot keep the queue |
+| #3789 | Four of the deploy's service images get no fixes from their makers any more (RabbitMQ 3.12, LangFuse 2, Keycloak 24 and Prometheus 3.10), the workflow server's is almost three years old, and nothing watches for it | The owner's word for each: it changes `docker-compose.yml`. The workflow server's goes with part D of the Execution Mechanics Port |
 
 ## 6. The SIPs' ledgers: every row still open
 

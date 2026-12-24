@@ -152,7 +152,8 @@ The proposal still waits afterwards and is then ruled on.
      runtime can't show the worker's commit before #3533's first part, so the record gives it as that lane's statement.
      It gives what each registration does show beside it: Studio's version, its channel and its list of tools.
    - **The lane keeps the machine awake** from the rehearsal of the start to the last stop.
-5. **The opening checks,** before the attempt: the box quiet, the engine loaded, and that one completed play.
+5. **The opening checks,** before the attempt: the box quiet, the engine loaded, every squad agent `online` in
+   `GET /health/agents` (it takes tasks), and that one completed play.
 
 **The times are fixed at registration, so no message passes between a lane and the operator:**
 
