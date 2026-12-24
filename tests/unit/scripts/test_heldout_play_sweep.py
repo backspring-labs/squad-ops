@@ -351,9 +351,26 @@ def test_on_the_workers_host_only_the_folders_named_are_read(world, tmp_path, ca
     assert world.asked() == ""
 
 
-def test_the_reviewers_page_is_followed_as_it_is_written(world, monkeypatch):
-    """Its section 8, in its order: before the play, a backup while it plays, after it, and then the
-    worker's host. ``ssh`` stands in as the shell a host starts for a command."""
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read every folder")
+def test_a_folder_the_search_may_not_read_is_named_and_isnt_clean(world, tmp_path, capsys):
+    logs = world.write("worker/play.log", CLEAN).parent
+    closed = logs / "closed"
+    closed.mkdir()
+    closed.chmod(0)
+    try:
+        code = world.sweep("--only-host-roots", "--host-root", str(logs))
+    finally:
+        closed.chmod(0o700)
+
+    assert code == 1
+    assert _report(capsys)["not_searched"] == {f"host {logs}: {closed}": "it may not be read"}
+
+
+def test_the_reviewers_page_is_followed_as_it_is_written(tmp_path, world, monkeypatch):
+    """Its section 8, in its order and for a set of two: before the play, a backup while it plays,
+    after it, and then the worker's host. ``ssh`` stands in as the shell a host starts for a
+    command."""
+    world = World(tmp_path, _scenario("s-1"), _scenario("s-2", said="Quince ledger ninety"))
     page = (_REPO / "docs/ops/HELD_OUT_REVIEW_RUNBOOK.md").read_text(encoding="utf-8")
     section = re.search(r"^## 8\. .*?(?=^## |\Z)", page, re.S | re.M).group()
     before, backup, after, worker = re.findall(r"^```bash\n(.*?)^```", section, re.S | re.M)
@@ -395,13 +412,13 @@ def test_the_reviewers_page_is_followed_as_it_is_written(world, monkeypatch):
     late = follow(after, "after.json")
     on_the_worker = follow(worker, "worker.json")
 
-    once = {"s-1 assertion 1": 1}
-    assert early["plays_not_in_the_evidence_store"] == ["s-1"]
-    assert (late["evidence_store"], late["plays_not_in_the_evidence_store"]) == (once, [])
+    both = {"s-1 assertion 1": 1, "s-2 assertion 1": 1}
+    assert early["plays_not_in_the_evidence_store"] == ["s-1", "s-2"]
+    assert (late["evidence_store"], late["plays_not_in_the_evidence_store"]) == (both, [])
     assert (late["found"], late["not_searched"]) == ({}, {})
     assert sorted(late["backups"].values(), key=str) == [
-        {"remote_operations": once},
-        {"scenario_held_out_plays": once},
+        {"remote_operations": {"s-1 assertion 1": 1}},
+        {"scenario_held_out_plays": both},
     ]
     assert [*on_the_worker["found"].values()] == [["s-1 assertion 1"]]
     assert on_the_worker["searched"] == [
