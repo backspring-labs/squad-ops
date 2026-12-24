@@ -151,6 +151,20 @@ docker rm -f ci-postgres ci-redis ci-rabbitmq
 `SQUADOPS_REQUIRE_SERVICES=1` makes a missing service a failure. Without it the tests that need one skip, and a run that
 reached nothing reads as passed.
 
+**On the deploy's own host, an account that builds shows once what it can't reach** (#3601). Each of these has to be
+refused. Under an unprivileged user id there, on 2026-12-23, all were but the second, which #3757 closes:
+
+```bash
+ls /home/<the deploy's account>             # Permission denied: its .env, its secrets, the backups, the held-out files
+ls /tmp/squadops-sandbox/cycles             # Permission denied, from the next deploy on
+docker ps                                   # permission denied on the Docker socket
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8090/v1/models                 # 401: the inference engine
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8001/api/v1/campaigns          # 401: the runtime
+curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:4200/api/flows/count   # 401: the workflow server
+```
+
+The account's record names the date, its groups (`id`), and any line that answered otherwise.
+
 **A pipe hides a failing exit code.** A verification command whose exit is acted on runs bare, or
 under `set -o pipefail`. On 2026-12-10 the type ratchet piped through `tail` let a new type error
 into a commit.
