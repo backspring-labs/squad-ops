@@ -5316,3 +5316,25 @@ the worker and the runtime are on different commits: `GET /api/v1/workers` shows
 compares the two.
 
 **Who ruled.** The owner, 2026-12-24, both points.
+
+## R5.66 A play that a restart interrupts is played again (2026-12-24; R5.6, #3829; implementer's record, for the owner)
+
+**What was wrong.** An agent answers a restarted runtime that asks for a finished task again with the reply it had sent
+(#1929), so that no task is run twice. A play asks the runtime for its operation all the time it runs, so a restart ends
+it: the new runtime waits on no send of it, and the agent's reply says `interrupted`. The restarted runtime then asked
+again, and was answered with that reply. The candidate read `blocked_unverified`, and the Campaign spent its repair on
+work that nothing had found fault with.
+
+**What changes.** A reply that says no more than that the task was interrupted is sent and not kept. So the runtime that
+asks again gets a play. Its send is a new one, so the operation left from the send before is superseded (R5.6). Every
+other reply is kept as before, a play that failed among them.
+
+**What stays.** An interruption with no restart is still the play's answer, and reads not verified: a worker that was
+stopped, or one that was asked to stop. A worker's own second claim of an operation is the registry's, by its attempts.
+
+**The evidence.** A scripted Campaign plays three times. Its runtime was stopped right after each play was sent and
+started again, four times for each play. On main a stop in the first or the third play ended the Campaign escalated, 8 of
+8, and a stop in the second changed nothing, 4 of 4. With this all 12 end as undisturbed. The tests enter at the agent's
+queue callback (`tests/unit/agents/test_entrypoint_task.py`).
+
+**Who ruled it.** The implementer, for the owner's review.
