@@ -41,6 +41,9 @@ class MockQueueProvider(QueuePort):
         """Mock retry."""
         self.retried_messages.append((message, delay_seconds))
 
+    async def has_consumer(self, queue_name: str) -> bool | None:
+        return None
+
     async def health(self) -> dict:
         """Mock health."""
         return {"status": "healthy", "connected": True}

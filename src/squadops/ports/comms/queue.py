@@ -313,6 +313,21 @@ class QueuePort(ABC):
         pass
 
     @abstractmethod
+    async def has_consumer(self, queue_name: str) -> bool | None:
+        """
+        Whether a message sent to this queue now would reach a consumer (#3786).
+
+        What the transport itself counts, never what this client remembers: a subscription whose
+        connection is refused goes on waiting in silence. An agent asks this of its own queue at
+        each heartbeat, so the answer comes within seconds and is never an exception: a transport
+        that doesn't answer in time counts as none.
+
+        Returns:
+            True or False, or None from a provider that has nothing to count.
+        """
+        pass
+
+    @abstractmethod
     async def health(self) -> dict[str, Any]:
         """
         Check the health status of the queue provider.
