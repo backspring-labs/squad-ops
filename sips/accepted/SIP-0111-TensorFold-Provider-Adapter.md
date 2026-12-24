@@ -1625,4 +1625,12 @@ held to its deadline alone.
 - *No live occurrence is known.* The current containers' logs hold neither message. A cycle asks for one answer at a
   time, so it takes two other callers.
 
+**Corrected on 2026-12-24, before any deploy held it: a page that comes too late is one that can't be read.** The adapter
+waits 10 s for `/metrics`. A page later than that raised the call's own timeout, so the call that asked ended there, on
+the record as "a silent server" for 120 s. The two older readings, before a call and after an abandoned one, had the same
+fault. Shown over real sockets, with every limit divided by 50: a server paused whole for 50 s while a proposal's call
+waited for its first token. The deployed revision answered it at 52 s. The first version of this change spent the
+proposal's three attempts in 37 s, and the corrected one answers at 52 s. A question that gets no answer now says how
+long it waited.
+
 **Who ruled.** The Spark lane, as a fix inside §5.4's intent. It is recorded here for the owner, as §9p was.

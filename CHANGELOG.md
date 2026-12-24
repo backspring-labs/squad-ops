@@ -388,8 +388,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **A call that waits for one of the engine's lanes gets its answer** (#3695, SIP-0111 §9za). The production engine runs
   two requests at a time, and a third hears nothing until its turn. After two minutes the adapter gave up on it as a
   silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
-  are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
-  longer reads as refused.
+  are waiting, up to the call's own deadline. When that page fails or comes too late, the two minutes count as before. A
+  proposal that ended on a call the engine never answered says so, and no longer reads as refused.
 - **A Next.js request type takes the types its entity declares** (#3727). The frozen `lib/models.ts` typed every request
   field `string`, so `RunCreate.capacity` was text beside a `Run.capacity` and a contract that say a number. FastAPI's
   models had the same fault until #1876. Of 36 delivered apps with such a field, four had a form that posts the number as
