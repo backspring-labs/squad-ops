@@ -189,24 +189,18 @@ class TestUpdateProfile:
 class TestDeleteProfile:
     async def test_success(self, adapter, mock_pool):
         conn = _setup_conn(mock_pool)
-        row = MagicMock()
-        row.__getitem__ = lambda self, key: {"is_active": False}[key]
-        conn.fetchrow = AsyncMock(return_value=row)
-        conn.execute = AsyncMock()
+        conn.fetchval = AsyncMock(side_effect=["full"])
         await adapter.delete_profile("full")
-        conn.execute.assert_awaited_once()
 
     async def test_not_found(self, adapter, mock_pool):
         conn = _setup_conn(mock_pool)
-        conn.fetchrow = AsyncMock(return_value=None)
+        conn.fetchval = AsyncMock(side_effect=[None, None])
         with pytest.raises(ProfileNotFoundError):
             await adapter.delete_profile("nonexistent")
 
     async def test_active_profile_rejected(self, adapter, mock_pool):
         conn = _setup_conn(mock_pool)
-        row = MagicMock()
-        row.__getitem__ = lambda self, key: {"is_active": True}[key]
-        conn.fetchrow = AsyncMock(return_value=row)
+        conn.fetchval = AsyncMock(side_effect=[None, 1])
         with pytest.raises(ActiveProfileDeletionError):
             await adapter.delete_profile("full")
 
@@ -214,7 +208,8 @@ class TestDeleteProfile:
 class TestActivateProfile:
     async def test_atomic_activation(self, adapter, mock_pool):
         conn = _setup_conn(mock_pool)
-        conn.fetchrow = AsyncMock(side_effect=[_make_row(), _make_row(is_active=True)])
+        conn.fetch = AsyncMock(return_value=[_make_row("full"), _make_row("lite")])
+        conn.fetchrow = AsyncMock(return_value=_make_row(is_active=True))
         conn.execute = AsyncMock()
 
         result = await adapter.activate_profile("full")
@@ -222,10 +217,12 @@ class TestActivateProfile:
         conn.execute.assert_awaited_once()
 
     async def test_not_found(self, adapter, mock_pool):
+        """Bug caught: the active profile turned off for one that nobody has."""
         conn = _setup_conn(mock_pool)
-        conn.fetchrow = AsyncMock(return_value=None)
+        conn.fetch = AsyncMock(return_value=[_make_row("full")])
         with pytest.raises(ProfileNotFoundError):
             await adapter.activate_profile("nonexistent")
+        conn.execute.assert_not_awaited()
 
 
 class TestGetActiveProfileId:

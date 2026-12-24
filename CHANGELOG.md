@@ -301,6 +301,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **Restoring a backup by the page stops when Postgres refuses the first step.** `docs/ops/database_restore.md`'s block went
   on after a refused rename and restored the backup into the database still in service. It also gave the kept database a
   name its own later command couldn't use. The way back, and a backup older than the deployed image, are now tried.
+- **A rehearsal of a restore leaves no copy of the database behind** (#3775). The one of 2026-12-16 had left a whole copy in
+  a Docker volume that nothing used, held-out plays included. The restore page now starts the scratch server with its
+  data in memory, and the engineering runbook removes its throwaway test services with their volumes.
+- **Two operations pages no longer start the model server that is stopped** (#3777). `credential_rotation.md` and `host_reboot.md`
+  gave `docker compose up -d` with no service named. On a deploy that runs on TensorFold, that starts Ollama beside it.
 - **The identity provider's page no longer gives a command that deletes accounts.** Its import replaced a realm in use, with
   every client and account made by hand. Its export wrote the clients' secrets into the checkout. `keycloak-operations.md` is
   written again from a trial: what a realm holds, its backup, the way back, and a new signing key.
@@ -409,10 +414,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   by what the first left. A cancel also refuses a run that has just completed, wherever it is asked from, and a run
   cancelled just before its completion ends as cancelled. Its report, its event and its flow run said that it had failed.
   A person's approval that lands as its gate's time runs out is kept, and the run goes on.
+- **A failed run of a cancelled cycle can't be resumed** (#3769). The resume refused a run whose cycle had ended, but it
+  never read whether the cycle was cancelled, so the run went on to its end for a cycle that somebody had stopped.
 - **Two edits of a squad profile made at once are two versions.** Each read the version and then wrote it, so both took
   the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
   records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty
   since SIP-0075).
+- **Two calls at the same moment no longer leave the deploy without an active squad profile** (#3773). A delete that
+  arrived while its profile was being activated went through, and the activation had already turned the other one off,
+  so the default that a new cycle's form selects was gone. Of two activations at once, the second one got a server
+  error. The later one stands now, and a profile that is being activated can't be deleted.
 - **The console creates and edits a squad profile** (#3681). The API refused everything the form sent: it named a
   `profile_id` the routes don't take, and left out the roles each agent serves, which they require. It also left out
   an agent's skillsets, so an edit would have taken them away. The form now shows and sends all of it, says a refusal

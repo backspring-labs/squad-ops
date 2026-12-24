@@ -1,4 +1,4 @@
-"""An operator's edit of a squad profile, from the HTTP route to real Postgres.
+"""An operator's change to a squad profile, from the HTTP route to real Postgres.
 
 A profile's version names what a cycle's record says it ran on, so two edits must never share one.
 The statement that numbers an edit runs in the database, and a mocked connection answers whatever
@@ -24,6 +24,7 @@ from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.cycles import profiles as profile_routes
 from squadops.cycles.lifecycle import compute_profile_snapshot_hash
 from squadops.cycles.models import AgentProfileEntry, SquadProfile
+from tests.integration.at_once import at_once
 from tests.integration.conftest import integration_postgres_dsn
 
 pytestmark = [pytest.mark.docker, pytest.mark.domain_orchestration]
@@ -33,6 +34,7 @@ POSTGRES_URL = integration_postgres_dsn()  # #1099: never the deployment DB
 pytest.importorskip("asyncpg")
 
 _ID = "edited-squad"
+_SECOND, _THIRD = "second-squad", "third-squad"
 _CREATED = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
 
 
@@ -84,7 +86,10 @@ async def deploy():
 
     async def forget() -> None:
         async with pool.acquire() as conn:
-            await conn.execute("DELETE FROM squad_profiles WHERE profile_id = $1", _ID)
+            await conn.execute(
+                "DELETE FROM squad_profiles WHERE profile_id = ANY($1::text[])",
+                [_ID, _SECOND, _THIRD],
+            )
 
     await forget()
     registry = PostgresSquadProfile(pool=pool)
@@ -167,3 +172,36 @@ async def test_an_edit_of_a_profile_nobody_has_is_not_found_and_creates_none(dep
     code = body.get("detail", body)["error"]["code"]
     assert (reply.status_code, code) == (404, "PROFILE_NOT_FOUND")
     assert "no-such-squad" not in {p.profile_id for p in await deploy.registry.list_profiles()}
+
+
+@pytest.mark.parametrize(
+    "first, second, answers, active",
+    [
+        (("POST", f"{_SECOND}/activate"), ("POST", f"{_THIRD}/activate"), [200, 200], _THIRD),
+        (("POST", f"{_SECOND}/activate"), ("DELETE", _SECOND), [200, 409], _SECOND),
+        (("DELETE", _SECOND), ("POST", f"{_SECOND}/activate"), [409, 200], _SECOND),
+    ],
+    ids=["two activations", "activated, then deleted", "deleted, then activated"],
+)
+async def test_an_activation_and_another_call_at_once_leave_one_active_squad(
+    deploy, first, second, answers, active
+):
+    """Bugs caught: a delete that read "not active", and then deleted the squad an activation had
+    just chosen; and an activation of a squad deleted under it, which had already turned the active
+    one off. Each left no active squad, the default that a new cycle's form selects. And a server
+    error for the second of two activations."""
+    for squad in (_SECOND, _THIRD):
+        await deploy.registry.create_profile(dataclasses.replace(SQUAD, profile_id=squad))
+    await deploy.registry.activate_profile(_ID)
+
+    given = await at_once(
+        deploy.pool,
+        "squad_profiles",
+        *(
+            deploy.client.request(method, f"/api/v1/squad-profiles/{path}")
+            for method, path in (first, second)
+        ),
+    )
+
+    assert [getattr(answer, "status_code", answer) for answer in given] == answers
+    assert await deploy.registry.get_active_profile_id() == active
