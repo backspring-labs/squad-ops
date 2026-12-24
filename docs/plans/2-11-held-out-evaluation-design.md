@@ -348,6 +348,9 @@ Nothing here is replaced.
 | The challenging role | To reach a reviewing route itself; to ask the custodian for a play outside the pre-registered rules; to read an outcome while the Campaign runs |
 | Anyone | To send a scenario that isn't in the approved set; to name a commit the repository doesn't hold |
 
+   The first three rows, and the reviewer's row on purging and approving, are read live with
+   `scripts/dev/heldout_refusals.py` (2026-12-23), once as each identity.
+
    **A standalone evaluation is no way round the limits.** Each of these is tried while a set is protected, and refused:
    - the protected set itself, and one of its scenarios in a new set;
    - a copy of one with a character changed, and an unrelated set on the same Project;
