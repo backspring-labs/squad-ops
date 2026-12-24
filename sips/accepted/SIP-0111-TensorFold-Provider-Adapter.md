@@ -1652,12 +1652,16 @@ The adapters named the failure (`LLMConnectionError`), and no code that runs a t
   so each time.
 - **A server still away after 15 minutes** (`LLMServerAwayError`): the task fails with the absence as its
   `infrastructure_block`, §5.2's evidence of a call the infrastructure refused, and the run ends
-  `infrastructure_failed`, classified `model_server_away`. A Campaign starts such a cycle again and counts nothing against
-  the work, and a person resumes the run from its checkpoint. §5.2's overflow pauses its run, and this doesn't: a paused
-  run leaves a Campaign waiting with nobody told.
+  `infrastructure_failed`, classified `model_server_away`. A Campaign starts an increment's or a repair's cycle again and
+  counts nothing against the work, and a person resumes the run from its checkpoint, or starts it again when its first task
+  is the one that failed, since it has no checkpoint. §5.2's overflow pauses its run, and this doesn't: a paused run leaves
+  a Campaign waiting with nobody told. **A Campaign's calibration cycle is the exception:** any ending but accepted ends its
+  Campaign, an infrastructure ending among them (SIP-0109 §10, row 2). That order is SIP-0109's, and stays as it was.
 
 Fifteen minutes is half of the time a task has on the deploy, so the call says that it gave up before its task's time
-runs out, which would read as a slow model's (#995). A task waits out one absence: its later calls ask once.
+runs out, which would read as a slow model's (#995). A task waits out one absence: its later calls ask once, and its end
+is on record with the wait of the first. A replay (SIP-0110 §5av) runs the same handlers, so its authorings wait too. One
+whose server stayed away ends the replay as failed, naming the server, and is never recorded as that arm's authoring.
 
 **§5.4's release of an abandoned request** changes in one point: a server that isn't there holds none. The next call was
 held for 30 s and then refused as "state unknown", or, by accident, got through when the server was back by then.
@@ -1685,4 +1689,5 @@ killed and started again:
 answered 19 s after its container started.
 
 **Who ruled.** The Spark lane, as a fix inside §5.2's intent, that a deploy's fault is never blamed on the work product.
-It is recorded here for the owner, as §9p was.
+The MacBook lane read it before its merge, and found the replay, the overwritten wait and the calibration exception. It is
+recorded here for the owner, as §9p was.

@@ -49,6 +49,7 @@ from datetime import UTC, datetime, time
 
 from adapters.remote_execution.game_dev_roblox_studio.studio_app import StudioApp
 from squadops.remote_execution.held_lease import HeldLease
+from squadops.remote_execution.workers import WINDOW_APPLIED, WorkerWindow
 
 #: The worker's optional settings that declare it dedicated (R5.33). Written by the person who
 #: owns the Mac; no code ships with a value.
@@ -522,6 +523,26 @@ def _declared(policy: FrontPolicy) -> tuple[_Window, int]:
             f"the idle threshold isn't a whole number of seconds of at least {THRESHOLD_FLOOR_S}",
         )
     return _Window(start, end, daily), threshold
+
+
+def declared_window(policy: FrontPolicy) -> WorkerWindow:
+    """The worker's window as it registers it (SIP-0117 R5.62): the four settings as written,
+    and whether this worker applies them, by the reading every input play gets (:func:`_declared`).
+    A declaration that play refuses is named as play names it, so an operator reads a window
+    beside whether it means anything here."""
+    try:
+        _declared(policy)
+    except _Refused as r:
+        applied = r.refused
+    else:
+        applied = WINDOW_APPLIED
+    return WorkerWindow(
+        start=policy.window_start,
+        end=policy.window_end,
+        daily=policy.window_daily,
+        idle_threshold_s=policy.idle_threshold_s,
+        applied=applied,
+    )
 
 
 def _instant(value: str) -> datetime | None:

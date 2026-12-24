@@ -5,8 +5,9 @@ made in that time failed at once, and so did the retry and the correction behind
 within a tenth of a second, on the record as the squad's own failure. Nobody waits on a cycle's
 call, so it can wait.
 
-Only a cycle's calls ask through here, by ``_llm_call``, the one path they take. A person's chat
-turn doesn't, since the person waits. It is told at once.
+Only the calls of a cycle's handlers ask through here, by ``_llm_call``, the one path they take. A
+replay runs those handlers, so its authorings wait too, and one whose server stayed away ends the
+replay. A person's chat turn doesn't ask through here, since the person waits. It is told at once.
 """
 
 from __future__ import annotations

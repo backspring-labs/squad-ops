@@ -5,6 +5,11 @@ being heard from, what does it serve, what is it holding, and why was its last r
 These two routes answer it without a database shell. As every reader of the registry does, a
 lease that ran out is ended first, so an operation is never shown held by a silent worker.
 
+They also say what the worker reported of itself (SIP-0117 R5.62): the window its owner
+declared and whether it applies it, the commit it runs from, why its status isn't simply ready,
+its last connection gap, and that it said it was stopping. So a worker that is silent by its
+window, by a stop or by a lost connection reads as which.
+
 Both need ``workers:read``, a person's scope (admin, operator, viewer and the Campaign roles). A
 worker's role doesn't hold it: the calls a worker makes are ``routes/workers.py``'s, under
 ``workers:serve``.
@@ -18,14 +23,17 @@ from squadops.api.errors import http_error
 from squadops.api.middleware.auth import require_scopes
 from squadops.api.runtime.deps import get_worker_registry
 from squadops.api.worker_schemas import (
+    ConnectionGapReading,
     HeldOperationDTO,
     RefusedResultDTO,
     ServedOperationDTO,
+    StopReading,
     WorkerReadingResponse,
+    WorkerWindowReading,
 )
 from squadops.auth.models import Scope
 from squadops.remote_execution.registry import WorkerRegistry
-from squadops.remote_execution.workers import WorkerReading
+from squadops.remote_execution.workers import WorkerReading, WorkerSession
 
 router = APIRouter(
     prefix="/api/v1/workers",
@@ -45,6 +53,42 @@ def _registry(request: Request) -> WorkerRegistry:
     return registry
 
 
+def _window(session: WorkerSession) -> WorkerWindowReading | None:
+    window = session.window
+    if window is None:
+        return None
+    return WorkerWindowReading(
+        start=window.start,
+        end=window.end,
+        daily=window.daily,
+        idle_threshold_s=window.idle_threshold_s,
+        applied=window.applied,
+    )
+
+
+def _gap(session: WorkerSession) -> ConnectionGapReading | None:
+    gap, reported_at = session.last_gap, session.last_gap_reported_at
+    if gap is None:
+        return None
+    if reported_at is None:
+        raise RuntimeError(f"session {session.session_id} holds a gap and not when it arrived")
+    return ConnectionGapReading(
+        first_failure_at=gap.first_failure_at,
+        last_failure_at=gap.last_failure_at,
+        failures=gap.failures,
+        last_error=gap.last_error,
+        reported_at=reported_at,
+    )
+
+
+def _stopping(session: WorkerSession) -> StopReading | None:
+    if session.stopping is None:
+        return None
+    if session.stopping_reported_at is None:
+        raise RuntimeError(f"session {session.session_id} is stopping and not since when")
+    return StopReading(reason=session.stopping, reported_at=session.stopping_reported_at)
+
+
 def _response(reading: WorkerReading) -> WorkerReadingResponse:
     session = reading.session
     return WorkerReadingResponse(
@@ -53,6 +97,7 @@ def _response(reading: WorkerReading) -> WorkerReadingResponse:
         platform=session.platform,
         health=reading.health,
         reported_status=session.runtime_status,
+        status_reason=session.status_reason,
         registered_at=session.registered_at,
         last_heartbeat_at=session.last_heartbeat_at,
         tool_versions=dict(session.tool_versions),
@@ -60,6 +105,10 @@ def _response(reading: WorkerReading) -> WorkerReadingResponse:
             ServedOperationDTO(provider=o.provider, operation=o.operation)
             for o in session.operations
         ],
+        window=_window(session),
+        revision=session.revision,
+        last_gap=_gap(session),
+        stopping=_stopping(session),
         held=[
             HeldOperationDTO(
                 operation_id=h.operation_id,

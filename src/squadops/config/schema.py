@@ -950,7 +950,9 @@ class DispatchConfig(BaseModel):
         description=(
             "Seconds the orchestrator waits for a dispatched task before calling the agent "
             "hung (SQUADOPS__DISPATCH__TASK_TIMEOUT). Required by the runtime API, which "
-            "dispatches; absent in processes that do not. Never follows llm.timeout."
+            "dispatches; absent in processes that do not. Never follows llm.timeout. Keep it well "
+            "over the 900 s a task waits for a model server that is away, so the task ends with "
+            "that named and not as a hung agent (#3799)."
         ),
     )
 

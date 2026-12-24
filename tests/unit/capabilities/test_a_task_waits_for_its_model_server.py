@@ -18,7 +18,7 @@ from squadops.agents.base import PortsBundle
 from squadops.bootstrap.handlers import create_handler_registry
 from squadops.core import absence
 from squadops.cycles.task_outcome import TaskOutcome
-from squadops.llm.exceptions import LLMCallCutError, LLMUnreachableError
+from squadops.llm.exceptions import LLMCallCutError, LLMServerAwayError, LLMUnreachableError
 from squadops.llm.models import ChatMessage
 from squadops.orchestration.handler_executor import HandlerExecutor
 from squadops.prompts.renderer import RequestTemplateRenderer
@@ -133,6 +133,28 @@ async def test_a_task_waits_out_one_absence_only(monkeypatch):
 
     assert patience == [0.0, 900.0]
     assert context.infrastructure_block is None
+
+
+async def test_the_record_keeps_the_wait_of_the_call_that_waited(monkeypatch):
+    """Bug caught (the MacBook lane's reading of PR #3802): the task's next call asks once and
+    writes its own evidence, so a run ended by 15 minutes without a server says "away for 0 s"."""
+    from squadops.capabilities.handlers.context import ExecutionContext
+    from squadops.capabilities.handlers.cycle.base import _CycleTaskHandler
+
+    monkeypatch.setattr("squadops.capabilities.handlers.cycle.base.GIVE_UP_SECONDS", 0.6)
+    context = ExecutionContext.create(
+        agent_id="agent",
+        role_id="strat",
+        task_id="task-1",
+        cycle_id="cyc_away",
+        ports=_executor([_AWAY])._ports,
+    )
+    for _ in range(2):
+        with pytest.raises(LLMServerAwayError):
+            await _CycleTaskHandler._answer(context, [], {}, label="t", self_eval_pass=False)
+
+    assert context.infrastructure_block["waited_seconds"] == 1
+    assert context.infrastructure_block["message"] == "Failed to connect, away for 1 s"
 
 
 async def test_a_lost_call_of_a_self_evaluation_pass_is_booked_on_the_pass():
