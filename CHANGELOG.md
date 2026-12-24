@@ -614,6 +614,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   each profile's script to the version its profile declares. `CONTRIBUTING.md` said 3.11 too.
 - **A waiting merge survives one failed call for its pull request.** `safe_merge.sh --wait` read main and the checks again
   after a failed call, and gave up when the pull request's own reading failed. Its help prints every option again.
+- **The security audit keeps a refusal** (#3761). Every accepted request takes a line, so on the Spark the whole audit turned
+  over in four days, each refusal and reviewing act with it. Those are now also written to `runtime-api.acts.jsonl` beside
+  it, which accepted requests don't reach. Nothing is recorded less.
 
 ## [2.10.0] — 2026-12-08
 

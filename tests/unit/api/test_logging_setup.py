@@ -9,9 +9,12 @@ attaches a named stdout handler to the root logger so those logs surface.
 from __future__ import annotations
 
 import io
+import json
 import logging
+from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from squadops.api.runtime.logging_setup import _HANDLER_NAME, configure_logging
 
@@ -99,6 +102,20 @@ class TestTheAuditSinkIsSeparate:
     """#560: audit records are a compliance surface and leave the application stream —
     to their own rotating file when a path is configured, unchanged (stdout) when not."""
 
+    @pytest.fixture(autouse=True)
+    def _audit_logger_restored(self):
+        from squadops.api.runtime.logging_setup import AUDIT_LOGGER_NAME
+
+        audit = logging.getLogger(AUDIT_LOGGER_NAME)
+        saved = (audit.handlers[:], audit.level, audit.propagate)
+        audit.handlers[:] = []
+        yield
+        for handler in audit.handlers:
+            handler.close()
+        audit.handlers[:] = saved[0]
+        audit.setLevel(saved[1])
+        audit.propagate = saved[2]
+
     def test_with_a_path_audit_records_land_in_the_file_and_not_on_stdout(
         self, tmp_path, monkeypatch, capsys
     ):
@@ -112,6 +129,63 @@ class TestTheAuditSinkIsSeparate:
         assert path.read_text().strip() == '{"event": "login", "user": "ada"}'
         assert audit.propagate is False
         assert configure_audit_sink(str(path)) is handler, "idempotent on the same path"
+
+    def test_a_refusal_and_an_act_outlive_the_accepted_requests_after_them(
+        self, tmp_path, monkeypatch
+    ):
+        """#3761, from the request to the files. Bugs caught: a refusal or a reviewing act pushed out
+        by routine requests; an act that succeeded taken for one; and an accepted token written to
+        the file it would fill."""
+        from adapters.audit.factory import create_audit_provider
+        from squadops.api.runtime import logging_setup
+        from squadops.auth.models import AuditEvent
+        from tests.unit.auth.test_audit_middleware import _build_app, _make_auth_port
+
+        monkeypatch.setattr(logging_setup, "_AUDIT_ROTATE_BYTES", 2_000)
+        monkeypatch.setattr(logging_setup, "_AUDIT_ROTATE_COUNT", 1)
+        path = tmp_path / "audit" / "runtime-api.jsonl"
+        logging_setup.configure_audit_sink(str(path))
+        audit = create_audit_provider("logging")
+
+        audit.record(
+            AuditEvent(
+                action="scenarios.review",
+                actor_id="a-reviewer",
+                actor_type="human",
+                resource_type="scenario_evaluation",
+                resource_id="sev_1",
+                result="success",
+            )
+        )
+        for refused, times in ((True, 1), (False, 20)):
+            app = _build_app(auth_port=_make_auth_port(fail=refused), audit_port=audit)
+            for _ in range(times):
+                TestClient(app).get("/protected", headers={"Authorization": "Bearer t"})
+
+        def actions(*files: Path) -> list[str]:
+            return [
+                json.loads(line)["action"] for f in files for line in f.read_text().splitlines()
+            ]
+
+        whole = sorted(path.parent.glob("runtime-api.jsonl*"))
+        assert set(actions(*whole)) == {"auth.token_validated"}, "the whole record turned over"
+        assert actions(path.parent / "runtime-api.acts.jsonl") == [
+            "scenarios.review",
+            "auth.token_rejected",
+        ]
+
+    def test_another_path_replaces_both_files_and_a_record_that_doesnt_say_is_kept(self, tmp_path):
+        from squadops.api.runtime.logging_setup import AUDIT_LOGGER_NAME, configure_audit_sink
+
+        configure_audit_sink(str(tmp_path / "old" / "a.jsonl"))
+        configure_audit_sink(str(tmp_path / "new" / "a.jsonl"))
+        logging.getLogger(AUDIT_LOGGER_NAME).info("by hand")
+
+        written = {f.relative_to(tmp_path).as_posix(): f.read_text() for f in tmp_path.rglob("a.*")}
+        assert written == {
+            "old/a.jsonl": "", "old/a.acts.jsonl": "",
+            "new/a.jsonl": "by hand\n", "new/a.acts.jsonl": "by hand\n",
+        }  # fmt: skip
 
     def test_without_a_path_nothing_changes_and_boot_says_so_once(self, caplog):
         from squadops.api.runtime.logging_setup import AUDIT_LOGGER_NAME, configure_audit_sink

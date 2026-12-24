@@ -1,7 +1,8 @@
 """
 LoggingAuditAdapter — emits audit events as structured JSON log entries (SIP-0062).
 
-Events go to the 'squadops.audit' logger at INFO level.
+Events go to the 'squadops.audit' logger at INFO level. Each record carries its action, so that the
+sink can tell an accepted token from everything else without reading the JSON (#3761).
 Serializes timestamp via .isoformat() to preserve timezone info.
 """
 
@@ -36,7 +37,7 @@ class LoggingAuditAdapter(AuditPort):
                 "request_id": event.request_id,
                 "ip_address": event.ip_address,
             }
-            logger.info(json.dumps(entry))
+            logger.info(json.dumps(entry), extra={"audit_action": event.action})
         except Exception:
             # MUST NOT raise — swallow errors internally
             pass

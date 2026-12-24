@@ -41,6 +41,7 @@ CONTAINER_ONLY = {
     "2213": "the deploy's configuration (`SQUADOPS__*`), which only the container's environment holds",
     "2414-hook": "the deploy's configuration (`SQUADOPS__*`), which only the container's environment holds",
     "2457": "the deploy's configuration (`SQUADOPS__*`), which only the container's environment holds",
+    "3761": "the runtime itself, listening, and the audit log it writes",
     "3504-registered-profiles-are-the-files": "the deploy's configuration (`SQUADOPS__*`) and its "
     "registry, which only the container reaches",
     "3504-seed-records-what-the-file-said": "the deploy's configuration (`SQUADOPS__*`) and its "
