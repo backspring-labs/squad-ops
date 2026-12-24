@@ -128,6 +128,8 @@ async def test_the_pages_commands_run_in_its_order_to_the_owners_ruling(tmp_path
     and a reader of the evidence left with no command for it."""
     reader = Reader(tmp_path)
 
+    _, signed_in = _commands(2)
+    assert await reader.run(signed_in) == (0, [])
     check, register, trial, stands, evidence, approve = _commands(4)
     checked, output = await reader.run(check)
     assert checked == 0 and output.count("reads it") == 2
@@ -159,7 +161,7 @@ async def test_the_pages_commands_run_in_its_order_to_the_owners_ruling(tmp_path
     assert [s["reads_as"] for s in repeated["scenarios"]] == ["passed", "not_passed"]
     assert (await reader.run(ruled))[1]["protected"] is False
     refused, why = await reader.run(counted)
-    assert refused and "has ruled" in " ".join(why.split())
+    assert refused and "EXERCISE_RULED_ON: " in why, "what section 7's table goes by"
 
 
 def _refusals() -> set[str]:

@@ -23,13 +23,22 @@ an agent, and neither is what a play of one saw. Once anybody who builds has rea
 
 ## 2. What it needs, once
 
-- **The reviewing account,** which the owner makes in the realm. Its one role is `outcome-reviewer`. Beside a role that
-  creates, supervises, builds or serves, every reviewing route refuses it.
+- **The reviewing account,** which the owner makes in the realm (`keycloak-operations.md` §2, its last part). Its one role
+  is `outcome-reviewer`. Beside a role that creates, supervises, builds or serves, every reviewing route refuses it.
 - **A computer with the CLI** (`GETTING_STARTED.md`) that reaches the runtime API. The API's address is `base_url` in the
   `[api]` table of `~/.config/squadops/config.toml`.
 - **A folder for the files,** outside every Git working tree, that only the custodian can read. The commands refuse a file
   inside a working tree, and refuse to write evidence into one.
-- **`squadops login`** as that account. A session ends after 30 idle minutes, and after eight hours at most.
+- **Both computers on one VPN,** when that one isn't the deploy's host. Neither the sign-in nor the runtime API encrypts
+  its traffic, and each request for a play sends the scenarios.
+- **The sign-in,** at the address and realm that the deploy's `.env` names (`SQUADOPS_HOST`, `SQUADOPS_REALM`). Under any
+  other name of the same server it succeeds, and then every command is refused with `INVALID_TOKEN`. The second command
+  answers once the account is right. A session ends after 30 idle minutes, and after eight hours at most.
+
+```bash
+squadops login -u <account> --keycloak-url http://<SQUADOPS_HOST>:8180 --realm <SQUADOPS_REALM>
+squadops scenarios plays list --project <project>
+```
 
 ## 3. Write the scenarios
 
@@ -249,9 +258,11 @@ squadops login -u <account>
 python scripts/dev/heldout_refusals.py --project <project> --digest <digest> --evaluation <evaluation_id> --operation <operation_id> --campaign <campaign_id> --out <answers>
 ```
 
-It exits 1 when something wasn't refused, and names it under `not_refused`. An agent is answered 404 for the play's request,
-which doesn't tell it that the play exists. A wrong id reads the same, so take it from the first command. A trial has no
-Campaign, so `--campaign` is left out. For the reviewing account, add `--as-reviewer`: what that one has to be refused is the owner's. The custodian then
+A client signs in by `squadops login --client-credentials --client-id <client>`, with its secret in
+`SQUADOPS_CLIENT_SECRET`. The script exits 1 when something wasn't refused, and names it under `not_refused`. An agent is
+answered 404 for the play's request, which doesn't tell it that the play exists. A wrong id reads the same, so take it
+from the first command. A trial has no Campaign, so `--campaign` is left out. For the reviewing account, add
+`--as-reviewer`: what that one has to be refused is the owner's. The custodian then
 searches the folder of answers, where `found` and `not_searched` both have to be empty:
 
 ```bash
