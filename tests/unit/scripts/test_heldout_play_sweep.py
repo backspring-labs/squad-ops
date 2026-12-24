@@ -373,7 +373,8 @@ def test_the_reviewers_page_is_followed_as_it_is_written(tmp_path, world, monkey
     world = World(tmp_path, _scenario("s-1"), _scenario("s-2", said="Quince ledger ninety"))
     page = (_REPO / "docs/ops/HELD_OUT_REVIEW_RUNBOOK.md").read_text(encoding="utf-8")
     section = re.search(r"^## 8\. .*?(?=^## |\Z)", page, re.S | re.M).group()
-    before, backup, after, worker = re.findall(r"^```bash\n(.*?)^```", section, re.S | re.M)
+    blocks = re.findall(r"^```bash\n(.*?)^```", section, re.S | re.M)
+    before, backup, after, _refusals, _answers, worker = blocks  # test_heldout_refusals.py has two
     send, checkout, home = before.splitlines()[0], world.root / "checkout", world.root / "home"
     for name in ("heldout_sweep.py", "heldout_play_sweep.py", "ops/backup_db.sh"):
         _program(checkout / "scripts/dev" / name, (_SCRIPT.parent / name).read_text())

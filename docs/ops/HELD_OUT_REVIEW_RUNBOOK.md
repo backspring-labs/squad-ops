@@ -203,8 +203,8 @@ trial of section 4 and again once the Campaign has ended.
 - **The files aren't copied there.** They are sent over the connection, and held in memory while the search runs.
 - **It prints places and counts, never a match.** A value is named by its scenario's id and its step or assertion, such as
   `s-1 assertion 2`. A place can be a file's path in the product, so a private product's report isn't posted.
-- **This section's commands are run as written** by `tests/unit/scripts/test_heldout_play_sweep.py`, with stand-ins for
-  Docker and for the connection.
+- **This section's commands are run as written** by `tests/unit/scripts/test_heldout_play_sweep.py` and
+  `test_heldout_refusals.py`, with stand-ins for Docker and for the connection.
 
 **Before the play,** from the folder that holds the files. `<checkout>` is the one the deploy runs from, since the audit log
 and the records under `var/` are in it. The search takes about a minute.
@@ -237,6 +237,26 @@ diff before.json after.json
 | `found` | Every other place that holds a value. One that wasn't there before the play is a leak: stop, and tell the owner |
 | `not_searched` | A place that didn't answer, with why. It has to be empty |
 | `backups` | The two tables of a backup that hold a play by design: the evidence store, and a play that hadn't ended |
+
+**What the routes answer** is read as each identity that builds: a squad's agent, the supervisor, the triage role, and each
+of the operator's own. Whoever holds the account runs this, once a play has ended. It tries each way to a held-out play,
+which has to be refused, and it keeps the answer of every route that identity may read. The first command gives the play's
+operation, on the deploy's host.
+
+```bash
+docker exec squadops-postgres psql -U squadops -d squadops -Atc "select operation_id from remote_operations where origin->>'evaluation_id' = '<evaluation_id>'"
+squadops login -u <account>
+python scripts/dev/heldout_refusals.py --project <project> --digest <digest> --evaluation <evaluation_id> --operation <operation_id> --campaign <campaign_id> --out <answers>
+```
+
+It exits 1 when something wasn't refused, and names it under `not_refused`. An agent is answered 404 for the play's request,
+which doesn't tell it that the play exists. A wrong id reads the same, so take it from the first command. A trial has no
+Campaign, so `--campaign` is left out. For the reviewing account, add `--as-reviewer`: what that one has to be refused is the owner's. The custodian then
+searches the folder of answers, where `found` and `not_searched` both have to be empty:
+
+```bash
+send | python scripts/dev/heldout_play_sweep.py --project <project> --digest <digest> --play - --only-host-roots --host-root <answers>
+```
 
 **On the worker's host,** after the play, the same search reads the folders it is given. Whoever runs that host names them:
 the worker's log, Studio's logs, and the folder that Studio's own menu opens for its autosaves.

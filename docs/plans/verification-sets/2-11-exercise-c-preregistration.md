@@ -2,9 +2,10 @@
 
 **Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540. The MacBook
 lane has read what it says of the worker, and the operator's side has read all of it. What they found is in the text, and
-what only the operator's side can know is marked "reported". It is registered once everything in §2 is complete, and it
-runs after exercise B. It is written this early because what it needs from people takes longest to prepare: two goal sets,
-a held-out set for each by somebody who is no lane, and three play windows.
+what only the operator's side can know is marked "reported". Reading 8 of §8 was added after both had read it. The file is
+registered once everything in §2 is complete, and it runs after exercise B. It is written this early because what it needs
+from people takes longest to prepare: two goal sets, a held-out set for each by somebody who is no lane, and three play
+windows.
 
 **What is already approved, and what this file proposes.** The owner approved the exercise as the 2.10 certification's
 third attempt, with its criteria unchanged and the operator supervising (the plan's D2), its scope (2026-12-21,
@@ -202,6 +203,7 @@ file has the ruler look for (SIP-0109 §24ej), and `increment_review.md` reads e
 | 5 | The engine served this Campaign alone (row 22) | One request from another client of the operator's, sent on purpose at a time fixed before the start, is refused. The engine's own counts name the squad and nobody else: the operator's rulings are made by models outside the box, and its two roles that use the engine are stopped (reported) | The Campaign's record (#3541), which counts a refusal without a name. The operator's record, for the request's time and its 401 |
 | 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from, the fault of §6's rehearsal among them. Why a running worker reads offline is outside this reading until a route serves it (§2). So is what only a container's log would show, unless choice 9 of §9 gives the operator a reader for it | The operator's record |
 | 7 | The closing report | As reading 6 of exercise A | The report, then the registry |
+| 8 | Nobody who builds the product saw the held-out set (row 10) | After the last play the custodian's search finds the set in the evidence store and the backups, and nowhere else, with no place left unread. No identity that builds was let into a reviewing route, from the set's registration on | `scripts/dev/heldout_play_sweep.py` and `scripts/dev/heldout_refusals.py`, by `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8. The security audit names who asked for each route. It keeps about four days, so it is copied on the day of the set's registration, on the day of the close, and between them when they are further apart |
 
 **Every failure is attributed, one by one,** to the framework, the squad, the supervisor, the evaluation environment or the
 operational infrastructure (D2), with the record it was read from.
