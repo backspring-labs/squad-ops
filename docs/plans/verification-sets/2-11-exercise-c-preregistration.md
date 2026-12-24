@@ -44,7 +44,7 @@ rate of any kind, or for a deploy by the operator.
 | Exercise B has passed | Both sides | Not run |
 | The six rows the first two attempts left (the plan's §2) | The lanes | Four are closed. #3491 is built, and waits for its live reading. The sixth is §3's third rule |
 | The reviewer's held-out play, read live with its refusals and its sweep (`2-11-held-out-acceptance-preregistration.md`). Its second sitting is in one of §6's rehearsals | Both sides. The owner approves the set it is read with | Built. It waits for a deployment that holds PR #3663, a holder for the reviewing role and the worker's update |
-| The worker's window and commit, a gap in its connection, and why it stopped, served by the API (#3533's reporting, #3554) | The MacBook lane | Designed and approved, not built. Why a running worker reads offline, and whether it applies its window, aren't in that design. #3533 puts both to the owner as additions |
+| The worker's window and commit, a gap in its connection, and why it stopped, served by the API (#3533's reporting, #3554) | The MacBook lane | Built (PR #3800, SIP-0117 R5.62), with why a running worker reads offline and whether it applies its window. It waits for a deployment, and for the worker's restart on it |
 | A cycle's logs, served by the API (#3536) | The Spark lane | Built, for the reviewing role alone. PR #3666 waits for its independent review |
 | The engine kept to the counted Campaign (#3541) | The owner rules on the design, then the Spark lane | Designed, not ruled |
 | **Two goal sets of three items** (§3) | The lanes. The owner is shown them outside the repository | One is drafted, and its routes have been played. The other isn't written |
@@ -183,14 +183,14 @@ file has the ruler look for (SIP-0109 §24ej), and `increment_review.md` reads e
 
 | Check | Who reads it in C | From |
 |---|---|---|
-| The worker's window covers the run | The operator | `GET /api/v1/workers`, once a registration carries the window (#3533) |
-| The worker applies that window. One that isn't declared dedicated never reads it. A play that acts through Studio's input then runs only with Studio already in front | Whoever opens the window, until the reading says so too | The worker's settings, by hand |
-| The worker serves plays, on the deploy's commit, with the qualified Studio and the pinned place | The operator | The same route, beside the deploy's record. Today it shows the tools and the place, and not the commit. The operator compares the two: nothing refuses a play when they differ until the worker follows the deploy (#3533's part 4) |
+| The worker's window covers the run | The operator | `window` of `GET /api/v1/workers`: `start`, `end`, `daily` and `idle_threshold_s` |
+| The worker applies that window. One that isn't declared dedicated never reads it. A play that acts through Studio's input then runs only with Studio already in front | The operator | `window.applied` of the same route reads `yes`. Each other word names what is wrong with the declaration |
+| The worker serves plays, on the deploy's commit, with the qualified Studio and the pinned place | The operator | The same route, whose `revision` is the full commit, beside the deploy's record. The operator compares the two: nothing refuses a play when they differ until the worker follows the deploy (#3533's part 4) |
 | Every loaded check passes on the deploy, and remote execution is on | Whoever deployed, before the attempt | The deploy's record |
 | Every squad agent takes tasks | The operator | `GET /health/agents`: each reads `runtime_status: online` |
 | The box has no other work, and the engine holds its model | The operator | `GET /health/host`: the loaded model, `load_one_minute` under 2 and `gpu_utilization_percent` at 0. `GET /api/v1/box/lease` (`squadops box lease show`): no agent is held. `box.quiet` doesn't say it, because it reads only which models are loaded: it was true on 2026-12-23 with a load of 72 and the GPU at 94%. In 95% of the 14 days to then the load was under 1.8 and the GPU at 0 |
 | The machine is on mains power with its lid open, and no automatic update restarts it in the window | Whoever opens the window, for the whole of C. Nothing serves these, and nothing planned will | `STUDIO_WORKER_RUNBOOK.md`, and their word in this record |
-| Studio is signed in, with the place open | Whoever opens the window signs in. From then on the operator reads that Studio answers and that the place can be read | `reported_status` of `GET /api/v1/workers` |
+| Studio is signed in, with the place open | Whoever opens the window signs in. From then on the operator reads that Studio answers and that the place can be read | `reported_status` of `GET /api/v1/workers`, with `status_reason` beside it when it isn't `online` |
 | The machine is awake, unlocked and unused | Whoever opens the window, until #3533's launcher keeps it awake. During the run, a play that acts through Studio's input is refused while somebody uses the machine or its screen is locked, and names why | Each play's record |
 
 ## 8. The readings

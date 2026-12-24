@@ -7,6 +7,9 @@ review, with corrections. On 2026-12-22, after another, the owner approved item 
 one open ruling, and that evening the design changes the day's rulings had asked for. **All six items are ruled, so the
 gate is passed and the assessment is over** (§7).
 
+- **Pointers updated 2026-12-24,** with no new revision: rows 4 and 8 name what the first part of #3533 built (PR #3800).
+  Neither row closes: it isn't deployed, and the operator hasn't read it.
+
 - **Pointers updated 2026-12-22,** with no new revision: the backlog reconciliation for the handover folded
   #3548 into #3526 (row 25) and closed #3581 (row 22). No reading, recommendation or ruling changed.
 
@@ -196,7 +199,7 @@ can be read by no operator role.
 | Identity | `cycles:read`, `workers:read`, `campaigns:read`: all held by `campaign-supervisor` and `campaign-triage` |
 | Needs a lane today | **Yes, for one thing:** the hours a worker will accept work are two settings in a file on the worker's host. Only the owner sets them, the worker reads them once at its start, and its registration sends the runtime its platform, tool versions and operations and no window. So `GET /api/v1/workers` can't show it (the MacBook lane's reading, 2026-12-10) |
 | Live reading | 200 on each: 11 models in the registry, 2 pulled; the host's verdicts for disk, memory and board temperature; one worker, `health: offline` beside `reported_status: online`, last heartbeat 2026-12-09 (stopped at the cut, as recorded). The reading's fields include what the worker holds and its recent refusals. The crew reads `/health/host` only (the operator-repository lane, 2026-12-10) |
-| Remediation | #3533: the worker's lifecycle, which includes its window being readable through the worker's reading. The worker already reports the place it holds as a fact beside its tool versions, and the window can be carried the same way. The crew reads the models and the workers before it launches |
+| Remediation | #3533: the worker's lifecycle, which includes its window being readable through the worker's reading. The worker already reports the place it holds as a fact beside its tool versions, and the window can be carried the same way. **Built on 2026-12-24** (PR #3800, SIP-0117 R5.62): `GET /api/v1/workers` answers the window, whether the worker applies it, the full commit it runs from and why it isn't ready. The crew reads the models and the workers before it launches |
 | Closed when | Before exercise C's first launch, the crew's record shows the worker's window and health read through the API, with no message to a lane |
 | Blocks | C |
 | Accountable | The MacBook lane (the worker); the crew (its reads) |
@@ -262,7 +265,7 @@ can be read by no operator role.
 | Identity | `cycles:read` |
 | Needs a lane today | **Yes, for the tool's own failures.** A play that never started, a lost tool connection and a crash are in the worker's log on its host, and nowhere the runtime serves |
 | Live reading | The deploy's records since 2026-11-28: 316 plays settled, half inside 83 seconds and nine in ten inside 98. **What only the worker's host log holds, 2026-11-27 to 2026-12-08** (the MacBook lane's reading): 504 lines of the identity provider not answering, between 2026-11-30 and 2026-12-06, cause unread (#3554); 78 session calls that got no answer, 52 of them heartbeats; one start-up reset refused because the tool had replaced itself with a newer version; one play stopped by a cancel; no crash |
-| Remediation | #3536 for the read; #3533 for the worker reporting its own failures in its reading |
+| Remediation | #3536 for the read; #3533 for the worker reporting its own failures in its reading. **Its first part is built** (PR #3800): why a worker isn't ready, its last connection gap, and that it is stopping, with the reason |
 | Closed when | A fault injected into the tool during a guided run is named by the crew from the API alone |
 | Blocks | C |
 | Accountable | The MacBook lane (the worker's reporting); the Spark lane (the read) |

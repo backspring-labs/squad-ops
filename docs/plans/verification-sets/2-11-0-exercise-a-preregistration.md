@@ -149,8 +149,9 @@ The proposal still waits afterwards and is then ruled on.
      at the window's end. The first waits until the machine is unlocked and has been unused for two minutes. Each writes
      a log. The lane then does nothing from T0 to the close.
    - **It runs from a checkout of its own at the deploy's commit** (the worker design's decision 5, done by hand). The
-     runtime can't show the worker's commit before #3533's first part, so the record gives it as that lane's statement.
-     It gives what each registration does show beside it: Studio's version, its channel and its list of tools.
+     record gives what `GET /api/v1/workers` shows of each registration: the full commit it runs from, its window and
+     whether it applies it (#3533's first part, merged on 2026-12-24), Studio's version, its channel and its list of
+     tools. The commit is compared with the deploy's at each registration.
    - **The lane keeps the machine awake** from the rehearsal of the start to the last stop.
 5. **The opening checks,** before the attempt: the box quiet, the engine loaded, every squad agent `online` in
    `GET /health/agents` (it takes tasks), and that one completed play.
