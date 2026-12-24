@@ -9190,6 +9190,9 @@ two of them. Reproduced through the resume route; no live occurrence is known.
 - **A delegated resume refused.** A row that only records something, such as a classification or an instruction, carries the
   state the Campaign stands in. Written on an escalated one, it was read as the row that escalated it. It has no class, so a
   resume the owner had delegated (§24da) was refused.
+- **A question no longer asked.** A plan gate that waits past its bound gets one row (§24ae), and the digest asks for its
+  answer while that row is the Campaign's latest word. After a pause was laid and lifted, the gate still waited and nothing
+  asked.
 
 **What changes.**
 - **One reader** (`lifecycle.escalated_by`): the latest applied row that moved the Campaign into `escalated` and wasn't the
@@ -9197,12 +9200,14 @@ two of them. Reproduced through the resume route; no live occurrence is known.
   digest asks the same of a stored package's rows (#3815).
 - **While the launch it escalated over is pending, a resume that names an action is refused** (422), after a blocked
   launch as after a refused one. It says to resume without an action, or to abort.
+- **The digest reads a waiting plan gate past a pause and its lifting.** While the Campaign is paused it asks nothing about
+  the gate, as before.
 
 **What stays.** Who may resume, and what a resume without an action does. A Campaign that escalated for any other reason
 still needs a named action.
 
 **Tests.** `tests/unit/api/test_unattended_resume_route.py`, through the routes: a delegated retry after each of three
 notes; and for both kinds of launch, at once, after a note and after a pause, the named action refused, the plain resume
-taken, and one launch left.
+taken, and one launch left. `tests/unit/campaigns/test_plan_gate_bound.py`: the digest's ask is back once a pause is lifted.
 
 **Who ruled it.** The implementer, for the owner's review.

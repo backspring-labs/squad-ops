@@ -207,6 +207,27 @@ async def test_the_digest_asks_for_the_answer_until_the_campaign_moves_on():
     assert "progress_plan_review" not in moved
 
 
+async def test_the_ask_comes_back_when_a_pause_is_lifted():
+    """#3816: the overdue row is written once per run, and a pause changes nothing about the gate.
+    Bugs caught: a gate that waits all night and is asked about by nobody, since somebody paused
+    the campaign and lifted it; or an answer asked for while the campaign holds."""
+    from squadops.campaigns.evidence import digest, package
+
+    campaigns, _cycles, progress, _now = await _world()
+    await progress.sweep_ruling_bounds()
+
+    async def asked() -> bool:
+        read = await campaigns.get_campaign(CID), await campaigns.control_log(CID)
+        document = package(*read, [], [], outcomes=None, interventions=None, assessments=None)
+        return "`progress_plan_review` gate on run `run_f` waits" in digest(document)
+
+    await campaigns.transition(CID, move(S.PAUSED, "k-pause", operation=ControlOperation.PAUSE))
+    paused = await asked()
+    await campaigns.transition(CID, move(S.BUILDING, "k-lift", operation=ControlOperation.RESUME))
+
+    assert (paused, await asked()) == (False, True)
+
+
 @pytest.mark.parametrize("state", [S.AWAITING_RULING, S.PAUSED, S.ESCALATED])
 def test_a_campaign_not_working_on_a_cycle_is_owed_nothing(state):
     """Bug caught: a plan-gate row on a campaign the increment gate's bound already covers, or one

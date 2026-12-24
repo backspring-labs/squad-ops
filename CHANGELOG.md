@@ -335,6 +335,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   agent took it for one and stopped listening for good. In the same way, a run whose task was being sent stayed
   `running` with nobody on it. Such a call now fails like any other, and a send is tried again. If it still fails, a run
   ends as failed, and an agent's task comes back to it.
+- **An escalated Campaign keeps what escalated it in view** (#3816, SIP-0109 §24fp). After a pause, or a note, a resume
+  could put a second launch beside the one still waiting, and a resume the owner had delegated was refused. While a launch
+  waits, a resume that names an action is now refused and says to resume without one. The digest also asks about a waiting
+  plan gate again once a pause is lifted.
 - **A Campaign whose run would pause goes on, and tells a person when it can't** (#3809, SIP-0109 §24fn). A task whose prompt
   doesn't fit the model's window, or an agent committed to a duty, paused the run for a person to resume. A Campaign never
   heard of it, and waited for good. Its run now ends `infrastructure_failed`, so the Campaign starts the cycle again
