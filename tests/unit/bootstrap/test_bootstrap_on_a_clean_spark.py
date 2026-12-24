@@ -10,6 +10,7 @@ Run, not read, as for the PC. The profile is read by the project's own readers, 
 
 from __future__ import annotations
 
+import re
 import shutil
 import stat
 import sys
@@ -221,6 +222,24 @@ def test_langfuse_is_set_up_and_no_program_has_a_secret_as_an_argument(spark):
     started = {x.split(" ")[0] for x in spark.log()}
     assert {"curl", "sed", "python", "python3"} <= started
     assert [x for x in spark.log() if "example-password" in x or "example-secret" in x] == []
+
+
+@pytest.mark.parametrize("refused", ["callback/credentials", "apiKeys.create"])
+def test_a_langfuse_set_up_that_stops_leaves_no_signed_in_session_behind(spark, refused):
+    """Bug caught: the cookie file left among the temporary files when LangFuse refuses the sign-in
+    or the key. It holds the administrator's session, and only the last line removed it."""
+    (spark.checkout / ".env").write_text("LANGFUSE_ADMIN_PASSWORD=example-password\n")
+    logs, _, answers = LANGFUSE.partition("\n" + "case")
+    refuses = f'case "$*" in *{refused}*) exit 22 ;; esac'
+    program(spark.root / "bin/curl", f"{logs}\n{refuses}\ncase{answers}")
+    program(spark.root / "bin/python3", f"{PYTHON3_READS_JSON}{PYTHON3.partition(chr(10))[2]}")
+
+    done = spark.bootstrap(skip=("--skip-models",))
+
+    assert "LangFuse provisioning failed" in done.stdout
+    cookies = {word for line in spark.log() for word in re.findall(r"^curl .*-c (\S+)", line)}
+    assert len(cookies) == 1
+    assert not Path(cookies.pop()).exists()
 
 
 def test_the_gpu_specs_refresh_is_installed_for_anyone_to_read_under_a_private_umask(spark):

@@ -335,7 +335,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   and four steps of `docs/ops/credential_rotation.md` did the same with theirs. Each value now goes in on the program's
   input or in its environment, the uploader takes its keys from the environment alone, and a check refuses a shell
   script or an operations page that passes one. The prompt sync writes its log in the checkout, since another account
-  could take its fixed name in `/tmp` first, and then no sync ran.
+  could take its fixed name in `/tmp` first, and then no sync ran. LangFuse's set-up removes the file with its
+  signed-in session when it stops half-way too, and runs on macOS's bash.
 - **The rotation page works as it is printed, and so does its way back from any step** (#3770). Its commands were run on
   throwaway servers. The database roles change last now, right before the services restart: with the roles first, Keycloak
   was refused its next database connection, and clients that asked it for a token got errors. The undo keeps the new

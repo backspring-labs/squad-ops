@@ -285,13 +285,17 @@ provision_langfuse() {
 
     _wait_for_langfuse 60 || return 1
     _create_langfuse_user
-    _login_langfuse || return 1
-    _create_langfuse_project_and_keys || return 1
-    _write_langfuse_env
-    _upload_prompts
+    local status=0
+    _login_langfuse && _create_langfuse_project_and_keys || status=1
+    if [[ "$status" == 0 ]]; then
+        _write_langfuse_env
+        _upload_prompts
+    fi
 
-    # Cleanup. A dry run never logged in, so it has no cookies.
+    # The cookie file holds the administrator's signed-in session, so it goes however this ended. A
+    # dry run never logged in and has none.
     if [[ -n "${LANGFUSE_COOKIES:-}" ]]; then
         rm -f "$LANGFUSE_COOKIES"
     fi
+    return "$status"
 }
