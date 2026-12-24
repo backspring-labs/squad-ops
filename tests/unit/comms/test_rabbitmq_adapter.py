@@ -768,7 +768,7 @@ class TestWhetherAQueueHasAConsumer:
         broker = adapter._connection.transport.connection
         setattr(broker if part == "channel" else channel, part, _hangs)
         asking = asyncio.create_task(adapter.has_consumer("neo_comms"))
-        await asked.wait()
+        await asyncio.wait_for(asked.wait(), timeout=2)
         if stopped:
             asking.cancel()
         done, _ = await asyncio.wait({asking}, timeout=2)
