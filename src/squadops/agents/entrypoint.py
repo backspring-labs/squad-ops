@@ -37,6 +37,7 @@ from squadops.comms.task_delivery import DISPATCH_ID_METADATA_KEY, delivery_key
 from squadops.comms.task_replay import DISPATCH_BOOT_METADATA_KEY, FinishedTasks
 from squadops.config import load_config
 from squadops.config.path_resolver import PathResolver
+from squadops.core.absence import Service, asked_through_an_absence
 from squadops.llm.call_scope import LLMCallScope, use_llm_call_scope
 from squadops.llm.models import LLMRequest
 from squadops.ports.comms.queue import AckPolicy, SubscriptionHandle
@@ -75,6 +76,17 @@ _REDELIVERED_UNRECORDED = (
     "unknown — it may have died, or may have completed and replied before the ack. With its "
     "delivery record unreadable it was refused rather than re-run; the correction budget governs "
     "any retry (SIP §5.3a, #1626)"
+)
+
+#: How long a redelivered task's record is asked for. Tasks are redelivered when a box comes back
+#: and starts every container at once, so Redis can be up some seconds after the agent.
+_RECORD_WITHIN_SECONDS = 30.0
+
+_TASK_RECORD = Service(
+    name="task_record",
+    unreachable=Exception,
+    cut=Exception,
+    stayed_away=lambda said, waited: RuntimeError(f"no answer in {waited:.0f} s: {said}"),
 )
 
 if TYPE_CHECKING:
@@ -195,6 +207,21 @@ def declared_task_bound(envelope: TaskEnvelope) -> float:
             "1.8.2 item 15; refused rather than bounded by llm.timeout"
         )
     return float(envelope.timeout)
+
+
+async def _ran_already(attempts: TaskAttemptsPort, key: str, redelivered: Any) -> bool:
+    """Whether a delivery of this send already ran to its published reply. A first delivery runs
+    with or without its record, so it doesn't wait for one. A redelivered task without a record is
+    failed unrun and costs the cycle an attempt, so its record is asked for a while."""
+    if not redelivered:
+        return await attempts.completed(key)
+    done, _ms = await asked_through_an_absence(
+        lambda: attempts.completed(key),
+        _TASK_RECORD,
+        who=key,
+        patience=_RECORD_WITHIN_SECONDS,
+    )
+    return done
 
 
 class AgentRunner:
@@ -854,7 +881,8 @@ class AgentRunner:
         - **Otherwise** it runs. A raise propagates, and the subscription hands it back.
 
         **A record that can't be read** (Redis unreachable) brings back §5.3a's interim rule: a
-        redelivered task is failed unrun, so losing Redis never reopens the crash loop.
+        redelivered task is failed unrun, so losing Redis never reopens the crash loop. Its record
+        is asked for through a restart of Redis first (``_ran_already``).
         """
         envelope_data = payload.get("payload") or {}
         task_id = str(envelope_data.get("task_id") or "")
@@ -875,7 +903,7 @@ class AgentRunner:
         try:
             if attempts is None or delivery is None:
                 raise RuntimeError("no delivery record is configured")
-            if await attempts.completed(key):
+            if await _ran_already(attempts, key, message.attributes.get("redelivered")):
                 logger.warning(
                     "duplicate_of_completed_task: task=%s delivery=%s — its reply was published "
                     "and its ack lost, so this redelivery is acked and not run again (#1977, §5.3)",

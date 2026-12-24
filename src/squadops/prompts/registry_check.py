@@ -9,6 +9,10 @@ is the registry, boot verifies that every request template shipped in the image 
 every system fragment this role assembles resolve there, and refuses to start otherwise,
 naming what is missing. Deployment-independent: whichever pipeline forgot to sync, the
 agent says so before it takes a task.
+
+**A registry that gives no answer isn't a stale one** (#3819). Every container starts at once after a
+reboot, so an agent can ask before LangFuse listens. It read each asset as missing then, and told
+the reader to sync a registry that was only not up yet. It now waits for the answer.
 """
 
 from __future__ import annotations
@@ -16,13 +20,24 @@ from __future__ import annotations
 import importlib.resources as resources
 import logging
 from collections.abc import Iterable
+from functools import partial
 
 import yaml
 
+from squadops.core.absence import GIVE_UP_SECONDS, Service, asked_through_an_absence
 from squadops.ports.prompts.asset_source import PromptAssetSourcePort
-from squadops.prompts.exceptions import PromptRegistryUnavailableError
+from squadops.prompts.exceptions import PromptRegistryAwayError, PromptRegistryUnavailableError
 
 logger = logging.getLogger(__name__)
+
+_REGISTRY = Service(
+    name="prompt_registry",
+    unreachable=PromptRegistryAwayError,
+    cut=PromptRegistryAwayError,
+    stayed_away=lambda said, waited: PromptRegistryUnavailableError(
+        "registry", f"no answer in {waited:.0f} s, so the agent can't start ({said})"
+    ),
+)
 
 
 class PromptRegistryStaleError(PromptRegistryUnavailableError):
@@ -60,10 +75,17 @@ def shipped_fragment_ids_for_role(role: str) -> list[str]:
 async def missing_registry_assets(
     source: PromptAssetSourcePort, asset_ids: Iterable[str]
 ) -> list[str]:
-    """The ids the registry cannot serve, in order."""
+    """The ids the registry says it doesn't have, in order. A registry that is away is waited for:
+    nobody waits for an agent's start, and it can do no task without its prompts."""
     missing: list[str] = []
     for asset_id in asset_ids:
-        if await source.get_asset_version(asset_id) is None:
+        version, _ms = await asked_through_an_absence(
+            partial(source.get_asset_version, asset_id),
+            _REGISTRY,
+            who=asset_id,
+            patience=GIVE_UP_SECONDS,
+        )
+        if version is None:
             missing.append(asset_id)
     return missing
 

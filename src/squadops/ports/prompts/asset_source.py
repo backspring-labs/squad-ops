@@ -76,5 +76,9 @@ class PromptAssetSourcePort(ABC):
             asset_id: Asset identity (fragment or template)
 
         Returns:
-            Version info if the asset exists, None otherwise
+            Version info if the asset exists, None if the source answers that it doesn't
+
+        Raises:
+            PromptRegistryAwayError: the source gave no answer, which says nothing of the asset
+            PromptRegistryUnavailableError: the source refused the question
         """

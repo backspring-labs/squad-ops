@@ -13,19 +13,17 @@ from adapters.comms.redis_task_attempts import RedisTaskAttempts
 
 
 class _Redis:
-    """The four commands the record uses, with each key's TTL as Redis would hold it."""
+    """The four commands the record uses, with each key's TTL as Redis would hold it. ``cut`` loses
+    the connection as a transaction is sent: Redis then runs none of it."""
 
     def __init__(self) -> None:
         self.values: dict[str, int | str] = {}
         self.ttls: dict[str, int] = {}
+        self.cut = False
 
-    async def incr(self, key: str) -> int:
-        self.values[key] = int(self.values.get(key, 0)) + 1
-        return int(self.values[key])
-
-    async def expire(self, key: str, seconds: int) -> bool:
-        self.ttls[key] = seconds
-        return True
+    def pipeline(self, transaction: bool) -> _Transaction:
+        assert transaction
+        return _Transaction(self)
 
     async def set(self, key: str, value: str, ex: int | None = None) -> bool:
         self.values[key] = value
@@ -35,6 +33,55 @@ class _Redis:
 
     async def exists(self, key: str) -> int:
         return int(key in self.values)
+
+
+class _Transaction:
+    def __init__(self, redis: _Redis) -> None:
+        self._redis = redis
+        self._steps: list = []
+
+    async def __aenter__(self) -> _Transaction:
+        return self
+
+    async def __aexit__(self, *_exc) -> None:
+        self._steps.clear()
+
+    def incr(self, key: str) -> None:
+        def run() -> int:
+            self._redis.values[key] = int(self._redis.values.get(key, 0)) + 1
+            return int(self._redis.values[key])
+
+        self._steps.append(run)
+
+    def expire(self, key: str, seconds: int, nx: bool) -> None:
+        def run() -> bool:
+            if nx and key in self._redis.ttls:
+                return False
+            self._redis.ttls[key] = seconds
+            return True
+
+        self._steps.append(run)
+
+    async def execute(self) -> list:
+        if self._redis.cut:
+            raise ConnectionError("cut")
+        return [run() for run in self._steps]
+
+
+async def test_a_count_never_stands_without_its_expiry():
+    """#3820. Bug caught: a connection lost between the count and its expiry, which was asked for
+    after the first count alone, so the count stayed in Redis for good."""
+    redis = _Redis()
+    record = RedisTaskAttempts(redis, ttl_seconds=600)
+    redis.cut = True
+    with pytest.raises(ConnectionError):
+        await record.begin_attempt("t1")
+    assert (redis.values, redis.ttls) == ({}, {})
+
+    redis.cut = False
+    redis.values["comms:attempts:t2"] = 1  # a count an earlier version left without one
+    assert await record.begin_attempt("t2") == 2
+    assert redis.ttls == {"comms:attempts:t2": 600}
 
 
 async def test_attempts_count_up_and_expire_from_the_first_delivery():
