@@ -13,6 +13,8 @@ import pytest
 from adapters.persistence.transient import TransientRetry
 
 NO_PAUSE = TransientRetry(attempts=3, backoff_seconds=0.0)
+#: The policy of a caller nobody waits on (#3795): the executor's.
+WAITS = TransientRetry(attempts=3, backoff_seconds=0.05, waits=True)
 
 
 class _Transaction:
@@ -131,6 +133,57 @@ async def test_a_connection_never_made_raises_once_the_tries_are_spent():
         async with NO_PAUSE.acquire(pool):
             pytest.fail("no connection was made")
     assert pool.takes == 3
+
+
+@pytest.fixture
+def pauses(monkeypatch) -> list[float]:
+    """Each pause the retry asks for, taken at once."""
+    asked: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        asked.append(seconds)
+
+    monkeypatch.setattr("adapters.persistence.transient.asyncio.sleep", sleep)
+    return asked
+
+
+async def test_a_caller_that_waits_gets_its_connection_when_the_server_is_back(pauses, caplog):
+    """#3795: a restart of Postgres outlasts the quick tries. Bugs caught: a wait that ends while the
+    server is still away; one that asks many times a second for as long as it lasts; and one that
+    says nothing, so a person finds a run that stands still and no reason for it in the log."""
+    pool = _Pool(*(ConnectionRefusedError("refused") for _ in range(20)))
+
+    with caplog.at_level("WARNING"):
+        async with WAITS.acquire(pool) as conn:
+            assert conn is pool.conn
+
+    assert pauses == [0.05, 0.1, 0.5, 1.0, 2.0, *[5.0] * 15]
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("db_away")]
+    assert said == ["db_away: waiting for the server to answer (ConnectionRefusedError)"] * 2
+
+
+async def test_a_caller_that_waits_stops_when_its_own_pool_is_closed(pauses):
+    """Bug caught: a runtime that is stopping, held by a wait on the pool it has just closed."""
+    away = [ConnectionRefusedError("refused")] * 5
+    pool = _Pool(*away, asyncpg.InterfaceError("pool is closing"))
+
+    with pytest.raises(asyncpg.InterfaceError, match="pool is closing"):
+        async with WAITS.acquire(pool):
+            pytest.fail("no connection was made")
+    assert pool.takes == 6
+
+
+async def test_waiting_is_for_a_connection_and_never_for_what_ran_on_it(pauses):
+    """Bugs caught: a transaction that Postgres rolls back each time tried for good; and a statement
+    whose connection was lost sent again, when the write may have committed."""
+    rolled_back, tries = _failing(*(asyncpg.SerializationError(f"try {n}") for n in (1, 2, 3, 4)))
+    lost, sent = _failing(asyncpg.ConnectionDoesNotExistError("closed in the middle of operation"))
+
+    with pytest.raises(asyncpg.SerializationError, match="try 3"):
+        await WAITS.transaction(_Pool(), rolled_back)
+    with pytest.raises(asyncpg.ConnectionDoesNotExistError):
+        await WAITS.transaction(_Pool(), lost)
+    assert (len(tries), len(sent)) == (3, 1)
 
 
 @pytest.mark.parametrize(

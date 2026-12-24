@@ -254,6 +254,9 @@ class NoOpQueuePort(QueuePort):
     async def retry(self, message: QueueMessage, delay_seconds: int) -> None:
         await self.publish("", "", delay_seconds=delay_seconds)
 
+    async def has_consumer(self, queue_name: str) -> None:
+        return None  # nothing is delivered here, so there is nothing to count (#3786)
+
     async def health(self) -> dict[str, Any]:
         return {"status": "healthy", "provider": "noop"}
 

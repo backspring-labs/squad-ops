@@ -2593,6 +2593,8 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
         ("case", "reason", "last_run"),
         [
             ("single workload", "single_workload_ended", "run_001"),
+            ("single workload, its run failed", "single_workload_ended", "run_001"),
+            ("single workload, its run cancelled", "run_cancelled", "run_001"),
             ("sequence completed", "sequence_completed", "run_002"),
             ("run failed", "run_failed", "run_001"),
             ("run cancelled", "run_cancelled", "run_001"),
@@ -2605,7 +2607,8 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
     async def test_the_cycle_ends_once_at_the_boundary_with_its_reason(
         self, executor, mock_registry, case, reason, last_run
     ):
-        status = {"run failed": "failed", "run cancelled": "cancelled"}.get(case, "completed")
+        ended = [s for s in ("failed", "cancelled") if case.endswith(f"run {s}")]
+        status = ended[0] if ended else "completed"
         runs = {
             "run_001": _make_run("run_001", 1, status, "framing"),
             "run_002": _make_run("run_002", 2, "completed", "implementation"),
@@ -2614,7 +2617,7 @@ class TestEveryWayACycleEndsMeetsCycleCompletion:
         ends = self._drive(
             executor,
             mock_registry,
-            sequence=sequence.get(case, self._GATED),
+            sequence=sequence.get(case.partition(",")[0], self._GATED),
             runs=runs,
             defaults={"framing_max_rerolls": 0, "manifest_max_attempts": 0},
         )

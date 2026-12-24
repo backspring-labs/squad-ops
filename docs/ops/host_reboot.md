@@ -93,8 +93,11 @@ the boot (`uptime -s`), and the output of the host commands in section 4.
 | Row 2: the engine isn't listed, or the model server's container exited | the GPU's device spec is wrong, or the model didn't load | whoever has a shell reads `squadops doctor local-spark --check gpu`; its fix rewrites a file under `/etc`, which is **the owner's** (sudo) |
 | Row 2: the fallback engine is resident beside or in place of the recorded one | a memory kill restored it | read `var/engine_switch/` for the record; switching back is `engine_switch.py`, outside every Campaign |
 | Row 2: `disk` is `below_floor` | the box is short of disk (#3581) | `scripts/dev/ops/prune_docker.sh`; what else goes is **the owner's** |
+| Row 3: an agent reads `degraded` | it runs and takes no tasks: nothing has consumed its queue for a minute (#3786). RabbitMQ is away, or refuses it, and the agent's log says which | whoever has a shell, for RabbitMQ first. The agent goes back to its queue by itself, and then reads `online` |
+| Row 3: an agent reads `offline` | its heartbeats don't arrive: its container is down, it couldn't open its queues, or the identity provider refuses it | whoever has a shell reads the container's state and its log |
 | Row 3: an agent's revision doesn't match the deploy's | an old image started | `./scripts/dev/ops/rebuild_and_deploy.sh agents`, outside every Campaign |
 | Row 5: a Campaign waits on a cycle that isn't moving | the cycle was mid-task when the box stopped | section 6, then `CAMPAIGN_RUNBOOK.md` §5: read the cycle's runs before any pause or abort |
+| The runtime API's log says `db_away` | Postgres doesn't answer. A cycle at its gate waits for it, and so does a run at its next record (#3795). Requests are refused | whoever has a shell, for Postgres. The cycles go on by themselves once it answers |
 | A host unit isn't active | it was never installed, or it failed | `install_host_unit.sh <unit> --status` to read it; installing it is **the owner's** (sudo) |
 
 ## 6. After a stop nobody planned
@@ -121,6 +124,10 @@ journalctl --list-boots | tail -2                      # the older boot's last e
 that can't go on ends `run_failed`, saying why, and its Campaign goes on by its own rules (SIP-0109
 §24dn). **A run that still reads `running` and starts no task is a fault:** leave it as it is, and
 escalate it with the runtime API's log.
+- **A cycle that couldn't be taken up is in that log** (#3794): `campaign_cycle_not_reattached` names
+  it, and `campaign_reattach_failed` says that the whole step failed. The error under the line says
+  why. The step runs at a start alone, so once that cause is gone, whoever has a shell restarts the
+  runtime API again.
 
 **It has happened once, on 2026-11-05,** before the fixes named below:
 - The power failed at 08:39 ET while a Campaign's run was repairing a failed test. The box was back at

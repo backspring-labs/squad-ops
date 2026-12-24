@@ -49,6 +49,8 @@ CONTAINER_ONLY = {
     "3504-deploy-record-names-profile-versions": "the deploy's configuration (`SQUADOPS__*`) and "
     "its registry, which only the container reaches",
     "2324-agent": "the agent image's pinned aio-pika, whose version it prints",
+    "3786-an-agent-asks-after-its-queue": "the deploy's RabbitMQ, and the credential its container is "
+    "given",
     "2416": "docker, to inspect the evaluator's image",
     "2451-apps": "the sandbox service's environment, which names its apps network",
     "3757-the-sandboxs-folder-is-closed": "the sandbox service's environment and its folder",

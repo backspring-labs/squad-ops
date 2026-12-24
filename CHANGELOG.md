@@ -310,6 +310,31 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A test run in a second worktree tests that worktree's code throughout.** The test's own process did, and a Python it
+  started took `squadops` from the checkout that the package is installed from. So such a test passed or failed for another
+  revision's code. `tests/conftest.py` now puts its own checkout first for both.
+- **An agent that takes no tasks says so** (#3786). One that RabbitMQ no longer let in kept its container `healthy` and read
+  `online`, and nothing took the tasks it was sent. An agent now asks RabbitMQ at each heartbeat whether its own queue
+  has a consumer. After a minute without one, `GET /health/agents` reads it `degraded`, and its container turns
+  `unhealthy` a minute or two later. Its first heartbeat goes out once its queues are open, no longer before.
+- **An agent that sends its reply while RabbitMQ hangs still takes its next task** (#3787). After about three minutes of
+  silence the RabbitMQ client gives the connection up, and it ends the calls in flight the way a cancellation does. The
+  agent took it for one and stopped listening for good. In the same way, a run whose task was being sent stayed
+  `running` with nobody on it. Such a call now fails like any other, and a send is tried again. If it still fails, a run
+  ends as failed, and an agent's task comes back to it.
+- **A task sent while RabbitMQ restarts goes out once it is back** (#3788). A send gave up after a second and a half, and a
+  restart takes about fifteen. So a dispatch made meanwhile failed its run, and an agent whose reply couldn't be sent ran
+  its finished task again. A send now waits for the connection, for up to a minute each time it is gone. A person's cancel
+  doesn't: the notice to an agent that isn't out after two seconds follows by itself. And a send made just after RabbitMQ
+  ended a connection no longer leaves a channel open for good.
+- **A cycle waiting at its gate outlasts a restart of Postgres** (#3795). It gave up after 0.15 seconds of trying. With
+  Postgres away for a second or more, the gate could still be ruled on, and no run followed until the runtime was
+  restarted. What the runtime reads for a cycle in progress now waits until Postgres answers, and the log says `db_away`
+  meanwhile. A request is still refused quickly.
+- **A start of the runtime takes up the running cycles whatever failed before that** (#3794). It is the last step, and the
+  steps after a failed one were skipped with nothing in the log. Each step, and each cycle, is on its own now, and the
+  log names the one that failed. A run that RabbitMQ refuses at its first question is recorded as an infrastructure
+  failure.
 - **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
   held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
   a longer value compressed, so the sweep isn't clean until the volume is gone.
@@ -332,7 +357,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   every account, and an evaluated application runs in it, so another account could read what a held-out play made it save.
   The application's network can be reached from the host too. That needs a line in `docker-compose.yml`, and waits.
 - **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
-  the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
+  the skills its squad was given and the map of its place. Both have no `run_id` there, and the cycle's evidence
+  identity stays as it was recorded. And a run the box refused filed its report under a project
   named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
 - **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
   names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
@@ -400,21 +426,24 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
   is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
   unchanged version fails a test that says what to add. `roblox-luau-dev` is raised to 2 and `roblox-studio-qa` to 3,
-  with no change to their text. **Deploy with no Campaign live:** both digests move.
+  with no change to their text. **Deploy with no Campaign live:** both digests move, so a Roblox cycle created before the
+  deploy doesn't go on after it, nor does a failed run of one resume.
 - **A call that waits for one of the engine's lanes gets its answer** (#3695, SIP-0111 §9za). The production engine runs
   two requests at a time, and a third hears nothing until its turn. After two minutes the adapter gave up on it as a
   silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
-  are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
-  longer reads as refused.
+  are waiting, up to the call's own deadline. When that page fails or comes too late, the two minutes count as before. A
+  proposal that ended on a call the engine never answered says so, and no longer reads as refused.
 - **A Next.js request type takes the types its entity declares** (#3727). The frozen `lib/models.ts` typed every request
   field `string`, so `RunCreate.capacity` was text beside a `Run.capacity` and a contract that say a number. FastAPI's
   models had the same fault until #1876. Of 36 delivered apps with such a field, four had a form that posts the number as
-  text, and `next build` now says so.
+  text, and `next build` now says so. An increment on such an app, accepted before this, can't build unless its change
+  covers the form's page. So deploy with no Campaign live.
 - **A Campaign hears that its cycle was cancelled from outside it** (#3568, SIP-0109 §24fg). `squadops cycles cancel` on
   a Campaign's cycle that waited at a gate told the Campaign nothing. It waited there for good, an approval given
   afterwards left it `building` with nothing running, and a rejection launched the next cycle.
   - The Campaign now reads `escalated`, naming who cancelled the cycle and at which run, and only the owner resumes it.
-    A cancel during a run reads the same way, where it read as a failure a delegated supervisor may retry.
+    A cancel during a run reads the same way, where it read as a failure a delegated supervisor may retry. So does the
+    cancel of a repair, after which the Campaign launched the next repair.
   - A cancelled cycle's gate takes no decision.
   - Each cycle records who cancelled it (migration 1055), and its API reading has `cancelled_by`.
   - Deploy with no Campaign live.

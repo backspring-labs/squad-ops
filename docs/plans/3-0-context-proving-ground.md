@@ -216,13 +216,13 @@ the outside party that supervises Campaigns. "A lane" is a maintainer's session.
 ## 6. The SIPs and their ledger rows
 Here a bare `:98` is a line of the SIP the bullet names.
 - **SIP-0113 Outcome Evaluation (accepted).** Shipped: `:84-97`, `:100-105`, `:107-109`. Placed in 2.11: `:106` (#3534), `:110` (#3535). Unplaced: `:98` (the objective's scenario measure, §4.7), `:99` (quality gates). Deferred to 3.x: `:111` (#3477).
-- **SIP-0109 Campaign Orchestration (accepted).** Shipped: instruments `:108`, scorecard `:109`, increment replay `:110`, repository-backed increment `:151`, scripted Campaign `:155`. Placed: `:145` (#2781). Unplaced: packaging change `:125`, GPU processes in the quiet reading `:127`, retiring a page `:149`, contribution identity `:187`, re-opening `:188`.
+- **SIP-0109 Campaign Orchestration (accepted).** Shipped: instruments `:108`, scorecard `:109`, increment replay `:110`, repository-backed increment `:151`, scripted Campaign `:155`. Placed: `:145` (#2781). Unplaced: packaging change `:125`, GPU processes in the quiet reading `:127`, retiring a page `:149`, re-opening `:188`. Deferred to 3.x since 2026-12-24: contribution identity `:187` (#3137).
 - **SIP-0108 Cycle Evaluation Scorecard (implemented, no ledger).** Benchmark registry §4.3, comparison harness §4.4. Not built: the placement axis (§10h, `:911-956`) and the Free-Solo arm (§10j, `:1007-1039`).
 - **SIP-0110 Cross-Cycle Memory (accepted).** The replay instrument shipped (§0.11). The next build-side experiment `:78` and phase 2 `:80` are unplaced.
 - **SIP-0111 TensorFold (accepted).** S and G0 to G4 shipped `:118-124`. The 1.x upgrade is unplaced `:127`.
 - **SIP-0101 Cycle Replay (accepted).** Slices 1 to 3 shipped `:22-24`. Slice 4 dropped `:26`. Slice 5 `:27` and 1.9's finding `:29` unplaced: a replay restores only checkpoints before any correction, and the driver can't launch or read one.
 - **SIP-0102 Sandbox (accepted).** The clean-room audit shipped `:72`. Steps 3, 5, 6 and 7 are unplaced, deliberately `:74-77`.
-- **SIP-0112 Project Lifecycle (accepted).** Unplaced: contribution identity `:146` (#3137), a vitest 4 reader `:147` (#3138), direct attachment `:148`.
+- **SIP-0112 Project Lifecycle (accepted).** Deferred to 3.x since 2026-12-24: contribution identity `:146` (#3137), a vitest 4 reader `:147` (#3138). Unplaced: direct attachment `:148`.
 - **SIP-0115 Goals and Backlog (accepted).** Slices 1 to 5 shipped `:66`, `:67`, `:69`, `:71`, `:72`. Unplaced: `accepted (carried)` `:68`, squad and system candidates `:70`, export `:77`. Automatic re-proposal dropped `:76`.
 - **SIP-0117 and SIP-0118, games (accepted).** The play path shipped, 2.8 to 2.11. One reference game on more than one engine is unplaced (`SIP-0117:217`). A client criterion kind is deferred to 3.x (`SIP-0118:96`, #3462).
 - **SIP-0116 Skillsets (implemented).** A Campaign's equipment is pinned `:140` (PR #3095), and skills are replayed before they are required `:145` (PR #3141).

@@ -52,7 +52,7 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 |---|---|---|
 | #2723 | A seventh revision of the sample applications' held-out suite, for two limits in reading a two-form page | It is written on the reviewing side, and moves the evaluator's tag |
 | #2781 | A change request that adds a page whose path has a parameter: its seed | An outside review the owner arranges. The design is on the issue, and the build follows it. SIP-0109's ledger is re-placed with it |
-| #3297 | A lesson tested on an item it wasn't drafted from, what its approval rests on, and its disposition at each cut | A placement. The refusal of a literal answer shipped, and the other asks are owed by the ruling of 2026-11-27 |
+| #3297 | A lesson tested on an item it wasn't drafted from, what its approval rests on, and its disposition at each cut | The 3.0 plan. The refusal of a literal answer shipped, and the owner placed the other three asks in the inherited backlog on 2026-12-24. The ruling of 2026-11-27 had put them in 2.10 |
 | #3354 | The arms of a comparison start equal | A plan that places a comparison. The provider pillar is the likeliest |
 | #3356 | One live reading: each call's time to first token and its wait, and a scorecard's wait for a ruling. The provider pillar reads both | The next deployment, and one uncounted cycle on it |
 | #3464 | The `dev-pc` bootstrap profile declares Lune | Somebody with such a box. SIP-0118's ledger is re-placed with it |
@@ -64,11 +64,16 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 
 ## 4. In no plan, each with its condition for returning
 
+**Thirteen of these are in the inherited backlog by the owner's ruling of 2026-12-24,** which took what the 2.11 backlog
+reconciliation proposed: #557, #950, #1469, #1965, #1978, #2421, #2826, #2834, #3137, #3138, #3444, #3613 and #3625,
+with #3297's other asks (§3). The ruling places them in the line and orders nothing. Each keeps the condition in its
+row, and the decisions inside them stay the owner's (§9). #3274 and #3471 weren't part of it. #1039 left the list the
+same day: the owner closed it as delivered in substance.
+
 | item | what is left | when it returns |
 |---|---|---|
 | #557 | A sceptical review by the lead after a repair passes its retest. `sips/proposed/SIP-Post-Retest-Governance-Acceptance-Review.md` | The 3.0 plan places it on the evidence of repairs that later failed a held-out scenario, or proposes to deprecate the SIP |
 | #950 | The plan gate's review packet as a PDF, with diagrams derived from the manifest | The next plan that reads SIP-0093's ledger places it or drops it by an amendment. It is what keeps that SIP open |
-| #1039 | The docs site: a LangFuse trace and the home page's hierarchy | When the site is next touched. Closing it as delivered in substance is a fair reading |
 | #1469 | One signature element for each failing module of a frontend build | When a corpus of real failing builds exists, or is made on purpose |
 | #1965 | What the framework's own tests are worth: a fault corpus and a deletion experiment (`SIP-Verification-Yield`) | The 3.0 plan schedules it or returns it to the owner, who ruled it that team's first optimization experiment |
 | #1978 | A squad-authored test must fail against a stub before it earns credit (`SIP-Test-First-Verification`) | A feature line places it with a calibration, or the SIP is proposed for deprecation. Its 2.6 placement has lapsed |
@@ -105,6 +110,8 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | #3741 | A good backup reads as failed when a Campaign writes while it is made | The same pull request, #3735 |
 | #3755 | The `lab` and `cloud` realm files can't be imported, and nothing reads the identity settings of a profile | Nothing. Whoever first sets up such a deployment meets it. What the deploy's own sign-in server goes without is a risk on the handover record (its §5) |
 | #3777 | On a deploy that runs on TensorFold, a start that names no service starts Ollama beside it | The owner's word: it changes a compose file. The pages that gave such a start now name their services |
+| #3781 | The task queue starts empty each time RabbitMQ's container is made again, though it has a volume and every queue and message is kept on disk | The owner's word: one line in `docker-compose.yml`. A usual deploy, a restart and a reboot keep the queue |
+| #3789 | Four of the deploy's service images get no fixes from their makers any more (RabbitMQ 3.12, LangFuse 2, Keycloak 24 and Prometheus 3.10), the workflow server's is almost three years old, and nothing watches for it | The owner's word for each: it changes `docker-compose.yml`. The workflow server's goes with part D of the Execution Mechanics Port |
 
 ## 6. The SIPs' ledgers: every row still open
 
@@ -116,14 +123,14 @@ last cut.
 | 0088 Agent Runtime Modes | Embodiment, and duty on a durable engine (its children SIP-0090 and SIP-0091) | Patterns B, D and E, more than one embodiment, focus queueing | |
 | 0090 Agent Embodiment Substrate | Budgets kept in the database, the wiring at the composition root, the Discord adapter, `requires_embodiment`, the browser adapter | | |
 | 0091 Duty Durability | All four phases. **Its engine is chosen again at 3.0's plan** | | |
-| 0093 Multi-Role Plan Authoring | | #950's rendering addendum | |
+| 0093 Multi-Role Plan Authoring | #950's rendering addendum (ruled 2026-12-24) | | |
 | 0101 Cycle Replay Harness | | Its view in the console; replaying past a correction | |
-| 0102 Ephemeral Application Sandbox | | Steps 3, 5, 6 and 7, and three deferrals of its §5 | #2421, waiting for a product that declares a secret |
+| 0102 Ephemeral Application Sandbox | #2421, waiting for a product that declares a secret (ruled 2026-12-24) | Steps 3, 5, 6 and 7, and three deferrals of its §5 | |
 | 0105 Stack Blueprint Contract | | The `check_stack` split; typed checks on a stack's declared source language, met another way and not built as written | |
-| 0109 Campaign Orchestration | | An increment that changes packaging, reading the GPU's processes, retiring a page, the contribution identity (#3137), re-opening a contribution | #2781 |
-| 0110 Cross-Cycle Memory | | The next build-side experiment; consolidation and promotion, which waits for it | |
+| 0109 Campaign Orchestration | The contribution identity (#3137; ruled 2026-12-24) | An increment that changes packaging, reading the GPU's processes, retiring a page, re-opening a contribution | #2781 |
+| 0110 Cross-Cycle Memory | #3297's second to fourth asks (ruled 2026-12-24) | The next build-side experiment; consolidation and promotion, which waits for it | |
 | 0111 TensorFold Provider Adapter | | The upgrade to 1.x. The owner, 2026-12-03: "we can revisit later" | |
-| 0112 Project Lifecycle Management | | The contribution identity (#3137), vitest 4 (#3138), writing in place in an existing checkout | |
+| 0112 Project Lifecycle Management | The contribution identity (#3137) and vitest 4 (#3138), both ruled 2026-12-24 | Writing in place in an existing checkout | |
 | 0113 Outcome Evaluation | A surface kind for a played product (#3477) | The objective's scenario measure, and quality gates, both held for evidence | #3534, #3535 |
 | 0115 Project Goals and Backlog | | An item accepted in another Campaign (#3613), candidates the runtime records itself, the export to a repository | |
 | 0117 Game Development Platform | | Godot, Unity, and one benchmark on more than one engine | #3533, #3535 |
@@ -179,8 +186,7 @@ Gathered from the issues and SIPs above, each with the recommendation on record 
 | Whether #3474 moves from 2.11 to the second game | Yes: built now, its only proof would be that nothing changed |
 | The three rulings of #3471 | Leave the recorded definitions, the history and the product's name in records as they are |
 | Placement of #3627 | 2.11, with the deploy route's build |
-| Placement of #3297's other asks | None |
-| #3652's change to `docker-compose.yml`, and #3777's to TensorFold's overlay | Yes to both. The first in the shape PR #3650 used for Redis, and the second is one line that keeps Ollama out of a start that doesn't name it |
+| #3652's change to `docker-compose.yml`, #3777's to TensorFold's overlay, and #3781's to the first again | Yes to all three. The first in the shape PR #3650 used for Redis. The second is one line that keeps Ollama out of a start that doesn't name it, and the third is one that gives RabbitMQ a fixed host name |
 | Where an off-box copy of the vault and the database lives (#3627) | None |
 | Whether a task can be captured without being a memory seam (#3625) | Yes |
 | Whether the console may direct a Campaign (#2834) | None. The ruling of 2026-11-03 keeps the controls off it |

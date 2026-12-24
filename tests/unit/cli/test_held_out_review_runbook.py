@@ -132,7 +132,8 @@ async def test_the_pages_commands_run_in_its_order_to_the_owners_ruling(tmp_path
     assert await reader.run(signed_in) == (0, [])
     check, register, trial, stands, evidence, approve = _commands(4)
     checked, output = await reader.run(check)
-    assert checked == 0 and output.count("reads it") == 2
+    said = " ".join(output.split())  # a long path wraps the line
+    assert checked == 0 and said.count("reads it") == 2
     assert (await reader.run(register))[0] == 0
     assert (await reader.run(trial, FAILED, PASSED))[0] == 0
     _, tried = await reader.run(stands)
