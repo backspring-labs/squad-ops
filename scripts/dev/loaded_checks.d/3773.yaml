@@ -1,0 +1,10 @@
+# #3773: two calls at the same moment never leave the deploy without an active squad profile.
+checks:
+  - id: 3773-an-activation-holds-the-profiles
+    what: "an activation holds every profile's row, and a delete asks in one statement whether it is the active one"
+    container: squadops-runtime-api
+    code: |-
+      import inspect
+      from adapters.cycles.postgres_squad_profile import PostgresSquadProfile as store
+      print("ORDER BY profile_id FOR UPDATE" in inspect.getsource(store.activate_profile), "AND NOT is_active" in inspect.getsource(store.delete_profile))
+    expect: "True True"

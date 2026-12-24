@@ -406,6 +406,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
   records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty
   since SIP-0075).
+- **Two calls at the same moment no longer leave the deploy without an active squad profile** (#3773). A delete that
+  arrived while its profile was being activated went through, and the activation had already turned the other one off,
+  so the default that a new cycle's form selects was gone. Of two activations at once, the second one got a server
+  error. The later one stands now, and a profile that is being activated can't be deleted.
 - **The console creates and edits a squad profile** (#3681). The API refused everything the form sent: it named a
   `profile_id` the routes don't take, and left out the roles each agent serves, which they require. It also left out
   an agent's skillsets, so an edit would have taken them away. The form now shows and sends all of it, says a refusal
