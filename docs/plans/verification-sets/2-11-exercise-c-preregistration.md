@@ -43,7 +43,7 @@ rate of any kind, or for a deploy by the operator.
 |---|---|---|
 | Exercise B has passed | Both sides | Not run |
 | The six rows the first two attempts left (the plan's §2) | The lanes | Four are closed. #3491 is built, and waits for its live reading. The sixth is §3's third rule |
-| The reviewer's held-out play, read live with its refusals and its sweep (the held-out design's §5) | Both sides. The owner approves the set it is read with | Built. It waits for a deployment that holds PR #3663, a holder for the reviewing role and the worker's update |
+| The reviewer's held-out play, read live with its refusals and its sweep (`2-11-held-out-acceptance-preregistration.md`). Its second sitting is in one of §6's rehearsals | Both sides. The owner approves the set it is read with | Built. It waits for a deployment that holds PR #3663, a holder for the reviewing role and the worker's update |
 | The worker's window and commit, a gap in its connection, and why it stopped, served by the API (#3533's reporting, #3554) | The MacBook lane | Designed and approved, not built. Why a running worker reads offline, and whether it applies its window, aren't in that design. #3533 puts both to the owner as additions |
 | A cycle's logs, served by the API (#3536) | The Spark lane | Built, for the reviewing role alone. PR #3666 waits for its independent review |
 | The engine kept to the counted Campaign (#3541) | The owner rules on the design, then the Spark lane | Designed, not ruled |

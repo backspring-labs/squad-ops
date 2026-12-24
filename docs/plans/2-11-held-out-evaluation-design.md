@@ -1,7 +1,12 @@
 # 2.11 design: held-out evaluation kept apart, and a reviewer's held-out play
 
 **Status: APPROVED by the owner on 2026-12-21, at the gap assessment's gate, on two acceptance conditions, and its
-protected set approved at design level on 2026-12-22, after the outside review. Revision 8.**
+protected set approved at design level on 2026-12-22, after the outside review. Revision 9.**
+
+- **Revision 9** (2026-12-23) puts §5 in an order that can be run. No approved row changes.
+  - Each step, who does it and what it has to answer are in
+    `docs/plans/verification-sets/2-11-held-out-acceptance-preregistration.md`. The owner adopts it before its first step.
+  - §5's item 7 had no test that sent two requests at once. It has one now, and removing the store's lock fails it.
 
 - **Revision 8** (2026-12-22) records that ruling and what has been done since. No approved row changes.
   - The owner keeps three things as acceptance requirements: the tests of requests that arrive at the same moment, the
@@ -326,7 +331,8 @@ Nothing here is replaced.
   and refuse one that has none, or can't be reached by it. That is shown from another account on the box and from
   another machine (the outside review of #3650, 2026-12-22). It is item 4's first line. **Done on 2026-12-22,** with the
   readings on #3642.
-- **Then items 1 to 6 are read,** with the sweep of items 4 and 5.
+- **Then items 1 to 6 are read,** with the sweep of items 4 and 5. Their steps, in order, are in
+  `docs/plans/verification-sets/2-11-held-out-acceptance-preregistration.md`.
 - **#3642 closes once the first is shown and the sweep is run** (the same review). The separation is accepted only
   after that, which is the owner's condition of 2026-12-21.
 
@@ -382,9 +388,11 @@ Nothing here is replaced.
      `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8.
    - It reads every place in the table but the operator's own side. It can't read a picture, and names each saved place.
 6. A wiring test enters at the route and asserts the request that reaches the remote-execution port. Another plays an
-   interrupted operation with and without a recorded assertion, and reads one play used and none.
+   interrupted operation with and without a recorded assertion, and reads one play used and none. Both are in
+   `tests/unit/api/test_scenario_play_evaluation_routes.py`.
 7. **Requests that arrive at the same moment** are tried against a real database, and never past a limit: two evaluations
-   of one Project; an approval and an evaluation; and two evaluations that would each use the last allowed play.
+   of one Project; an approval and an evaluation; and two evaluations that would each use the last allowed play. They are
+   in `tests/integration/scenarios/test_held_out_requests_at_the_same_moment.py`.
 
 **What remains at risk, and isn't closed by this design:**
 - **The database's backups hold the evidence,** and a queued play's scenario when one is taken then. They sit on the
