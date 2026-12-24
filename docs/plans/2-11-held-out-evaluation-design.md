@@ -374,6 +374,9 @@ Nothing here is replaced.
      its request, and every backup holds the evidence store. Both are found, and are named in the record (below).
 5. **The same sweep is then run for a real set, by the custodian.** It covers short strings and numbers, and reports
    counts and places, never a match.
+   - **The tool for both** is `scripts/dev/heldout_play_sweep.py` (SIP-0113 §10an, 2026-12-23). The commands are in
+     `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8.
+   - It reads every place in the table but the operator's own side. It can't read a picture, and names each saved place.
 6. A wiring test enters at the route and asserts the request that reaches the remote-execution port. Another plays an
    interrupted operation with and without a recorded assertion, and reads one play used and none.
 7. **Requests that arrive at the same moment** are tried against a real database, and never past a limit: two evaluations
