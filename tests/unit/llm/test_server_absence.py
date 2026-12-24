@@ -13,7 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from squadops.llm import server_absence
+from squadops.core import absence
+from squadops.core.absence import ASK_AGAIN_SECONDS
 from squadops.llm.exceptions import (
     LLMCallCutError,
     LLMConnectionError,
@@ -22,7 +23,7 @@ from squadops.llm.exceptions import (
     LLMTimeoutError,
     LLMUnreachableError,
 )
-from squadops.llm.server_absence import ASK_AGAIN_SECONDS, asked_through_an_absence
+from squadops.llm.server_absence import asked_through_an_absence
 
 pytestmark = [pytest.mark.domain_capabilities]
 
@@ -51,8 +52,8 @@ class _Clock:
 @pytest.fixture
 def clock(monkeypatch):
     clock = _Clock()
-    monkeypatch.setattr(server_absence, "time", clock)
-    monkeypatch.setattr(server_absence, "asyncio", SimpleNamespace(sleep=clock.sleep))
+    monkeypatch.setattr(absence, "time", clock)
+    monkeypatch.setattr(absence, "asyncio", SimpleNamespace(sleep=clock.sleep))
     return clock
 
 
@@ -176,7 +177,7 @@ async def test_the_log_says_who_waits_and_that_it_ended(clock, caplog):
     says nothing reads as a hung agent, and one line per poll buries the rest of the log."""
     server = _Server(*[_AWAY] * 30, "the answer")
 
-    with caplog.at_level(logging.WARNING, logger=server_absence.__name__):
+    with caplog.at_level(logging.WARNING, logger=absence.__name__):
         await server.call()
 
     said = [r.getMessage() for r in caplog.records]

@@ -218,7 +218,6 @@ from squadops.projects.models import SourceUnavailable
 from squadops.projects.source_context import ProjectSourceContext
 from squadops.projects.verification import REGRESSED as VERIFICATION_REGRESSED
 from squadops.projects.verification import RepairOf
-from squadops.projects.workspaces import SandboxUnavailable
 from squadops.sandbox.models import RevisionOrigin, WorkspaceRevision
 from squadops.stacks.scaffold import (
     InterfaceManifest,
@@ -1378,7 +1377,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             # run-completion module; this block persists, emits, and logs
             # what the mapping decides (behavior-preserving collapse of the
             # former per-class handlers).
-            outcome = resolve_terminal_outcome(exc, run_id)
+            outcome = resolve_terminal_outcome(exc, run_id, cycle=state.cycle)
             run_status = outcome.run_status
             terminal = outcome.terminal
             await self._safe_transition(
@@ -3005,11 +3004,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                     read_profile=self._derived_profile_for,
                     remote_execution=self._remote_execution,
                 )
-            except (
-                ProductAcceptanceRefused,
-                CandidateNotDelivered,
-                SandboxUnavailable,
-            ) as e:
+            except (ProductAcceptanceRefused, CandidateNotDelivered) as e:
                 raise _ExecutionError(f"increment acceptance: {e}") from e
             produced.all_artifact_refs.append(evaluation)
             if self._cycle_registry is not None:
@@ -3033,7 +3028,6 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         except (
             SourceDeliveryRefused,
             SourceUnavailable,
-            SandboxUnavailable,
             InheritedBaselineNotFoundError,
         ) as e:
             raise _ExecutionError(f"source delivery: {e}") from e
@@ -4258,7 +4252,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                 outcome = TaskOutcome.RETRYABLE_FAILURE
 
         if outcome == TaskOutcome.BLOCKED:
-            raise _PausedError(f"Task {envelope.task_id} ({envelope.task_type}) blocked")
+            raise _PausedError(f"Task {envelope.task_id} blocked: {result.error}")
 
         if outcome == TaskOutcome.RETRYABLE_FAILURE:
             # #566: a zero-extraction failure carries a machine marker — thread

@@ -44,7 +44,7 @@ from squadops.projects.development_configuration import (
 from squadops.projects.initialization import ProjectInitialization
 from squadops.sandbox.models import compute_revision_id
 from squadops.scenarios.declared_routes import DeclaredStartRoutes, product_start
-from squadops.scenarios.runner import RunnerUnavailable
+from squadops.scenarios.runner import RunnerNotReached, RunnerUnavailable
 from tests.unit.campaigns.test_runner_acceptance_sandbox import HEAD, _profile
 from tests.unit.sandbox.test_scenario_runner import EVALUATOR
 from tests.unit.sandbox.test_scenario_runner_routes import _app, _Browser, _dom, _ip, _live
@@ -384,6 +384,18 @@ async def test_a_start_that_fails_or_no_runner_blocks_every_route(tmp_path, runn
     routes = await _render(tmp_path, runner=runner)
 
     assert set(_held(routes).values()) == {("blocked_unverified", detail)}
+
+
+async def test_a_runner_that_couldnt_be_asked_is_never_a_blocked_route(tmp_path):
+    """#3803. Bug caught: a sandbox restarting under an increment's acceptance blocking its routes,
+    so the Campaign sends a change nobody read to repair."""
+
+    class _Away:
+        async def evaluate_tree(self, **kw):
+            raise RunnerNotReached("the sandbox service is unreachable, away for 900 s")
+
+    with pytest.raises(RunnerNotReached, match="away for 900 s"):
+        await _render(tmp_path, runner=_Away())
 
 
 @pytest.mark.parametrize(

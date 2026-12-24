@@ -16,8 +16,8 @@ import pytest
 from adapters.prompts.filesystem_asset_adapter import FilesystemPromptAssetAdapter
 from squadops.agents.base import PortsBundle
 from squadops.bootstrap.handlers import create_handler_registry
+from squadops.core import absence
 from squadops.cycles.task_outcome import TaskOutcome
-from squadops.llm import server_absence
 from squadops.llm.exceptions import LLMCallCutError, LLMServerAwayError, LLMUnreachableError
 from squadops.llm.models import ChatMessage
 from squadops.orchestration.handler_executor import HandlerExecutor
@@ -34,7 +34,7 @@ _CUT = LLMCallCutError("the stream ended")
 
 @pytest.fixture(autouse=True)
 def _no_pause(monkeypatch):
-    monkeypatch.setattr(server_absence, "ASK_AGAIN_SECONDS", 0.001)
+    monkeypatch.setattr(absence, "ASK_AGAIN_SECONDS", 0.001)
 
 
 def _executor(meets: list) -> HandlerExecutor:

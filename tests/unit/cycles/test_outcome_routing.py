@@ -7,6 +7,7 @@ NEEDS_REPLAN from contract aborts immediately, and the D5 fallback table.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -587,11 +588,15 @@ class TestInputRefusal:
         assert summary.terminal.kind == TerminalKind.INFRASTRUCTURE_FAILED
         assert summary.terminal.failure_classification == "model_server_away"
 
-    async def test_a_prompt_past_the_served_window_still_pauses_the_run(
-        self, executor, mock_queue, mock_registry
+    @pytest.mark.parametrize("campaign_id", [None, "cmp_000000000001"])
+    async def test_a_prompt_past_the_served_window_waits_for_a_person_only_where_there_is_one(
+        self, executor, mock_queue, mock_registry, campaign_id
     ):
-        """SIP-0111 §5.2. Bug caught: every infrastructure block read as an absent server, so that a
-        Campaign starts the cycle again to send the same prompt to the same window."""
+        """SIP-0111 §5.2 and #3809. Bugs caught: the task asked again with the same prompt; a
+        person's run ended, instead of left for them to resume; or a Campaign's run paused, which
+        the Campaign doesn't hear, so that it waits for good and tells nobody."""
+        cycle = mock_registry.get_cycle.return_value
+        mock_registry.get_cycle.return_value = dataclasses.replace(cycle, campaign_id=campaign_id)
         mock_queue.reply_router.responder = lambda env: TaskResult(
             task_id=env["task_id"],
             status="FAILED",
@@ -605,7 +610,15 @@ class TestInputRefusal:
         await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
 
         assert mock_queue.publish.call_count == 1
-        assert mock_registry.update_run_status.call_args_list[-1].args[1] == RunStatus.PAUSED
+        last = mock_registry.update_run_status.call_args_list[-1]
+        if campaign_id is None:
+            assert last.args[1] == RunStatus.PAUSED
+            return
+        assert last.args[1] == RunStatus.FAILED
+        assert last.kwargs["failure_reason"].endswith("blocked: too long")
+        _, summary = mock_registry.record_run_loop_summary.await_args.args
+        assert summary.terminal.kind == TerminalKind.INFRASTRUCTURE_FAILED
+        assert summary.terminal.failure_classification == "task_blocked"
 
     async def test_a_failure_without_a_refusal_still_retries(
         self, executor, mock_queue, mock_registry

@@ -33,8 +33,37 @@ from squadops.sandbox.models import (
 )
 
 
+class SandboxFault(Exception):
+    """The sandbox couldn't do what it was asked, for a reason outside the work it was given
+    (#3803): it is away, it didn't answer in time, it failed by itself, or it refused the runtime's
+    own credential. A run that ends on one ends ``infrastructure_failed``, never as the squad's."""
+
+    #: The run's failure classification.
+    kind = "sandbox_failed"
+
+
+class SandboxUnreachable(SandboxFault):
+    """Nothing answers at the sandbox's address, so it never had the request."""
+
+    kind = "sandbox_away"
+
+
+class SandboxRequestCut(SandboxFault):
+    """The sandbox went away with the request in hand: whether it was carried out isn't known."""
+
+    kind = "sandbox_request_cut"
+
+
 class ExecutionSandboxPort(ABC):
-    """Port for typed execution operations against a cycle workspace."""
+    """Port for typed execution operations against a cycle workspace.
+
+    A request can be made again after it was cut off (:class:`SandboxRequestCut`), a patch aside: a
+    seed of the same content returns the same revision, a release and a read change nothing the
+    second time, and a command runs in a copy of its own. A patch that was applied has moved the
+    tree, and is refused the second time.
+
+    An operation that couldn't be asked raises :class:`SandboxFault`. A refusal of the request
+    itself is the adapter's own error."""
 
     @abstractmethod
     async def seed_workspace(

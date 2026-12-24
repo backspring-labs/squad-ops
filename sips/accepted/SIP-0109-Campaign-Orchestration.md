@@ -176,7 +176,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a Campaign's definition is checked without creating the Campaign, by the function the creation runs; a misspelled field inside `policy` or `objective` is refused by name (§24fj) | **shipped** | 2.11 (PR #3704, closing #3549 and #3703) |
 | an aborted Campaign's package is written again when its cycle has stopped, or when the reading it was taking is stored; packages are written one at a time (§24fk) | **shipped** | 2.11 (PR #3748, closing #3747) |
 | the Campaign's own answer carries the proposal last submitted to its increment gate: its binding, the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares, so a client with no YAML reader can approve it (§24fm) | **shipped** | 2.11 (PR #3805, closing #3801) |
-| the owner's pause holds a Campaign whoever paused it before or after, and a resume judged before a pause landed is refused as stale (§24fo, §24az) | **shipped** | 2.11, PR #PRNUM, closes #3811 and #3815 |
+| the owner's pause holds a Campaign whoever paused it before or after, and a resume judged before a pause landed is refused as stale (§24fo, §24az) | **shipped** | 2.11, PR #3823, closes #3811 and #3815 |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -9113,6 +9113,30 @@ before §24ek hold no gaps. The Campaign holds one current proposal, and it is t
 **Who ruled.** The MacBook lane, under the owner's word of 2026-12-24 to take what advances the 2.11 plan. The
 operator-repository lane asked for the ids and for the top-level key, and the Spark lane for the Campaign's own
 answer. No owner decision was needed: one read route gains a key.
+
+### 24fn. A Campaign's run ends where a person's would pause (2026-12-24, §10, §12a; SIP-0111 §5.2, SIP-0089 §2.5; #3809; implementer's record, for the owner)
+
+**What was wrong.** Two things pause a run and leave a person to resume it: a task held as blocked, whose prompt doesn't
+fit the model's window, and a run deferred because an agent is committed to a duty window. A Campaign doesn't hear a
+paused run, since it may yet go on (`_NOT_ENDED`). Neither pause opens an escalation. So a Campaign stayed in `building`,
+with no next step and nothing in its queue. Found by reading; no live occurrence is known.
+
+**What changes.** In a Campaign such a run ends `failed`, kind `infrastructure_failed`, with the failure classification
+`task_blocked` or `recruitment_deferred` and the reason in its record. §10 then reads it as any other ending outside the
+work: the cycle is started again within `max_retry_cycles_per_increment` (row 10), and a person is asked when that is spent (row 11).
+Nothing counts against the work.
+
+**Why a retry, for a prompt that didn't fit.** The task itself isn't asked again, as SIP-0111 §5.2 has it. A new cycle
+builds the change anew, so its prompts aren't the same. When the second is too long too, a person hears of it.
+
+**What stays.** A run outside a Campaign pauses as before. A run held on its instructions keeps its own hold and
+escalation (§24bw). A calibration cycle that ends this way ends its Campaign (row 2), as any other ending of one does.
+The run keeps its checkpoint, so `squadops runs resume` takes it.
+
+**Tests.** `tests/unit/cycles/test_outcome_routing.py` enters at `execute_run` with a refused task, inside a Campaign and
+outside. `tests/unit/campaigns/test_retry_on_infrastructure.py` goes from both pauses to the decision's row.
+
+**Who ruled it.** The implementer, for the owner's review.
 
 ### 24fo. The owner's pause holds, whoever paused before (2026-12-24, §10, §17, §24az, §24da; #3811)
 
