@@ -3150,14 +3150,21 @@ passes through. The three scripts that search for held-out text read a web suite
 - **The suites' sweep shares its matcher.** It now reads a file of any size, where it left out one over 50 MB. It names a
   file or a folder it may not read, where it counted a file as skipped and passed over a folder in silence.
 - **The push and release text scans** read a play's scenario for the first two kinds of value.
+- **The refusals are read on a running deploy** (the design's §5, item 3) with `scripts/dev/heldout_refusals.py`, once as
+  each identity that builds. It tries each way to a held-out play and names any that wasn't refused. What it asks to change
+  names nothing that exists. It keeps the answer of each read route that the play's ids can fill, for the search to read,
+  and lists the routes they can't.
 
-**The evidence,** read on the running deploy on 2026-12-23. Nothing was written there.
+**The evidence,** read on the running deploy on 2026-12-23. Nothing was written there but the audit log's own line for each
+request.
 - **Why a short value needs its place:** the squad has had 104 different scenarios played, with 222 expected values. 139 are
   `true` or `false`, 64 are texts of six characters or more, 14 are shorter values, and 5 are a change from an earlier
   reading.
 - **An invented scenario** was in none of 41 places. The search took 55 seconds.
 - **One of the squad's own played scenarios** was found in 151 places. Its counts were the database's own in the 12
   comparisons made, and in the newest backup they were the live database's in all 11 tables that hold it.
+- **The supervisor's account** was refused each of the 11 ways to a held-out play. 55 of the deploy's 91 read routes were
+  read under it.
 
 **What it doesn't show.** No held-out play has run on the deploy yet, so the first search after one is the acceptance's own.
 A picture isn't read: a play's screenshots are in its evidence and leave the queue with what it found (§10aj). Neither are
