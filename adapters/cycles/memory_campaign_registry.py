@@ -254,9 +254,7 @@ class MemoryCampaignRegistry(CampaignRegistryPort):
             campaign,
             transition,
             recorded,
-            last_hold=max(
-                (e.seq for e in self._log[campaign_id] if lifecycle.lays_a_hold(e)), default=None
-            ),
+            last_moved=lifecycle.last_move(self._log[campaign_id]),
         )
         if verdict.replay is not None:
             intent_id = verdict.replay.launch_id

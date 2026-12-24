@@ -423,14 +423,14 @@ async def _commit(
         transition.idempotency_key,
     )
     recorded = _row_to_entry(recorded_row) if recorded_row else None
-    # ``lifecycle.lays_a_hold``, asked of the table.
-    last_hold = await conn.fetchval(
+    # ``lifecycle.last_move``, asked of the table.
+    last_moved = await conn.fetchval(
         "SELECT MAX(seq) FROM campaign_control_log WHERE campaign_id = $1 "
-        "AND outcome = 'applied' AND next_state = 'paused' "
-        "AND (operation = 'pause' OR prior_state IS DISTINCT FROM 'paused')",
+        "AND outcome = 'applied' AND operation <> ALL($2::text[])",
         campaign.campaign_id,
+        [op.value for op in ControlOperation if op.records_only],
     )
-    verdict = lifecycle.adjudicate(campaign, transition, recorded, last_hold=last_hold)
+    verdict = lifecycle.adjudicate(campaign, transition, recorded, last_moved=last_moved)
     if verdict.replay is not None:
         intent = None
         if verdict.replay.launch_id:

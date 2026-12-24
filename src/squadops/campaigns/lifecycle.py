@@ -241,7 +241,7 @@ class Adjudication:
 def lays_a_hold(entry: ControlLogEntry) -> bool:
     """Whether ``entry`` pauses the campaign: a pause, on a paused campaign too, or any other
     applied row that moved it into ``paused`` (a limit's). A row recorded during a pause holds
-    nothing. The Postgres registry asks its table the same (``last_hold``)."""
+    nothing."""
     return (
         entry.outcome is ControlOutcome.APPLIED
         and entry.next_state is CampaignState.PAUSED
@@ -264,6 +264,21 @@ def holds(log: Sequence[ControlLogEntry]) -> list[ControlLogEntry]:
     return laid
 
 
+def last_move(log: Sequence[ControlLogEntry]) -> int | None:
+    """The sequence number of the last applied row that did more than record a fact: it moved the
+    campaign, or was laid on the state it stands in (a pause on a pause, a proposal submitted
+    during one). What was judged before it may no longer hold (§24fp). The Postgres registry
+    asks its table the same."""
+    return max(
+        (
+            e.seq
+            for e in log
+            if e.outcome is ControlOutcome.APPLIED and not e.operation.records_only
+        ),
+        default=None,
+    )
+
+
 def holding_row(log: Sequence[ControlLogEntry]) -> ControlLogEntry | None:
     """The row whose hold says who may lift the pause: the first the supervisor didn't make, or
     the supervisor's own when it made them all."""
@@ -273,12 +288,30 @@ def holding_row(log: Sequence[ControlLogEntry]) -> ControlLogEntry | None:
     )
 
 
+def escalated_by(log: Sequence[ControlLogEntry]) -> ControlLogEntry | None:
+    """The row that escalated the campaign when it last was: the latest applied row that moved it
+    into ``escalated``. Two kinds of later row aren't it (§24fp). A record written while the
+    campaign stood there carries the same state and moved nothing. A resume that lifts a pause
+    around the escalation gives it back, and changes nothing about what escalated."""
+    return next(
+        (
+            e
+            for e in reversed(log)
+            if e.outcome is ControlOutcome.APPLIED
+            and e.next_state is CampaignState.ESCALATED
+            and e.prior_state is not CampaignState.ESCALATED
+            and e.operation is not ControlOperation.RESUME
+        ),
+        None,
+    )
+
+
 def adjudicate(
     campaign: Campaign,
     transition: CampaignTransition,
     applied_with_key: ControlLogEntry | None,
     *,
-    last_hold: int | None,
+    last_moved: int | None,
 ) -> Adjudication:
     """Decide a control operation against the campaign's committed state.
 
@@ -287,9 +320,9 @@ def adjudicate(
     campaign has moved on returns the recorded row instead of a stale refusal: a repeated ruling
     changes nothing (§12a).
 
-    ``last_hold`` is the sequence number of the campaign's last row that lays a hold
-    (``lays_a_hold``), read under the same lock. An operation that says how far its caller had
-    read (``judged_through``) is refused as stale when a hold was laid after that (§24fo).
+    ``last_moved`` is the campaign's ``last_move``, read under the same lock. An operation that
+    says how far its caller had read (``judged_through``) is refused as stale when the campaign
+    moved after that (§24fo, §24fp).
     """
     if applied_with_key is not None:
         if applied_with_key.request_hash == transition_request_hash(transition):
@@ -301,7 +334,7 @@ def adjudicate(
         return Adjudication(refusal=RefusalReason.CAMPAIGN_COMPLETED)
     if transition.expected_state is not None and transition.expected_state is not campaign.state:
         return Adjudication(refusal=RefusalReason.STALE_STATE)
-    if transition.judged_through is not None and (last_hold or 0) > transition.judged_through:
+    if transition.judged_through is not None and (last_moved or 0) > transition.judged_through:
         return Adjudication(refusal=RefusalReason.STALE_STATE)
     if transition.operation.records_only:
         return Adjudication()
@@ -316,11 +349,16 @@ def adjudicate(
 def ruling_refusal(campaign: Campaign, transition: CampaignTransition) -> RefusalReason | None:
     """§9.2: the gate takes approve, request revision or reject, each moving the campaign where
     §17 draws it, and each bound to the proposal at the gate and the accepted tree. Checked in
-    the transaction that records the ruling, so the binding is read against committed state."""
+    the transaction that records the ruling, so the binding is read against committed state.
+
+    The campaign has to be waiting for it. A ruling on a paused one would lift the pause, the
+    owner's too: the proposal waits for its ruling until the resume."""
     ruling = transition.ruling
     assert ruling is not None
     if RULING_MOVES.get(ruling.decision) is not transition.next_state:
         return RefusalReason.ILLEGAL_RULING
+    if campaign.state is not CampaignState.AWAITING_RULING:
+        return RefusalReason.STALE_STATE
     proposal = campaign.proposal
     accepted = campaign.accepted.identity if campaign.accepted else None
     if (

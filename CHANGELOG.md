@@ -345,6 +345,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   agent took it for one and stopped listening for good. In the same way, a run whose task was being sent stayed
   `running` with nobody on it. Such a call now fails like any other, and a send is tried again. If it still fails, a run
   ends as failed, and an agent's task comes back to it.
+- **An escalated Campaign keeps what escalated it in view** (#3816, SIP-0109 §24fp). After a pause, or a note, a resume
+  could put a second launch beside the one still waiting, and a resume the owner had delegated was refused. While a launch
+  waits, a resume that names an action is now refused and says to resume without one. The digest also asks about a waiting
+  plan gate again once a pause is lifted.
+- **A Campaign's pause is lifted by its resume alone** (#3824, SIP-0109 §24fq). A ruling on the proposal lifted it, the
+  owner's too, and the Campaign built. A ruling on a paused Campaign is now refused (409 `stale_state`), and taken once the
+  Campaign is resumed. A proposal, a decision or a second resume that lands in the same instant as a pause or a resume no
+  longer lifts the pause, leaves the proposal at a gate that takes no ruling, or starts a second launch.
+- **A Campaign's resume that is sent again after its answer was lost replays** (#3826, SIP-0109 §24fr). It answered that its
+  key conflicts, though the first one had been applied. It now answers with the first one's row and `replayed: true`.
 - **A Campaign whose run would pause goes on, and tells a person when it can't** (#3809, SIP-0109 §24fn). A task whose prompt
   doesn't fit the model's window, or an agent committed to a duty, paused the run for a person to resume. A Campaign never
   heard of it, and waited for good. Its run now ends `infrastructure_failed`, so the Campaign starts the cycle again

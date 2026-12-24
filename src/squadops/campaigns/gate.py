@@ -155,13 +155,19 @@ def backlog_binding_from_change_request(document: str) -> dict[str, Any]:
 
 
 def submission(
-    state: CampaignState, proposal: SubmittedProposal, backlog: Mapping[str, Any] | None = None
+    state: CampaignState,
+    proposal: SubmittedProposal,
+    backlog: Mapping[str, Any] | None = None,
+    *,
+    judged_through: int | None = None,
 ) -> CampaignTransition:
     """The row that pins ``proposal`` at the gate. It moves an ``at_proposal`` campaign to
     ``awaiting_ruling``; a campaign holding (paused, escalated, launch-blocked) records the
     proposal in place, and its resume returns it to the gate. Keyed by the run, so the executor
     re-entering the gate after a restart replays the row. ``backlog`` is a goal-set Campaign's
-    item and revision (``backlog_binding_from_change_request``), recorded with the proposal."""
+    item and revision (``backlog_binding_from_change_request``), recorded with the proposal.
+    ``judged_through`` is the last row read before ``state`` was: a pause or a resume that lands
+    after it refuses the submission as stale, and it is made again from the state it left (§24fp)."""
     return CampaignTransition(
         operation=ControlOperation.SUBMIT,
         actor="squadops",
@@ -182,6 +188,7 @@ def submission(
             **dict(backlog or {}),
         },
         submitted=proposal,
+        judged_through=judged_through,
     )
 
 

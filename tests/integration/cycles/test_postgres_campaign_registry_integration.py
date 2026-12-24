@@ -46,7 +46,10 @@ from squadops.projects.models import Rebased
 from tests.integration.at_once import at_once
 from tests.integration.conftest import integration_postgres_dsn
 from tests.unit.campaigns.builders import campaign, cycle_for, move, quiet_box
-from tests.unit.campaigns.pause_contract import a_hold_laid_after_the_judgement_refuses
+from tests.unit.campaigns.pause_contract import (
+    a_hold_laid_after_the_judgement_refuses,
+    a_move_after_the_judgement_refuses,
+)
 
 #: #1976: one try, so a test sees the registry's own behaviour, never a retry.
 ONE_TRY = TransientRetry(attempts=1, backoff_seconds=0.0)
@@ -342,6 +345,10 @@ async def test_a_submitted_proposal_and_a_stale_rulings_refusal_are_stored(campa
 
 async def test_a_hold_laid_after_a_resume_was_judged_refuses_it(campaigns):
     await a_hold_laid_after_the_judgement_refuses(campaigns, CID)
+
+
+async def test_a_move_after_a_resume_was_judged_refuses_it(campaigns):
+    await a_move_after_the_judgement_refuses(campaigns, CID)
 
 
 async def test_a_refusal_row_survives_the_refusal(campaigns):
