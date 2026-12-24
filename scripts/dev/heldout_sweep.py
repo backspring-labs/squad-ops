@@ -32,8 +32,9 @@ The places searched, as §4 lists them:
   where the secrets are mounted.
 
 **An unsearched place is not a clean one.** A database that didn't dump, a container that didn't
-answer, a root that doesn't exist, a walk that read no file, an agent the compose file defines that
-isn't running, or no window cycle to walk, is reported and exits 1, as a found marker does.
+answer, a root that doesn't exist, a file or a folder it may not read, a walk that read no file, an
+agent the compose file defines that isn't running, a database at rest in a volume that nothing
+running uses (#3775), or no window cycle to walk, is reported and exits 1, as a found marker does.
 
 Run on the Spark after the window's last campaign, before any later deploy, as the supervisor:
 
@@ -54,6 +55,9 @@ no goal where the proposal was shown them didn't search for what it claims.
 
 **Beyond the deploy,** ``--host-root`` walks a directory on the host with the same walker: the
 campaign's log archive (``var/campaigns/<campaign>/``), which a Release attaches.
+
+**This is for a web product's suite.** A played product's held-out scenarios are searched for by
+``heldout_play_sweep.py``, with this file's matchers.
 """
 
 from __future__ import annotations
@@ -63,17 +67,19 @@ import base64
 import gzip
 import hashlib
 import hmac
+import inspect
+import io
 import json
 import re
 import secrets
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
-from squadops.scenarios.markers import distinctive, forms, suite_markers
+from squadops.scenarios.markers import distinctive, forms, play_values, suite_markers
 
 ROOT = Path(__file__).resolve().parents[2]
 #: The suite's own store: where the values are supposed to be. A page scenario's evidence is held
@@ -92,6 +98,7 @@ _KEY = secrets.token_bytes(32)
 
 _COPY = re.compile(r"^COPY (?:public\.)?\"?([A-Za-z0-9_]+)\"? ")
 _COPY_COLUMNS = re.compile(r"\(([^)]*)\) FROM stdin")
+_TABLE_BOUNDS = re.compile(rb"^(?:COPY [^\n]*|\\\.)$", re.M)
 #: --goals: the task whose inputs and prompt show the goals (§4.5), and the column that names it.
 PROPOSAL_TASK = "strategy.propose_increment"
 TASK_COLUMN = "task_type"
@@ -130,6 +137,102 @@ def goal_markers(suite: Any) -> dict[str, dict[str, str]]:
     }
 
 
+def play_markers(document: Mapping[str, Any]) -> dict[str, dict[str, str]]:
+    """The markers of a played product's scenario that any text can be read for: each value that gives
+    it away wherever it stands (``play_values``), as ``markers`` gives a suite's. A shorter value, and
+    a point's numbers, are ``heldout_play_sweep``'s to find."""
+    if not document.get("assertions"):
+        raise ValueError("a scenario asserts something")
+    return {
+        marker_id(text): {
+            "value": text,
+            "scenario": document["scenario_id"],
+            "where": value.where,
+        }
+        for value in play_values(document)
+        if not value.beside and len(value.numbers) < 2
+        for text in [value.text or value.numbers[0]]
+    }
+
+
+def search_of(value: Any) -> Mapping[str, Any]:
+    """How ``value`` is looked for: a text, in each form a store writes it in. A search already made
+    (``heldout_play_sweep``'s) is itself."""
+    return {"probes": forms(value)} if isinstance(value, str) else value
+
+
+def occurrences(
+    data: Any, search: Mapping[str, Any], start: int = 0, limit: int | None = None
+) -> int:
+    """How often ``search`` begins in ``data[start:limit]``, a text or a file's bytes. What is around
+    it is read as context. Each of its ``probes`` is found as it is. With ``value``, a pattern, it
+    counts only where that matches too: at the probe, or anywhere within ``reach`` of it.
+
+    The containers run this function's source, so it uses ``re`` and nothing else of this file's."""
+    end = len(data) if limit is None else limit
+    as_data = str if isinstance(data, str) else str.encode
+    found = 0
+    for probe in map(as_data, search["probes"]):
+        if "value" not in search:
+            found += data.count(probe, start, end + len(probe) - 1)
+            continue
+        value = re.compile(as_data(search["value"]))
+        whole = re.compile(
+            as_data(r"(?<![0-9A-Za-z_-])") + re.escape(probe) + as_data(r"(?![0-9A-Za-z_-])")
+        )
+        at = data.find(probe, start)
+        while at != -1 and at < end:
+            after = at + len(probe)
+            if not search.get("reach"):
+                found += value.match(data, at) is not None
+            elif whole.match(data, at):
+                last = after + search["reach"]
+                # 64 more, so a longer number that crosses the end isn't read as its first digits.
+                near = value.finditer(data, max(0, at - search["reach"]), last + 64)
+                found += any(m.end() <= at or after <= m.start() < last for m in near)
+            at = data.find(probe, at + 1)
+    return found
+
+
+def search_stream(read: Callable[[int], bytes], searches: Mapping[str, Any]) -> dict[str, int]:
+    """How often each search is found in what ``read`` gives, a block at a time, so that size keeps
+    nothing from being searched. A block's last 4 KB wait for the next one. Runs in the containers."""
+    counts: dict[str, int] = {}
+    held, begin = b"", 0
+    while True:
+        block = read(1 << 22)
+        data = held + block
+        limit = max(begin, len(data) - 4096) if block else len(data)
+        for name, search in searches.items():
+            n = occurrences(data, search, begin, limit)
+            if n:
+                counts[name] = counts.get(name, 0) + n
+        if not block:
+            return counts
+        cut = max(0, limit - 4096)
+        held, begin = data[cut:], limit - cut
+
+
+def dump_lines(dump: BinaryIO, searches: Mapping[str, Any]) -> Iterator[str]:
+    """The lines of a ``pg_dump`` stream that a search can match in: each table's start and end, and
+    every line of a block that holds a probe or a compressed prompt. A dump is gigabytes, and nearly
+    all of it holds neither."""
+    probes = [probe.encode() for search in searches.values() for probe in search["probes"]]
+    probes.append(b"gzip+base64")
+    held = b""
+    while True:
+        block = dump.read(1 << 20)
+        held += block
+        cut = held.rfind(b"\n") + 1 if block else len(held)
+        part, held = held[:cut], held[cut:]
+        if any(probe in part for probe in probes):
+            yield from (f"{line}\n" for line in part.decode("utf-8", "replace").split("\n"))
+        else:
+            yield from (m.group().decode("utf-8", "replace") for m in _TABLE_BOUNDS.finditer(part))
+        if not block:
+            return
+
+
 def _full_texts(line: str) -> list[str]:
     """Each gzip+base64 full prompt in ``line`` (#1756), decoded; a blob that isn't one is skipped."""
     if "gzip+base64" not in line:
@@ -153,14 +256,14 @@ def _span_task(name: str) -> str | None:
 
 
 def match_dump(
-    lines: Iterable[str], values: dict[str, str], *, split_by: str | None = None
+    lines: Iterable[str], values: Mapping[str, Any], *, split_by: str | None = None
 ) -> dict[str, Counter]:
     """Each table of a ``pg_dump --data-only`` stream, and how often each marker id occurs in its
     rows, in any of its forms, and in any full prompt a row holds. A row is attributed to the
     ``COPY`` block it sits in; with ``split_by``, to ``table[value]`` when the table has that
     column, and a ``SPANS`` table's row to ``table[task]`` by the task span it hangs under
     (``table[no_task_span]`` when it hangs under none)."""
-    searched = {mid: forms(v) for mid, v in values.items()}
+    searched = {mid: search_of(v) for mid, v in values.items()}
     hits: dict[str, Counter] = {}
     names: dict[str, str] = {}
     deferred: list[tuple[str, str, str, str, int]] = []
@@ -189,8 +292,8 @@ def match_dump(
         if at is not None:
             key = f"{table}[{fields[at]}]" if at < len(fields) else table
         texts = [line, *_full_texts(line)]
-        for mid, variants in searched.items():
-            n = sum(text.count(f) for text in texts for f in variants)
+        for mid, search in searched.items():
+            n = sum(occurrences(text, search) for text in texts)
             if not n:
                 continue
             if span and len(fields) > max(span):
@@ -203,18 +306,23 @@ def match_dump(
     return hits
 
 
-#: Runs inside a container: walks the roots in argv, matches every file against the markers (each
-#: in all its forms, inlined below), and prints only paths and marker ids. Standard library only.
+#: Runs inside a container: walks the roots in argv, searches every file (``search_stream``, whose
+#: source is put in front, with the searches as a literal), and prints only paths and marker ids. It
+#: names what it wasn't allowed to read, and each file that begins as a compressed one does, since a
+#: search of its bytes finds nothing. Standard library only.
 WALKER = r"""
 import json, os, sys
-VALUES = {}
-encoded = {mid: [f.encode("utf-8") for f in fs] for mid, fs in VALUES.items()}
-hits, files, skipped, too_big, missing = {}, 0, 0, 0, []
+SEARCHES = {}
+COMPRESSED = (b"\x1f\x8b", b"PK\x03\x04", b"\x28\xb5\x2f\xfd", b"<roblox!")
+hits, files, skipped, compressed, unreadable, missing = {}, 0, 0, [], [], []
+def refused(error):
+    if not isinstance(error, FileNotFoundError):  # gone since it was listed: there is nothing to read
+        unreadable.append(error.filename)
 for root in sys.argv[1:]:
     if not os.path.isdir(root):
         missing.append(root)
         continue
-    for here, dirs, names in os.walk(root, followlinks=False):
+    for here, dirs, names in os.walk(root, onerror=refused, followlinks=False):
         dirs[:] = [d for d in dirs if not os.path.join(here, d).startswith(("/proc", "/sys", "/dev", "/run"))]
         for name in names:
             path = os.path.join(here, name)
@@ -222,30 +330,31 @@ for root in sys.argv[1:]:
                 if not os.path.isfile(path) or os.path.islink(path):
                     skipped += 1
                     continue
-                if os.path.getsize(path) > 50_000_000:
-                    too_big += 1
-                    continue
                 with open(path, "rb") as f:
-                    data = f.read()
-            except OSError:
-                skipped += 1
+                    if f.read(8).startswith(COMPRESSED):
+                        compressed.append(path)
+                    f.seek(0)
+                    found = sorted(search_stream(f.read, SEARCHES))
+            except OSError as error:
+                refused(error)
                 continue
             files += 1
-            found = sorted(mid for mid, fs in encoded.items() if any(f in data for f in fs))
             if found:
                 hits[path] = found
-print(json.dumps({"files": files, "skipped": skipped, "too_big": too_big, "missing_roots": missing, "hits": hits}))
+print(json.dumps({"files": files, "skipped": skipped, "compressed": compressed, "unreadable": unreadable, "missing_roots": missing, "hits": hits}))
 """
 
 
-def _walker_program(values: dict[str, str]) -> str:
-    """The walker with its markers' forms inlined as a literal, since its stdin is the program
-    itself. Written without ASCII escaping, so a value outside the BMP stays one character."""
-    inlined = json.dumps({mid: forms(v) for mid, v in values.items()}, ensure_ascii=False)
-    return WALKER.replace("VALUES = {}", f"VALUES = {inlined}", 1)
+def _walker_program(values: Mapping[str, Any]) -> str:
+    """The walker with its searches inlined as a literal, since its stdin is the program itself.
+    Written without ASCII escaping, so a value outside the BMP stays one character."""
+    inlined = json.dumps({mid: search_of(v) for mid, v in values.items()}, ensure_ascii=False)
+    functions = "\n\n".join(inspect.getsource(f) for f in (occurrences, search_stream))
+    head = f"from __future__ import annotations\nimport re\n\n{functions}\n"
+    return head + WALKER.replace("SEARCHES = {}", f"SEARCHES = {inlined}", 1)
 
 
-def walk(container: str, roots: Iterable[str], values: dict[str, str]) -> dict:
+def walk(container: str, roots: Iterable[str], values: Mapping[str, Any]) -> dict:
     """Run the walker in ``container`` over ``roots``. The program, markers included, reaches the
     container on stdin only: never in argv, which ``ps`` shows. Any failure is reported as an
     unsearched container, never raised, so one container can't lose the sweep's report."""
@@ -268,7 +377,7 @@ def walk(container: str, roots: Iterable[str], values: dict[str, str]) -> dict:
         return {"error": "the walker's answer wasn't JSON"}
 
 
-def walk_host(roots: Iterable[str], values: dict[str, str]) -> dict:
+def walk_host(roots: Iterable[str], values: Mapping[str, Any]) -> dict:
     """The walker run on the host over ``roots``, as ``walk`` runs it in a container."""
     try:
         done = subprocess.run(
@@ -295,26 +404,39 @@ def dump_command(db: str) -> list[str]:
             "--data-only", *[f"--exclude-table=public.{t}" for t in sorted(OWN_STORE)]]  # fmt: skip
 
 
-def sweep_databases(values: dict[str, str], *, split_by: str | None = None) -> dict:
-    out: dict[str, Any] = {}
-    for db in DATABASES:
-        try:
-            dump = subprocess.Popen(
-                dump_command(db), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                encoding="utf-8", errors="replace",
-            )  # fmt: skip
-            assert dump.stdout is not None
-            hits = match_dump(dump.stdout, values, split_by=split_by)
-            code = dump.wait()
-        except OSError as e:
-            out[db] = {"error": f"pg_dump didn't run: {type(e).__name__}"}
-            continue
-        if code != 0:
-            err = dump.stderr.read() if dump.stderr else ""
-            out[db] = {"error": f"pg_dump exited {code}: {err.strip()[-300:]}"}
-            continue
-        out[db] = {"tables": {t: dict(c) for t, c in sorted(hits.items())}}
-    return out
+def search_dump(
+    command: list[str],
+    values: Mapping[str, Any],
+    *,
+    split_by: str | None = None,
+    stdin: BinaryIO | None = None,
+) -> dict[str, Any]:
+    """What a program that writes a dump as text (``pg_dump``, ``pg_restore``) writes, by table. With
+    ``split_by`` every row is read, since one names another's task."""
+    program = next((c for c in command if c.startswith("pg_")), command[0])
+    try:
+        dump = subprocess.Popen(
+            command, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        assert dump.stdout is not None and dump.stderr is not None
+        searches = {mid: search_of(v) for mid, v in values.items()}
+        lines: Iterable[str] = (
+            dump_lines(dump.stdout, searches)
+            if split_by is None
+            else io.TextIOWrapper(dump.stdout, encoding="utf-8", errors="replace")
+        )
+        hits = match_dump(lines, searches, split_by=split_by)
+        err = dump.stderr.read().decode("utf-8", "replace")
+        code = dump.wait()
+    except OSError as e:
+        return {"error": f"{program} didn't run: {type(e).__name__}"}
+    if code != 0:
+        return {"error": f"{program} exited {code}: {err.strip()[-300:]}"}
+    return {"tables": {t: dict(c) for t, c in sorted(hits.items())}}
+
+
+def sweep_databases(values: Mapping[str, Any], *, split_by: str | None = None) -> dict:
+    return {db: search_dump(dump_command(db), values, split_by=split_by) for db in DATABASES}
 
 
 def window_cycles(campaigns: Iterable[str]) -> list[tuple[str, str]]:
@@ -361,6 +483,52 @@ def running_containers() -> set[str]:
     return {line.strip() for line in done.stdout.splitlines() if line.strip()}
 
 
+#: Runs in a container that has the volumes mounted: the size and the name of each one that holds a
+#: Postgres cluster, at its top or up to two folders down.
+RESTING = """
+set -e
+cd /volumes
+for volume in *; do
+  for mark in "$volume"/PG_VERSION "$volume"/*/PG_VERSION "$volume"/*/*/PG_VERSION; do
+    if [ -f "$mark" ]; then du -sm "$volume"; break; fi
+  done
+done
+"""
+
+
+def resting_databases() -> dict[str, str]:
+    """Each Docker volume that holds a database and that no running container uses, and why it's
+    named. A copy of the deploy's database outlives the container it was made for: one lay in such a
+    volume for a week, with eight held-out plays in it (#3775). It isn't searched, since Postgres
+    stores a longer value compressed, and a search of the files would read as clean."""
+
+    def ask(*command: str) -> list[str]:
+        done = subprocess.run(
+            ["docker", *command], capture_output=True, text=True, check=True, timeout=600
+        )
+        return done.stdout.splitlines()
+
+    mounted = '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}'
+    try:
+        running = ask("ps", "-q")
+        used = set(" ".join(ask("inspect", "-f", mounted, *running)).split()) if running else set()
+        resting = [volume for volume in ask("volume", "ls", "-q") if volume not in used]
+        if not resting:
+            return {}
+        [image] = ask("inspect", "-f", "{{.Image}}", "squadops-runtime-api")
+        found = ask(
+            "run", "--rm", "--network", "none", "--user", "0", "--entrypoint", "sh",
+            *(part for volume in resting for part in ("-v", f"{volume}:/volumes/{volume}:ro")),
+            image, "-c", RESTING,
+        )  # fmt: skip
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return {"the volumes that nothing running uses": f"not looked at: {type(e).__name__}"}
+    return {
+        f"volume {name}": f"a database of {size} MB at rest, which nothing running uses"
+        for size, _, name in (line.partition("\t") for line in found)
+    }
+
+
 def found_outside(report: dict, *, goals: bool = False) -> list[str]:
     """Every place a marker was found that it shouldn't be, or that couldn't be searched. With
     ``goals``, ``EXCUSED_FOR_GOALS`` isn't."""
@@ -379,6 +547,8 @@ def found_outside(report: dict, *, goals: bool = False) -> list[str]:
             continue
         if result.get("missing_roots"):
             bad.append(f"container {container}: roots not there {result['missing_roots']}")
+        if result.get("unreadable"):
+            bad.append(f"container {container}: couldn't be read {result['unreadable']}")
         if not result.get("files"):
             bad.append(f"container {container}: no file read")
         bad += [f"container {container}: {path} {mids}" for path, mids in result["hits"].items()]
@@ -386,7 +556,7 @@ def found_outside(report: dict, *, goals: bool = False) -> list[str]:
 
 
 def sweep(
-    values: dict[str, str],
+    values: Mapping[str, Any],
     campaigns: list[str],
     *,
     split_by: str | None = None,
@@ -427,6 +597,7 @@ def sweep(
             report["containers"][agent] = walk(agent, AGENT_ROOTS, values)
         else:
             report["unsearched"].append(f"agent {agent}: not running")
+    report["unsearched"] += [f"{place}: {why}" for place, why in resting_databases().items()]
     return report
 
 

@@ -125,11 +125,14 @@ docker exec squadops-grafana grafana cli admin reset-admin-password "$(val GRAFA
 ## 8. Recreate every service that reads one
 
 ```bash
-docker compose up -d --force-recreate redis prefect-server              # they read theirs at start, and the console asks Redis once, at its own start
-docker compose up -d                                                    # recreates what the new .env changes
-docker compose up -d --force-recreate runtime-api max neo nat bob eve data han joi   # secrets are read at start
+docker compose up -d --force-recreate redis prefect-server              # they read theirs at start
+docker compose up -d postgres rabbitmq squadops-keycloak langfuse grafana   # what the new .env changes
+docker compose up -d --force-recreate runtime-api squadops-console max neo nat bob eve data han joi   # secrets are read at start, and the console asks Redis only then
 docker compose --profile sandbox up -d sandbox-service                  # when the sandbox profile is in use
 ```
+
+**Each line names its services.** A start that names none starts them all. On a deploy that runs on
+TensorFold, that includes Ollama, which is there as the fallback and stopped (`inference_engine.md`).
 
 ## 9. Langfuse (if `LANGFUSE_SALT` was rotated)
 

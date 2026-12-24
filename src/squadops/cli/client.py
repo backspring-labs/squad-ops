@@ -32,6 +32,12 @@ class CLIError(Exception):
         self.detail = detail
 
 
+def named_refusal(code: str | None, message: str | None) -> str:
+    """``CODE: message``, as a refusal is printed: the code is what the pages that explain a refusal
+    go by (#3764)."""
+    return ": ".join(part for part in (code, message) if part)
+
+
 class APIClient:
     """Synchronous API client for the SquadOps runtime-api.
 
@@ -228,7 +234,7 @@ class APIClient:
             inner = body.get("detail", body) if isinstance(body, dict) else body
             error_obj = inner.get("error") if isinstance(inner, dict) else None
             if isinstance(error_obj, dict):
-                error_msg = error_obj.get("message", "")
+                error_msg = named_refusal(error_obj.get("code"), error_obj.get("message"))
                 detail = error_obj.get("details")
             elif isinstance(inner, str):
                 error_msg, detail = inner, None

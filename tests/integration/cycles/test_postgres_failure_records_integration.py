@@ -22,6 +22,7 @@ from adapters.persistence.transient import TransientRetry
 from squadops.cycles.failure_attribution import FailureEvent
 from squadops.cycles.failure_records import failure_records
 from squadops.cycles.models import Cycle, TaskFlowPolicy
+from tests.integration.at_once import at_once
 from tests.integration.conftest import integration_postgres_dsn
 
 #: #1976: one try, so a test sees the registry's own behaviour, never a retry.
@@ -76,17 +77,8 @@ async def registry():
     pool = await create_pool(POSTGRES_URL, min_size=1, max_size=4)
     await apply_migrations(pool, Path(__file__).parents[3] / "infra" / "migrations")
     async with pool.acquire() as conn:
-        await conn.execute("TRUNCATE TABLE cycle_failure_records, cycle_failure_record_sets")
-        # A run row is referenced by its summaries: remove them first, or a second session
-        # on the same database fails here on the first session's backfill run.
-        for table in ("run_verification_summaries", "run_loop_summaries"):
-            await conn.execute(
-                f"DELETE FROM {table} WHERE run_id IN "
-                "(SELECT run_id FROM cycle_runs WHERE cycle_id = $1)",
-                "cyc_fr1",
-            )
-        await conn.execute("DELETE FROM cycle_runs WHERE cycle_id = $1", "cyc_fr1")
-        await conn.execute("DELETE FROM cycle_registry WHERE project_id = $1", PROJECT)
+        # Every cycle: the backfill's test reads them all, another file's included.
+        await conn.execute("TRUNCATE TABLE cycle_registry, cycle_failure_record_sets CASCADE")
     reg = PostgresCycleRegistry(pool=pool, retry=ONE_TRY)
     await reg.create_cycle(
         Cycle(
@@ -124,6 +116,22 @@ async def test_never_recorded_empty_and_latest_are_three_answers(registry):
     later = failure_records("cyc_fr1", _EVENTS[:1], ())
     assert await reg.record_failure_records("cyc_fr1", "run_1", later) == 2
     assert await reg.get_failure_records("cyc_fr1") == later
+
+
+async def test_two_sets_at_once_are_both_recorded(registry):
+    """#3767, as the cycle's endings are. Bug caught: the second set refused by the table, on the
+    index that both had read."""
+    reg, pool = registry
+    sets = [failure_records("cyc_fr1", events, ()) for events in (_EVENTS, _EVENTS[:1])]
+
+    recorded = await at_once(
+        pool,
+        "cycle_failure_record_sets",
+        *(reg.record_failure_records("cyc_fr1", "run_1", records) for records in sets),
+    )
+
+    assert recorded == [1, 2]
+    assert await reg.get_failure_records("cyc_fr1") == sets[1]
 
 
 async def test_the_records_refuse_a_rewrite(registry):

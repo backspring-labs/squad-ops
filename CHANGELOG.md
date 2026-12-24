@@ -172,6 +172,18 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     more than one number. That bar stays the ruling's, and the runbook's §3 now states it.
   - **To deploy:** the Studio worker restarts on this code with the runtime. A state read from a worker built before
     it is refused, naming `reads_as`. A map stored before it is read again.
+- **A played product's held-out scenarios can be searched for across a deploy** (#3534, SIP-0113 §10an). The held-out
+  acceptance asks for a search of every place a play passes through. The scripts that search for held-out text read a web
+  suite alone.
+  - `scripts/dev/heldout_play_sweep.py` reads the databases, the containers' logs and files, the Project's artifacts and
+    clone, the audit log, `var/` and backups, and the folders named on a worker's host. It prints places and counts, never a
+    match. A play that isn't in the evidence store makes it exit 1, since a clean answer would show nothing.
+  - A short text or number counts only near the place it is read from.
+  - The suites' sweep reads a file of any size, and names what it may not read. It had left out files over 50 MB.
+  - The push and release text scans take a play's scenario beside a suite.
+  - `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8 has the commands, for before a play, during it and after it.
+  - `scripts/dev/heldout_refusals.py` tries each way to a held-out play as whoever is signed in, and says which wasn't
+    refused. It keeps the answer of every route that identity may read, for the search to read.
 
 ### Changed
 - **Every refusal of the runtime API is in the standard error body** (#3703). A request its route can't read was
@@ -298,12 +310,27 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
+  held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
+  a longer value compressed, so the sweep isn't clean until the volume is gone.
+- **The unit tests pass for a second account on the same machine, and beside another run.** The executor's tests wrote to
+  `/tmp/squadops/runs`, which the first account to run them owns, and 154 of them failed for the next one. Each run has a
+  temporary folder of its own now, and leaves nothing outside it. One test used a fixed port, so two runs at the same
+  moment met there. It takes a free one.
 - **Restoring a backup by the page stops when Postgres refuses the first step.** `docs/ops/database_restore.md`'s block went
   on after a refused rename and restored the backup into the database still in service. It also gave the kept database a
   name its own later command couldn't use. The way back, and a backup older than the deployed image, are now tried.
+- **A rehearsal of a restore leaves no copy of the database behind** (#3775). The one of 2026-12-16 had left a whole copy in
+  a Docker volume that nothing used, held-out plays included. The restore page now starts the scratch server with its
+  data in memory, and the engineering runbook removes its throwaway test services with their volumes.
+- **Two operations pages no longer start the model server that is stopped** (#3777). `credential_rotation.md` and `host_reboot.md`
+  gave `docker compose up -d` with no service named. On a deploy that runs on TensorFold, that starts Ollama beside it.
 - **The identity provider's page no longer gives a command that deletes accounts.** Its import replaced a realm in use, with
   every client and account made by hand. Its export wrote the clients' secrets into the checkout. `keycloak-operations.md` is
   written again from a trial: what a realm holds, its backup, the way back, and a new signing key.
+- **The sandbox's working folder is closed to the host's other accounts** (#3757, SIP-0102 §11l). It sits in `/tmp`, open to
+  every account, and an evaluated application runs in it, so another account could read what a held-out play made it save.
+  The application's network can be reached from the host too. That needs a line in `docker-compose.yml`, and waits.
 - **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
   the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
   named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
@@ -391,10 +418,22 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - A cancelled cycle's gate takes no decision.
   - Each cycle records who cancelled it (migration 1055), and its API reading has `cancelled_by`.
   - Deploy with no Campaign live.
+- **Two changes of one run at the same moment no longer overwrite each other** (#3767, SIP-0064 §15b, SIP-0067 §11a). A
+  run's status and its list of artifacts were read and then written with nothing held between, so a cancel and the run's
+  own completion were both accepted, and of two artifacts added together one was lost. The second caller is now judged
+  by what the first left. A cancel also refuses a run that has just completed, wherever it is asked from, and a run
+  cancelled just before its completion ends as cancelled. Its report, its event and its flow run said that it had failed.
+  A person's approval that lands as its gate's time runs out is kept, and the run goes on.
+- **A failed run of a cancelled cycle can't be resumed** (#3769). The resume refused a run whose cycle had ended, but it
+  never read whether the cycle was cancelled, so the run went on to its end for a cycle that somebody had stopped.
 - **Two edits of a squad profile made at once are two versions.** Each read the version and then wrote it, so both took
   the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
   records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty
   since SIP-0075).
+- **Two calls at the same moment no longer leave the deploy without an active squad profile** (#3773). A delete that
+  arrived while its profile was being activated went through, and the activation had already turned the other one off,
+  so the default that a new cycle's form selects was gone. Of two activations at once, the second one got a server
+  error. The later one stands now, and a profile that is being activated can't be deleted.
 - **The console creates and edits a squad profile** (#3681). The API refused everything the form sent: it named a
   `profile_id` the routes don't take, and left out the roles each agent serves, which they require. It also left out
   an agent's skillsets, so an edit would have taken them away. The form now shows and sends all of it, says a refusal
@@ -592,6 +631,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   nothing read it. `squadops doctor local-spark --check disk` now fails under the floor and names the directories
   that hold the space, largest first: the ones the weekly Docker reclaim never touches. A launch isn't refused
   under the floor. `docs/ops/host_disk.md` says what restores it, who removes a checkpoint and how one comes back.
+- **The CLI says what a refusal is** (#3764). It printed a refusal's message and dropped its code, which is what the pages
+  that explain refusals go by. `squadops login` dropped the sign-in server's own reason, so an account made without a name
+  read `HTTP 400`. A client's secret can come from `SQUADOPS_CLIENT_SECRET`, and no longer has to be an argument that `ps`
+  shows to every account. The reviewer's page says what its account needs, and how it signs in from another computer.
 - **A call the output budget cut while it was writing is asked again with a larger budget** (#3602). A call that
   spent its whole budget reasoning was asked again with twice the budget since #3498, and one cut inside a file was
   asked again with the same budget and told so. On the served model the build task's second ask ended at the budget
@@ -621,6 +664,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `python3.11 -m venv .venv` as a fix it could run. Both profiles now declare 3.12, as their scripts have installed
   since #217. A test reads every shipped profile through the doctor's own checks against `requires-python`, and holds
   each profile's script to the version its profile declares. `CONTRIBUTING.md` said 3.11 too.
+- **The security audit keeps a refusal** (#3761). Every accepted request takes a line, so on the Spark the whole audit turned
+  over in four days, each refusal and reviewing act with it. Those are now also written to `runtime-api.acts.jsonl` beside
+  it, which accepted requests don't reach. Nothing is recorded less.
 - **A waiting merge survives one failed call for its pull request.** `safe_merge.sh --wait` read main and the checks again
   after a failed call, and gave up when the pull request's own reading failed. Its help prints every option again.
 

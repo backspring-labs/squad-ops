@@ -1,6 +1,6 @@
 # 2.11 commissioning matrix: the gap assessment
 
-**Status: DRAFT, revision 13, 2026-12-23. Both halves: SquadOps's, with the worker's host read, and the
+**Status: DRAFT, revision 14, 2026-12-24. Both halves: SquadOps's, with the worker's host read, and the
 operator's, from its readings of 2026-12-16. Each of the gate's six items has its recommendation (§7).**
 The owner approved the gate's items 4 to 6 as written on 2026-12-21, and items 1 and 2 the same day after an outside
 review, with corrections. On 2026-12-22, after another, the owner approved item 3's release architecture, which was its
@@ -38,6 +38,10 @@ gate is passed and the assessment is over** (§7).
 
 - **Revision 9** (2026-12-21) takes the outside review of items 1 to 3 (§7). It gives item 3 a design of its own, in
   place of §7.1's table. Items 4 to 6 are unchanged.
+
+- **Revision 14** (2026-12-24) adds what was found while the held-out acceptance was prepared (§8): a third place where
+  held-out material rests, and two ways for another account on the box to read what it shouldn't. Rows 10, 21, 22 and 25
+  are brought up to what has shipped. No ruling changes.
 
 - **Revision 13** (2026-12-23) corrects §5's baselines. Four of its web Campaigns answered every model call from a
   recorded script, and its "hours running" were hours elapsed, waits included. One reason for exercise B's scope (§7.3),
@@ -298,7 +302,7 @@ can be read by no operator role.
 | Accountable | The Spark lane (the route and custody); the MacBook lane (the worker's side of the play); the owner (the designs) |
 | Stage | Foundation |
 | Operator side | **Missing:** the operator has no evaluator and no held-out play. Gap: #3535. Custody is designed (#3562) |
-| Since revision 5 | The evaluator runs Node 24, as image `-14` (#3632, 2026-12-17). On an invented page and lint tree it reads the same as `-13` |
+| Since revision 5 | **A reviewer's held-out play is built** and on the deploy since 2026-12-22: the scope and its role (#3646), sets that the owner approves (#3647), and the plays, run by the runtime (#3648). **None has run there, and nobody holds the role,** so the row stays open. Its acceptance is written as 22 steps (`docs/plans/verification-sets/2-11-held-out-acceptance-preregistration.md`, #3766). What was found while it was prepared is in §8. The evaluator runs Node 24, as image `-14` (#3632, 2026-12-17). On an invented page and lint tree it reads the same as `-13` |
 
 ### Row 11. Produce a closing report and a contribution request
 
@@ -473,7 +477,7 @@ remediation, #3532.
 | Accountable | The Spark lane (the document and the client's answer); the owner (rotations) |
 | Stage | Foundation |
 | Operator side | **Partial.** The operator's credentials authenticated the relay, the Campaign reads and the GitHub reads, and no expiry was induced. From the code at `e07f8251`: `ensure` updates only this deploy's label and keeps the operator's independently named TensorFold labels. No live `ensure` was run, because it writes. Gap: an expired token's handling, not induced live on the operator's side. Its broker renews on the 401 an expired token gets (#3579). The review client's `operator` role waits on the owner (#2760) |
-| Since revision 5 | #3579 (closing #3546, 2026-12-10, after the reading): each credential's lifetime and renewer are written (`docs/ops/credential_lifetimes.md`), an expired token gets its own 401, and the CLI renews through it. The label merge both sides read is `src/squadops/bootstrap/setup/credentials.py:89` |
+| Since revision 5 | #3579 (closing #3546, 2026-12-10, after the reading): each credential's lifetime and renewer are written (`docs/ops/credential_lifetimes.md`), an expired token gets its own 401, and the CLI renews through it. The label merge both sides read is `src/squadops/bootstrap/setup/credentials.py:89`. **Found on 2026-12-23:** a deploy and a release each gave programs secrets as arguments, which every account on the box can read (#3770). The fix is #3772. After it is deployed, the secrets that were shown are replaced. Both wait for the owner |
 
 ### Row 22. Budget and resource enforcement
 
@@ -491,7 +495,7 @@ remediation, #3532.
 | Accountable | The Spark lane; the owner (the grant) |
 | Stage | Foundation |
 | Operator side | **Partial.** A historical Campaign's lease was read: the squad holding it, no operator hold. No lease was taken and no contention made, and a status read can't show isolation. Gap: neither side enforces the counted window end to end, and the operator owes its own admission and transition checks. The operator side has no read of the box or its disk, so the disk floor is this side's reading until row 4's command exists, and the operator side then reads rows 4 and 22 again together |
-| Since revision 5 | #3576 (closing #3530): the runbooks say what the launch gate does with a busy engine. The disk: 614 GB free on 2026-12-20, after the owner's removal of 2026-12-18 (recorded on #3581). The weekly reclaim's cap on the build cache removes nothing (#3634) |
+| Since revision 5 | #3576 (closing #3530): the runbooks say what the launch gate does with a busy engine. The disk: 614 GB free on 2026-12-20, after the owner's removal of 2026-12-18 (recorded on #3581). The weekly reclaim's cap on the build cache removed nothing (#3634), and #3636 fixed that on 2026-12-22 |
 
 ### Row 23. Campaign evidence access
 
@@ -690,7 +694,7 @@ designs):
 | Official releases from a separate repository the owner controls. Publishing stays the owner's alone, after graduation too | `docs/plans/2-11-change-control-design.md` §2.7 |
 | Merging and publishing stay separate decisions | That design's §2.8 and row 12. **Approved the same evening, as a design only:** built, tested and off until the owner's grant at graduation |
 | The full deployment of #3642's fix | Done the same day, with the readings on #3642 |
-| The removal of the eight stored held-out plays' content | Done the same day (the held-out design's §7) |
+| The removal of the eight stored held-out plays' content | Done the same day in the deploy's database (the held-out design's §7). A copy of that database from before was found on the box on 2026-12-23, and its removal waits for the owner (#3775) |
 | The read-only mount of the Campaign logs, with its conditions | #3536. Its pull request goes to an independent review before it merges |
 
 - **The approval that ended the gate** came that evening, on the final-review packet of #3664: "yes, approve the four
@@ -787,7 +791,9 @@ reason stands. Two things follow for B's pre-registration:
 
 **C's first draft** is `verification-sets/2-11-exercise-c-preregistration.md`, written on 2026-12-23. What it needs from
 people takes longest to prepare: two goal sets, a held-out set for each by somebody who is no lane, and three play
-windows.
+windows. The live acceptance of the held-out plays comes before C is registered. Its steps are
+`verification-sets/2-11-held-out-acceptance-preregistration.md`, of the same day, in two sittings. The owner makes two
+accounts for it and names who reviews.
 
 **D's first draft** is `verification-sets/2-11-exercise-d-preregistration.md`, written on the same day. One of its choices
 has to be made before exercise A starts: the lanes file every fault the day they find it, so D would have little left to
@@ -864,14 +870,19 @@ one closing analysis and no intervention:
 - **Eighteen of twenty-five operations need a lane today.** Fifteen are at the foundation stage: the crew does no
   part of them.
 - **The largest three are whole operations with no interface at all:** deploying (rows 13 and 18), an independent
-  evaluation of a played product (row 10), and recovery (rows 14 and 20).
+  evaluation of a played product (row 10, until #3648), and recovery (rows 14 and 20).
 - **The crew has never supervised a Campaign of a played product.** Its 16 Campaigns were of web products, in
   2026-10 and 2026-11.
 - **No Campaign of a real squad has succeeded at exercise B's length** (§5). The longest success is 5.4 hours, on a web
   product. The one that did reach it was scripted.
 - **A new owner's grant is needed for isolation:** a client of the crew's holding `box:operate` (row 22).
-- **Held-out material is in two places it shouldn't rest:** a lane-readable directory on the box, and a copy on the
-  worker's host. The eight stored play requests that also held it were emptied on 2026-12-22.
+- **Held-out material rests in three places it shouldn't:** a lane-readable directory on the box, a copy on the
+  worker's host, and a copy of the deploy's database from 2026-12-16, which a restore rehearsal left in a Docker volume
+  that nothing uses (#3775). The eight stored play requests were emptied in the deploy's database on 2026-12-22. In that
+  copy they are as they were.
+- **Another account on the box could read two things it shouldn't,** both found on 2026-12-23: what a play makes a web
+  application save (#3757), and the secrets that a deploy or a release gives to programs as arguments (#3770). Neither fix
+  is deployed. Both come before the first held-out set is registered.
 - **The worker has never run across a reboot of its host, and its service definition isn't loaded.**
 - **The 2.10 rehearsal's stored rounds show the last analysis reading the play before it** (#3557). It bears on
   the plan's §2: two of the repair fixes assume the repeat was real. Traced and fixed since: a refused play
@@ -890,8 +901,7 @@ one closing analysis and no intervention:
     product. B is the first exercise on a web product. **Done since:** the images and CI's two jobs are on
     the same Node, and the replay is on #3631. It reaches the measured environment with a deployment, which
     comes before that pre-registration.
-  - **#3634, the reclaim's cap:** fixed in #3636, which waits for the owner's outside review, as a host script
-    a timer runs. No exercise depends on it.
+  - **#3634, the reclaim's cap:** fixed in #3636, merged on 2026-12-22 after the owner's outside review.
 - **The operator's half calls no row done from its side.** Row 6's served surfaces work through its evidence
   client. The six writes its read-only limits forbade are first proved in the exercises.
 

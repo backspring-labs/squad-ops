@@ -44,7 +44,7 @@ from squadops.cycles.cycle_end import RecordedEnd
 from squadops.cycles.flow_runs import end_open_flow_runs
 from squadops.cycles.gate_attribution import compose_decided_by
 from squadops.cycles.lifecycle import TERMINAL_STATES, ending_owed_at_cancel
-from squadops.cycles.models import RunStatus
+from squadops.cycles.models import IllegalStateTransitionError, RunStatus
 from squadops.cycles.naming import flow_run_name
 from squadops.events.types import EventType
 from squadops.remote_execution.leasing import owner_ended
@@ -361,6 +361,8 @@ async def cancel_cycle_by_the_existing_path(
             continue
         try:
             await registry.cancel_run(run.run_id)
+        except IllegalStateTransitionError:
+            logger.info("cancel_cycle: run %s ended first", run.run_id)
         except Exception:
             logger.warning("cancel_cycle: run %s could not be cancelled", run.run_id, exc_info=True)
 

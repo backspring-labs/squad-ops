@@ -120,6 +120,15 @@ class TestErrorMapping:
         assert exc_info.value.exit_code == exit_codes.CONFLICT
         assert "conflict" in str(exc_info.value)
 
+    def test_a_refusal_is_printed_with_its_code(self):
+        """#3764. Bug caught: the message alone, when the pages that explain a refusal go by its
+        code, so a reader who has the page can't find the row."""
+        error = {"code": "SET_PROTECTED", "message": "nothing else is played", "details": None}
+        api = _make_api_client_with_response(409, {"detail": {"error": error}})
+        with pytest.raises(CLIError) as exc_info:
+            api.post("/test")
+        assert str(exc_info.value) == "Error: conflict — SET_PROTECTED: nothing else is played"
+
     def test_422_maps_to_validation_error(self):
         api = _make_api_client_with_response(
             422, {"error": {"message": "invalid field", "details": [{"loc": ["body"]}]}}

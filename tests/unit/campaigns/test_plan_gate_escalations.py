@@ -333,10 +333,10 @@ async def test_a_decided_escalation_is_ended_whatever_state_its_campaign_has_rea
 
 
 async def test_a_run_that_stopped_waiting_with_no_decision_supersedes_it():
-    """A supervisor's return re-framed the cycle, or an operator cancelled the run: the gate the
-    escalation was opened for is no longer waiting, and nobody answered it."""
+    """A supervisor's return re-framed the cycle: the gate the escalation was opened for is no
+    longer waiting, and nobody answered it."""
     campaigns, cycles, progress, now, _ = await _world()
-    await cycles.cancel_run("run_f")
+    await cycles.supersede_run("run_f")
 
     rows = await progress.sweep_ruling_bounds()
 
