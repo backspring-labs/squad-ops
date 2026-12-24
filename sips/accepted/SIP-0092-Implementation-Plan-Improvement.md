@@ -25,12 +25,12 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 |---|---|---|
 | M1: typed acceptance | **shipped** | v1.1.0 (PR #75 et al.) |
 | M1's divergences from the spec (`command_exit_zero` not on the ACI executor, out-of-safelist → `error`, file-missing → `failed`, `regex_match` narrowed by #464, parameter names) | **shipped** as amended by §14a | v1.1.0; `docs/plans/sip-promotion-audit-2026-08-03.md:52-58`; partly overtaken (the safelist removed, #670) |
-| M2: multi-role authoring | **shipped**: 93.0–93.3 through SIP-0093 (v1.1.0), and its remainder, SIP-0093's 93.4, through #950 in 2.11 (SIP-0093 §15e–§15i) | 2.11 (PRs #3617, #3620, #3622, #3624, #3626; refs #950, whose rendering addendum SIP-0093's ledger records as unplaced, §15j) |
+| M2: multi-role authoring | **shipped**: 93.0–93.3 through SIP-0093 (v1.1.0), and its remainder, SIP-0093's 93.4, through #950 in 2.11 (SIP-0093 §15e–§15i) | 2.11 (PRs #3617, #3620, #3622, #3624, #3626; refs #950, whose rendering addendum SIP-0093's ledger records as deferred to 3.x, §15j) |
 | the M2→M3 gate | **shipped**: ran and passed, 2026-08-05 | #732, `docs/plans/SIP-0092-gate-M2-evaluation.md` |
 | M3: plan changes | **dropped** (§14a) | SIP-0109's increment cycle evolves the plan at cycle level instead |
 | `handle()` decomposition | **shipped** | v1.8.0 (#1444) |
 
-**What closes this SIP:** **Ready to promote:** M2's remainder shipped through SIP-0093 in 2.11, M3 is dropped and M1's divergences are recorded (§14a, ruled 2026-10-04). #950's rendering addendum is SIP-0093's, unplaced there (§15j), and isn't M2's.
+**What closes this SIP:** **Ready to promote:** M2's remainder shipped through SIP-0093 in 2.11, M3 is dropped and M1's divergences are recorded (§14a, ruled 2026-10-04). #950's rendering addendum is SIP-0093's, deferred to 3.x there (§15j; ruled 2026-12-24), and isn't M2's.
 
 ## 1. Abstract
 
