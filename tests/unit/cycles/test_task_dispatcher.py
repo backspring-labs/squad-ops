@@ -925,6 +925,40 @@ class TestCancellationProbe:
         assert result.status == "SUCCEEDED"
         assert calls == 3
 
+    @pytest.mark.parametrize("replied", [True, False], ids=["replied", "no-reply"])
+    async def test_a_probe_held_past_the_deadline_reads_the_reply_that_landed_meanwhile(
+        self, mock_queue, reply_router, monkeypatch, replied
+    ) -> None:
+        """#3795: the probe waits while Postgres is away, and can hold this wait past its deadline.
+        Bugs caught: work that an agent returned in time thrown away as a timeout; or a wait with no
+        reply that no deadline ends."""
+        monkeypatch.setattr("squadops.execution.task_dispatcher.CANCEL_PROBE_SECONDS", 0.01)
+        reply_router.suppress.add("task_repair")
+        calls = 0
+
+        async def probe(run_id: str) -> bool:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                if replied:
+                    reply_router._futures["task_repair"].set_result(
+                        TaskResult(task_id="task_repair", status="SUCCEEDED", outputs={})
+                    )
+                await asyncio.sleep(0.3)
+            return False
+
+        dispatcher = TaskDispatcher(
+            queue=mock_queue, reply_router=reply_router, task_timeout=0.2, is_cancelled=probe
+        )
+
+        result = await asyncio.wait_for(
+            dispatcher.dispatch_task(self._envelope(), "run_001"), timeout=5
+        )
+
+        assert (result.status, "task_timeout" in (result.outputs or {})) == (
+            ("SUCCEEDED", False) if replied else ("FAILED", True)
+        )
+
     async def test_unwired_probe_dispatches(self, mock_queue, reply_router) -> None:
         """Bug caught: making the probe mandatory breaks the standalone and
         in-memory compositions that construct a dispatcher without one."""

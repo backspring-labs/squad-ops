@@ -194,7 +194,9 @@ class RabbitMQAdapter(QueuePort):
         try:
             await self._reconnected()
             await self._get_queue(queue_name)
-        except asyncio.CancelledError as e:
+        except (Exception, asyncio.CancelledError) as e:
+            # A first connection that is refused raises aio_pika's own error. A run is told by
+            # ``QueueError`` that the queue failed it, and not its work (#1824, #3794).
             _end_if_cancelled(e)
             raise QueueError(f"Failed to declare queue {queue_name}: {_said(e)}") from e
 

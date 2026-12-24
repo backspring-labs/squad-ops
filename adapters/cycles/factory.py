@@ -85,7 +85,9 @@ def create_cycle_registry(provider: str, **kwargs) -> CycleRegistryPort:
         from adapters.cycles.postgres_cycle_registry import PostgresCycleRegistry
         from adapters.persistence.transient import TransientRetry
 
-        return PostgresCycleRegistry(pool=pool, retry=TransientRetry.of(retry))
+        return PostgresCycleRegistry(
+            pool=pool, retry=TransientRetry.of(retry, waits=kwargs.get("waits", False))
+        )
     raise ValueError(f"Unknown cycle registry provider: {provider}")
 
 

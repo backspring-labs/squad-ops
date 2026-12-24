@@ -218,7 +218,8 @@ _EXPECTED_FACTORY_CALLS: dict[str, dict[str, int]] = {
         "create_queue_adapter": 1,
         "create_a2a_client": 1,
         "create_project_registry": 1,
-        "create_cycle_registry": 1,
+        # #3795: one that a request reads, and one that the executor waits on.
+        "create_cycle_registry": 2,
         "create_deploy_registry": 2,
         "create_squad_profile_port": 3,
         "create_artifact_vault": 1,

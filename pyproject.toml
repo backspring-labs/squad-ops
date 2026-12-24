@@ -122,8 +122,9 @@ extend-exclude = [
 ]
 
 [tool.ruff.lint]
-# Rule sets: E,F = pycodestyle errors + pyflakes, I = import sorting, B = bugbear, UP = pyupgrade
-select = ["E", "F", "I", "B", "UP", "C90"]
+# Rule sets: E,F = pycodestyle errors + pyflakes, I = import sorting, B = bugbear, UP = pyupgrade.
+# RUF006 = a task that nobody keeps: asyncio holds it by a weak reference alone (#3794)
+select = ["E", "F", "I", "B", "UP", "C90", "RUF006"]
 
 ignore = [
     "E501",  # line length (handled by Black)

@@ -684,7 +684,9 @@ class TaskDispatcher:
         deadline = loop.time() + self._task_timeout
         while True:
             remaining = deadline - loop.time()
-            if remaining <= 0:
+            # A probe holds this wait while Postgres is away (#3795), past the deadline too. A reply
+            # that landed meanwhile is read before the deadline is judged.
+            if remaining <= 0 and not fut.done():
                 raise TimeoutError
             try:
                 return await asyncio.wait_for(

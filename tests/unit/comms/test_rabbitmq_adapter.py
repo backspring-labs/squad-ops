@@ -11,11 +11,15 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
+import aio_pika
 import pytest
 
 import adapters.comms.rabbitmq as rabbitmq_mod
 from adapters.comms.rabbitmq import QueueError, RabbitMQAdapter
 from squadops.comms.queue_message import QueueMessage
+from squadops.cycles.failure_attribution import TerminalKind
+from squadops.execution.reply_router import ReplyRouter
+from squadops.execution.run_completion import resolve_terminal_outcome
 from squadops.ports.comms.queue import REPLY_QUEUE_DECLARE_ARGS, AckPolicy
 
 pytestmark = [pytest.mark.unit]
@@ -103,6 +107,22 @@ class TestEnsureQueue:
     """``ensure_queue`` eagerly declares a queue the adapter would otherwise
     only create lazily on first consume — needed for ``{agent_id}_replies``
     reply queues, which agents publish to but never consume from (SIP-0094)."""
+
+    async def test_a_refused_first_connection_is_told_as_the_queues_failure(
+        self, monkeypatch
+    ) -> None:
+        """#3794, entered at the reply router: a run's first question to RabbitMQ. Bug caught: the
+        client library's own error leaving the adapter, so that the run it ended was recorded as
+        failed by something else than the infrastructure (#1824)."""
+        refused = AsyncMock(side_effect=aio_pika.exceptions.AMQPConnectionError("refused"))
+        monkeypatch.setattr(rabbitmq_mod.aio_pika, "connect_robust", refused)
+        router = ReplyRouter(RabbitMQAdapter(url="amqp://nowhere"))
+
+        with pytest.raises(QueueError, match="neo_replies: refused") as told:
+            await router.ensure_subscribed("neo")
+
+        ended = resolve_terminal_outcome(told.value, "run_1")
+        assert ended.terminal.kind is TerminalKind.INFRASTRUCTURE_FAILED
 
     async def test_declares_with_shared_args(self) -> None:
         """``ensure_queue`` declares the named queue using the single-sourced
