@@ -1,8 +1,8 @@
 """The worker registry's rows in Postgres (SIP-0117 R5.4), over the runtime's one pool.
 
-Migration 2300 creates its tables. A lease is the operation's own row, so it outlives the
-runtime that granted it (R3.3: "a durable token of its own, because a lease outlives a runtime
-restart").
+Migration 2300 creates its tables, and 2304 adds what a worker reports to its session (R5.62).
+A lease is the operation's own row, so it outlives the runtime that granted it (R3.3: "a
+durable token of its own, because a lease outlives a runtime restart").
 
 ``exclusive()`` is one database transaction under one advisory lock, so no two callers decide
 about the registry's rows at once, on this runtime or another. The registry is small and its
@@ -11,9 +11,10 @@ calls are short: a worker claims every few seconds at most.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Any
 
 import asyncpg
 
@@ -28,6 +29,7 @@ from squadops.remote_execution.wire import (
 from squadops.remote_execution.workers import (
     Attempt,
     AttemptOutcome,
+    ConnectionGap,
     Fence,
     FenceRefusal,
     OperationState,
@@ -36,6 +38,7 @@ from squadops.remote_execution.workers import (
     RecordedRefusal,
     ServedOperation,
     WorkerSession,
+    WorkerWindow,
 )
 
 #: The advisory lock's class, apart from the migrations' single-key lock and SIP-0112's 112.
@@ -43,8 +46,22 @@ _LOCK_CLASS = 117
 
 _SESSION_COLUMNS = (
     "session_id, worker_id, platform, tool_versions, operations, runtime_status, "
-    "registered_at, last_heartbeat_at, ended_at"
+    "registered_at, last_heartbeat_at, ended_at, declared_window, revision, status_reason, "
+    "last_gap, last_gap_reported_at, stopping, stopping_reported_at"
 )
+#: A session's columns that change after it is registered. What it registered never does.
+_SESSION_CHANGES = (
+    "runtime_status",
+    "last_heartbeat_at",
+    "ended_at",
+    "status_reason",
+    "last_gap",
+    "last_gap_reported_at",
+    "stopping",
+    "stopping_reported_at",
+)
+_WINDOW_KEYS = frozenset({"start", "end", "daily", "idle_threshold_s", "applied"})
+_GAP_KEYS = frozenset({"first_failure_at", "last_failure_at", "failures", "last_error"})
 _OPERATION_COLUMNS = (
     "operation_id, provider, operation, request, origin, max_attempts, state, created_at, "
     "attempt, lease_id, session_id, lease_expires_at, cancel_requested, result, settled_at, "
@@ -96,9 +113,9 @@ class _PostgresTransaction(WorkerRegistryTransaction):
     async def save_session(self, session: WorkerSession) -> None:
         await self._conn.execute(
             f"INSERT INTO remote_worker_sessions ({_SESSION_COLUMNS}) "
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) "
-            "ON CONFLICT (session_id) DO UPDATE SET runtime_status = EXCLUDED.runtime_status, "
-            "last_heartbeat_at = EXCLUDED.last_heartbeat_at, ended_at = EXCLUDED.ended_at",
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) "
+            "ON CONFLICT (session_id) DO UPDATE SET "
+            + ", ".join(f"{column} = EXCLUDED.{column}" for column in _SESSION_CHANGES),
             session.session_id,
             session.worker_id,
             session.platform,
@@ -108,6 +125,13 @@ class _PostgresTransaction(WorkerRegistryTransaction):
             session.registered_at,
             session.last_heartbeat_at,
             session.ended_at,
+            _window_document(session.window),
+            session.revision,
+            session.status_reason,
+            _gap_document(session.last_gap),
+            session.last_gap_reported_at,
+            session.stopping,
+            session.stopping_reported_at,
         )
 
     async def operation(self, operation_id: str) -> QueuedOperation | None:
@@ -307,6 +331,14 @@ class _PostgresTransaction(WorkerRegistryTransaction):
 
 
 def _session(row: asyncpg.Record) -> WorkerSession:
+    """A session as its row holds it.
+
+    What its worker said of itself is read as stored (R5.62), and through no list of this
+    version's: a deploy's way back leaves the database as a later revision migrated it, and
+    every call to the registry reads the live sessions. Read through this version's lists, one
+    word a later version accepted would stop every registration, claim and reading here. The
+    lists are held where a worker's word enters, and by the table's own constraints.
+    """
     return WorkerSession(
         session_id=row["session_id"],
         worker_id=row["worker_id"],
@@ -319,6 +351,80 @@ def _session(row: asyncpg.Record) -> WorkerSession:
         registered_at=row["registered_at"],
         last_heartbeat_at=row["last_heartbeat_at"],
         ended_at=row["ended_at"],
+        window=_window(row["declared_window"], row["session_id"]),
+        revision=row["revision"],
+        status_reason=row["status_reason"],
+        last_gap=_gap(row["last_gap"], row["session_id"]),
+        last_gap_reported_at=row["last_gap_reported_at"],
+        stopping=row["stopping"],
+        stopping_reported_at=row["stopping_reported_at"],
+    )
+
+
+def _window_document(window: WorkerWindow | None) -> dict[str, Any] | None:
+    if window is None:
+        return None
+    return {
+        "start": window.start,
+        "end": window.end,
+        "daily": window.daily,
+        "idle_threshold_s": window.idle_threshold_s,
+        "applied": window.applied,
+    }
+
+
+def _stored(document: Any, keys: frozenset[str], what: str, session_id: str) -> Mapping[str, Any]:
+    """A stored document that holds every one of ``keys``: what this version reads of it.
+
+    A key beside them is a later version's, and is left unread as a later version's column is.
+    A document without one of them was written by no version, and is raised: read with that
+    key guessed, it would be shown to an operator as what the worker said.
+    """
+    if not isinstance(document, Mapping):
+        raise ValueError(
+            f"session {session_id}: its stored {what} is {document!r}, and an object is read"
+        )
+    missing = sorted(keys - set(document))
+    if missing:
+        raise ValueError(
+            f"session {session_id}: its stored {what} lacks {', '.join(missing)}: {document!r}"
+        )
+    return document
+
+
+def _window(document: Any, session_id: str) -> WorkerWindow | None:
+    if document is None:
+        return None
+    stored = _stored(document, _WINDOW_KEYS, "window", session_id)
+    return WorkerWindow(
+        start=stored["start"],
+        end=stored["end"],
+        daily=stored["daily"],
+        idle_threshold_s=stored["idle_threshold_s"],
+        applied=stored["applied"],
+    )
+
+
+def _gap_document(gap: ConnectionGap | None) -> dict[str, Any] | None:
+    if gap is None:
+        return None
+    return {
+        "first_failure_at": gap.first_failure_at.isoformat(),
+        "last_failure_at": gap.last_failure_at.isoformat(),
+        "failures": gap.failures,
+        "last_error": gap.last_error,
+    }
+
+
+def _gap(document: Any, session_id: str) -> ConnectionGap | None:
+    if document is None:
+        return None
+    stored = _stored(document, _GAP_KEYS, "connection gap", session_id)
+    return ConnectionGap(
+        first_failure_at=datetime.fromisoformat(stored["first_failure_at"]),
+        last_failure_at=datetime.fromisoformat(stored["last_failure_at"]),
+        failures=stored["failures"],
+        last_error=stored["last_error"],
     )
 
 

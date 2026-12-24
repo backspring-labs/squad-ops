@@ -57,8 +57,7 @@ from squadops.remote_execution.scenario import (
     expectation_met,
     handed_scenario_defects,
 )
-from squadops.remote_execution.workers import ServedOperation
-from squadops.runtime.models import RuntimeStatus
+from squadops.remote_execution.workers import ServedOperation, ToolHealth, WorkerWindow
 
 PROVIDER = "fixture"
 OPERATION = "declared_scenario"
@@ -107,8 +106,12 @@ class FixtureOperationRunner(OperationRunnerPort):
     async def tool_versions(self) -> Mapping[str, str]:
         return {PROVIDER: VERSION, "reader": VOCABULARY.reader}
 
-    async def health(self) -> RuntimeStatus:
-        return "online"
+    def window(self) -> WorkerWindow | None:
+        """None: the fixture drives no tool, so it takes over nothing a person lends."""
+        return None
+
+    async def health(self) -> ToolHealth:
+        return ToolHealth("online")
 
     async def reset(self) -> None:
         """Nothing to reset: the fixture keeps nothing between operations."""

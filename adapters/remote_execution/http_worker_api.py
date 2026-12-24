@@ -43,8 +43,9 @@ from squadops.remote_execution.workers import (
     UnknownSession,
     WorkerRefused,
     WorkerRegistration,
+    WorkerReport,
+    WorkerWindow,
 )
-from squadops.runtime.models import RuntimeStatus
 
 _SESSIONS = "/api/v1/workers/sessions"
 
@@ -72,6 +73,11 @@ class HttpWorkerApi(WorkerApiPort):
                     {"provider": o.provider, "operation": o.operation}
                     for o in registration.operations
                 ],
+                # R5.62. Both keys are always sent, so a runtime built before them refuses
+                # this worker when it registers, and never later at the first heartbeat that
+                # has a gap or a stop to carry.
+                "window": _window(registration.window),
+                "revision": registration.revision,
             },
         )
         if status != 201:
@@ -82,22 +88,18 @@ class HttpWorkerApi(WorkerApiPort):
             lease=timedelta(seconds=seconds(body, "lease_seconds")),
         )
 
-    async def heartbeat(self, session_id: str, runtime_status: RuntimeStatus) -> None:
+    async def heartbeat(self, session_id: str, report: WorkerReport) -> None:
         path = f"{_SESSIONS}/{session_id}/heartbeats"
-        status, body = await self._post(path, {"runtime_status": runtime_status})
+        status, body = await self._post(path, _report(report))
         self._expect_ok(status, body, path, session_id)
         if field(body, "lease") is not None:
             raise RuntimeAnswerUnreadable(
                 f"a heartbeat that presented no claim was answered with a lease: {body!r}"
             )
 
-    async def renew(
-        self, session_id: str, runtime_status: RuntimeStatus, fence: Fence
-    ) -> LeaseReading:
+    async def renew(self, session_id: str, report: WorkerReport, fence: Fence) -> LeaseReading:
         path = f"{_SESSIONS}/{session_id}/heartbeats"
-        status, body = await self._post(
-            path, {"runtime_status": runtime_status, "fence": _fence(fence)}
-        )
+        status, body = await self._post(path, {**_report(report), "fence": _fence(fence)})
         self._expect_ok(status, body, path, session_id)
         lease = as_object(field(body, "lease"), "lease")
         refusal = field(lease, "refusal")
@@ -171,6 +173,36 @@ class HttpWorkerApi(WorkerApiPort):
 
 def _refused(status: int, body: Any, path: str) -> WorkerRefused:
     return WorkerRefused(f"HTTP {status} from {path}: {body!r}")
+
+
+def _window(window: WorkerWindow | None) -> dict[str, Any] | None:
+    if window is None:
+        return None
+    return {
+        "start": window.start,
+        "end": window.end,
+        "daily": window.daily,
+        "idle_threshold_s": window.idle_threshold_s,
+        "applied": window.applied,
+    }
+
+
+def _report(report: WorkerReport) -> dict[str, Any]:
+    """A heartbeat's body without its fence. What the worker has nothing to say about is left
+    out, so a heartbeat with nothing to add is the document it was before R5.62."""
+    body: dict[str, Any] = {"runtime_status": report.status}
+    if report.reason is not None:
+        body["status_reason"] = report.reason.value
+    if report.gap is not None:
+        body["gap"] = {
+            "first_failure_at": report.gap.first_failure_at.isoformat(),
+            "last_failure_at": report.gap.last_failure_at.isoformat(),
+            "failures": report.gap.failures,
+            "last_error": report.gap.last_error,
+        }
+    if report.stopping is not None:
+        body["stopping"] = report.stopping.value
+    return body
 
 
 def _fence(fence: Fence) -> dict[str, Any]:

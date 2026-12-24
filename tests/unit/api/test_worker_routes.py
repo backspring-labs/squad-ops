@@ -226,6 +226,160 @@ def test_what_a_route_cannot_act_on_is_refused_in_the_envelope_with_what_was_wro
     assert (error["code"], error["details"]) == (code, details)
 
 
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+NOTHING_WRITTEN = {"start": None, "end": None, "daily": None, "idle_threshold_s": None}
+GAP = {
+    "first_failure_at": "2026-11-10T14:58:00Z",
+    "last_failure_at": "2026-11-10T14:59:30Z",
+    "failures": 4,
+    "last_error": "runtime_no_answer",
+}
+
+
+@pytest.mark.parametrize(
+    ("said", "errors"),
+    [
+        (
+            {"status_reason": "RuntimeError: the tool held a place it couldn't close"},
+            [
+                'status_reason "RuntimeError: the tool held a place it couldn\'t close" is none '
+                "of tool_unreachable, tool_not_ready, tool_not_reset"
+            ],
+        ),
+        ({"stopping": "crashed"}, ["stopping 'crashed' is none of drained, signal"]),
+        (
+            {"gap": {**GAP, "last_error": "ConnectError: connection refused", "failures": 0}},
+            [
+                "gap.last_error 'ConnectError: connection refused' is none of "
+                "runtime_no_answer, runtime_server_error, identity_provider_no_answer, "
+                "identity_provider_server_error",
+                "gap.failures is 0, and a gap has at least one",
+            ],
+        ),
+        (
+            {"gap": {**GAP, "last_failure_at": "2026-11-10T14:57:00Z"}},
+            ["gap.last_failure_at is before gap.first_failure_at"],
+        ),
+        (
+            {"gap": {**GAP, "first_failure_at": "2026-11-10T14:58:00"}},
+            ["gap.first_failure_at and gap.last_failure_at each name a time zone"],
+        ),
+        (
+            {"status_reason": "outside_window", "stopping": "window_ended"},
+            [
+                "status_reason 'outside_window' is none of tool_unreachable, tool_not_ready, "
+                "tool_not_reset",
+                "stopping 'window_ended' is none of drained, signal",
+            ],
+        ),
+    ],
+    ids=[
+        "an exception's text as the reason",
+        "a stop outside the list",
+        "a gap with an error's text and no failure",
+        "a gap that ends before it starts",
+        "a gap's time with no zone",
+        "what only a launcher says, before one exists",
+    ],
+)
+def test_a_heartbeat_that_says_something_outside_the_closed_lists_is_refused_whole(said, errors):
+    """R5.62. Bug caught: an exception's text, which can quote what a play read, stored and
+    shown to whoever reads the registry; a defect named one at a time; or the status of a
+    refused heartbeat applied anyway, so the session reads as heard from."""
+    w = _World()
+    session = w.register()
+    w.clock.advance(20)
+
+    reply = w.client.post(
+        f"/api/v1/workers/sessions/{session}/heartbeats",
+        json={"runtime_status": "degraded", **said},
+    )
+
+    assert reply.status_code == 422, reply.text
+    error = reply.json()["detail"]["error"]
+    assert (error["code"], error["details"]) == ("WORKER_REPORT_INVALID", {"errors": errors})
+    [(kept, _)] = asyncio.run(w.registry.sessions())
+    assert (kept.runtime_status, kept.status_reason, kept.last_gap, kept.stopping) == (
+        "online",
+        None,
+        None,
+        None,
+    )
+    assert kept.last_heartbeat_at == kept.registered_at
+
+
+@pytest.mark.parametrize(
+    ("stated", "errors"),
+    [
+        (
+            {"revision": "0123456"},
+            [
+                "revision '0123456' isn't a full commit id: 40 lowercase hexadecimal "
+                "characters, or none at all"
+            ],
+        ),
+        (
+            {"revision": COMMIT[:9] + "-dirty"},
+            [
+                "revision '012345678-dirty' isn't a full commit id: 40 lowercase hexadecimal "
+                "characters, or none at all"
+            ],
+        ),
+        (
+            {"window": {**NOTHING_WRITTEN, "applied": "probably"}},
+            [
+                "window.applied 'probably' is none of yes, not_dedicated, window_unreadable, "
+                "threshold_too_low"
+            ],
+        ),
+        (
+            {"window": {**NOTHING_WRITTEN, "daily": "9" * 65, "applied": "window_unreadable"}},
+            ["window.daily is 65 characters, over 64"],
+        ),
+    ],
+    ids=["a short commit", "a commit marked dirty", "an answer outside the list", "a long setting"],
+)
+def test_a_registration_whose_window_or_commit_cant_be_read_as_stated_is_refused(stated, errors):
+    """R5.62. Bug caught: a short or dirty commit registered as the one the worker runs from,
+    which nothing can then compare with a deploy's; or a window shown as applied under a word
+    the worker never defined."""
+    w = _World()
+
+    reply = w.client.post("/api/v1/workers/sessions", json={**REGISTRATION, **stated})
+
+    assert reply.status_code == 422, reply.text
+    error = reply.json()["detail"]["error"]
+    assert (error["code"], error["details"]) == ("WORKER_REGISTRATION_INVALID", {"errors": errors})
+    assert asyncio.run(w.registry.sessions()) == []
+
+
+def test_a_window_written_unreadably_is_registered_as_written_and_named_as_not_applied():
+    """R5.62. The settings are the owner's words: a time that can't be read is no defect of
+    the registration, and ``applied`` is where the worker says so. Bug caught: the runtime
+    refusing a worker for its owner's typo, so the reading that would show the typo never
+    exists."""
+    w = _World()
+    window = {
+        "start": "24 December, nine o'clock",
+        "end": "2026-12-31T17:00:00-05:00",
+        "daily": None,
+        "idle_threshold_s": "300",
+        "applied": "window_unreadable",
+    }
+
+    reply = w.client.post(
+        "/api/v1/workers/sessions", json={**REGISTRATION, "window": window, "revision": COMMIT}
+    )
+
+    assert reply.status_code == 201, reply.text
+    [(kept, _)] = asyncio.run(w.registry.sessions())
+    assert (kept.window.start, kept.window.applied, kept.revision) == (
+        "24 December, nine o'clock",
+        "window_unreadable",
+        COMMIT,
+    )
+
+
 def test_a_key_the_route_does_not_know_is_refused_and_never_dropped():
     """Bug caught: a worker on a newer version sending a field this runtime ignores, so what
     the worker believes it reported and what was stored differ."""

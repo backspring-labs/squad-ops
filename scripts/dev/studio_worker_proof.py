@@ -65,11 +65,11 @@ class InProcessWorkerApi(WorkerApiPort):
         heartbeat, lease = cadence()
         return Enrolment(session.session_id, heartbeat, lease)
 
-    async def heartbeat(self, session_id, runtime_status):
-        await self._registry.heartbeat(session_id, runtime_status, None)
+    async def heartbeat(self, session_id, report):
+        await self._registry.report(session_id, report, None)
 
-    async def renew(self, session_id, runtime_status, fence):
-        return await self._registry.heartbeat(session_id, runtime_status, fence)
+    async def renew(self, session_id, report, fence):
+        return await self._registry.report(session_id, report, fence)
 
     async def claim(self, session_id):
         return await self._registry.claim(session_id)

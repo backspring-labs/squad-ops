@@ -24,7 +24,6 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
-from typing import TYPE_CHECKING
 
 from squadops.remote_execution.models import RemoteOperationRequest, RemoteOperationResult
 from squadops.remote_execution.workers import (
@@ -39,12 +38,12 @@ from squadops.remote_execution.workers import (
     RecordedRefusal,
     ResultReading,
     ServedOperation,
+    ToolHealth,
     WorkerRegistration,
+    WorkerReport,
     WorkerSession,
+    WorkerWindow,
 )
-
-if TYPE_CHECKING:
-    from squadops.runtime.models import RuntimeStatus
 
 
 class RemoteExecutionPort(ABC):
@@ -186,16 +185,15 @@ class WorkerApiPort(ABC):
         """Register a session for the worker."""
 
     @abstractmethod
-    async def heartbeat(self, session_id: str, runtime_status: RuntimeStatus) -> None:
-        """Report the worker's health while it holds no claim. Raises ``UnknownSession`` when
-        the runtime has no live session with this id."""
+    async def heartbeat(self, session_id: str, report: WorkerReport) -> None:
+        """Report the worker's health while it holds no claim, and what it has to say beside
+        it (R5.62). Raises ``UnknownSession`` when the runtime has no live session with this
+        id."""
 
     @abstractmethod
-    async def renew(
-        self, session_id: str, runtime_status: RuntimeStatus, fence: Fence
-    ) -> LeaseReading:
-        """Report the worker's health and renew the lease of the claim it holds. Raises
-        ``UnknownSession`` as ``heartbeat`` does."""
+    async def renew(self, session_id: str, report: WorkerReport, fence: Fence) -> LeaseReading:
+        """Report as ``heartbeat`` does, and renew the lease of the claim the worker holds.
+        Raises ``UnknownSession`` as ``heartbeat`` does."""
 
     @abstractmethod
     async def claim(self, session_id: str) -> Claim | None:
@@ -228,8 +226,15 @@ class OperationRunnerPort(ABC):
         """The tool and what it runs with, by name, as the worker registers them."""
 
     @abstractmethod
-    async def health(self) -> RuntimeStatus:
-        """Whether the tool can run an operation now, in the canonical health vocabulary."""
+    def window(self) -> WorkerWindow | None:
+        """When the worker's owner lends the machine to this tool, as its settings declare it
+        and as the tool reads them, or ``None`` for a tool that declares no window (SIP-0117
+        R5.62). The worker registers it, so an operator reads when it accepts work."""
+
+    @abstractmethod
+    async def health(self) -> ToolHealth:
+        """Whether the tool can run an operation now, in the canonical health vocabulary, and
+        why not from the closed list (R5.62). Never what the tool raised."""
 
     @abstractmethod
     async def run(self, request: RemoteOperationRequest) -> RemoteOperationResult:

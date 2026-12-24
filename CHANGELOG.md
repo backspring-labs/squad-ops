@@ -11,6 +11,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares. An approval sends those
   ids back as `accepted_gaps`. They were readable only in the run's `change_request.yaml`, so a client with no YAML
   reader couldn't approve a proposal that declares a gap. `squadops campaigns show` prints them too.
+- **A worker says of itself what the runtime's reader needs** (#3533's first part, #3554, SIP-0117 R5.62).
+  `GET /api/v1/workers` and `squadops workers show` now say when a worker's owner lends its machine and whether the
+  worker applies that window, the full commit it runs from, why its tool isn't simply ready, the last stretch in which
+  its calls got no answer, and that it said it was stopping and why. A stop was silence before, and a lost connection
+  was only in a log on the worker's host.
+  - `kill -USR1` drains a worker: it finishes and submits the play it holds, then stops. SIGTERM still stops it at
+    once. Either way its last heartbeat says which.
+  - The runtime is deployed before the worker (migration 2304). A worker with this change is refused at registration
+    by a runtime without it.
+  - A runtime rolled back under a session that a later version wrote shows that version's words, and goes on serving.
+  - The worker's runbook lists what stays a person's, mains power among them (`docs/ops/STUDIO_WORKER_RUNBOOK.md`).
 - **Two scripts for a long window with nobody there** (#3540).
   - `campaign_recovery_diagnostics.py next:<project> restart-squad:<from>-<to>` is armed before its Campaign exists. It
     restarts the runtime and the squad's agents at once, while a run is going, at a moment drawn between two hours of the

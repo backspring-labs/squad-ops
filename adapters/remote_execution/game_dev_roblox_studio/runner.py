@@ -57,6 +57,7 @@ from adapters.remote_execution.game_dev_roblox_studio.front import (
     FrontRecord,
     InputGuard,
     InputRefused,
+    declared_window,
     permit_input,
 )
 from adapters.remote_execution.game_dev_roblox_studio.session import (
@@ -101,8 +102,13 @@ from squadops.remote_execution.scenario import (
     ScenarioDeclaration,
     handed_scenario_defects,
 )
-from squadops.remote_execution.workers import PLACE_FACT, ServedOperation
-from squadops.runtime.models import RuntimeStatus
+from squadops.remote_execution.workers import (
+    PLACE_FACT,
+    ServedOperation,
+    StatusReason,
+    ToolHealth,
+    WorkerWindow,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -340,16 +346,27 @@ class RobloxStudioRunner(OperationRunnerPort):
             **({PLACE_FACT: self._files.baseline_digest} if self._files is not None else {}),
         }
 
-    async def health(self) -> RuntimeStatus:
+    def window(self) -> WorkerWindow:
+        """The owner's declaration as this worker reads it (R5.33, R5.62). The policy is built
+        once, when the worker starts, so the answer holds for the session it registers."""
+        return declared_window(self._front_policy)
+
+    async def health(self) -> ToolHealth:
+        """Whether Studio can run an operation now, and which of two things is wrong when it
+        can't (R5.62): its tool server didn't answer, or it answered with a state no operation
+        runs in (no Studio connected or several, a place saved to the cloud, or a mode other
+        than Edit). The reading says which, and never what was raised."""
         session = self._session()
         try:
             await session.open()
             await place.identity(session, discover_seconds=self._discover_seconds)
-        except (StudioSessionError, place.PlaceReadError):
-            return "offline"
+        except StudioSessionError:
+            return ToolHealth("offline", StatusReason.TOOL_UNREACHABLE)
+        except place.PlaceReadError:
+            return ToolHealth("offline", StatusReason.TOOL_NOT_READY)
         finally:
             await session.close()
-        return "online"
+        return ToolHealth("online")
 
     async def run(self, request: RemoteOperationRequest) -> RemoteOperationResult:
         """``play_scenario``, as one transaction. ``not_executed`` names why, for anything before
