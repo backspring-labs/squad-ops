@@ -175,6 +175,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a Campaign's scorecard tells its wait for a ruling from its other waiting; a run's summary holds its tasks' time added up, and its longest chain of tasks in turn; each model call has its time to first token and its wait for the engine (§24fh) | **shipped** | 2.11 (PR #3698; refs #3356) |
 | a Campaign's definition is checked without creating the Campaign, by the function the creation runs; a misspelled field inside `policy` or `objective` is refused by name (§24fj) | **shipped** | 2.11 (PR #3704, closing #3549 and #3703) |
 | an aborted Campaign's package is written again when its cycle has stopped, or when the reading it was taking is stored; packages are written one at a time (§24fk) | **shipped** | 2.11 (PR #3748, closing #3747) |
+| the Campaign's own answer carries the proposal last submitted to its increment gate: its binding, the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares, so a client with no YAML reader can approve it (§24fm) | **shipped** | 2.11 (PR #3805, closing #3801) |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -9067,3 +9068,47 @@ moment the server ended, 6 of 6 cycles recorded their end.
 
 **Who ruled.** The Spark lane, under #3794 and #3795. It is §12a's own rule, "awaiting ruling: the gate is open again", kept
 for an absence that the process outlives.
+
+### 24fm. The Campaign's answer carries the proposal at its gate, with the ids an approval accepts (2026-12-24, §9.2, §13, §24ek; #3801)
+
+**What was wrong.** §24ek has an approval accept each coverage gap the proposal declares, by its id. The ids were in
+two places: the proposal run's `change_request.yaml`, and the Campaign's stored proposal, which no route returned. The
+CLI reads the YAML file its ruler reviewed. The operator's crew rules through a client of its own, which reads JSON
+from the API and has no YAML reader. So its approval of a proposal that declares a gap would be refused however it was
+sent. The operator-repository lane found it on 2026-12-24, while building the approval for exercise A.
+
+**What changes.**
+- **`GET /api/v1/campaigns/{id}` answers one more key, `proposal`:** the proposal the Campaign last submitted to its
+  increment gate, or null before the first. It holds:
+  - `binding`: `proposal_id`, `version`, `content_hash` and `baseline_tree`, in the shape a ruling sends as its own
+    `binding` (§9.2);
+  - `cycle_id` and `run_id`: the gate a ruling decides;
+  - `gaps`: the ids of the coverage gaps the proposal declares, in its own order. Empty when it declares none, and
+    for a proposal submitted before §24ek.
+- **It is the record a ruling is checked against** (`Campaign.proposal`), which the cycle writes when it reaches the
+  gate (`WorkloadGate`, §9.2). So a client that sends `binding` and `gaps` back as it read them sends what the check
+  compares with. The proposal stays the Campaign's after its ruling, until the next one is submitted, and `state` says
+  whether the Campaign waits at the gate (`awaiting_ruling`).
+- **The key is at the answer's top level.** A client compares `objective` and `policy` with the definition it
+  launched, so neither gains a key. The list of Campaigns answers it too, since both use one model.
+- **`squadops campaigns show` prints it:** the proposal, the run and cycle it came from, and the ids `runs gate
+  --accept-gap` takes. Against a runtime built before this amendment, which answers no such key, the line says so.
+
+**Why the Campaign's answer, and not the ledger's row.** A ledger row is the submission's history, and rows written
+before §24ek hold no gaps. The Campaign holds one current proposal, and it is the one the ruling's check reads.
+
+**What stays.** No route is added, and no stored record changes: the ids were already kept with the Campaign
+(§24ek). The CLI's own ruling still reads the binding from the change request its ruler reviewed.
+
+**Tests.**
+- `tests/unit/api/test_coverage_gap_ruling.py` enters at `WorkloadGate.decide`, the seam the live cycle reaches its
+  increment gate through, with a request that declares two gaps. The Campaign's answer is read over HTTP before and
+  after: none, then the binding, the gate and the two ids in the request's order, with `objective` and `policy` as they
+  were. The ruling that sends them back as read is accepted, and its row records them. A second test: a proposal that
+  declares none answers an empty list beside its binding.
+- `tests/unit/cli/test_commands_campaigns.py`: the line `campaigns show` prints for two gaps, for none, for no
+  proposal, and for a runtime that doesn't answer the key.
+
+**Who ruled.** The MacBook lane, under the owner's word of 2026-12-24 to take what advances the 2.11 plan. The
+operator-repository lane asked for the ids and for the top-level key, and the Spark lane for the Campaign's own
+answer. No owner decision was needed: one read route gains a key.
