@@ -2,7 +2,8 @@
 
 **Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540. The MacBook
 lane has read what it says of the worker, and the operator's side has read all of it. What they found is in the text, and
-what only the operator's side can know is marked "reported". Reading 8 of §8 was added after both had read it. The file is
+what only the operator's side can know is marked "reported"
+([its reading, posted on 2026-12-24](https://github.com/backspring-labs/squad-ops/pull/3732#issuecomment-8048062696)). Reading 8 of §8 was added after both had read it. The file is
 registered once everything in §2 is complete, and it runs after exercise B. It is written this early because what it needs
 from people takes longest to prepare: two goal sets, a held-out set for each by somebody who is no lane, and three play
 windows.

@@ -862,7 +862,9 @@ day. It is exercise A's counted Campaign again, on the revision that is handed o
   update can include later touches.
 
 **The crew's estimate for exercise A,** on the counts above. It assumes each ruling is a decision and a review,
-one closing analysis and no intervention:
+one closing analysis and no intervention. **Its dollars are too low** (the operator's side, on PR #3701, 2026-12-24).
+They used a price that rose on 2026-11-21. A's first attempt reserves at most $5.63 to $12.39 today, and less once the new
+price is entered. The other rows haven't been counted again:
 
 | | rulings | hours supervised | reserved, clean | with the old overhead repeated |
 |---|---|---|---|---|
