@@ -720,3 +720,22 @@ All existing tests in `run_new_arch_tests.sh` pass unchanged — `MemoryCycleReg
 | `list_cycles(status=)` N+1 performance | Acknowledged as correctness-first path; UI-ready SQL documented in §5.5.1 for future optimization |
 | Leaky `asyncpg` exceptions | Explicit error mapping table (§5.6); all DB exceptions translated to domain exceptions |
 | Port interface change breaks test doubles | Called out in §3.7 and §8; all implementers and mocks updated in same PR |
+
+---
+
+## 11. Post-implementation amendments
+
+### 11a. 2026-12-23 — a run's status and its artifact list change under the run's row lock (§5.1, §5.2.3; #3767)
+
+**What the design wrote.** `update_run_status` and `append_artifact_refs` read the row, decide in Python and
+write, with no transaction. Only the run's number (§5.2.2) and the gate's decision (§5.4) hold the row that
+they decide on, and §10 names only those two races.
+
+**What changed.** Both now hold the run's row (`SELECT ... FOR UPDATE`) from the read to the write, in one
+transaction. Of two callers at once, the second is judged by what the first left. `cancel_run`, and the new
+`supersede_run` and `park_run` (SIP-0064 §15b), change the status through the same function.
+
+**Why it changed.** Sent to real Postgres together, a cancel was accepted beside the run's own completion,
+failure or resume, and the later write stood. Of two artifacts added together, one was lost.
+
+**Who ruled.** No ruling was needed. The two functions now do what §5.4 already does.

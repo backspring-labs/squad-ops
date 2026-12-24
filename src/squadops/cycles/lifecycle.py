@@ -96,7 +96,20 @@ def validate_run_transition(current: RunStatus, target: RunStatus) -> None:
     valid = _VALID_TRANSITIONS.get(current, set())
     if target not in valid:
         raise IllegalStateTransitionError(
-            f"Cannot transition Run from {current.value!r} to {target.value!r}"
+            f"Cannot transition Run from {current.value!r} to {target.value!r}", current=current
+        )
+
+
+def validate_run_cancel(current: RunStatus) -> None:
+    """Raise IllegalStateTransitionError for a run that has ended (#3767).
+
+    The table lets a completed run be cancelled at its gate, by the run that takes its place
+    (``supersede``) or because nobody decided there in time. A cancel that comes after the
+    completion would rewrite how the run ended.
+    """
+    if current in TERMINAL_STATES:
+        raise IllegalStateTransitionError(
+            f"Cannot transition Run from {current.value!r} to 'cancelled'", current=current
         )
 
 

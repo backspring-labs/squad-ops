@@ -53,7 +53,6 @@ from squadops.capabilities.context_assembly import authoring_seam_of
 from squadops.cycles.gate_attribution import compose_decided_by
 from squadops.cycles.gate_decisions import record_gate_decision, refuse_undecidable
 from squadops.cycles.lifecycle import (
-    TERMINAL_STATES,
     cancelled_cycle_refusal,
     compute_config_hash,
     resolve_cycle_status,
@@ -64,7 +63,6 @@ from squadops.cycles.models import (
     CycleStatus,
     GateDecision,
     GateDecisionValue,
-    IllegalStateTransitionError,
     Run,
     RunStatus,
     RunTerminalError,
@@ -244,17 +242,6 @@ async def cancel_run(
     request: Request, project_id: str, cycle_id: str, run_id: str
 ) -> RunCancelResponse:
 
-    registry = get_cycle_registry(request)
-    # The run state machine gained a COMPLETED -> CANCELLED edge so the executor can
-    # supersede a framing run whose plan was auto-rejected (#522). That edge is for
-    # the orchestrator, not for operators: cancelling a run that already finished is
-    # not a cancel, it is a rewrite of what happened. Refuse it here so this surface
-    # behaves exactly as it did before that edge existed.
-    existing = await registry.get_run(run_id)
-    if RunStatus(existing.status) in TERMINAL_STATES:
-        raise IllegalStateTransitionError(
-            f"Cannot transition Run from '{existing.status}' to 'cancelled'"
-        )
     # Cancellation bypasses the executor's finalize path, so everything
     # finalize would have torn down has to be torn down here: the Prefect
     # flow run (#77), the focus leases the run holds (#529), and the cycle's

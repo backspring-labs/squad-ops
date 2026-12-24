@@ -695,7 +695,7 @@ class TestInterWorkloadGates:
         )
         # The superseded run is cancelled, or two non-cancelled runs occupy one
         # workload position (#257/D14).
-        mock_registry.cancel_run.assert_awaited_once_with("run_001")
+        mock_registry.supersede_run.assert_awaited_once_with("run_001")
 
     async def test_revision_stops_once_its_budget_is_spent(
         self, executor, mock_registry, mock_event_bus
@@ -2303,7 +2303,7 @@ class TestFramingReroll:
         assert executor.execute_run.await_count == 3
         # the rejected framing run was CANCELLED to preserve the positional
         # run<->workload invariant (#257/D14): one non-cancelled run per position
-        mock_registry.cancel_run.assert_awaited_once_with("run_001")
+        mock_registry.supersede_run.assert_awaited_once_with("run_001")
         # the re-roll created a fresh framing run before reaching implementation
         assert [c.args[2]["type"] for c in executor._create_next_workload_run.await_args_list] == [
             "framing",
@@ -2344,7 +2344,7 @@ class TestFramingReroll:
             "framing",
             "implementation",
         ]
-        mock_registry.cancel_run.assert_awaited_once_with("run_001")
+        mock_registry.supersede_run.assert_awaited_once_with("run_001")
 
     async def test_reroll_forwards_rejection_context(self, executor, mock_registry, mock_event_bus):
         """#669: the re-roll's execute_run must receive the prior rejection
@@ -2497,7 +2497,7 @@ class TestFramingReroll:
 
         # one re-roll (2 framing executions), then the cycle dies — no impl run
         assert executor.execute_run.await_count == 2
-        mock_registry.cancel_run.assert_awaited_once_with("run_001")
+        mock_registry.supersede_run.assert_awaited_once_with("run_001")
         assert executor._create_next_workload_run.await_count == 1  # only the re-roll
         executor._workload_gate._poll_inter_workload_gate.assert_not_awaited()
 
@@ -2522,7 +2522,7 @@ class TestFramingReroll:
         await executor.execute_cycle("cyc_001", "run_001")
 
         assert executor.execute_run.await_count == 1
-        mock_registry.cancel_run.assert_not_awaited()
+        mock_registry.supersede_run.assert_not_awaited()
         executor._create_next_workload_run.assert_not_awaited()
 
     async def test_non_framing_workload_never_rerolls(
@@ -2549,7 +2549,7 @@ class TestFramingReroll:
         await executor.execute_cycle("cyc_001", "run_001")
 
         assert executor.execute_run.await_count == 1
-        mock_registry.cancel_run.assert_not_awaited()
+        mock_registry.supersede_run.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
@@ -2854,7 +2854,7 @@ class TestARunThatDidNotCompleteEndsTheSequence:
 
         (end,) = ends
         assert (end.stopped_because, end.last_run_id) == (self._STOPPED_BECAUSE[status], "run_001")
-        mock_registry.cancel_run.assert_not_awaited()
+        mock_registry.supersede_run.assert_not_awaited()
         executor._reject_invalid_plan_before_workload_gate.assert_not_awaited()
         assert executor.execute_run.await_count == 1
         completed = [

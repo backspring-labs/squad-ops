@@ -1,0 +1,18 @@
+# #3767: two changes of one run at the same moment, and a cancel of a run that has ended.
+checks:
+  - id: "3767"
+    what: a run's status and artifacts change under its row lock, and a cancel refuses a completed run
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from adapters.cycles.postgres_cycle_registry import PostgresCycleRegistry as Registry
+      from squadops.cycles.lifecycle import validate_run_cancel
+      from squadops.cycles.models import IllegalStateTransitionError, RunStatus
+      changes = (Registry._change_status, Registry.append_artifact_refs)
+      held = all("FOR UPDATE" in inspect.getsource(change) for change in changes)
+      try:
+          validate_run_cancel(RunStatus.COMPLETED)
+          print(held, "accepted")
+      except IllegalStateTransitionError as refused:
+          print(held, "refused from", refused.current)
+    expect: "True refused from completed"

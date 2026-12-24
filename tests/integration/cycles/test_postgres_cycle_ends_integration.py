@@ -20,6 +20,7 @@ from adapters.persistence.pool import create_pool
 from adapters.persistence.transient import TransientRetry
 from squadops.cycles.cycle_end import CycleStopReason, RecordedEnd
 from squadops.cycles.models import Cycle, CycleNotFoundError, TaskFlowPolicy
+from tests.integration.at_once import at_once
 from tests.integration.conftest import integration_postgres_dsn
 
 #: #1976: one try, so a test sees the registry's own behaviour, never a retry.
@@ -56,8 +57,7 @@ async def registry():
     pool = await create_pool(POSTGRES_URL, min_size=1, max_size=4)
     await apply_migrations(pool, Path(__file__).parents[3] / "infra" / "migrations")
     async with pool.acquire() as conn:
-        await conn.execute("TRUNCATE TABLE cycle_ends")
-        await conn.execute("DELETE FROM cycle_registry WHERE project_id = $1", PROJECT)
+        await conn.execute("TRUNCATE TABLE cycle_registry, cycle_ends CASCADE")
     reg = PostgresCycleRegistry(pool=pool, retry=ONE_TRY)
     await reg.create_cycle(
         Cycle(
@@ -113,6 +113,19 @@ async def test_the_latest_is_the_cycles_and_an_unknown_cycle_is_refused(registry
     assert await reg.get_cycle_end("cyc_ce1") == later
     with pytest.raises(CycleNotFoundError):
         await reg.record_cycle_end(RecordedEnd("cyc_none", "run_1", CycleStopReason.RUN_FAILED))
+
+
+async def test_two_endings_at_once_are_both_recorded(registry):
+    """#3767: a cancel's ending and the run's own. Bug caught: both take the next index that each
+    had read, so the second is refused by the table and that ending is lost."""
+    reg, pool = registry
+    ends = [
+        RecordedEnd("cyc_ce1", "run_1", reason)
+        for reason in (CycleStopReason.RUN_CANCELLED, CycleStopReason.RUN_FAILED)
+    ]
+
+    assert await at_once(pool, "cycle_ends", *map(reg.record_cycle_end, ends)) == [1, 2]
+    assert await reg.get_cycle_end("cyc_ce1") == ends[1]
 
 
 async def test_the_endings_refuse_a_rewrite(registry):

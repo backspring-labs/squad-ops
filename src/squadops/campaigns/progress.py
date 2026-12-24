@@ -1617,15 +1617,10 @@ class CampaignProgress:
         """Cancel the expired escalation's run, so its gate's poll ends and the cycle ends parked.
         A person's decision that landed since the sweep read the run wins: the run goes on."""
         assert run_id is not None
-        run = await self._cycles.get_run(run_id)
-        if any(not is_machine_decision(d.decided_by) for d in run.gate_decisions):
-            logger.info("campaign_escalation_park_skipped_decided", extra={"run_id": run_id})
-            return
         try:
             # §24bj: cancelled with its reason, so the run says why it ended without the log.
-            await self._cycles.update_run_status(
-                run_id, RunStatus.CANCELLED, failure_reason=PARK_REASON
-            )
+            if not await self._cycles.park_run(run_id, PARK_REASON):
+                logger.info("campaign_escalation_park_skipped_decided", extra={"run_id": run_id})
         except IllegalStateTransitionError:
             logger.info("campaign_escalation_park_run_already_ended", extra={"run_id": run_id})
 

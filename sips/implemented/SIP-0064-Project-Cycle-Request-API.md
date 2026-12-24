@@ -723,3 +723,29 @@ assert the run's resulting status.
 
 **Who ruled.** The owner, 2026-10-06, on #2094's recommendation (option 1), over starting the run before
 the admission wait (contradicting §9.3) and cancelling it (misreporting the ending).
+
+### 15b. 2026-12-23 — a completed run is cancelled only at its gate (§6.2; #522, #3767)
+
+**What §6.2 wrote.** `completed` is terminal: no transition leaves it.
+
+**What changed.** Since #522 one does, `completed → cancelled`, and this SIP never said so. A framing or
+proposal run completes before its gate is decided, so what ends it there cancels a run that has already
+completed. The port now names each act:
+
+- `cancel_run` refuses every run that has ended, as its contract always said.
+- `supersede_run`, new, is for the re-roll or the revision that takes the run's place. It takes a completed
+  run as well.
+- `park_run`, new, is for a run that nobody decided in time (SIP-0109 §24bk). It takes a completed run as
+  well, and leaves one that a person has decided.
+
+A run that is refused its next status because a cancel was recorded first ends `cancelled`.
+
+**Why it changed.** The run route kept a cancel off that edge by a look of its own before the change. The
+cycle's cancel and an emergency withdrawal's halt had no such look, so each could rewrite a run that had
+completed a moment before. A run cancelled just before its completion was reported as failed, with the
+refused transition as its error. And parking read the run's decisions and cancelled it in two steps, so an
+approval accepted between them was written over.
+
+**Who ruled.** No ruling was needed. The port's contract and the run route both said already that a cancel
+never rewrites how a run ended. SIP-0109 §24bk, which the owner ratified on 2026-10-09, says that a
+person's decision wins over an expiry.

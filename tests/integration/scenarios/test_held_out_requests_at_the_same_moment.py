@@ -6,12 +6,11 @@ Two runtimes over one database stand in for the two requests, so each carries it
 
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 
 from adapters.scenarios.postgres_scenario_store import PostgresScenarioStore
 from squadops.auth.models import Role
+from tests.integration.at_once import at_once
 from tests.integration.scenarios.test_postgres_scenario_store_integration import store  # noqa: F401
 from tests.unit.api.test_scenario_play_evaluation_routes import (
     CAMPAIGN,
@@ -48,25 +47,9 @@ async def runtimes(store):  # noqa: F811
 
 
 async def _at_once(pool, *requests) -> list[str]:
-    """What each request was answered, the first of them being the first to reach its write.
-
-    The tables can be read and not written until every request waits, so none has seen another's
-    write, however much it had read by then."""
-    waiting = (
-        "SELECT count(*) FROM pg_locks WHERE NOT granted AND database = "
-        "(SELECT oid FROM pg_database WHERE datname = current_database())"
-    )
-    asked: list[asyncio.Task] = []
-    async with asyncio.timeout(30):
-        async with pool.acquire() as conn, conn.transaction():
-            await conn.execute(
-                "LOCK TABLE scenario_play_evaluations, scenario_play_approvals IN SHARE MODE"
-            )
-            for request in requests:
-                asked.append(asyncio.create_task(request))
-                while await conn.fetchval(waiting) < len(asked):
-                    await asyncio.sleep(0.005)
-        answers = await asyncio.gather(*asked)
+    """What each request was answered, the first of them being the first to reach its write."""
+    tables = "scenario_play_evaluations, scenario_play_approvals"
+    answers = await at_once(pool, tables, *requests)
     return [
         ADMITTED if a.status_code == 201 else a.json()["detail"]["error"]["code"] for a in answers
     ]
