@@ -1691,7 +1691,11 @@ class _CycleTaskHandler(CapabilityHandler):
                 who=f"{label} task={context.task_id}",
                 patience=0.0 if away else GIVE_UP_SECONDS,
             )
-        except (LLMContextOverflowError, LLMServerAwayError) as exc:
+        except LLMServerAwayError as exc:
+            if not away:  # the first call's evidence holds the wait, and a later one didn't wait
+                context.infrastructure_block = exc.evidence()
+            raise
+        except LLMContextOverflowError as exc:
             context.infrastructure_block = exc.evidence()
             raise
         if away:
