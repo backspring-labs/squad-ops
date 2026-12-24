@@ -44,9 +44,11 @@ import httpx
 
 from adapters.llm.first_token import FirstToken
 from squadops.llm.exceptions import (
+    LLMCallCutError,
     LLMConnectionError,
     LLMModelNotFoundError,
     LLMTimeoutError,
+    LLMUnreachableError,
 )
 from squadops.llm.models import (
     ChatMessage,
@@ -221,7 +223,7 @@ class AtlasAdapter(LLMPort):
         if isinstance(exc, httpx.TimeoutException):
             return LLMTimeoutError(f"Atlas {operation} timed out after {self._timeout}s")
         if isinstance(exc, httpx.ConnectError):
-            return LLMConnectionError(f"Failed to connect to Atlas at {self._base_url}")
+            return LLMUnreachableError(f"Failed to connect to Atlas at {self._base_url}")
         if isinstance(exc, httpx.HTTPStatusError):
             status = exc.response.status_code
             if status == 401:
@@ -233,6 +235,8 @@ class AtlasAdapter(LLMPort):
                 return LLMModelNotFoundError(f"Model '{model}' not found on Atlas")
             detail = exc.response.text[:200]
             return LLMConnectionError(f"Atlas {operation} failed ({status}): {detail}")
+        if isinstance(exc, (httpx.NetworkError, httpx.RemoteProtocolError)):
+            return LLMCallCutError(f"Atlas {operation} was cut: {exc}")
         return LLMConnectionError(f"Atlas {operation} failed: {exc}")
 
     def _raise_if_server_cut(
@@ -410,7 +414,7 @@ class AtlasAdapter(LLMPort):
                         yield json.loads(raw)
                     except json.JSONDecodeError:
                         logger.debug("Skipping malformed Atlas SSE frame")
-        except (httpx.TimeoutException, httpx.ConnectError, httpx.HTTPStatusError) as e:
+        except httpx.HTTPError as e:
             raise self._translate(e, model, operation) from e
 
     async def chat_stream(

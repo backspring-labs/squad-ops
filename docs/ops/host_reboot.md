@@ -98,6 +98,7 @@ the boot (`uptime -s`), and the output of the host commands in section 4.
 | Row 3: an agent's revision doesn't match the deploy's | an old image started | `./scripts/dev/ops/rebuild_and_deploy.sh agents`, outside every Campaign |
 | Row 5: a Campaign waits on a cycle that isn't moving | the cycle was mid-task when the box stopped | section 6, then `CAMPAIGN_RUNBOOK.md` §5: read the cycle's runs before any pause or abort |
 | The runtime API's log says `db_away` | Postgres doesn't answer. A cycle at its gate waits for it, and so does a run at its next record (#3795). Requests are refused | whoever has a shell, for Postgres. The cycles go on by themselves once it answers |
+| An agent's log says `model_server_away` | a cycle's call waits for the model server, asking every five seconds. The task goes on by itself once it answers (#3799). After 15 minutes the run ends `infrastructure_failed`: a Campaign starts the cycle again, unless it was its calibration, which ends the Campaign. Any other run is resumed from its checkpoint, or started again when it has none | nobody, when row 2 is healthy again within minutes. If it isn't, whoever acts on row 2 |
 | A host unit isn't active | it was never installed, or it failed | `install_host_unit.sh <unit> --status` to read it; installing it is **the owner's** (sudo) |
 
 ## 6. After a stop nobody planned

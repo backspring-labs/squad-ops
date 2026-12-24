@@ -38,11 +38,13 @@ from adapters.llm.tensorfold import (
     TensorFoldStreamError,
 )
 from squadops.llm.exceptions import (
+    LLMCallCutError,
     LLMConnectionError,
     LLMContextOverflowError,
     LLMError,
     LLMModelNotFoundError,
     LLMTimeoutError,
+    LLMUnreachableError,
 )
 from squadops.llm.model_registry import get_model_spec
 from squadops.llm.models import ChatMessage, LLMRequest, queue_seconds
@@ -279,6 +281,34 @@ async def test_on_a_shared_engine_a_drop_after_the_abandonment_confirms_its_rele
 
     assert message.content == "the assembled answer"
     assert server.generations() == 2
+
+
+async def test_a_server_that_is_gone_holds_no_abandoned_request():
+    """#3799. The process that had the cut call is gone, and the count its successor shows is other
+    clients'. Bugs caught: the next call held for the release window and then refused as "state
+    unknown", and an absent server told as anything but absent, so that nobody waits for it."""
+    server = _Server(_Frames([_data(_CONTENT)]), in_flight=(0, 3))
+    adapter = _adapter(release_seconds=0.1)
+    with wire(server) as live:
+        with pytest.raises(LLMCallCutError):
+            await adapter.chat_stream_with_usage(_MESSAGES)
+        live.set(raises(httpx.ConnectError("refused")))
+        with pytest.raises(LLMUnreachableError):
+            await adapter.chat_stream_with_usage(_MESSAGES)
+        live.set(server)
+        message = await adapter.chat_stream_with_usage(_MESSAGES)
+
+    assert message.content == "the assembled answer"
+
+
+async def test_an_error_the_server_reports_is_no_cut_call():
+    """#3799: the server is there and refused, so asking again gets the same answer."""
+    refused = {"error": {"message": "CUDA error", "type": "server_error"}}
+    server = _Server(_Frames([_data(_CONTENT), _data(refused), _data("[DONE]")]))
+    with wire(server), pytest.raises(TensorFoldStreamError) as raised:
+        await _adapter().chat_stream_with_usage(_MESSAGES)
+
+    assert not isinstance(raised.value, LLMCallCutError)
 
 
 async def test_a_call_cancelled_while_reasoning_is_confirmed_released_before_the_next():

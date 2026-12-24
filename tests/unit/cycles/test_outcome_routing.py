@@ -559,6 +559,54 @@ class TestInputRefusal:
             kind=TerminalKind.SKILL_STOPPED, task_id=stopped_ids[0], skill_stop=stop
         )
 
+    async def test_a_task_whose_model_server_stayed_away_ends_the_run_as_infrastructure(
+        self, executor, mock_queue, mock_registry
+    ):
+        """#3799. Bugs caught: the absent server asked again by a retry and by a correction, which
+        then blames the squad, and a pause, which leaves a Campaign waiting with nobody told."""
+        away = {
+            "reason": "model_server_away",
+            "waited_seconds": 900,
+            "message": "Failed to connect to the engine, away for 900 s",
+        }
+
+        mock_queue.reply_router.responder = lambda env: TaskResult(
+            task_id=env["task_id"],
+            status="FAILED",
+            error=away["message"],
+            outputs={"outcome_class": TaskOutcome.BLOCKED, "infrastructure_block": away},
+        )
+
+        await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        assert mock_queue.publish.call_count == 1
+        last = mock_registry.update_run_status.call_args_list[-1]
+        assert last.args[1] == RunStatus.FAILED
+        assert "had no model server: " + away["message"] in last.kwargs["failure_reason"]
+        _, summary = mock_registry.record_run_loop_summary.await_args.args
+        assert summary.terminal.kind == TerminalKind.INFRASTRUCTURE_FAILED
+        assert summary.terminal.failure_classification == "model_server_away"
+
+    async def test_a_prompt_past_the_served_window_still_pauses_the_run(
+        self, executor, mock_queue, mock_registry
+    ):
+        """SIP-0111 §5.2. Bug caught: every infrastructure block read as an absent server, so that a
+        Campaign starts the cycle again to send the same prompt to the same window."""
+        mock_queue.reply_router.responder = lambda env: TaskResult(
+            task_id=env["task_id"],
+            status="FAILED",
+            error="too long",
+            outputs={
+                "outcome_class": TaskOutcome.BLOCKED,
+                "infrastructure_block": {"reason": "context_overflow", "message": "too long"},
+            },
+        )
+
+        await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        assert mock_queue.publish.call_count == 1
+        assert mock_registry.update_run_status.call_args_list[-1].args[1] == RunStatus.PAUSED
+
     async def test_a_failure_without_a_refusal_still_retries(
         self, executor, mock_queue, mock_registry
     ):

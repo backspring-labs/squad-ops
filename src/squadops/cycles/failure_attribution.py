@@ -526,8 +526,9 @@ class TerminalKind(StrEnum):
     COMPLIANCE_BUDGET_EXCEEDED = "compliance_budget_exceeded"
     RUN_TIME_BUDGET_EXCEEDED = "run_time_budget_exceeded"
     #: #1824: the run ended on a fault outside the work, declared where it is unambiguous: the
-    #: box refused the run past its admission bound, or the queue refused a dispatch. A task
-    #: timeout is not one of them: the model may still have been working (#995).
+    #: box refused the run past its admission bound, the queue refused a dispatch, or a task's
+    #: model server stayed away (#3799). A task timeout is not one of them: the model may still
+    #: have been working (#995).
     INFRASTRUCTURE_FAILED = "infrastructure_failed"
     #: #2553: a handler refused its task's inputs (``INPUT_REFUSAL_EVIDENCE`` on its reply), and
     #: the run ended at once, since the same envelope is refused every time.

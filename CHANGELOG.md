@@ -6,6 +6,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The Studio worker is restarted by hand with one command** (#3533's second part, SIP-0117 R5.63).
+  `scripts/dev/restart_studio_worker.py --commit <full commit> --env-file <the worker's>` moves the worker to a named
+  commit of main, and the worker registers that commit as its revision. It refuses by name before anything changes,
+  waits until the Mac is unlocked and untouched, stops the worker before its checkout moves (drained where the
+  worker is known to drain), and reads the worker's own status to say whether it registered. It installs nothing,
+  ends no process by force and never moves a checkout back. `--dry-run` reads and changes nothing. The runbook has
+  it: `docs/ops/STUDIO_WORKER_RUNBOOK.md`.
 - **The Campaign's answer carries the proposal at its increment gate** (#3801, SIP-0109 §24fm).
   `GET /api/v1/campaigns/{id}` answers one more top-level key, `proposal`: the binding of the proposal last submitted,
   the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares. An approval sends those
@@ -335,6 +342,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   steps after a failed one were skipped with nothing in the log. Each step, and each cycle, is on its own now, and the
   log names the one that failed. A run that RabbitMQ refuses at its first question is recorded as an infrastructure
   failure.
+- **A cycle outlasts a restart of its model server** (#3799, SIP-0111 §9zb). A server away for one second between two calls
+  ended the run in a tenth of a second, on record as the squad's decision to abort. A cycle's call now waits until the
+  server answers, and one cut off in the middle is asked again, once. After fifteen minutes the run ends
+  `infrastructure_failed`, which a Campaign starts again and doesn't count against the work.
 - **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
   held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
   a longer value compressed, so the sweep isn't clean until the volume is gone.

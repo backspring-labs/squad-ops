@@ -15,9 +15,11 @@ import httpx
 
 from adapters.llm.first_token import FirstToken
 from squadops.llm.exceptions import (
+    LLMCallCutError,
     LLMConnectionError,
     LLMModelNotFoundError,
     LLMTimeoutError,
+    LLMUnreachableError,
 )
 from squadops.llm.model_registry import get_model_spec
 from squadops.llm.models import ChatMessage, LLMRequest, LLMResponse, ModelInfo, ReasoningLevel
@@ -211,7 +213,7 @@ class OllamaAdapter(LLMPort):
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(f"Ollama request timed out after {timeout}s") from e
         except httpx.ConnectError as e:
-            raise LLMConnectionError(f"Failed to connect to Ollama at {self._base_url}") from e
+            raise LLMUnreachableError(f"Failed to connect to Ollama at {self._base_url}") from e
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 raise LLMModelNotFoundError(f"Model '{model}' not found") from e
@@ -354,7 +356,7 @@ class OllamaAdapter(LLMPort):
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(f"Ollama chat timed out after {timeout}s") from e
         except httpx.ConnectError as e:
-            raise LLMConnectionError(f"Failed to connect to Ollama at {self._base_url}") from e
+            raise LLMUnreachableError(f"Failed to connect to Ollama at {self._base_url}") from e
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 raise LLMModelNotFoundError(f"Model '{resolved_model}' not found") from e
@@ -478,11 +480,13 @@ class OllamaAdapter(LLMPort):
                 f"Ollama chat_stream_with_usage timed out after {timeout}s"
             ) from e
         except httpx.ConnectError as e:
-            raise LLMConnectionError(f"Failed to connect to Ollama at {self._base_url}") from e
+            raise LLMUnreachableError(f"Failed to connect to Ollama at {self._base_url}") from e
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 raise LLMModelNotFoundError(f"Model '{resolved_model}' not found") from e
             raise LLMConnectionError(f"Ollama chat_stream_with_usage failed: {e}") from e
+        except (httpx.NetworkError, httpx.RemoteProtocolError) as e:
+            raise LLMCallCutError(f"Ollama chat_stream_with_usage was cut: {e}") from e
 
     async def chat_stream(
         self,
@@ -538,7 +542,7 @@ class OllamaAdapter(LLMPort):
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(f"Ollama chat_stream timed out after {timeout}s") from e
         except httpx.ConnectError as e:
-            raise LLMConnectionError(f"Failed to connect to Ollama at {self._base_url}") from e
+            raise LLMUnreachableError(f"Failed to connect to Ollama at {self._base_url}") from e
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 raise LLMModelNotFoundError(f"Model '{resolved_model}' not found") from e
@@ -613,7 +617,7 @@ class OllamaAdapter(LLMPort):
         except httpx.TimeoutException as e:
             raise LLMTimeoutError(f"Model pull timed out for '{model_name}'") from e
         except httpx.ConnectError as e:
-            raise LLMConnectionError(f"Failed to connect to Ollama at {self._base_url}") from e
+            raise LLMUnreachableError(f"Failed to connect to Ollama at {self._base_url}") from e
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 raise LLMModelNotFoundError(f"Model '{model_name}' not found in registry") from e
@@ -634,7 +638,7 @@ class OllamaAdapter(LLMPort):
             )
             response.raise_for_status()
         except httpx.ConnectError as e:
-            raise LLMConnectionError(f"Failed to connect to Ollama at {self._base_url}") from e
+            raise LLMUnreachableError(f"Failed to connect to Ollama at {self._base_url}") from e
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 raise LLMModelNotFoundError(f"Model '{model_name}' not found locally") from e
@@ -655,7 +659,7 @@ class OllamaAdapter(LLMPort):
             response.raise_for_status()
             data = response.json()
         except httpx.ConnectError as e:
-            raise LLMConnectionError(f"Failed to connect to Ollama at {self._base_url}") from e
+            raise LLMUnreachableError(f"Failed to connect to Ollama at {self._base_url}") from e
 
         return [
             ModelInfo(
@@ -677,7 +681,7 @@ class OllamaAdapter(LLMPort):
             response.raise_for_status()
             data = response.json()
         except httpx.ConnectError as e:
-            raise LLMConnectionError(f"Failed to connect to Ollama at {self._base_url}") from e
+            raise LLMUnreachableError(f"Failed to connect to Ollama at {self._base_url}") from e
 
         return [
             ModelInfo(name=name, size_bytes=m.get("size"), digest=m.get("digest") or None)

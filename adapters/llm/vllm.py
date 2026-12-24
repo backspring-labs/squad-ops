@@ -41,9 +41,11 @@ import httpx
 
 from adapters.llm.first_token import FirstToken
 from squadops.llm.exceptions import (
+    LLMCallCutError,
     LLMConnectionError,
     LLMModelNotFoundError,
     LLMTimeoutError,
+    LLMUnreachableError,
 )
 from squadops.llm.model_registry import ModelSpec, ReasoningControl, get_model_spec
 from squadops.llm.models import (
@@ -268,11 +270,13 @@ class VLLMAdapter(LLMPort):
         if isinstance(exc, httpx.TimeoutException):
             return LLMTimeoutError(f"vLLM {operation} timed out after {self._timeout}s")
         if isinstance(exc, httpx.ConnectError):
-            return LLMConnectionError(f"Failed to connect to vLLM at {self._base_url}")
+            return LLMUnreachableError(f"Failed to connect to vLLM at {self._base_url}")
         if isinstance(exc, httpx.HTTPStatusError):
             if exc.response.status_code == 404:
                 return LLMModelNotFoundError(f"Model '{model}' not found")
             return LLMConnectionError(f"vLLM {operation} failed: {exc}")
+        if isinstance(exc, (httpx.NetworkError, httpx.RemoteProtocolError)):
+            return LLMCallCutError(f"vLLM {operation} was cut: {exc}")
         return LLMConnectionError(f"vLLM {operation} failed: {exc}")
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
