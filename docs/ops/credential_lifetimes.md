@@ -36,9 +36,10 @@ no realm key verifies, a wrong audience or issuer, a token that isn't one. A cli
 Until #3546 an expired token and an invalid one were both answered `INVALID_TOKEN`, "Invalid or
 expired token".
 
-**A token the runtime couldn't check** is answered `503`, code `AUTH_UNAVAILABLE` (#3804): the
-runtime has no keys of the realm yet, or the token names a key it doesn't hold, and Keycloak can't be
-asked. It says nothing about the token. A client sends the same request again a few seconds later.
+**A token the runtime couldn't check** is answered `503`, code `AUTH_UNAVAILABLE`, "The sign-in
+server's keys can't be read, so the token wasn't checked: send the request again" (#3804). The runtime
+has no keys of the realm yet, or the token names a key it doesn't hold, and Keycloak can't be asked. It
+says nothing about the token, so a client keeps it.
 
 **A request with no token** is answered `401`, code `NOT_AUTHENTICATED`.
 

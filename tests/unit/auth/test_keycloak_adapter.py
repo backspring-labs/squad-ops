@@ -336,7 +336,7 @@ class TestTheSignInServerAway:
             response.raise_for_status = lambda: None
             if isinstance(met, int):
                 request = httpx.Request("GET", "http://keycloak:8080")
-                response = httpx.Response(met, request=request)
+                response = httpx.Response(met, json={"error": "said so"}, request=request)
             answers.append(response)
         get.side_effect = answers
         return get
@@ -379,6 +379,27 @@ class TestTheSignInServerAway:
         )
 
         assert [claims.subject for claims in read] == ["user-1"] * 5
+        assert get.await_count == 1
+
+    async def test_the_first_tokens_of_a_rotated_key_share_one_read_too(self, realm):
+        """Bug caught: the second token judged by the keys from before the rotation, and refused,
+        because the first one's read is under way."""
+        rotated = _Realm(kid="rotated-key")
+        adapter = _adapter(realm)
+        get = _serving(adapter, rotated.jwks)
+        answer = get.return_value
+
+        async def slowly(_url):
+            await asyncio.sleep(0.01)
+            return answer
+
+        get.side_effect = slowly
+
+        read = await asyncio.gather(
+            *(adapter.validate_token(rotated.token(_make_claims())) for _ in range(3))
+        )
+
+        assert [claims.subject for claims in read] == ["user-1"] * 3
         assert get.await_count == 1
 
     async def test_kept_keys_past_their_hour_serve_on_and_one_request_pays_for_the_try(
