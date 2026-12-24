@@ -107,6 +107,7 @@ contribution separates from acceptance.
 | a held-out play set, registered by digest, approved by the owner for one Campaign, and protected until the exercise is ruled on (§10ai) | **shipped** | 2.11, PR #3647 |
 | an evaluation owns a remote operation, and a held-out play's scenario and findings leave the queue (§10aj) | **shipped** | 2.11, PR #3647 |
 | a reviewer asks for a held-out set's plays, the runtime counts them, and their outcomes are withheld until the Campaign has ended (§10ak) | **shipped** | 2.11, PR #3648 |
+| a played product's held-out scenario is searched for wherever somebody else could read it, and the push and release scans read one (§10an) | **shipped** | 2.11, PR #3760 |
 | a reviewing identity requests a held-out play of a played product against an exact commit, and retrieves its evidence: the minimum of #3477 (§10ag; designed and approved 2026-12-21) | **placed** | 2.11, #3535 |
 | a surface kind for a played product in the suite model: the suite's approval, content addressing and pin, and its evaluation at each cycle's end (§10ag) | **deferred to 3.x** (ruled 2026-12-10): the owner's D5 on the 2.11 plan | #3477, kept open as the 3.0 backlog's entry |
 
@@ -3126,3 +3127,43 @@ whole. The goal's scenario, its steps and its values are read by neither rail an
 
 **Who ruled.** The Spark lane, in building #3482. That issue asked for a rule telling a one-sentence item's quotation
 from a copy.
+
+### 10an. A play's scenario is searched for by what it expects and names, and a short value only near its place (2026-12-23; §4.1, §10ad, §10ag, §10ak; #3534; the owner's approval of the design, 2026-12-21)
+
+**What changed.** The held-out design's acceptance (its §5, items 4 and 5) asks for a search of every place a held-out play
+passes through. The three scripts that search for held-out text read a web suite alone, and refused a play's scenario.
+
+- **What marks a play's scenario** (`squadops.scenarios.markers.play_values`):
+  - a text it expects, or a name its author gave, of six characters or more with a letter in it: wherever it stands;
+  - a number, or a point's numbers together, of seven significant digits or more: wherever it stands;
+  - a shorter text or number: only within 300 characters of the place it is read from, or of its assertion's id.
+- **What doesn't:** the product's own places and names, `true` and `false`, keys, waits and tolerances. A squad's scenario
+  of the same screen holds them too. An argument the reader doesn't know is searched for, so a new one isn't left out in
+  silence.
+- **The search** is `scripts/dev/heldout_play_sweep.py`, and `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8 has its commands. It
+  reads the deploy's databases by table, every container's log, the files of the agents, the runtime and the sandbox, the
+  Project's artifacts, every object of its clone, the audit log, `var/` and backups. On the worker's host it reads the
+  folders it is given.
+- **It has to find the play,** in the evidence store by its scenario's digest. Otherwise it exits 1, whatever the rest says.
+  A place that didn't answer is named, and that is an exit of 1 too.
+- **It prints places and counts, never a match.**
+- **The suites' sweep shares its matcher.** It now reads a file of any size, where it left out one over 50 MB. It names a
+  file or a folder it may not read, where it counted a file as skipped and passed over a folder in silence.
+- **The push and release text scans** read a play's scenario for the first two kinds of value.
+
+**The evidence,** read on the running deploy on 2026-12-23. Nothing was written there.
+- **Why a short value needs its place:** the squad has had 104 different scenarios played, with 222 expected values. 139 are
+  `true` or `false`, 64 are texts of six characters or more, 14 are shorter values, and 5 are a change from an earlier
+  reading.
+- **An invented scenario** was in none of 41 places. The search took 55 seconds.
+- **One of the squad's own played scenarios** was found in 151 places. Its counts were the database's own in the 12
+  comparisons made, and in the newest backup they were the live database's in all 11 tables that hold it.
+
+**What it doesn't show.** No held-out play has run on the deploy yet, so the first search after one is the acceptance's own.
+A picture isn't read: a play's screenshots are in its evidence and leave the queue with what it found (§10aj). Neither are
+the message queue and the cache, which a held-out play doesn't pass through.
+
+**What remains of #3534:** the search on the deploy, for the invented scenario and for the real set; the text scan under
+the reviewing identity (with #3538 and #3547); the lanes' copies of the material; and a holder for the role.
+
+**Who ruled.** The Spark lane, in building the design the owner approved.

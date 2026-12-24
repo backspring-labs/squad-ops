@@ -374,6 +374,9 @@ Nothing here is replaced.
      its request, and every backup holds the evidence store. Both are found, and are named in the record (below).
 5. **The same sweep is then run for a real set, by the custodian.** It covers short strings and numbers, and reports
    counts and places, never a match.
+   - **The tool for both** is `scripts/dev/heldout_play_sweep.py` (SIP-0113 §10an, 2026-12-23). The commands are in
+     `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8.
+   - It reads every place in the table but the operator's own side. It can't read a picture, and names each saved place.
 6. A wiring test enters at the route and asserts the request that reaches the remote-execution port. Another plays an
    interrupted operation with and without a recorded assertion, and reads one play used and none.
 7. **Requests that arrive at the same moment** are tried against a real database, and never past a limit: two evaluations
@@ -385,6 +388,10 @@ Nothing here is replaced.
   home directory (read 2026-12-21).
 - **The scenario passes through the worker's host while it is played.** That is the owner's Mac, where a lane also
   works until the handover.
+- **A web application's play can be reached from the deploy's box while it runs** (#3757, found on 2026-12-23). What the
+  steps made the application save was readable by any account there, from the sandbox's folder in `/tmp` and from the
+  application's own address. The folder is closed since then. The address needs one line in `docker-compose.yml`, which
+  waits for the owner. Both are read on the deploy, from another account, before the first held-out set is registered.
 - **Every agent's container holds the workflow server's key and Redis's password.** #3642 keeps out a caller with
   neither. It doesn't keep one agent from another's log lines. The outside review of #3650 kept that limitation for 2.11,
   and requires item 3's refusals and the search of items 4 and 5 for exercise C.
