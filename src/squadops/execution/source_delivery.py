@@ -40,7 +40,6 @@ from __future__ import annotations
 import json
 import logging
 import posixpath
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -515,7 +514,7 @@ async def deliver_source_change(
             verification, tuple(ids), captured_commit=new_commit, head=checkout, changes=changes
         )
     finally:
-        await _release(sandbox, workspace_id, raising=sys.exc_info()[0] is None)
+        await _release(sandbox, workspace_id)
 
 
 async def regression_baseline(
@@ -574,18 +573,14 @@ async def regression_baseline(
         raise SourceDeliveryRefused(f"no regression baseline (SIP-0109 §24bv point 3): {e}") from e
 
 
-async def _release(sandbox: Any, workspace_id: str, *, raising: bool) -> None:
-    """A delivery's teardown. When the delivery itself failed, its error is the one a caller
-    needs, so a release that fails too is logged rather than raised over it."""
+async def _release(sandbox: Any, workspace_id: str) -> None:
+    """A delivery's teardown. One that fails is logged and never raised (#3803): the delivery's own
+    result stands, a verified and captured change or the error that ended it. The workspace stays
+    on the box, and the log names it."""
     try:
         await sandbox.release_workspace(workspace_id)
     except Exception:
-        if raising:
-            raise
-        logger.warning(
-            "delivery workspace %s not released after a failed delivery", workspace_id,
-            exc_info=True,
-        )  # fmt: skip
+        logger.warning("delivery workspace %s not released", workspace_id, exc_info=True)
 
 
 async def _capture(

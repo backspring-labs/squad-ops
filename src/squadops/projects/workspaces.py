@@ -40,6 +40,9 @@ class SandboxUnavailable(RuntimeError):
     """The runtime API has no sandbox client (``sandbox_client.provider: none``): nothing can
     be seeded or run, so nothing is recorded as if it had been."""
 
+    #: The run's failure classification, beside ``SandboxFault``'s.
+    kind = "sandbox_not_configured"
+
 
 #: A mapping's direction: a commit checked out into a workspace, or a verified revision
 #: committed back (E.4.3).

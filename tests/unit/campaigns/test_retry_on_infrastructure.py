@@ -43,10 +43,16 @@ from squadops.cycles.llm_usage import RunUsage
 from squadops.cycles.models import RunStatus
 from squadops.cycles.run_loop_summary import RunLoopSummary, RunTerminalDecision
 from squadops.cycles.verification_integrity import CycleOutcome, RunVerdict
-from squadops.execution.execution_errors import _ExecutionError
+from squadops.execution.execution_errors import (
+    _ExecutionError,
+    _PausedError,
+    _RecruitmentRejectedError,
+)
 from squadops.execution.run_admission import RunAdmission
 from squadops.execution.run_completion import RunCompletion, resolve_terminal_outcome
 from squadops.ports.comms.queue import QueueError
+from squadops.ports.sandbox import SandboxUnreachable
+from squadops.projects.workspaces import SandboxUnavailable
 from tests.unit.campaigns.builders import campaign
 from tests.unit.campaigns.test_continuation import assessment as continuation_assessment
 from tests.unit.campaigns.test_continuation import counters
@@ -141,6 +147,9 @@ async def test_a_run_the_box_refuses_is_retried_by_its_campaign():
     ("exc", "kind"),
     [
         (QueueError("Failed to publish message: connection refused"), "infrastructure_failed"),
+        # #3803: the change couldn't be checked, by a sandbox that is away or that isn't there.
+        (SandboxUnreachable("the sandbox service is unreachable"), "infrastructure_failed"),
+        (SandboxUnavailable("no sandbox client to seed through"), "infrastructure_failed"),
         (RuntimeError("an unexpected defect"), "other"),
         (
             _ExecutionError(
@@ -149,12 +158,44 @@ async def test_a_run_the_box_refuses_is_retried_by_its_campaign():
             "other",
         ),
     ],
-    ids=["the-queue-refuses-a-dispatch", "an-unexpected-error", "a-task-timeout"],
+    ids=[
+        "the-queue-refuses-a-dispatch",
+        "the-sandbox-is-away",
+        "no-sandbox-is-configured",
+        "an-unexpected-error",
+        "a-task-timeout",
+    ],
 )
 def test_only_an_unambiguous_fault_outside_the_work_ends_as_infrastructure(exc, kind):
     outcome = resolve_terminal_outcome(exc, "run_1")
 
     assert outcome.terminal.kind == kind
+
+
+@pytest.mark.parametrize(
+    ("exc", "classified"),
+    [
+        (_PausedError("Task t-1 blocked: the prompt is past the served window"), "task_blocked"),
+        (_RecruitmentRejectedError("neo", "upcoming_hard_duty_window"), "recruitment_deferred"),
+    ],
+    ids=["a-blocked-task", "a-duty-deferral"],
+)
+def test_a_run_only_a_person_would_resume_is_retried_by_its_campaign_then_brought_to_one(
+    exc, classified
+):
+    """#3809, to the decision. Bugs caught: the run paused, which its Campaign never hears; or its
+    ending read as the work's, and repaired. A cycle outside every campaign still pauses."""
+    alone = resolve_terminal_outcome(exc, "run_1", cycle=SimpleNamespace(campaign_id=None))
+    ended = resolve_terminal_outcome(exc, "run_1", cycle=SimpleNamespace(campaign_id="cmp_1"))
+    finalized = RunCompletion._aggregate_verification(None, None, RunStatus.FAILED)
+    latest = _assessed(ended.terminal, finalized.verdict, status="failed")
+
+    assert alone.run_status is RunStatus.PAUSED
+    assert (ended.run_status, ended.failure_reason) == (RunStatus.FAILED, str(exc))
+    assert ended.terminal.failure_classification == classified
+    decision, spent = _decided(latest), _decided(latest, retry_cycles=1)
+    assert (decision.row, decision.action) == (10, PendingAction.RETRY)
+    assert (spent.row, spent.action) == (11, PendingAction.ESCALATE)
 
 
 @pytest.mark.parametrize(

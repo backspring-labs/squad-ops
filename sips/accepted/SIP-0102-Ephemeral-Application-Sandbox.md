@@ -928,3 +928,60 @@ Engine 28. A compose change is the owner's to approve, and #3757 stays open for 
   one made open before (`tests/unit/sandbox/test_app_network.py`).
 
 **Who ruled it.** The implementer, for the owner's review.
+
+### 11m. A cycle's request waits while the service is away, and what it can't be asked ends the run as infrastructure (2026-12-24, §4.1, §4.4; §11d, §11f, §11j; SIP-0109 §24co, SIP-0113 §4.1; #3803; implementer's record, for the owner)
+
+**What was wrong.** A run's change is checked in the sandbox after the squad has built it: a delivery makes ten requests,
+and an increment's acceptance more. No caller asked a second time, and no code read why a request failed. So a service
+that restarted during a check, or for one second between two, ended the run `failed`, kind `other`. The finished build
+was discarded, and a Campaign answers that ending with a repair cycle, against its repair budget.
+
+**What the port says now** (`squadops.ports.sandbox`). An operation that couldn't be asked raises a `SandboxFault`:
+
+| the fault | what happened | the run's classification |
+|---|---|---|
+| `SandboxUnreachable` | nothing answers, so the service never had the request | `sandbox_away` |
+| `SandboxRequestCut` | the service went away with the request in hand | `sandbox_request_cut` |
+| `SandboxFault` itself | no answer in time, a 5xx, or the runtime's own token refused | `sandbox_failed` |
+
+A refusal of the request (400, 404, 409) stays the adapter's own error, and is read as before.
+
+**What a cycle's request does** (the executor's client and the scenario runner's, `waits=True`):
+- **Nothing answers:** it is made again every 5 s, for up to 15 minutes. The rule and its times are the model server's
+  (SIP-0111 §9zb), and both use `squadops.core.absence`.
+- **It is cut off:** it is made again, once. That is safe by this port's own contract: a seed of the same content returns
+  the same revision (§11g), a release and a read change nothing the second time, and a command runs in a copy of its own
+  (§11d). **A patch isn't asked again:** one that was applied has moved the tree, and the service refuses it.
+- **No answer in time:** it isn't made again, since the service may still be running it.
+- **After one that waited its whole time out,** the next ask once until one is answered, so a failed delivery's clean-up
+  doesn't wait as long again.
+
+**A person's request is told at once,** and the baseline capture route answers 503 `SANDBOX_UNAVAILABLE`, where it answered
+500.
+
+**What each caller does with a fault that is left:**
+- **A delivery or an acceptance** ends its run `infrastructure_failed`. A Campaign starts the cycle again and counts
+  nothing against the work (SIP-0109 §10, row 10). A deploy with no sandbox client ends a run the same way.
+- **An increment's client routes** (SIP-0109 §24co) aren't read as blocked when the runner couldn't be asked, which sent a
+  change nobody read to repair. A deploy that runs no scenario runner still blocks them, as before.
+- **A product's suite** (SIP-0112 H.24, #2845) ends the run when the service stayed away, since the delivery needs it
+  too. Any other failure still leaves the agent's own result standing.
+- **An outcome or a baseline reading** is recorded as `no_runner` however the runner failed to answer. Three of the ways
+  left no record at all.
+- **A clean-up that fails** is logged and never ends a run (§11j). The workspace stays on the box, and the log names it.
+
+**The evidence.** The real delivery and acceptance, against the real service in a process of its own that was killed and
+started again:
+
+| The service was killed | Away | Before | Now |
+|---|---|---|---|
+| before a check, before the patch, and before the last release | 1 to 12 s | failed, `other` (4 of 4) | the run goes on |
+| in the middle of a delivery's check, and of an increment's criterion | 3 s | failed, `other` (2 of 2) | the run goes on |
+| before a check and in the middle of one, with the wait's bound set to 8 s | for good | failed, `other` (2 of 2) | `infrastructure_failed`, `sandbox_away` |
+
+*No live occurrence is known.*
+
+**What it doesn't cover.** A command that a killed service was running goes on in its container until it ends, beside the
+one asked again (the sweep of §4.3's containers is still to come). An evaluation recorded as `no_runner` isn't made again.
+
+**Who ruled it.** The implementer, for the owner's review.
