@@ -27,14 +27,13 @@ from squadops.cycles.models import RunStatus
 class WorkflowTrackerPort(ABC):
     """Records cycle execution structure (flow runs / task runs) on an external UI.
 
-    All methods are async and best-effort. ``ensure_flow``, ``create_flow_run``,
-    and ``create_task_run`` MUST always return a non-empty string identifier;
-    on failure, implementations SHOULD return a synthetic placeholder so the
-    caller can proceed.
+    All methods are async and best-effort. ``ensure_flow``, ``create_flow_run`` and
+    ``create_task_run`` return ``None`` for what couldn't be created, and the caller goes on
+    without it: what has no id has no states and no log lines of its own.
     """
 
     @abstractmethod
-    async def ensure_flow(self, flow_name: str = "cycle-execution") -> str:
+    async def ensure_flow(self, flow_name: str = "cycle-execution") -> str | None:
         """Get-or-create a flow by name. Returns ``flow_id``."""
 
     @abstractmethod
@@ -44,7 +43,7 @@ class WorkflowTrackerPort(ABC):
         run_name: str,
         parameters: dict[str, Any] | None = None,
         tags: Sequence[str] = (),
-    ) -> str:
+    ) -> str | None:
         """Create a flow run inside the given flow. Returns ``flow_run_id``. ``tags`` are the
         run's filterable view (``naming.flow_run_tags``, #1722); a tracker without tags ignores
         them."""
@@ -55,7 +54,7 @@ class WorkflowTrackerPort(ABC):
         flow_run_id: str,
         task_key: str,
         task_name: str,
-    ) -> str:
+    ) -> str | None:
         """Create a task run inside the given flow run. Returns ``task_run_id``."""
 
     @abstractmethod

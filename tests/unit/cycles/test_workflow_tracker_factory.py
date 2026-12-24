@@ -45,6 +45,12 @@ def test_returns_prefect_workflow_tracker_when_configured():
     assert isinstance(tracker, WorkflowTrackerPort)
 
 
+def test_the_configured_time_limit_is_the_trackers():
+    """#3817. Bug caught: the setting read by nothing, as it was: 30 configured, 10 in force."""
+    tracker = create_workflow_tracker(_cfg(timeout=7))
+    assert tracker._client.timeout.read == 7
+
+
 def test_falls_back_to_noop_on_init_failure():
     with patch(
         "adapters.cycles.prefect_workflow_tracker.PrefectWorkflowTracker",

@@ -320,6 +320,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **A test run in a second worktree tests that worktree's code throughout.** The test's own process did, and a Python it
   started took `squadops` from the checkout that the package is installed from. So such a test passed or failed for another
   revision's code. `tests/conftest.py` now puts its own checkout first for both.
+- **A run doesn't wait for a Prefect that is away** (#3817, SIP-0087 §10a). A Prefect that hung took ten seconds of the
+  run's time for each request, three or four to a task. One that was away for a second at a run's start cost the run its
+  whole view, and an ending that couldn't be sent read `RUNNING` there for good. Now one request meets the absence,
+  what couldn't be sent goes out in order once Prefect answers, and a run's start asks for its flow run for 30 seconds.
+  `SQUADOPS__PREFECT__TIMEOUT` is in force: nothing read it before.
 - **An agent that takes no tasks says so** (#3786). One that RabbitMQ no longer let in kept its container `healthy` and read
   `online`, and nothing took the tasks it was sent. An agent now asks RabbitMQ at each heartbeat whether its own queue
   has a consumer. After a minute without one, `GET /health/agents` reads it `degraded`, and its container turns

@@ -286,7 +286,7 @@ def open_flow_runs(runs: Sequence[tuple[str, str, str, str]]) -> dict[str, list[
         return None
 
     async def read() -> dict[str, list[str]]:
-        tracker = PrefectWorkflowTracker(PREFECT_API, headers=headers)
+        tracker = PrefectWorkflowTracker(PREFECT_API, headers=headers, timeout=10)
         return {
             r: await tracker.find_active_flow_run_ids([flow_run_name(project_of(c), c, r)])
             for c, r, _w, _s in runs
