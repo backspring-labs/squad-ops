@@ -45,6 +45,7 @@ from squadops.cycles.skillset_content import keep_skillset_content
 from squadops.execution import product_acceptance
 from squadops.execution.dispatched_flow_executor import _ExecutionError
 from squadops.execution.source_delivery import SOURCE_VERIFICATION_TYPE
+from squadops.ports.sandbox import SandboxUnreachable
 from squadops.projects.derived_profile import parse_profile
 from tests.fixtures.shared_contract.repository import recorded, tracked_files
 from tests.unit.campaigns.test_product_increment_seams import STORED, _cycle, _profile
@@ -195,6 +196,31 @@ async def _judged(
     assert (ref.cycle_id, ref.run_id) == (cycle.cycle_id, run.run_id)
     executor._cycle_registry.append_artifact_refs.assert_any_await(run.run_id, (ref.artifact_id,))
     return json.loads(raw)
+
+
+async def test_an_increments_reading_stands_when_a_clean_up_fails(world):  # noqa: F811
+    """#3803. Bug caught: an increment that was read ended as the squad's failure, with no evaluation
+    stored, because an overlay's workspace couldn't be released afterwards."""
+    sandbox = world[2]._sandbox
+    seeded: set[str] = set()
+    seed, release = sandbox.seed_workspace, sandbox.release_workspace
+
+    async def _seed(workspace_id, *args, **kwargs):
+        seeded.add(workspace_id)
+        return await seed(workspace_id, *args, **kwargs)
+
+    async def _release(workspace_id):
+        if workspace_id in seeded:
+            raise SandboxUnreachable("the sandbox service is unreachable")
+        await release(workspace_id)
+
+    sandbox.seed_workspace, sandbox.release_workspace = _seed, _release
+    report = tracked_files(world[0].path, world[0].second_commit)[REPORT]
+
+    evaluation = await _judged(world, {REPORT: report + _LINE, R1: _R1_TEST})
+
+    assert any(w.startswith("acc-") for w in seeded)
+    assert [r["criterion_id"] for r in evaluation["runs"]] == ["F1"]
 
 
 async def test_a_branch_increment_is_judged_at_its_delivery_on_its_runner(world):  # noqa: F811
