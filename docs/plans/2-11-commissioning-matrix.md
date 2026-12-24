@@ -7,8 +7,8 @@ review, with corrections. On 2026-12-22, after another, the owner approved item 
 one open ruling, and that evening the design changes the day's rulings had asked for. **All six items are ruled, so the
 gate is passed and the assessment is over** (§7).
 
-- **Pointers updated 2026-12-24,** with no new revision: rows 4 and 8 name what the first part of #3533 built (PR #3800).
-  Neither row closes: it isn't deployed, and the operator hasn't read it.
+- **Pointers updated 2026-12-24,** with no new revision: rows 4 and 8 name what the first part of #3533 built (PR #3800),
+  and row 20 its second (PR #3806). No row closes: neither is deployed, and the operator hasn't read them.
 
 - **Pointers updated 2026-12-22,** with no new revision: the backlog reconciliation for the handover folded
   #3548 into #3526 (row 25) and closed #3581 (row 22). No reading, recommendation or ruling changed.
@@ -458,7 +458,7 @@ remediation, #3532.
 | Identity | A shell on the host, today |
 | Needs a lane today | **Yes** |
 | Live reading | The worker stopped at the 2.10.0 cut and has stayed stopped: `health: offline` on 2026-12-10. **On its host** (the MacBook lane's reading): the service definition is installed and not loaded, and its settings are an older copy with no window. A play under a locked screen has not been tried since the idle lock was turned off on 2026-11-19. While a person uses the machine a play is refused, by design, and the refusal reaches the runtime. **A worker that stops tells the runtime nothing,** so a deliberate stop reads the same as a crash or a lost connection |
-| Remediation | #3533 for the worker, with its design in `docs/plans/2-11-worker-lifecycle-design.md`. #3545 for the engine after a reboot. Switching engines stays a privileged act, and the gate says whose |
+| Remediation | #3533 for the worker, with its design in `docs/plans/2-11-worker-lifecycle-design.md`. Its restart is one command since PR #3806, still by a person's hand. #3545 for the engine after a reboot. Switching engines stays a privileged act, and the gate says whose |
 | Closed when | The worker returns after its host's reboot, with the host locked and with a person using it, and takes a play, with no session of a lane's open |
 | Blocks | Graduation |
 | Accountable | The MacBook lane (the worker); the Spark lane (the engine) |

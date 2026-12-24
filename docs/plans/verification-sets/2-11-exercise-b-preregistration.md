@@ -33,7 +33,7 @@ and lose nothing when something is interrupted.
 | What | Whose act | On 2026-12-23 |
 |---|---|---|
 | Exercise A has passed, and its consumption for each ruling and each hour is read | Both sides | Not run |
-| The deploy route (#3532) and the worker's lifecycle (#3533), which the plan puts before B | The lanes | Designed and approved. The route isn't built. Of the worker's six parts the first is (PR #3800). B's product needs no Studio worker |
+| The deploy route (#3532) and the worker's lifecycle (#3533), which the plan puts before B | The lanes | Designed and approved. The route isn't built. Of the worker's six parts the first two are (PRs #3800 and #3806). B's product needs no Studio worker |
 | **A goal set of about 20 items,** none of them delivered already (#3613) | A lane writes the items as outcomes, with no method. The owner is shown them | **Drafted, not registered** (§2.1). The owner hasn't been shown it yet |
 | **A held-out suite with at least one scenario for each item** | §7, choice 3. The owner approves it by its digest | **Not written.** The product's approved suite has 9 scenarios, from 2026-10-29 |
 | **A rehearsal on a copy of the product:** three increments (their goals are drafted, §2.1), with a held-out suite pinned and both of §4's interruptions | The operator, with lanes helping | **Not run.** No Campaign has pinned an approved web suite since 2026-11-10, and the evaluator moved to Node 24 on 2026-12-17 (#3632) |
