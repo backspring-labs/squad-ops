@@ -238,6 +238,7 @@ which reading the operator takes, by which route, and which it asks the owner fo
 | The nightly backup copies one database. The artifact vault isn't in it, and neither is the sign-in server's database, which alone holds the accounts and clients made by hand | **Open. Nobody has accepted it** | #3627 |
 | The deploy's sign-in server asks for no second factor, uses no TLS and sets no limit on the addresses it answers. A settings file says otherwise, and nothing reads it | **Open. Nobody has accepted it** | #3755 |
 | LangFuse's image gives a program its database's password at each start, where any account on the box can read it for a moment. That database holds the traces of the model calls | **Open. Nobody has accepted it** | #3770 |
+| The deploy's queue, its sign-in server, its trace store and its metrics store run versions that their makers no longer fix. A hole found in one of them stays open here until its version is raised, and nothing says when a version runs out | **Open. Nobody has accepted it** | #3789 |
 
 **A risk stated in an approved design isn't the same as one accepted by name.** The last cut asks the owner about each
 row that still stands.
