@@ -152,8 +152,9 @@ graduation. Five is a judgement: nothing measured gives it.
 - **It would save the owner less than half the calls.** The plan says the deploy delegation is never wider than the merge
   delegation. So a revision is covered only when every merge since the known-good one was routine. Of the lanes' 42 full
   deploys from 2026-12-01 to 2026-12-22, 18 were.
-- **It would reach the owner's Mac.** The Studio worker there follows the deployed revision. So a deploy the owner didn't
-  name would run its code under the owner's own login (`2-11-worker-lifecycle-design.md` §3).
+- **It would reach the owner's Mac once the Studio worker follows a deploy.** That left 2.11 on 2026-12-24 (SIP-0117 R5.65):
+  a person starts the worker. When it returns, a deploy the owner didn't name would run its code under the owner's own
+  login (`2-11-worker-lifecycle-design.md` §3).
 - **It isn't built.** The deploy route's ledger leaves it unplaced until the owner sets it.
 
 **When it is set, a revision is covered when all of these hold:**
@@ -210,7 +211,7 @@ The plan asks that the operator exercise each one at least once.
 | `credential_lifetimes.md` | The matrix's row 21: a token left to lapse in a guided run |
 | `HELD_OUT_REVIEW_RUNBOOK.md` | Exercise C, by the reviewer. A trial of a set before then shows the page works |
 | `host_reboot.md` | The matrix's row 14: a planned reboot, the owner's act, followed from the page (#3545) |
-| `STUDIO_WORKER_RUNBOOK.md` | The matrix's row 20: the worker back after its host's restart (#3533) |
+| `STUDIO_WORKER_RUNBOOK.md` | The matrix's row 20: a person starts the worker for a named window and stops it, from the page alone (SIP-0117 R5.65) |
 | `credential_rotation.md`, `keycloak-operations.md` | The owner's to run. The operator's part is to name the credential that failed |
 | `database_restore.md`, `inference_engine.md`, `host_disk.md` | **Nothing planned reaches these** |
 | `project_registry_cutover.md` | Done on this deploy. It is for a new one |

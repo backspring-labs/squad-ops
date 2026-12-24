@@ -1,6 +1,6 @@
 # 2.11 final demonstration: one Campaign on the revision that is handed over, pre-registration
 
-**Status: DRAFT, second version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540. The
+**Status: DRAFT, third version, 2026-12-24. Nothing here is registered.** Written by the Spark lane for #3540. The
 MacBook lane and the lane that writes the operator's programs have read it, and their points are in it. It is registered
 once exercises A to D have passed and §2 holds.
 
@@ -23,7 +23,7 @@ which they all happen at once and none of them is a lane's:
 | deployed the revision and verified it | The owner authorizes the revision by name, and the operator deploys it and verifies it by the route, each with a client of its own (#3532) |
 | wrote the goal, and registered it | The operator adds it as a candidate, and the owner promotes it. Both routes exist |
 | played the goal's way to its outcome on the baseline | Nobody does: only an agent's role may ask for a play. SquadOps plays each criterion on the baseline before it counts one, so a goal already delivered, or one no play can reach, shows in the first cycle and costs that cycle |
-| started the Studio worker, and stopped it | Nobody does. It follows the deploy, and comes back by itself (#3533, §2). The owner declares the window, and a person leaves its machine free for it, unlocked |
+| started the Studio worker, and stopped it | A person the owner names, who isn't a lane, from `docs/ops/STUDIO_WORKER_RUNBOOK.md`, for the window the owner declares (the owner's ruling of 2026-12-24, SIP-0117 R5.65). They leave its machine free for it, unlocked. §6, choice 6 |
 | took the opening checks | The operator, by routes, as before exercise C (the matrix's row 4) |
 | ran a guided rehearsal | There is none |
 
@@ -39,7 +39,7 @@ which they all happen at once and none of them is a lane's:
 | The operator has given its dry reading of the three runbooks that nothing else reaches (`docs/plans/2-11-handover-record.md` §4) | The operator |
 | Main holds the revision that is to be handed over, and its CI is green | The owner names it |
 | A play window, if the product is played | The owner names it |
-| If the product is played: every part of #3533 is built, and the worker's service is loaded on its machine | The MacBook lane builds it. Loading it takes the owner's word and password, once. After a restart of that machine a person signs in |
+| If the product is played: the person who starts the worker has done it once from its runbook alone, onto a deploy's commit, and stopped it | That person. Nothing starts it at login or after a reboot, and no rule refuses a play when its commit isn't the deploy's (R5.65). So the operator compares the two in `GET /api/v1/workers` before the first launch |
 
 **What the operator's program can't do yet** (reported): deploy and verify; add a goal as a candidate; put a definition to
 SquadOps's check; write a definition for a played product from its goal set; read the worker, the box's lease, and the
@@ -86,6 +86,7 @@ over.
 | 3 | Who writes the goal? | The operator, and the owner promotes it | After the handover no lane will be there to write one |
 | 4 | If something that alters what runs has to change afterwards, does it run again? | Yes, on the new revision | Otherwise what is handed over is again a revision nobody ran |
 | 5 | How many attempts before the owner decides? | Three, as in A | Each costs about an hour of the box |
+| 6 | Is a person's start and stop of the Studio worker allowed, now that it doesn't come back by itself (added 2026-12-24)? | Yes: as the owner's act or a named person's, never a lane's. It is counted with the owner's own acts, and the record says that a played product still needs it | The alternative is a web product, which leaves the worker, the window and the play out of the last evidence. What the demonstration shows is unchanged for everything on the deploy's box. For the worker it shows that the operator reads its state right, not that it runs unattended |
 
 ## 7. Filled at registration
 

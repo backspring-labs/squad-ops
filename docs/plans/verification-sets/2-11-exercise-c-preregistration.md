@@ -176,8 +176,9 @@ file has the ruler look for (SIP-0109 §24ej), and `increment_review.md` reads e
 2. the goal sets and their baseline plays;
 3. the two copies of the game;
 4. the rehearsals;
-5. the worker's start, its move onto the deploy's commit, and its stop after the window, each until #3533 makes it the
-   worker's own.
+5. the worker's start onto the deploy's commit, and its stop after the window, each by a person with
+   `scripts/dev/restart_studio_worker.py` and its runbook. Nothing else does it (the owner's ruling of 2026-12-24,
+   SIP-0117 R5.65).
 
 **The checks before the start, most of which a lane made in 2.10:**
 
@@ -185,13 +186,13 @@ file has the ruler look for (SIP-0109 §24ej), and `increment_review.md` reads e
 |---|---|---|
 | The worker's window covers the run | The operator | `window` of `GET /api/v1/workers`: `start`, `end`, `daily` and `idle_threshold_s` |
 | The worker applies that window. One that isn't declared dedicated never reads it. A play that acts through Studio's input then runs only with Studio already in front | The operator | `window.applied` of the same route reads `yes`. Each other word names what is wrong with the declaration. Outside a window it applies, the worker reads `offline` with `outside_window`, and a play asked for then is refused. One queued before the window closed stays queued until it opens again or its requester stops waiting (SIP-0117 R5.64) |
-| The worker serves plays, on the deploy's commit, with the qualified Studio and the pinned place | The operator | The same route, whose `revision` is the full commit, beside the deploy's record. The operator compares the two: nothing refuses a play when they differ until the worker follows the deploy (#3533's part 4) |
+| The worker serves plays, on the deploy's commit, with the qualified Studio and the pinned place | The operator | The same route, whose `revision` is the full commit, beside the deploy's record. The operator compares the two: nothing refuses a play when they differ (R5.65) |
 | Every loaded check passes on the deploy, and remote execution is on | Whoever deployed, before the attempt | The deploy's record |
 | Every squad agent takes tasks | The operator | `GET /health/agents`: each reads `runtime_status: online` |
 | The box has no other work, and the engine holds its model | The operator | `GET /health/host`: the loaded model, `load_one_minute` under 2 and `gpu_utilization_percent` at 0. `GET /api/v1/box/lease` (`squadops box lease show`): no agent is held. `box.quiet` doesn't say it, because it reads only which models are loaded: it was true on 2026-12-23 with a load of 72 and the GPU at 94%. In 95% of the 14 days to then the load was under 1.8 and the GPU at 0 |
 | The machine is on mains power with its lid open, and no automatic update restarts it in the window | Whoever opens the window, for the whole of C. Nothing serves these, and nothing planned will | `STUDIO_WORKER_RUNBOOK.md`, and their word in this record |
 | Studio is signed in, with the place open | Whoever opens the window signs in. From then on the operator reads that Studio answers and that the place can be read | `reported_status` of `GET /api/v1/workers`, with `status_reason` beside it when it isn't `online` |
-| The machine is awake, unlocked and unused | Whoever opens the window. #3533's launcher keeps it awake once it is installed: it is built (R5.64), and its install is the owner's word. During the run, a play that acts through Studio's input is refused while somebody uses the machine or its screen is locked, and names why | Each play's record |
+| The machine is awake, unlocked and unused | Whoever opens the window, who keeps it awake too: the launcher that would isn't installed (R5.65). During the run, a play that acts through Studio's input is refused while somebody uses the machine or its screen is locked, and names why | Each play's record |
 
 ## 8. The readings
 

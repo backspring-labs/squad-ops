@@ -536,6 +536,11 @@ and every host port, and the box has one engine. That is the unplaced row.
 A worker runs the framework's code on another machine, under a person's login. So what tells it which revision to
 run has to be the service's word, and has to be the latest one (the worker's design, §2.2).
 
+**Nothing in 2.11 reads it** (noted 2026-12-24). The worker's part that follows a deploy left 2.11 by the owner's ruling
+(SIP-0117 R5.65), and returns when the game development capability is built. The design of this section stands. Whether
+it is built with the service or with its reader is the owner's to say. The implementer recommends with its reader: until
+then nothing could try it on a real worker.
+
 - **A decision is one small document:** the record's id; a sequence number; the action, `deploy` or `rollback`; the
   full commit; the verification, `pending`, `matched` or `not_matched`; what authorized it; and the time.
 - **What authorized a rollback** is the deploying identity's own request, under its scope, for a revision that was

@@ -1,7 +1,8 @@
 # A host reboot: what returns, what a person does, and what says the deploy is healthy (#3545)
 
 This covers a reboot of the box the deploy runs on. The remote-execution worker's host is its own
-runbook (`STUDIO_WORKER_RUNBOOK.md`), and its recovery after a reboot is #3533.
+runbook (`STUDIO_WORKER_RUNBOOK.md`). Nothing brings the worker back after its host's reboot: a person
+starts it for the next play window (SIP-0117 R5.65).
 
 **Not yet read live.** Sections 2 to 4 are written from the box's last boot (2026-12-06) and from
 the code. The issue closes when a planned reboot has been followed from this page alone and what
@@ -45,7 +46,7 @@ which is what keeps the fallback engine down beside the serving one.
 | what | who brings it back | how |
 |---|---|---|
 | Anything started from a shell: a verification-set driver, a merge waiter, a capture | whoever started it | start it again; the driver re-attaches to its set (`docs/plans/verification-sets/README.md`) |
-| The remote-execution worker's session, when the worker's host stayed up | the worker's host | `STUDIO_WORKER_RUNBOOK.md`; #3533 |
+| The remote-execution worker's session, when the worker's host stayed up | a person, for a play window | `STUDIO_WORKER_RUNBOOK.md` |
 | A CLI login older than the realm's session limit | the person or client | `squadops login`; a client with its own secret takes a new token by itself |
 | Files under `/tmp` | nobody | they are gone, and the deploy needs none of them. The sandbox makes its folder there again, but its journal of what each command printed goes with them: read what a diagnosis still needs first (`evidence_sources.md` §3) |
 
@@ -170,7 +171,7 @@ kernel. The box was idle in the first three, and the model was at work in the ot
   - **Tailscale's port,** when the worker's host is behind the same router. The two must not share one
     (`PORT=` in `/etc/default/tailscaled`). They did until 2026-12-20, and the path between them kept
     lapsing (#3554).
-- **The worker's host:** `STUDIO_WORKER_RUNBOOK.md` and #3533.
+- **The worker's host:** `STUDIO_WORKER_RUNBOOK.md`.
 - **Installing the watchdog and reading whether it runs:** `inference_engine.md` and #3578.
 - **A box that lost its database:** `database_restore.md`, which restores a backup into the deploy on the
   owner's word. It was rehearsed against a scratch deploy on 2026-12-16. The artifact vault has no backup
