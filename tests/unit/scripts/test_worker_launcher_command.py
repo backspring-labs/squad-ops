@@ -50,9 +50,12 @@ class _Machine(command.Machine):
         self.running: str | None = None
         self.history: list[str] = []
         self.refuses_to_load: set[str] = set()
+        self.password_lasts = True
         self.on_sleep = lambda: None
 
     def as_root(self, *words: str) -> None:
+        if not self.password_lasts:
+            raise OSError(f"sudo {' '.join(words[:2])} ended with 1")
         self.ran.append(words)
         if words[0] == "/bin/mkdir":
             Path(words[-1]).mkdir(parents=True, exist_ok=True)
@@ -162,10 +165,13 @@ def test_an_install_is_done_when_the_new_launchers_worker_is_heard(mac):
     assert (mac.paths.launcher_programs / FIRST / "whose").exists(), "the one before it is kept"
 
 
-@pytest.mark.parametrize("how", ["never heard", "can't be loaded", "interrupted"])
+@pytest.mark.parametrize(
+    "how", ["never heard", "can't be loaded", "interrupted", "no password at the end"]
+)
 def test_a_launcher_that_doesnt_come_to_serve_is_replaced_by_the_one_that_was_there(mac, how):
     """§2.1. Bug caught: the Mac left with no worker, or with a launcher that can't start one,
-    because the step that would have put the old one back was the owner's to remember."""
+    because the step that would have put the old one back was the owner's to remember, or asked
+    for a password a quarter of an hour after they had left the terminal."""
     mac.machine.on_sleep = lambda: mac.says(FIRST)
     mac.replace(FIRST)
     mac.files.named.write_text("{}")
@@ -177,12 +183,34 @@ def test_a_launcher_that_doesnt_come_to_serve_is_replaced_by_the_one_that_was_th
             raise KeyboardInterrupt
 
         mac.machine.on_sleep = interrupt
+    if how == "never heard":
+        mac.machine.on_sleep = lambda: setattr(mac.machine, "password_lasts", False)
+    if how == "no password at the end":
+
+        def heard() -> None:
+            mac.says(SECOND, serving=SECOND, heartbeat=True)
+            mac.machine.password_lasts = False
+
+        mac.machine.on_sleep = heard
 
     with pytest.raises(command.PutBack, match="The launcher that was there is loaded again"):
         mac.replace(SECOND)
 
     assert (mac.installed, mac.machine.running) == (FIRST, FIRST)
     assert mac.machine.history[-1] == "load a"
+
+
+def test_a_way_back_that_fails_too_says_that_no_worker_may_run(mac):
+    """Bug caught: an owner told the old launcher is back when launchd refused it."""
+    mac.machine.on_sleep = lambda: mac.says(FIRST)
+    mac.replace(FIRST)
+    mac.files.named.write_text("{}")
+    mac.machine.refuses_to_load = {FIRST, SECOND}
+
+    with pytest.raises(command.PutBack, match="couldn't be loaded .*no worker may run"):
+        mac.replace(SECOND)
+
+    assert (mac.machine.running, mac.installed) == (None, FIRST)
 
 
 def test_a_first_launcher_that_doesnt_come_to_serve_leaves_none(mac):
@@ -208,7 +236,10 @@ def test_only_the_systems_own_tools_run_as_root_and_what_they_leave_is_roots(mac
         ("/bin/chmod", "-R", "go-w", f"{programs}.partial"),
         ("/bin/mv", f"{programs}.partial", programs),
     ], "it reaches its place only once it is root's"
-    assert order[4][:7] == ("/usr/bin/install", "-o", "root", "-g", "wheel", "-m", "644")
+    agents = [f"{programs}/agent.plist", str(mac.paths.launcher_agent)]
+    assert [(words[:7], words[-1]) for words in order[4:]] == [
+        (("/usr/bin/install", "-o", "root", "-g", "wheel", "-m", "644"), agent) for agent in agents
+    ]
 
 
 def _options(commit: str, env_file: Path):

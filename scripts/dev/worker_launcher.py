@@ -23,9 +23,10 @@ Only the system's own tools run as root (``ditto``, ``chown``, ``chmod``, ``mkdi
 interpreter loaded from outside the system copied beside it, its packages, and the source of
 exactly the commit named.
 
-**An install has a way back.** The launcher that was there is kept. The new one is loaded and has
-to have its worker's first heartbeat accepted in time, and when it hasn't, the old one is put
-back and loaded again. The launchers from before that stay where they are; ``install`` names them.
+**An install has a way back.** The launcher that was there is kept. The new one is loaded and
+has to have its worker's first heartbeat accepted in time. Only then does it become the one that
+starts at login. When it hasn't, the old one is loaded again, which takes no password. The
+launchers from before that stay where they are; ``install`` names them.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ import json
 import os
 import plistlib
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -265,7 +267,10 @@ class Machine:
         return datetime.now(UTC)
 
     def sleep(self, seconds: float) -> None:
+        """Wait, keeping the password the owner gave this terminal from running out meanwhile.
+        When it can't be kept, the next step that needs it asks again."""
         time.sleep(seconds)
+        subprocess.run(["/usr/bin/sudo", "-n", "-v"], check=False, capture_output=True)
 
 
 def _document(path: Path) -> Mapping[str, object]:
@@ -305,13 +310,14 @@ def replace_launcher(
     staged: Path, commit: str, agent: Path, paths: ServicePaths, machine: Machine,
     came_to_serve: Callable[[datetime], bool], *, seconds: float = INSTALL_SECONDS, say=print,
 ) -> None:  # fmt: skip
-    """Put the launcher built in ``staged`` in place and load it, and put back the one that was
-    there when it doesn't come to serve. Raises ``PutBack`` then."""
+    """Put the launcher built in ``staged`` in place, try it, and make it the one that starts at
+    login once its worker is heard. Raises ``PutBack`` when it isn't.
+
+    The agent of the launcher that was there is replaced last, so going back to it takes no
+    password: nobody may be at the terminal by then. An install that is cut short in any other
+    way leaves that agent for the next login."""
     program = paths.launcher_programs / commit
-    before = staged.parent / "agent-before.plist"
-    before.unlink(missing_ok=True)
-    if paths.launcher_agent.is_file():
-        shutil.copyfile(paths.launcher_agent, before)
+    tried = program / "agent.plist"
     if not program.exists():
         # Copied beside its place and moved there whole, so a copy that is cut short is never
         # taken for an installed launcher.
@@ -323,17 +329,16 @@ def replace_launcher(
         machine.as_root("/bin/mv", str(partial), str(program))
     paths.logs.mkdir(parents=True, exist_ok=True)
 
-    def place(document: Path) -> None:
+    def place(document: Path, where: Path) -> None:
         machine.as_root(
-            "/usr/bin/install", "-o", "root", "-g", "wheel", "-m", "644",
-            str(document), str(paths.launcher_agent),
-        )  # fmt: skip
+            "/usr/bin/install", "-o", "root", "-g", "wheel", "-m", "644", str(document), str(where)
+        )
 
+    place(agent, tried)
     try:
         machine.unload()
-        place(agent)
         started = machine.now()
-        machine.load(paths.launcher_agent)
+        machine.load(tried)
         say(f"the launcher of {commit} is loaded: waiting for its worker's first heartbeat")
         waited = 0.0
         while not came_to_serve(started):
@@ -341,16 +346,27 @@ def replace_launcher(
                 raise OSError(f"it didn't come to serve in {seconds:g} s")
             machine.sleep(5.0)
             waited += 5.0
+        place(tried, paths.launcher_agent)
     except (OSError, KeyboardInterrupt) as e:
         why = str(e) or "it was interrupted"
-        machine.unload()
-        if not before.is_file():
-            machine.as_root("/bin/rm", "-f", str(paths.launcher_agent))
-            raise PutBack(f"{why}. There was no launcher before it, and none is loaded") from e
-        place(before)
-        machine.load(paths.launcher_agent)
-        raise PutBack(f"{why}. The launcher that was there is loaded again") from e
+        raise PutBack(f"{why}. {_go_back(paths, machine)}") from e
     say(f"the launcher of {commit} serves")
+
+
+def _go_back(paths: ServicePaths, machine: Machine) -> str:
+    """Load the launcher that was there, and say what runs now."""
+    try:
+        machine.unload()
+        if not paths.launcher_agent.is_file():
+            return "There was no launcher before it, and none is loaded"
+        machine.load(paths.launcher_agent)
+    except OSError as e:
+        return (
+            f"The launcher that was there couldn't be loaded ({e}), so no worker may run. It is "
+            f"loaded at the next login, or by: launchctl bootstrap {_domain()} "
+            f"{paths.launcher_agent}"
+        )
+    return "The launcher that was there is loaded again"
 
 
 def install(
@@ -388,6 +404,8 @@ def install(
         print(f"dry run: it is built, and its agent is {agent}. Nothing was installed")
         return 0
     status_file = Path(config.status_file).expanduser()
+    for ends in (signal.SIGHUP, signal.SIGTERM):  # a closed terminal goes back as Ctrl-C does
+        signal.signal(ends, signal.default_int_handler)
     replace_launcher(
         staged, commit, agent, paths, machine,
         lambda start: serves(commit, files, status_file, start),
@@ -404,8 +422,8 @@ def uninstall(paths: ServicePaths, machine: Machine) -> int:
     what it remembers stay."""
     if installed_launcher(paths) is None:
         raise Refused(f"no launcher is installed ({paths.launcher_agent})")
-    machine.unload()
     machine.as_root("/bin/rm", "-f", str(paths.launcher_agent))
+    machine.unload()
     print(f"removed {paths.launcher_agent}. The programs stay in {paths.launcher_programs}")
     return 0
 

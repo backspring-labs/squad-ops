@@ -28,7 +28,6 @@ from squadops.remote_execution.host_service import (
     launcher_document,
     parse_env_file,
     worker_config,
-    worker_pids_in,
 )
 
 NOW = datetime(2026, 11, 16, 15, 0, tzinfo=UTC)
@@ -225,16 +224,6 @@ def test_an_installed_service_that_cant_be_told_fails_by_name(tmp_path, broken):
 
     assert (result.name, result.passed) == ("worker:service", False)
     assert says in result.message
-
-
-def test_a_worker_is_found_among_processes_by_the_module_it_runs():
-    ps = (
-        "  10   501 /x/python -m squadops.remote_execution.worker_main\n"
-        "  11   501 /x/python -m squadops.remote_execution.launcher_main\n"
-        "  12   502 /x/python -m squadops.remote_execution.worker_main\n"
-        "  13   501 grep squadops.remote_execution.worker_main\n"
-    )
-    assert worker_pids_in(ps, 501) == [10]
 
 
 def test_a_mac_without_the_service_is_asked_nothing(tmp_path):

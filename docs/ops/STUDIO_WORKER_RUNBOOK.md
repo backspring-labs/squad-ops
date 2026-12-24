@@ -82,6 +82,62 @@ What it leaves to you:
 
 Afterwards, `squadops workers show <worker id>` on the runtime reads the commit as the worker's `revision`.
 
+## The launcher: the worker's service, once it is installed (R5.64)
+
+The launcher runs the worker as its child, prepares each revision you name, and switches to it by itself. Installing it is
+yours, as below. While it is loaded the hand restart above refuses, and `worker_service.py install` refuses while it is
+installed.
+
+**Name a revision:** a full commit of main that the runtime is already on.
+
+```bash
+python scripts/dev/worker_launcher.py name <full commit>
+python scripts/dev/worker_launcher.py status
+```
+
+- It is prepared in a few seconds to a few minutes, while the running worker serves on.
+- The switch waits until the Mac is unlocked and untouched for the window's idle threshold (120 seconds when no window
+  applies). `status` says what it waits for.
+- The new worker has five minutes to be heard by the runtime. When it isn't, the revision before it runs again, and
+  `status` and `squadops workers show` name the refusal. **Name the commit again to try it again.**
+
+| the refusal | what it says |
+|---|---|
+| `not_on_main` | The commit isn't on the main the launcher fetched |
+| `failed_to_prepare at fetch` | Main couldn't be fetched |
+| `failed_to_prepare at drain_unknown` | The commit is from before a worker could drain (`a7210b61e`) |
+| `failed_to_prepare at source` or `environment` | Its files or its packages couldn't be put in place, or don't import |
+| `failed_to_prepare at settings` | That revision doesn't read this Mac's settings |
+| `failed_to_start at exited` | Its worker ended before it was heard |
+| `failed_to_start at not_registered` | Its worker ran for five minutes and wasn't heard |
+
+The cause is in `~/Library/Logs/squadops/worker-launcher.log`, with the worker's last lines. The worker's own log is
+`worker.log` beside it.
+
+**It looks after the rest:**
+- A worker that exited is started again after 30 seconds.
+- Your settings are read again each minute. When they changed, the worker finishes the play it holds and is started on
+  the new ones, so a changed window needs no restart from you.
+- The Mac is kept awake while the window is open and only then, so `worker_service.py run-window` isn't needed.
+
+**Install it, or change it to another commit:**
+
+```bash
+python scripts/dev/worker_launcher.py install --commit <full commit> --env-file ~/.config/squadops/worker.env --dry-run
+python scripts/dev/worker_launcher.py install --commit <full commit> --env-file ~/.config/squadops/worker.env
+```
+
+- Run it as yourself. It builds the launcher first, then asks for your password to copy it into `/Library`. With
+  `--dry-run` it builds and installs nothing.
+- Name the worker's revision before the first install, and the install waits up to 15 minutes for that worker to be
+  heard. The Mac has to be left alone meanwhile, since the worker starts only on a free Mac.
+- When the new launcher's worker isn't heard, the launcher that was there is loaded again, with no password, and the
+  install says so.
+- `worker_launcher.py uninstall` unloads it, stops its worker and removes its agent. What it prepared stays.
+
+**Stop the worker** with `launchctl bootout gui/$(id -u)/xyz.backspring.squadops.worker`. A worker ended with `kill` is
+started again.
+
 ## Studio in front
 
 A scenario that clicks, types or moves acts through Studio's input, which acts only on a Studio in front
@@ -161,8 +217,9 @@ worker reported of itself:
 |---|---|
 | `window` | Whether the worker applies your window, then the four settings as you wrote them. `applied`, or `not applied` with what is wrong with the declaration: `not_dedicated`, `window_unreadable` or `threshold_too_low`, the words a play is refused with. A window that covers a run means nothing on a worker that doesn't apply it |
 | `revision` | The full commit the worker runs from, as whatever started it stated it in `SQUADOPS_GIT_SHA`, or `not stated`. The worker never reads its checkout for it, and the LaunchAgent states none |
-| `health` | The health, and beside it why Studio isn't simply ready: `tool_unreachable` (Studio's tool server didn't answer), `tool_not_ready` (it answered, and no Studio is connected, several are, the place is saved to the cloud, or Studio isn't in Edit mode) or `tool_not_reset` (the worker's last reset of Studio failed, and is tried again at the next play) |
+| `health` | The health, and beside it why Studio isn't simply ready: `tool_unreachable` (Studio's tool server didn't answer), `tool_not_ready` (it answered, and no Studio is connected, several are, the place is saved to the cloud, or Studio isn't in Edit mode) or `tool_not_reset` (the worker's last reset of Studio failed, and is tried again at the next play). Outside a window the worker applies it reads `offline (outside_window)`, and Studio isn't asked (R5.64) |
 | `last gap` | The last stretch in which the worker's calls got no answer: how many, from when to when, what didn't answer last (`runtime_no_answer`, `runtime_server_error`, `identity_provider_no_answer` or `identity_provider_server_error`) and when the runtime received it. The first heartbeat that gets through carries it, and the runtime's log keeps each one |
+| `refused revision` | The revision the launcher last refused: its commit, why, at which step, and when. It stays until another is refused, or the worker registers again with nothing refused (R5.64) |
 | `stopping` | That the worker said it was stopping, why (`drained` or `signal`) and when. It reads `offline` from that heartbeat, and a play asked of it meanwhile is refused with that reason |
 
 A stop the worker couldn't announce (a crash, a Mac asleep, power or the network lost) still reads as silence:
@@ -170,7 +227,8 @@ A stop the worker couldn't announce (a crash, a Mac asleep, power or the network
 and none carries what Studio or the network raised. That text stays in the worker's own log on the Mac.
 
 **The runtime is deployed before the worker moves to a newer commit.** A runtime built before R5.62 refuses
-such a worker when it registers (HTTP 422), and the worker stops and says so in its log. A worker built before
+such a worker when it registers (HTTP 422), and the worker stops and says so in its log. One built before R5.64
+refuses `outside_window` and a refused revision the same way. A worker built before
 R5.62 still registers with a newer runtime, and reads `window -` and `revision not stated`.
 
 ## What stays a person's
@@ -181,7 +239,8 @@ sixth by the owner's ruling of 2026-12-24):
 - **Logging in after a reboot.** FileVault asks for the password at startup, and only a person types it.
 - **A Studio update, and the re-qualification that follows it.**
 - **Setting a window.** You write the window's settings.
-- **Installing the worker's service and loading it.** Loading it is a host setting.
+- **Installing the worker's launcher, which loads its service.** Loading it is a host setting, and the launcher's files
+  belong to root.
 - **Keeping the Mac free during a window.** The idle threshold refuses a play when a person is using the Mac. It
   doesn't keep them off it.
 - **Mains power, with the lid open.** Nothing in the worker reads the power source or the lid. A Mac kept awake

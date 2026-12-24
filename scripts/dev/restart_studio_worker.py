@@ -48,28 +48,25 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from itertools import pairwise
 from pathlib import Path
 
-from squadops._version import GIT_SHA_ENV
 from squadops.remote_execution.host_service import (
     LABEL,
+    WORKER_MODULE,
     ServicePaths,
     parse_env_file,
     worker_config,
+    worker_environment,
+    worker_pids_in,
 )
 from squadops.remote_execution.workers import is_full_commit
 
 REPO = Path(__file__).resolve().parents[2]
-WORKER_MODULE = "squadops.remote_execution.worker_main"
 #: The first commit of main whose worker drains on SIGUSR1 and says so in its last heartbeat
 #: (SIP-0117 R5.62, PR #3800). An earlier worker has no handler for the signal, and it ends.
 DRAINS_FROM = "a7210b61ee3fcafc6a76ffbea9794588f068893b"
 #: The lock files' directory. A commit that changes one changes what an environment holds.
 REQUIREMENTS = "requirements"
-#: What launchd gives a LaunchAgent to find programs with, so a hand start finds what the
-#: service finds and nothing else.
-SERVICE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 #: How long a worker stopped at once is waited for: its last heartbeat waits ten seconds.
 STOP_SECONDS = 30.0
 POLL_SECONDS = 5.0
@@ -162,21 +159,6 @@ class Mac:
 
     def now(self) -> datetime:
         return datetime.now(UTC)
-
-
-def worker_pids_in(ps: str, uid: int) -> list[int]:
-    """The ids of ``uid``'s worker processes in ``ps -axo pid=,uid=,command=``'s output: each
-    process whose command runs the worker's module with ``-m``."""
-    found = []
-    for line in ps.splitlines():
-        fields = line.split()
-        if len(fields) < 4 or not (fields[0].isdigit() and fields[1].isdigit()):
-            continue
-        words = fields[2:]
-        runs_it = any(flag == "-m" and module == WORKER_MODULE for flag, module in pairwise(words))
-        if runs_it and int(fields[1]) == uid:
-            found.append(int(fields[0]))
-    return sorted(found)
 
 
 def _git(checkout: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -371,13 +353,6 @@ def stop_the_worker(mac: Mac, pid: int, signum: signal.Signals, drain_seconds: f
                 + ". The checkout wasn't moved and no worker was started"
             )
         mac.sleep(min(POLL_SECONDS, 2.0))
-
-
-def worker_environment(values: Mapping[str, str], commit: str, home: Path) -> dict[str, str]:
-    """What the worker is started with: the env file's settings, the commit it runs from, and
-    what launchd gives a LaunchAgent. Nothing of the shell that ran the script."""
-    kept = {name: os.environ[name] for name in ("USER", "LOGNAME", "TMPDIR") if name in os.environ}
-    return {**kept, "HOME": str(home), "PATH": SERVICE_PATH, **values, GIT_SHA_ENV: commit}
 
 
 def confirm_the_start(
