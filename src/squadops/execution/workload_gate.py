@@ -348,9 +348,17 @@ class WorkloadGate:
 
         # #1922: on a re-entry after a restart, a gate that already holds its decision is not
         # asked again. Its poller died with the process, the decision landed meanwhile (or
-        # before), and the sequence goes on from it as the poller would have.
+        # before), and the sequence goes on from it as the poller would have. The framework's own
+        # refusal of a plan is read from the plan again, so its re-roll follows it (§24fs).
         recorded = (
-            next((d for d in reversed(run.gate_decisions) if d.gate_name == gate_name), None)
+            next(
+                (
+                    d
+                    for d in reversed(run.gate_decisions)
+                    if d.gate_name == gate_name and d.decided_by != PLAN_VALIDATION_DECIDER
+                ),
+                None,
+            )
             if reentry
             else None
         )
@@ -435,18 +443,9 @@ class WorkloadGate:
                     # refusal alone brought an earlier one's fault back two runs
                     # later (the 2.10 certification's second rehearsal: four
                     # framing runs, 54 minutes, for one increment's plan).
-                    rejected_plan_yaml = await self._load_run_plan_yaml(run)
-                    rejection_context: dict[str, Any] = {
-                        "rejection_reasons": refusals_so_far(
-                            forwarding_overrides, plan_errors, attempt=framing_rerolls
-                        )
-                    }
-                    if rejected_plan_yaml:
-                        rejection_context["rejected_plan_yaml"] = rejected_plan_yaml
-                    forwarding_overrides = {
-                        **(forwarding_overrides or {}),
-                        "framing_rejection_context": rejection_context,
-                    }
+                    forwarding_overrides = await self._carried_by_a_reroll(
+                        run, plan_errors, forwarding_overrides, attempt=framing_rerolls
+                    )
                     reroll_run = await self._create_next_workload_run(
                         cycle,
                         run,
@@ -646,24 +645,9 @@ class WorkloadGate:
                 # exactly one non-cancelled run per position, and the superseded run
                 # still occupies this one.
                 await self._cycle_registry.supersede_run(current_run_id)
-                revision_context: dict[str, Any] = {
-                    "rejection_reasons": [
-                        decision.notes.strip() or "The reviewer returned this design for revision."
-                    ]
-                }
-                # §5c.6's "revise, don't re-roll": without the prior manifest the new
-                # framing re-authors from scratch with a hint attached, which is the
-                # fay-6 new-dice failure in disguise.
-                prior_manifest = await self._run_manifest_content(run, run_cycle)
-                if prior_manifest:
-                    revision_context["prior_manifest_yaml"] = prior_manifest
-                forwarding_overrides = {
-                    **(forwarding_overrides or {}),
-                    "framing_rejection_context": revision_context,
-                    # #811: the superseded run whose completed prefix the revision
-                    # restores instead of re-earning.
-                    "framing_revision_source": run.run_id,
-                }
+                forwarding_overrides = await self._carried_by_a_framing_revision(
+                    run, run_cycle, decision, forwarding_overrides
+                )
                 revision_run = await self._create_next_workload_run(
                     cycle,
                     run,
@@ -1034,6 +1018,12 @@ class WorkloadGate:
         )
         if run.run_id not in not_counted and superseded >= int(block["max_revisions"]):
             return None
+        return await self._revised_proposal(block, run, decision)
+
+    async def _revised_proposal(
+        self, block: Mapping[str, Any], run: Any, decision: GateDecision
+    ) -> dict[str, Any]:
+        """The ``campaign_proposal`` block of the version after the one ``run`` proposed."""
         document = await self._change_request_document(run)
         returned = binding_from_change_request(document)
         return {
@@ -1043,6 +1033,74 @@ class WorkloadGate:
             # #3493: as its author emitted it, without what the rails added.
             "prior_change_request": authored_view(document),
         }
+
+    async def _carried_by_a_reroll(
+        self,
+        run: Any,
+        plan_errors: Sequence[str],
+        forwarding: Mapping[str, Any] | None,
+        *,
+        attempt: int,
+    ) -> dict[str, Any]:
+        """What the framing run re-rolled for a refused plan carries (#669, #3514): every refusal so
+        far, and the plan the latest one refused."""
+        context: dict[str, Any] = {
+            "rejection_reasons": refusals_so_far(forwarding, plan_errors, attempt=attempt)
+        }
+        rejected_plan_yaml = await self._load_run_plan_yaml(run)
+        if rejected_plan_yaml:
+            context["rejected_plan_yaml"] = rejected_plan_yaml
+        return {**(forwarding or {}), "framing_rejection_context": context}
+
+    async def _carried_by_a_framing_revision(
+        self,
+        run: Any,
+        run_cycle: Cycle,
+        decision: GateDecision,
+        forwarding: Mapping[str, Any] | None,
+    ) -> dict[str, Any]:
+        """What the framing run revising ``run`` at a reviewer's request carries (#811)."""
+        context: dict[str, Any] = {
+            "rejection_reasons": [
+                (decision.notes or "").strip() or "The reviewer returned this design for revision."
+            ]
+        }
+        # §5c.6's "revise, don't re-roll": without the prior manifest the new framing re-authors
+        # from scratch with a hint attached, which is the fay-6 new-dice failure in disguise.
+        prior_manifest = await self._run_manifest_content(run, run_cycle)
+        if prior_manifest:
+            context["prior_manifest_yaml"] = prior_manifest
+        return {
+            **(forwarding or {}),
+            "framing_rejection_context": context,
+            # #811: the superseded run whose completed prefix the revision restores instead of
+            # re-earning.
+            "framing_revision_source": run.run_id,
+        }
+
+    async def carried_past(
+        self,
+        cycle: Cycle,
+        run: Any,
+        decision: GateDecision,
+        forwarding: dict[str, Any] | None,
+        *,
+        attempt: int,
+    ) -> dict[str, Any]:
+        """What the gate handed the run that revises ``run``, superseded by ``decision``: built
+        again from the record, for a cycle entered after the process that threaded it in memory
+        died (§24fs, ``CycleEntry``). ``attempt`` numbers a re-roll among the cycle's."""
+        if decision.decision == GateDecisionValue.REJECTED:
+            return await self._carried_by_a_reroll(
+                run, [decision.notes or ""], forwarding, attempt=attempt
+            )
+        if run.workload_type == WorkloadType.PROPOSAL:
+            block = cycle.resolved_config().get("campaign_proposal") or {}
+            revised = await self._revised_proposal(block, run, decision)
+            return {**(forwarding or {}), "campaign_proposal": revised}
+        return await self._carried_by_a_framing_revision(
+            run, cycle.with_overrides(forwarding), decision, forwarding
+        )
 
     async def _seed_increment(self, cycle: Cycle, run: Any) -> None:
         """Store the approved increment's candidate manifest and the contract derived from it

@@ -132,10 +132,15 @@ def executor(mock_registry, mock_event_bus):
     exec_._cycle_event_bus = mock_event_bus
     # Patch execute_run to track calls without real dispatch
     exec_.execute_run = AsyncMock()
-    # Default to the cycle-create entry (first run = position 0). Resume tests
-    # override this; the real lookup is covered by TestStartingWorkloadIndex.
-    exec_._starting_workload_index = AsyncMock(return_value=0)
+    # Default to the cycle-create entry (first run = position 0), without a read of the
+    # registry these tests script call by call. ``_entered_from_the_registry`` puts it back.
+    exec_._cycle_entry._runs = AsyncMock(return_value=[])
     return exec_
+
+
+def _entered_from_the_registry(executor) -> None:
+    """The entry reads the cycle's runs, as it does live."""
+    del executor._cycle_entry._runs
 
 
 def _emit_types(mock_event_bus: MagicMock) -> list[str]:
@@ -252,8 +257,15 @@ class TestMultiWorkloadOrchestration:
 
 
 class TestStartingWorkloadIndex:
-    """#257: _starting_workload_index maps a run to its workload position so
+    """#257: the entry maps a run to its workload position so
     execute_cycle can resume mid-sequence instead of always starting at 0."""
+
+    @staticmethod
+    async def _index(executor, run_id: str) -> int:
+        cycle = executor._cycle_registry.get_cycle.return_value
+        cycle = cycle if isinstance(cycle, Cycle) else _make_cycle()
+        executor._build_forwarding_overrides = AsyncMock(return_value=None)
+        return (await executor._cycle_entry.at(cycle, run_id, reentry=False)).index
 
     def _bare_executor(self, registry):
         from squadops.execution.dispatched_flow_executor import DispatchedFlowExecutor
@@ -284,7 +296,7 @@ class TestStartingWorkloadIndex:
             _make_run("run_003", 3, "queued", "wrapup"),
         ]
         ex = self._bare_executor(mock_registry)
-        assert await ex._starting_workload_index("cyc_001", run_id) == expected
+        assert await self._index(ex, run_id) == expected
 
     async def test_cancelled_runs_are_skipped(self, mock_registry):
         """A cancelled run occupies no workload position — later runs shift down."""
@@ -295,7 +307,7 @@ class TestStartingWorkloadIndex:
         ]
         ex = self._bare_executor(mock_registry)
         # run_003 is the 2nd non-cancelled run → index 1, not 2
-        assert await ex._starting_workload_index("cyc_001", "run_003") == 1
+        assert await self._index(ex, "run_003") == 1
 
     async def test_framing_reroll_preserves_positional_index(self, mock_registry):
         """#522 resume-safety: a re-rolled cycle has a CANCELLED rejected framing
@@ -308,8 +320,8 @@ class TestStartingWorkloadIndex:
             _make_run("run_003", 3, "running", "implementation"),
         ]
         ex = self._bare_executor(mock_registry)
-        assert await ex._starting_workload_index("cyc_001", "run_002") == 0
-        assert await ex._starting_workload_index("cyc_001", "run_003") == 1
+        assert await self._index(ex, "run_002") == 0
+        assert await self._index(ex, "run_003") == 1
 
     async def test_retry_after_failed_run_resolves_to_the_same_position(self, mock_registry):
         """#880 (roll 14, run_ae48ceb8d12d): a failed implementation occupied its
@@ -323,9 +335,9 @@ class TestStartingWorkloadIndex:
             _make_run("run_003", 3, "queued", "implementation"),  # the retry
         ]
         ex = self._bare_executor(mock_registry)
-        assert await ex._starting_workload_index("cyc_001", "run_003") == 1
-        assert await ex._starting_workload_index("cyc_001", "run_002") == 1
-        assert await ex._starting_workload_index("cyc_001", "run_001") == 0
+        assert await self._index(ex, "run_003") == 1
+        assert await self._index(ex, "run_002") == 1
+        assert await self._index(ex, "run_001") == 0
 
     async def test_untyped_runs_keep_the_positional_map(self, mock_registry):
         """Legacy runs without workload_type must resolve exactly as before —
@@ -336,13 +348,13 @@ class TestStartingWorkloadIndex:
             _make_run("run_003", 3, "queued", None),
         ]
         ex = self._bare_executor(mock_registry)
-        assert await ex._starting_workload_index("cyc_001", "run_003") == 2
+        assert await self._index(ex, "run_003") == 2
 
     async def test_unknown_run_defaults_to_zero(self, mock_registry):
         """A run not among the cycle's runs falls back to the start (index 0)."""
         mock_registry.list_runs.return_value = [_make_run("run_001", 1, "completed")]
         ex = self._bare_executor(mock_registry)
-        assert await ex._starting_workload_index("cyc_001", "ghost") == 0
+        assert await self._index(ex, "ghost") == 0
 
 
 class TestResumeMidSequence:
@@ -370,7 +382,7 @@ class TestResumeMidSequence:
         run3 = _make_run("run_003", 3, "completed", "wrapup")
 
         # Resume the implementation run (position 1); run_003 already exists (reused).
-        executor._starting_workload_index = AsyncMock(return_value=1)
+        _entered_from_the_registry(executor)
         mock_registry.get_run.side_effect = [run2, run3]
         mock_registry.list_runs.return_value = [run1, run2, run3]
 
@@ -436,7 +448,7 @@ class TestForwardingRebuildOnEntry:
         run1 = _make_run("run_001", 1, "completed", "framing")
         run2 = _make_run("run_002", 2, "cancelled", None)
         run3 = _make_run("run_003", 3, "completed", "implementation")
-        executor._starting_workload_index = AsyncMock(return_value=1)
+        _entered_from_the_registry(executor)
         mock_registry.list_runs.return_value = [run1, run2, run3]
         mock_registry.get_run.return_value = run3
 
@@ -476,7 +488,7 @@ class TestForwardingRebuildOnEntry:
         mock_registry.get_cycle.return_value = cycle
         run1 = _make_run("run_001", 1, "failed", "framing")
         run2 = _make_run("run_002", 2, "completed", "implementation")
-        executor._starting_workload_index = AsyncMock(return_value=1)
+        _entered_from_the_registry(executor)
         mock_registry.list_runs.return_value = [run1, run2]
         mock_registry.get_run.return_value = run2
 
@@ -504,9 +516,11 @@ class TestForwardingRebuildOnEntry:
         ]
         executor._build_forwarding_overrides = AsyncMock(return_value={"k": "v"})
 
-        result = await executor._rebuild_forwarding_overrides_on_entry(cycle, "cyc_001", 1)
+        _entered_from_the_registry(executor)
 
-        assert result == {"k": "v"}
+        entry = await executor._cycle_entry.at(cycle, "run_003", reentry=False)
+
+        assert entry.forwarding_overrides == {"k": "v"}
         prior = executor._build_forwarding_overrides.await_args.args[1]
         assert prior.run_id == "run_001"  # the framing, not the failed impl
 
@@ -519,7 +533,8 @@ class TestForwardingRebuildOnEntry:
         cycle = _make_cycle(workload_sequence=[{"type": "framing"}, {"type": "implementation"}])
         mock_registry.get_cycle.return_value = cycle
         run2 = _make_run("run_002", 2, "failed", "implementation")
-        executor._starting_workload_index = AsyncMock(return_value=2)
+        _entered_from_the_registry(executor)
+        executor._cycle_entry.starting_index = MagicMock(return_value=2)
         mock_registry.list_runs.return_value = [run2]
         mock_registry.get_run.return_value = run2
 
@@ -2897,6 +2912,7 @@ class TestReentryAfterARestart:
         implementation = _make_run("run_002", 2, "completed", "implementation")
         mock_registry.get_run.side_effect = [framing, framing, implementation]
         mock_registry.list_runs.return_value = [framing]
+        _entered_from_the_registry(executor)
         mock_registry.create_run.side_effect = lambda r: r
         executor._workload_gate._poll_inter_workload_gate = AsyncMock(
             side_effect=AssertionError("asked again")
@@ -2965,9 +2981,7 @@ class TestAnEscapeOutsideARunEndsTheCycle:
             live,
         ]
         mock_registry.get_run.return_value = live
-        executor._starting_workload_index = AsyncMock(
-            side_effect=ValueError("metadata doesn't parse")
-        )
+        executor._cycle_entry.at = AsyncMock(side_effect=ValueError("metadata doesn't parse"))
         executor._cycle_completion = MagicMock(end=AsyncMock())
         return live
 
@@ -3023,7 +3037,7 @@ class TestAnEscapeOutsideARunEndsTheCycle:
         elif case == "already-ended":
             mock_registry.get_cycle_end.return_value = object()
         else:
-            executor._starting_workload_index = AsyncMock(side_effect=asyncio.CancelledError())
+            executor._cycle_entry.at = AsyncMock(side_effect=asyncio.CancelledError())
 
         with pytest.raises((ValueError, asyncio.CancelledError)):
             await executor.execute_cycle("cyc_001", "run_002", reentry=True)

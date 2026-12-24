@@ -88,7 +88,7 @@ router = APIRouter(prefix="/api/v1/projects/{project_id}/cycles/{cycle_id}/runs"
 def _resolve_retry_workload_type(cycle: Cycle, existing_runs: list[Run]) -> str | None:
     """Positional workload resolution for retry-created runs (#433).
 
-    Mirrors the executor's ``_starting_workload_index`` semantics (D14: runs
+    Mirrors ``CycleEntry.starting_index``'s semantics (D14: runs
     map positionally to workloads): the new run's index among the cycle's
     non-cancelled runs selects its ``workload_sequence`` entry — the same
     resolution ``cycles create`` applies at position 0 (#26). Legacy cycles

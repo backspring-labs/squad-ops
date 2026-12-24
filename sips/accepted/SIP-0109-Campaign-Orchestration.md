@@ -178,6 +178,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | the Campaign's own answer carries the proposal last submitted to its increment gate: its binding, the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares, so a client with no YAML reader can approve it (§24fm) | **shipped** | 2.11 (PR #3805, closing #3801) |
 | the owner's pause holds a Campaign whoever paused it before or after, and a resume judged before a pause landed is refused as stale (§24fo, §24az) | **shipped** | 2.11, PR #3823, closes #3811 and #3815 |
 | a Campaign's hold is lifted by its resume alone: a ruling, a submission, a decision or a second resume that meets a pause or lands beside one is refused, a pending launch is the only one a resume leaves, and a resume sent again replays (§24fp, §24fq, §24fr) | **shipped** | 2.11, PR #3827, closes #3816, #3824 and #3826 |
+| a cycle taken up after a restart goes on as it would have: a run that ended is heard and never run again, its evidence is written before its status, and a revision carries what it revises (§24fs) | **shipped** | 2.11, PR #3832, closes #3828 |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -9266,5 +9267,43 @@ key is another request and stays a conflict. A refused resume holds no key, so t
 
 **Tests.** `tests/unit/api/test_unattended_resume_route.py`, through the route: each of the six kinds sent twice, and five
 other requests under an applied one's key.
+
+**Who ruled it.** The implementer, for the owner's review.
+
+### 24fs. A cycle taken up after a restart goes on as it would have (2026-12-24, §12a, §9.2, §9.5; SIP-0096 §6.4; #3828; implementer's record, for the owner)
+
+**What was wrong.** A scripted Campaign was run end to end and the runtime was stopped right after each of its writes in
+turn, 527 of them, then started again on the same stores. Beside two other findings (#3829, #3830), these stops left a
+Campaign that waited for good, or that went on with less than it had:
+- **A run's status was written before its verification summary.** A completed run whose process died between the two left
+  its cycle accepted on its other runs' summaries. SIP-0096 §6.4 credits only what was executed and passed.
+- **A failed or paused run whose cycle's ending wasn't recorded** was taken up by nobody. The re-attach left it to the
+  re-hearing, which reads recorded endings alone.
+- **A run a person cancelled, or an escalation parked,** was passed over for the run before it, and that run's gate made a
+  new one in the cancelled one's place.
+- **A repair's completed run was started again.** The registry refused it, and the failure that followed wrote an empty
+  verification summary over its passing one, so the Campaign escalated.
+- **A run superseded by a revision, with no successor yet,** was read as a cancelled one, and nothing made the successor.
+- **What a revision revises lived in memory:** the reviewer's note, the refusals of a plan, the version and the document
+  before it, how much of each budget was spent, and where a halted run starts again from (SIP-0110 §A.3.8). The next
+  process dispatched the rest of the revision's tasks without them.
+
+**What changes.**
+- **A run's summaries are written before its status.** One that can't be written first decides nothing: the status is
+  written as it was going to be, and the summary is tried again after it.
+- **The re-attach takes up a cycle's last run however it ended,** when the cycle's own ending isn't recorded. The loop goes
+  on from the run's ending and never runs it again. A person's retry or resume still does.
+- **Where the loop starts, and with what, is one module's** (`squadops.execution.cycle_entry`). It makes the successor a
+  superseded run lacks, and it builds what the run carries from the record: the workload before it, as since #434, then
+  each run it revises, by the functions the gate itself uses.
+
+**What stays.** A cycle whose ending is recorded is the re-hearing's. A first run that never started is the drain's.
+
+**Tests.** `tests/unit/cycles/test_cycle_entered_after_a_restart.py`, entered at `execute_cycle(reentry=True)`: each way a
+run ends, in a sequence and alone; an increment whose proposal and plan are both revised, with the process dying as each
+later run starts; a superseded and a halted run with no successor. `tests/unit/api/test_campaign_start.py`, entered at the
+runtime's start-up. `tests/unit/cycles/test_dispatched_flow_executor.py`, entered at `execute_run`, for the order of the
+writes. The scripted Campaign, stopped again at every ending, gate decision and new run of four scenarios: 122 of 122
+ended as undisturbed.
 
 **Who ruled it.** The implementer, for the owner's review.
