@@ -20,7 +20,7 @@ fails, and so does a row nobody reads.
 | `LOG_LEVEL` | `src/squadops/agents/entrypoint.py` | the agent's logging, configured at import, before config loads |
 | `HEARTBEAT_INTERVAL` | `src/squadops/agents/readiness.py` | the heartbeat period, read by the readiness probe outside the agent's config |
 | `SQUADOPS_LOG_LEVEL` | `src/squadops/api/runtime/logging_setup.py` | the runtime API's logging, configured before config loads |
-| `SQUADOPS_AUDIT_LOG_PATH` | `src/squadops/api/runtime/logging_setup.py` | the audit log's file, opened with the logging |
+| `SQUADOPS_AUDIT_LOG_PATH` | `src/squadops/api/runtime/logging_setup.py` | the audit log's file, opened with the logging. The acts and refusals are also in `<name>.acts.jsonl` beside it (#3761) |
 | `SQUADOPS_GIT_SHA` | `src/squadops/_version.py` | the build's commit, stamped into the image at build time |
 | `SQUADOPS_RUN_ROOT` | `src/squadops/execution/dispatched_flow_executor.py` | where a run's working tree is made; a temporary directory when unset |
 | `SQUADOPS_RUNTIME_API_URL` | `adapters/observability/healthcheck_http.py` | where an agent finds the runtime API: service discovery, with the compose name as its default |

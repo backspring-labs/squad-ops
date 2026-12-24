@@ -37,6 +37,12 @@ _ENV_AUDIT_PATH = "SQUADOPS_AUDIT_LOG_PATH"
 _AUDIT_ROTATE_BYTES = 50 * 1024 * 1024
 _AUDIT_ROTATE_COUNT = 5
 
+#: #3761: an accepted token takes a line for every request, and turned the whole sink over in four
+#: days, each refusal and reviewing act with it. So everything else is also written to a file beside
+#: it, ``<name>.acts.jsonl``, which only acts and refusals can fill.
+_AUDIT_ACTS_HANDLER_NAME = "squadops-audit-acts"
+_AUDIT_ROUTINE_ACTION = "auth.token_validated"
+
 #: #560: third-party chatter demoted below INFO — httpx logs a line per Prefect POST
 #: (``/api/logs/``, ``/api/task_runs/``, ``set_state``), three per task-state transition.
 _QUIET_LOGGERS = {"httpx": logging.WARNING, "httpcore": logging.WARNING}
@@ -122,12 +128,30 @@ def configure_logging(level: str | None = None) -> None:
     configure_audit_sink(os.getenv(_ENV_AUDIT_PATH))
 
 
+def _is_an_act_or_a_refusal(record: logging.LogRecord) -> bool:
+    """Whether an audit record is anything but an accepted token. One that doesn't say is kept."""
+    return getattr(record, "audit_action", None) != _AUDIT_ROUTINE_ACTION
+
+
+def _audit_file(name: str, path: str) -> logging.Handler:
+    from logging.handlers import RotatingFileHandler
+
+    handler = RotatingFileHandler(
+        path, maxBytes=_AUDIT_ROTATE_BYTES, backupCount=_AUDIT_ROTATE_COUNT, encoding="utf-8"
+    )
+    handler.set_name(name)
+    handler.setLevel(logging.INFO)
+    handler.setFormatter(logging.Formatter("%(message)s"))  # the record IS the JSON line
+    return handler
+
+
 def configure_audit_sink(path: str | None) -> logging.Handler | None:
-    """Route ``squadops.audit`` to its own sink (#560). Returns the handler installed, or
-    None when no path is configured (records keep propagating to stdout, unchanged).
+    """Route ``squadops.audit`` to its own sink (#560). Returns the handler of the whole record, or
+    None when no path is configured (records keep propagating to stdout, unchanged). The acts and
+    refusals go to their own file too (#3761).
 
     Idempotent like ``configure_logging``: a second call with the same path re-uses the
-    named handler; with a different path it replaces it.
+    named handlers; with a different path it replaces them.
     """
     audit = logging.getLogger(AUDIT_LOGGER_NAME)
     existing = next(
@@ -143,19 +167,16 @@ def configure_audit_sink(path: str | None) -> logging.Handler | None:
         return existing
     if existing is not None and getattr(existing, "baseFilename", None) == os.path.abspath(path):
         return existing
-    if existing is not None:
-        audit.removeHandler(existing)
-        existing.close()
-    from logging.handlers import RotatingFileHandler
-
+    for old in list(audit.handlers):
+        if getattr(old, "name", None) in (_AUDIT_HANDLER_NAME, _AUDIT_ACTS_HANDLER_NAME):
+            audit.removeHandler(old)
+            old.close()
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
-    handler = RotatingFileHandler(
-        path, maxBytes=_AUDIT_ROTATE_BYTES, backupCount=_AUDIT_ROTATE_COUNT, encoding="utf-8"
-    )
-    handler.set_name(_AUDIT_HANDLER_NAME)
-    handler.setLevel(logging.INFO)
-    handler.setFormatter(logging.Formatter("%(message)s"))  # the record IS the JSON line
+    handler = _audit_file(_AUDIT_HANDLER_NAME, path)
+    acts = _audit_file(_AUDIT_ACTS_HANDLER_NAME, f"{os.path.splitext(path)[0]}.acts.jsonl")
+    acts.addFilter(_is_an_act_or_a_refusal)
     audit.addHandler(handler)
+    audit.addHandler(acts)
     audit.setLevel(logging.INFO)
     audit.propagate = False
     return handler

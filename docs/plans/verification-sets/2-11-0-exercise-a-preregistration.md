@@ -214,7 +214,8 @@ attempt and is filed as a security defect.
 - **Why reading 5 changed.** Its first version asked whether the operator's own check and SquadOps's agree. They don't:
   of eleven definitions tried, seven pass the first and are refused by the second (reported). The two definitions of
   this exercise would be valid, so the reading would have passed and closed #3549 as not needed.
-- **The security audit is copied on the day of the close.** At today's rate it keeps about four days.
+- **The security audit's whole record is copied on the day of the close.** At today's rate it keeps about four days of
+  accepted requests. Its acts and refusals are also in a file of their own, which keeps them (#3761).
 - Skipped checks are reported by reason beside failed ones, in every readout.
 
 ## 8. What a complete closing report holds

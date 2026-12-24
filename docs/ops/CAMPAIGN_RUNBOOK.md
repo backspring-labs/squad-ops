@@ -480,7 +480,7 @@ This isn't `squadops campaigns classify`, which says what was wrong with a retur
 - every entry into `building` is an approving `rule`;
 - every PROMOTE row carries `tree_ref`, and a `bundle_ref` on each frozen criterion;
 - no `refused` row, no `ruling_overdue`, no lease or `launch_blocked` row you did not expect;
-- the audit sink (`data/audit/runtime-api.jsonl`) holds the same campaign events as the control log,
+- the audit's acts (`data/audit/runtime-api.acts.jsonl`) hold the same campaign events as the control log,
   and no `cycle.launch_refused`; the runtime log holds no `run_start_waiting_for_box`.
 
 **Record the campaign's run in your log:**
