@@ -574,11 +574,13 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         config.cycles.registry_provider,
         **({"pool": pool} if config.cycles.registry_provider == "postgres" else {}),
     )
-    # #2451 (the owner's ruling of 2026-10-18): the one client of the sandbox service, for every
-    # caller here. Refused at startup without its selector.
+    # #2451 (the owner's ruling of 2026-10-18): the one binding to the sandbox service, for every
+    # caller here. Refused at startup without its selector. #3803: the executor's client waits while
+    # the service is away, and the requests' refuses at once.
     from adapters.sandbox.factory import create_sandbox_client, create_scenario_runner
 
     sandbox_client = create_sandbox_client(config.sandbox_client)
+    executor_sandbox = create_sandbox_client(config.sandbox_client, waits=True)
     # SIP-0113 §4.1 (#2414): the runner over the same binding, for each campaign cycle's end.
     scenario_runner = create_scenario_runner(config.sandbox_client)
     # SIP-0113 §4.1 (#2413): the held-out scenario store, beside the campaigns that pin its suites.
@@ -861,7 +863,7 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         # SIP-0112 E.4.3: the managed clones a source-backed run starts from and is captured to,
         # and the sandbox its candidate is verified in.
         source_repository=state.source_repository,
-        sandbox=sandbox_client,
+        sandbox=executor_sandbox,
         remote_execution=remote_execution,
         worker_registry=worker_registry,
         # #3235: read when an operation task is dispatched. The health checker that keeps the

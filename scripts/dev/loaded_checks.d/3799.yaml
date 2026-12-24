@@ -9,10 +9,10 @@ checks:
       from unittest.mock import MagicMock
       from squadops.capabilities.handlers.context import ExecutionContext
       from squadops.capabilities.handlers.cycle.base import _CycleTaskHandler
-      from squadops.llm import server_absence
+      from squadops.core import absence
       from squadops.llm.exceptions import LLMCallCutError, LLMUnreachableError
       logging.disable(logging.CRITICAL)
-      server_absence.ASK_AGAIN_SECONDS = 0
+      absence.ASK_AGAIN_SECONDS = 0
       meets = [LLMUnreachableError("away"), LLMUnreachableError("away"), LLMCallCutError("cut"), "the answer"]
       class Llm:
           async def chat_stream_with_usage(self, messages):

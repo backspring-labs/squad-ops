@@ -238,7 +238,7 @@ _EXPECTED_FACTORY_CALLS: dict[str, dict[str, int]] = {
         "create_llm_observability_provider": 1,
         "create_flow_executor": 1,
         "create_auth_provider": 1,
-        "create_sandbox_client": 1,  # #2451
+        "create_sandbox_client": 2,  # #2451: the requests' and the executor's (#3803)
     },
     "squadops.agents.entrypoint": {
         "create_llm_provider": 1,

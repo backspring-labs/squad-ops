@@ -329,6 +329,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   agent took it for one and stopped listening for good. In the same way, a run whose task was being sent stayed
   `running` with nobody on it. Such a call now fails like any other, and a send is tried again. If it still fails, a run
   ends as failed, and an agent's task comes back to it.
+- **A Campaign whose run would pause goes on, and tells a person when it can't** (#3809, SIP-0109 §24fn). A task whose prompt
+  doesn't fit the model's window, or an agent committed to a duty, paused the run for a person to resume. A Campaign never
+  heard of it, and waited for good. Its run now ends `infrastructure_failed`, so the Campaign starts the cycle again
+  within its limit and then escalates. A run outside a Campaign pauses as before.
 - **A task sent while RabbitMQ restarts goes out once it is back** (#3788). A send gave up after a second and a half, and a
   restart takes about fifteen. So a dispatch made meanwhile failed its run, and an agent whose reply couldn't be sent ran
   its finished task again. A send now waits for the connection, for up to a minute each time it is gone. A person's cancel
@@ -346,6 +350,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   ended the run in a tenth of a second, on record as the squad's decision to abort. A cycle's call now waits until the
   server answers, and one cut off in the middle is asked again, once. After fifteen minutes the run ends
   `infrastructure_failed`, which a Campaign starts again and doesn't count against the work.
+- **A finished build outlasts a restart of the sandbox service** (#3803, SIP-0102 §11m). A service away for one second while a
+  run's change was checked ended the run as the squad's failure, and a Campaign answered with a repair cycle. A cycle's
+  request now waits until the service answers, and one cut off is asked again, once. A service that stays away ends the run
+  `infrastructure_failed`. A clean-up that fails no longer ends a run whose change was verified and captured.
 - **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
   held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
   a longer value compressed, so the sweep isn't clean until the volume is gone.
