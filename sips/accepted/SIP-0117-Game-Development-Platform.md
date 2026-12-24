@@ -236,7 +236,8 @@ ledger.
 | The reader says which observation reads a listed value, a container asked for its text is refused from the map with the labels under it named, and the ruler is shown a `contains` on a number's digits in a readout that holds more than one (R5.61; #3480's second and third parts) | **shipped** | 2.11 (PR #3673; #3480 stays open for the live Campaign's reading of R5.57) |
 | A cycle's plays are readable by a person and by the triage role: a list, one play with its result and every claim of it, and each evidence item (R5.58; #3536's first part) | **shipped** | 2.11 (PR #3644; #3536 stays open for the logs) |
 | A worker says of itself what the runtime's reader needs: its window and whether it applies it, the commit it runs from, why it isn't ready, a connection gap, and that it is stopping (R5.62; #3533's first part, and the reporting half of #3554) | **shipped** | 2.11 (PR #3800; #3533 stays open for its parts 2 to 6, and #3554 for the live reading) |
-| The Studio worker runs under a launcher that no deploy replaces and follows a deploy's signed decision, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; R5.62 carries the approved design; its parts 2 to 6) | **placed** | 2.11, #3533 |
+| The Studio worker is restarted by hand with one command, onto a named commit of main that the worker then registers: refused by name before anything changes, the worker stopped before its checkout moves, drained where it is known to drain (R5.63; #3533's second part) | **shipped** | 2.11 (PR #3806; #3533 stays open for its parts 3 to 6) |
+| The Studio worker runs under a launcher that no deploy replaces and follows a deploy's signed decision, tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; R5.62 carries the approved design; its parts 3 to 6) | **placed** | 2.11, #3533 |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
@@ -5055,3 +5056,86 @@ the runner with Studio's session stood in for. The live reading is #3554's remai
 **Who ruled.** The owner: the design (2026-12-21 and 2026-12-22), the two additions and the sixth line, and the build
 of parts 1 to 3 ahead of the cut (2026-12-24). The MacBook lane, under that word: the six items above. The Spark lane
 wrote the design and read the additions, and neither lane's reading is an approval.
+
+## R5.63 The worker's restart by hand, as one command (#3533's second part, 2026-12-24; R5.62's §4 item 2 and decision 11)
+
+**What this amendment is.** Part 2 of the worker's lifecycle as built: `scripts/dev/restart_studio_worker.py`, and its
+section of `docs/ops/STUDIO_WORKER_RUNBOOK.md`. Until the launcher of part 3 is installed, the worker moves to a
+deploy's commit by hand, and R5.62's decision 11 puts that hand restart in the repository. The script the lane used
+until now was in a session's scratch directory and is gone, so this one is written from the design's description of
+it (§1: "waits for the Mac unlocked and idle for at least 120 seconds, fast-forwards the main checkout to one named
+commit of main, stops the running worker and starts the new one").
+
+**What it does, in order.**
+1. **It reads, and refuses by name before anything changes.** The commit is a full id on `origin/main`. The
+   checkout is on `main`, has no tracked change, and is at the commit or behind it. The worker's service isn't
+   loaded. The env file is a worker's settings. At most one worker runs. The commit installs nothing the
+   environment lacks, or the person has said it is installed.
+2. **It waits until the Mac is free:** unlocked, its session on the console, untouched for the idle time. It reads
+   them with the Studio adapter's own readers (R5.37), and a state that can't be read is refused.
+3. **It stops the running worker.**
+4. **It moves the checkout to the commit,** forward only.
+5. **It starts the worker,** stating the commit as `SQUADOPS_GIT_SHA`.
+6. **It waits for the worker's own status file to say it registered.**
+
+It exits 0 when the worker registered, 2 when it refused and changed nothing, and 1 when it stopped part-way, saying
+what runs now.
+
+**Where it differs from the design's description, and why.** The design describes the lane's script in one sentence.
+Each of these is a choice that sentence leaves open or that building it changed.
+1. **The worker is stopped before the checkout moves.** The sentence names the fast-forward first. A worker imports
+   its modules as it goes, so a checkout moved under a running worker would run two revisions at once.
+2. **A drain is the default stop, and only a worker known to drain is drained.** R5.62 gave the worker its drain
+   (SIGUSR1). A worker from before it has no handler for that signal and ends at once with no word to the runtime.
+   The script records the worker it starts (its process id and commit, in
+   `~/Library/Logs/squadops/worker-hand-start.json`), and drains a running worker only when that record names it
+   and its commit is R5.62's merge or later. Any other is refused until the person asks for `--stop at-once`.
+3. **A stop that outlasts its time ends the restart there.** The worker is never ended by force. The checkout isn't
+   moved and no second worker is started beside one still finishing its play.
+4. **The commit is stated, so the worker registers it** (R5.62's third item). The lane's script stated none.
+5. **A loaded service refuses the hand restart.** launchd restarts that worker itself, and a worker started beside
+   it would be a second one under the same id.
+6. **A commit that changes what the environment is installed from is refused until the person says it is
+   installed.** The script installs nothing: the checkout's environment is the lane's too. What it compares is the
+   lock files and what `pyproject.toml` declares to install. A version or a tool's settings in that file install
+   nothing, and a first dry run on the Mac was refused for a lint rule. The launcher of part 3 prepares an
+   environment per revision, and this refusal goes with the hand restart.
+7. **It moves a checkout forward only.** The way back is the person's: they put the checkout at the earlier commit
+   and name it, and a checkout already at the commit is restarted where it stands.
+8. **The start is confirmed from the worker's own status file,** written since the start. An earlier worker's status
+   isn't read as the new one's. A worker that exited is reported with its last log lines. One that runs and hasn't
+   registered is left running, since it may still be opening Studio, and what its status says is printed.
+9. **The worker is started with the service's environment:** the env file's settings and the search path launchd
+   gives an agent, and no variable of the shell that ran the script. What starts by hand then starts under the
+   service.
+10. **What was read before the wait is read again after it.** The wait can be an hour. A worker that came or went,
+    or a checkout that moved or was edited meanwhile, refuses the restart before anything is stopped.
+
+**What it doesn't do.** It doesn't keep the Mac awake (`worker_service.py run-window` stays its own step until part
+3's assertion), follow a deploy (part 4), or install. It is run in a play window the owner names, as every restart of
+the worker is.
+
+**Not run live.** The script hasn't restarted the worker: that takes a play window. On the Mac it has only read:
+- its host readings, on the real machine: the service not loaded, no worker running, the screen unlocked, the
+  session on the console, and "touched 0 s ago" refused at the idle time;
+- a dry run against the main checkout, which named the commit it would move to and what it would do;
+- a dry run from a worktree on another branch, refused by name.
+
+**Tests.** `tests/unit/scripts/test_restart_studio_worker.py`, entered at the script's `main` over a real git checkout
+with an origin behind it, and a stand-in for the Mac:
+- the whole restart: the drain is asked while the checkout is still at the old commit, the worker is started at the
+  new one with the commit stated, the env file's settings, the service's search path and no variable of the shell,
+  an untracked file is left alone, and the start is recorded;
+- nineteen refusals that change nothing, each by name;
+- the wait for the Mac; a worker or a checkout that changed during it;
+- a worker that outlasts its drain or its stop; one that exits at its start; one that doesn't register, and an
+  earlier worker's status still in the file;
+- a dependency change once the environment is said installed; a checkout already at the commit; a dry run;
+- which processes in `ps`'s output are this user's workers.
+
+Twenty-seven bugs were put back one at a time, and each was caught. Two defects were found by the tests before any
+of that: a status file path read as a path when the setting is text, and a changed file's name printed without its
+first letter.
+
+**Who ruled.** The owner: the build of parts 1 to 3 ahead of the cut (2026-12-24). The MacBook lane, under that
+word: the ten items above.
