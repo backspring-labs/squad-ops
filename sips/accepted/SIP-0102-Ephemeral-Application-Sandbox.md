@@ -81,7 +81,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | X-2: a checkout's tracked tree round-trips: bytes, line endings, tracked derived names, the executable bit (§11d) | **shipped** | 2.4.0, PR #2442, issue #2420 |
 | X-3a: a product's declared command, run against a pinned revision in a disposable copy (§11d) | **shipped** | 2.4.0, PR #2447 |
 | X-3b: starting a product from its declaration, with `http` and `tcp` readiness, the secrets' redaction and its declared entry points (§11d, §11e) | **shipped** | 2.4.0, PRs #2450 and #2474 |
-| X-3b's remainder: resolving an owner-approved evaluation secret into the copy's environment at start (§11e; SIP-0112 Q40) | **placed**, re-placed from 2.4 on 2026-10-21, and from 2.5 on 2026-10-28 (the owner took the supervisor's recommendation to leave it unbuilt in 2.5: "Go with your recommendations"). 2.6's plan re-reads it; its consumer is the evaluation of a repository-backed Project's Campaign that needs a secret. Then re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): a new capability. Then re-placed from 2.8.0 on 2026-11-15: the owner chose to leave it unbuilt, with its design kept on #2421, since no product declares an evaluation secret yet. It is a feature, so 2.9, a stabilization release, can't carry it. Then re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run; no product declares an evaluation secret yet | 2.11.0, #2421 |
+| X-3b's remainder: resolving an owner-approved evaluation secret into the copy's environment at start (§11e; SIP-0112 Q40) | **deferred to 3.x** (ruled 2026-12-24): the owner placed it in the 3.0 inherited backlog (`docs/plans/3-0-context.md`, §4). The 2.11 plan had left it unbuilt until a product declares an evaluation secret. Its placements before that: re-placed from 2.4 on 2026-10-21, and from 2.5 on 2026-10-28 (the owner took the supervisor's recommendation to leave it unbuilt in 2.5: "Go with your recommendations"). 2.6's plan re-reads it; its consumer is the evaluation of a repository-backed Project's Campaign that needs a secret. Then re-placed from 2.7.0 by the 2.7 plan's R1 (the owner, 2026-11-08): a new capability. Then re-placed from 2.8.0 on 2026-11-15: the owner chose to leave it unbuilt, with its design kept on #2421, since no product declares an evaluation secret yet. It is a feature, so 2.9, a stabilization release, can't carry it. Then re-placed from 2.10 by the owner's ruling of 2026-12-07, in the Spark session ("yes move those three to 2.11"): it isn't on the 2.10 headline's path, and 2.10 cuts on its counted run; no product declares an evaluation secret yet | #2421 stays open for it. 3.0's plan places it |
 | the runtime API as the service's caller: its own client selector, the service's URL and token, the service's provider split from the preflight's (§11f; #2451 parts 1–3) | **shipped** | 2.4.0, PR #2456 |
 | the apps the service starts, on the internal `sandbox-apps` network by container name, with no host port (§11h; #2451 part 4) | **shipped** | 2.4.0, PR #2460 |
 | a pinned revision's content, read through the port from the live tree only while it matches its pin (§11i; SIP-0112's E.4.3 capture) | **shipped** | 2.4.0, PR #2461 |
@@ -932,3 +932,60 @@ matters for a held-out scenario on a host where an operator's building roles hav
 
 **Who ruled it.** The implementer, for the folder. The network's option is a compose change, so its pull request merges only
 with the owner's yes.
+
+### 11m. A cycle's request waits while the service is away, and what it can't be asked ends the run as infrastructure (2026-12-24, §4.1, §4.4; §11d, §11f, §11j; SIP-0109 §24co, SIP-0113 §4.1; #3803; implementer's record, for the owner)
+
+**What was wrong.** A run's change is checked in the sandbox after the squad has built it: a delivery makes ten requests,
+and an increment's acceptance more. No caller asked a second time, and no code read why a request failed. So a service
+that restarted during a check, or for one second between two, ended the run `failed`, kind `other`. The finished build
+was discarded, and a Campaign answers that ending with a repair cycle, against its repair budget.
+
+**What the port says now** (`squadops.ports.sandbox`). An operation that couldn't be asked raises a `SandboxFault`:
+
+| the fault | what happened | the run's classification |
+|---|---|---|
+| `SandboxUnreachable` | nothing answers, so the service never had the request | `sandbox_away` |
+| `SandboxRequestCut` | the service went away with the request in hand | `sandbox_request_cut` |
+| `SandboxFault` itself | no answer in time, a 5xx, or the runtime's own token refused | `sandbox_failed` |
+
+A refusal of the request (400, 404, 409) stays the adapter's own error, and is read as before.
+
+**What a cycle's request does** (the executor's client and the scenario runner's, `waits=True`):
+- **Nothing answers:** it is made again every 5 s, for up to 15 minutes. The rule and its times are the model server's
+  (SIP-0111 §9zb), and both use `squadops.core.absence`.
+- **It is cut off:** it is made again, once. That is safe by this port's own contract: a seed of the same content returns
+  the same revision (§11g), a release and a read change nothing the second time, and a command runs in a copy of its own
+  (§11d). **A patch isn't asked again:** one that was applied has moved the tree, and the service refuses it.
+- **No answer in time:** it isn't made again, since the service may still be running it.
+- **After one that waited its whole time out,** the next ask once until one is answered, so a failed delivery's clean-up
+  doesn't wait as long again.
+
+**A person's request is told at once,** and the baseline capture route answers 503 `SANDBOX_UNAVAILABLE`, where it answered
+500.
+
+**What each caller does with a fault that is left:**
+- **A delivery or an acceptance** ends its run `infrastructure_failed`. A Campaign starts the cycle again and counts
+  nothing against the work (SIP-0109 §10, row 10). A deploy with no sandbox client ends a run the same way.
+- **An increment's client routes** (SIP-0109 §24co) aren't read as blocked when the runner couldn't be asked, which sent a
+  change nobody read to repair. A deploy that runs no scenario runner still blocks them, as before.
+- **A product's suite** (SIP-0112 H.24, #2845) ends the run when the service stayed away, since the delivery needs it
+  too. Any other failure still leaves the agent's own result standing.
+- **An outcome or a baseline reading** is recorded as `no_runner` however the runner failed to answer. Three of the ways
+  left no record at all.
+- **A clean-up that fails** is logged and never ends a run (§11j). The workspace stays on the box, and the log names it.
+
+**The evidence.** The real delivery and acceptance, against the real service in a process of its own that was killed and
+started again:
+
+| The service was killed | Away | Before | Now |
+|---|---|---|---|
+| before a check, before the patch, and before the last release | 1 to 12 s | failed, `other` (4 of 4) | the run goes on |
+| in the middle of a delivery's check, and of an increment's criterion | 3 s | failed, `other` (2 of 2) | the run goes on |
+| before a check and in the middle of one, with the wait's bound set to 8 s | for good | failed, `other` (2 of 2) | `infrastructure_failed`, `sandbox_away` |
+
+*No live occurrence is known.*
+
+**What it doesn't cover.** A command that a killed service was running goes on in its container until it ends, beside the
+one asked again (the sweep of §4.3's containers is still to come). An evaluation recorded as `no_runner` isn't made again.
+
+**Who ruled it.** The implementer, for the owner's review.

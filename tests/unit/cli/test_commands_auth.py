@@ -117,9 +117,27 @@ class TestLoginCommand:
         assert result.exit_code == 0
         assert "Login successful" in result.output
 
-    def test_client_credentials_requires_secret(self):
+    def test_client_credentials_requires_secret(self, monkeypatch):
+        monkeypatch.delenv("SQUADOPS_CLIENT_SECRET", raising=False)
         result = runner.invoke(app, ["login", "--client-credentials"])
         assert result.exit_code == exit_codes.GENERAL_ERROR
+        assert "SQUADOPS_CLIENT_SECRET" in result.output
+
+    @patch("squadops.cli.auth.httpx.post")
+    def test_a_clients_secret_comes_from_the_environment(self, mock_post, monkeypatch):
+        """#3764. Bug caught: the variable ignored, which leaves the argument that ps shows to every
+        account on the host as the only way to give a client's secret."""
+        mock_post.return_value = httpx.Response(
+            200,
+            json={"access_token": "tok", "expires_in": 600},
+            request=httpx.Request("POST", "http://kc/token"),
+        )
+        monkeypatch.setenv("SQUADOPS_CLIENT_SECRET", "from-env")
+
+        result = runner.invoke(app, ["login", "--client-credentials", "--client-id", "svc"])
+
+        assert result.exit_code == 0, result.output
+        assert mock_post.call_args.kwargs["data"]["client_secret"] == "from-env"
 
     def test_password_login_requires_username(self):
         result = runner.invoke(app, ["login"])
@@ -135,6 +153,41 @@ class TestLoginCommand:
         result = runner.invoke(app, ["login", "-u", "admin", "-p", "bad"])
         assert result.exit_code == exit_codes.AUTH_ERROR
         assert "invalid credentials" in result.output
+
+    @pytest.mark.parametrize(
+        ("status", "body", "printed"),
+        [
+            (
+                400,
+                '{"error": "invalid_grant", "error_description": "Account is not fully set up"}',
+                "authentication failed (HTTP 400) — invalid_grant: Account is not fully set up",
+            ),
+            (404, '{"error": "Realm does not exist"}', "(HTTP 404) — Realm does not exist"),
+            (
+                401,
+                '{"error": "invalid_client", "error_description": "Invalid client"}',
+                "invalid credentials (HTTP 401) — invalid_client: Invalid client",
+            ),
+            (502, "<html>Bad gateway</html>", "authentication failed (HTTP 502)"),
+            (404, '["not an identity provider"]', "authentication failed (HTTP 404)"),
+            (404, '{"error": {"code": "ROUTE_NOT_FOUND"}}', "authentication failed (HTTP 404)"),
+        ],
+        ids=["no name", "no realm", "no client", "not JSON", "a list", "another server's error"],
+    )
+    @patch("squadops.cli.auth.httpx.post")
+    def test_a_refused_sign_in_says_why_in_the_providers_words(
+        self, mock_post, status, body, printed
+    ):
+        """#3764. Bugs caught: the reason dropped, so that an account made without a name reads as
+        "HTTP 400" and nothing says what it lacks; and an answer that isn't an identity provider's,
+        such as a proxy's page, ending the command in a traceback."""
+        mock_post.return_value = httpx.Response(
+            status, text=body, request=httpx.Request("POST", "http://kc/token")
+        )
+        result = runner.invoke(app, ["login", "-u", "reviewer", "-p", "pass"])
+
+        assert result.exit_code == exit_codes.AUTH_ERROR
+        assert " ".join(result.output.split()).endswith(printed)
 
     @patch("squadops.cli.commands.auth.password_login")
     def test_login_connection_refused(self, mock_login):

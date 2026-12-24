@@ -51,7 +51,10 @@ from squadops.cycles.llm_usage import RunUsageAccumulator
 from squadops.cycles.run_loop_summary import RunFacts, revision_forms_of
 from squadops.cycles.task_times import TaskTimes
 from squadops.events.types import EventType
-from squadops.execution.execution_errors import _CancellationError
+from squadops.execution.execution_errors import (
+    _CancellationError,
+    end_the_run_if_its_model_server_stayed_away,
+)
 from squadops.execution.task_naming import build_task_name
 from squadops.runtime import reasons
 from squadops.tasks.models import TaskResult, TaskResultStatus
@@ -684,7 +687,9 @@ class TaskDispatcher:
         deadline = loop.time() + self._task_timeout
         while True:
             remaining = deadline - loop.time()
-            if remaining <= 0:
+            # A probe holds this wait while Postgres is away (#3795), past the deadline too. A reply
+            # that landed meanwhile is read before the deadline is judged.
+            if remaining <= 0 and not fut.done():
                 raise TimeoutError
             try:
                 return await asyncio.wait_for(
@@ -864,6 +869,7 @@ class TaskDispatcher:
                 )
 
             if result.status != TaskResultStatus.SUCCEEDED:
+                end_the_run_if_its_model_server_stayed_away(result, envelope.task_type)
                 action = await handle_task_outcome(result)
 
                 if action == "continue":

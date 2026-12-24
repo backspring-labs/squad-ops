@@ -65,6 +65,12 @@ class RunnerUnavailable(Exception):
     ``blocked_unverified``, reason ``no_runner``, never passed (§4.1)."""
 
 
+class RunnerNotReached(RunnerUnavailable):
+    """The deploy has a runner, and it couldn't be asked: it is away, went away with the evaluation
+    in hand, gave no answer in time, or failed by itself (#3803). A reading is recorded as with no
+    runner. An increment's acceptance ends its run on it, since nothing was read of the change."""
+
+
 class StartUndeclared(ValueError):
     """No start declaration, or one that breaks contract 7's schema: every scenario is
     ``blocked_unverified``, reason ``no_start_declaration`` (SIP-0112 §8.2.1). E.4.2 validates

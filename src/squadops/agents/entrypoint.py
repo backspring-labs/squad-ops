@@ -39,7 +39,7 @@ from squadops.config import load_config
 from squadops.config.path_resolver import PathResolver
 from squadops.llm.call_scope import LLMCallScope, use_llm_call_scope
 from squadops.llm.models import LLMRequest
-from squadops.ports.comms.queue import AckPolicy
+from squadops.ports.comms.queue import AckPolicy, SubscriptionHandle
 from squadops.ports.llm.provider import LLMCapability
 from squadops.prompts.assembler import PromptAssembler
 from squadops.prompts.registry_check import verify_registry_serves_shipped_assets
@@ -318,12 +318,6 @@ class AgentRunner:
                 },
             )
 
-            # Update lifecycle state to READY and send initial heartbeat
-            self._lifecycle_state = "READY"
-
-            # Start heartbeat task
-            self._heartbeat_task = asyncio.create_task(self._heartbeat_loop())
-
             # Start A2A messaging server if wired (SIP-0085 P2-RC3)
             if self.system and self.system.ports.messaging is not None:
                 await self.system.ports.messaging.start()
@@ -332,7 +326,7 @@ class AgentRunner:
                     extra={"agent_id": self.agent_id},
                 )
 
-            # Start consuming tasks
+            # Start consuming tasks, and with them the heartbeats
             await self._consume_tasks()
 
         except Exception as e:
@@ -716,37 +710,44 @@ class AgentRunner:
             extra={"agent_id": self.agent_id, "role": self.role, "queue": comms_queue},
         )
 
-        # SIP-0094 (D9): declare this agent's reply queue before the orchestrator
-        # ever addresses it. The agent only publishes to `{agent_id}_replies`
-        # (never consumes from it), so the lazy declaration that covers the comms
-        # queue won't create it. Idempotent — safe to call on every boot.
-        await self._queue.ensure_queue(replies_queue)
-
-        # The subscription layer owns the ack: a delivery is acked when
-        # _process_comms_message returns, and handed back for redelivery when it raises (#1977:
-        # a task's own attempt count bounds that). subscribe() re-establishes the consumer
-        # itself if the channel drops.
-        subscription = await self._queue.subscribe(
-            comms_queue,
-            on_message=self._process_comms_message,
-            ack_policy=AckPolicy.REDELIVER_ON_FAILURE,
-        )
-        # #1648: the control queue, consumed beside the comms queue — a cancel notice must
-        # reach this agent while its comms consumer is busy with the task it cancels.
-
-        control = await self._queue.subscribe(
-            control_queue(self.agent_id),
-            on_message=self._process_control_message,
-            ack_policy=AckPolicy.ACK_ALWAYS,
-        )
-
+        subscriptions: list[SubscriptionHandle] = []
         try:
+            # SIP-0094 (D9): declare this agent's reply queue before the orchestrator
+            # ever addresses it. The agent only publishes to `{agent_id}_replies`
+            # (never consumes from it), so the lazy declaration that covers the comms
+            # queue won't create it. Idempotent — safe to call on every boot.
+            await self._queue.ensure_queue(replies_queue)
+
+            # The subscription layer owns the ack: a delivery is acked when
+            # _process_comms_message returns, and handed back for redelivery when it raises (#1977:
+            # a task's own attempt count bounds that). subscribe() re-establishes the consumer
+            # itself if the channel drops.
+            subscription = await self._queue.subscribe(
+                comms_queue,
+                on_message=self._process_comms_message,
+                ack_policy=AckPolicy.REDELIVER_ON_FAILURE,
+            )
+            subscriptions.append(subscription)
+            # #1648: the control queue, consumed beside the comms queue — a cancel notice must
+            # reach this agent while its comms consumer is busy with the task it cancels.
+            control = await self._queue.subscribe(
+                control_queue(self.agent_id),
+                on_message=self._process_control_message,
+                ack_policy=AckPolicy.ACK_ALWAYS,
+            )
+            subscriptions.append(control)
+            # #3786: the agent reports itself from here on, where a task reaches it.
+            watch = readiness.QueueWatch(self._queue, subscription)  # type: ignore[arg-type]  # start() set it
+            self._heartbeat_task = asyncio.create_task(self._heartbeat_loop(watch))
+
             await self._shutdown_event.wait()
         finally:
-            # Cancel the consumer before closing the connection, so the
-            # subscription's resubscribe loop can't race the teardown.
-            await control.cancel()
-            await subscription.cancel()
+            # Cancel the consumers before closing the connection, so a subscription's
+            # resubscribe loop can't race the teardown. This runs for a start that fails here
+            # too (#3787): the client goes on reconnecting until it is closed, and it takes no
+            # cancellation meanwhile, so the process wouldn't end.
+            for opened in reversed(subscriptions):
+                await opened.cancel()
             if self._queue:
                 await self._queue.close()
 
@@ -1281,10 +1282,10 @@ class AgentRunner:
         # ack lost) is answered as a duplicate, never run again.
         await self._mark_completed(envelope)
 
-    async def _heartbeat_loop(self) -> None:
+    async def _heartbeat_loop(self, watch: readiness.QueueWatch) -> None:
         """Send periodic heartbeats.
 
-        Reports agent status to the health dashboard.
+        Reports agent status to the health dashboard, ``watch``'s answer in it.
         """
 
         # Operational default (see the LOG_LEVEL note) — intentional tuning knob,
@@ -1292,9 +1293,14 @@ class AgentRunner:
         heartbeat_interval = readiness.heartbeat_interval_seconds()
 
         while not self._shutdown_event.is_set():
-            # #1691: the container's health check reads this mark. The loop starts only after
-            # the system bootstrapped, so an agent the #352 guard refused never marks itself.
-            readiness.mark()
+            # #1691: the container's health check reads the mark. #3786: an agent makes one, and
+            # says READY, only while it takes tasks. It says BLOCKED, which its readers see as
+            # ``degraded``, once that has lasted longer than a reconnect.
+            if await watch.takes_tasks():
+                self._lifecycle_state = "READY"
+                readiness.mark()
+            elif watch.cut_off:
+                self._lifecycle_state = "BLOCKED"
             try:
                 await self._send_heartbeat()
             except Exception as e:
@@ -1403,10 +1409,14 @@ def _endpoint(url: str | None) -> str | None:
 def setup_signal_handlers(runner: AgentRunner) -> None:
     """Setup signal handlers for graceful shutdown."""
     loop = asyncio.get_event_loop()
+    # The loop holds a task by a weak reference alone: one nobody keeps can go before it ends.
+    stopping: set[asyncio.Task] = set()
 
     def handle_signal(sig):
         logger.info(f"Received signal {sig.name}, initiating shutdown")
-        loop.create_task(runner.stop())
+        task = loop.create_task(runner.stop())
+        stopping.add(task)
+        task.add_done_callback(stopping.discard)
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, lambda s=sig: handle_signal(s))

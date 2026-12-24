@@ -28,8 +28,10 @@ from squadops.remote_execution.workers import (
     ORIGIN_CAMPAIGN,
     ORIGIN_CYCLE,
     ORIGIN_EVALUATION,
+    WINDOW_APPLIED,
     AttemptOutcome,
     CancelEffect,
+    ConnectionGap,
     Enqueued,
     Fence,
     FenceRefusal,
@@ -40,9 +42,14 @@ from squadops.remote_execution.workers import (
     OwnerCancelled,
     SendConflict,
     ServedOperation,
+    StatusReason,
+    StopReason,
     UnknownOperation,
     UnknownSession,
+    UnreachableKind,
     WorkerRegistration,
+    WorkerReport,
+    WorkerWindow,
 )
 from tests.unit.remote_execution.scenario_fixture import door_opens
 
@@ -1187,3 +1194,100 @@ class WorkerRegistryContract:
             )
         with pytest.raises(ValueError, match="named by one of cycle_id, campaign_id"):
             await registry.cancel_owned("task_id", "task_1", because="anything", final=True)
+
+    async def test_what_a_worker_registers_and_reports_is_kept_as_it_said_it(self, registry, clock):
+        """R5.62, over each store's own rows. Bug caught: a column left out of the insert, the
+        update or the read, so the window, the commit, a reason, a gap or a stop is lost between
+        a heartbeat and the reading. The memory store keeps the session whole, so only the
+        columns show it."""
+        window = WorkerWindow(
+            start="2026-12-24T09:00:00-05:00",
+            end="2026-12-31T17:00:00-05:00",
+            daily="09:00-17:00",
+            idle_threshold_s="300",
+            applied=WINDOW_APPLIED,
+        )
+        commit = "0123456789abcdef0123456789abcdef01234567"
+        gap = ConnectionGap(
+            first_failure_at=T0 - timedelta(seconds=90),
+            last_failure_at=T0 - timedelta(seconds=30),
+            failures=4,
+            last_error=UnreachableKind.RUNTIME_SERVER_ERROR,
+        )
+        session = await registry.register(replace(registration(), window=window, revision=commit))
+
+        clock.advance(15)
+        await registry.report(
+            session.session_id, WorkerReport("degraded", StatusReason.TOOL_NOT_RESET, gap), None
+        )
+        [(said, _)] = await registry.sessions()
+        clock.advance(15)
+        await registry.report(session.session_id, WorkerReport("online"), None)
+        [(cleared, _)] = await registry.sessions()
+        clock.advance(15)
+        await registry.report(
+            session.session_id, WorkerReport("offline", stopping=StopReason.SIGNAL), None
+        )
+        [(stopped, _)] = await registry.sessions()
+
+        assert (said.window, said.revision) == (window, commit)
+        assert (said.runtime_status, said.status_reason) == (
+            "degraded",
+            StatusReason.TOOL_NOT_RESET,
+        )
+        assert (said.last_gap, said.last_gap_reported_at) == (gap, T0 + timedelta(seconds=15))
+        assert (said.stopping, said.stopping_reported_at) == (None, None)
+        # A reason is its own heartbeat's. The last gap stays until the next one.
+        assert (cleared.runtime_status, cleared.status_reason) == ("online", None)
+        assert (cleared.last_gap, cleared.last_gap_reported_at) == (
+            gap,
+            T0 + timedelta(seconds=15),
+        )
+        assert (stopped.stopping, stopped.stopping_reported_at) == (
+            StopReason.SIGNAL,
+            T0 + timedelta(seconds=45),
+        )
+        # What was registered is the session's for as long as it lives.
+        assert (stopped.window, stopped.revision) == (window, commit)
+
+    @pytest.mark.parametrize(
+        "window",
+        [None, WorkerWindow(None, None, None, None, "not_dedicated")],
+        ids=["no-window-declared", "a-window-with-nothing-written"],
+    )
+    async def test_a_worker_that_states_no_window_or_commit_is_kept_as_stating_none(
+        self, registry, window
+    ):
+        """Bug caught: nothing written read back as an empty window that applies, or a worker
+        built before R5.62 refused by the store's own columns."""
+        session = await registry.register(replace(registration(), window=window))
+
+        await registry.report(session.session_id, WorkerReport("online"), None)
+
+        [(kept, health)] = await registry.sessions()
+        assert (kept.window, kept.revision, health) == (window, None, "online")
+        assert (kept.status_reason, kept.last_gap, kept.stopping) == (None, None, None)
+
+    async def test_a_worker_that_said_it_is_stopping_is_offline_at_once_and_named_as_stopped(
+        self, registry, clock
+    ):
+        """R5.62. Bug caught: work queued for 45 seconds to a worker that said it was stopping,
+        because the status beside the stop was still a healthy one; or a stop answered in the
+        words of a lost connection, which sends an operator to the network."""
+        session = await registry.register(registration())
+        clock.advance(10)
+
+        # The stop decides, whatever status it came with.
+        await registry.report(
+            session.session_id, WorkerReport("degraded", stopping=StopReason.DRAINED), None
+        )
+        refused = await registry.enqueue(request(), ORIGIN, max_attempts=1, only_with_worker=True)
+
+        [(_, health)] = await registry.sessions()
+        assert health == "offline"
+        assert refused == NoWorker(
+            "macbook serves fixture-editor/play_scenario and is offline "
+            "(last heard from at 2026-11-10T15:00:10+00:00; macbook said it was stopping: "
+            "drained)",
+            unreachable=("macbook",),
+        )

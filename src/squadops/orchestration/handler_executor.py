@@ -67,7 +67,8 @@ def _held_if_blocked(outputs: dict[str, Any] | None, context: ExecutionContext |
     """A failed task's ``outputs``, held when a model call was refused by the infrastructure
     (SIP-0111 §5.2): ``TaskOutcome.BLOCKED`` and the refusal's evidence. The same prompt fails
     the same way, so a retry repeats it and a correction blames the work product for a deploy
-    defect. Whatever outcome the handler named for its failure gives way to the hold."""
+    defect. Whatever outcome the handler named for its failure gives way to the hold. A model
+    server that stayed away (#3799) is refused the same way, and the run it leaves ends on it."""
     if context is None or context.infrastructure_block is None:
         return outputs
     return {

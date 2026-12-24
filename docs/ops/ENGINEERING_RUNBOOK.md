@@ -145,7 +145,7 @@ export POSTGRES_TEST_PASSWORD=squadops-test SKIP_AGENT_CHECK=1 SQUADOPS_REQUIRE_
 ./scripts/dev/ci_integration_services.sh                          # Postgres, Redis and RabbitMQ, throwaway
 CONTAINER=ci-postgres ./scripts/dev/ops/ensure_test_database.sh   # the test role and its database
 python -m pytest tests/integration
-docker rm -f ci-postgres ci-redis ci-rabbitmq
+docker rm -fv ci-postgres ci-redis ci-rabbitmq                   # -v: their data goes with them
 ```
 
 `SQUADOPS_REQUIRE_SERVICES=1` makes a missing service a failure. Without it the tests that need one skip, and a run that

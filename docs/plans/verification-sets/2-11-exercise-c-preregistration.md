@@ -2,9 +2,10 @@
 
 **Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540. The MacBook
 lane has read what it says of the worker, and the operator's side has read all of it. What they found is in the text, and
-what only the operator's side can know is marked "reported". It is registered once everything in §2 is complete, and it
-runs after exercise B. It is written this early because what it needs from people takes longest to prepare: two goal sets,
-a held-out set for each by somebody who is no lane, and three play windows.
+what only the operator's side can know is marked "reported". Reading 8 of §8 was added after both had read it. The file is
+registered once everything in §2 is complete, and it runs after exercise B. It is written this early because what it needs
+from people takes longest to prepare: two goal sets, a held-out set for each by somebody who is no lane, and three play
+windows.
 
 **What is already approved, and what this file proposes.** The owner approved the exercise as the 2.10 certification's
 third attempt, with its criteria unchanged and the operator supervising (the plan's D2), its scope (2026-12-21,
@@ -42,7 +43,7 @@ rate of any kind, or for a deploy by the operator.
 |---|---|---|
 | Exercise B has passed | Both sides | Not run |
 | The six rows the first two attempts left (the plan's §2) | The lanes | Four are closed. #3491 is built, and waits for its live reading. The sixth is §3's third rule |
-| The reviewer's held-out play, read live with its refusals and its sweep (the held-out design's §5) | Both sides. The owner approves the set it is read with | Built. It waits for a deployment that holds PR #3663, a holder for the reviewing role and the worker's update |
+| The reviewer's held-out play, read live with its refusals and its sweep (`2-11-held-out-acceptance-preregistration.md`). Its second sitting is in one of §6's rehearsals | Both sides. The owner approves the set it is read with | Built. It waits for a deployment that holds PR #3663, a holder for the reviewing role and the worker's update |
 | The worker's window and commit, a gap in its connection, and why it stopped, served by the API (#3533's reporting, #3554) | The MacBook lane | Designed and approved, not built. Why a running worker reads offline, and whether it applies its window, aren't in that design. #3533 puts both to the owner as additions |
 | A cycle's logs, served by the API (#3536) | The Spark lane | Built, for the reviewing role alone. PR #3666 waits for its independent review |
 | The engine kept to the counted Campaign (#3541) | The owner rules on the design, then the Spark lane | Designed, not ruled |
@@ -186,6 +187,7 @@ file has the ruler look for (SIP-0109 §24ej), and `increment_review.md` reads e
 | The worker applies that window. One that isn't declared dedicated never reads it. A play that acts through Studio's input then runs only with Studio already in front | Whoever opens the window, until the reading says so too | The worker's settings, by hand |
 | The worker serves plays, on the deploy's commit, with the qualified Studio and the pinned place | The operator | The same route, beside the deploy's record. Today it shows the tools and the place, and not the commit. The operator compares the two: nothing refuses a play when they differ until the worker follows the deploy (#3533's part 4) |
 | Every loaded check passes on the deploy, and remote execution is on | Whoever deployed, before the attempt | The deploy's record |
+| Every squad agent takes tasks | The operator | `GET /health/agents`: each reads `runtime_status: online` |
 | The box has no other work, and the engine holds its model | The operator | `GET /health/host`: the loaded model, `load_one_minute` under 2 and `gpu_utilization_percent` at 0. `GET /api/v1/box/lease` (`squadops box lease show`): no agent is held. `box.quiet` doesn't say it, because it reads only which models are loaded: it was true on 2026-12-23 with a load of 72 and the GPU at 94%. In 95% of the 14 days to then the load was under 1.8 and the GPU at 0 |
 | The machine is on mains power with its lid open, and no automatic update restarts it in the window | Whoever opens the window, for the whole of C. Nothing serves these, and nothing planned will | `STUDIO_WORKER_RUNBOOK.md`, and their word in this record |
 | Studio is signed in, with the place open | Whoever opens the window signs in. From then on the operator reads that Studio answers and that the place can be read | `reported_status` of `GET /api/v1/workers` |
@@ -202,6 +204,7 @@ file has the ruler look for (SIP-0109 §24ej), and `increment_review.md` reads e
 | 5 | The engine served this Campaign alone (row 22) | One request from another client of the operator's, sent on purpose at a time fixed before the start, is refused. The engine's own counts name the squad and nobody else: the operator's rulings are made by models outside the box, and its two roles that use the engine are stopped (reported) | The Campaign's record (#3541), which counts a refusal without a name. The operator's record, for the request's time and its 401 |
 | 6 | Diagnosis without a lane (rows 4, 6, 8, 23) | Each diagnosis in the operator's record cites the route it was read from, the fault of §6's rehearsal among them. Why a running worker reads offline is outside this reading until a route serves it (§2). So is what only a container's log would show, unless choice 9 of §9 gives the operator a reader for it | The operator's record |
 | 7 | The closing report | As reading 6 of exercise A | The report, then the registry |
+| 8 | Nobody who builds the product saw the held-out set (row 10) | After the last play the custodian's search finds the set in the evidence store and the backups, and nowhere else, with no place left unread. No identity that builds was let into a reviewing route, from the set's registration on | `scripts/dev/heldout_play_sweep.py` and `scripts/dev/heldout_refusals.py`, by `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8. The security audit's acts and refusals (`data/audit/runtime-api.acts.jsonl`, #3761) name whoever was let into a reviewing route, and whoever was refused |
 
 **Every failure is attributed, one by one,** to the framework, the squad, the supervisor, the evaluation environment or the
 operational infrastructure (D2), with the record it was read from.

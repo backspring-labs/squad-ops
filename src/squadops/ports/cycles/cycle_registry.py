@@ -136,7 +136,8 @@ class CycleRegistryPort(ABC):
     async def update_run_status(
         self, run_id: str, status: RunStatus, *, failure_reason: str | None = None
     ) -> Run:
-        """Transition a run to a new status.
+        """Transition a run to a new status. Of two transitions at once, the second is judged
+        against the status that the first left (#3767).
 
         ``failure_reason`` (#427) is persisted with the transition when given —
         callers pass it on FAILED so the reason and the status commit together.
@@ -155,6 +156,27 @@ class CycleRegistryPort(ABC):
         Raises:
             RunNotFoundError: If the run_id is not found.
             IllegalStateTransitionError: If the run is in a terminal state.
+        """
+
+    @abstractmethod
+    async def supersede_run(self, run_id: str) -> None:
+        """Cancel a run because a new run takes its place in the cycle (#522). Its gate was
+        decided after it completed, so unlike :meth:`cancel_run` this takes a completed run.
+
+        Raises:
+            RunNotFoundError: If the run_id is not found.
+            IllegalStateTransitionError: If the run has failed or is already cancelled.
+        """
+
+    @abstractmethod
+    async def park_run(self, run_id: str, reason: str) -> bool:
+        """Cancel a run that waited at its gate past its bound (SIP-0109 §24bk), completed or not:
+        whether it was. A run that a person has decided a gate of is left as it is, and ``False``
+        says so. The two are one step, so an accepted decision is never written over (#3767).
+
+        Raises:
+            RunNotFoundError: If the run_id is not found.
+            IllegalStateTransitionError: If the run has failed or is already cancelled.
         """
 
     @abstractmethod

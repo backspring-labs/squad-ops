@@ -1,13 +1,14 @@
 # Held-out review runbook: a play set, from its author to the owner's ruling
 
 For a played product (#3535). A reviewer has a set of scenarios played that nobody who builds has seen, on what a
-Campaign accepted, and reads what each found. It takes no lane and no shell on the deploy.
+Campaign accepted, and reads what each found. It takes no lane, and no shell on the deploy but for section 8's search.
 
-- **The rules** are SIP-0113 §10ag to §10ak. `docs/plans/2-11-held-out-evaluation-design.md` §4 says why each is there.
+- **The rules** are SIP-0113 §10ag to §10al, and §10an for section 8. `docs/plans/2-11-held-out-evaluation-design.md` §4 says why each is there.
 - **A web product's held-out suite is another thing:** `squadops scenarios draft`, `review` and `approve`. The runtime
   holds it, and plays it at each cycle's end.
 - **This hasn't run on a deploy yet.** `tests/unit/cli/test_held_out_review_runbook.py` runs this page's commands in this
-  order against the runtime's own routes, with a stand-in for the worker. The first live run is #3535's acceptance.
+  order against the runtime's own routes, with a stand-in for the worker. The first live run is #3535's acceptance, by
+  the steps of `docs/plans/verification-sets/2-11-held-out-acceptance-preregistration.md`.
 
 ## 1. Who does what
 
@@ -23,13 +24,22 @@ an agent, and neither is what a play of one saw. Once anybody who builds has rea
 
 ## 2. What it needs, once
 
-- **The reviewing account,** which the owner makes in the realm. Its one role is `outcome-reviewer`. Beside a role that
-  creates, supervises, builds or serves, every reviewing route refuses it.
+- **The reviewing account,** which the owner makes in the realm (`keycloak-operations.md` §2, its last part). Its one role
+  is `outcome-reviewer`. Beside a role that creates, supervises, builds or serves, every reviewing route refuses it.
 - **A computer with the CLI** (`GETTING_STARTED.md`) that reaches the runtime API. The API's address is `base_url` in the
   `[api]` table of `~/.config/squadops/config.toml`.
 - **A folder for the files,** outside every Git working tree, that only the custodian can read. The commands refuse a file
   inside a working tree, and refuse to write evidence into one.
-- **`squadops login`** as that account. A session ends after 30 idle minutes, and after eight hours at most.
+- **Both computers on one VPN,** when that one isn't the deploy's host. Neither the sign-in nor the runtime API encrypts
+  its traffic, and each request for a play sends the scenarios.
+- **The sign-in,** at the address and realm that the deploy's `.env` names (`SQUADOPS_HOST`, `SQUADOPS_REALM`). Under any
+  other name of the same server it succeeds, and then every command is refused with `INVALID_TOKEN`. The second command
+  answers once the account is right. A session ends after 30 idle minutes, and after eight hours at most.
+
+```bash
+squadops login -u <account> --keycloak-url http://<SQUADOPS_HOST>:8180 --realm <SQUADOPS_REALM>
+squadops scenarios plays list --project <project>
+```
 
 ## 3. Write the scenarios
 
@@ -191,3 +201,85 @@ A refusal names no step and no value. Nothing was played, and no play was used.
 
 `FORBIDDEN` says that the account doesn't hold the role the command needs: `outcome-reviewer`, or the owner's for
 `approve` and `ruled`.
+
+## 8. Show that the scenarios went nowhere else
+
+A search of everything a play passes through, for what the scenarios expect and name (#3534; the design's §5, items 4
+and 5). Whoever builds runs it first, for a scenario invented for it. The custodian runs it for the real set, after the
+trial of section 4 and again once the Campaign has ended.
+
+- **It needs an account on the deploy's host that can use Docker.** Nothing else on this page does. The owner, who may read
+  the scenarios, can run it in the custodian's place.
+- **The files aren't copied there.** They are sent over the connection, and held in memory while the search runs.
+- **It prints places and counts, never a match.** A value is named by its scenario's id and its step or assertion, such as
+  `s-1 assertion 2`. A place can be a file's path in the product, so a private product's report isn't posted.
+- **This section's commands are run as written** by `tests/unit/scripts/test_heldout_play_sweep.py` and
+  `test_heldout_refusals.py`, with stand-ins for Docker and for the connection.
+
+**Before the play,** from the folder that holds the files. `<checkout>` is the one the deploy runs from, since the audit log
+and the records under `var/` are in it. The search takes about a minute.
+
+```bash
+send() { for f in s-*.yaml; do echo ---; cat "$f"; echo; done; }
+send | ssh <host> 'cd <checkout> && .venv/bin/python scripts/dev/heldout_play_sweep.py --project <project> --digest <digest> --play -' > before.json
+```
+
+It exits 1, because no play is in the evidence store yet. What it lists under `found` was there already: a scenario of the
+squad's that expects the same number of the same label, for one.
+
+**While a scenario plays,** take a backup, into a folder of its own. A play's request is stored until the play has ended, so
+this backup holds the scenario. Delete it once it has been searched.
+
+```bash
+ssh <host> 'mkdir -m 700 <folder> && cd <checkout> && BACKUP_DIR=<folder> scripts/dev/ops/backup_db.sh'
+```
+
+**After the play,** search again, with that backup and the newest nightly one:
+
+```bash
+send | ssh <host> 'cd <checkout> && .venv/bin/python scripts/dev/heldout_play_sweep.py --project <project> --digest <digest> --play - --backup <folder>/squadops-*.dump --backup "$(ls -t ~/squadops-backups/*.dump | head -1)"' > after.json
+diff before.json after.json
+```
+
+| in the answer | what it is |
+|---|---|
+| `evidence_store` | The play, where it belongs. A scenario that isn't there is named under `plays_not_in_the_evidence_store`, and then the rest shows nothing |
+| `found` | Every other place that holds a value. One that wasn't there before the play is a leak: stop, and tell the owner |
+| `not_searched` | A place that didn't answer, with why. Or a database at rest in a Docker volume that nothing running uses, such as a copy an old trial left (#3775): it can't be searched, so its owner deletes it. The list has to be empty |
+| `backups` | The two tables of a backup that hold a play by design: the evidence store, and a play that hadn't ended |
+
+**What the routes answer** is read as each identity that builds: a squad's agent, the supervisor, the triage role, and each
+of the operator's own. Whoever holds the account runs this, once a play has ended. It tries each way to a held-out play,
+which has to be refused, and it keeps the answer of every route that identity may read. The first command gives the play's
+operation, on the deploy's host.
+
+```bash
+docker exec squadops-postgres psql -U squadops -d squadops -Atc "select operation_id from remote_operations where origin->>'evaluation_id' = '<evaluation_id>'"
+squadops login -u <account>
+python scripts/dev/heldout_refusals.py --project <project> --digest <digest> --evaluation <evaluation_id> --operation <operation_id> --campaign <campaign_id> --out <answers>
+```
+
+A client signs in by `squadops login --client-credentials --client-id <client>`, with its secret in
+`SQUADOPS_CLIENT_SECRET`. The script exits 1 when something wasn't refused, and names it under `not_refused`. An agent is
+answered 404 for the play's request, which doesn't tell it that the play exists. A wrong id reads the same, so take it
+from the first command. A trial has no Campaign, so `--campaign` is left out. For the reviewing account, add
+`--as-reviewer`: what that one has to be refused is the owner's. The custodian then
+searches the folder of answers, where `found` and `not_searched` both have to be empty:
+
+```bash
+send | python scripts/dev/heldout_play_sweep.py --project <project> --digest <digest> --play - --only-host-roots --host-root <answers>
+```
+
+**On the worker's host,** after the play, the same search reads the folders it is given. Whoever runs that host names them:
+the worker's log, Studio's logs, and the folder that Studio's own menu opens for its autosaves.
+
+```bash
+send | ssh <worker-host> 'cd <checkout> && .venv/bin/python scripts/dev/heldout_play_sweep.py --project <project> --digest <digest> --play - --only-host-roots --host-root ~/Library/Logs/squadops --host-root ~/Library/Logs/Roblox' > worker.json
+```
+
+- **A saved place is compressed,** and the search names each under `not_searched`. One saved since the play began may hold
+  what the play left: whoever runs the host deletes it.
+- **A picture isn't read.** A play's screenshots are in its evidence, and leave the queue with what it found.
+
+The text scan of a change, and of a release's records (`scripts/dev/heldout_text_scan.py`), reads a scenario's file as it
+reads a suite's. It runs under the reviewing identity (the design's §3).

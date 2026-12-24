@@ -14,6 +14,9 @@ What bugs would these catch?
 - an unsearched place read as clean: a database or container that didn't answer, a root that isn't
   there, a walk that read nothing, an agent that isn't running, no window cycle to walk;
 - the suite's own store or the evaluator's records read as a leak;
+- a file too big for one read left out, a value that two blocks share counted twice or never, or a
+  dump's quick reading that finds less than every line would;
+- a folder the sweep may not list read as an empty one;
 - the wrong revision swept, or a malformed suite's error quoting it;
 - a marker id an outsider could check against a guessed value.
 """
@@ -24,6 +27,7 @@ import base64
 import gzip
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -71,7 +75,13 @@ def no_box(monkeypatch, tmp_path_factory):
     def refused(*args, **kwargs):
         raise AssertionError("the sweep reached the box")
 
-    for name in ("sweep_databases", "walk", "window_cycles", "running_containers"):
+    for name in (
+        "sweep_databases",
+        "walk",
+        "window_cycles",
+        "running_containers",
+        "resting_databases",
+    ):
         monkeypatch.setattr(sweep, name, refused)
     shim = tmp_path_factory.mktemp("no-docker")
     (shim / "docker").write_text("#!/bin/sh\necho 'docker refused in tests' >&2\nexit 97\n")
@@ -274,6 +284,7 @@ def test_the_sweep_walks_every_running_agent_and_names_one_that_isnt(monkeypatch
     monkeypatch.setattr(sweep, "window_cycles", lambda campaigns: [])
     monkeypatch.setattr(sweep, "expected_agents", lambda: ["squadops-joi", "squadops-neo"])
     monkeypatch.setattr(sweep, "running_containers", lambda: {"squadops-neo"})
+    monkeypatch.setattr(sweep, "resting_databases", lambda: {"volume left-over": "a database"})
     monkeypatch.setattr(sweep, "walk", lambda c, roots, values: walked.append(c) or clean)
 
     report = sweep.sweep(_values(), [])
@@ -282,6 +293,7 @@ def test_the_sweep_walks_every_running_agent_and_names_one_that_isnt(monkeypatch
     assert report["unsearched"] == [
         "the vault: no window cycle to walk",
         "agent squadops-joi: not running",
+        "volume left-over: a database",
     ]
 
 
@@ -304,6 +316,7 @@ def test_the_vault_is_walked_at_each_window_cycles_own_directory(monkeypatch):
     )
     monkeypatch.setattr(sweep, "expected_agents", lambda: [])
     monkeypatch.setattr(sweep, "running_containers", lambda: set())
+    monkeypatch.setattr(sweep, "resting_databases", dict)
     monkeypatch.setattr(
         sweep, "walk", lambda c, roots, values: walked.setdefault(c, tuple(roots)) and clean
     )
@@ -560,6 +573,7 @@ def test_a_host_directory_is_walked_and_judged_as_a_container_is(monkeypatch, tm
     monkeypatch.setattr(sweep, "window_cycles", lambda campaigns: [])
     monkeypatch.setattr(sweep, "expected_agents", lambda: [])
     monkeypatch.setattr(sweep, "running_containers", lambda: set())
+    monkeypatch.setattr(sweep, "resting_databases", dict)
     monkeypatch.setattr(
         sweep, "walk", lambda c, roots, values: {"files": 1, "missing_roots": [], "hits": {}}
     )
@@ -618,4 +632,70 @@ def test_the_window_cycles_are_read_with_their_projects(monkeypatch):
     assert real.window_cycles(["cmp_83d63c2ebb50"]) == [
         ("group_run", "cyc_aaaaaaaaaaaa"),
         ("prj-orbit", "cyc_b0"),
+    ]
+
+
+@pytest.mark.parametrize("piece", [7, 4096, 5000, 1 << 22])
+def test_a_stream_is_searched_whole_however_it_arrives(piece):
+    """Values at the start, the end and across every kind of boundary, each counted once."""
+    data = (
+        f"{SECRET_TITLE} " + "x" * 4990 + f"{SECRET_TITLE} Basket.Count 47 " + "y" * 9000
+    ).encode()
+    data += SECRET_TITLE.encode()
+    arriving = iter([data[i : i + piece] for i in range(0, len(data), piece)])
+
+    counts = sweep.search_stream(
+        lambda _: next(arriving, b""),
+        {
+            "title": sweep.search_of(SECRET_TITLE),
+            "count": {"probes": ["Basket.Count"], "value": r"\b47\b", "reach": 300},
+        },
+    )
+
+    assert counts == {"title": 3, "count": 1}
+
+
+@pytest.mark.parametrize("piece", [11, 64, 1 << 20])
+def test_a_dumps_quick_reading_finds_what_every_line_would(piece):
+    """Bug caught: a row in the block of another table's end given to the wrong table, or a row
+    that a block boundary cuts in two."""
+    blob = base64.b64encode(gzip.compress(f"then {SECRET_WHERE}".encode(), mtime=0)).decode()
+    dump = "".join(
+        f"COPY public.{table} (id, body) FROM stdin;\n"
+        + "".join(f"{n}\t{'z' * n} {said}\n" for n in range(9))
+        + "\\.\n\n"
+        for table, said in [
+            ("notes", "nothing"),
+            ("envelopes", SECRET_TITLE),
+            ("prompts", json.dumps({"encoding": "gzip+base64", "data": blob})),
+            ("later", "nothing"),
+        ]
+    )
+    searches = {
+        name: sweep.search_of(v) for name, v in {"a": SECRET_TITLE, "b": SECRET_WHERE}.items()
+    }
+
+    class Arriving(io.BytesIO):
+        def read(self, _=-1):
+            return super().read(piece)
+
+    quick = sweep.match_dump(sweep.dump_lines(Arriving(dump.encode()), searches), searches)
+
+    assert quick == {"envelopes": {"a": 9}, "prompts": {"b": 9}}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read every folder")
+def test_what_the_walker_may_not_read_is_named_and_isnt_clean(tmp_path):
+    (tmp_path / "a.txt").write_text("nothing held out")
+    closed = tmp_path / "closed"
+    closed.mkdir()
+    closed.chmod(0)
+    try:
+        report = json.loads(_run_walker(_values(), tmp_path).stdout)
+    finally:
+        closed.chmod(0o700)
+
+    assert (report["files"], report["unreadable"]) == (1, [str(closed)])
+    assert sweep.found_outside({"databases": {}, "containers": {"host": report}}) == [
+        f"container host: couldn't be read ['{closed}']"
     ]

@@ -43,7 +43,6 @@ import hashlib
 import json
 import logging
 import posixpath
-import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
@@ -449,7 +448,7 @@ class RunnerAcceptance:
                 findings_reader=reader,
             )
         finally:
-            await self._release(workspace_id, raising=sys.exc_info()[0] is None)
+            await self._release(workspace_id)
         if result.workspace_revision_id != revision.revision_id:
             return unexecuted(
                 f"the command ran on revision {result.workspace_revision_id}, not the overlay "
@@ -542,14 +541,12 @@ class RunnerAcceptance:
             parent_revision_id=base.revision_id if moved else base.parent_revision_id,
         )
 
-    async def _release(self, workspace_id: str, *, raising: bool) -> None:
-        """An overlay's teardown. When the run itself failed, its error is the one a caller
-        needs, so a release that fails too is logged rather than raised over it."""
+    async def _release(self, workspace_id: str) -> None:
+        """An overlay's teardown. One that fails is logged and never raised (#3803): what the
+        criterion read stands, or the error that ended its run."""
         try:
             await self.sandbox.release_workspace(workspace_id)
         except Exception:
-            if raising:
-                raise
             logger.warning("acceptance workspace %s not released", workspace_id, exc_info=True)
 
 

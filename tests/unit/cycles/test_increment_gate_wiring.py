@@ -311,7 +311,7 @@ async def test_a_returned_proposal_is_revised_in_a_new_run_from_the_version_it_r
     revised = step.forwarding_overrides["campaign_proposal"]
     assert step.outcome is GateOutcome.RE_EXECUTE
     assert step.current_run_id == "run_prop2"
-    revising._cycle_registry.cancel_run.assert_awaited_once_with("run_prop")
+    revising._cycle_registry.supersede_run.assert_awaited_once_with("run_prop")
     assert (revised["version"], revised["supervisor_note"]) == (2, "Keep it backend only.")
     # #3493: the request as its author emitted it. On a sample application every derived field
     # is the framework's, the footprint included, and a revision that kept one was refused for it.
@@ -337,7 +337,7 @@ async def test_a_proposal_whose_revisions_are_spent_stops_and_counts_as_rejected
         GateOutcome.STOP,
         CycleStopReason.REVISION_UNAVAILABLE,
     )
-    revising._cycle_registry.cancel_run.assert_not_awaited()
+    revising._cycle_registry.supersede_run.assert_not_awaited()
     revising._create_next_workload_run.assert_not_awaited()
 
 

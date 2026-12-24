@@ -6,6 +6,29 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The Studio worker is restarted by hand with one command** (#3533's second part, SIP-0117 R5.63).
+  `scripts/dev/restart_studio_worker.py --commit <full commit> --env-file <the worker's>` moves the worker to a named
+  commit of main, and the worker registers that commit as its revision. It refuses by name before anything changes,
+  waits until the Mac is unlocked and untouched, stops the worker before its checkout moves (drained where the
+  worker is known to drain), and reads the worker's own status to say whether it registered. It installs nothing,
+  ends no process by force and never moves a checkout back. `--dry-run` reads and changes nothing. The runbook has
+  it: `docs/ops/STUDIO_WORKER_RUNBOOK.md`.
+- **The Campaign's answer carries the proposal at its increment gate** (#3801, SIP-0109 §24fm).
+  `GET /api/v1/campaigns/{id}` answers one more top-level key, `proposal`: the binding of the proposal last submitted,
+  the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares. An approval sends those
+  ids back as `accepted_gaps`. They were readable only in the run's `change_request.yaml`, so a client with no YAML
+  reader couldn't approve a proposal that declares a gap. `squadops campaigns show` prints them too.
+- **A worker says of itself what the runtime's reader needs** (#3533's first part, #3554, SIP-0117 R5.62).
+  `GET /api/v1/workers` and `squadops workers show` now say when a worker's owner lends its machine and whether the
+  worker applies that window, the full commit it runs from, why its tool isn't simply ready, the last stretch in which
+  its calls got no answer, and that it said it was stopping and why. A stop was silence before, and a lost connection
+  was only in a log on the worker's host.
+  - `kill -USR1` drains a worker: it finishes and submits the play it holds, then stops. SIGTERM still stops it at
+    once. Either way its last heartbeat says which.
+  - The runtime is deployed before the worker (migration 2304). A worker with this change is refused at registration
+    by a runtime without it.
+  - A runtime rolled back under a session that a later version wrote shows that version's words, and goes on serving.
+  - The worker's runbook lists what stays a person's, mains power among them (`docs/ops/STUDIO_WORKER_RUNBOOK.md`).
 - **Two scripts for a long window with nobody there** (#3540).
   - `campaign_recovery_diagnostics.py next:<project> restart-squad:<from>-<to>` is armed before its Campaign exists. It
     restarts the runtime and the squad's agents at once, while a run is going, at a moment drawn between two hours of the
@@ -172,6 +195,18 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     more than one number. That bar stays the ruling's, and the runbook's §3 now states it.
   - **To deploy:** the Studio worker restarts on this code with the runtime. A state read from a worker built before
     it is refused, naming `reads_as`. A map stored before it is read again.
+- **A played product's held-out scenarios can be searched for across a deploy** (#3534, SIP-0113 §10an). The held-out
+  acceptance asks for a search of every place a play passes through. The scripts that search for held-out text read a web
+  suite alone.
+  - `scripts/dev/heldout_play_sweep.py` reads the databases, the containers' logs and files, the Project's artifacts and
+    clone, the audit log, `var/` and backups, and the folders named on a worker's host. It prints places and counts, never a
+    match. A play that isn't in the evidence store makes it exit 1, since a clean answer would show nothing.
+  - A short text or number counts only near the place it is read from.
+  - The suites' sweep reads a file of any size, and names what it may not read. It had left out files over 50 MB.
+  - The push and release text scans take a play's scenario beside a suite.
+  - `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §8 has the commands, for before a play, during it and after it.
+  - `scripts/dev/heldout_refusals.py` tries each way to a held-out play as whoever is signed in, and says which wasn't
+    refused. It keeps the answer of every route that identity may read, for the search to read.
 
 ### Changed
 - **Every refusal of the runtime API is in the standard error body** (#3703). A request its route can't read was
@@ -282,6 +317,42 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A test run in a second worktree tests that worktree's code throughout.** The test's own process did, and a Python it
+  started took `squadops` from the checkout that the package is installed from. So such a test passed or failed for another
+  revision's code. `tests/conftest.py` now puts its own checkout first for both.
+- **An agent that takes no tasks says so** (#3786). One that RabbitMQ no longer let in kept its container `healthy` and read
+  `online`, and nothing took the tasks it was sent. An agent now asks RabbitMQ at each heartbeat whether its own queue
+  has a consumer. After a minute without one, `GET /health/agents` reads it `degraded`, and its container turns
+  `unhealthy` a minute or two later. Its first heartbeat goes out once its queues are open, no longer before.
+- **An agent that sends its reply while RabbitMQ hangs still takes its next task** (#3787). After about three minutes of
+  silence the RabbitMQ client gives the connection up, and it ends the calls in flight the way a cancellation does. The
+  agent took it for one and stopped listening for good. In the same way, a run whose task was being sent stayed
+  `running` with nobody on it. Such a call now fails like any other, and a send is tried again. If it still fails, a run
+  ends as failed, and an agent's task comes back to it.
+- **A task sent while RabbitMQ restarts goes out once it is back** (#3788). A send gave up after a second and a half, and a
+  restart takes about fifteen. So a dispatch made meanwhile failed its run, and an agent whose reply couldn't be sent ran
+  its finished task again. A send now waits for the connection, for up to a minute each time it is gone. A person's cancel
+  doesn't: the notice to an agent that isn't out after two seconds follows by itself. And a send made just after RabbitMQ
+  ended a connection no longer leaves a channel open for good.
+- **A cycle waiting at its gate outlasts a restart of Postgres** (#3795). It gave up after 0.15 seconds of trying. With
+  Postgres away for a second or more, the gate could still be ruled on, and no run followed until the runtime was
+  restarted. What the runtime reads for a cycle in progress now waits until Postgres answers, and the log says `db_away`
+  meanwhile. A request is still refused quickly.
+- **A start of the runtime takes up the running cycles whatever failed before that** (#3794). It is the last step, and the
+  steps after a failed one were skipped with nothing in the log. Each step, and each cycle, is on its own now, and the
+  log names the one that failed. A run that RabbitMQ refuses at its first question is recorded as an infrastructure
+  failure.
+- **A cycle outlasts a restart of its model server** (#3799, SIP-0111 §9zb). A server away for one second between two calls
+  ended the run in a tenth of a second, on record as the squad's decision to abort. A cycle's call now waits until the
+  server answers, and one cut off in the middle is asked again, once. After fifteen minutes the run ends
+  `infrastructure_failed`, which a Campaign starts again and doesn't count against the work.
+- **A finished build outlasts a restart of the sandbox service** (#3803, SIP-0102 §11m). A service away for one second while a
+  run's change was checked ended the run as the squad's failure, and a Campaign answered with a repair cycle. A cycle's
+  request now waits until the service answers, and one cut off is asked again, once. A service that stays away ends the run
+  `infrastructure_failed`. A clean-up that fails no longer ends a run whose change was verified and captured.
+- **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
+  held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
+  a longer value compressed, so the sweep isn't clean until the volume is gone.
 - **The unit tests pass for a second account on the same machine, and beside another run.** The executor's tests wrote to
   `/tmp/squadops/runs`, which the first account to run them owns, and 154 of them failed for the next one. Each run has a
   temporary folder of its own now, and leaves nothing outside it. One test used a fixed port, so two runs at the same
@@ -289,6 +360,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **Restoring a backup by the page stops when Postgres refuses the first step.** `docs/ops/database_restore.md`'s block went
   on after a refused rename and restored the backup into the database still in service. It also gave the kept database a
   name its own later command couldn't use. The way back, and a backup older than the deployed image, are now tried.
+- **A rehearsal of a restore leaves no copy of the database behind** (#3775). The one of 2026-12-16 had left a whole copy in
+  a Docker volume that nothing used, held-out plays included. The restore page now starts the scratch server with its
+  data in memory, and the engineering runbook removes its throwaway test services with their volumes.
+- **Two operations pages no longer start the model server that is stopped** (#3777). `credential_rotation.md` and `host_reboot.md`
+  gave `docker compose up -d` with no service named. On a deploy that runs on TensorFold, that starts Ollama beside it.
 - **The identity provider's page no longer gives a command that deletes accounts.** Its import replaced a realm in use, with
   every client and account made by hand. Its export wrote the clients' secrets into the checkout. `keycloak-operations.md` is
   written again from a trial: what a realm holds, its backup, the way back, and a new signing key.
@@ -296,7 +372,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   sandbox's working folder sat in `/tmp`, open to every account, and it is closed now. The host also had an address on the
   network that evaluated applications run on, and has none now. That needs Docker Engine 28 where the sandbox runs.
 - **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
-  the skills its squad was given and the map of its place. And a run the box refused filed its report under a project
+  the skills its squad was given and the map of its place. Both have no `run_id` there, and the cycle's evidence
+  identity stays as it was recorded. And a run the box refused filed its report under a project
   named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
 - **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
   names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
@@ -364,28 +441,43 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   version numbers had named twenty-four different texts, and a requirement reads the version alone. Each version's digest
   is now listed beside the skillsets (`src/squadops/prompts/skillsets/versions.yaml`), and a changed text under an
   unchanged version fails a test that says what to add. `roblox-luau-dev` is raised to 2 and `roblox-studio-qa` to 3,
-  with no change to their text. **Deploy with no Campaign live:** both digests move.
+  with no change to their text. **Deploy with no Campaign live:** both digests move, so a Roblox cycle created before the
+  deploy doesn't go on after it, nor does a failed run of one resume.
 - **A call that waits for one of the engine's lanes gets its answer** (#3695, SIP-0111 §9za). The production engine runs
   two requests at a time, and a third hears nothing until its turn. After two minutes the adapter gave up on it as a
   silent server, then failed the calls that followed without sending them. It now waits while the engine says requests
-  are waiting, up to the call's own deadline. A proposal that ended on a call the engine never answered says so, and no
-  longer reads as refused.
+  are waiting, up to the call's own deadline. When that page fails or comes too late, the two minutes count as before. A
+  proposal that ended on a call the engine never answered says so, and no longer reads as refused.
 - **A Next.js request type takes the types its entity declares** (#3727). The frozen `lib/models.ts` typed every request
   field `string`, so `RunCreate.capacity` was text beside a `Run.capacity` and a contract that say a number. FastAPI's
   models had the same fault until #1876. Of 36 delivered apps with such a field, four had a form that posts the number as
-  text, and `next build` now says so.
+  text, and `next build` now says so. An increment on such an app, accepted before this, can't build unless its change
+  covers the form's page. So deploy with no Campaign live.
 - **A Campaign hears that its cycle was cancelled from outside it** (#3568, SIP-0109 §24fg). `squadops cycles cancel` on
   a Campaign's cycle that waited at a gate told the Campaign nothing. It waited there for good, an approval given
   afterwards left it `building` with nothing running, and a rejection launched the next cycle.
   - The Campaign now reads `escalated`, naming who cancelled the cycle and at which run, and only the owner resumes it.
-    A cancel during a run reads the same way, where it read as a failure a delegated supervisor may retry.
+    A cancel during a run reads the same way, where it read as a failure a delegated supervisor may retry. So does the
+    cancel of a repair, after which the Campaign launched the next repair.
   - A cancelled cycle's gate takes no decision.
   - Each cycle records who cancelled it (migration 1055), and its API reading has `cancelled_by`.
   - Deploy with no Campaign live.
+- **Two changes of one run at the same moment no longer overwrite each other** (#3767, SIP-0064 §15b, SIP-0067 §11a). A
+  run's status and its list of artifacts were read and then written with nothing held between, so a cancel and the run's
+  own completion were both accepted, and of two artifacts added together one was lost. The second caller is now judged
+  by what the first left. A cancel also refuses a run that has just completed, wherever it is asked from, and a run
+  cancelled just before its completion ends as cancelled. Its report, its event and its flow run said that it had failed.
+  A person's approval that lands as its gate's time runs out is kept, and the run goes on.
+- **A failed run of a cancelled cycle can't be resumed** (#3769). The resume refused a run whose cycle had ended, but it
+  never read whether the cycle was cancelled, so the run went on to its end for a cycle that somebody had stopped.
 - **Two edits of a squad profile made at once are two versions.** Each read the version and then wrote it, so both took
   the same number, and the later one put back the fields it didn't name. One version could then name two squads in cycles'
   records. The edit is now one statement, and the profile's response says when it was last changed (`updated_at`, empty
   since SIP-0075).
+- **Two calls at the same moment no longer leave the deploy without an active squad profile** (#3773). A delete that
+  arrived while its profile was being activated went through, and the activation had already turned the other one off,
+  so the default that a new cycle's form selects was gone. Of two activations at once, the second one got a server
+  error. The later one stands now, and a profile that is being activated can't be deleted.
 - **The console creates and edits a squad profile** (#3681). The API refused everything the form sent: it named a
   `profile_id` the routes don't take, and left out the roles each agent serves, which they require. It also left out
   an agent's skillsets, so an edit would have taken them away. The form now shows and sends all of it, says a refusal
@@ -583,6 +675,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   nothing read it. `squadops doctor local-spark --check disk` now fails under the floor and names the directories
   that hold the space, largest first: the ones the weekly Docker reclaim never touches. A launch isn't refused
   under the floor. `docs/ops/host_disk.md` says what restores it, who removes a checkpoint and how one comes back.
+- **The CLI says what a refusal is** (#3764). It printed a refusal's message and dropped its code, which is what the pages
+  that explain refusals go by. `squadops login` dropped the sign-in server's own reason, so an account made without a name
+  read `HTTP 400`. A client's secret can come from `SQUADOPS_CLIENT_SECRET`, and no longer has to be an argument that `ps`
+  shows to every account. The reviewer's page says what its account needs, and how it signs in from another computer.
 - **A call the output budget cut while it was writing is asked again with a larger budget** (#3602). A call that
   spent its whole budget reasoning was asked again with twice the budget since #3498, and one cut inside a file was
   asked again with the same budget and told so. On the served model the build task's second ask ended at the budget
@@ -612,6 +708,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `python3.11 -m venv .venv` as a fix it could run. Both profiles now declare 3.12, as their scripts have installed
   since #217. A test reads every shipped profile through the doctor's own checks against `requires-python`, and holds
   each profile's script to the version its profile declares. `CONTRIBUTING.md` said 3.11 too.
+- **The security audit keeps a refusal** (#3761). Every accepted request takes a line, so on the Spark the whole audit turned
+  over in four days, each refusal and reviewing act with it. Those are now also written to `runtime-api.acts.jsonl` beside
+  it, which accepted requests don't reach. Nothing is recorded less.
 - **A waiting merge survives one failed call for its pull request.** `safe_merge.sh --wait` read main and the checks again
   after a failed call, and gave up when the pull request's own reading failed. Its help prints every option again.
 

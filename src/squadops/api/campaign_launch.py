@@ -486,7 +486,12 @@ class CampaignLaunchService:
                 logger.exception("campaign_launch_failed")
             started = []
             for cycle_id in await self.launched_cycles():
-                run = await self._start_first_run(cycle_id)
+                try:
+                    run = await self._start_first_run(cycle_id)
+                except Exception:
+                    # #3794: one cycle that can't start keeps no other waiting.
+                    logger.exception("campaign_first_run_not_started cycle=%s", cycle_id)
+                    continue
                 if run is not None:
                     started.append(run)
             return started
@@ -622,37 +627,45 @@ class CampaignLaunchService:
           cancelled or paused run is the campaign's or the owner's to act on.
 
         Only at startup: a later drain would find successor runs this process is already
-        executing. Returns the cycles taken up."""
-
-        cycles = self._creation.cycle_registry
+        executing. So one that can't be taken up is named in the log, for a person to start the
+        process once more (#3794). Returns the cycles taken up."""
         taken_up = []
         for cycle_id in await self.launched_cycles():
-            runs = [r for r in await cycles.list_runs(cycle_id) if r.status != RunStatus.CANCELLED]
-            if not runs:
-                continue
-            latest = max(runs, key=lambda r: r.run_number)
-            if latest.run_id in self._started or await cycles.get_cycle_end(cycle_id) is not None:
-                continue
-            queued_successor = (
-                latest.status == RunStatus.QUEUED.value
-                and len(runs) > 1
-                and all(r.status == RunStatus.COMPLETED.value for r in runs if r is not latest)
-            )
-            if (
-                latest.status not in (RunStatus.RUNNING.value, RunStatus.COMPLETED.value)
-                and not queued_successor
-            ):
-                continue
-            cycle = await cycles.get_cycle(cycle_id)
-            logger.warning(
-                "campaign_cycle_reattached cycle=%s run=%s status=%s (#1922, #2042)",
-                cycle_id,
-                latest.run_id,
-                latest.status,
-            )
-            self._execute(cycle, latest, reentry=not queued_successor)
-            taken_up.append(cycle_id)
+            try:
+                if await self._take_up(cycle_id):
+                    taken_up.append(cycle_id)
+            except Exception:
+                logger.exception("campaign_cycle_not_reattached cycle=%s", cycle_id)
         return taken_up
+
+    async def _take_up(self, cycle_id: str) -> bool:
+        """``reattach`` for one cycle: whether there was anything to take up."""
+        cycles = self._creation.cycle_registry
+        runs = [r for r in await cycles.list_runs(cycle_id) if r.status != RunStatus.CANCELLED]
+        if not runs:
+            return False
+        latest = max(runs, key=lambda r: r.run_number)
+        if latest.run_id in self._started or await cycles.get_cycle_end(cycle_id) is not None:
+            return False
+        queued_successor = (
+            latest.status == RunStatus.QUEUED.value
+            and len(runs) > 1
+            and all(r.status == RunStatus.COMPLETED.value for r in runs if r is not latest)
+        )
+        if (
+            latest.status not in (RunStatus.RUNNING.value, RunStatus.COMPLETED.value)
+            and not queued_successor
+        ):
+            return False
+        cycle = await cycles.get_cycle(cycle_id)
+        logger.warning(
+            "campaign_cycle_reattached cycle=%s run=%s status=%s (#1922, #2042)",
+            cycle_id,
+            latest.run_id,
+            latest.status,
+        )
+        self._execute(cycle, latest, reentry=not queued_successor)
+        return True
 
     async def launched_cycles(self) -> list[str]:
         """The cycles every live campaign's launched intents created."""

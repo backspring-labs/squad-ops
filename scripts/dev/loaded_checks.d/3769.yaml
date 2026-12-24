@@ -1,0 +1,10 @@
+# #3769: a run of a cancelled cycle is not resumed.
+checks:
+  - id: "3769"
+    what: the resume reads whether the run's cycle was cancelled
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.routes.cycles.runs import resume_run
+      print("cycle.cancelled" in inspect.getsource(resume_run))
+    expect: "True"

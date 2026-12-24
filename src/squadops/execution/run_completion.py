@@ -33,6 +33,7 @@ from squadops.cycles.models import (
     ArtifactNotFoundError,
     ArtifactRef,
     ArtifactUnreadableError,
+    IllegalStateTransitionError,
     RunStatus,
 )
 from squadops.cycles.naming import flow_run_name
@@ -53,6 +54,8 @@ from squadops.execution.execution_errors import (
     _RecruitmentRejectedError,
 )
 from squadops.ports.comms.queue import QueueError
+from squadops.ports.sandbox import SandboxFault
+from squadops.projects.workspaces import SandboxUnavailable
 from squadops.runtime.activity_reaper import abort_cycle_activities
 from squadops.telemetry.models import StructuredEvent
 
@@ -97,8 +100,12 @@ def resolve_terminal_outcome(exc: BaseException, run_id: str) -> TerminalOutcome
     including event payload shapes and log wording — is behavior-preserving:
     cancellation → CANCELLED, recruitment deferral / BLOCKED pause → PAUSED,
     execution error / unexpected → FAILED.
+
+    #3767: a run cancelled between its last look for a cancel and its next status change is
+    refused that change, and it ended by the cancel.
     """
-    if isinstance(exc, _CancellationError):
+    refused_from = exc.current if isinstance(exc, IllegalStateTransitionError) else None
+    if isinstance(exc, _CancellationError) or refused_from is RunStatus.CANCELLED:
         return TerminalOutcome(
             run_status=RunStatus.CANCELLED,
             event_type=EventType.RUN_CANCELLED,
@@ -170,6 +177,21 @@ def resolve_terminal_outcome(exc: BaseException, run_id: str) -> TerminalOutcome
                 kind=TerminalKind.INFRASTRUCTURE_FAILED,
                 termination_reason=f"{type(exc).__name__}: {exc}",
                 failure_classification=unavailable_kind(exc),
+            ),
+        )
+    if isinstance(exc, (SandboxFault, SandboxUnavailable)):
+        # #3803: the change couldn't be checked, which says nothing of the change.
+        return TerminalOutcome(
+            run_status=RunStatus.FAILED,
+            event_type=EventType.RUN_FAILED,
+            event_payload={"error": str(exc)},
+            log_kind="error",
+            log_message=f"Run {run_id} failed: {exc}",
+            failure_reason=failure_reason_text(exc, include_type=False),
+            terminal=RunTerminalDecision(
+                kind=TerminalKind.INFRASTRUCTURE_FAILED,
+                termination_reason=str(exc),
+                failure_classification=exc.kind,
             ),
         )
     return TerminalOutcome(

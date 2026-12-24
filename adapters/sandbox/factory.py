@@ -95,11 +95,16 @@ def create_execution_sandbox(config: SandboxConfig) -> ExecutionSandboxPort:
     return create_sandbox_service(config)
 
 
-def create_sandbox_client(config: SandboxClientConfig | None) -> ExecutionSandboxPort | None:
+def create_sandbox_client(
+    config: SandboxClientConfig | None, *, waits: bool = False
+) -> ExecutionSandboxPort | None:
     """The runtime API's client of the sandbox service (#2451, the owner's ruling of 2026-10-18):
     one binding for every caller in the runtime API, SIP-0112's seeding and SIP-0113's runner
     alike. ``none`` is no client: each caller reads the sandbox as unavailable. An absent section
-    is refused, since the selector is required where it is read (#1568)."""
+    is refused, since the selector is required where it is read (#1568).
+
+    ``waits`` is the executor's: a cycle's request waits while the service is away, and a person's
+    is refused at once (#3803)."""
     if config is None:
         raise ValueError(
             "the runtime API needs SQUADOPS__SANDBOX_CLIENT__PROVIDER (none | http): it is required "
@@ -113,6 +118,7 @@ def create_sandbox_client(config: SandboxClientConfig | None) -> ExecutionSandbo
         base_url=config.service_url,
         service_token=config.service_token,
         command_timeout_seconds=config.command_timeout_seconds,
+        waits=waits,
     )
 
 

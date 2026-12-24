@@ -218,7 +218,6 @@ from squadops.projects.models import SourceUnavailable
 from squadops.projects.source_context import ProjectSourceContext
 from squadops.projects.verification import REGRESSED as VERIFICATION_REGRESSED
 from squadops.projects.verification import RepairOf
-from squadops.projects.workspaces import SandboxUnavailable
 from squadops.sandbox.models import RevisionOrigin, WorkspaceRevision
 from squadops.stacks.scaffold import (
     InterfaceManifest,
@@ -3005,11 +3004,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
                     read_profile=self._derived_profile_for,
                     remote_execution=self._remote_execution,
                 )
-            except (
-                ProductAcceptanceRefused,
-                CandidateNotDelivered,
-                SandboxUnavailable,
-            ) as e:
+            except (ProductAcceptanceRefused, CandidateNotDelivered) as e:
                 raise _ExecutionError(f"increment acceptance: {e}") from e
             produced.all_artifact_refs.append(evaluation)
             if self._cycle_registry is not None:
@@ -3033,7 +3028,6 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         except (
             SourceDeliveryRefused,
             SourceUnavailable,
-            SandboxUnavailable,
             InheritedBaselineNotFoundError,
         ) as e:
             raise _ExecutionError(f"source delivery: {e}") from e

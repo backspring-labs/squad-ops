@@ -661,6 +661,46 @@ class TestCancelCycle:
         # would rewrite what happened (the #522 edge is for the orchestrator).
         mock_cycle_registry.cancel_run.assert_awaited_once_with("run_001")
 
+    def test_a_run_that_completes_while_its_cycle_is_cancelled_stays_completed(self, client):
+        """#3767, over a registry that holds the rule: the run completes after the route listed
+        it. Bug caught: the listed run cancelled anyway, so a completed run reads cancelled."""
+        from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
+
+        registry = client.app.state.cycle_registry = MemoryCycleRegistry()
+        client.app.state.workflow_tracker = tracker = AsyncMock()
+
+        async def running():
+            await registry.create_cycle(
+                Cycle(
+                    cycle_id="cyc_001",
+                    project_id="hello_squad",
+                    created_at=NOW,
+                    created_by="system",
+                    prd_ref=None,
+                    squad_profile_id="full",
+                    squad_profile_snapshot_ref="sha256:abc",
+                    task_flow_policy=TaskFlowPolicy(mode="sequential"),
+                    build_strategy="fresh",
+                )
+            )
+            await registry.create_run(
+                Run("run_001", "cyc_001", 1, "queued", "api", resolved_config_hash="x")
+            )
+            await registry.update_run_status("run_001", RunStatus.RUNNING)
+
+        async def completes(_names):
+            await registry.update_run_status("run_001", RunStatus.COMPLETED)
+            return []
+
+        asyncio.run(running())
+        tracker.find_active_flow_run_ids.side_effect = completes
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles/cyc_001/cancel")
+
+        assert (resp.status_code, resp.json()["status"]) == (200, "cancelled")
+        assert asyncio.run(registry.get_cycle("cyc_001")).cancelled
+        assert asyncio.run(registry.get_run("run_001")).status == RunStatus.COMPLETED
+
     @pytest.mark.parametrize(
         ("statuses", "end", "recorded"),
         [

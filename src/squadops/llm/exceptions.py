@@ -17,6 +17,36 @@ class LLMConnectionError(LLMError):
     pass
 
 
+class LLMUnreachableError(LLMConnectionError):
+    """Nothing answers at the provider's address, so the provider never had the call (#3799)."""
+
+
+#: The ``reason`` a task's ``infrastructure_block`` gives when its model server stayed away, and the
+#: ``failure_classification`` of the run that ends on it (#3799).
+MODEL_SERVER_AWAY = "model_server_away"
+
+
+class LLMServerAwayError(LLMUnreachableError):
+    """The provider stayed away for as long as a cycle's call waits for it (#3799). Infrastructure,
+    never the work product's failure: the run ends on :meth:`evidence`."""
+
+    def __init__(self, message: str, *, waited_seconds: float):
+        super().__init__(f"{message}, away for {waited_seconds:.0f} s")
+        self.waited_seconds = waited_seconds
+
+    def evidence(self) -> dict[str, int | str | None]:
+        return {
+            "reason": MODEL_SERVER_AWAY,
+            "waited_seconds": round(self.waited_seconds),
+            "message": str(self),
+        }
+
+
+class LLMCallCutError(LLMConnectionError):
+    """The provider went away with the call in hand: the connection was lost, or the answer stopped
+    before its end (#3799). What arrived is no answer."""
+
+
 class LLMTimeoutError(LLMError):
     """LLM request timed out."""
 

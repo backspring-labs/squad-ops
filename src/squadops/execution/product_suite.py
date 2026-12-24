@@ -45,6 +45,7 @@ from squadops.capabilities.handlers.source_repository import source_backed
 from squadops.capabilities.qa_run_tree import product_runners, product_tree, suite_run_tree
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.cycles.verification_normalize import row_is_blocking_failure
+from squadops.ports.sandbox import SandboxUnreachable
 from squadops.stacks.development_profiles import TEST_FRAMEWORK_PRODUCT_RUNNER
 from squadops.tasks.models import TaskResult, TaskResultStatus
 from squadops.tasks.task_types import authors_qa_suite
@@ -635,6 +636,10 @@ async def judge_on_product_runner(
             tests=tests,
             workspace_id=suite_workspace_prefix(run_id, task_id),
         )
+    except SandboxUnreachable:
+        # #3803: the sandbox stayed away for as long as a cycle waits for it. The run's delivery
+        # needs it too, so rounds of correction on a suite nobody ran would end in the same place.
+        raise
     except Exception:
         # #2845: a judgement that can't run leaves the agent's result for the correction loop, as
         # every other case it can't judge does. It never fails the run.

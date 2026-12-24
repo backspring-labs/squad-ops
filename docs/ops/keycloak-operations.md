@@ -30,6 +30,12 @@ Postgres 15, started as `docker-compose.yml` starts them.
 
 **No backup runs for this database.** The nightly one holds `squadops` alone (`database_restore.md` §2).
 
+**An account for a person,** made in the admin console: under the realm's **Users**, then **Add user**.
+- **It needs an email, a first name and a last name,** as well as the user name.
+- **Its password is set with "Temporary" off.** The form has it on.
+- **Without any one of these it can't sign in** from the CLI: `Account is not fully set up`.
+- **Its role is given under Role mapping.** `docs/architecture/route-access.md` says what each may do.
+
 ## 3. Back it up before any change by hand
 
 ```bash
@@ -122,4 +128,6 @@ rename the classes it styles, so section 7's trial looks at the page too.
 | Tokens that were good are refused with `401` after a restore or a change of keys | They were signed with a key that the realm no longer serves | Take new ones: `squadops login`, and a client by its own grant |
 | A client's token is refused for its audience | The client lacks the mapper `runtime-api-audience`, which every client in the realm's file has | Add it to the client in the admin console |
 | `Invalid redirect_uri` at a sign-in | The address isn't in the client's list | Add it in the admin console, and in the realm's file |
+| `squadops login` answers `Account is not fully set up` | The account has no email or no name, or its password is still temporary | Section 2's last part |
+| `squadops login` succeeds, and every command after it is refused with `INVALID_TOKEN` | It signed in under another address or realm than the deploy's own. The runtime takes a token from those alone | `squadops login -u <account> --keycloak-url http://<SQUADOPS_HOST>:8180 --realm <SQUADOPS_REALM>`, with the two values in the deploy's `.env` |
 | Nothing answers on port 8180 | Keycloak is stopped or still starting. A start took 9 to 13 seconds in the trial | `docker compose ps squadops-keycloak`, then its log |

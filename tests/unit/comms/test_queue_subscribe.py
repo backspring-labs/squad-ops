@@ -63,6 +63,9 @@ class RecordingQueueProvider(QueuePort):
     async def retry(self, message: QueueMessage, delay_seconds: int) -> None:
         pass
 
+    async def has_consumer(self, queue_name: str) -> bool | None:
+        return None
+
     async def health(self) -> dict:
         return {"status": "healthy", "connected": True}
 

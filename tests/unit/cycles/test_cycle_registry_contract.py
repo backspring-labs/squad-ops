@@ -136,6 +136,32 @@ async def test_illegal_transition_raises(registry):
         await registry.update_run_status("run_001", RunStatus.QUEUED)
 
 
+@pytest.mark.parametrize("ended", [RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED])
+@pytest.mark.parametrize(
+    ("act", "takes_completed"),
+    [("cancel_run", False), ("supersede_run", True), ("park_run", True)],
+)
+async def test_a_run_that_ended_is_cancelled_only_at_its_gate_and_only_when_it_completed(
+    registry, act, takes_completed, ended
+):
+    """#3767. Bugs caught: a cancel that comes after the completion rewriting how the run ended,
+    by the edge that is there for a gate; and the gate's own two acts refused at it (#522)."""
+    await registry.create_cycle(_make_cycle())
+    await registry.create_run(_make_run())
+    await registry.update_run_status("run_001", RunStatus.RUNNING)
+    await registry.update_run_status("run_001", ended)
+    asked = getattr(registry, act)("run_001", *(["expired"] if act == "park_run" else []))
+
+    if takes_completed and ended is RunStatus.COMPLETED:
+        await asked
+        assert (await registry.get_run("run_001")).status == RunStatus.CANCELLED
+        return
+    with pytest.raises(IllegalStateTransitionError) as refused:
+        await asked
+    assert refused.value.current is ended
+    assert (await registry.get_run("run_001")).status == ended
+
+
 async def test_gate_decision_lifecycle(registry):
     """Gate decision: new -> idempotent repeat -> conflicting decision error."""
     await registry.create_cycle(_make_cycle())

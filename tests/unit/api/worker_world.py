@@ -74,7 +74,9 @@ class World:
         """``reply_router``: ``True`` for the stand-in the test sets sends on (``current``),
         ``False`` for a runtime with none, or a real router."""
         self.clock = Clock()
-        self.registry = WorkerRegistry(MemoryWorkerRegistryStore(), clock=self.clock)
+        #: The registry's own store, for a test that leaves a row as another version would.
+        self.store = MemoryWorkerRegistryStore()
+        self.registry = WorkerRegistry(self.store, clock=self.clock)
         self.identity = identity(Role.WORKER)
         #: An identity per bearer token, for a test where a worker and a requester both call.
         #: A call with any other token, or none, is made as ``identity``.

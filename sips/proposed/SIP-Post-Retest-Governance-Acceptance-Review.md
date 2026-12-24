@@ -5,7 +5,7 @@ title: Post-Retest Governance Acceptance Review
 ---
 # SIP: Post-Retest Governance Acceptance Review
 
-> **Placement and delivery (2026-10-04: the owner's rulings on the SIP-portfolio audit, `sips/PORTFOLIO.md`).** **#557 moves from 2.2 to after Outcome Evaluation (2.4 or later).** 2.2 makes one change to squad behaviour (memory), and Outcome Evaluation's held-out scenarios are what would judge this LLM step. One fail-closed rule covers this SIP and the Design Decision Register, stated here once. **2026-10-17:** not in 2.4 (the 2.4 plan's D10); re-read at 2.4's cut.
+> **Placement and delivery (2026-10-04: the owner's rulings on the SIP-portfolio audit, `sips/PORTFOLIO.md`).** **#557 moves from 2.2 to after Outcome Evaluation (2.4 or later).** 2.2 makes one change to squad behaviour (memory), and Outcome Evaluation's held-out scenarios are what would judge this LLM step. One fail-closed rule covers this SIP and the Design Decision Register, stated here once. **2026-10-17:** not in 2.4 (the 2.4 plan's D10); re-read at 2.4's cut. **2026-12-24:** the owner placed #557 in the 3.0 inherited backlog (`docs/plans/3-0-context.md`, §4): 3.0's plan places the step on the evidence of repairs that later failed a held-out scenario, or proposes this SIP's deprecation.
 
 
 ## Status

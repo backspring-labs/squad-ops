@@ -168,6 +168,9 @@ class Broker(QueuePort):
     async def retry(self, message, delay_seconds: int) -> None:
         raise NotImplementedError("a delivery is never handed back here")
 
+    async def has_consumer(self, queue_name: str) -> bool:
+        return queue_name in self._subscriptions
+
     async def health(self) -> dict[str, Any]:
         return {"healthy": True}
 

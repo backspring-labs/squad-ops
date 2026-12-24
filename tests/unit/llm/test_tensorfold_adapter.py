@@ -13,7 +13,8 @@ What bug would these catch?
 - A call that sets no seed left to the server, which keys it to the prompt, so a repeated prompt
   repeats its answer (#2281). Or the seed drawn and never named, so the call cannot be replayed.
 - A call that waits for one of the server's lanes failed as a silent server, and the calls after it
-  failed unsent (#3695). Or a server that really went silent waited on until the deadline.
+  failed unsent (#3695). Or a server that really went silent waited on until the deadline. Or a call
+  ended because the page that says who waits came too late.
 """
 
 from __future__ import annotations
@@ -37,11 +38,13 @@ from adapters.llm.tensorfold import (
     TensorFoldStreamError,
 )
 from squadops.llm.exceptions import (
+    LLMCallCutError,
     LLMConnectionError,
     LLMContextOverflowError,
     LLMError,
     LLMModelNotFoundError,
     LLMTimeoutError,
+    LLMUnreachableError,
 )
 from squadops.llm.model_registry import get_model_spec
 from squadops.llm.models import ChatMessage, LLMRequest, queue_seconds
@@ -100,6 +103,8 @@ class _Frames(httpx.AsyncByteStream):
 _FOR_EVER = 3600.0
 #: The answer of a server that takes the request and sends nothing back, its headers included.
 _NOTHING_AT_ALL = object()
+#: One of the adapter's own questions, answered after the time it waits for that.
+_TOO_LATE = object()
 
 
 def _gauges(read: int | tuple[int, int]) -> str:
@@ -116,10 +121,11 @@ class _Server:
     """One TensorFold server for one test: what each generation answers, in order, what its
     gauges read on each scrape (the last repeats), and every request it received, in order.
 
-    A scrape is the requests running, or ``(running, waiting)``, or ``None`` for one it fails. An
-    answer is a stream, a whole response, or ``_NOTHING_AT_ALL``."""
+    A scrape is the requests running, or ``(running, waiting)``, or ``None`` for one it fails, or
+    ``_TOO_LATE``, which the window can be too. An answer is a stream, a whole response, or
+    ``_NOTHING_AT_ALL``."""
 
-    def __init__(self, *answers, in_flight=(0,), window: int = 65536, models=TENSORFOLD_MODELS):
+    def __init__(self, *answers, in_flight=(0,), window=65536, models=TENSORFOLD_MODELS):
         self.answers = list(answers)
         self.in_flight = list(in_flight)
         self.window = window
@@ -139,8 +145,12 @@ class _Server:
             read = self.in_flight.pop(0) if len(self.in_flight) > 1 else self.in_flight[0]
             if read is None:
                 return httpx.Response(500)
+            if read is _TOO_LATE:
+                raise httpx.ReadTimeout("", request=request)
             return httpx.Response(200, text=_gauges(read))
         if request.url.path == "/tokenize":
+            if self.window is _TOO_LATE:
+                raise httpx.ReadTimeout("", request=request)
             return httpx.Response(
                 200, json={"count": 1, "tokens": [87], "max_model_len": self.window}
             )
@@ -273,6 +283,34 @@ async def test_on_a_shared_engine_a_drop_after_the_abandonment_confirms_its_rele
     assert server.generations() == 2
 
 
+async def test_a_server_that_is_gone_holds_no_abandoned_request():
+    """#3799. The process that had the cut call is gone, and the count its successor shows is other
+    clients'. Bugs caught: the next call held for the release window and then refused as "state
+    unknown", and an absent server told as anything but absent, so that nobody waits for it."""
+    server = _Server(_Frames([_data(_CONTENT)]), in_flight=(0, 3))
+    adapter = _adapter(release_seconds=0.1)
+    with wire(server) as live:
+        with pytest.raises(LLMCallCutError):
+            await adapter.chat_stream_with_usage(_MESSAGES)
+        live.set(raises(httpx.ConnectError("refused")))
+        with pytest.raises(LLMUnreachableError):
+            await adapter.chat_stream_with_usage(_MESSAGES)
+        live.set(server)
+        message = await adapter.chat_stream_with_usage(_MESSAGES)
+
+    assert message.content == "the assembled answer"
+
+
+async def test_an_error_the_server_reports_is_no_cut_call():
+    """#3799: the server is there and refused, so asking again gets the same answer."""
+    refused = {"error": {"message": "CUDA error", "type": "server_error"}}
+    server = _Server(_Frames([_data(_CONTENT), _data(refused), _data("[DONE]")]))
+    with wire(server), pytest.raises(TensorFoldStreamError) as raised:
+        await _adapter().chat_stream_with_usage(_MESSAGES)
+
+    assert not isinstance(raised.value, LLMCallCutError)
+
+
 async def test_a_call_cancelled_while_reasoning_is_confirmed_released_before_the_next():
     """The caller's cancellation closes the stream, which TensorFold hears as a disconnect; the
     adapter cannot wait inside a cancelled task, so the next call confirms it first."""
@@ -350,6 +388,7 @@ async def test_a_call_that_waits_for_a_lane_past_the_silence_limit_gets_its_answ
         (_Frames([_data(_ROLE)], silent=True), [(2, 0)] + [(2, 1)] * 5 + [(2, 0)]),
         (_Frames([_data(_ROLE), _data(_CONTENT)], silent=True), [(2, 1)]),
         (_Frames([_data(_ROLE)], silent=True), [(2, 0), None]),
+        (_Frames([_data(_ROLE)], silent=True), [(2, 0), _TOO_LATE]),
         (_NOTHING_AT_ALL, [(2, 1)]),
     ],
     ids=[
@@ -357,6 +396,7 @@ async def test_a_call_that_waits_for_a_lane_past_the_silence_limit_gets_its_answ
         "it waited, got its lane, and never starts",
         "it started and stopped, while others wait",
         "the server can't say whether requests wait",
+        "the server says it too late, each time",
         "not even the headers",
     ],
 )
@@ -365,8 +405,37 @@ async def test_any_other_silence_is_still_a_silent_servers(answer, in_flight):
     call's deadline, half an hour on the deploy, because requests may wait for a lane."""
     adapter = _adapter(timeout_seconds=_UNHURRIED, inactivity_seconds=0.2)
     with wire(_Server(answer, in_flight=in_flight)):
-        with pytest.raises(LLMTimeoutError, match="a silent server"):
+        with pytest.raises(LLMTimeoutError, match="chat sent nothing for 0s .a silent server"):
             await asyncio.wait_for(adapter.chat_stream_with_usage(_MESSAGES), _UNHURRIED / 3)
+
+
+@pytest.mark.parametrize("unread", [None, _TOO_LATE], ids=["it fails", "it comes too late"])
+async def test_a_page_that_cannot_be_read_ends_no_call(unread):
+    """§9za. The gauges are read before a call, while it waits for its first token, and after one that
+    was abandoned. Bug caught: a page that came too late raised a call's own timeout, which none of
+    the three expected. So an engine that paused for 15 s ended calls it would have answered, and one
+    that paused for 50 s cost a proposal all three of its attempts."""
+    cut = _Frames([_data(_CONTENT)])
+    slow = _Frames([_data(f) for f in (_ROLE, *_tf_frames(), "[DONE]")], pause=0.05)
+    server = _Server(cut, slow, in_flight=[unread] * 4 + [0, unread])
+    adapter = _adapter()
+    with wire(server):
+        with pytest.raises(TensorFoldStreamError, match="ended before"):
+            await adapter.chat_stream_with_usage(_MESSAGES)
+        message = await adapter.chat_stream_with_usage(_MESSAGES)
+
+    assert message.content == "the assembled answer"
+    first, second = (i for i, sent in enumerate(server.log) if sent == _GENERATION)
+    read = [log.count("GET /metrics") for log in (server.log[:first], server.log[first:second])]
+    assert read == [1, 5]  # before the first; three it couldn't read and the zero, then before this
+    assert server.log[-1] == "GET /metrics"  # and while the second waited for its token
+
+
+async def test_a_question_that_gets_no_answer_says_how_long_it_waited():
+    """Bug caught: the reason on the record. It named the call's 120 s, after a question's 10."""
+    with wire(_Server(window=_TOO_LATE)):
+        with pytest.raises(LLMTimeoutError, match="window check sent nothing for 10s"):
+            await _adapter().chat_stream_with_usage(_MESSAGES)
 
 
 async def _plain_stream(adapter: TensorFoldAdapter, **kwargs) -> str:

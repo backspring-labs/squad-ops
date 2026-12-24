@@ -42,6 +42,7 @@ from squadops.capabilities.handlers.skills import skills_section
 from squadops.capabilities.skill_stops import SkillStop
 from squadops.capabilities.skillsets import SKILLS_INPUT, load_skillsets
 from squadops.cycles.skillset_replay import task_equipment
+from squadops.llm.exceptions import MODEL_SERVER_AWAY, LLMUnreachableError
 from squadops.memory.authoring_envelope import (
     AuthoringReplayEnvelope,
     inputs_as_handed,
@@ -236,6 +237,14 @@ async def _skill_case(
     return record, inputs if record["valid"] else {}
 
 
+def _refuse_an_authoring_no_model_answered(context: ExecutionContext) -> None:
+    """#3799: a model server that stayed away says nothing of the arm. Recorded as its failed
+    authoring, it would be read as one, and each authoring left would wait as long."""
+    block = context.infrastructure_block or {}
+    if block.get("reason") == MODEL_SERVER_AWAY:
+        raise LLMUnreachableError(block["message"])
+
+
 async def replay(
     payload: dict,
     registry: Any,
@@ -334,6 +343,7 @@ async def replay(
         recording = _Recording(llm)
         context = _context(envelope, recording, prompt_service, renderer)
         result = await registry.get(envelope["task_type"]).handle(context, copy.deepcopy(inputs))
+        _refuse_an_authoring_no_model_answered(context)
         # Validity checked the baseline's prompt before the model was called; this is the call the
         # scored authoring actually made, read against the capture.
         case = skill_cases.get(envelope_id)

@@ -48,10 +48,13 @@ import httpx
 
 from adapters.llm.first_token import FirstToken
 from squadops.llm.exceptions import (
+    LLMCallCutError,
     LLMConnectionError,
     LLMContextOverflowError,
+    LLMError,
     LLMModelNotFoundError,
     LLMTimeoutError,
+    LLMUnreachableError,
 )
 from squadops.llm.model_registry import get_model_spec
 from squadops.llm.models import (
@@ -133,7 +136,7 @@ class TensorFoldUnauthorizedError(LLMConnectionError):
     """The server refused the key (401): an error that names the key setting (§5.5)."""
 
 
-class TensorFoldUnreachableError(LLMConnectionError):
+class TensorFoldUnreachableError(LLMUnreachableError):
     """Nothing answered at the server's address."""
 
 
@@ -145,6 +148,12 @@ class TensorFoldStreamError(LLMConnectionError):
     def __init__(self, message: str, partial: dict[str, str]):
         super().__init__(message)
         self.partial = partial
+
+
+class TensorFoldStreamCutError(TensorFoldStreamError, LLMCallCutError):
+    """A stream that ended with neither ``[DONE]`` nor an ``error`` frame. The server closes each
+    stream it answers, so its end carries no error of its own, whether it finished or its process
+    did (#3799)."""
 
 
 def _overflow(message: str) -> LLMContextOverflowError:
@@ -173,10 +182,10 @@ class _Reply:
     def has_a_token(self) -> bool:
         return self.first_token.seconds is not None
 
-    def fail(self, message: str) -> TensorFoldStreamError:
-        return TensorFoldStreamError(
-            f"TensorFold stream for '{self.model}': {message}", self.partial()
-        )
+    def fail(
+        self, message: str, kind: type[TensorFoldStreamError] = TensorFoldStreamError
+    ) -> TensorFoldStreamError:
+        return kind(f"TensorFold stream for '{self.model}': {message}", self.partial())
 
     def read(self, frame: dict[str, Any]) -> list[str]:
         """Take one frame; return the content it adds. An ``error`` frame raises."""
@@ -389,30 +398,37 @@ class TensorFoldAdapter(LLMPort):
             return LLMConnectionError(f"TensorFold is at capacity (503): {message}")
         return LLMConnectionError(f"TensorFold refused the request ({status}): {message}")
 
-    def _silent(self, operation: str) -> LLMTimeoutError:
+    def _silent(self, operation: str, seconds: float) -> LLMTimeoutError:
         return LLMTimeoutError(
-            f"TensorFold {operation} sent nothing for {self._inactivity:.0f}s (a silent server)"
+            f"TensorFold {operation} sent nothing for {seconds:.0f}s (a silent server)"
         )
 
-    def _translate(self, exc: Exception, operation: str) -> Exception:
+    def _translate(self, exc: Exception, operation: str, limit: float) -> Exception:
         if isinstance(exc, httpx.TimeoutException):
-            return self._silent(operation)
+            return self._silent(operation, limit)
         if isinstance(exc, httpx.ConnectError):
             return TensorFoldUnreachableError(
                 f"Failed to connect to TensorFold at {self._base_url}"
             )
+        if isinstance(exc, (httpx.NetworkError, httpx.RemoteProtocolError)):
+            return LLMCallCutError(f"TensorFold {operation} was cut: {exc}")
         return LLMConnectionError(f"TensorFold {operation} failed: {exc}")
+
+    async def _asked(self, method: str, path: str, operation: str, **sent: Any) -> httpx.Response:
+        """The server's answer to one of the adapter's own questions, within the probe's limit."""
+        client = await self._get_client()
+        try:
+            return await client.request(method, path, timeout=_PROBE_TIMEOUT_SECONDS, **sent)
+        except httpx.HTTPError as e:
+            raise self._translate(e, operation, _PROBE_TIMEOUT_SECONDS) from e
 
     # ------------------------------------------------------------------ before a request
 
     async def _gauges(self) -> tuple[int, int]:
         """The requests the server is running, and those that wait for one of its lanes, every
-        client's together, from ``/metrics``. Raises when unreadable."""
-        client = await self._get_client()
-        try:
-            response = await client.get("/metrics", timeout=_PROBE_TIMEOUT_SECONDS)
-        except httpx.HTTPError as e:
-            raise self._translate(e, "metrics") from e
+        client's together, from ``/metrics``. Raises an ``LLMError`` when unreadable, which a page
+        that comes too late is (§9za)."""
+        response = await self._asked("GET", "/metrics", "metrics")
         if response.status_code != 200:
             raise self._refusal(response, self._default_model)
         gauges = {name: int(value) for name, value in _GAUGE.findall(response.text)}
@@ -429,7 +445,7 @@ class TensorFoldAdapter(LLMPort):
         so the call's silence keeps counting."""
         try:
             _, waiting = await self._gauges()
-        except LLMConnectionError:
+        except LLMError:
             return False
         return waiting > 0
 
@@ -463,7 +479,12 @@ class TensorFoldAdapter(LLMPort):
             try:
                 running, waiting = await self._gauges()
                 seen = running + waiting
-            except LLMConnectionError:
+            except TensorFoldUnreachableError:
+                # #3799: no server, so nothing runs that was sent to one. The next to answer is
+                # another process, whose count another client's requests may be all of.
+                self._unreleased = None
+                raise
+            except LLMError:
                 seen = None
             if seen is not None and (seen <= allowed or (peak is not None and seen < peak)):
                 self._unreleased = None
@@ -492,13 +513,7 @@ class TensorFoldAdapter(LLMPort):
         if model in self._windows_verified:
             return
         spec = get_model_spec(model)
-        client = await self._get_client()
-        try:
-            response = await client.post(
-                "/tokenize", json={"prompt": "x"}, timeout=_PROBE_TIMEOUT_SECONDS
-            )
-        except httpx.HTTPError as e:
-            raise self._translate(e, "window check") from e
+        response = await self._asked("POST", "/tokenize", "window check", json={"prompt": "x"})
         if response.status_code != 200:
             raise self._refusal(response, model)
         served = response.json().get("max_model_len")
@@ -520,7 +535,7 @@ class TensorFoldAdapter(LLMPort):
         await self._verify_window(reply.model)
         try:
             before = await self._in_flight()
-        except LLMConnectionError:
+        except LLMError:
             before = -1
         accepted = done = False
         reply.first_token = FirstToken()
@@ -545,9 +560,9 @@ class TensorFoldAdapter(LLMPort):
                         except json.JSONDecodeError:
                             raise reply.fail(f"a frame that is not JSON: {body[:120]!r}") from None
                         yield frame
-            raise reply.fail("the stream ended before [DONE]")
+            raise reply.fail("the stream ended before [DONE]", TensorFoldStreamCutError)
         except httpx.HTTPError as e:
-            raise self._translate(e, "chat") from e
+            raise self._translate(e, "chat", self._inactivity) from e
         finally:
             if accepted and not done:
                 self._unreleased = before
@@ -564,7 +579,7 @@ class TensorFoldAdapter(LLMPort):
             async with asyncio.timeout(self._inactivity):
                 return await client.send(request, stream=True)
         except TimeoutError as e:
-            raise self._silent("chat") from e
+            raise self._silent("chat", self._inactivity) from e
 
     async def _lines(self, response: httpx.Response, reply: _Reply, deadline: float):
         """The stream's lines, within the call's two limits (§5.4): its deadline, and how long the
@@ -597,7 +612,7 @@ class TensorFoldAdapter(LLMPort):
                     )
                 silent_at = heard + self._inactivity
                 if now >= silent_at:
-                    raise self._silent("chat")
+                    raise self._silent("chat", self._inactivity)
                 look = min(now + _LANE_POLL_SECONDS, silent_at, deadline) - now
                 await asyncio.wait({arriving}, timeout=look)
                 if not (arriving.done() or reply.has_a_token()) and await self._requests_wait():
@@ -792,11 +807,7 @@ class TensorFoldAdapter(LLMPort):
         return self._models_cache.copy()
 
     async def _model_ids(self) -> list[str]:
-        client = await self._get_client()
-        try:
-            response = await client.get("/v1/models", timeout=_PROBE_TIMEOUT_SECONDS)
-        except httpx.HTTPError as e:
-            raise self._translate(e, "model listing") from e
+        response = await self._asked("GET", "/v1/models", "model listing")
         if response.status_code != 200:
             raise self._refusal(response, self._default_model)
         return [i for entry in response.json().get("data", []) if (i := entry.get("id"))]

@@ -148,6 +148,29 @@ def raises(exc: Exception) -> DialectHandler:
     return handler
 
 
+class _CutShort(httpx.AsyncByteStream):
+    """A response's first half, and then the connection's end."""
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    async def __aiter__(self):
+        yield self._body[: len(self._body) // 2]
+        raise httpx.RemoteProtocolError("peer closed connection without sending complete body")
+
+
+def cut_in_the_middle(ok: DialectHandler) -> DialectHandler:
+    """``ok``, by a server whose process ends while it answers a generation."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        whole = ok(request)
+        if b'"messages"' not in request.content:
+            return whole
+        return httpx.Response(200, stream=_CutShort(whole.content))
+
+    return handler
+
+
 def status(code: int, body: dict | None = None) -> DialectHandler:
     """A dialect handler that answers every route with one status."""
 

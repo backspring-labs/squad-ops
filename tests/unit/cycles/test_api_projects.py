@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from squadops.api.error_handlers import register_domain_error_handlers
 from squadops.api.routes.cycles.projects import router
 from squadops.cycles.models import Project, ProjectNotFoundError
+from squadops.ports.sandbox import SandboxUnreachable
 
 pytestmark = [pytest.mark.domain_orchestration]
 
@@ -559,8 +560,9 @@ class TestBaselineRoutes:
     """``/api/v1/projects/{id}/baseline(s)`` (SIP-0112 FR-20). Bugs caught: a capture with no
     sandbox recording an empty baseline as if the checks had run; no baseline answered 500."""
 
-    def test_a_capture_without_a_sandbox_client_is_refused_and_records_nothing(
-        self, client, mock_project_registry
+    @pytest.mark.parametrize("away", [False, True], ids=["no client", "its service away"])
+    def test_a_capture_without_a_sandbox_is_refused_and_records_nothing(
+        self, client, mock_project_registry, away
     ):
         from squadops.projects.development_configuration import parse_configuration
         from squadops.projects.models import ProjectSource
@@ -580,6 +582,9 @@ class TestBaselineRoutes:
         mock_project_registry.get_development_configuration.return_value = configuration
         client.app.state.source_repository = AsyncMock()
         client.app.state.sandbox_client = None
+        if away:  # #3803: answered 500
+            client.app.state.sandbox_client = AsyncMock()
+            client.app.state.source_repository.tree_at.side_effect = SandboxUnreachable("refused")
 
         resp = client.post("/api/v1/projects/prj-tally/baselines", json={"idempotency_key": "b-1"})
 

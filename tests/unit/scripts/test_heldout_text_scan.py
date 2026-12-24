@@ -6,7 +6,8 @@ What bugs would these catch?
 - a value missed in the escaped form a JSON file or a test fixture writes it in;
 - the scan printing the value or the line it found, which would carry the held-out step out itself;
 - a clean change refused, or an unreadable suite read as "nothing found";
-- the hook scanning in a clone without the suite, or letting a leaking push through where it is.
+- the hook scanning in a clone without the suite, or letting a leaking push through where it is;
+- a played product's scenario refused as a suite, or one cut short read as holding nothing.
 """
 
 from __future__ import annotations
@@ -215,3 +216,31 @@ def test_the_hook_scans_only_where_the_suite_is(tmp_path, repo, named):
 
     assert done.returncode == (1 if named else 0), done.stderr
     assert _TITLE not in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+    ("post", "code"),
+    [
+        (f"It then read {_TITLE}.", 1),
+        ("It read 73194.2586 there.", 1),
+        ("The label is at @player.PlayerGui.Basket.Count, and it is visible.", 0),
+    ],
+    ids=["its text", "its long number", "the product's own place"],
+)
+def test_a_played_products_scenario_is_read_for_too(tmp_path, capsys, post, code):
+    observe = {"kind": "gui_state", "path": "@player.PlayerGui.Basket.Count", "state": "text"}
+    assertions = [
+        {"id": "a-1", "observe": observe, "expect": {"op": "equals", "value": _TITLE}},
+        {"id": "a-2", "observe": observe, "expect": {"op": "less_than", "value": 73194.2586}},
+    ]
+    scenario = {"schema": "squadops.scenario/1", "scenario_id": "s-1", "assertions": assertions}
+    held, said, cut = (tmp_path / name for name in ("s-1.yaml", "post.md", "cut.yaml"))
+    held.write_text(yaml.safe_dump(scenario), encoding="utf-8")
+    said.write_text(post, encoding="utf-8")
+    cut.write_text(yaml.safe_dump(scenario | {"assertions": []}), encoding="utf-8")
+    scan = _load()
+
+    assert scan.main(["--suite", str(held), "--no-range", "--text", str(said)]) == code
+    printed = capsys.readouterr()
+    assert _TITLE not in printed.out + printed.err
+    assert scan.main(["--suite", str(cut), "--no-range", "--text", str(said)]) == 2

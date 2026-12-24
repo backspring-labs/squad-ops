@@ -26,6 +26,7 @@ from adapters.persistence.pool import create_pool
 from squadops.cycles.models import ProjectNotFoundError
 from squadops.projects.cutover import problems_after_seeding
 from squadops.projects.models import ProjectLifecycleStatus, ProjectProvenance
+from tests.integration.at_once import at_once
 from tests.integration.conftest import integration_postgres_dsn
 
 pytestmark = [pytest.mark.docker, pytest.mark.domain_orchestration]
@@ -33,6 +34,7 @@ pytestmark = [pytest.mark.docker, pytest.mark.domain_orchestration]
 POSTGRES_URL = integration_postgres_dsn()  # #1099: never the deployment DB
 CONFIG_YAML = Path(__file__).parents[3] / "config" / "projects.yaml"
 REFERENCED = "registry_it_cycle_project"
+RECORD_TABLES = "project_records, project_record_events"
 
 asyncpg = pytest.importorskip("asyncpg")
 
@@ -242,16 +244,15 @@ async def test_a_retry_replays_and_another_body_under_its_key_is_refused(pool):
 async def test_two_retries_racing_under_one_key_register_once(pool):
     """Bug caught: a retry racing its original, both past the key check, so the loser fails
     on the unique index as a 500 instead of replaying."""
-    import asyncio
-
     registry = PostgresProjectRegistry(pool)
 
-    results = await asyncio.gather(
-        *(registry.register_project(_registration(), actor="owner") for _ in range(4))
+    first, retried = await at_once(
+        pool,
+        RECORD_TABLES,
+        *(registry.register_project(_registration(), actor="owner") for _ in range(2)),
     )
 
-    assert sorted(replayed for _, replayed in results) == [False, True, True, True]
-    assert len({project for project, _ in results}) == 1
+    assert (first[1], retried) == (False, (first[0], True))
 
 
 async def test_a_taken_id_and_a_closed_gate_write_nothing(pool):
@@ -683,8 +684,6 @@ async def test_two_validations_racing_from_one_baseline_adopt_once(pool):
     """The outside review's item 1, under the row lock: two validations read the same baseline and
     record different commits at once. Bug caught: the later write moving the baseline back over
     the earlier adoption, as an unfenced update does."""
-    import asyncio
-
     from squadops.cycles.models import ProjectBaselineMovedError
 
     registry = PostgresProjectRegistry(pool)
@@ -695,7 +694,9 @@ async def test_two_validations_racing_from_one_baseline_adopt_once(pool):
         expected_baseline=None,
     )  # fmt: skip
 
-    outcomes = await asyncio.gather(
+    adopted, refused = await at_once(
+        pool,
+        RECORD_TABLES,
         *(
             registry.record_validation(
                 "prj-tally",
@@ -707,15 +708,47 @@ async def test_two_validations_racing_from_one_baseline_adopt_once(pool):
             )  # fmt: skip
             for c in "12"
         ),
-        return_exceptions=True,
     )
 
-    adopted = [o[0].development_baseline_commit for o in outcomes if isinstance(o, tuple)]
-    refused = [o for o in outcomes if isinstance(o, ProjectBaselineMovedError)]
     held = await registry.get_project("prj-tally")
-    assert (len(adopted), len(refused)) == (1, 1)
-    assert held.development_baseline_commit == held.integrated_upstream_commit == adopted[0]
-    assert refused[0].held == adopted[0]
+    assert isinstance(refused, ProjectBaselineMovedError)
+    assert adopted == (held, False)
+    assert held.development_baseline_commit == held.integrated_upstream_commit == refused.held
+    assert refused.held == "1" * 40
+
+
+@pytest.mark.parametrize("first", ["the update", "the archive"])
+async def test_of_two_changes_asked_from_one_version_the_second_is_stale(pool, first):
+    """#3767 (E.4.5's precondition, under the row lock). Bug caught: both changes read the version
+    each was asked from, so the later one is written over what its caller never saw."""
+    from squadops.cycles.models import StaleProjectVersionError
+
+    registry = PostgresProjectRegistry(pool)
+    await registry.register_project(_registration(), actor="owner")
+    await registry.record_validation(
+        "prj-tally", commit="c" * 40, diagnostic=None, actor="owner", idempotency_key="v-1",
+        expected_baseline=None,
+    )  # fmt: skip
+    asked = {
+        "the update": registry.record_update(
+            "prj-tally", changes={"name": "Tally Two"}, expected_version=2, actor="owner",
+            idempotency_key="u-1", request_hash="hu",
+        ),
+        "the archive": registry.record_archive(
+            "prj-tally", expected_version=2, actor="owner", reason="retired",
+            idempotency_key="a-1", request_hash="ha",
+        ),
+    }  # fmt: skip
+
+    applied, stale = await at_once(
+        pool, RECORD_TABLES, asked.pop(first), next(iter(asked.values()))
+    )
+
+    assert isinstance(stale, StaleProjectVersionError) and stale.current == 3
+    assert await registry.get_project("prj-tally") == applied[0]
+    assert [e.operation for e in await registry.project_history("prj-tally")] == [
+        "register", "validate", first.removeprefix("the "),
+    ]  # fmt: skip
 
 
 async def test_a_projects_history_reads_back_every_change_in_the_order_applied(pool):
