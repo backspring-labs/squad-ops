@@ -100,6 +100,7 @@ from squadops.execution.task_dispatcher import TaskDispatcher
 from squadops.memory.reconcile import reconcile_recent
 from squadops.outcomes.campaign_package import campaign_interventions, campaign_outcomes
 from squadops.outcomes.proposal_reader import StoredProposalEvidence
+from squadops.ports.cycles.cycle_registry import CycleRegistryPort
 from squadops.projects.cutover import (
     CutoverProblem,
     RegistryCutoverRefused,
@@ -479,6 +480,20 @@ def _worker_registry(provider: str, pool) -> WorkerRegistry:
     )
 
 
+def _create_cycle_registries(config, pool) -> tuple[CycleRegistryPort, CycleRegistryPort]:
+    """The cycle registry that the requests read, and the executor's, over the same rows.
+
+    #1976: a transient database failure is retried inside the registry, never by its callers.
+    #3795: a request is refused after the quick tries. Nobody waits on what the executor reads for a
+    run in progress or a cycle at its gate, so its own waits until Postgres answers again."""
+    from adapters.cycles.factory import create_cycle_registry
+
+    provider = config.cycles.registry_provider
+    policy = {"pool": pool, "retry": config.database().retry} if provider == "postgres" else {}
+    registry = create_cycle_registry(provider, **policy)
+    return registry, create_cycle_registry(provider, **policy, waits=True) if policy else registry
+
+
 async def _init_cycle_subsystem(state, config, pool) -> None:
     """Initialize SIP-0064 cycle ports + SIP-0066 orchestrator.
 
@@ -503,7 +518,6 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
     from adapters.cycles.factory import (
         create_artifact_vault,
         create_campaign_registry,
-        create_cycle_registry,
         create_deploy_registry,
         create_flow_executor,
         create_goal_set_registry,
@@ -542,22 +556,7 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
 
     state.review_requests = create_review_requests()
     state.review_request_tokens = dict(config.projects.review_request_tokens)
-    # #1976: a transient database failure is retried inside the registry, never by its callers.
-    # #3795: a request is refused after the quick tries. Nobody waits on what the executor reads
-    # for a run in progress or a cycle at its gate, so its own registry, on the same rows, waits
-    # until Postgres answers again.
-    cycle_registry = executor_registry = create_cycle_registry(
-        config.cycles.registry_provider,
-        **(
-            {"pool": pool, "retry": config.database().retry}
-            if config.cycles.registry_provider == "postgres"
-            else {}
-        ),
-    )
-    if config.cycles.registry_provider == "postgres":
-        executor_registry = create_cycle_registry(
-            "postgres", pool=pool, retry=config.database().retry, waits=True
-        )
+    cycle_registry, executor_registry = _create_cycle_registries(config, pool)
     # #1720: the deploy records live beside the cycles, chosen by the same selector.
     deploy_registry = create_deploy_registry(
         config.cycles.registry_provider,
