@@ -199,8 +199,9 @@ consumer:
 docker exec squadops-rabbitmq rabbitmqctl -q list_queues name consumers | grep _comms
 ```
 
-**A container that says `healthy` shows neither** (#3786). An agent whose own sign-in is refused goes on saying it. So does
-one that RabbitMQ refuses, and that one's heartbeats go on as well: it reads `online`, and nothing takes its tasks.
+**A container that says `healthy` doesn't show that its agent can sign in.** An agent whose own sign-in is refused goes on
+saying it, and reads `offline`. One that RabbitMQ refuses reads `degraded`, and its container turns `unhealthy` a minute or
+two later (#3786).
 
 Then one smoke cycle, read to its end. The doctor doesn't see a refused Redis password or Prefect key.
 `GET /health/infra` does: it reads that service `offline` and says why (#3642).
