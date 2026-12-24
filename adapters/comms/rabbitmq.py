@@ -35,6 +35,10 @@ _SUBSCRIBE_RECONNECT_BACKOFF = 0.5
 _PUBLISH_MAX_ATTEMPTS = 3
 _PUBLISH_RETRY_BACKOFF = 0.5
 
+# #3788: the longest a call waits for the client to have its connection back, before it is tried.
+# The client tries every five seconds, and a broker that restarts is away for about fifteen.
+_RECONNECT_WAIT = 60.0
+
 
 def _said(error: BaseException | None) -> str:
     """What a publish's failure says, for the log and the ``QueueError`` (#3101). A library's
@@ -133,6 +137,23 @@ class RabbitMQAdapter(QueuePort):
                 await self._channel.set_qos(prefetch_count=self._prefetch_count)
             logger.debug("RabbitMQ channel created")
 
+    async def _reconnected(self) -> None:
+        """Wait while the client reconnects (#3788). A call made meanwhile fails at once, and the
+        retries of a publish are over in a second and a half: a broker that restarts takes longer.
+
+        The client restores its channel a moment after its connection. A call that went on before
+        that opened another channel, which stayed open for as long as the process ran."""
+        connection = self._connection
+        if connection is None or connection.is_closed or connection.connected.is_set():
+            return
+        logger.warning("no connection to RabbitMQ: waiting for the client to reconnect")
+        channel = self._channel  # a robust one, which has `ready`
+        back = connection.connected.wait() if channel is None else channel.ready()  # type: ignore[attr-defined]
+        try:
+            await asyncio.wait_for(back, _RECONNECT_WAIT)
+        except TimeoutError as e:
+            raise QueueError(f"No connection to RabbitMQ for {_RECONNECT_WAIT:.0f} seconds") from e
+
     def _apply_namespace(self, queue_name: str) -> str:
         """Apply namespace prefix to queue name if configured."""
         if self.namespace:
@@ -171,6 +192,7 @@ class RabbitMQAdapter(QueuePort):
         :meth:`consume` never creates it.
         """
         try:
+            await self._reconnected()
             await self._get_queue(queue_name)
         except asyncio.CancelledError as e:
             _end_if_cancelled(e)
@@ -229,6 +251,7 @@ class RabbitMQAdapter(QueuePort):
 
         last_exc: BaseException | None = None
         for attempt in range(1, _PUBLISH_MAX_ATTEMPTS + 1):
+            await self._reconnected()
             try:
                 await self._ensure_connection()
                 queue = await self._get_queue(queue_name)

@@ -303,6 +303,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   agent took it for one and stopped listening for good. In the same way, a run whose task was being sent stayed
   `running` with nobody on it. Such a call now fails like any other, and a send is tried again. If it still fails, a run
   ends as failed, and an agent's task comes back to it.
+- **A task sent while RabbitMQ restarts goes out once it is back** (#3788). A send gave up after a second and a half, and a
+  restart takes about fifteen. So a dispatch made meanwhile failed its run, and an agent whose reply couldn't be sent ran
+  its finished task again. A send now waits for the connection, for up to a minute each time it is gone. A person's cancel
+  doesn't: the notice to an agent that isn't out after two seconds follows by itself. And a send made just after RabbitMQ
+  ended a connection no longer leaves a channel open for good.
 - **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
   held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
   a longer value compressed, so the sweep isn't clean until the volume is gone.
