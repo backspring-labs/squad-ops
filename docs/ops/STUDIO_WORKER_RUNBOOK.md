@@ -7,20 +7,22 @@ to the front itself (R5.33, #3193). The worker's setup is `scripts/dev/worker_se
 
 ## How it starts and stops
 
-- **It starts when you log in.** `worker_service.py install` makes it a per-user LaunchAgent, which launchd
-  starts at login and again whenever it exits. That is outside any window: a worker that is running serves
-  claims at any hour its runtime sends them.
-- **Stop it:** `launchctl bootout gui/$(id -u)/xyz.backspring.squadops.worker`.
-- **Start it again:** `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/xyz.backspring.squadops.worker.plist`.
-- **Keep it from starting at login:** `worker_service.py uninstall`, and install it again when you want it.
-- **After a restart** with FileVault on, the worker comes back only once you have logged in.
+**It starts by hand, for a window the owner names, and is stopped afterwards** (the owner, 2026-12-24; SIP-0117 R5.65).
+Nothing on the owner's Mac starts it at login or after a restart. Start it with the command of the next section.
 
-Whether it starts at login is yours to keep or change.
+**A worker opens Studio as it starts,** before it registers and whatever its window says. So nothing that starts it at login
+is installed on that Mac without the owner's word:
+
+- `worker_service.py install` makes the worker a per-user LaunchAgent, which launchd starts at once, at each login, and
+  again whenever it exits.
+- **Its file alone is enough.** `launchctl bootout gui/$(id -u)/xyz.backspring.squadops.worker` stops the service until the
+  next login, and launchd then loads it again. `worker_service.py uninstall` removes it.
 
 **A running worker stops in one of two ways, and tells the runtime which** (SIP-0117 R5.62):
 
-- **At once:** `launchctl bootout` above, or `kill <pid>` (SIGTERM; Ctrl-C when it runs in a terminal). A play in
-  flight is abandoned, and its lease runs out before it is queued again. The worker's last heartbeat says `signal`.
+- **At once:** `kill <pid>`, or `launchctl bootout` above when its service is loaded (SIGTERM; Ctrl-C when it runs
+  in a terminal). A play in flight is abandoned, and its lease runs out before it is queued again. The worker's last
+  heartbeat says `signal`.
 - **Drained:** `kill -USR1 <pid>`. It takes no new play, finishes the one it holds, submits it, says `drained` in
   its last heartbeat and exits. Under the LaunchAgent, launchd then starts it again, so a drain there is a restart
   that loses no play.
@@ -30,8 +32,8 @@ anyway and its log says the runtime wasn't told, so the runtime reads that stop 
 
 ## Restarting it by hand, onto a commit (R5.63)
 
-Until the worker's launcher is installed, the worker moves to a deploy's commit by hand, in a play window its
-owner has named. One command does it, run from the checkout the worker runs from:
+The worker starts, and moves to a deploy's commit, by hand, in a play window its owner has named. One command does
+both, run from the checkout the worker runs from:
 
 ```bash
 python scripts/dev/restart_studio_worker.py \
@@ -83,6 +85,8 @@ What it leaves to you:
 Afterwards, `squadops workers show <worker id>` on the runtime reads the commit as the worker's `revision`.
 
 ## The launcher: the worker's service, once it is installed (R5.64)
+
+**It isn't installed, and it isn't to be on the owner's Mac for now:** it starts at login (SIP-0117 R5.65).
 
 The launcher runs the worker as its child, prepares each revision you name, and switches to it by itself. Installing it is
 yours, as below. While it is loaded the hand restart above refuses, and `worker_service.py install` refuses while it is

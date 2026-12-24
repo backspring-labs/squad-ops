@@ -222,7 +222,7 @@ Three, all for platform `roblox`, variant `studio-place`. Each is a directory un
 | SIP | status | rows this pillar touches |
 |---|---|---|
 | 0116 Agent Skillsets | implemented, 2.8.0 | all rows shipped (L130-151) |
-| 0117 Game Development Platform | accepted | shipped: 2a to 2e, the frozen scenario, the place map; dropped: the plugin foundation (L172); unplaced: G-1, U-1, B-1; placed in 2.11: #3533, #3535 (L237-238) |
+| 0117 Game Development Platform | accepted | shipped: 2a to 2e, the frozen scenario, the place map; dropped: the plugin foundation (L172); unplaced: G-1, U-1, B-1, and the rest of the Studio worker's lifecycle (#3533; ruled 2026-12-24); placed in 2.11: #3535 |
 | 0118 Game Development Capability | accepted | shipped: 2a, 2f, 2g, phase 3 (L86-91); dropped: F1, F2 and F3 as packs (L83-85); unplaced: F6 (L93); placed: #3464 (L95); deferred to 3.x: #3462 (L96) |
 | Capability-Backed Agents | proposed, deferred to 3.x (L27-31) | packs, loader, interface, lifecycle; its §21 and §27 were split into SIP-0116 (§28 L752-794) |
 | 0105 Stack Blueprint Contract | accepted | "packs / plugin loading" dropped, moved to a successor SIP that isn't drafted (L38, L770) |
