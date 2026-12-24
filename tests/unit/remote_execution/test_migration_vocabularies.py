@@ -17,6 +17,8 @@ from squadops.remote_execution.workers import (
     AttemptOutcome,
     FenceRefusal,
     OperationState,
+    StatusReason,
+    StopReason,
 )
 
 _MIGRATIONS = Path(__file__).resolve().parents[3] / "infra" / "migrations"
@@ -43,8 +45,19 @@ def _check_values(column: str) -> set[str]:
         ("outcome", {member.value for member in AttemptOutcome}),
         ("refusal", {member.value for member in FenceRefusal}),
         ("owner_key", set(OWNER_KEYS)),
+        # R5.62 (2304): what a worker says beside its status, and why it is stopping.
+        ("status_reason", {member.value for member in StatusReason}),
+        ("stopping", {member.value for member in StopReason}),
     ],
-    ids=["runtime_status", "state", "outcome", "refusal", "owner_key"],
+    ids=[
+        "runtime_status",
+        "state",
+        "outcome",
+        "refusal",
+        "owner_key",
+        "status_reason",
+        "stopping",
+    ],
 )
 def test_each_check_list_is_its_vocabulary(column, vocabulary):
     assert _check_values(column) == vocabulary

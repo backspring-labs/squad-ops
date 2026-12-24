@@ -7,6 +7,7 @@ the ones a worker meets in a deploy: a wrong address, a wrong secret, a runtime 
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 import httpx
@@ -37,8 +38,10 @@ from squadops.remote_execution.workers import (
     RuntimeUnreachable,
     ServedOperation,
     UnknownSession,
+    UnreachableKind,
     WorkerRefused,
     WorkerRegistration,
+    WorkerReport,
 )
 from tests.unit.api.worker_world import World, identity
 from tests.unit.remote_execution.registry_contract import (
@@ -77,6 +80,9 @@ def _answering(status: int, body) -> HttpWorkerApi:
 
     return HttpWorkerApi("http://runtime.test", _token, transport=httpx.MockTransport(handler))
 
+
+#: A heartbeat from a worker with nothing to say beside its status.
+ONLINE = WorkerReport("online")
 
 REGISTRATION = WorkerRegistration(
     worker_id="macbook",
@@ -147,7 +153,7 @@ async def test_each_call_reads_the_routes_answer_into_the_registrys_own_words():
         timedelta(seconds=leasing.HEARTBEAT_SECONDS),
         timedelta(seconds=leasing.LEASE_SECONDS),
     )
-    assert await api.heartbeat(enrolment.session_id, "degraded") is None
+    assert await api.heartbeat(enrolment.session_id, WorkerReport("degraded")) is None
     claim = await api.claim(enrolment.session_id)
     assert claim.request == queued.request
     assert claim.fence == Fence(queued.operation_id, 1, enrolment.session_id, claim.fence.lease_id)
@@ -157,12 +163,12 @@ async def test_each_call_reads_the_routes_answer_into_the_registrys_own_words():
 
     world.clock.advance(20)
     await world.registry.cancel(queued.operation_id)
-    lease = await api.renew(enrolment.session_id, "online", claim.fence)
+    lease = await api.renew(enrolment.session_id, ONLINE, claim.fence)
     assert (lease.refusal, lease.cancel_requested) == (None, True)
     assert lease.expires_at == world.clock() + timedelta(seconds=leasing.LEASE_SECONDS)
 
     stale = Fence(queued.operation_id, 1, enrolment.session_id, "lease-of-another-claim")
-    assert (await api.renew(enrolment.session_id, "online", stale)).refusal is (
+    assert (await api.renew(enrolment.session_id, ONLINE, stale)).refusal is (
         FenceRefusal.STALE_LEASE
     )
     refused = await api.submit_result(stale, passing())
@@ -190,9 +196,9 @@ async def test_a_session_the_runtime_no_longer_knows_is_unknown_session_on_every
     with pytest.raises(UnknownSession, match="wks-gone"):
         await api.claim("wks-gone")
     with pytest.raises(UnknownSession):
-        await api.heartbeat("wks-gone", "online")
+        await api.heartbeat("wks-gone", ONLINE)
     with pytest.raises(UnknownSession):
-        await api.renew("wks-gone", "online", Fence("rop-1", 1, "wks-gone", "lease-1"))
+        await api.renew("wks-gone", ONLINE, Fence("rop-1", 1, "wks-gone", "lease-1"))
 
 
 async def test_a_role_without_the_workers_scope_is_refused_and_never_retried_as_unreachable():
@@ -291,7 +297,7 @@ async def test_a_lease_reading_that_contradicts_itself_is_unreadable(lease, says
     cancel flag read as "not cancelled"."""
     with pytest.raises(RuntimeAnswerUnreadable, match=says):
         await _answering(200, {"lease": lease}).renew(
-            "wks-1", "online", Fence("rop-1", 1, "wks-1", "lease-1")
+            "wks-1", ONLINE, Fence("rop-1", 1, "wks-1", "lease-1")
         )
 
 
@@ -345,3 +351,83 @@ async def test_a_runtime_that_doesnt_answer_is_unreachable():
     api = HttpWorkerApi("http://runtime.test", _token, transport=httpx.MockTransport(handler))
     with pytest.raises(RuntimeUnreachable, match="no answer from /api/v1/workers/sessions"):
         await api.register(REGISTRATION)
+
+
+_IDP = httpx.Request("POST", "http://idp.test/token")
+
+
+@pytest.mark.parametrize(
+    ("token_raises", "runtime", "kind"),
+    [
+        (None, httpx.ConnectError("connection refused"), UnreachableKind.RUNTIME_NO_ANSWER),
+        (None, httpx.Response(503, text="upstream"), UnreachableKind.RUNTIME_SERVER_ERROR),
+        (
+            httpx.ConnectTimeout("timed out"),
+            httpx.Response(200, json={"claim": None}),
+            UnreachableKind.IDENTITY_PROVIDER_NO_ANSWER,
+        ),
+        (
+            httpx.HTTPStatusError("502", request=_IDP, response=httpx.Response(502)),
+            httpx.Response(200, json={"claim": None}),
+            UnreachableKind.IDENTITY_PROVIDER_SERVER_ERROR,
+        ),
+    ],
+    ids=["the-runtime-silent", "the-runtime-failing", "the-idp-silent", "the-idp-failing"],
+)
+async def test_a_call_that_got_no_answer_names_what_didnt_answer(token_raises, runtime, kind):
+    """SIP-0117 R5.62: the kind is what a connection gap carries to the runtime. Bug caught:
+    an identity provider that is down reported as the runtime being down, which sends whoever
+    reads the gap to the wrong service."""
+
+    async def token() -> str:
+        if token_raises is not None:
+            raise token_raises
+        return "the-worker-token"
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        if isinstance(runtime, Exception):
+            raise runtime
+        return runtime
+
+    api = HttpWorkerApi("http://runtime.test", token, transport=httpx.MockTransport(handler))
+
+    with pytest.raises(RuntimeUnreachable) as unreachable:
+        await api.claim("wks-1")
+
+    assert unreachable.value.kind is kind
+
+
+async def test_a_worker_with_nothing_to_state_still_names_its_window_and_commit():
+    """R5.62's deploy order. Bug caught: the two keys left out when they are empty, so a
+    runtime built before them accepts the worker and refuses it hours later, at the first
+    heartbeat that carries a gap or a stop. And a heartbeat with nothing to add growing keys
+    an older runtime would refuse."""
+    sent: list[tuple[str, dict]] = []
+
+    def handler(http_request: httpx.Request) -> httpx.Response:
+        sent.append((http_request.url.path, json.loads(http_request.content)))
+        if http_request.url.path.endswith("/sessions"):
+            return httpx.Response(
+                201, json={"session_id": "wks-1", "heartbeat_seconds": 15, "lease_seconds": 60}
+            )
+        return httpx.Response(200, json={"lease": None})
+
+    api = HttpWorkerApi("http://runtime.test", _token, transport=httpx.MockTransport(handler))
+
+    await api.register(REGISTRATION)
+    await api.heartbeat("wks-1", ONLINE)
+
+    assert sent == [
+        (
+            "/api/v1/workers/sessions",
+            {
+                "worker_id": "macbook",
+                "platform": "darwin-arm64",
+                "tool_versions": {"fixture-editor": "1.0"},
+                "operations": [{"provider": "fixture-editor", "operation": "play_scenario"}],
+                "window": None,
+                "revision": None,
+            },
+        ),
+        ("/api/v1/workers/sessions/wks-1/heartbeats", {"runtime_status": "online"}),
+    ]
