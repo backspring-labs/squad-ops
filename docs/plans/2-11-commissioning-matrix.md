@@ -7,6 +7,14 @@ review, with corrections. On 2026-12-22, after another, the owner approved item 
 one open ruling, and that evening the design changes the day's rulings had asked for. **All six items are ruled, so the
 gate is passed and the assessment is over** (§7).
 
+- **The owner's ruling of 2026-12-24 on the Studio worker** (SIP-0117 R5.65, PR #3831), with no new revision: parts 4 to 6
+  of #3533 leave 2.11, and a person starts the worker for each window the owner names and stops it afterwards. So rows 14
+  and 20 no longer ask that the worker come back by itself, and rows 4 and 8 rest on what is built. What a person starting
+  it means for the final demonstration is asked in that file's §6.
+
+- **Pointers updated 2026-12-24,** with no new revision: rows 4 and 8 name what the first part of #3533 built (PR #3800),
+  and row 20 its second (PR #3806). No row closes: neither is deployed, and the operator hasn't read them.
+
 - **Pointers updated 2026-12-22,** with no new revision: the backlog reconciliation for the handover folded
   #3548 into #3526 (row 25) and closed #3581 (row 22). No reading, recommendation or ruling changed.
 
@@ -114,13 +122,13 @@ read-only limits forbade, and is not called working; **not certified** is a gran
 | 11 | Closing report and contribution request | the operator's | No, for the report | A, for the report | #3137 | guided | partial |
 | 12 | Turn a recurring failure into an engineering issue | the operator's | **Yes**: the findings are a lane's | D | #3536 | foundation | not certified |
 | 13 | Deploy an approved change and verify it | SquadOps | **Yes**, whole | Graduation | #3532 | foundation | missing |
-| 14 | Recover from a process, host or connection failure | SquadOps | **Yes** | Graduation | #3545, #3533 | foundation | partial |
+| 14 | Recover from a process, host or connection failure | SquadOps | **Yes** | Graduation | #3545 | foundation | partial |
 | 15 | Create and prioritize engineering issues | SquadOps | **Yes**: the rules are a lane's | D | #3537 (closed) | foundation | not certified |
 | 16 | SIP intake, amendment and ledger upkeep | SquadOps | **Yes**: the rules, and the maintainer flag | Rung 4 | #3537 (closed) | foundation | not exercised |
 | 17 | Branch, pull request, independent review, merge | SquadOps | **Yes**: nothing requires a review | Rung 1 | #3538 | foundation | refused in part; partial |
 | 18 | Deploy and roll back | SquadOps | Row 13 | Graduation | #3532 | foundation | missing |
 | 19 | Prepare, tag, package and publish a release | SquadOps | **Yes**, for the half that needs the box | Graduation | #3547, #3537 (closed) | foundation | not exercised |
-| 20 | Recover the worker and the inference engine | SquadOps | **Yes** | Graduation | #3533, #3545 | foundation | not verified |
+| 20 | Recover the worker and the inference engine | SquadOps | **Yes**; the worker's start is a person's (R5.65) | Graduation | #3545 | foundation | not verified |
 | 21 | Credential expiry and reconciliation | SquadOps | **Yes** | Graduation | #3546 (closed), #2760 | foundation | partial |
 | 22 | Budget and resource enforcement | SquadOps | **Yes**: a counted window is a habit | C | #3541, #3530 (closed) | foundation | partial |
 | 23 | Campaign evidence access | SquadOps | **Yes** | Graduation; C first | #3536 | foundation | partial |
@@ -196,7 +204,7 @@ can be read by no operator role.
 | Identity | `cycles:read`, `workers:read`, `campaigns:read`: all held by `campaign-supervisor` and `campaign-triage` |
 | Needs a lane today | **Yes, for one thing:** the hours a worker will accept work are two settings in a file on the worker's host. Only the owner sets them, the worker reads them once at its start, and its registration sends the runtime its platform, tool versions and operations and no window. So `GET /api/v1/workers` can't show it (the MacBook lane's reading, 2026-12-10) |
 | Live reading | 200 on each: 11 models in the registry, 2 pulled; the host's verdicts for disk, memory and board temperature; one worker, `health: offline` beside `reported_status: online`, last heartbeat 2026-12-09 (stopped at the cut, as recorded). The reading's fields include what the worker holds and its recent refusals. The crew reads `/health/host` only (the operator-repository lane, 2026-12-10) |
-| Remediation | #3533: the worker's lifecycle, which includes its window being readable through the worker's reading. The worker already reports the place it holds as a fact beside its tool versions, and the window can be carried the same way. The crew reads the models and the workers before it launches |
+| Remediation | #3533: the worker's lifecycle, which includes its window being readable through the worker's reading. The worker already reports the place it holds as a fact beside its tool versions, and the window can be carried the same way. **Built on 2026-12-24** (PR #3800, SIP-0117 R5.62): `GET /api/v1/workers` answers the window, whether the worker applies it, the full commit it runs from and why it isn't ready. Outside a window it applies, the worker reads `offline` with `outside_window` and claims nothing (PR #3813, R5.64). The operator reads the models and the workers before it launches |
 | Closed when | Before exercise C's first launch, the crew's record shows the worker's window and health read through the API, with no message to a lane |
 | Blocks | C |
 | Accountable | The MacBook lane (the worker); the crew (its reads) |
@@ -262,7 +270,7 @@ can be read by no operator role.
 | Identity | `cycles:read` |
 | Needs a lane today | **Yes, for the tool's own failures.** A play that never started, a lost tool connection and a crash are in the worker's log on its host, and nowhere the runtime serves |
 | Live reading | The deploy's records since 2026-11-28: 316 plays settled, half inside 83 seconds and nine in ten inside 98. **What only the worker's host log holds, 2026-11-27 to 2026-12-08** (the MacBook lane's reading): 504 lines of the identity provider not answering, between 2026-11-30 and 2026-12-06, cause unread (#3554); 78 session calls that got no answer, 52 of them heartbeats; one start-up reset refused because the tool had replaced itself with a newer version; one play stopped by a cancel; no crash |
-| Remediation | #3536 for the read; #3533 for the worker reporting its own failures in its reading |
+| Remediation | #3536 for the read; #3533 for the worker reporting its own failures in its reading. **Its first part is built** (PR #3800): why a worker isn't ready, its last connection gap, and that it is stopping, with the reason |
 | Closed when | A fault injected into the tool during a guided run is named by the crew from the API alone |
 | Blocks | C |
 | Accountable | The MacBook lane (the worker's reporting); the Spark lane (the read) |
@@ -361,12 +369,12 @@ can be read by no operator role.
 | Identity | A shell on the host, today |
 | Needs a lane today | **Yes.** After a reboot of the deploy's box, a privileged step for the GPU's device file has been needed, and it is the owner's to run. What else returns by itself is in a lane's notes |
 | Live reading | Not taken on the box: a reboot isn't made for a reading. #3545 asks for one planned reboot followed from the runbook alone. **The worker's host** (the MacBook lane's reading): it last booted on 2026-11-16, and the worker has never run across a reboot there. A reboot holds at the disk's unlock until the owner logs in. **The crew's clients in the identity provider** (#2760): the four realm exports hold none of them, so a realm rebuilt from the exports has none. Their ids, roles and settings are in the operator's repository's provisioning script. Their signing keys are on the crew's box only, with no copy off it. A rebuilt realm gets the clients back by running that provisioning again with the same keys. If the box is lost, new keys are made and the clients registered again, and nothing outside the box depends on the old ones |
-| Remediation | #3545 (the runbook, read live once); #3533 (the worker under its service definition) |
-| Closed when | A planned reboot of each host is followed from the runbook by the crew, with the owner's step escalated and nothing else needing a person |
+| Remediation | #3545 (the runbook, read live once). The worker doesn't return after a reboot: a person starts it for the next window (SIP-0117 R5.65) |
+| Closed when | A planned reboot of the deploy's box is followed from the runbook by the operator, with the owner's step escalated and nothing else needing a person. After a restart of the worker's host nothing is asked back by itself: the operator reads that the worker is away, and says so to the owner (changed on 2026-12-24, R5.65) |
 | Blocks | Graduation, except what is a person's by name |
 | Accountable | The Spark lane (the box); the MacBook lane (the worker's host); the owner (the privileged step) |
 | Stage | Foundation |
-| Operator side | **Partial, the operator's side only.** All six active operator roles were enabled, with no restarts: that is health, not a recovery exercise. Gap: an injected restart or reboot. The worker's recovery is #3533 |
+| Operator side | **Partial, the operator's side only.** All six active operator roles were enabled, with no restarts: that is health, not a recovery exercise. Gap: an injected restart or reboot. The worker's recovery is a person's start (R5.65) |
 | Since revision 5 | Two runbooks: a host reboot (`docs/ops/host_reboot.md`, #3584, 2026-12-10, after the reading), and restoring a backup into the deploy, rehearsed on a scratch deploy (`docs/ops/database_restore.md`, #3628, closing #3582, 2026-12-17). Its way back, and a backup older than the deployed image, were tried on a throwaway server on 2026-12-23. `docs/ops/` holds 14 documents. The reboot isn't read live, because a reboot is the owner's (#3545). **Found by the restore:** the artifact vault has no backup, so a restore leaves the vault ahead of the database's rows (#3627). The recommendation is to build it with D7 |
 
 ## 4. Building SquadOps: rows 15 to 25
@@ -455,12 +463,12 @@ remediation, #3532.
 | Identity | A shell on the host, today |
 | Needs a lane today | **Yes** |
 | Live reading | The worker stopped at the 2.10.0 cut and has stayed stopped: `health: offline` on 2026-12-10. **On its host** (the MacBook lane's reading): the service definition is installed and not loaded, and its settings are an older copy with no window. A play under a locked screen has not been tried since the idle lock was turned off on 2026-11-19. While a person uses the machine a play is refused, by design, and the refusal reaches the runtime. **A worker that stops tells the runtime nothing,** so a deliberate stop reads the same as a crash or a lost connection |
-| Remediation | #3533 for the worker, with its design in `docs/plans/2-11-worker-lifecycle-design.md`. #3545 for the engine after a reboot. Switching engines stays a privileged act, and the gate says whose |
-| Closed when | The worker returns after its host's reboot, with the host locked and with a person using it, and takes a play, with no session of a lane's open |
+| Remediation | **The worker: a person starts it, by the owner's ruling of 2026-12-24** (SIP-0117 R5.65). One command puts it on the deploy's commit and starts it (`scripts/dev/restart_studio_worker.py`, PR #3806), and its runbook covers the stop. The launcher that would keep it running is built (PR #3813, R5.64) and isn't to be installed for now. #3545 for the engine after a reboot. Switching engines stays a privileged act, and the gate says whose |
+| Closed when | A person starts the worker from its runbook for a window the owner named, with no lane's session open. The operator reads in `GET /api/v1/workers` that it serves, that its commit is the deploy's, and, after the window, that it was stopped on purpose. A play completes in between. The engine returns after the box's planned reboot (row 14). Changed on 2026-12-24: it asked that the worker return by itself |
 | Blocks | Graduation |
 | Accountable | The MacBook lane (the worker); the Spark lane (the engine) |
 | Stage | Foundation |
-| Operator side | **Not verified:** the operator's own health doesn't show the worker's or the engine's recovery. Gap: #3533 |
+| Operator side | **Not verified:** the operator's own health doesn't show the worker's or the engine's recovery. Gap: the operator reads the worker's commit beside the deploy's, since nothing refuses a play when they differ (R5.65) |
 
 ### Row 21. Credential expiry and reconciliation
 
@@ -708,7 +716,8 @@ designs):
 verification and a number that only rises (the deploy route's §3.9). The worker's launcher follows that and nothing
 else (the worker's design, §2.2). Revision 7 had the worker read `GET /health/deploy`, which anyone on the network path
 could have answered. That read stays, for people and for the operator's client. The worker keeps its one scope,
-`workers:serve`.
+`workers:serve`. **Since 2026-12-24 nothing in 2.11 reads the signed decision:** the launcher's part that would is one of
+those that left (R5.65).
 
 **What the outside review found** (2026-12-21; each finding and its answer are in the packet on #3531):
 
@@ -853,7 +862,9 @@ day. It is exercise A's counted Campaign again, on the revision that is handed o
   update can include later touches.
 
 **The crew's estimate for exercise A,** on the counts above. It assumes each ruling is a decision and a review,
-one closing analysis and no intervention:
+one closing analysis and no intervention. **Its dollars are too low** (the operator's side, on PR #3701, 2026-12-24).
+They used a price that rose on 2026-11-21. A's first attempt reserves at most $5.63 to $12.39 today, and less once the new
+price is entered. The other rows haven't been counted again:
 
 | | rulings | hours supervised | reserved, clean | with the old overhead repeated |
 |---|---|---|---|---|
@@ -883,7 +894,9 @@ one closing analysis and no intervention:
 - **Another account on the box could read two things it shouldn't,** both found on 2026-12-23: what a play makes a web
   application save (#3757), and the secrets that a deploy or a release gives to programs as arguments (#3770). Neither fix
   is deployed. Both come before the first held-out set is registered.
-- **The worker has never run across a reboot of its host, and its service definition isn't loaded.**
+- **The worker has never run across a reboot of its host, and its service definition isn't loaded.** Corrected on
+  2026-12-24: it had been loaded once, at the login of 2026-11-16, and started the worker by itself. The definition is
+  removed (SIP-0117 R5.65).
 - **The 2.10 rehearsal's stored rounds show the last analysis reading the play before it** (#3557). It bears on
   the plan's §2: two of the repair fixes assume the repeat was real. Traced and fixed since: a refused play
   repair's own play is stored and shown to the next analysis (#3561, 2026-12-12).
