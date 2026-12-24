@@ -364,6 +364,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   is written before its status, so a completed run is never read without it. A run that ended just before the runtime
   stopped, in any way, is heard by its Campaign and never run again. A proposal or a plan being revised keeps the
   reviewer's note, the refusals and the version it revises.
+- **A ruling whose decision was never recorded is finished by its gate** (#3830, SIP-0109 §24ft). A runtime that stopped
+  between a ruling's two writes left the Campaign waiting for good unless the same ruling was sent again. The ruling's row
+  in the control log now says who decided (`decided_by`).
 - **A Campaign whose run would pause goes on, and tells a person when it can't** (#3809, SIP-0109 §24fn). A task whose prompt
   doesn't fit the model's window, or an agent committed to a duty, paused the run for a person to resume. A Campaign never
   heard of it, and waited for good. Its run now ends `infrastructure_failed`, so the Campaign starts the cycle again

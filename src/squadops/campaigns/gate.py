@@ -33,11 +33,14 @@ from squadops.campaigns.models import (
     ProposalClassification,
     SubmittedProposal,
 )
-from squadops.cycles.models import GateDecisionValue, RunStatus, WorkloadType
+from squadops.cycles.models import GateDecision, GateDecisionValue, RunStatus, WorkloadType
 
 #: The gate's name, as a campaign increment profile declares it after the proposal workload. A
 #: progression gate by SIP-0076's naming canon: the ruling decides whether framing begins (§24k).
 INCREMENT_RULING_GATE = "progress_increment_ruling"
+
+#: Where a ruling's row names who decided, as the gate's decision does (§24ft).
+DECIDED_BY = "decided_by"
 
 #: The provenance of the candidate manifest an approved increment seeds for its framing (§7.3).
 INCREMENT_SEED_PRODUCER = "campaign.increment_seed"
@@ -244,6 +247,7 @@ def ruling_transition(
     instruction_ids: tuple[str, ...] = (),
     goals_revised_from: GateDecisionValue | None = None,
     accepted_gaps: tuple[str, ...] = (),
+    decided_by: str | None = None,
 ) -> CampaignTransition:
     """The ``rule`` row. A decision the gate does not take still becomes a row, refused as
     ``illegal_ruling`` and recorded; it moves nothing. A return's classification rides the row
@@ -251,7 +255,10 @@ def ruling_transition(
 
     ``goals_revised_from`` is the decision the supervisor asked for when the framework returns the
     proposal as ``goals_revised`` instead (SIP-0115 §5.5a): the row is a return marked so, with
-    no class, and names the decision it replaced."""
+    no class, and names the decision it replaced.
+
+    ``decided_by`` is who the gate's decision will name, so the decision can be recorded from the
+    row when whoever wrote the row died first (§24ft)."""
     if goals_revised_from is not None:
         if decision is not GateDecisionValue.RETURNED_FOR_REVISION:
             raise ValueError(f"a {GOALS_REVISED} ruling is a return for revision")
@@ -278,8 +285,42 @@ def ruling_transition(
             **({"task_instructions": list(instruction_ids)} if instruction_ids else {}),
             # §24ek (#3335): the coverage gaps the approval accepted, by id, only when any.
             **({"accepted_gaps": list(accepted_gaps)} if accepted_gaps else {}),
+            **({DECIDED_BY: decided_by} if decided_by else {}),
         },
         ruling=IncrementRuling(decision, binding, run_id),
+    )
+
+
+def committed_ruling(
+    log: Sequence[ControlLogEntry], run_id: str, key: str | None = None
+) -> ControlLogEntry | None:
+    """The applied ``rule`` row on ``run_id``'s gate, or ``None``: any one, or the one ``key``
+    wrote. A ruling is two writes, this row and then the gate's decision, so a row with no decision
+    is a ruling whose writer died between them (§24cy item 5, §24ft)."""
+    return next(
+        (
+            e
+            for e in reversed(log)
+            if e.operation is ControlOperation.RULE
+            and e.outcome is ControlOutcome.APPLIED
+            and e.target == run_id
+            and key in (None, e.idempotency_key)
+        ),
+        None,
+    )
+
+
+def ruled_decision(ruling: ControlLogEntry) -> GateDecision | None:
+    """The gate decision ``ruling`` stands for: its decision, its reason, and who decided. ``None``
+    for a row from before §24ft, which doesn't name them as a decision does."""
+    if DECIDED_BY not in ruling.binding:
+        return None
+    return GateDecision(
+        gate_name=INCREMENT_RULING_GATE,
+        decision=ruling.binding["decision"],
+        decided_by=ruling.binding[DECIDED_BY],
+        decided_at=ruling.committed_at,
+        notes=ruling.reason,
     )
 
 

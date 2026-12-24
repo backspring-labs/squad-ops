@@ -45,8 +45,10 @@ from squadops.campaigns.gate import (
     INCREMENT_SEED_PRODUCER,
     backlog_binding_from_change_request,
     binding_from_change_request,
+    committed_ruling,
     gap_ids_from_change_request,
     goals_revised_runs,
+    ruled_decision,
     submission,
 )
 from squadops.campaigns.increment_tree import (
@@ -124,6 +126,9 @@ def refusals_so_far(
 #: How often a proposal is submitted when a pause or a resume keeps landing first (§24fp).
 _SUBMISSIONS = 5
 
+#: A waiting increment gate looks for a ruling to finish at every so many of its reads (§24ft).
+_RULING_LOOKS = 30
+
 #: The decider of a plan-validation refusal: a re-rolled framing's earlier run carries it (§24bj).
 PLAN_VALIDATION_DECIDER = "system:plan_validation"
 
@@ -176,6 +181,7 @@ class WorkloadGate:
         "_cycle_event_bus",
         "_cycle_registry",
         "_design_questions_for_gate",
+        "_failure_recall",
         "_is_cancelled",
         "_load_run_merge_decisions",
         "_load_run_plan_yaml",
@@ -203,8 +209,12 @@ class WorkloadGate:
         #3568: it ends on its cycle's cancel as well as its run's. The run at this gate has
         completed, so a cancel of the cycle leaves it as it was: a wait that read the run alone
         went on for good, and acted on whatever was decided there later.
+
+        §24ft: a ruling whose decision was never recorded is finished here, looked for as the wait
+        begins (a restart's first read) and then once a minute.
         """
         poll_interval = 2.0
+        reads = 0
         while True:
             if await self._is_cancelled(run_id) or await self._cycle_cancelled(cycle.cycle_id):
                 raise _CancellationError(run_id)
@@ -212,7 +222,61 @@ class WorkloadGate:
             for decision in run.gate_decisions:
                 if decision.gate_name == gate_name:
                     return decision
+            look = gate_name == INCREMENT_RULING_GATE and reads % _RULING_LOOKS == 0
+            reads += 1
+            if look and await self._finish_ruling(cycle, run_id):
+                continue
             await asyncio.sleep(poll_interval)
+
+    async def _finish_ruling(self, cycle: Cycle, run_id: str) -> bool:
+        """§24ft (#3830): record the decision of a ruling that moved its campaign and never reached
+        this gate, because the process taking it died between its two writes. Whether it did.
+
+        It is recorded as the route would have: who decided, their words, the row's own time. One
+        whose task instructions weren't stored isn't, since the row holds their ids alone and the
+        work would run without them: it waits for the same ruling to be sent again. A failure here
+        is logged and the wait goes on, since the gate can still be answered.
+        """
+        try:
+            assert self._campaign_registry is not None and cycle.campaign_id
+            log = await self._campaign_registry.control_log(cycle.campaign_id)
+            ruling = committed_ruling(log, run_id)
+            if ruling is None:
+                return False
+            decision = ruled_decision(ruling)
+            missing = set(ruling.binding.get("task_instructions") or ())
+            if missing:
+                missing -= {
+                    r.record_id
+                    for r in await self._failure_recall.task_instructions(
+                        cycle.project_id, cycle.cycle_id
+                    )
+                }
+            told = {
+                "campaign_id": cycle.campaign_id,
+                "run_id": run_id,
+                "idempotency_key": ruling.idempotency_key,
+            }
+            if decision is None or missing:
+                logger.error(
+                    "ruling_unfinished: send the same ruling again, under its key",
+                    extra={**told, "instructions_not_stored": sorted(missing)},
+                )
+                return False
+            await record_gate_decision(
+                self._cycle_registry,
+                self._artifact_vault,
+                self._cycle_event_bus,
+                project_id=cycle.project_id,
+                cycle_id=cycle.cycle_id,
+                run_id=run_id,
+                decision=decision,
+            )
+        except Exception:
+            logger.exception("ruling_not_finished", extra={"run_id": run_id})
+            return False
+        logger.warning("ruling_finished_from_its_row", extra=told)
+        return True
 
     async def _cycle_cancelled(self, cycle_id: str) -> bool:
         return (await self._cycle_registry.get_cycle(cycle_id)).cancelled
@@ -950,6 +1014,8 @@ class WorkloadGate:
         refused: ControlOperationRefused | None = None
         for _ in range(_SUBMISSIONS):
             log = await self._campaign_registry.control_log(cycle.campaign_id)
+            if committed_ruling(log, run.run_id) is not None:
+                return  # §24ft: ruled before a restart, so there is nothing to put at the gate
             campaign = await self._campaign_registry.get_campaign(cycle.campaign_id)
             opening = submission(
                 campaign.state, proposal, backlog, judged_through=log[-1].seq if log else 0
