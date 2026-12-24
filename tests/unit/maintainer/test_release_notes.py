@@ -191,8 +191,8 @@ class TestCycleEvidenceCapture:
 
         seen: dict = {}
 
-        def _fake_run(*args, **kwargs):
-            seen["args"] = args
+        def _fake_run(*args, stdin=None, **kwargs):
+            seen.update(args=args, stdin=stdin)
             return '{"cycle_outcome": {"verdict": "accepted", "run_count": 1}}'
 
         monkeypatch.setattr(brp, "run", _fake_run)
@@ -200,7 +200,10 @@ class TestCycleEvidenceCapture:
         brp.cycle_evidence(["cyc_1"], "http://api", "proj")
 
         assert "http://api/api/v1/projects/proj/cycles/cyc_1" in seen["args"]
-        assert "Authorization: Bearer tok-123" in seen["args"]
+        # #3770: the header goes in on curl's input, never as an argument `ps` shows.
+        assert seen["args"][seen["args"].index("-H") + 1] == "@-"
+        assert seen["stdin"] == "Authorization: Bearer tok-123\n"
+        assert not [word for word in seen["args"] if "tok-123" in word]
 
     def test_a_missing_token_says_so_in_the_reason(self, monkeypatch):
         """The maintainer needs to know WHICH failure this was — a token that could not be
@@ -265,7 +268,7 @@ class TestTokenResolution:
                 if calls["on_login"]:
                     auth.save_token(calls["on_login"])
                 return ""
-            calls["api"].append(args)
+            calls["api"].append(kwargs["stdin"])
             return self.ROLLUP
 
         monkeypatch.setattr(brp, "run", _fake_run)
@@ -283,7 +286,7 @@ class TestTokenResolution:
         got = build_release_package.cycle_evidence(["cyc_1"], "http://api", "proj")[0]
 
         assert got["captured"] is True
-        assert "Authorization: Bearer fresh" in calls["api"][0]
+        assert calls["api"] == ["Authorization: Bearer fresh\n"]
         assert calls["logins"] == []
         assert auth.load_cached_token().access_token == "fresh"
 
@@ -306,7 +309,7 @@ class TestTokenResolution:
             (calls["logins"][0][0][0], "login", "-u", "maint"),
             {"SQUADOPS_PASSWORD": "pw-1"},
         )
-        assert "Authorization: Bearer logged-in" in calls["api"][0]
+        assert calls["api"] == ["Authorization: Bearer logged-in\n"]
 
     def test_a_valid_token_is_used_as_is(self, env, monkeypatch):
         """No refresh and no login when the cached token is current: a capture must not
@@ -321,7 +324,7 @@ class TestTokenResolution:
 
         build_release_package.cycle_evidence(["cyc_1"], "http://api", "proj")
 
-        assert "Authorization: Bearer current" in calls["api"][0]
+        assert calls["api"] == ["Authorization: Bearer current\n"]
         assert calls["logins"] == []
 
     def test_when_no_token_can_be_obtained_the_request_goes_without_one(self, env):
@@ -333,7 +336,7 @@ class TestTokenResolution:
         assert len(calls["logins"]) == 1
 
         build_release_package.cycle_evidence(["cyc_1"], "http://api", "proj")
-        assert not any("Authorization" in str(a) for a in calls["api"][0])
+        assert calls["api"] == [""]
 
     def test_a_deploy_with_no_admin_password_is_not_logged_in_with_a_committed_one(
         self, env, monkeypatch

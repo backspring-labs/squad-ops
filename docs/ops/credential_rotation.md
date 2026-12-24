@@ -9,6 +9,10 @@ holding a committed value. This runbook replaces them on a running deploy.
 **This is the owner's to run or approve** (the 2.1.0 plan's ruling on #2006: a backup first, and
 the exact commands brought to the owner). Every command below is read before it runs.
 
+**No command here gives a password to a program as an argument.** Every account on the box can read a
+running program's arguments, a container's included. Each password goes in on the program's input or in
+its environment (#3770).
+
 Each service learns a credential in its own way, so a new value in `.env` reaches it by a different
 step. The order matters: a database role's password changes before the services that use it
 restart, and the Keycloak admin password changes before the realm sync signs in with it.
@@ -83,24 +87,26 @@ the engine answers only the new key, and every model client still has the old on
 ## 3. Postgres roles
 
 ```bash
-printf "ALTER ROLE squadops PASSWORD :'pw';\n" \
-  | docker exec -i squadops-postgres psql -U squadops -d squadops -v pw="$(val POSTGRES_PASSWORD)"
+NEW="$(val POSTGRES_PASSWORD)" docker exec -i -e NEW squadops-postgres psql -U squadops -d squadops <<'SQL'
+\getenv pw NEW
+ALTER ROLE squadops PASSWORD :'pw';
+SQL
 bash scripts/dev/ops/ensure_test_database.sh                            # squadops_test, keycloak, langfuse from .env
 ```
 
 ## 4. RabbitMQ
 
 ```bash
-docker exec squadops-rabbitmq rabbitmqctl change_password squadops "$(val RABBITMQ_PASSWORD)"
+val RABBITMQ_PASSWORD | docker exec -i squadops-rabbitmq rabbitmqctl change_password squadops
 ```
 
 ## 5. Keycloak's admin
 
 ```bash
-docker exec squadops-keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 \
-  --realm master --user admin --password "$(val KEYCLOAK_ADMIN_PASSWORD "$OLD")"
-docker exec squadops-keycloak /opt/keycloak/bin/kcadm.sh set-password -r master --username admin \
-  --new-password "$(val KEYCLOAK_ADMIN_PASSWORD)"
+val KEYCLOAK_ADMIN_PASSWORD "$OLD" | docker exec -i squadops-keycloak /opt/keycloak/bin/kcadm.sh \
+  config credentials --server http://localhost:8080 --realm master --user admin
+val KEYCLOAK_ADMIN_PASSWORD | docker exec -i squadops-keycloak /opt/keycloak/bin/kcadm.sh \
+  set-password -r master --username admin
 ```
 
 ## 6. The clients' secrets
@@ -119,7 +125,8 @@ verification-set driver and the release capture read it from `.env` themselves.
 ## 7. Grafana's admin
 
 ```bash
-docker exec squadops-grafana grafana cli admin reset-admin-password "$(val GRAFANA_ADMIN_PASSWORD)"
+val GRAFANA_ADMIN_PASSWORD | docker exec -i squadops-grafana grafana cli admin reset-admin-password \
+  --password-from-stdin
 ```
 
 ## 8. Recreate every service that reads one

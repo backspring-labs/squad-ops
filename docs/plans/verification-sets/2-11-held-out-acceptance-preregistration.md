@@ -34,6 +34,7 @@ private product, so their counts and SHA-256 are posted, and the files stay on t
 | What | Whose act | On 2026-12-23 |
 |---|---|---|
 | A deployment of main, verified, and the worker on the same revision | The owner's word. Then the Spark lane, and the MacBook lane for the worker | Not made |
+| **The database passwords that earlier deploys showed on a command line are replaced** (#3770): `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` and `POSTGRES_TEST_PASSWORD`. It is `docs/ops/credential_rotation.md`, with `rotate --only`, on a deploy that carries #3770's fix. With the first of them, any account on the deploy's host could give itself the reviewing role | The owner's to run or approve | Not done |
 | The custodian is named, and has the reviewing account and a computer that meets `docs/ops/HELD_OUT_REVIEW_RUNBOOK.md` §2 | The owner | Nobody is named |
 | **The test account,** with two roles: `outcome-reviewer` and `campaign-supervisor`. It is made as `docs/ops/keycloak-operations.md` says | The owner | Not made |
 | The game's rehearsal copy, registered and pinning the worker's place, with no Campaign running. Exercise A needs it too | The Spark lane | Archived since 2026-12-13 |

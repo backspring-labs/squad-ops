@@ -48,10 +48,13 @@ _create_langfuse_user() {
         return 0
     fi
 
+    # The password goes in on curl's input, where `ps` doesn't show it (#3770).
     local response
-    response=$(curl -sf -X POST "${LANGFUSE_INTERNAL_URL}/api/auth/signup" \
-        -H "Content-Type: application/json" \
-        -d "{\"name\":\"${LANGFUSE_USER_NAME}\",\"email\":\"${LANGFUSE_EMAIL}\",\"password\":\"${LANGFUSE_PASSWORD}\"}" 2>&1) || true
+    response=$(printf '{"name":"%s","email":"%s","password":"%s"}' \
+        "$LANGFUSE_USER_NAME" "$LANGFUSE_EMAIL" "$LANGFUSE_PASSWORD" \
+        | curl -sf -X POST "${LANGFUSE_INTERNAL_URL}/api/auth/signup" \
+            -H "Content-Type: application/json" \
+            -d @- 2>&1) || true
 
     if echo "$response" | grep -q '"User created"' 2>/dev/null; then
         success "LangFuse user created: ${LANGFUSE_EMAIL}"
@@ -82,11 +85,13 @@ _login_langfuse() {
 
     # Login with credentials (follow redirects to capture session cookie)
     local http_code
-    http_code=$(curl -s -L -b "$LANGFUSE_COOKIES" -c "$LANGFUSE_COOKIES" \
-        -X POST "${LANGFUSE_INTERNAL_URL}/api/auth/callback/credentials" \
-        -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "csrfToken=${csrf}&email=${LANGFUSE_EMAIL}&password=${LANGFUSE_PASSWORD}&callbackUrl=${LANGFUSE_INTERNAL_URL}" \
-        -o /dev/null -w "%{http_code}" 2>&1)
+    http_code=$(printf 'csrfToken=%s&email=%s&password=%s&callbackUrl=%s' \
+        "$csrf" "$LANGFUSE_EMAIL" "$LANGFUSE_PASSWORD" "$LANGFUSE_INTERNAL_URL" \
+        | curl -s -L -b "$LANGFUSE_COOKIES" -c "$LANGFUSE_COOKIES" \
+            -X POST "${LANGFUSE_INTERNAL_URL}/api/auth/callback/credentials" \
+            -H "Content-Type: application/x-www-form-urlencoded" \
+            -d @- \
+            -o /dev/null -w "%{http_code}" 2>&1)
 
     if [[ "$http_code" == "302" || "$http_code" == "200" ]]; then
         success "Logged in to LangFuse"
@@ -240,10 +245,9 @@ _upload_prompts() {
 
     local environment="${DEPLOYMENT_PROFILE:-dev}"
     info "Uploading prompt fragments to LangFuse (environment: ${environment})..."
-    SQUADOPS_MAINTAINER=1 .venv/bin/python "$upload_script" \
+    SQUADOPS_MAINTAINER=1 LANGFUSE_PUBLIC_KEY="$LANGFUSE_PUBLIC_KEY" \
+        LANGFUSE_SECRET_KEY="$LANGFUSE_SECRET_KEY" .venv/bin/python "$upload_script" \
         --host "${LANGFUSE_INTERNAL_URL}" \
-        --public-key "${LANGFUSE_PUBLIC_KEY}" \
-        --secret-key "${LANGFUSE_SECRET_KEY}" \
         --environment "${environment}" || {
         warn "Prompt upload had errors — agents will fall back to filesystem"
         return 0
