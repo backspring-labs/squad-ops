@@ -9,11 +9,28 @@ import asyncio
 import json
 import os
 import shutil
+import tempfile
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from squadops.tasks.models import TaskResult
+
+
+@pytest.fixture(scope="session", autouse=True)
+def temporary_files_are_this_runs_own(tmp_path_factory):
+    """What the code under test writes to the temporary folder goes into this run's own.
+
+    The executor keeps each run's PRD in ``<temporary folder>/squadops/runs``. That folder belonged to
+    the first account that ran the suite on a host, so 154 tests failed for the second one
+    (2026-12-23). A program that a test starts reads ``TMPDIR``, and this process reads ``tempdir``.
+    """
+    own = str(tmp_path_factory.mktemp("tmp"))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TMPDIR", own)
+        patch.setattr(tempfile, "tempdir", own)
+        yield
+
 
 # =============================================================================
 # SIP-0094 reply-router test double (shared by all executor tests)
