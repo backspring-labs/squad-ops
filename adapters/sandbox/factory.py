@@ -24,6 +24,18 @@ from squadops.sandbox.service import SandboxService
 from squadops.sandbox.workspace import WorkspaceStore
 
 
+def _closed_to_other_accounts(root: Path) -> Path:
+    """The sandbox's folder, made if it isn't there, which the service's own account alone may enter.
+
+    It holds each cycle's source and, while a scenario is evaluated, whatever the scenario's steps
+    make the application save. Any account on the host could read both (#3757, SIP-0102 §11l). A
+    folder made before this is closed at the service's next start. Docker's daemon mounts what is
+    inside it into the containers, so a build or an application sees no difference."""
+    root.mkdir(parents=True, exist_ok=True)
+    root.chmod(0o700)
+    return root
+
+
 def create_sandbox_service(config: SandboxConfig) -> SandboxService:
     """Build the service core for the configured provider.
 
@@ -33,7 +45,7 @@ def create_sandbox_service(config: SandboxConfig) -> SandboxService:
     rides every result as evidence), with the contract's identity stamped on
     every result (§7 item 4).
     """
-    root = Path(config.workspace_root)
+    root = _closed_to_other_accounts(Path(config.workspace_root))
     store = WorkspaceStore(root)
     journal = OperationEvidenceJournal(root)
     if config.provider == "noop":
