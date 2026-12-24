@@ -360,6 +360,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   longer lifts the pause, leaves the proposal at a gate that takes no ruling, or starts a second launch.
 - **A Campaign's resume that is sent again after its answer was lost replays** (#3826, SIP-0109 §24fr). It answered that its
   key conflicts, though the first one had been applied. It now answers with the first one's row and `replayed: true`.
+- **A cycle the runtime takes up after a restart goes on as it would have** (#3828, SIP-0109 §24fs). A run's verification
+  is written before its status, so a completed run is never read without it. A run that ended just before the runtime
+  stopped, in any way, is heard by its Campaign and never run again. A proposal or a plan being revised keeps the
+  reviewer's note, the refusals and the version it revises.
 - **A Campaign whose run would pause goes on, and tells a person when it can't** (#3809, SIP-0109 §24fn). A task whose prompt
   doesn't fit the model's window, or an agent committed to a duty, paused the run for a person to resume. A Campaign never
   heard of it, and waited for good. Its run now ends `infrastructure_failed`, so the Campaign starts the cycle again

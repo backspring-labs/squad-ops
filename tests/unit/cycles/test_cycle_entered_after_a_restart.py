@@ -292,12 +292,15 @@ async def test_a_run_entered_after_a_restart_is_handed_what_the_loop_had_handed_
     ],
     ids=["a-returned-proposal", "a-returned-plan", "a-refused-plan"],
 )
-async def test_a_superseded_run_with_no_successor_is_given_it(
-    box, workload, gate, decision, decided_by, handed
+@pytest.mark.parametrize("superseded", [True, False], ids=["superseded", "decided-alone"])
+async def test_a_run_returned_or_refused_is_given_its_one_successor(
+    box, workload, gate, decision, decided_by, handed, superseded
 ):
-    """The process died after the run was superseded and before its revision's run was created.
-    Bug caught: no run left that anything would start, so the campaign waits for good; or the
-    superseded run read as one a person cancelled, which would end the cycle."""
+    """The process died after the decision, or after the run was superseded for it, and before its
+    revision's run was created. Bugs caught: no run left that anything would start, so the campaign
+    waits for good; the superseded run read as one a person cancelled, which would end the cycle; a
+    run given a second version while the first still holds its place; or a refused plan read as a
+    person's rejection, with no re-roll."""
     registry = box.registry
     await _cycle_of(registry, INCREMENT)
     run = await _run_left(registry, 1, workload, RunStatus.RUNNING, RunStatus.COMPLETED)
@@ -305,7 +308,8 @@ async def test_a_superseded_run_with_no_successor_is_given_it(
     await registry.record_gate_decision(
         run.run_id, GateDecision(gate, decision, decided_by, T0, "say why")
     )
-    await registry.supersede_run(run.run_id)
+    if superseded:
+        await registry.supersede_run(run.run_id)
     ran: list[tuple[str, dict]] = []
 
     async def run_it(cycle_id, run_id, profile_id=None, *, forwarding_overrides=None):
@@ -316,10 +320,44 @@ async def test_a_superseded_run_with_no_successor_is_given_it(
     await box.executor(run_it).execute_cycle("cyc_1", run.run_id, reentry=True)
 
     [first, revision] = await registry.list_runs("cyc_1")
+    assert first.status == "cancelled"
     assert (revision.workload_type, revision.run_number) == (workload, 2)
     [(entered, overrides)] = ran
     assert entered == revision.run_id
-    assert handed(overrides) == "say why"
+    if decided_by == PLAN_VALIDATION_DECIDER and not superseded:
+        assert "parse" in handed(overrides)  # the plan is judged again, and refused again
+    else:
+        assert handed(overrides) == "say why"
+
+
+@pytest.mark.parametrize(
+    ("decision", "decided_by", "stopped_because"),
+    [
+        (GateDecisionValue.REJECTED, PLAN_VALIDATION_DECIDER, "plan_rejected"),
+        (GateDecisionValue.RETURNED_FOR_REVISION, "human:reviewer", "revision_unavailable"),
+    ],
+    ids=["refused-plans", "returned-plans"],
+)
+async def test_a_plans_budget_goes_on_after_a_restart(box, decision, decided_by, stopped_because):
+    """One re-roll and one revision are allowed, and the first plan spent it. The runtime starts
+    again as the second plan's run completes with the same answer. Bug caught: a budget that starts
+    again with each restart, so a plan is written over and over."""
+    registry = box.registry
+    await _cycle_of(registry, INCREMENT, framing_max_rerolls=1, manifest_max_attempts=1)
+    for number in (1, 2):
+        run = await _run_left(registry, number, "framing", RunStatus.RUNNING, RunStatus.COMPLETED)
+        if decided_by == PLAN_VALIDATION_DECIDER:
+            await box.stores(run.run_id, "framing")
+        await registry.record_gate_decision(
+            run.run_id, GateDecision(PLAN_GATE, decision, decided_by, T0, "again")
+        )
+        if number == 1:
+            await registry.supersede_run(run.run_id)
+
+    await box.executor().execute_cycle("cyc_1", run.run_id, reentry=True)
+
+    assert len(await registry.list_runs("cyc_1")) == 2
+    assert (await registry.get_cycle_end("cyc_1")).stopped_because == stopped_because
 
 
 async def test_a_run_rejected_by_a_person_is_not_read_as_superseded(box):
