@@ -1634,3 +1634,60 @@ proposal's three attempts in 37 s, and the corrected one answers at 52 s. A ques
 long it waited.
 
 **Who ruled.** The Spark lane, as a fix inside §5.4's intent. It is recorded here for the owner, as §9p was.
+
+### 9zb. A cycle's call waits while its model server is away (2026-12-24, §5.2, §5.4; #3799; the Spark lane's fix, found by asking of the model server what #3795 asked of Postgres)
+
+**What was wrong.** A server that restarts is away for some seconds. A cycle's call made in that time failed at once, and
+the executor's retry and the correction's analysis and decision failed the same way. A decision step that fails reads as
+"abort", so **a server away for one second ended the run within a tenth of a second**, on record as "Correction protocol
+decided to abort", terminal kind `other`. Nobody had decided anything, and a Campaign counts that ending against the work.
+The adapters named the failure (`LLMConnectionError`), and no code that runs a task read the name.
+
+**What it does now.** `_llm_call` is the one path a cycle's calls take, and it asks through
+`squadops.llm.server_absence`:
+- **Nothing answers at the server's address** (`LLMUnreachableError`): the server never had the call. It is made again
+  every 5 s until the server answers.
+- **The server went away with the call in hand** (`LLMCallCutError`): the connection was lost, or the stream ended with
+  neither `[DONE]` nor an `error` frame. The call is made again, **once**. A prompt that brings its server down would do
+  so each time.
+- **A server still away after 15 minutes** (`LLMServerAwayError`): the task fails with the absence as its
+  `infrastructure_block`, §5.2's evidence of a call the infrastructure refused, and the run ends
+  `infrastructure_failed`, classified `model_server_away`. A Campaign starts an increment's or a repair's cycle again and
+  counts nothing against the work, and a person resumes the run from its checkpoint, or starts it again when its first task
+  is the one that failed, since it has no checkpoint. §5.2's overflow pauses its run, and this doesn't: a paused run leaves
+  a Campaign waiting with nobody told. **A Campaign's calibration cycle is the exception:** any ending but accepted ends its
+  Campaign, an infrastructure ending among them (SIP-0109 §10, row 2). That order is SIP-0109's, and stays as it was.
+
+Fifteen minutes is half of the time a task has on the deploy, so the call says that it gave up before its task's time
+runs out, which would read as a slow model's (#995). A task waits out one absence: its later calls ask once, and its end
+is on record with the wait of the first. A replay (SIP-0110 §5av) runs the same handlers, so its authorings wait too. One
+whose server stayed away ends the replay as failed, naming the server, and is never recorded as that arm's authoring.
+
+**§5.4's release of an abandoned request** changes in one point: a server that isn't there holds none. The next call was
+held for 30 s and then refused as "state unknown", or, by accident, got through when the server was back by then.
+
+**All four adapters** raise both names, so the wait is the port's and not TensorFold's.
+
+**What it doesn't change.** An `error` frame, a refused key, a silent server's timeout and an overflow are the call's own
+failures, as before. A person's chat turn is told at once. A run's start waits by its own rule (SIP-0109 §24l). A task's
+usage counts a wait as one failed call, however often the server was asked in it (SIP-0108 §4.1). A cycle whose tasks run
+in parallel, which no shipped profile declares, waits too, but one that gives up ends its run as `other`.
+
+**The evidence.** The real executor, handlers and adapter, against a stand-in server in a process of its own that was
+killed and started again:
+
+| The server was killed | Away | Before | Now |
+|---|---|---|---|
+| between two calls | 1 s | failed in 0.06 s | completed |
+| between two calls | 16 s | failed in 0.07 s, 2 of 2 | completed |
+| in the middle of a call | 0 and 16 s | completed, an attempt lost | completed, none lost |
+| in the middle of a call | 45 s | failed after 30 s | completed |
+| in the middle of a call, and of the call asked again | 3 s each | not tried | completed, one attempt lost |
+| between two calls, in the middle of one, or in a correction, with the wait's bound set to 12 s | 90 s | not tried | `infrastructure_failed` after 15 s |
+
+*No live occurrence is known:* no stored run on the deploy names a lost model server. On the boot of 2026-12-06 its server
+answered 19 s after its container started.
+
+**Who ruled.** The Spark lane, as a fix inside §5.2's intent, that a deploy's fault is never blamed on the work product.
+The MacBook lane read it before its merge, and found the replay, the overwritten wait and the calibration exception. It is
+recorded here for the owner, as §9p was.

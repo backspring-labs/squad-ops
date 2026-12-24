@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from adapters.noop.ports import NoOpFailurePatternRecall, NoOpProposalEvidence
+from squadops.cycles.failure_attribution import TerminalKind
 from squadops.cycles.models import (
     AgentProfileEntry,
     Cycle,
@@ -1126,6 +1127,59 @@ class TestPulseRepairLoop:
         # 2 plan tasks (strat + dev) + 4 repair × 2 attempts = 10 publishes
         # (milestone fires after dev, before qa/data/lead)
         assert mock_queue.publish.call_count == 10
+
+    async def test_a_repair_whose_model_server_stayed_away_ends_the_run_as_infrastructure(
+        self, mock_registry, mock_vault, mock_queue, mock_squad_profile
+    ):
+        """#3799. Bug caught: the rest of the repairs sent to the same absent server, and the run
+        ended on the suites they never mended."""
+        cycle = _cycle_with_pulse_checks(
+            [
+                {
+                    "suite_id": "post_dev_check",
+                    "boundary_id": "post_dev",
+                    "after_task_types": ["development"],
+                    "binding_mode": "milestone",
+                    "checks": [{"check_type": "file_exists", "target": "output.md"}],
+                }
+            ]
+        )
+        executor = self._make_executor_with_pulse(
+            mock_registry, mock_vault, mock_queue, mock_squad_profile, cycle
+        )
+        reply = mock_queue.reply_router.responder
+
+        def away_from_the_third_task(env):
+            if mock_queue.publish.call_count < 3:
+                return reply(env)
+            return TaskResult(
+                task_id=env["task_id"],
+                status="FAILED",
+                error="away",
+                outputs={
+                    "infrastructure_block": {"reason": "model_server_away", "message": "away"}
+                },
+            )
+
+        mock_queue.reply_router.responder = away_from_the_third_task
+        from squadops.cycles.pulse_models import PulseVerificationRecord
+
+        failed = PulseVerificationRecord(
+            suite_id="post_dev_check",
+            boundary_id="post_dev",
+            cadence_interval_id=1,
+            run_id="run_001",
+            suite_outcome=SuiteOutcome.FAIL,
+        )
+        with patch(
+            "squadops.execution.pulse_boundary_runner.run_pulse_verification",
+            return_value=[failed],
+        ):
+            await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        assert mock_queue.publish.call_count == 3
+        _, summary = mock_registry.record_run_loop_summary.await_args.args
+        assert summary.terminal.kind == TerminalKind.INFRASTRUCTURE_FAILED
 
     async def test_exhausted_error_message_contains_verification_exhausted(
         self,

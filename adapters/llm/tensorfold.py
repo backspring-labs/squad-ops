@@ -48,11 +48,13 @@ import httpx
 
 from adapters.llm.first_token import FirstToken
 from squadops.llm.exceptions import (
+    LLMCallCutError,
     LLMConnectionError,
     LLMContextOverflowError,
     LLMError,
     LLMModelNotFoundError,
     LLMTimeoutError,
+    LLMUnreachableError,
 )
 from squadops.llm.model_registry import get_model_spec
 from squadops.llm.models import (
@@ -134,7 +136,7 @@ class TensorFoldUnauthorizedError(LLMConnectionError):
     """The server refused the key (401): an error that names the key setting (§5.5)."""
 
 
-class TensorFoldUnreachableError(LLMConnectionError):
+class TensorFoldUnreachableError(LLMUnreachableError):
     """Nothing answered at the server's address."""
 
 
@@ -146,6 +148,12 @@ class TensorFoldStreamError(LLMConnectionError):
     def __init__(self, message: str, partial: dict[str, str]):
         super().__init__(message)
         self.partial = partial
+
+
+class TensorFoldStreamCutError(TensorFoldStreamError, LLMCallCutError):
+    """A stream that ended with neither ``[DONE]`` nor an ``error`` frame. The server closes each
+    stream it answers, so its end carries no error of its own, whether it finished or its process
+    did (#3799)."""
 
 
 def _overflow(message: str) -> LLMContextOverflowError:
@@ -174,10 +182,10 @@ class _Reply:
     def has_a_token(self) -> bool:
         return self.first_token.seconds is not None
 
-    def fail(self, message: str) -> TensorFoldStreamError:
-        return TensorFoldStreamError(
-            f"TensorFold stream for '{self.model}': {message}", self.partial()
-        )
+    def fail(
+        self, message: str, kind: type[TensorFoldStreamError] = TensorFoldStreamError
+    ) -> TensorFoldStreamError:
+        return kind(f"TensorFold stream for '{self.model}': {message}", self.partial())
 
     def read(self, frame: dict[str, Any]) -> list[str]:
         """Take one frame; return the content it adds. An ``error`` frame raises."""
@@ -402,6 +410,8 @@ class TensorFoldAdapter(LLMPort):
             return TensorFoldUnreachableError(
                 f"Failed to connect to TensorFold at {self._base_url}"
             )
+        if isinstance(exc, (httpx.NetworkError, httpx.RemoteProtocolError)):
+            return LLMCallCutError(f"TensorFold {operation} was cut: {exc}")
         return LLMConnectionError(f"TensorFold {operation} failed: {exc}")
 
     async def _asked(self, method: str, path: str, operation: str, **sent: Any) -> httpx.Response:
@@ -469,6 +479,11 @@ class TensorFoldAdapter(LLMPort):
             try:
                 running, waiting = await self._gauges()
                 seen = running + waiting
+            except TensorFoldUnreachableError:
+                # #3799: no server, so nothing runs that was sent to one. The next to answer is
+                # another process, whose count another client's requests may be all of.
+                self._unreleased = None
+                raise
             except LLMError:
                 seen = None
             if seen is not None and (seen <= allowed or (peak is not None and seen < peak)):
@@ -545,7 +560,7 @@ class TensorFoldAdapter(LLMPort):
                         except json.JSONDecodeError:
                             raise reply.fail(f"a frame that is not JSON: {body[:120]!r}") from None
                         yield frame
-            raise reply.fail("the stream ended before [DONE]")
+            raise reply.fail("the stream ended before [DONE]", TensorFoldStreamCutError)
         except httpx.HTTPError as e:
             raise self._translate(e, "chat", self._inactivity) from e
         finally:

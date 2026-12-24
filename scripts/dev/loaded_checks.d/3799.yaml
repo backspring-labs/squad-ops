@@ -1,0 +1,38 @@
+# #3799: a cycle's model call waits while its server is away, and a run whose server stays away ends
+# as an infrastructure failure.
+checks:
+  - id: "3799-a-cycles-call-waits-for-its-server"
+    what: "a cycle's call to an absent model server is made again until it answers, and one cut off is asked again once"
+    container: squadops-neo
+    code: |
+      import asyncio, logging
+      from unittest.mock import MagicMock
+      from squadops.capabilities.handlers.context import ExecutionContext
+      from squadops.capabilities.handlers.cycle.base import _CycleTaskHandler
+      from squadops.llm import server_absence
+      from squadops.llm.exceptions import LLMCallCutError, LLMUnreachableError
+      logging.disable(logging.CRITICAL)
+      server_absence.ASK_AGAIN_SECONDS = 0
+      meets = [LLMUnreachableError("away"), LLMUnreachableError("away"), LLMCallCutError("cut"), "the answer"]
+      class Llm:
+          async def chat_stream_with_usage(self, messages):
+              met = meets.pop(0)
+              if isinstance(met, Exception):
+                  raise met
+              return met
+      context = ExecutionContext.create(agent_id="a", role_id="dev", task_id="t", cycle_id="c", ports=MagicMock(llm=Llm()))
+      answer, _ = asyncio.run(_CycleTaskHandler._answer(context, [], {}, label="t", self_eval_pass=False))
+      print(answer, context.llm_usage.totals.failed_calls)
+    expect: "the answer 2"
+  - id: "3799-a-server-that-stayed-away-ends-the-run"
+    what: "a task whose model server stayed away ends its run as an infrastructure failure"
+    container: squadops-runtime-api
+    code: |
+      from squadops.execution.execution_errors import _ExecutionError, end_the_run_if_its_model_server_stayed_away
+      from squadops.tasks.models import TaskResult
+      away = {"infrastructure_block": {"reason": "model_server_away", "message": "away"}}
+      try:
+          end_the_run_if_its_model_server_stayed_away(TaskResult(task_id="t", status="FAILED", outputs=away), "x")
+      except _ExecutionError as e:
+          print(e.terminal.kind)
+    expect: "infrastructure_failed"

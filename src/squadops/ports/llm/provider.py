@@ -129,7 +129,10 @@ class LLMPort(ABC):
             Assistant's response message
 
         Raises:
-            LLMConnectionError: Failed to connect to provider
+            LLMUnreachableError: Nothing answers at the provider's address: it never had the call
+            LLMCallCutError: The provider went away with the call in hand, where the adapter can
+                tell. A cycle's call waits out the first and is made again after the second (#3799)
+            LLMConnectionError: Any other failure of the connection
             LLMTimeoutError: Request timed out
         """
         ...
