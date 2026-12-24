@@ -42,6 +42,7 @@ from squadops.capabilities.handlers.context import ExecutionContext
 from squadops.capabilities.models import TaskContract
 from squadops.capabilities.operation_supply import OperationSupplyError, tool_request
 from squadops.capabilities.skillsets import packaged_skillsets
+from squadops.comms.task_replay import INTERRUPTED_OUTPUT
 from squadops.cycles.task_outcome import TaskOutcome
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.remote_execution.models import (
@@ -245,7 +246,13 @@ class QARunRemoteOperationHandler(CapabilityHandler):
         ]
         error = "; ".join(f"{row['check']}: {row['reason']}" for row in failed) if failed else None
         return self._finish(
-            inputs, started, summary=summary, checks=checks, artifacts=artifacts, error=error
+            inputs,
+            started,
+            summary=summary,
+            checks=checks,
+            artifacts=artifacts,
+            error=error,
+            interrupted=result.status is OperationStatus.INTERRUPTED,
         )
 
     def _finish(
@@ -257,8 +264,11 @@ class QARunRemoteOperationHandler(CapabilityHandler):
         checks: list[dict[str, Any]] | None = None,
         artifacts: list[dict[str, Any]] | None = None,
         error: str | None = None,
+        interrupted: bool = False,
     ) -> HandlerResult:
         outputs: dict[str, Any] = {"summary": summary or f"[qa] {error}", "role": "qa"}
+        if interrupted:
+            outputs[INTERRUPTED_OUTPUT] = True
         if checks is not None:
             outputs["validation_result"] = {"checks": checks}
         if error is not None:

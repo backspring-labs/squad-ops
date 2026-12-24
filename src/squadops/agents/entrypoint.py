@@ -1300,7 +1300,7 @@ class AgentRunner:
             }
             reply = json.dumps(response)
             await self._queue.publish(reply_queue, reply)
-            self._finished_tasks.record(envelope.task_id, reply, boot)
+            self._finished_tasks.record(envelope.task_id, reply, boot, result.outputs)
         else:
             logger.warning(
                 "No reply_queue in metadata, result dropped",

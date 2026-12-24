@@ -8,7 +8,9 @@ without bound, when a reply can carry whole files.
 
 from __future__ import annotations
 
-from squadops.comms.task_replay import FinishedTasks
+import pytest
+
+from squadops.comms.task_replay import INTERRUPTED_OUTPUT, FinishedTasks
 
 
 def test_a_restarted_runtime_is_answered_and_each_runtimes_retry_runs_fresh():
@@ -40,3 +42,17 @@ def test_only_the_last_few_finished_tasks_are_kept():
 
     assert finished.replay_for("task-a", "boot-b") is None
     assert finished.replay_for("task-c", "boot-b") == "reply-task-c"
+
+
+@pytest.mark.parametrize("earlier", [None, "reply-0"], ids=["first-send", "after-an-earlier-reply"])
+def test_an_interruption_answers_nobody_who_asks_again(earlier):
+    """SIP-0117 R5.66 (#3829). Bugs caught: a restarted runtime answered with the interruption its
+    own restart caused, so the task never runs; or with the reply an earlier send of it had, which
+    the runtime before had read and asked again over."""
+    finished = FinishedTasks()
+    if earlier is not None:
+        finished.record("task-x", earlier, "boot-0")
+
+    finished.record("task-x", "interrupted", "boot-a", {INTERRUPTED_OUTPUT: True})
+
+    assert finished.replay_for("task-x", "boot-b") is None

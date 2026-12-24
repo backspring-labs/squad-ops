@@ -763,3 +763,73 @@ class TestTheReplyNamesItsSend:
         from squadops.agents.entrypoint import _reply_metadata
 
         assert _reply_metadata("c1", metadata) == {"correlation_id": "c1"}
+
+
+class TestARestartedRuntimeAsksAgain:
+    """#1929 and SIP-0117 R5.66 (#3829), entered at ``_process_comms_message``, where the queue
+    hands a dispatch over: the same task from one runtime boot, then from the next."""
+
+    @staticmethod
+    def _dispatch(boot: str, send: str) -> QueueMessage:
+        metadata = {"reply_queue": "q", "dispatch_id": send, "dispatch_boot": boot}
+        payload = {
+            "task_id": "run_1-play",
+            "task_type": "qa.run_remote_operation",
+            "agent_id": "eve",
+            "cycle_id": "cyc_1",
+            "pulse_id": "p",
+            "project_id": "group_run",
+            "correlation_id": "c",
+            "causation_id": "c",
+            "trace_id": "t",
+            "span_id": "s",
+            "timeout": 60.0,
+            "metadata": metadata,
+        }
+        body = {"action": "comms.task", "metadata": metadata, "payload": payload}
+        return QueueMessage(
+            message_id=send,
+            queue_name="eve_comms",
+            payload=json.dumps(body),
+            receipt_handle=send,
+            attributes={"redelivered": False},
+        )
+
+    @pytest.mark.parametrize(
+        ("first", "answers"),
+        [
+            ({"summary": "the play was cut off", "interrupted": True}, ["cut off", "2 passed"]),
+            ({"summary": "the play: 1 passed"}, ["1 passed", "1 passed"]),
+        ],
+        ids=["interrupted", "finished"],
+    )
+    async def test_an_interrupted_task_runs_again_and_a_finished_one_is_answered(
+        self, first, answers
+    ):
+        """Bugs caught: the interruption that the restart caused given back as the play's answer,
+        so the candidate reads unverified and a repair is spent on it; or a finished play run a
+        second time."""
+        from squadops.agents.entrypoint import AgentRunner
+
+        with patch.object(AgentRunner, "__init__", lambda self, *a, **kw: None):
+            runner = AgentRunner.__new__(AgentRunner)
+        runner.agent_id, runner.role = "eve", "qa"
+        runner._queue = AsyncMock()
+        runner._task_attempts = _Attempts()
+        runner._delivery = CommsDeliveryConfig(max_attempts=3)
+        outputs = iter([first, {"summary": "the play: 2 passed"}])
+
+        async def submit_task(envelope, timeout_seconds=None):
+            return TaskResult(task_id=envelope.task_id, status="SUCCEEDED", outputs=next(outputs))
+
+        runner.system = MagicMock()
+        runner.system.ports.llm_observability = None
+        runner.system.orchestrator.submit_task = submit_task
+
+        await runner._process_comms_message(self._dispatch("boot-a", "send-1"))
+        await runner._process_comms_message(self._dispatch("boot-b", "send-2"))
+
+        replies = [json.loads(c.args[1]) for c in runner._queue.publish.await_args_list]
+        assert [r["metadata"]["dispatch_id"] for r in replies] == ["send-1", "send-2"]
+        said = [r["payload"]["outputs"]["summary"] for r in replies]
+        assert all(s.endswith(a) for s, a in zip(said, answers, strict=True)), said

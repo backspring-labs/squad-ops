@@ -23,6 +23,7 @@ from squadops.capabilities.handlers.cycle.run_remote_operation import (
     QARunRemoteOperationHandler,
 )
 from squadops.capabilities.skillsets import Skillset, SkillsetCapability, ToolRequest
+from squadops.comms.task_replay import INTERRUPTED_OUTPUT
 from squadops.cycles.verification_integrity import RunVerdict, aggregate_verification
 from squadops.cycles.verification_normalize import has_blocking_failure, normalize_task_checks
 from squadops.orchestration.handler_executor import HandlerExecutor
@@ -443,6 +444,8 @@ async def test_an_operation_that_did_not_run_or_was_interrupted_verifies_nothing
         "the worker's editor was closed",
     )
     assert document["assertions"] == []
+    # R5.66: only an interruption is asked for again by a runtime that restarted meanwhile.
+    assert result.outputs.get(INTERRUPTED_OUTPUT, False) is (status is OperationStatus.INTERRUPTED)
 
 
 async def test_an_agent_with_no_port_bound_reports_the_operation_as_not_executed(held):
