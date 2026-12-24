@@ -75,8 +75,9 @@ class LuneStudio:
             check=False,
         )
         if ran.returncode != 0:
-            # As ``execute_luau`` reports a program that raised: its error, and no answer.
-            raise StudioToolError(f"the {name} program raised: {ran.stderr.strip()[-400:]}")
+            # As ``execute_luau`` reports a program that raised: its error, and no answer. The reason
+            # comes first, and the stack under it names this checkout's files, however long.
+            raise StudioToolError(f"the {name} program raised: {ran.stderr.strip()[:400]}")
         if self.between_calls is not None:
             self.between_calls(name, datamodel)
         return json.loads(ran.stdout)
