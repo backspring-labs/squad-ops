@@ -569,6 +569,199 @@ class TestNativeSubscribe:
         assert adapter._resubscribe_total == 0
 
 
+class TestACancelledErrorThatIsTheClients:
+    """#3787: the client library ends a pending call with ``CancelledError`` too, when it gives up a
+    connection on which the broker has sent nothing for minutes.
+
+    Bugs caught: taken for the task's own cancellation, one from an agent's reply ended the agent's
+    subscription for good, while the broker went on counting a consumer; and one from the runtime's
+    dispatch left the run ``running`` with nobody on it."""
+
+    async def test_a_publish_it_ends_is_tried_again(self, monkeypatch) -> None:
+        monkeypatch.setattr(rabbitmq_mod, "_PUBLISH_RETRY_BACKOFF", 0)
+        adapter, ch, _ = TestPublishRetry._publish_adapter([asyncio.CancelledError(), None])
+
+        await adapter.publish("work", "{}")
+
+        assert ch.default_exchange.publish.await_count == 2
+        adapter.invalidate_queue.assert_awaited_once_with("work")
+
+    async def test_a_publish_it_always_ends_is_a_queue_error_that_names_it(
+        self, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(rabbitmq_mod, "_PUBLISH_RETRY_BACKOFF", 0)
+        adapter, _, _ = TestPublishRetry._publish_adapter(asyncio.CancelledError())
+
+        with pytest.raises(QueueError, match="Failed to publish message: CancelledError"):
+            await adapter.publish("work", "{}")
+
+    async def test_a_queue_it_leaves_undeclared_is_a_queue_error(self) -> None:
+        """The runtime declares an agent's reply queue at its first dispatch, and an agent its own
+        as it starts."""
+        ch = MagicMock(is_closed=False)
+        ch.declare_queue = AsyncMock(side_effect=asyncio.CancelledError())
+
+        with pytest.raises(QueueError, match="neo_replies: CancelledError"):
+            await _make_adapter_with_channel(ch).ensure_queue("neo_replies")
+
+    @pytest.mark.parametrize("call", ["publish", "ensure_queue", "has_consumer"])
+    async def test_our_own_cancellation_still_ends_the_call_at_once(self, call) -> None:
+        """Bug caught: an agent told to stop, or a run told to end, that tries the call again."""
+        asked = asyncio.Event()
+
+        async def _hangs(*_args, **_kwargs):
+            asked.set()
+            await asyncio.sleep(3600)
+
+        ch = MagicMock(is_closed=False)
+        ch.declare_queue = AsyncMock(side_effect=_hangs)
+        adapter = _make_adapter_with_channel(ch)
+        broker = adapter._connection.transport.connection
+        broker.is_closed, broker.channel = False, AsyncMock(side_effect=_hangs)
+        args = ("work", "{}") if call == "publish" else ("work",)
+        calling = asyncio.create_task(getattr(adapter, call)(*args))
+        await asked.wait()
+        calling.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await calling
+        assert ch.declare_queue.await_count + broker.channel.await_count == 1
+
+    @pytest.mark.parametrize(
+        ("policy", "settled"),
+        [(AckPolicy.REDELIVER_ON_FAILURE, (False, True)), (AckPolicy.ACK_ALWAYS, (True, False))],
+        ids=["handed back", "acked"],
+    )
+    async def test_a_subscription_outlives_the_callback_it_ended(self, policy, settled) -> None:
+        """The delivery is settled as after any other failure of its callback."""
+        first, second = _FakeIncoming(1, "the reply"), _FakeIncoming(2, "the next task")
+        adapter = _subscribe_adapter([_FakeIterator([first, second])])
+        taken = asyncio.Event()
+
+        async def on_message(m):
+            if m.message_id == "1":
+                raise asyncio.CancelledError
+            taken.set()
+
+        handle = await adapter.subscribe("neo_comms", on_message=on_message, ack_policy=policy)
+        await asyncio.wait_for(taken.wait(), timeout=2.0)
+
+        assert handle.active is True
+        assert (first.acked, first.requeued) == settled
+        await handle.cancel()
+
+    @pytest.mark.parametrize("settle", ["ack", "nack"])
+    async def test_a_subscription_outlives_the_settlement_it_ended(self, settle) -> None:
+        first, second = _FakeIncoming(1, "a task"), _FakeIncoming(2, "the next task")
+        setattr(first, settle, AsyncMock(side_effect=asyncio.CancelledError()))
+        adapter = _subscribe_adapter([_FakeIterator([first, second])])
+        taken = asyncio.Event()
+
+        async def on_message(m):
+            if m.message_id == "2":
+                taken.set()
+            elif settle == "nack":
+                raise RuntimeError("the task's handler failed")
+
+        handle = await adapter.subscribe(
+            "neo_comms", on_message=on_message, ack_policy=AckPolicy.REDELIVER_ON_FAILURE
+        )
+        await asyncio.wait_for(taken.wait(), timeout=2.0)
+
+        assert handle.active is True
+        await handle.cancel()
+
+    async def test_a_subscription_whose_wait_it_ended_is_opened_again(self, monkeypatch) -> None:
+        monkeypatch.setattr(rabbitmq_mod, "_SUBSCRIBE_RECONNECT_BACKOFF", 0)
+        given_up = _FakeIterator([], raise_exc=asyncio.CancelledError())
+        adapter = _subscribe_adapter([given_up, _FakeIterator([_FakeIncoming(1, "a task")])])
+        taken = asyncio.Event()
+
+        handle = await adapter.subscribe(
+            "neo_comms", on_message=lambda m: taken.set(), ack_policy=AckPolicy.ACK_ALWAYS
+        )
+        await asyncio.wait_for(taken.wait(), timeout=2.0)
+
+        assert adapter._resubscribe_total == 1
+        await handle.cancel()
+
+    async def test_a_subscription_cancelled_during_a_callback_ends_and_settles_nothing(
+        self,
+    ) -> None:
+        """Our own cancellation: the delivery stays the broker's, which gives it out again."""
+        message = _FakeIncoming(1, "a task")
+        adapter = _subscribe_adapter([_FakeIterator([message])])
+        working = asyncio.Event()
+
+        async def on_message(m):
+            working.set()
+            await asyncio.sleep(3600)
+
+        handle = await adapter.subscribe(
+            "neo_comms", on_message=on_message, ack_policy=AckPolicy.REDELIVER_ON_FAILURE
+        )
+        await working.wait()
+        await asyncio.wait_for(handle.cancel(), timeout=2.0)
+
+        assert handle.active is False
+        assert (message.acked, message.requeued) == (False, False)
+
+
+class TestWhetherAQueueHasAConsumer:
+    """#3786: an agent asks this of its own queue at every heartbeat, on a channel of its own. The
+    broker's answers are the integration tests'; these are the ways it can't be asked."""
+
+    @staticmethod
+    def _asking(**channel) -> tuple[RabbitMQAdapter, MagicMock]:
+        adapter = _make_adapter_with_channel(MagicMock(is_closed=False))
+        asked = MagicMock(queue_declare=AsyncMock(**channel), close=AsyncMock())
+        broker = adapter._connection.transport.connection
+        broker.is_closed, broker.channel = False, AsyncMock(return_value=asked)
+        return adapter, asked
+
+    async def test_the_queue_is_asked_for_under_its_namespace_and_never_declared(self) -> None:
+        adapter, asked = self._asking(return_value=MagicMock(consumer_count=1))
+        adapter.namespace = "comms.one"
+
+        assert await adapter.has_consumer("neo_comms") is True
+
+        question = asked.queue_declare.await_args
+        assert question.args == ("comms.one.neo_comms",)
+        assert question.kwargs["passive"] is True
+        asked.close.assert_awaited_once()
+
+    @pytest.mark.parametrize(
+        "fault",
+        [
+            RuntimeError("NOT_FOUND - no queue 'neo_comms' in vhost '/'"),
+            TimeoutError(),
+            asyncio.CancelledError(),
+        ],
+        ids=["no such queue", "a broker that hangs", "a connection given up"],
+    )
+    async def test_a_question_that_fails_says_no_and_closes_its_channel(self, fault) -> None:
+        """Bug caught: a heartbeat loop ended, or held up, by the broker it asks."""
+        adapter, asked = self._asking(side_effect=fault)
+
+        assert await adapter.has_consumer("neo_comms") is False
+        asked.close.assert_awaited_once()
+
+    @pytest.mark.parametrize("state", ["never connected", "reconnecting", "closed"])
+    async def test_without_a_connection_nothing_is_asked(self, state) -> None:
+        """Bug caught: a robust connection isn't ``closed`` while its reconnects are refused, so
+        its own word said that all was well."""
+        adapter, asked = self._asking(return_value=MagicMock(consumer_count=1))
+        if state == "never connected":
+            adapter._connection = None
+        elif state == "reconnecting":
+            adapter._connection.transport = None
+        else:
+            adapter._connection.transport.connection.is_closed = True
+
+        assert await adapter.has_consumer("neo_comms") is False
+        asked.queue_declare.assert_not_awaited()
+
+
 class TestTheRedeliveredFlagReachesTheConsumer:
     """The dispatch guard (SIP §5.3a, #1626) reads `attributes["redelivered"]`. Its unit
     tests construct that key directly, which proves the guard and NOT the wiring — the

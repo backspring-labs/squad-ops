@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from squadops.agents import readiness
 from squadops.comms.queue_message import QueueMessage
 from squadops.config.schema import CommsDeliveryConfig
 from squadops.ports.comms.queue import AckPolicy
@@ -222,6 +223,11 @@ class TestConsumeTasksPushConsumer:
     """`_consume_tasks` registers ONE persistent subscribe() consumer (#323),
     declares the reply queue first (SIP-0094 D9), and tears the consumer down
     on shutdown."""
+
+    @pytest.fixture(autouse=True)
+    def _own_mark(self, tmp_path, monkeypatch):
+        """The heartbeats start with the consuming (#3786), and they mark the container ready."""
+        monkeypatch.setattr(readiness, "READY_FILE", tmp_path / "ready")
 
     def _runner(self):
         from squadops.agents.entrypoint import AgentRunner

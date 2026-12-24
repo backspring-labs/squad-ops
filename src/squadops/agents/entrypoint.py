@@ -318,12 +318,6 @@ class AgentRunner:
                 },
             )
 
-            # Update lifecycle state to READY and send initial heartbeat
-            self._lifecycle_state = "READY"
-
-            # Start heartbeat task
-            self._heartbeat_task = asyncio.create_task(self._heartbeat_loop())
-
             # Start A2A messaging server if wired (SIP-0085 P2-RC3)
             if self.system and self.system.ports.messaging is not None:
                 await self.system.ports.messaging.start()
@@ -332,7 +326,7 @@ class AgentRunner:
                     extra={"agent_id": self.agent_id},
                 )
 
-            # Start consuming tasks
+            # Start consuming tasks, and with them the heartbeats
             await self._consume_tasks()
 
         except Exception as e:
@@ -739,6 +733,9 @@ class AgentRunner:
             on_message=self._process_control_message,
             ack_policy=AckPolicy.ACK_ALWAYS,
         )
+        # #3786: the agent reports itself from here on, where a task reaches it.
+        watch = readiness.QueueWatch(self._queue, subscription)  # type: ignore[arg-type]  # start() set it
+        self._heartbeat_task = asyncio.create_task(self._heartbeat_loop(watch))
 
         try:
             await self._shutdown_event.wait()
@@ -1281,10 +1278,10 @@ class AgentRunner:
         # ack lost) is answered as a duplicate, never run again.
         await self._mark_completed(envelope)
 
-    async def _heartbeat_loop(self) -> None:
+    async def _heartbeat_loop(self, watch: readiness.QueueWatch) -> None:
         """Send periodic heartbeats.
 
-        Reports agent status to the health dashboard.
+        Reports agent status to the health dashboard, ``watch``'s answer in it.
         """
 
         # Operational default (see the LOG_LEVEL note) — intentional tuning knob,
@@ -1292,9 +1289,12 @@ class AgentRunner:
         heartbeat_interval = readiness.heartbeat_interval_seconds()
 
         while not self._shutdown_event.is_set():
-            # #1691: the container's health check reads this mark. The loop starts only after
-            # the system bootstrapped, so an agent the #352 guard refused never marks itself.
-            readiness.mark()
+            # #1691: the container's health check reads the mark. #3786: an agent that takes no
+            # task makes none, and says BLOCKED, which its readers see as ``degraded``.
+            cut_off = await watch.cut_off()
+            self._lifecycle_state = "BLOCKED" if cut_off else "READY"
+            if not cut_off:
+                readiness.mark()
             try:
                 await self._send_heartbeat()
             except Exception as e:

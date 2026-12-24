@@ -1,0 +1,38 @@
+# #3786, #3787: an agent says whether it takes tasks, and a call the RabbitMQ client ends is no cancellation.
+checks:
+  - id: "3786-an-agent-asks-after-its-queue"
+    what: "the deploy's RabbitMQ counts the agent's consumer when the agent asks, and an agent whose queue had none for a minute is cut off"
+    container: squadops-neo
+    code: |
+      import asyncio
+      from types import SimpleNamespace
+      from adapters.comms.factory import create_queue_adapter
+      from squadops.agents import readiness
+      from squadops.bootstrap.secrets import secret_provider_for
+      from squadops.config.loader import load_config
+      async def main():
+          queue = create_queue_adapter(load_config(secret_provider_factory=secret_provider_for).comms)
+          await queue.ensure_queue("neo_replies")
+          watch = readiness.QueueWatch(queue, SimpleNamespace(active=True, queue_name="no_such_queue"))
+          at_first = await watch.cut_off()
+          watch._none_since -= readiness.CUT_OFF_AFTER_S
+          print(await queue.has_consumer("neo_comms"), at_first, await watch.cut_off())
+          await queue.close()
+      asyncio.run(main())
+    expect: "True False True"
+  - id: "3787-a-call-the-client-ends-is-tried-again"
+    what: "the runtime sends a task again when the RabbitMQ client ends the call with the connection, where it left the run running with nobody on it"
+    container: squadops-runtime-api
+    code: |
+      import asyncio
+      from unittest.mock import AsyncMock, MagicMock
+      from adapters.comms.rabbitmq import RabbitMQAdapter
+      async def main():
+          queue = RabbitMQAdapter(url="amqp://nowhere")
+          queue._ensure_connection, queue._get_queue = AsyncMock(), AsyncMock(return_value=MagicMock())
+          queue._channel = MagicMock()
+          sent = queue._channel.default_exchange.publish = AsyncMock(side_effect=[asyncio.CancelledError(), None])
+          await queue.publish("neo_comms", "{}")
+          print(sent.await_count)
+      asyncio.run(main())
+    expect: "2"

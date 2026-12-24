@@ -294,6 +294,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **An agent that takes no tasks says so** (#3786). One that RabbitMQ no longer let in kept its container `healthy` and read
+  `online`, so a cycle could send it tasks that nothing took. An agent now asks RabbitMQ at each heartbeat whether its
+  own queue has a consumer. After a minute without one, `GET /health/agents` reads it `degraded`, and its container
+  turns `unhealthy` a few minutes later. Its first heartbeat goes out once its queue is open, no longer before.
+- **An agent that sends its reply while RabbitMQ hangs still takes its next task** (#3787). After about three minutes of
+  silence the RabbitMQ client gives the connection up, and it ends the calls in flight the way a cancellation does. The
+  agent took it for one and stopped listening for good. In the same way, a run whose task was being sent stayed
+  `running` with nobody on it. Such a call now fails like any other: it is tried again, then reported.
 - **The held-out sweeps name a database that rests in a Docker volume nothing uses** (#3775). One held a copy of eight
   held-out plays, and the sweep would have said that every place was searched. It isn't searched, because Postgres stores
   a longer value compressed, so the sweep isn't clean until the volume is gone.

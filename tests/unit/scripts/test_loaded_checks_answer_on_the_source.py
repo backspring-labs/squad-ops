@@ -55,6 +55,8 @@ CONTAINER_ONLY = {
     "3642-runtime": "the deploy's Prefect and Redis, and the credentials its container is given",
     "3642-agent": "the deploy's Prefect and Redis, and the credentials its container is given",
     "3642-console-sessions": "the deploy's Redis, and the console's address of it",
+    "3786-an-agent-asks-after-its-queue": "the deploy's RabbitMQ, and the credential its container is "
+    "given",
 }
 
 #: Runs each row's code in its own namespace, printing ``{id: [returncode, last line]}``.

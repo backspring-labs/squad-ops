@@ -400,4 +400,25 @@ The Health Check service MUST return an array of agent status objects:
 
 *(None for this version.)*
 
+---
 
+# 13. Amendment: READY and BLOCKED turn on the agent's own queue (2026-12-24, §6.3, §6.4; #3786)
+
+**What was wrong.** An agent said `READY` from the end of its start until it stopped, whatever became of its queue. Tried with
+an agent's image and a real RabbitMQ:
+- An agent at work that RabbitMQ then refused took no task any more. Its heartbeats went on saying `READY`, and its
+  container `healthy`, for as long as they were read (two minutes, then four and a half).
+- An agent that started while RabbitMQ hung said both before it had opened its queue.
+
+**What changes.**
+1. **`READY` is said once the agent has opened its queue, and while it takes tasks.** That is what §6.3 asks of it: its core
+   dependencies are verified, and it can be given work.
+2. **`READY → BLOCKED` is allowed,** beside `WORKING → BLOCKED`: nothing has consumed the agent's own queue for a minute.
+   `BLOCKED → READY` follows once something does. The log says why, which is §6.3's `blocked_reason`.
+3. **The container's health check says the same,** a few minutes later.
+
+**What stays.** The runtime shows `BLOCKED` as `degraded`, as it always would have
+(`src/squadops/runtime/lifecycle_status.py`). An agent sends no other state than these two. What a reader may take from
+each is in `docs/agent-runtime-status-model.md`.
+
+**Who decided.** The lane that fixed #3786. It adds no state, field or route.

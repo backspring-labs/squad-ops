@@ -5,6 +5,7 @@ Tests RabbitMQ roundtrip, namespace verification, and health checks.
 
 import asyncio
 import json
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
@@ -495,3 +496,149 @@ class TestRedeliverOnFailure:
 
         assert seen == [False, True]
         assert await adapter.consume(name, max_messages=1) == []
+
+
+@pytest.mark.integration
+class TestWhetherAQueueHasAConsumer:
+    """#3786, against a real broker: what an agent's heartbeat asks of its own queue."""
+
+    @pytest_asyncio.fixture
+    async def adapter(self, rabbitmq_container):
+        a = RabbitMQAdapter(url=rabbitmq_container.get_connection_url(), namespace=None)
+        yield a
+        await a.close()
+
+    @pytest.mark.asyncio
+    async def test_the_broker_counts_one_while_the_subscription_lasts(self, adapter):
+        """Bug caught: an agent that reads its own memory of a subscription, which goes on while
+        the broker refuses the connection."""
+        name = "gh3786_consumed"
+        await _drain(adapter, name)
+        before = await adapter.has_consumer(name)
+        subscription = await adapter.subscribe(
+            name, on_message=lambda m: None, ack_policy=AckPolicy.ACK_ALWAYS
+        )
+        async with asyncio.timeout(10):
+            while not await adapter.has_consumer(name):
+                await asyncio.sleep(0.05)
+        await subscription.cancel()
+
+        assert (before, await adapter.has_consumer(name)) == (False, False)
+
+    @pytest.mark.asyncio
+    async def test_asking_for_a_queue_that_is_not_there_leaves_the_subscription_alone(
+        self, adapter
+    ):
+        """Bug caught: the question put on the adapter's own channel. The broker closes a channel
+        that names a queue it doesn't have, and the agent's consumer went with it."""
+        name = "gh3786_kept"
+        await _drain(adapter, name)
+        taken = asyncio.Event()
+        subscription = await adapter.subscribe(
+            name, on_message=lambda m: taken.set(), ack_policy=AckPolicy.ACK_ALWAYS
+        )
+        channel = adapter._channel
+
+        assert await adapter.has_consumer("gh3786_no_such_queue") is False
+
+        await adapter.publish(name, json.dumps({"task": "t1"}))
+        await asyncio.wait_for(taken.wait(), timeout=10)
+        assert (adapter._channel is channel, adapter._resubscribe_total) == (True, 0)
+        await subscription.cancel()
+
+
+class _BrokerThatHangs:
+    """The broker behind a relay that can fall silent: ``hang()`` holds back every byte on the
+    connections open now, both ways, and closes none. A connection opened later passes."""
+
+    def __init__(self, url: str) -> None:
+        self._broker = urlsplit(url)
+        self._silent: list[asyncio.Event] = []
+        self._relays: set[asyncio.Task] = set()
+
+    async def __aenter__(self) -> "_BrokerThatHangs":
+        self._server = await asyncio.start_server(self._relay, "127.0.0.1", 0)
+        port = self._server.sockets[0].getsockname()[1]
+        who = self._broker.netloc.rpartition("@")[0]
+        # The client gives up after (heartbeat + 1) x 3 seconds of silence: six here.
+        self.url = f"amqp://{who}@127.0.0.1:{port}/?heartbeat=1&reconnect_interval=1"
+        return self
+
+    async def __aexit__(self, *_exc) -> None:
+        self._server.close()
+        for relay in self._relays:
+            relay.cancel()
+        await asyncio.gather(*self._relays, return_exceptions=True)
+
+    def hang(self) -> None:
+        for silent in self._silent:
+            silent.set()
+
+    async def _relay(self, reader, writer) -> None:
+        self._relays.add(asyncio.current_task())
+        silent = asyncio.Event()
+        self._silent.append(silent)
+        from_broker, to_broker = await asyncio.open_connection(
+            self._broker.hostname, self._broker.port
+        )
+
+        async def passes(source, sink) -> None:
+            while data := await source.read(65536):
+                if silent.is_set():
+                    break
+                sink.write(data)
+                await sink.drain()
+            if silent.is_set():
+                await asyncio.Event().wait()
+            sink.close()
+
+        await asyncio.gather(passes(reader, to_broker), passes(from_broker, writer))
+
+
+@pytest.mark.integration
+class TestABrokerThatHangs:
+    """#3787, with the real client library: it gives up a silent connection, and ends each call in
+    flight on it with ``CancelledError``."""
+
+    @pytest_asyncio.fixture
+    async def peer(self, rabbitmq_container):
+        a = RabbitMQAdapter(url=rabbitmq_container.get_connection_url(), namespace=None)
+        yield a
+        await a.close()
+
+    @pytest.mark.asyncio
+    async def test_an_agent_that_sends_its_reply_meanwhile_takes_its_next_task(
+        self, peer, rabbitmq_container
+    ):
+        """Bug caught: the reply's ``CancelledError`` ended the agent's subscription. The library
+        restored the consumer, so the broker counted one and gave it the next task, which nothing
+        took. Now the task whose reply was lost comes back, and the next one after it."""
+        comms, replies = "gh3787_comms", "gh3787_replies"
+        await _drain(peer, comms)
+        await _drain(peer, replies)
+        taken: list[str] = []
+        done = asyncio.Event()
+        async with _BrokerThatHangs(rabbitmq_container.get_connection_url()) as broker:
+            agent = RabbitMQAdapter(url=broker.url, prefetch_count=1)
+
+            async def on_message(message):
+                task = json.loads(message.payload)["task"]
+                taken.append(task)
+                if len(taken) == 1:
+                    broker.hang()
+                await agent.publish(replies, message.payload)
+                if task == "t2":
+                    done.set()
+
+            await agent.ensure_queue(replies)
+            subscription = await agent.subscribe(
+                comms, on_message=on_message, ack_policy=AckPolicy.REDELIVER_ON_FAILURE
+            )
+            for task in ("t1", "t2"):
+                await peer.publish(comms, json.dumps({"task": task}))
+            await asyncio.wait_for(done.wait(), timeout=60)
+
+            assert taken == ["t1", "t1", "t2"]
+            assert (subscription.active, await peer.has_consumer(comms)) == (True, True)
+            await subscription.cancel()
+            await agent.close()
