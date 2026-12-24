@@ -163,6 +163,34 @@ class TestServiceTokenClient:
 
         assert await client.get_token() == handed
 
+    async def test_a_token_is_used_until_it_ends_while_no_new_one_can_be_had(self, clocks):
+        """#3804. Bugs caught: a caller refused while it holds a good token; each caller in the
+        last 30 seconds waiting on a server that hangs; a token handed out past its end; or no
+        new one asked for once the server is back."""
+        client = ServiceTokenClient("http://keycloak/token", "svc", "secret")
+        client._http_client = AsyncMock()
+        post = client._http_client.post
+        post.side_effect = [
+            _mock_response(access_token="first-tok", expires_in=300),
+            ConnectionError("away"),
+            _mock_response(status_code=503),
+            ConnectionError("away"),
+            _mock_response(access_token="second-tok", expires_in=300),
+        ]
+        await client.get_token()
+
+        clocks.advance(monotonic=275, wall=275)
+        assert [await client.get_token() for _ in range(3)] == ["first-tok"] * 3
+        assert post.await_count == 2
+        clocks.advance(monotonic=5, wall=5)
+        assert await client.get_token() == "first-tok"
+        assert post.await_count == 3
+
+        clocks.advance(monotonic=20, wall=20)
+        with pytest.raises(ConnectionError, match="away"):
+            await client.get_token()
+        assert await client.get_token() == "second-tok"
+
     async def test_concurrent_get_token_only_fetches_once(self):
         """asyncio.Lock prevents concurrent refresh stampede."""
         call_count = 0

@@ -7,6 +7,7 @@ it uses (#2073).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -14,12 +15,14 @@ import json
 import time
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+from adapters.auth.keycloak import auth_adapter
 from adapters.auth.keycloak.auth_adapter import KeycloakAuthAdapter
-from squadops.auth.models import IdentityType, TokenValidationError
+from squadops.auth.models import AuthUnavailableError, IdentityType, TokenValidationError
 
 pytestmark = pytest.mark.auth
 
@@ -307,6 +310,129 @@ class TestTokenValidation:
         assert get.await_count == 1
 
 
+@pytest.mark.auth
+class TestTheSignInServerAway:
+    """#3804: a token nobody could judge is neither accepted nor called wrong."""
+
+    @pytest.fixture
+    def clock(self, monkeypatch):
+        """The adapter's clock, moved by the test."""
+        fake = MagicMock()
+        fake.now = 1_000.0
+        fake.monotonic = lambda: fake.now
+        monkeypatch.setattr(auth_adapter, "time", fake)
+        return fake
+
+    def _asked(self, adapter, *meets) -> AsyncMock:
+        """The keys' endpoint: each request meets the next of ``meets``."""
+        get = _serving(adapter, {})
+        answers = []
+        for met in meets:
+            if isinstance(met, Exception):
+                answers.append(met)
+                continue
+            response = MagicMock()
+            response.json.return_value = met
+            response.raise_for_status = lambda: None
+            if isinstance(met, int):
+                request = httpx.Request("GET", "http://keycloak:8080")
+                response = httpx.Response(met, request=request)
+            answers.append(response)
+        get.side_effect = answers
+        return get
+
+    @pytest.mark.parametrize(
+        "met", [httpx.ConnectError("refused"), httpx.ReadTimeout(""), 503, 404], ids=str
+    )
+    async def test_with_no_keys_yet_a_token_is_not_judged_and_is_once_they_come(
+        self, realm, clock, met
+    ):
+        """Bugs caught: a valid token called invalid, so the worker ends and stops its play; the
+        keys never asked for again; or every request in the meantime asking for them."""
+        adapter = KeycloakAuthAdapter(issuer_url=ISSUER, audience="squadops-runtime")
+        get = self._asked(adapter, met, realm.jwks)
+        token = realm.token(_make_claims())
+
+        for _ in range(3):
+            with pytest.raises(AuthUnavailableError, match="keys couldn't be read"):
+                await adapter.validate_token(token)
+        assert get.await_count == 1
+
+        clock.now += 5
+        assert (await adapter.validate_token(token)).subject == "user-1"
+        assert get.await_count == 2
+
+    async def test_the_first_requests_of_a_runtime_share_one_read_of_the_keys(self, realm):
+        """Bug caught: the second request refused because the first is still reading them."""
+        adapter = KeycloakAuthAdapter(issuer_url=ISSUER, audience="squadops-runtime")
+        get = _serving(adapter, realm.jwks)
+        answer = get.return_value
+
+        async def slowly(_url):
+            await asyncio.sleep(0.01)
+            return answer
+
+        get.side_effect = slowly
+
+        read = await asyncio.gather(
+            *(adapter.validate_token(realm.token(_make_claims())) for _ in range(5))
+        )
+
+        assert [claims.subject for claims in read] == ["user-1"] * 5
+        assert get.await_count == 1
+
+    async def test_kept_keys_past_their_hour_serve_on_and_one_request_pays_for_the_try(
+        self, realm, clock
+    ):
+        """Bugs caught: each request waiting out the timeout of a server that hangs, one after
+        another or side by side; or the kept keys never read again."""
+        adapter = _adapter(realm)
+        adapter._jwks_fetched_at = clock.now - 3600
+        hanging = asyncio.Event()
+
+        async def hangs(_url):
+            await hanging.wait()
+            raise httpx.ReadTimeout("")
+
+        get = _serving(adapter, {})
+        get.side_effect = hangs
+        token = realm.token(_make_claims())
+
+        first = asyncio.create_task(adapter.validate_token(token))
+        await asyncio.sleep(0)
+        beside = await asyncio.wait_for(adapter.validate_token(token), 1)
+        hanging.set()
+        paid = await first
+        after = await adapter.validate_token(token)
+        assert [c.subject for c in (beside, paid, after)] == ["user-1"] * 3
+        assert get.await_count == 1
+
+        clock.now += 5
+        await adapter.validate_token(token)
+        assert get.await_count == 2
+
+    async def test_a_key_nobody_could_look_up_is_not_called_a_bad_signature(self, realm, clock):
+        """The realm may have rotated to it. A token under a key the adapter holds is refused as
+        ever, away or not. Bugs caught: tokens of a new key stopped by an outage; a forged token
+        told to try again; or each such request asking the server that is away."""
+        rotated = _Realm(kid="rotated-key")
+        adapter = _adapter(realm)
+        get = self._asked(adapter, httpx.ConnectError("refused"), rotated.jwks)
+
+        for _ in range(2):
+            with pytest.raises(AuthUnavailableError, match="rotated-key.*ConnectError: refused"):
+                await adapter.validate_token(rotated.token(_make_claims()))
+        with pytest.raises(TokenValidationError, match="after JWKS refresh"):
+            await adapter.validate_token(_Realm(kid=realm.kid).token(_make_claims()))
+        assert get.await_count == 1
+
+        clock.now += 5
+        assert (await adapter.validate_token(rotated.token(_make_claims()))).subject == "user-1"
+        with pytest.raises(TokenValidationError, match="kid 'stranger'"):
+            await adapter.validate_token(_Realm(kid="stranger").token(_make_claims()))
+
+
+@pytest.mark.auth
 class TestRoleExtraction:
     """Role extraction from configurable claim path."""
 

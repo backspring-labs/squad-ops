@@ -16,6 +16,8 @@ class AuthPort(ABC):
 
         Raises:
             TokenValidationError: If the token is invalid, expired, or has a bad signature.
+            AuthUnavailableError: If the identity provider's keys couldn't be read, so the
+                token wasn't judged.
         """
 
     @abstractmethod

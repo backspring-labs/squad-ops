@@ -621,3 +621,30 @@ code a scope, `scenarios:review`, held by that role and by admin. No realm expor
 **What is new to this boundary.** Access here is by what a token holds, and a second role only adds to it. On a reviewing
 route a token is also refused for a role it holds beside the reviewer's: one that implements. The rule isn't in the
 authorization port. It is the reviewed domain's (`squadops/scenarios/separation.py`), and the port's checks are unchanged.
+
+## 14.2 A token that couldn't be judged is answered 503, and a token is used until it ends (2026-12-24; #3804; §6.9)
+
+**What was wrong.** The adapter reads the realm's keys at its first token (§6.9, item 5). When the identity provider was
+away then, the runtime answered a valid token with `401 INVALID_TOKEN`. That is the usual order after a reboot, since the
+runtime is up sooner. A 401 tells a client that its credential is wrong: a remote worker ends on it and stops the play it
+is running, and an agent's remote operation fails its task. Both ask again on a 5xx.
+
+**What §6.9 says now, beside its five items:**
+- **No keys, and none can be read:** `503 AUTH_UNAVAILABLE`, for each request, until they can. No token is accepted that
+  wasn't checked. The audit log records it with the result `error`, never as a caller denied.
+- **Keys are kept, and the token names one they don't hold, while the realm can't be asked:** the same 503, since the
+  realm may have rotated to it. A token whose signature a kept key refutes is still a 401.
+- **A read that fails isn't tried again for 5 seconds,** and one caller reads at a time. A server that takes a connection
+  and never answers had cost every request the whole timeout of 10 seconds, once the kept keys were past their hour.
+  Now the kept keys serve on, and one request in each such try waits.
+- **A service client's own token** (`squadops.auth.client_credentials`) is used until it has expired when its renewal
+  fails. The client raised, with up to 30 seconds left on it.
+
+**What it doesn't change:** what makes a token valid, the keys' hour, and that kept keys past it serve on while the
+identity provider is away. A key withdrawn meanwhile is still taken, as before.
+
+**The evidence.** The real adapter, middleware, worker client and token client, against a stand-in provider that refused,
+hung and answered 503 or 404: the 401s are 503s, the worker asks again, and three requests past the keys' hour cost one
+timeout instead of three.
+
+**Who ruled it.** The implementer. It is authentication code, so it merges only with the owner's yes.

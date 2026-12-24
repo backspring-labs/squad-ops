@@ -16,6 +16,9 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+#: How long a refresh that failed isn't tried again while the token held is still good.
+_ASK_AGAIN_SECONDS = 5.0
+
 
 @dataclass(frozen=True)
 class ServiceToken:
@@ -59,6 +62,7 @@ class ServiceTokenClient:
         self._client_secret = client_secret
         self._refresh_margin = refresh_margin_seconds
         self._cached: ServiceToken | None = None
+        self._refresh_failed_at = float("-inf")
         self._lock = asyncio.Lock()
         self._http_client = httpx.AsyncClient()
 
@@ -67,13 +71,31 @@ class ServiceTokenClient:
 
         Guarded by asyncio.Lock so concurrent callers don't
         simultaneously trigger token fetches.
+
+        A refresh that fails leaves the token in use until it has expired (#3804). Until then the
+        identity provider is asked again every ``_ASK_AGAIN_SECONDS``, not by each caller.
         """
         async with self._lock:
-            if self._cached and not self._cached.is_due(self._refresh_margin):
-                return self._cached.access_token
-            token = await self._fetch_token()
-            self._cached = token
-            return token.access_token
+            held = self._cached
+            if held and not held.is_due(self._refresh_margin):
+                return held.access_token
+            good = held if held and not held.is_due(0) else None
+            if good and time.monotonic() - self._refresh_failed_at < _ASK_AGAIN_SECONDS:
+                return good.access_token
+            try:
+                self._cached = await self._fetch_token()
+            except Exception as e:
+                if good is None:
+                    raise
+                self._refresh_failed_at = time.monotonic()
+                logger.warning(
+                    "service_token_refresh_failed %s (%s: %s); the token held is good until it ends",
+                    self._token_endpoint,
+                    type(e).__name__,
+                    e,
+                )
+                return good.access_token
+            return self._cached.access_token
 
     async def _fetch_token(self) -> ServiceToken:
         """POST to token endpoint with client_credentials grant."""
