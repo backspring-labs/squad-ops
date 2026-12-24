@@ -1,4 +1,4 @@
-"""The two credential runbooks are held to the registry and to the realm's lifetimes (#3546).
+"""The two credential runbooks are held to the registry, the services and the realm's lifetimes (#3546).
 
 `docs/ops/credential_rotation.md` listed 12 of the deploy's credentials while the registry held 17:
 the worker's client secret was in the registry and in neither document. And no page said how long
@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from squadops.api.middleware.auth import token_refusal
 from squadops.auth.models import TokenExpiredError, TokenValidationError
@@ -58,6 +59,39 @@ def test_every_registered_credential_has_one_row_in_each_document(document):
 
     assert len(rows) >= 17
     assert {name: count for name, count in rows.items() if count != 1} == {}
+
+
+def _started(text: str) -> list[set[str]]:
+    """The services each ``docker compose ... up -d`` of ``text`` names."""
+    commands = re.findall(r"docker compose(?: --\S+ \S+)* up (-[^`#\n]*)", text)
+    return [{word for word in c.split() if not word.startswith("-")} for c in commands]
+
+
+def test_the_rotation_recreates_every_service_that_holds_a_credential():
+    """Bug caught: a service that is given a credential and isn't in step 8. It goes on with the old
+    one until something else restarts it."""
+    credentials = json.loads(_REGISTRY.read_text(encoding="utf-8"))["credentials"]
+    compose = yaml.safe_load((_REPO / "docker-compose.yml").read_text(encoding="utf-8"))
+    files = {c["secret_file"] for c in credentials if c.get("secret_file")}
+    secrets = {n for n, s in compose["secrets"].items() if s["file"].removeprefix("./") in files}
+    given = re.compile("|".join(rf"\$\{{{name}\b" for name in _registered()))
+    holders = {
+        name
+        for name, service in compose["services"].items()
+        if given.search(json.dumps(service)) or secrets & set(service.get("secrets", []))
+    }
+    step = _ROTATION.read_text(encoding="utf-8").partition("## 8. ")[2].partition("\n## ")[0]
+
+    assert {"postgres", "redis", "squadops-keycloak", "runtime-api", "joi"} <= holders
+    assert holders - set().union(*_started(step)) == set()
+
+
+@pytest.mark.parametrize("page", sorted(_ROTATION.parent.rglob("*.md")), ids=lambda p: p.name)
+def test_a_page_names_the_services_it_starts(page):
+    """Bug caught: ``docker compose up -d`` with no name, which two pages gave. It starts every
+    service, and a deploy that runs on TensorFold has Ollama among them, stopped. The box has the
+    memory for one model server's model, not for two."""
+    assert set() not in _started(page.read_text(encoding="utf-8"))
 
 
 def test_the_lifetimes_page_states_the_exports_own_numbers():
