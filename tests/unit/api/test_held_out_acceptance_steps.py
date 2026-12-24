@@ -83,7 +83,8 @@ def test_the_invented_scenarios_can_be_played_and_no_two_are_alike(scenarios):
         ["scenarios", "plays", "check", *(w for f in scenarios.files for w in ("--file", str(f)))],
     )
 
-    assert checked.exit_code == 0 and checked.output.count("reads it") == 4
+    said = " ".join(checked.output.split())  # a long path wraps the line
+    assert checked.exit_code == 0 and said.count("reads it") == 4
     held = [scenarios.one, scenarios.two, scenarios.changed, scenarios.other]
     assert len({play_set_of(PROJECT, (s,)).digest for s in held}) == 4
     assert scenarios.changed["assertions"] == scenarios.one["assertions"]
