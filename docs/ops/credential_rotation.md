@@ -9,23 +9,30 @@ holding a committed value. This runbook replaces them on a running deploy.
 **This is the owner's to run or approve** (the 2.1.0 plan's ruling on #2006: a backup first, and
 the exact commands brought to the owner). Every command below is read before it runs.
 
+**No command here gives a password to a program as an argument.** Every account on the box can read a
+running program's arguments, a container's included. Each password goes in on the program's input or in
+its environment (#3770). Langfuse's image doesn't do that: its own start gives a program the address of
+its database, password included. So `LANGFUSE_DB_PASSWORD` can be read whenever that container starts.
+
 Each service learns a credential in its own way, so a new value in `.env` reaches it by a different
-step. The order matters: a database role's password changes before the services that use it
-restart, and the Keycloak admin password changes before the realm sync signs in with it.
+step. The order matters. The Keycloak admin password changes before the realm sync signs in with it.
+The database roles change last, right before the services that use them restart (step 7 says why).
 
 | credential | how the running service learns the new value |
 |---|---|
-| `POSTGRES_PASSWORD` | `ALTER ROLE squadops` (step 3), then every service recreated (step 8) |
-| `POSTGRES_TEST_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 3) |
-| `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 4) |
-| `REDIS_PASSWORD` | Redis takes it at start, and so does everything that calls it: step 8 recreates Redis first, then the console, the runtime API and the agents. Redis saves its data as it stops |
+| `POSTGRES_PASSWORD` | `ALTER ROLE squadops` (step 7), then every service recreated (step 8) |
+| `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | `ensure_test_database.sh` sets each role from `.env` (step 7), and **then Keycloak and Langfuse are recreated (step 8's first line).** Until that, each goes on with the connections it already has, so nothing looks wrong. Once those end, Langfuse has no database and Keycloak fails at every write. Compose recreates Postgres too, which is given both values, so the database restarts. The runtime API and the workflow server stay up and reconnect by themselves |
+| `POSTGRES_TEST_PASSWORD` | `ensure_test_database.sh` sets the role from `.env` (step 7). Only the integration tests and the doctor read it, each time they run |
+| `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 3). Step 8 then makes its container again, which starts with an empty task queue (#3781). On an idle box nothing waits in it |
+| `REDIS_PASSWORD` | Redis takes it at start, and so does everything that calls it: step 8 recreates Redis, then the console, the runtime API and the agents. Redis saves its data as it stops |
 | `SQUADOPS_PREFECT_API_KEY` | Prefect reads it from its file at start: step 8 recreates Prefect, the runtime API and the agents. A browser that had the old value asks again |
-| `KEYCLOAK_ADMIN_PASSWORD` | `kcadm.sh set-password`, signed in with the old one (step 5) |
-| `SQUADOPS_AGENT_CLIENT_SECRET`, `SQUADOPS_RUNTIME_CLIENT_SECRET` | the realm sync sets each client's secret from `.env` (step 6) |
-| `SQUADOPS_WORKER_CLIENT_SECRET` | the realm sync sets the `squadops-worker` client's secret from `.env` (step 6). **The worker runs on another host and isn't told:** the owner copies the new value to that host and restarts the worker (`credential_lifetimes.md` §4). Until then its grant is refused and it stops |
-| `SQUADOPS_ADMIN_PASSWORD` | the realm sync sets `squadops-admin`'s password from `.env` in every synced realm (step 6, #2079). **It is how the owner and the scripts sign in:** after rotating it, `squadops login` takes the new value |
-| `SQUADOPS_SUPERVISOR_PASSWORD` | the realm sync creates `squadops-supervisor` in a realm that lacks it, with only `campaign-supervisor`, and sets its password from `.env` (step 6, #2464). It is how the supervisor signs in to draft a held-out suite, which it can never approve |
-| `GRAFANA_ADMIN_PASSWORD` | `grafana cli admin reset-admin-password` (step 7) |
+| `KEYCLOAK_ADMIN_PASSWORD` | the realm sync signs in with the old one and sets the new (step 4) |
+| `SQUADOPS_AGENT_CLIENT_SECRET` | the realm sync sets the `squadops-agent` client's secret from `.env` (step 5). The agents read it at start, so step 8's third line recreates them |
+| `SQUADOPS_RUNTIME_CLIENT_SECRET` | the realm sync sets the `squadops-runtime` client's secret from `.env` (step 5). No service signs in with it |
+| `SQUADOPS_WORKER_CLIENT_SECRET` | the realm sync sets the `squadops-worker` client's secret from `.env` (step 5). **The worker runs on another host and isn't told:** the owner copies the new value to that host and restarts the worker (`credential_lifetimes.md` §4). Until then its grant is refused and it stops |
+| `SQUADOPS_ADMIN_PASSWORD` | the realm sync sets `squadops-admin`'s password from `.env` in every synced realm (step 5, #2079). **It is how the owner and the scripts sign in:** after rotating it, `squadops login` takes the new value |
+| `SQUADOPS_SUPERVISOR_PASSWORD` | the realm sync creates `squadops-supervisor` in a realm that lacks it, with only `campaign-supervisor`, and sets its password from `.env` (step 5, #2464). It is how the supervisor signs in to draft a held-out suite, which it can never approve |
+| `GRAFANA_ADMIN_PASSWORD` | `grafana cli admin reset-admin-password` (step 6) |
 | `LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_SALT` | compose recreates Langfuse with them (step 8). **A new `SALT` invalidates every Langfuse API key**: step 9 mints new ones |
 | `LANGFUSE_ADMIN_PASSWORD` | the Langfuse UI user's password, changed in the UI (step 9) |
 | `SQUADOPS_SANDBOX_SERVICE_TOKEN` | compose recreates the sandbox service with it (step 8) |
@@ -42,6 +49,11 @@ mints them and the rotation's step 9 replaces them: `SQUADOPS__LANGFUSE__PUBLIC_
 
 - The box is idle: no run `running`, `queued` or `paused` in `cycle_runs`, and no campaign live.
 - Main is green, and the deploy carries the #2006 change (`rebuild_and_deploy.sh` ran on it).
+- **All of it runs in one new shell, and `.env` is never loaded into it** (`set -a; source .env`). Compose and the
+  scripts take a shell's value before `.env`'s, so a shell that has the old ones puts them back. `rotate` and `ensure`
+  refuse to run in one.
+- The steps use `B` and `val`, which steps 1 and 2 set. In another shell, set both again first, `B` to the folder that
+  step 1 made.
 
 ## 1. Write a backup
 
@@ -59,16 +71,26 @@ Read it back before going on: the dump is non-empty and starts with a `pg_dumpal
 `env` copy, the `secrets` folder, the RabbitMQ definitions and Grafana's database are there.
 Keycloak's and Langfuse's data are in the same Postgres cluster, so the dump holds them.
 
+**`$B/env` holds the values that are running,** and step 4 and the undo read them there. So write it once, before step 2.
+
 ## 2. New values into `.env`
 
 ```bash
-python3 scripts/dev/ops/deploy_credentials.py rotate --dry-run          # names, never values
-python3 scripts/dev/ops/deploy_credentials.py rotate                    # copies .env to .env.pre-rotation-<UTC> first
-# or: rotate --keep LANGFUSE_SALT   (keep the salt and its API keys), rotate --only NAME …
-OLD=$(ls -t .env.pre-rotation-* | head -1)
 val() { grep "^$1=" "${2:-.env}" | tail -1 | cut -d= -f2-; }
+python3 scripts/dev/ops/deploy_credentials.py rotate --only NAME NAME --dry-run    # prints names, never values
+```
+
+```bash
+python3 scripts/dev/ops/deploy_credentials.py rotate --only NAME NAME &&
 python3 scripts/dev/ops/deploy_credentials.py ensure                    # secrets/ from the new .env
 ```
+
+**Write the credentials' names in, from the table,** and take the steps that it gives for those. As printed, neither
+block changes anything.
+
+**Without `--only`, `rotate` replaces each credential that still holds a value the repository commits.** The doctor names
+them. `--keep LANGFUSE_SALT` then keeps the salt and its API keys. A deploy that has its own values holds none, so
+`rotate` changes nothing and says so.
 
 `rotate` changes `.env` only. Nothing running has the new values yet. If `REDIS_PASSWORD` is one of
 them, Redis turns `unhealthy` about two minutes from here and stays so until step 8: its health
@@ -80,53 +102,69 @@ file in place, and TensorFold re-reads it (see "Operator keys on TensorFold"). S
 the engine answers only the new key, and every model client still has the old one: each call ends in
 `401`, and no cycle starts, until the clients are recreated (the table says how).
 
-## 3. Postgres roles
+## 3. RabbitMQ
 
 ```bash
-printf "ALTER ROLE squadops PASSWORD :'pw';\n" \
-  | docker exec -i squadops-postgres psql -U squadops -d squadops -v pw="$(val POSTGRES_PASSWORD)"
-bash scripts/dev/ops/ensure_test_database.sh                            # squadops_test, keycloak, langfuse from .env
+val RABBITMQ_PASSWORD | docker exec -i squadops-rabbitmq rabbitmqctl change_password squadops
 ```
 
-## 4. RabbitMQ
+## 4. Keycloak's admin
 
 ```bash
-docker exec squadops-rabbitmq rabbitmqctl change_password squadops "$(val RABBITMQ_PASSWORD)"
+val KEYCLOAK_ADMIN_PASSWORD "$B/env" | python3 scripts/dev/ops/keycloak_realm_sync.py --replace-admin-password
 ```
 
-## 5. Keycloak's admin
+It prints `master/admin: password set from .env`, and it has signed in with the new password by then. Run again, it
+prints `password already .env's`.
 
-```bash
-docker exec squadops-keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 \
-  --realm master --user admin --password "$(val KEYCLOAK_ADMIN_PASSWORD "$OLD")"
-docker exec squadops-keycloak /opt/keycloak/bin/kcadm.sh set-password -r master --username admin \
-  --new-password "$(val KEYCLOAK_ADMIN_PASSWORD)"
-```
+**Not with Keycloak's own `kcadm.sh`.** With a password on its input it can stop reading when the input ends, and then
+it waits forever. On 24.0.5 that was 17 of 40 sign-ins, eight at a time. Its other way is the password as an argument.
 
-## 6. The clients' secrets
+## 5. The clients' secrets
 
 ```bash
 python3 scripts/dev/ops/keycloak_realm_sync.py infra/auth/squadops-realm.json infra/auth/squadops-realm-local.json
 ```
 
 Each client prints `secret set from .env`, and `squadops-admin` prints `password set from .env`
-(#2079). It signs in with the new admin password from `secrets/keycloak_admin_password.txt`, which
-step 2's `ensure` wrote. Then sign the CLI in with the new realm password:
+(#2079). It ends 1 when Keycloak still refuses something after a minute, and that line says what. It signs in with the new
+admin password from `secrets/keycloak_admin_password.txt`, which step 2's `ensure` wrote. Then sign
+the CLI in with the new realm password:
 `SQUADOPS_PASSWORD="$(val SQUADOPS_ADMIN_PASSWORD)" .venv/bin/squadops login -u squadops-admin`,
 the password in the environment rather than an argument `ps` shows (#2291). The
 verification-set driver and the release capture read it from `.env` themselves.
 
-## 7. Grafana's admin
+## 6. Grafana's admin
 
 ```bash
-docker exec squadops-grafana grafana cli admin reset-admin-password "$(val GRAFANA_ADMIN_PASSWORD)"
+val GRAFANA_ADMIN_PASSWORD | docker exec -i squadops-grafana grafana cli admin reset-admin-password \
+  --password-from-stdin
 ```
+
+## 7. Postgres roles
+
+**These change last, and step 8 follows at once.** From here Postgres refuses the old password at every new connection.
+Keycloak goes on with the ones it has, and a request that needs one more fails. So everything that Keycloak has to save
+is done before this step. Until 2026-12-24 this page had the roles first. On throwaway servers, with eight clients asking
+Keycloak for tokens meanwhile, some of them then got errors in five runs of five. With the roles here, none did in five.
+
+```bash
+bash scripts/dev/ops/ensure_test_database.sh &&                         # squadops_test, keycloak, langfuse from .env
+( export NEW="$(val POSTGRES_PASSWORD)"; [ "$NEW" ] &&                  # an empty one would leave the role with none
+  docker exec -i -e NEW squadops-postgres psql -v ON_ERROR_STOP=1 -U squadops -d squadops ) <<'SQL'
+\getenv pw NEW
+ALTER ROLE squadops PASSWORD :'pw';
+SQL
+```
+
+The last line it prints is `ALTER ROLE`. With an error there instead, don't go on: step 8 would give every service a
+password that the database refuses.
 
 ## 8. Recreate every service that reads one
 
 ```bash
+docker compose up -d --wait postgres rabbitmq squadops-keycloak langfuse grafana   # what the new .env changes
 docker compose up -d --force-recreate redis prefect-server              # they read theirs at start
-docker compose up -d postgres rabbitmq squadops-keycloak langfuse grafana   # what the new .env changes
 docker compose up -d --force-recreate runtime-api squadops-console max neo nat bob eve data han joi   # secrets are read at start, and the console asks Redis only then
 docker compose --profile sandbox up -d sandbox-service                  # when the sandbox profile is in use
 ```
@@ -134,14 +172,18 @@ docker compose --profile sandbox up -d sandbox-service                  # when t
 **Each line names its services.** A start that names none starts them all. On a deploy that runs on
 TensorFold, that includes Ollama, which is there as the fallback and stopped (`inference_engine.md`).
 
-## 9. Langfuse (if `LANGFUSE_SALT` was rotated)
+## 9. Langfuse (if `LANGFUSE_SALT` was rotated, or its API keys are to be replaced)
 
-The old API keys no longer verify. Sign in to the Langfuse UI (`http://localhost:3001`) as
-`admin@squadops.local` with the old `LANGFUSE_ADMIN_PASSWORD` from `$OLD`, and:
+After a new salt the old API keys no longer verify. Sign in to the Langfuse UI (`http://localhost:3001`) as
+`admin@squadops.local` with the old `LANGFUSE_ADMIN_PASSWORD` from `$B/env`, and:
 - change the user's password to the new `LANGFUSE_ADMIN_PASSWORD`;
 - create a new API key pair in the `squadops` project, and put it in `.env` as
   `SQUADOPS__LANGFUSE__PUBLIC_KEY` and `SQUADOPS__LANGFUSE__SECRET_KEY`;
 - then `docker compose up -d --force-recreate runtime-api max neo nat bob eve data han joi` again.
+
+**To replace the API keys alone,** because somebody may have seen the secret one, leave the salt and the user's
+password as they are. Sign in with the password the user has now, and take the last two of these steps. Then delete
+the old pair in the project's settings. It works until it is deleted.
 
 ## 10. Verify
 
@@ -150,10 +192,29 @@ The old API keys no longer verify. Sign in to the Langfuse UI (`http://localhost
 .venv/bin/squadops doctor local-spark                                   # the rest of the deploy
 ```
 
-Then one smoke cycle, read to its end. Agents that cannot authenticate show as `unhealthy` within a
-minute, and the runtime API's log names a refused client-credentials grant. The doctor doesn't see a
-refused Redis password or Prefect key. `GET /health/infra` does: it reads that service `offline` and
-says why (#3642).
+**Then the agents, three minutes after step 8.** `GET /health/agents` reads each one `online`, and each one's queue has a
+consumer:
+
+```bash
+docker exec squadops-rabbitmq rabbitmqctl -q list_queues name consumers | grep _comms
+```
+
+**A container that says `healthy` doesn't show that its agent can sign in.** An agent whose own sign-in is refused goes on
+saying it, and reads `offline`. One that RabbitMQ refuses reads `degraded`, and its container turns `unhealthy` a minute or
+two later (#3786).
+
+Then one smoke cycle, read to its end. The doctor doesn't see a refused Redis password or Prefect key.
+`GET /health/infra` does: it reads that service `offline` and says why (#3642).
+
+**If the worker's secret changed, the worker on the other host is stopped** until the owner copies the new value there and
+restarts it (`credential_lifetimes.md` §4).
+
+**Then delete what the rotation kept:** the folder `$B`, and each `.env.pre-rotation-…` file. The folder holds every
+database of the deploy in the clear, a held-out play's evidence among them. The nightly backups run out by themselves,
+and this one stays until somebody deletes it.
+
+**A dump of Keycloak's database from before this** (`keycloak-operations.md` §3) brings back the administrator's old
+password too, and with those files the last copy of that is gone. So make a new dump, and delete the older ones.
 
 ## Operator keys on TensorFold (#2286)
 
@@ -232,6 +293,27 @@ box needed more than the hand path above.
 
 ## Undo
 
-Each step's inverse reads the old value from `$OLD` (steps 3–7 with `$OLD` in place of `.env`), or
-restore from `$B`: `cp "$B/env" .env && cp -rp "$B/secrets/." secrets/`, apply steps 3–8 with the
-old values, and as a last resort `psql` the dump into a fresh volume.
+The way back is the same steps with the old values, in another order. This keeps the new ones first: Keycloak's
+administrator may have the new password by now, and then nothing else signs in to change it.
+
+```bash
+[ -e "${B:?}/env.undone" ] || cp -p .env "$B/env.undone"
+cp -p "${B:?}/env" .env && python3 scripts/dev/ops/deploy_credentials.py ensure &&
+docker compose up -d --wait postgres                                    # a restart that was cut short leaves it down
+```
+
+**Then, wherever the rotation stopped, take these in order:** step 7, the first line of step 8, step 3, this in place of
+step 4, step 5, step 6, and all of step 8.
+
+```bash
+val KEYCLOAK_ADMIN_PASSWORD "$B/env.undone" | python3 scripts/dev/ops/keycloak_realm_sync.py --replace-admin-password
+```
+
+- **Keycloak has to reach its database before it can change anything.** So the roles and the restart come first.
+- **The box is idle for this too** (section 0), unless the rotation stopped halfway: step 8 empties the task queue (#3781).
+- **It puts back the whole file.** A line of `.env` that changed after the rotation goes back too. `$B/env.undone` keeps it.
+- A value that was never changed is found in place, and each step can be taken again.
+- **After a restart that you ended yourself, wait half a minute first.** Docker finishes what it was stopping, and until
+  then the next start takes it for running.
+- If the worker's new secret is on its host already, the owner puts the old one back there.
+- To rotate again, begin at step 1. As a last resort, `psql` the dump into a fresh volume.

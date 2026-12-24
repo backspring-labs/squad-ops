@@ -10,6 +10,7 @@ Run, not read, as for the PC. The profile is read by the project's own readers, 
 
 from __future__ import annotations
 
+import re
 import shutil
 import stat
 import sys
@@ -64,6 +65,35 @@ case "$1" in
 -c) exit 0 ;;
 esac
 echo "python $*" >> "$MACHINE/log"
+"""
+
+
+#: LangFuse, new: nobody has signed up. ``-d @-`` sends what curl reads on its input.
+LANGFUSE = """#!/bin/sh
+echo "curl $*" >> "$MACHINE/log"
+case "$*" in *" -d @-"*) printf '%s ' "$(echo "$*" | grep -oE 'signup|credentials')" >> "$MACHINE/sent"
+    cat >> "$MACHINE/sent"; echo >> "$MACHINE/sent" ;; esac
+case "$*" in
+*/api/auth/csrf*) echo '{"csrfToken": "c1"}' ;;
+*/api/auth/callback/credentials*) printf 302 ;;
+*/api/auth/session*) echo '{"user": {"organizations": []}}' ;;
+*/api/trpc/apiKeys.create*)
+    echo '{"result": {"data": {"json": {"publicKey": "example-public", "secretKey": "example-secret"}}}}' ;;
+*/api/trpc/*) echo '{"result": {"data": {"json": {"id": "id-1"}}}}' ;;
+*) ;;
+esac
+"""
+SED = f"""#!/bin/sh
+echo "sed $*" >> "$MACHINE/log"
+exec {shutil.which("sed")} "$@"
+"""
+#: What reads LangFuse's answers is a line of Python, run for real.
+PYTHON3_READS_JSON = f"""#!/bin/sh
+case "$1 $2" in "-c import sys,json"*) echo "python3 $*" >> "$MACHINE/log"; exec {sys.executable} "$@" ;; esac
+"""
+UPLOADER = """#!/bin/sh
+case "$1" in */upload_prompts_to_langfuse.py)
+    echo "$LANGFUSE_PUBLIC_KEY $LANGFUSE_SECRET_KEY" > "$MACHINE/uploader-keys" ;; esac
 """
 
 
@@ -167,6 +197,49 @@ def test_a_model_that_is_not_pulled_is_said_and_the_others_are_tried(spark):
     assert (len(models) > 1, spark.log("docker exec")) == (True, asked)
     # Not the doctor's check: the switch that follows stops Ollama, and it would have nothing to ask.
     assert "Some models weren't pulled: the output above says which" in done.stdout
+
+
+def test_langfuse_is_set_up_and_no_program_has_a_secret_as_an_argument(spark):
+    """#3770. Bug caught: the administrator's password on curl's command line and the new secret key on
+    sed's and the uploader's, where every account on the box can read them. Or, now that each goes in
+    another way, a sign-in without its password, or an ``.env`` without the key."""
+    dotenv = spark.checkout / ".env"
+    dotenv.write_text("LANGFUSE_ADMIN_PASSWORD=example-password\nSQUADOPS__LANGFUSE__SECRET_KEY=\n")
+    program(spark.root / "bin/curl", LANGFUSE)
+    (spark.root / "bin/sed").unlink()
+    program(spark.root / "bin/sed", SED)
+    program(spark.root / "bin/python3", f"{PYTHON3_READS_JSON}{PYTHON3.partition(chr(10))[2]}")
+    program(spark.root / "tools/venv-python", f"{UPLOADER}{VENV_PYTHON.partition(chr(10))[2]}")
+
+    done = spark.bootstrap(skip=("--skip-models",))
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Prompts uploaded to LangFuse" in done.stdout
+    assert (spark.root / "uploader-keys").read_text() == "example-public example-secret\n"
+    assert "SQUADOPS__LANGFUSE__SECRET_KEY=example-secret\n" in dotenv.read_text()
+    sent = (spark.root / "sent").read_text().splitlines()
+    assert [x.split(" ")[0] for x in sent if "example-password" in x] == ["signup", "credentials"]
+    started = {x.split(" ")[0] for x in spark.log()}
+    assert {"curl", "sed", "python", "python3"} <= started
+    assert [x for x in spark.log() if "example-password" in x or "example-secret" in x] == []
+
+
+@pytest.mark.parametrize("refused", ["callback/credentials", "apiKeys.create"])
+def test_a_langfuse_set_up_that_stops_leaves_no_signed_in_session_behind(spark, refused):
+    """Bug caught: the cookie file left among the temporary files when LangFuse refuses the sign-in
+    or the key. It holds the administrator's session, and only the last line removed it."""
+    (spark.checkout / ".env").write_text("LANGFUSE_ADMIN_PASSWORD=example-password\n")
+    logs, _, answers = LANGFUSE.partition("\n" + "case")
+    refuses = f'case "$*" in *{refused}*) exit 22 ;; esac'
+    program(spark.root / "bin/curl", f"{logs}\n{refuses}\ncase{answers}")
+    program(spark.root / "bin/python3", f"{PYTHON3_READS_JSON}{PYTHON3.partition(chr(10))[2]}")
+
+    done = spark.bootstrap(skip=("--skip-models",))
+
+    assert "LangFuse provisioning failed" in done.stdout
+    cookies = {word for line in spark.log() for word in re.findall(r"^curl .*-c (\S+)", line)}
+    assert len(cookies) == 1
+    assert not Path(cookies.pop()).exists()
 
 
 def test_the_gpu_specs_refresh_is_installed_for_anyone_to_read_under_a_private_umask(spark):

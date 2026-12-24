@@ -577,7 +577,9 @@ print(" ".join(sorted(n for n, v in services.items() if (v.get("build") or {}).g
         PROMPT_SYNC_PY="$REPO_ROOT/.venv/bin/python3"
         [ -x "$PROMPT_SYNC_PY" ] || PROMPT_SYNC_PY=python3
         LF_HOSTPORT=""
-        if docker compose up -d --wait langfuse > /tmp/prompt_sync.log 2>&1; then
+        # In the checkout, not /tmp, where another account can take the name first (#3770).
+        PROMPT_SYNC_LOG="$REPO_ROOT/prompt_sync.log"
+        if docker compose up -d --wait langfuse > "$PROMPT_SYNC_LOG" 2>&1; then
             LF_HOSTPORT=$(derive_binding "$(docker compose port langfuse 3000 2>/dev/null)") || LF_HOSTPORT=""
         fi
         LF_ADDR="${LF_HOSTPORT% *}"
@@ -585,16 +587,17 @@ print(" ".join(sorted(n for n, v in services.items() if (v.get("build") or {}).g
         # Agents request assets with the "production" label (adapter default) —
         # the upload label must match or resolution misses.
         if [ -z "$LF_HOSTPORT" ]; then
-            echo -e "${RED}  ❌ Prompt sync SKIPPED — LangFuse is not up or has no derivable port binding (see /tmp/prompt_sync.log)${NC}"
+            echo -e "${RED}  ❌ Prompt sync SKIPPED — LangFuse is not up or has no derivable port binding (see ${PROMPT_SYNC_LOG})${NC}"
             PROMPT_SYNC_FAILED=1
-        elif SQUADOPS_MAINTAINER=1 "$PROMPT_SYNC_PY" scripts/maintainer/upload_prompts_to_langfuse.py \
+        # The keys travel in the uploader's environment, where `ps` doesn't show them (#3770).
+        elif SQUADOPS_MAINTAINER=1 LANGFUSE_PUBLIC_KEY="$LF_PUBLIC" LANGFUSE_SECRET_KEY="$LF_SECRET" \
+            "$PROMPT_SYNC_PY" scripts/maintainer/upload_prompts_to_langfuse.py \
             --environment production \
             --host "http://${LF_ADDR}:${LF_PORT}" \
-            --public-key "$LF_PUBLIC" --secret-key "$LF_SECRET" \
-            > /tmp/prompt_sync.log 2>&1; then
-            echo -e "     ${GREEN}✅ Prompt assets synced${NC} ($(grep -c '^  OK' /tmp/prompt_sync.log) assets)"
+            > "$PROMPT_SYNC_LOG" 2>&1; then
+            echo -e "     ${GREEN}✅ Prompt assets synced${NC} ($(grep -c '^  OK' "$PROMPT_SYNC_LOG") assets)"
         else
-            echo -e "${RED}  ❌ Prompt sync FAILED (see /tmp/prompt_sync.log)${NC}"
+            echo -e "${RED}  ❌ Prompt sync FAILED (see ${PROMPT_SYNC_LOG})${NC}"
             PROMPT_SYNC_FAILED=1
         fi
     fi

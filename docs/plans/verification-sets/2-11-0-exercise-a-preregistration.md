@@ -5,8 +5,9 @@ registered by the commit that fills §11, once §2 holds, both sides have read i
 starts before that.
 
 **Both sides have read the first version, and this one takes in what they found.** The MacBook lane's reading is on PR
-#3701. The operator's repository's lane gave its reading in a message, which is information and not a record (the
-plan's §8), so what rests on it says "reported" until that lane has posted it.
+#3701. The operator's repository's lane gave its reading in a message first, and posted it on 2026-12-24
+([on PR #3701](https://github.com/backspring-labs/squad-ops/pull/3701#issuecomment-8048062392)). What rests on that
+reading says "reported".
 
 **What is already approved, and what this file proposes.** The owner approved the scope on 2026-12-21: one Campaign
 of one increment on the certification's product, launched, supervised and closed by the operator, with a lane
@@ -148,9 +149,11 @@ The proposal still waits afterwards and is then ruled on.
    - **Both of the attempt's acts are scripts armed before T0,** one that starts the worker at T1 and one that stops it
      at the window's end. The first waits until the machine is unlocked and has been unused for two minutes. Each writes
      a log. The lane then does nothing from T0 to the close.
-   - **It runs from a checkout of its own at the deploy's commit** (the worker design's decision 5, done by hand). The
-     runtime can't show the worker's commit before #3533's first part, so the record gives it as that lane's statement.
-     It gives what each registration does show beside it: Studio's version, its channel and its list of tools.
+   - **It runs from a checkout of its own at the deploy's commit** (the worker design's decision 5, done by hand with
+     `scripts/dev/restart_studio_worker.py`, SIP-0117 R5.63). The record gives what `GET /api/v1/workers` shows of each
+     registration: the full commit it runs from, its window and whether it applies it (#3533's first part, merged on
+     2026-12-24), Studio's version, its channel and its list of tools. The commit is compared with the deploy's at each
+     registration.
    - **The lane keeps the machine awake** from the rehearsal of the start to the last stop.
 5. **The opening checks,** before the attempt: the box quiet, the engine loaded, every squad agent `online` in
    `GET /health/agents` (it takes tasks), and that one completed play.
@@ -274,7 +277,7 @@ of the product's is written here or in the record.
 | 2 | Does an abort? | Yes, unless a cutoff written in the approved definition ordered it | Otherwise giving up would pass |
 | 3 | Is a lane's answer to a question an intervention? | Yes | The claim is that the documents are enough |
 | 4 | Do the refusal tests run on a Campaign of their own? | Yes | It creates no cycle and uses no time of the engine, and a defect shows before the counted Campaign |
-| 5 | How many attempts before the owner decides? | Three | Each costs about an hour of the box and the operator's own spending. That side reports its first estimate, $2.82 to $6.20 reserved, was wrong: it is at most $5.63 to $12.39 for two to five rulings and the closing. The matrix's §7.4 changes when that is on the record |
+| 5 | How many attempts before the owner decides? | Three | Each costs about an hour of the box and the operator's own spending. That side reports at most $5.63 to $12.39 reserved, for two to five rulings and the closing. Its first estimate, $2.82 to $6.20, used an old price (the matrix's §7.4) |
 | 6 | Does a ruling slower than the bound fail the exercise? | No. It is reported as a miss, and remedied before B | One to three rulings are too few to read "nine in ten" |
 | 7 | Does an attempt count when the worker, Studio or their machine ended it? | Yes, among the three, with the cause named | Leaving such an attempt out would let anybody choose which ones count. The record says it wasn't the operator's failure |
 | 8 | From this exercise's registration on, does a lane put a fault it finds in the evidence on a list, and neither file it nor fix it? What failed an attempt, stands in the way of the next exercise, could lose data or breaks security is still filed and fixed at once | Yes | Exercise D asks the operator to find a fault nobody has named. The lanes file each one the day they find it, so without the list D would have little left to find. The rule is §3 of `2-11-exercise-d-preregistration.md` (choice added on 2026-12-23, after that draft) |

@@ -1,7 +1,8 @@
 # 2.11 exercise B: unattended development on a web product, pre-registration
 
 **Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540. The
-operator's side has read what it asks of the operator, and tried it. What only that side can know is marked "reported".
+operator's side has read what it asks of the operator, and tried it. What only that side can know is marked "reported": its
+reading was posted on 2026-12-24 ([on PR #3732](https://github.com/backspring-labs/squad-ops/pull/3732#issuecomment-8048062696)).
 It is registered after exercise A's record is in, because A measures what B will cost (the matrix's §7.4). It is written
 this early because three of the things it needs take longest to prepare: a goal set, a held-out suite and a rehearsal
 (§2).
@@ -33,7 +34,7 @@ and lose nothing when something is interrupted.
 | What | Whose act | On 2026-12-23 |
 |---|---|---|
 | Exercise A has passed, and its consumption for each ruling and each hour is read | Both sides | Not run |
-| The deploy route (#3532) and the worker's lifecycle (#3533), which the plan puts before B | The lanes | Designed and approved, not built. B's product needs no Studio worker |
+| The deploy route (#3532), which the plan puts before B | The lanes | Designed and approved, not built. The worker's lifecycle (#3533) isn't a condition any more: its parts 1 to 3 are built, and the rest left 2.11 on 2026-12-24 (SIP-0117 R5.65). B's product needs no Studio worker |
 | **A goal set of about 20 items,** none of them delivered already (#3613) | A lane writes the items as outcomes, with no method. The owner is shown them | **Drafted, not registered** (§2.1). The owner hasn't been shown it yet |
 | **A held-out suite with at least one scenario for each item** | §7, choice 3. The owner approves it by its digest | **Not written.** The product's approved suite has 9 scenarios, from 2026-10-29 |
 | **A rehearsal on a copy of the product:** three increments (their goals are drafted, §2.1), with a held-out suite pinned and both of §4's interruptions | The operator, with lanes helping | **Not run.** No Campaign has pinned an approved web suite since 2026-11-10, and the evaluator moved to Node 24 on 2026-12-17 (#3632) |
@@ -48,7 +49,7 @@ through B. Each change alters what its reviewers see or when it pauses a Campaig
 | What B needs | What the operator does today |
 |---|---|
 | **15 to 22 rulings in one Campaign** | About five. Each review request carries a summary of every earlier cycle, so it grows by 7 to 11 KB with each increment, and it may hold 64 KB. With every proposal approved at once the sixth is refused, and the Campaign is paused for the owner. So is the closing analysis after the fourth accepted increment |
-| Reviews paid for through the whole window | The allowance covers 10 to 16 rulings, by their size. A check of prices is overdue, and until it is made each call reserves double. After it, at the same prices, the allowance covers 21 to 29 |
+| Reviews paid for through the whole window | The allowance covers 10 or 11 rulings. The price check that was overdue was made on 2026-12-24, and the price had risen. With the new price and shorter review requests, both in pull requests of the operator's, it covers 17 to 19 |
 | A proposal that comes in the last 15 minutes before the cutoff doesn't stop the Campaign | It isn't ruled, and the Campaign is paused for the owner. At 1.85 rulings an hour that is about one attempt in three. **Nothing has to be built for it** if the owner takes choice 5 of §7 |
 | §4's second interruption, at any moment | Stopped before a review call, the program goes on and rules. Stopped while one of the two calls is out, it never repeats it, and after 15 minutes it pauses the Campaign for the owner |
 | §4's first interruption, at any moment | The program looks at the Campaign every 30 seconds. If the runtime goes away in the middle of a look, it pauses the Campaign once the runtime is back. That takes an unlucky moment |
