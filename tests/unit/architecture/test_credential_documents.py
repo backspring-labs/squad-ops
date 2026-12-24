@@ -8,7 +8,9 @@ a token lasts, so the lifetimes lived in the realm exports and in nobody's runbo
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -84,6 +86,154 @@ def test_the_rotation_recreates_every_service_that_holds_a_credential():
 
     assert {"postgres", "redis", "squadops-keycloak", "runtime-api", "joi"} <= holders
     assert holders - set().union(*_started(step)) == set()
+
+
+def _blocks(section: str) -> list[str]:
+    """The commands of the rotation page's one section whose heading starts so, as they are pasted."""
+    page = _ROTATION.read_text(encoding="utf-8")
+    [body] = re.findall(rf"^## {re.escape(section)}.*?\n(.*?)(?=^## |\Z)", page, re.S | re.M)
+    return re.findall(r"```bash\n(.*?)```", body, re.S)
+
+
+def _step_that_runs(command: str) -> int:
+    """The number of the rotation page's one step whose commands hold ``command``."""
+    [step] = [n for n in range(1, 11) if command in "".join(_blocks(f"{n}. "))]
+    return step
+
+
+def test_the_database_roles_change_after_keycloaks_steps_and_right_before_the_restart():
+    """Bug caught: the roles' step put first, as the page had it until 2026-12-24. Postgres then
+    refuses Keycloak's next connection while it still has every secret to save, and the clients that
+    ask it for a token meanwhile are answered with errors."""
+    roles = _step_that_runs("ALTER ROLE squadops")
+
+    assert _step_that_runs("ensure_test_database.sh") == roles
+    assert (
+        _step_that_runs("--replace-admin-password") < _step_that_runs("squadops-realm.json") < roles
+    )
+    assert _step_that_runs("up -d --wait postgres") == roles + 1
+
+
+def test_the_restart_begins_with_what_the_undo_needs_and_waits_for_it():
+    """The undo takes this line, then changes RabbitMQ and Keycloak. Bugs caught, each seen on throwaway
+    servers: with no ``--wait``, the next command found no RabbitMQ and stopped; and with the workflow
+    server's line first, as the page had it, Postgres was made again under a Keycloak that still had
+    the old password."""
+    first = _blocks("8. ")[0].splitlines()[0]
+
+    assert first.startswith("docker compose up -d --wait postgres ")
+    assert {"postgres", "rabbitmq", "squadops-keycloak"} <= _started(first)[0]
+
+
+def _own_shell(**given: str) -> dict[str, str]:
+    """This shell's environment with none of a deploy's credentials, which the tool refuses."""
+    return {**{k: v for k, v in os.environ.items() if k not in _registered()}, **given}
+
+
+def test_the_undo_goes_back_however_often_and_keeps_the_values_it_replaces(tmp_path):
+    """The page's own commands, run in a checkout of their own. Bugs caught: the undo put the old
+    ``.env`` over the new one, as the page had it until 2026-12-24, and Keycloak's administrator may have
+    the new password by then, with its one copy gone; pasted twice, it kept the old values as the new
+    ones, or put the new ones back; and with a restart that was cut short, its next step found no
+    database (throwaway servers, 2026-12-24), so it starts that one, with the old values."""
+    for name in (
+        "scripts/dev/ops/deploy_credentials.py",
+        "src/squadops/bootstrap/setup/credentials.py",
+        "infra/deploy_credentials.json",
+    ):
+        (tmp_path / name).parent.mkdir(parents=True)
+        shutil.copy(_REPO / name, tmp_path / name)
+    (tmp_path / ".env").write_text("")
+    (tmp_path / "backup").mkdir()
+    (tmp_path / "docker").write_text(
+        '#!/bin/sh\necho "$* with $(sed -n s/^KEYCLOAK_ADMIN_PASSWORD=//p .env)" >> docker.log\n'
+    )
+    (tmp_path / "docker").chmod(0o755)
+    [keep] = [li for li in "".join(_blocks("1. ")).splitlines() if li.startswith("cp -p .env ")]
+    [val] = [li for li in "".join(_blocks("2. ")).splitlines() if li.startswith("val() ")]
+    [undo, admin] = _blocks("Undo")
+    script = f"""set -e
+        tool() {{ python3 scripts/dev/ops/deploy_credentials.py "$@" > /dev/null; }}
+        {val}
+        both() {{ val KEYCLOAK_ADMIN_PASSWORD; cat secrets/keycloak_admin_password.txt; echo; }}
+        tool ensure --existing no; {keep}; both
+        tool rotate --only KEYCLOAK_ADMIN_PASSWORD; tool ensure; both
+        for time in 1 2; do
+        {{ {undo} }} > /dev/null
+        done
+        both; {admin.partition("|")[0]}
+        """
+
+    def ran(script: str, **given: str) -> subprocess.CompletedProcess:
+        shell = _own_shell(PATH=f"{tmp_path}:{os.environ['PATH']}", **given)
+        return subprocess.run(
+            ["bash", "-c", script], cwd=tmp_path, env=shell, capture_output=True, text=True
+        )
+
+    whole = ran(script, B="backup")
+
+    assert whole.returncode == 0, whole.stderr
+    first, _, new, *_ = whole.stdout.splitlines()
+    assert first != new
+    assert whole.stdout.splitlines() == [first, first, new, new, first, first, new]
+    started = (tmp_path / "docker.log").read_text()
+    assert started.splitlines() == [f"compose up -d --wait postgres with {first}"] * 2
+    # And in a shell where nobody set B, no command of it changes anything. One that is pasted goes on
+    # to the next command after an error, so each is tried by itself.
+    held = (tmp_path / ".env").read_text()
+    for command in undo.replace("&&\n", "&& ").splitlines():
+        assert ran(command).returncode != 0
+    assert (tmp_path / ".env").read_text() == held
+    assert (tmp_path / "docker.log").read_text() == started
+
+
+def test_the_undo_brings_keycloak_to_its_database_before_it_changes_anything_there():
+    """Bug caught: the undo took the steps in their own order. Where the restart had been cut off after
+    Postgres, Keycloak still had the old database password, and the undo stopped at step 4 with ten
+    values wrong (throwaway servers, 2026-12-24)."""
+    prose = " ".join(_ROTATION.read_text(encoding="utf-8").partition("\n## Undo\n")[2].split())
+
+    assert (
+        "step 7, the first line of step 8, step 3, this in place of step 4, step 5, step 6, and all"
+        " of step 8."
+    ) in prose
+
+
+@pytest.mark.parametrize(
+    ("has_val", "first", "taken"),
+    [(True, "true", True), (False, "true", False), (True, "false", False)],
+    ids=["as step 2 left it", "a new shell", "its first command refused"],
+)
+def test_the_roles_step_ends_with_alter_role_only_when_all_of_it_worked(
+    tmp_path, has_val, first, taken
+):
+    """The page gives that last line as the sign to go on. Bugs caught: the block pasted in another
+    shell, where ``val`` isn't defined. Postgres takes an empty password as none, answers ``ALTER
+    ROLE``, and lets nobody in as ``squadops`` any more. The other databases' roles refused, and the
+    last one changed after it all the same. And the last one refused, with step 8 taken: ``psql``
+    reads on after an error in what it is given, and ends 0, unless it is told to stop."""
+    (tmp_path / ".env").write_text("POSTGRES_PASSWORD=an-invented-one\n")
+    (tmp_path / "docker").write_text(
+        '#!/bin/sh\ncase "$*" in *" psql -v ON_ERROR_STOP=1 "*) ;; *) exit 9 ;; esac\n'
+        'echo "$1 with $NEW"; cat > /dev/null\n'
+    )
+    (tmp_path / "docker").chmod(0o755)
+    roles = tmp_path / "scripts" / "dev" / "ops" / "ensure_test_database.sh"
+    roles.parent.mkdir(parents=True)
+    roles.write_text(first)
+    [val] = [li for li in "".join(_blocks("2. ")).splitlines() if li.startswith("val() ")]
+    [step] = _blocks("7. ")
+
+    ran = subprocess.run(
+        ["bash", "-c", f"{val if has_val else ''}\n{step}"],
+        cwd=tmp_path,
+        env=_own_shell(PATH=f"{tmp_path}:{os.environ['PATH']}"),
+        capture_output=True,
+        text=True,
+    )
+
+    assert ran.stdout == ("exec with an-invented-one\n" if taken else "")
+    assert (ran.returncode == 0) is taken
 
 
 @pytest.mark.parametrize("page", sorted(_ROTATION.parent.rglob("*.md")), ids=lambda p: p.name)

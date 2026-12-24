@@ -215,7 +215,7 @@ or SIP last named. `…/` is `docs/plans/verification-sets/`.
 - **#3695** A call that waited more than two minutes for a lane was failed as a silent server's, and so were the calls after it. PR #3696 fixed it, and it takes effect at the next deployment.
 - The engine's gauges can't name a request, and every squad agent shares one key (SIP-0111 §9p, 1222-1225). The port's `thinking_budget` has no route from a deploy's configuration (§9f). 4 and 8 requests at once were never measured (§9z, 1573-1574).
 - The box check doesn't read GPU processes, so an engine it isn't told of is invisible: unplaced, deliberately (SIP-0109's ledger, line 127). Two engines resident at once took the box down for 95 minutes (SIP-0106 §1.2c).
-- A managed form of the operator's keys isn't built (`credential_rotation.md:227-228`).
+- A managed form of the operator's keys isn't built (`credential_rotation.md`, "Operator keys on TensorFold").
 
 ## 6. The SIPs and their ledger rows
 | SIP | status | what it holds for this pillar |

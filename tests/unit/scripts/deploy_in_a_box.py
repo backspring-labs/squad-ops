@@ -19,6 +19,7 @@ REAL = (
     "scripts/dev/ops/rebuild_and_deploy.sh",
     "scripts/dev/ops/mounted_file.py",
     "scripts/dev/ops/secrets.sh",
+    "scripts/dev/ops/derive_binding.sh",
     CHECK,
     "console/Caddyfile",
 )
@@ -36,6 +37,15 @@ RECORD = """#!/usr/bin/env bash
 echo "record_deploy.sh $*" >> "$BOX/calls"
 if [ "$1" = --check ]; then printf '%s\\n' "a line of compose's own" "$RECORD" ""; fi
 [ "$1" != --check ] || [ "$RECORD" = "dep_1 describes what runs" ]
+"""
+#: The prompts' uploader. It keeps the keys that reached it, and may be refused by the registry.
+UPLOADER = """import os, sys
+box = os.environ["BOX"]
+open(box + "/calls", "a").write("upload_prompts_to_langfuse.py " + " ".join(sys.argv[1:]) + "\\n")
+keys = [os.environ.get(f"LANGFUSE_{half}_KEY", "") for half in ("PUBLIC", "SECRET")]
+open(box + "/uploader-keys", "w").write(" ".join(keys))
+print("  OK  system/identity")
+sys.exit(os.environ["REGISTRY_SAYS"] or 0)
 """
 #: What it answers was read from Compose 5.0.1 on 2026-12-22: `ps --all` lists the one-off containers of
 #: a service, a wait covers what the service depends on unless it is given `--no-deps`, and a service that
@@ -64,6 +74,7 @@ case "$*" in
   "exec squadops-caddy cat "*) cat "$BOX/checkout/console/Caddyfile" ;;
   "restart squadops-prefect-server")
     [ "$RESTART" != remounts ] || cp "$BOX/checkout/infra/prefect/require_credential.py" "$BOX/prefect-reads" ;;
+  "compose port langfuse 3000") echo "0.0.0.0:3001" ;;
   "compose up -d --wait squadops-console") [ "$(state_of runtime-api)" = "running healthy" ] ;;
   "compose --profile sandbox ps -q --status running sandbox-service") printf '%s' "$SANDBOX" ;;
   "compose --profile sandbox ps -q "*) [ -z "$(state_of "${!#}")" ] || echo "id-${!#}" ;;
@@ -130,12 +141,15 @@ def deploy(
     sandbox: bool = False,
     ollama: bool = False,
     record: str = "dep_1 describes what runs",
+    dotenv: str = "",
+    registry_says: str = "",
 ) -> Deploy:
     """The script with ``targets``, or ``all``. ``prefect_reads`` is the check the running server has:
     the checkout's, an older one, or None when it can't be read. ``fails`` names whole calls that fail,
     ``states`` what a service's state reads as, where an empty one isn't running, and ``crashes`` the
     services that have started again each time they are read. With ``ollama`` the deploy runs it in a
-    container, which is stopped."""
+    container, which is stopped. ``dotenv`` is the checkout's ``.env``, and ``registry_says`` why the
+    prompt registry refuses the prompts."""
     checkout = box / "checkout"
     for name in REAL:
         (checkout / name).parent.mkdir(parents=True, exist_ok=True)
@@ -147,6 +161,9 @@ def deploy(
         _program(checkout / name, python if name.endswith(".py") else shell)
     _program(checkout / "scripts/dev/ops/source_hash.sh", "#!/usr/bin/env bash\necho abc1234\n")
     _program(checkout / "scripts/dev/ops/record_deploy.sh", RECORD)
+    _program(checkout / "scripts/maintainer/upload_prompts_to_langfuse.py", UPLOADER)
+    if dotenv:
+        (checkout / ".env").write_text(dotenv)
     _program(box / "bin/docker", DOCKER)
     _program(box / "bin/curl", CURL)
     if prefect_reads is not None:
@@ -167,6 +184,7 @@ def deploy(
             "SANDBOX": "a1b2c3" if sandbox else "",
             "OLLAMA": "ollama" if ollama else "",
             "RECORD": record,
+            "REGISTRY_SAYS": registry_says,
         },
         stdin=subprocess.DEVNULL,
         capture_output=True,

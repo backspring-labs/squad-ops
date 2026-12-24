@@ -5,6 +5,7 @@ Each test answers "what bug would this catch?" — see docstrings.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import sys
@@ -286,6 +287,59 @@ class TestUploadToLangfuse:
 
         assert success == 0
         assert errors == 2
+
+
+class TestTheKeys:
+    """The uploader takes the project's keys from its environment alone: ``ps`` shows an argument to every
+    account on the box (#3770)."""
+
+    @pytest.fixture()
+    def started(self, monkeypatch):
+        """``main()`` as the deploy starts it, against a registry that keeps each request."""
+        mod, sent = _import(), []
+
+        def fake_urlopen(req):
+            sent.append(req)
+            resp = MagicMock()
+            resp.read.return_value = json.dumps({"version": 1}).encode()
+            resp.__enter__ = lambda s: resp
+            resp.__exit__ = lambda s, *a: None
+            return resp
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        monkeypatch.setenv("SQUADOPS_MAINTAINER", "1")
+        words = ["upload_prompts_to_langfuse.py", "--environment", "x", "--host", "http://registry"]
+        monkeypatch.setattr(sys, "argv", words)
+        return mod, sent
+
+    def test_the_keys_in_the_environment_sign_every_request(self, started, monkeypatch):
+        """Bug caught: a key read from the wrong name, or the two in the wrong order. LangFuse refuses
+        every prompt, and the agents aren't restarted."""
+        mod, sent = started
+        monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "example-public")
+        monkeypatch.setenv("LANGFUSE_SECRET_KEY", "example-secret")
+
+        mod.main()
+
+        signed = "Basic " + base64.b64encode(b"example-public:example-secret").decode()
+        assert len(sent) == len(mod.collect_fragments() + mod.collect_templates())
+        assert {req.get_header("Authorization") for req in sent} == {signed}
+
+    @pytest.mark.parametrize("absent", ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"])
+    def test_without_one_it_stops_before_it_sends_anything(
+        self, started, monkeypatch, capsys, absent
+    ):
+        mod, sent = started
+        monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "example-public")
+        monkeypatch.setenv("LANGFUSE_SECRET_KEY", "example-secret")
+        monkeypatch.delenv(absent)
+
+        with pytest.raises(SystemExit) as ended:
+            mod.main()
+
+        assert ended.value.code == 1
+        assert sent == []
+        assert "set LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY" in capsys.readouterr().err
 
 
 class TestDryRunLiveAssets:

@@ -415,6 +415,30 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   the skills its squad was given and the map of its place. Both have no `run_id` there, and the cycle's evidence
   identity stays as it was recorded. And a run the box refused filed its report under a project
   named `unknown`, where no listing of its cycle showed it. It is filed under the cycle's project now.
+- **No script and no operations page puts a deploy's secret on a command line** (#3770). Every account on the box can read
+  a running program's arguments, a container's included. Each deploy gave `docker` and `psql` the database passwords of
+  the sign-in server, of LangFuse and of the tests that way, and gave the prompts' uploader LangFuse's secret key. Each
+  release looked for every secret in the repository by giving it to `git`. The bootstrap, the release's package builder
+  and four steps of `docs/ops/credential_rotation.md` did the same with theirs. Each value now goes in on the program's
+  input or in its environment, the uploader takes its keys from the environment alone, and a check refuses a shell
+  script or an operations page that passes one. The prompt sync writes its log in the checkout, since another account
+  could take its fixed name in `/tmp` first, and then no sync ran. LangFuse's set-up removes the file with its
+  signed-in session when it stops half-way too, and runs on macOS's bash.
+- **The rotation page works as it is printed, and so does its way back from any step** (#3770). Its commands were run on
+  throwaway servers. The database roles change last now, right before the services restart: with the roles first, Keycloak
+  was refused its next database connection, and clients that asked it for a token got errors. The undo keeps the new
+  values. It put the old ones over them, and Keycloak's administrator then had a password that nobody held. It starts the
+  database first, which a restart that was cut short leaves stopped. A role that the database didn't change ends its step,
+  where `psql` read on and reported success. The last check reads whether each agent reports and takes tasks: its container
+  goes on saying `healthy` when Keycloak or RabbitMQ refuses it, where both credential pages said `unhealthy`.
+- **`deploy_credentials.py` refuses a shell that exports another value than `.env`** (#3770), as one does that loaded `.env`
+  before a rotation. Compose and the scripts take the shell's, so the old value went back in and read as done. `rotate`
+  fails, and says so, when it finds nothing to replace: on a deploy that has its own values it did nothing and said nothing.
+- **The realm sync ends 1 when Keycloak refuses something** (#3770). It printed the refusal and ended 0, so a deploy read as
+  synced while a client's old secret was still the realm's. It asks again first, for up to a minute, because Keycloak
+  refuses requests for a moment after its database has restarted. It sets a client's secret when Keycloak holds one of the
+  client's mappers twice, which it answered with a 500 each time. `--replace-admin-password` is new, for a rotation:
+  Keycloak's own `kcadm.sh` can wait forever on a piped password.
 - **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
   names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
   49 returns since then showed none. A later `campaigns classify` still replaces it.

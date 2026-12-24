@@ -46,6 +46,8 @@ Postgres 15, started as `docker-compose.yml` starts them.
 - **The dump is a secret.** It holds password hashes, the clients' secrets and the signing keys. `umask 077` lets the
   deploy's account alone read it, and it never goes into a checkout.
 - **It stays until somebody deletes it.** The nightly prune deletes only `squadops-*.dump`.
+- **It brings back the administrator's password of its day.** So after `KEYCLOAK_ADMIN_PASSWORD` is replaced, make a new
+  one and delete the older.
 
 ## 4. Put it back
 
@@ -74,7 +76,7 @@ python3 scripts/dev/ops/keycloak_realm_sync.py infra/auth/squadops-realm.json in
 - **A refused rename ends the block, and nothing has changed.** Something is still connected (`database_restore.md` §4 says
   how to find it).
 - **The sync sets today's secrets and passwords,** which a dump from before a rotation doesn't hold. It signs in as `admin`.
-  If that password has changed since the dump, `credential_rotation.md` §5 sets it first.
+  If that password has changed since the dump, `credential_rotation.md` §4 sets it first, given the old one.
 - **It is back when** `squadops login` works, `GET /health/agents` reads every agent online, and each client made by hand
   takes a token.
 - **The database that was there is renamed, never dropped.** The way back is the two renames of `database_restore.md` §8,

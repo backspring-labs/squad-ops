@@ -165,6 +165,19 @@ def problems(registry: Sequence[Mapping], env: Mapping[str, str]) -> list[str]:
     return found
 
 
+def shadowed(
+    registry: Sequence[Mapping], env: Mapping[str, str], shell: Mapping[str, str]
+) -> list[str]:
+    """The credentials that ``shell`` exports with another value than ``env``, which is ``.env``. Compose
+    and the scripts take the shell's (#3770). So in a shell that loaded ``.env`` before a rotation,
+    every later step puts the old value back, and says that it is done."""
+    return [
+        name
+        for name in (c["env"] for c in registry)
+        if name in shell and shell[name] not in (env.get(name), env.get(name, "").strip("'\""))
+    ]
+
+
 def rotation_targets(
     registry: Sequence[Mapping],
     env: Mapping[str, str],

@@ -16,8 +16,8 @@ REPO = Path(__file__).resolve().parents[3]
 #: What a clean Ubuntu and a clean macOS both have, and all the stand-in has of the machine the
 #: test runs on.
 BASE = (
-    "awk basename bash cat chmod cp cut dirname env grep head install ls mkdir mv rm sed sh sort "
-    "tail tee touch tr true uname wc"
+    "awk basename bash cat chmod cp cut dirname env grep head install ls mkdir mktemp mv rm sed sh "
+    "sort tail tee touch tr true uname wc"
 ).split()
 
 #: What https://pyenv.run answers: pyenv's installer, which refuses a directory that is already

@@ -183,24 +183,32 @@ class TestCycleEvidenceCapture:
         assert got["verified"] == ["a", "b"]
         assert got["unverified"] == ["x"]
 
-    def test_the_request_is_project_scoped_and_authorized(self, monkeypatch):
+    def test_the_request_is_project_scoped_and_authorized(self, tmp_path, monkeypatch):
         """The route is `/api/v1/projects/{project}/cycles/{id}` and the API rejects an
         unauthenticated call — the script used the unscoped path and sent no header, so
-        every capture 404'd before any field mapping mattered."""
+        every capture 404'd before any field mapping mattered. Read at curl itself: the header
+        goes in on its input, never as an argument `ps` shows (#3770)."""
         brp = build_release_package
-
-        seen: dict = {}
-
-        def _fake_run(*args, **kwargs):
-            seen["args"] = args
-            return '{"cycle_outcome": {"verdict": "accepted", "run_count": 1}}'
-
-        monkeypatch.setattr(brp, "run", _fake_run)
+        curl = tmp_path / "curl"
+        curl.write_text(
+            f"""#!/bin/sh
+printf '%s\\n' "$@" > "{tmp_path}/arguments"
+cat > "{tmp_path}/input"
+echo '{{"cycle_outcome": {{"verdict": "accepted", "run_count": 1}}}}'
+"""
+        )
+        curl.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
         monkeypatch.setattr(brp, "_bearer_token", lambda: "tok-123")
-        brp.cycle_evidence(["cyc_1"], "http://api", "proj")
 
-        assert "http://api/api/v1/projects/proj/cycles/cyc_1" in seen["args"]
-        assert "Authorization: Bearer tok-123" in seen["args"]
+        got = brp.cycle_evidence(["cyc_1"], "http://api", "proj")[0]
+
+        assert (got["captured"], got["verdict"]) == (True, "accepted")
+        arguments = (tmp_path / "arguments").read_text().splitlines()
+        assert "http://api/api/v1/projects/proj/cycles/cyc_1" in arguments
+        assert arguments[arguments.index("-H") + 1] == "@-"
+        assert (tmp_path / "input").read_text() == "Authorization: Bearer tok-123\n"
+        assert "tok-123" not in "".join(arguments)
 
     def test_a_missing_token_says_so_in_the_reason(self, monkeypatch):
         """The maintainer needs to know WHICH failure this was — a token that could not be
@@ -265,7 +273,7 @@ class TestTokenResolution:
                 if calls["on_login"]:
                     auth.save_token(calls["on_login"])
                 return ""
-            calls["api"].append(args)
+            calls["api"].append(kwargs["stdin"])
             return self.ROLLUP
 
         monkeypatch.setattr(brp, "run", _fake_run)
@@ -283,7 +291,7 @@ class TestTokenResolution:
         got = build_release_package.cycle_evidence(["cyc_1"], "http://api", "proj")[0]
 
         assert got["captured"] is True
-        assert "Authorization: Bearer fresh" in calls["api"][0]
+        assert calls["api"] == ["Authorization: Bearer fresh\n"]
         assert calls["logins"] == []
         assert auth.load_cached_token().access_token == "fresh"
 
@@ -306,7 +314,7 @@ class TestTokenResolution:
             (calls["logins"][0][0][0], "login", "-u", "maint"),
             {"SQUADOPS_PASSWORD": "pw-1"},
         )
-        assert "Authorization: Bearer logged-in" in calls["api"][0]
+        assert calls["api"] == ["Authorization: Bearer logged-in\n"]
 
     def test_a_valid_token_is_used_as_is(self, env, monkeypatch):
         """No refresh and no login when the cached token is current: a capture must not
@@ -321,7 +329,7 @@ class TestTokenResolution:
 
         build_release_package.cycle_evidence(["cyc_1"], "http://api", "proj")
 
-        assert "Authorization: Bearer current" in calls["api"][0]
+        assert calls["api"] == ["Authorization: Bearer current\n"]
         assert calls["logins"] == []
 
     def test_when_no_token_can_be_obtained_the_request_goes_without_one(self, env):
@@ -333,7 +341,7 @@ class TestTokenResolution:
         assert len(calls["logins"]) == 1
 
         build_release_package.cycle_evidence(["cyc_1"], "http://api", "proj")
-        assert not any("Authorization" in str(a) for a in calls["api"][0])
+        assert calls["api"] == [""]
 
     def test_a_deploy_with_no_admin_password_is_not_logged_in_with_a_committed_one(
         self, env, monkeypatch
