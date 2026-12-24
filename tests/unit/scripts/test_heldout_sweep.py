@@ -75,7 +75,13 @@ def no_box(monkeypatch, tmp_path_factory):
     def refused(*args, **kwargs):
         raise AssertionError("the sweep reached the box")
 
-    for name in ("sweep_databases", "walk", "window_cycles", "running_containers"):
+    for name in (
+        "sweep_databases",
+        "walk",
+        "window_cycles",
+        "running_containers",
+        "resting_databases",
+    ):
         monkeypatch.setattr(sweep, name, refused)
     shim = tmp_path_factory.mktemp("no-docker")
     (shim / "docker").write_text("#!/bin/sh\necho 'docker refused in tests' >&2\nexit 97\n")
@@ -278,6 +284,7 @@ def test_the_sweep_walks_every_running_agent_and_names_one_that_isnt(monkeypatch
     monkeypatch.setattr(sweep, "window_cycles", lambda campaigns: [])
     monkeypatch.setattr(sweep, "expected_agents", lambda: ["squadops-joi", "squadops-neo"])
     monkeypatch.setattr(sweep, "running_containers", lambda: {"squadops-neo"})
+    monkeypatch.setattr(sweep, "resting_databases", lambda: {"volume left-over": "a database"})
     monkeypatch.setattr(sweep, "walk", lambda c, roots, values: walked.append(c) or clean)
 
     report = sweep.sweep(_values(), [])
@@ -286,6 +293,7 @@ def test_the_sweep_walks_every_running_agent_and_names_one_that_isnt(monkeypatch
     assert report["unsearched"] == [
         "the vault: no window cycle to walk",
         "agent squadops-joi: not running",
+        "volume left-over: a database",
     ]
 
 
@@ -308,6 +316,7 @@ def test_the_vault_is_walked_at_each_window_cycles_own_directory(monkeypatch):
     )
     monkeypatch.setattr(sweep, "expected_agents", lambda: [])
     monkeypatch.setattr(sweep, "running_containers", lambda: set())
+    monkeypatch.setattr(sweep, "resting_databases", dict)
     monkeypatch.setattr(
         sweep, "walk", lambda c, roots, values: walked.setdefault(c, tuple(roots)) and clean
     )
@@ -564,6 +573,7 @@ def test_a_host_directory_is_walked_and_judged_as_a_container_is(monkeypatch, tm
     monkeypatch.setattr(sweep, "window_cycles", lambda campaigns: [])
     monkeypatch.setattr(sweep, "expected_agents", lambda: [])
     monkeypatch.setattr(sweep, "running_containers", lambda: set())
+    monkeypatch.setattr(sweep, "resting_databases", dict)
     monkeypatch.setattr(
         sweep, "walk", lambda c, roots, values: {"files": 1, "missing_roots": [], "hits": {}}
     )

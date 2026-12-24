@@ -38,6 +38,7 @@ private product, so their counts and SHA-256 are posted, and the files stay on t
 | **The test account,** with two roles: `outcome-reviewer` and `campaign-supervisor`. It is made as `docs/ops/keycloak-operations.md` says | The owner | Not made |
 | The game's rehearsal copy, registered and pinning the worker's place, with no Campaign running. Exercise A needs it too | The Spark lane | Archived since 2026-12-13 |
 | A definition for one test Campaign on it. The Campaign is created and never started | The Spark lane | Not written |
+| **No database rests in a Docker volume that nothing running uses** (#3775). The search names each one, and isn't clean while one is there. On 2026-12-24 there were 28: the copy of the deploy's database that #3775 is about, and 27 small ones that tests left | The owner's word to delete them | Not done |
 
 **The invented scenarios.** Every name and value in them is random, so whatever finds one has found this test. They aren't
 kept in the repository. The lane writes them, and gives the custodian and the owner the folder:

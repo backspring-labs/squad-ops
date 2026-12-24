@@ -245,7 +245,7 @@ diff before.json after.json
 |---|---|
 | `evidence_store` | The play, where it belongs. A scenario that isn't there is named under `plays_not_in_the_evidence_store`, and then the rest shows nothing |
 | `found` | Every other place that holds a value. One that wasn't there before the play is a leak: stop, and tell the owner |
-| `not_searched` | A place that didn't answer, with why. It has to be empty |
+| `not_searched` | A place that didn't answer, with why. Or a database at rest in a Docker volume that nothing running uses, such as a copy an old trial left (#3775): it can't be searched, so its owner deletes it. The list has to be empty |
 | `backups` | The two tables of a backup that hold a play by design: the evidence store, and a play that hadn't ended |
 
 **What the routes answer** is read as each identity that builds: a squad's agent, the supervisor, the triage role, and each

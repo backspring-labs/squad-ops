@@ -378,7 +378,7 @@ Nothing here is replaced.
 | Artifacts | The vault, the Campaign's package and the records under `var/` |
 | Shared context | The squad's memory, the stored authoring envelopes and prompts, the agents' task log and the model traces |
 | The crew's side | The threads its roles read, and its reviewing role's own context. The operator reads this half |
-| Copies of the database | The newest backup, and a backup taken while the play is queued |
+| Copies of the database | The newest backup, and a backup taken while the play is queued. A database at rest in a Docker volume that nothing running uses is named, not searched, and the search isn't clean until it is gone (#3775) |
 
    - **What must be found:** the evidence store, and nowhere else at rest. A backup taken while a play is queued holds
      its request, and every backup holds the evidence store. Both are found, and are named in the record (below).
