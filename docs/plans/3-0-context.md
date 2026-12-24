@@ -11,7 +11,8 @@ which says what is wrong, what shipped, what remains, what it waits for and when
 was filed on 2026-12-22 or later, and its text is its state. Nothing here needs a lane's private notes.
 
 **When it is final.** At 2.11's last cut. Until then an item can leave the list by shipping, and §3 is settled only then.
-It was read at main `0d5bfe029`: every issue open on that day is in §2 to §5 or in §8.
+It was read at main `0d5bfe029`, and the list of issues again on 2026-12-24: every issue open then is in §2 to §5 or in
+§8.
 
 ## 1. The five pillars' documents
 
@@ -87,7 +88,7 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | item | what it is | what stands with it |
 |---|---|---|
 | #3627 | The artifact vault has no backup, and a database restore leaves it ahead of the rows | Recommended for 2.11 with the deploy route's build. Where an off-box copy lives is the owner's |
-| #3631 | Node 20 is still what a product's build and tests run on | Recommended for 2.11 before exercise B is registered. It changes what a Campaign measures |
+| #3631 | Node 20 is still what a product's build and tests run on | Recommended for 2.11 before exercise B is registered. It changes what a Campaign measures. Its fix is PR #3715, which waits for the owner |
 | #3651 | An unused console route to the workflow server | Nothing. The size of an early change on the engineering ladder (#3539) |
 | #3652 | Prometheus and the telemetry collector answer any caller on the network | The owner's word: it changes `docker-compose.yml` |
 | #3655 | A deploy script that always exits, which another one replaced long ago | Nothing. The size of an early change on the ladder |
@@ -100,7 +101,11 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | #3706 | Three unit tests depend on the machine they run on | Nothing. Offered for the ladder's second rung |
 | #3707 | Of the bootstrap's repair: an old test runner to remove, and two profiles that go on after a step fails | The first follows #3708. Of the two profiles, the MacBook lane has `dev-mac` and the Spark lane has `local-spark` |
 | #3708 | `CONTRIBUTING.md`'s setup steps don't give a working checkout, and three old guides' commands fail | Nothing. Offered for the ladder's first rung |
+| #3734 | A script can read a long list as empty. So CI could take a change that holds code for one to the documents alone, once it names a few hundred files | Its fix is PR #3735, which waits for the owner |
 | #3740 | Evaluating an increment installs the product again for every criterion: about nine seconds each, and an evaluation that needs the network a hundred times | Nothing. Recommended for after exercises B and C, since it changes how acceptance's evidence is made |
+| #3741 | A good backup reads as failed when a Campaign writes while it is made | The same pull request, #3735 |
+| #3755 | The `lab` and `cloud` realm files can't be imported, and nothing reads the identity settings of a profile | Nothing. Whoever first sets up such a deployment meets it. What the deploy's own sign-in server goes without is a risk on the handover record (its §5) |
+| #3777 | On a deploy that runs on TensorFold, a start that names no service starts Ollama beside it | The owner's word: it changes a compose file. The pages that gave such a start now name their services |
 
 ## 6. The SIPs' ledgers: every row still open
 
@@ -162,8 +167,9 @@ Each of these is written in a SIP, a ledger or a ruling, and is listed so that n
 ## 8. What 2.11 finishes itself
 
 These are the commissioning's own items, and none is inherited: #2760, #3491, #3526, #3532, #3533, #3534, #3535, #3536,
-#3538, #3539, #3540, #3541, #3543, #3544, #3545, #3547, #3554, #3578, #3601 and #3642. One that is still open at
-the line's last cut goes on the handover record (#3544), with who accepted it.
+#3538, #3539, #3540, #3541, #3543, #3544, #3545, #3547, #3554, #3578, #3601 and #3642. Three found on 2026-12-23 join
+them, since the held-out acceptance waits for each: #3757, #3770 and #3775. One that is still open at the line's last cut
+goes on the handover record (#3544), with who accepted it.
 
 ## 9. The decisions that are the owner's
 
@@ -175,7 +181,7 @@ Gathered from the issues and SIPs above, each with the recommendation on record 
 | The three rulings of #3471 | Leave the recorded definitions, the history and the product's name in records as they are |
 | Placement of #3627 and #3631 | 2.11: the first with the deploy route's build, the second before exercise B is registered |
 | Placement of #3297's other asks | None |
-| #3652's change to `docker-compose.yml` | Yes, in the shape PR #3650 used for Redis |
+| #3652's change to `docker-compose.yml`, and #3777's to TensorFold's overlay | Yes to both. The first in the shape PR #3650 used for Redis, and the second is one line that keeps Ollama out of a start that doesn't name it |
 | Where an off-box copy of the vault and the database lives (#3627) | None |
 | Whether a task can be captured without being a memory seam (#3625) | Yes |
 | Whether the console may direct a Campaign (#2834) | None. The ruling of 2026-11-03 keeps the controls off it |
