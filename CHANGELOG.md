@@ -324,8 +324,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   script or an operations page that passes one. The prompt sync writes its log in the checkout, since another account
   could take its fixed name in `/tmp` first, and then no sync ran. `deploy_credentials.py rotate` says so, and fails,
   when it finds no value to replace: it did nothing and reported nothing on a deploy that has its own values. The page
-  changes the database roles last, right before the services restart. With the roles first, as it had them, Keycloak was
-  refused its next database connection, and one trial of five stopped halfway with no client's secret changed.
+  changes the database roles last, right before the services restart: with the roles first, Keycloak was refused its next
+  database connection, and clients that asked it for a token got errors. Its undo keeps the new values first. It put the
+  old ones over them, and Keycloak's administrator then had a password that nobody held.
+- **The realm sync ends 1 when Keycloak refuses something** (#3770). It printed the refusal and ended 0, so a deploy read as
+  synced while a client's old secret was still the realm's. `keycloak_realm_sync.py --replace-admin-password` is new: it
+  changes the administrator's own password in a rotation. Keycloak's `kcadm.sh` can wait forever on a piped password.
 - **The proposal ledger and the digest show the class a ruling gave a returned proposal** (#3749). Since 2.2 a return
   names what went wrong on the ruling itself, and both still read it from a separate operation that nobody uses now. All
   49 returns since then showed none. A later `campaigns classify` still replaces it.

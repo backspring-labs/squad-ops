@@ -8,7 +8,9 @@ a token lasts, so the lifetimes lived in the realm exports and in nobody's runbo
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -99,13 +101,63 @@ def _step_that_runs(command: str) -> int:
 
 def test_the_database_roles_change_after_keycloaks_steps_and_right_before_the_restart():
     """Bug caught: the roles' step put first, as the page had it until 2026-12-24. Postgres then
-    refuses Keycloak's next connection, and the step that sets its administrator's password can
-    hang, with no client's secret changed yet."""
+    refuses Keycloak's next connection while it still has every secret to save, and the clients that
+    ask it for a token meanwhile are answered with errors."""
     roles = _step_that_runs("ALTER ROLE squadops")
 
     assert _step_that_runs("ensure_test_database.sh") == roles
-    assert _step_that_runs("kcadm.sh") < _step_that_runs("keycloak_realm_sync.py") < roles
+    assert (
+        _step_that_runs("--replace-admin-password") < _step_that_runs("squadops-realm.json") < roles
+    )
     assert _step_that_runs("up -d --force-recreate redis") == roles + 1
+
+
+def test_the_undo_goes_back_and_keeps_the_values_it_replaces(tmp_path):
+    """The page's own commands, run in a checkout of their own. Bug caught: the undo put the old
+    ``.env`` over the new one, as the page had it until 2026-12-24. Keycloak's administrator may have
+    the new password by then, nothing else signs in to change it back, and its one copy is gone."""
+    for name in (
+        "scripts/dev/ops/deploy_credentials.py",
+        "src/squadops/bootstrap/setup/credentials.py",
+        "infra/deploy_credentials.json",
+    ):
+        (tmp_path / name).parent.mkdir(parents=True)
+        shutil.copy(_REPO / name, tmp_path / name)
+    (tmp_path / "docker").write_text("#!/bin/sh\nexit 1\n")
+    (tmp_path / "docker").chmod(0o755)
+    (tmp_path / ".env").write_text("")
+    page = _ROTATION.read_text(encoding="utf-8")
+    [which] = re.findall(r"^OLD=\$\(ls .*$", page, re.M)
+    [val] = re.findall(r"^val\(\) .*$", page, re.M)
+    undo = re.search(r"^## Undo\n.*?```bash\n(.*?)```", page, re.S | re.M).group(1)
+    script = f"""set -e
+        tool() {{ python3 scripts/dev/ops/deploy_credentials.py "$@" > /dev/null; }}
+        {val}
+        both() {{ val KEYCLOAK_ADMIN_PASSWORD; cat secrets/keycloak_admin_password.txt; echo; }}
+        tool ensure; both
+        tool rotate --only KEYCLOAK_ADMIN_PASSWORD; tool ensure; both
+        {which}
+        {{
+        {undo}
+        }} > /dev/null
+        both; val KEYCLOAK_ADMIN_PASSWORD "$OLD"; git check-ignore -q "$OLD" || echo "git sees $OLD"
+        """
+    shutil.copy(_REPO / ".gitignore", tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+
+    ran = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert ran.returncode == 0, ran.stderr
+    printed = ran.stdout.splitlines()
+    first, _, new, *_ = printed
+    assert first != new
+    assert printed == [first, first, new, new, first, first, new]
 
 
 @pytest.mark.parametrize("page", sorted(_ROTATION.parent.rglob("*.md")), ids=lambda p: p.name)

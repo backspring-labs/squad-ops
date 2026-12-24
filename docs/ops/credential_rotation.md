@@ -26,7 +26,7 @@ The database roles change last, right before the services that use them restart 
 | `RABBITMQ_PASSWORD` | `rabbitmqctl change_password` (step 3) |
 | `REDIS_PASSWORD` | Redis takes it at start, and so does everything that calls it: step 8 recreates Redis first, then the console, the runtime API and the agents. Redis saves its data as it stops |
 | `SQUADOPS_PREFECT_API_KEY` | Prefect reads it from its file at start: step 8 recreates Prefect, the runtime API and the agents. A browser that had the old value asks again |
-| `KEYCLOAK_ADMIN_PASSWORD` | `kcadm.sh set-password`, signed in with the old one (step 4) |
+| `KEYCLOAK_ADMIN_PASSWORD` | the realm sync signs in with the old one and sets the new (step 4) |
 | `SQUADOPS_AGENT_CLIENT_SECRET`, `SQUADOPS_RUNTIME_CLIENT_SECRET` | the realm sync sets each client's secret from `.env` (step 5) |
 | `SQUADOPS_WORKER_CLIENT_SECRET` | the realm sync sets the `squadops-worker` client's secret from `.env` (step 5). **The worker runs on another host and isn't told:** the owner copies the new value to that host and restarts the worker (`credential_lifetimes.md` §4). Until then its grant is refused and it stops |
 | `SQUADOPS_ADMIN_PASSWORD` | the realm sync sets `squadops-admin`'s password from `.env` in every synced realm (step 5, #2079). **It is how the owner and the scripts sign in:** after rotating it, `squadops login` takes the new value |
@@ -99,11 +99,14 @@ val RABBITMQ_PASSWORD | docker exec -i squadops-rabbitmq rabbitmqctl change_pass
 ## 4. Keycloak's admin
 
 ```bash
-val KEYCLOAK_ADMIN_PASSWORD "$OLD" | docker exec -i squadops-keycloak /opt/keycloak/bin/kcadm.sh \
-  config credentials --server http://localhost:8080 --realm master --user admin
-val KEYCLOAK_ADMIN_PASSWORD | docker exec -i squadops-keycloak /opt/keycloak/bin/kcadm.sh \
-  set-password -r master --username admin
+val KEYCLOAK_ADMIN_PASSWORD "$OLD" | python3 scripts/dev/ops/keycloak_realm_sync.py --replace-admin-password
 ```
+
+It prints `master/admin: password set from .env`, and it has signed in with the new password by then. Run again, it
+says that the password is already the deploy's.
+
+**Not with Keycloak's own `kcadm.sh`.** With a password on its input it can stop reading when the input ends, and then
+it waits forever. On 24.0.5 that was 17 of 40 sign-ins, eight at a time. Its other way is the password as an argument.
 
 ## 5. The clients' secrets
 
@@ -112,8 +115,9 @@ python3 scripts/dev/ops/keycloak_realm_sync.py infra/auth/squadops-realm.json in
 ```
 
 Each client prints `secret set from .env`, and `squadops-admin` prints `password set from .env`
-(#2079). It signs in with the new admin password from `secrets/keycloak_admin_password.txt`, which
-step 2's `ensure` wrote. Then sign the CLI in with the new realm password:
+(#2079). It ends 1 when Keycloak refused anything, and that line says what. It signs in with the new
+admin password from `secrets/keycloak_admin_password.txt`, which step 2's `ensure` wrote. Then sign
+the CLI in with the new realm password:
 `SQUADOPS_PASSWORD="$(val SQUADOPS_ADMIN_PASSWORD)" .venv/bin/squadops login -u squadops-admin`,
 the password in the environment rather than an argument `ps` shows (#2291). The
 verification-set driver and the release capture read it from `.env` themselves.
@@ -128,12 +132,9 @@ val GRAFANA_ADMIN_PASSWORD | docker exec -i squadops-grafana grafana cli admin r
 ## 7. Postgres roles
 
 **These change last, and step 8 follows at once.** From here Postgres refuses the old password at every new connection.
-Keycloak can still answer on the ones it has, and it fails when it needs one more. So everything that Keycloak has to
-save is done before this step.
-
-Until 2026-12-24 this page put the roles first. Tried that day on throwaway servers, with eight clients asking Keycloak
-for tokens all the time: with the roles first, some clients got errors in five runs of five, and in one of them step 4 hung
-and no client's secret was changed. With the roles here, five runs of five had none.
+Keycloak goes on with the ones it has, and a request that needs one more fails. So everything that Keycloak has to save
+is done before this step. Until 2026-12-24 this page had the roles first. On throwaway servers, with eight clients asking
+Keycloak for tokens meanwhile, some of them then got errors in five runs of five. With the roles here, none did in five.
 
 ```bash
 NEW="$(val POSTGRES_PASSWORD)" docker exec -i -e NEW squadops-postgres psql -U squadops -d squadops <<'SQL'
@@ -257,6 +258,14 @@ box needed more than the hand path above.
 
 ## Undo
 
-Each step's inverse reads the old value from `$OLD` (steps 3–7 with `$OLD` in place of `.env`), or
-restore from `$B`: `cp "$B/env" .env && cp -rp "$B/secrets/." secrets/`, apply steps 3–8 with the
-old values, and as a last resort `psql` the dump into a fresh volume.
+The way back is the same steps with the old values. Keep the new ones first: by step 4 Keycloak's administrator may have
+the new password, and then nothing else signs in to change it.
+
+```bash
+BACK=$OLD                                                               # the values to go back to; $B/env has them too
+OLD=.env.pre-rotation-undo-$(date -u +%Y%m%dT%H%M%SZ) && cp -p .env "$OLD"   # the new values, which step 4 signs in with
+cp -p "$BACK" .env && python3 scripts/dev/ops/deploy_credentials.py ensure
+```
+
+Then take steps 3 to 8, wherever the rotation stopped. A value that was never changed is found in place. As a last resort,
+`psql` the dump into a fresh volume.
