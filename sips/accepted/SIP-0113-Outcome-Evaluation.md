@@ -107,7 +107,7 @@ contribution separates from acceptance.
 | a held-out play set, registered by digest, approved by the owner for one Campaign, and protected until the exercise is ruled on (§10ai) | **shipped** | 2.11, PR #3647 |
 | an evaluation owns a remote operation, and a held-out play's scenario and findings leave the queue (§10aj) | **shipped** | 2.11, PR #3647 |
 | a reviewer asks for a held-out set's plays, the runtime counts them, and their outcomes are withheld until the Campaign has ended (§10ak) | **shipped** | 2.11, PR #3648 |
-| a played product's held-out scenario is searched for wherever somebody else could read it, and the push and release scans read one (§10an) | **shipped** | 2.11, PR #3760 |
+| a played product's held-out scenario is searched for wherever somebody else could read it, the push and release scans read one, and each way to it is tried as each identity (§10an) | **shipped** | 2.11, PR #3760 and PR #3762 |
 | a reviewing identity requests a held-out play of a played product against an exact commit, and retrieves its evidence: the minimum of #3477 (§10ag; designed and approved 2026-12-21) | **placed** | 2.11, #3535 |
 | a surface kind for a played product in the suite model: the suite's approval, content addressing and pin, and its evaluation at each cycle's end (§10ag) | **deferred to 3.x** (ruled 2026-12-10): the owner's D5 on the 2.11 plan | #3477, kept open as the 3.0 backlog's entry |
 
