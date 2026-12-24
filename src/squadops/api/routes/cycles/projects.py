@@ -56,6 +56,7 @@ from squadops.auth.models import Identity, Scope
 from squadops.campaigns.unintegrated import unintegrated_increments
 from squadops.cycles.models import DerivedProfileNotFoundError
 from squadops.ports.projects.review_request import ReviewRequestFailed
+from squadops.ports.sandbox import SandboxFault
 from squadops.projects.archive import archive_project, request_hash, restore_project
 from squadops.projects.configuration import configure_project
 from squadops.projects.contribution import ContributionRefused, contribute
@@ -329,7 +330,7 @@ async def capture_baseline(
             actor=identity.user_id if identity is not None else "anonymous",
             idempotency_key=body.idempotency_key,
         )
-    except SandboxUnavailable as e:
+    except (SandboxUnavailable, SandboxFault) as e:
         raise http_error(503, "SANDBOX_UNAVAILABLE", str(e)) from e
     return InheritedBaselineResponse(
         project_id=project_id,

@@ -47,6 +47,8 @@ from squadops.execution.execution_errors import _ExecutionError
 from squadops.execution.run_admission import RunAdmission
 from squadops.execution.run_completion import RunCompletion, resolve_terminal_outcome
 from squadops.ports.comms.queue import QueueError
+from squadops.ports.sandbox import SandboxUnreachable
+from squadops.projects.workspaces import SandboxUnavailable
 from tests.unit.campaigns.builders import campaign
 from tests.unit.campaigns.test_continuation import assessment as continuation_assessment
 from tests.unit.campaigns.test_continuation import counters
@@ -141,6 +143,9 @@ async def test_a_run_the_box_refuses_is_retried_by_its_campaign():
     ("exc", "kind"),
     [
         (QueueError("Failed to publish message: connection refused"), "infrastructure_failed"),
+        # #3803: the change couldn't be checked, by a sandbox that is away or that isn't there.
+        (SandboxUnreachable("the sandbox service is unreachable"), "infrastructure_failed"),
+        (SandboxUnavailable("no sandbox client to seed through"), "infrastructure_failed"),
         (RuntimeError("an unexpected defect"), "other"),
         (
             _ExecutionError(
@@ -149,7 +154,13 @@ async def test_a_run_the_box_refuses_is_retried_by_its_campaign():
             "other",
         ),
     ],
-    ids=["the-queue-refuses-a-dispatch", "an-unexpected-error", "a-task-timeout"],
+    ids=[
+        "the-queue-refuses-a-dispatch",
+        "the-sandbox-is-away",
+        "no-sandbox-is-configured",
+        "an-unexpected-error",
+        "a-task-timeout",
+    ],
 )
 def test_only_an_unambiguous_fault_outside_the_work_ends_as_infrastructure(exc, kind):
     outcome = resolve_terminal_outcome(exc, "run_1")
