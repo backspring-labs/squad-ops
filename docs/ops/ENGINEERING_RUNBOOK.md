@@ -152,11 +152,12 @@ docker rm -fv ci-postgres ci-redis ci-rabbitmq                   # -v: their dat
 reached nothing reads as passed.
 
 **On the deploy's own host, an account that builds shows once what it can't reach** (#3601). Each of these has to be
-refused. Under an unprivileged user id there, on 2026-12-23, all were but the second, which #3757 closes:
+refused. Under an unprivileged user id there, all were: the second since the deployment of 2026-12-24 (#3757), the
+others when they were read on 2026-12-23:
 
 ```bash
 ls /home/<the deploy's account>             # Permission denied: its .env, its secrets, the backups, the held-out files
-ls /tmp/squadops-sandbox/cycles             # Permission denied, from the next deploy on
+ls /tmp/squadops-sandbox/cycles             # Permission denied
 docker ps                                   # permission denied on the Docker socket
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8090/v1/models                 # 401: the inference engine
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8001/api/v1/campaigns          # 401: the runtime

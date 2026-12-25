@@ -13,7 +13,8 @@ gate is passed and the assessment is over** (§7).
   it means for the final demonstration is asked in that file's §6.
 
 - **Pointers updated 2026-12-24,** with no new revision: rows 4 and 8 name what the first part of #3533 built (PR #3800),
-  and row 20 its second (PR #3806). No row closes: neither is deployed, and the operator hasn't read them.
+  and row 20 its second (PR #3806). Both are on the Spark since that night's deployment (revision `e34dc3501`), and the
+  worker's own host moves to it in a play window. No row closes: the operator hasn't read them.
 
 - **Pointers updated 2026-12-22,** with no new revision: the backlog reconciliation for the handover folded
   #3548 into #3526 (row 25) and closed #3581 (row 22). No reading, recommendation or ruling changed.
@@ -892,8 +893,9 @@ price is entered. The other rows haven't been counted again:
   that nothing uses (#3775). The eight stored play requests were emptied in the deploy's database on 2026-12-22. In that
   copy they are as they were.
 - **Another account on the box could read two things it shouldn't,** both found on 2026-12-23: what a play makes a web
-  application save (#3757), and the secrets that a deploy or a release gives to programs as arguments (#3770). Neither fix
-  is deployed. Both come before the first held-out set is registered.
+  application save (#3757), and the secrets that a deploy or a release gives to programs as arguments (#3770). Both
+  fixes are deployed and shown there since 2026-12-24. Credentials were replaced right after it, those that open what
+  only the reviewer may read among them. Both come before the first held-out set is registered.
 - **The worker has never run across a reboot of its host, and its service definition isn't loaded.** Corrected on
   2026-12-24: it had been loaded once, at the login of 2026-11-16, and started the worker by itself. The definition is
   removed (SIP-0117 R5.65).
