@@ -20,6 +20,11 @@ class TokenExpiredError(TokenValidationError):
     failure a client recovers from by itself: it takes a new token and sends the request again."""
 
 
+class AuthUnavailableError(Exception):
+    """The token wasn't judged: the identity provider's keys couldn't be read (#3804). No word on
+    the token, so it isn't a ``TokenValidationError``. The same request may pass a moment later."""
+
+
 class IdentityResolutionError(Exception):
     """Raised when token claims cannot be mapped to a domain Identity."""
 

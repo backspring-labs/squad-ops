@@ -398,6 +398,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   its finished task again. A send now waits for the connection, for up to a minute each time it is gone. A person's cancel
   doesn't: the notice to an agent that isn't out after two seconds follows by itself. And a send made just after RabbitMQ
   ended a connection no longer leaves a channel open for good.
+- **A runtime that starts before the sign-in server no longer calls a valid token invalid** (#3804, SIP-0062 §14.2). It had
+  no keys to check one with, and answered `401 INVALID_TOKEN`, on which a remote worker ends and stops its play. It now
+  answers `503 AUTH_UNAVAILABLE` until it has read them, and a client asks again. While the sign-in server hangs, a request
+  no longer waits ten seconds for keys the runtime already keeps, and a service uses its own token until that ends.
 - **A cycle waiting at its gate outlasts a restart of Postgres** (#3795). It gave up after 0.15 seconds of trying. With
   Postgres away for a second or more, the gate could still be ruled on, and no run followed until the runtime was
   restarted. What the runtime reads for a cycle in progress now waits until Postgres answers, and the log says `db_away`

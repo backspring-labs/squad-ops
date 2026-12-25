@@ -1,0 +1,27 @@
+# #3804: a token the runtime can't check is never called invalid, and a service's token is used until it ends.
+checks:
+  - id: "3804-a-token-nobody-could-check-is-a-503"
+    what: "with no keys and the identity provider away, a token is answered 503 AUTH_UNAVAILABLE"
+    container: squadops-runtime-api
+    code: |
+      import asyncio, logging
+      from adapters.auth.keycloak.auth_adapter import KeycloakAuthAdapter
+      from squadops.api.middleware.auth import token_refusal
+      logging.disable(logging.CRITICAL)
+      adapter = KeycloakAuthAdapter("http://127.0.0.1:9/realms/r", "api")
+      try:
+          asyncio.run(adapter.validate_token("t"))
+      except Exception as e:
+          print(*token_refusal(e)[:2])
+    expect: "503 AUTH_UNAVAILABLE"
+  - id: "3804-an-agent-uses-its-token-until-it-ends"
+    what: "a service whose renewal fails goes on with the token it holds"
+    container: squadops-eve
+    code: |
+      import asyncio, logging, time
+      from squadops.auth.client_credentials import ServiceToken, ServiceTokenClient
+      logging.disable(logging.CRITICAL)
+      client = ServiceTokenClient("http://127.0.0.1:9/token", "c", "s")
+      client._cached = ServiceToken("held", time.monotonic() + 20, time.time() + 20)
+      print(asyncio.run(client.get_token()))
+    expect: "held"
