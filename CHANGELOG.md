@@ -418,9 +418,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **The identity provider's page no longer gives a command that deletes accounts.** Its import replaced a realm in use, with
   every client and account made by hand. Its export wrote the clients' secrets into the checkout. `keycloak-operations.md` is
   written again from a trial: what a realm holds, its backup, the way back, and a new signing key.
-- **The sandbox's working folder is closed to the host's other accounts** (#3757, SIP-0102 §11l). It sits in `/tmp`, open to
-  every account, and an evaluated application runs in it, so another account could read what a held-out play made it save.
-  The application's network can be reached from the host too. That needs a line in `docker-compose.yml`, and waits.
+- **No other account on the host can read what a held-out play makes a web application save** (#3757, SIP-0102 §11l). The
+  sandbox's working folder sat in `/tmp`, open to every account, and it is closed now. The host also had an address on the
+  network that evaluated applications run on, and has none now. That needs Docker Engine 28 where the sandbox runs.
 - **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
   the skills its squad was given and the map of its place. Both have no `run_id` there, and the cycle's evidence
   identity stays as it was recorded. And a run the box refused filed its report under a project

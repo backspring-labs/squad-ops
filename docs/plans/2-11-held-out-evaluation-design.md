@@ -400,10 +400,10 @@ Nothing here is replaced.
   home directory (read 2026-12-21).
 - **The scenario passes through the worker's host while it is played.** That is the owner's Mac, where a lane also
   works until the handover.
-- **A web application's play can be reached from the deploy's box while it runs** (#3757, found on 2026-12-23). What the
+- **A web application's play could be reached from the deploy's box while it ran** (#3757, found on 2026-12-23). What the
   steps made the application save was readable by any account there, from the sandbox's folder in `/tmp` and from the
-  application's own address. The folder is closed since then. The address needs one line in `docker-compose.yml`, which
-  waits for the owner. Both are read on the deploy, from another account, before the first held-out set is registered.
+  application's own address. Both are closed in the code since then (SIP-0102 §11l). Both are read on the deploy, from
+  another account, before the first held-out set is registered.
 - **Every agent's container holds the workflow server's key and Redis's password.** #3642 keeps out a caller with
   neither. It doesn't keep one agent from another's log lines. The outside review of #3650 kept that limitation for 2.11,
   and requires item 3's refusals and the search of items 4 and 5 for exercise C.

@@ -1096,3 +1096,7 @@ networks:
     name: squadops-sandbox-apps
     driver: bridge
     internal: true
+    driver_opts:
+      # The host gets no address here, so no account on it can open an app's pages or routes while a
+      # held-out play runs (#3757, SIP-0102 §11l). Docker Engine 28 or later.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
