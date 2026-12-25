@@ -24,6 +24,7 @@ import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
@@ -84,6 +85,30 @@ def messages_digest(messages: Sequence[Mapping[str, str]]) -> str:
         [[m["role"], m["content"]] for m in messages], ensure_ascii=False, separators=(",", ":")
     )
     return sha256_text(canonical)
+
+
+@dataclass(frozen=True)
+class CapturedPrompt:
+    """One recorded prompt, as a list of a cycle's names it: which it is, not what it says (#3536)."""
+
+    prompt_id: str
+    run_id: str
+    task_id: str
+    task_type: str
+    captured_at: datetime
+    messages_sha256: str
+
+
+def captured_prompt(run_id: str, envelope: Mapping[str, Any]) -> CapturedPrompt:
+    """How a list names ``envelope``. Its run isn't on it: the store knows that."""
+    return CapturedPrompt(
+        prompt_id=envelope_id(envelope),
+        run_id=run_id,
+        task_id=envelope["task_id"],
+        task_type=envelope["task_type"],
+        captured_at=datetime.fromisoformat(envelope["captured_at"]),
+        messages_sha256=envelope["messages_sha256"],
+    )
 
 
 @dataclass(frozen=True)

@@ -47,6 +47,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     took and every turn that got none.
   - The recovery diagnostics look for a Campaign's flow runs under its own Project. They looked under one fixed name, so
     another Project's read as none left open. A database query that fails is asked again.
+- **A cycle's prompts are read by a route** (#3536, SIP-0110 §5bb). `GET /api/v1/projects/{project}/cycles/{cycle}/prompts`
+  lists the prompt each writing task was given, and `…/prompts/{prompt}` serves one whole, as the model was sent it, with
+  the call's settings. They were kept for replays, and reading one took SQL on the box. Both need `cycles:read`.
 - **The box lease's reading names each agent held now** (#3536): `GET /api/v1/box/lease` lists the agents a run or a duty
   holds, with the run's cycle and status, and `squadops box lease show` prints them. A run that needs a held agent pauses
   with `focus_lease_conflict`, and finding the cycle to cancel took SQL on the box.

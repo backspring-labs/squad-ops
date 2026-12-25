@@ -33,7 +33,8 @@ there reaches neither.
 | What did a play return, and which worker ran it? | the cycle's remote operations | 2 |
 | What happened on the worker's host? | the worker's own log | 3 |
 | Which identity asked for something it may not have? | the security audit | 3 |
-| What prompt did a model get? | the LLM observability service | 3 |
+| What prompt was a task given, when it writes a proposal, a plan, code, tests or a repair? | the cycle's prompts | 2 |
+| What prompt did any other call get? | the LLM observability service | 3 |
 | What did a task log as it ran? | the workflow server's task logs | 3 |
 | What did a verification set, an engine switch or a recovery diagnostic record? | the records under `var/` | 3 |
 
@@ -61,6 +62,7 @@ Each needs only the scope named. The triage role reads every row but the last tw
 | Lessons, observations, a run's exposures, a unit's snapshot | `GET /api/v1/projects/{project}/lessons`, `/observations`, `/exposures?run_id=`, `/snapshots/…` | `memory:read` |
 | Scenario suites, by summary: counts and digests | `GET /api/v1/scenario-suites`, `…/{digest}` | `scenarios:read` |
 | A cycle's tasks, newest first: each one's type, agent, state, start and end | `GET /api/v1/projects/{project}/cycles/{cycle}/tasks` | `cycles:read` |
+| A cycle's prompts, newest first, and one of them whole: its messages and the call's settings as they were sent. Kept for each task that writes a proposal, a plan, code, tests or a repair, since 2026-10-08. A re-ask inside a task isn't kept (SIP-0110 §5bb) | `GET /api/v1/projects/{project}/cycles/{cycle}/prompts`, `…/prompts/{prompt}` | `cycles:read` |
 | A cycle's plays: each one's state, scenario, claims, refused results, and its result with each assertion's expected and observed value and the script errors | `GET /api/v1/projects/{project}/cycles/{cycle}/remote-operations`, `…/{operation}` | `cycles:read` |
 | A play's evidence: its log, its console, its stages, its screenshots | `GET …/remote-operations/{operation}/evidence/{name}` | `cycles:read` |
 | Live worker sessions | `GET /api/v1/workers`, `…/{worker}` | `workers:read` |
@@ -90,8 +92,7 @@ token also carries a role that implements is refused, and so is one that acted i
 | The worker's own log | the worker's host | `STUDIO_WORKER_RUNBOOK.md` |
 | The security audit's acts and refusals: all of the next row but the accepted tokens. An accepted request takes a line there, so that one keeps about four days, and none of those lines reaches this one (#3761) | `data/audit/runtime-api.acts.jsonl` on the box | a shell reads it, one JSON record a line |
 | The security audit: each token accepted or rejected, and each caller refused for what it may not do (`auth.access_denied`: who, the method and path, and the missing scope or the refusal's code) | `data/audit/runtime-api.jsonl` on the box | a shell reads it, one JSON record a line |
-| The prompt a model was given | the LLM observability service, on the box | its own API and keys. It shows a prompt cut at 10,000 characters, and a longer one is kept whole in the generation's metadata: `scripts/dev/read_full_prompt.py <generation_id>` prints it |
-| The first prompt of each task that writes a proposal, a plan, code, tests or a repair, whole and as it was sent | also Postgres, in `authoring_envelopes` (SIP-0110 §0.11), since 2026-10-08 | SQL from a shell on the box |
+| The prompt of a call that section 2 doesn't serve: a failure's analysis, a judgement, a re-ask | the LLM observability service, on the box | its own API and keys. It shows a prompt cut at 10,000 characters, and a longer one is kept whole in the generation's metadata: `scripts/dev/read_full_prompt.py <generation_id>` prints it |
 | How a model call ended (`stop`, or `length` at its budget), and the output budget it was sent with | the same service | the generation's metadata, `termination` and `output_budget` (#3499). A call stored before that change has neither, and an engine that reports no ending leaves the first empty. `scripts/dev/output_budget_reading.py --since <date>` prints, for each model and task type, the tokens its calls used and how many were cut off |
 | A task's log lines as it ran | the workflow server, on the box | its own UI and API (SIP-0087). Both need `SQUADOPS_PREFECT_API_KEY` from `.env` (#3642): a browser asks for it as the password, with any user name, and the API takes it as a bearer token |
 | Verification-set rolls, shakeouts, windows and chains | `var/verification_sets/` | the driver writes them; a shell reads them |
@@ -121,8 +122,7 @@ gate, and is decided there before a route is added.
 | The records under `var/` | no route. They leave the box with a line's Release. A recovery diagnostic or a lease proof takes a shell on the box to make, so whoever has one to read has that shell | nothing |
 | The sandbox's journal | no route: what decided a run is in its artifacts | nothing |
 | A play no cycle owns | no route: some are held out | nothing |
-| Prompts | proposed: a route that serves the ones SquadOps keeps itself, under `cycles:read` (`docs/plans/verification-sets/2-11-exercise-d-preregistration.md` §8, choice 2). Until then a diagnosis names the service and the observation's id | the owner's decision on who may read them |
-| Task logs | no route: the workflow server has its own interface on the box. The page a diagnosis cites names the service and the task-run id | nothing |
+| The other prompts, and task logs | no route: each service has its own interface on the box. The page a diagnosis cites names the service and the observation or task-run id | nothing |
 | The worker's log | the worker's host is its operator's: `STUDIO_WORKER_RUNBOOK.md` says what it holds | #3533 |
 
 **Until then a diagnosis that needs section 3 needs a shell on the box,** and says so in its

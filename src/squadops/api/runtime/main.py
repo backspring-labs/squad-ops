@@ -47,6 +47,7 @@ from squadops.api.routes.chat import agents_router as chat_agents_router
 from squadops.api.routes.chat import chat_router
 from squadops.api.routes.cycles import (
     artifacts_router,
+    cycle_prompts_router,
     cycle_request_profiles_router,
     cycle_tasks_router,
     cycles_router,
@@ -184,6 +185,7 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(cycles_router)
     app.include_router(runs_router)
     app.include_router(cycle_tasks_router)  # #3536: what a cycle ran, and is running
+    app.include_router(cycle_prompts_router)  # #3536: what its writing tasks were shown
     app.include_router(plays_router)  # #3536: a cycle's plays, for a reader
     app.include_router(campaigns_router)  # SIP-0109 §13
     app.include_router(profiles_router)
