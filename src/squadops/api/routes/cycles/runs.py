@@ -40,6 +40,7 @@ from squadops.campaigns.gate import (
     GOALS_REVISED,
     INCREMENT_RULING_GATE,
     RETURNED_AS,
+    committed_ruling,
     ruling_transition,
     unaccepted_gaps,
 )
@@ -416,17 +417,7 @@ async def _committed_ruling(
     dies between the two is retried with the same key: the retry replays what the row committed,
     and never reads the goal set again."""
     log = await get_campaign_registry(request).control_log(campaign_id)
-    return next(
-        (
-            e
-            for e in reversed(log)
-            if e.operation is ControlOperation.RULE
-            and e.outcome is ControlOutcome.APPLIED
-            and e.target == run_id
-            and e.idempotency_key == key
-        ),
-        None,
-    )
+    return committed_ruling(log, run_id, key)
 
 
 def _asked_of(committed: ControlLogEntry) -> str:
@@ -532,6 +523,7 @@ async def _rule_increment(
                     if GateDecisionValue(body.decision) is GateDecisionValue.APPROVED
                     else ()
                 ),
+                decided_by=compose_decided_by(identity, body.decided_by_kind),
             )
         except ValueError as e:  # §24bi: a return names what went wrong, or it is refused
             raise ValidationError(str(e)) from e

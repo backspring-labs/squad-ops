@@ -6,12 +6,15 @@ campaign: the proposal submitted to the gate and the accepted tree.
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from adapters.cycles.memory_campaign_registry import MemoryCampaignRegistry
 from squadops.campaigns.gate import (
     RETURNING_DECISIONS,
     binding_from_change_request,
+    committed_ruling,
     ruling_transition,
     submission,
 )
@@ -168,3 +171,33 @@ def test_a_change_request_without_its_identity_cannot_be_submitted(document):
     """Bug caught: a proposal pinned with a blank hash, which every ruling then matches."""
     with pytest.raises(ValueError):
         binding_from_change_request(document)
+
+
+async def test_a_ruling_stored_before_it_named_its_decider_still_replays(at_the_gate):
+    """§24ft. Bug caught: the decider hashed into what the key stands for, so a ruling written by
+    the code before it, and sent again after a deploy, is refused as another request."""
+    asked = _rule(D.APPROVED, V1, "k-rule")
+    first = await at_the_gate.transition(CID, asked)
+
+    named = dataclasses.replace(asked, binding={**asked.binding, "decided_by": "human:owner"})
+    again = await at_the_gate.transition(CID, named)
+
+    assert (again.replayed, again.entry.entry_id) == (True, first.entry.entry_id)
+    assert "decided_by" not in again.entry.binding
+
+
+async def test_only_an_applied_ruling_on_the_runs_own_gate_is_a_committed_one(at_the_gate):
+    """§24ft. Bugs caught: a ruling the campaign refused recorded as the gate's decision by the
+    look for one to finish; or the first version's return finished on the second version's gate."""
+    with pytest.raises(ControlOperationRefused):
+        await at_the_gate.transition(CID, _rule(D.APPROVED, V2, "k-stale"))
+    log = await at_the_gate.control_log(CID)
+    assert (log[-1].target, committed_ruling(log, "run_p1")) == ("run_p1", None)
+
+    returned = await at_the_gate.transition(CID, _rule(D.RETURNED_FOR_REVISION, V1, "k-return"))
+    await _submit(at_the_gate, V2, "run_p2")
+
+    log = await at_the_gate.control_log(CID)
+    assert committed_ruling(log, "run_p1") == returned.entry
+    assert committed_ruling(log, "run_p1", "k-stale") is None
+    assert committed_ruling(log, "run_p2") is None

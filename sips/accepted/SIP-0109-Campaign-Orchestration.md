@@ -179,6 +179,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | the owner's pause holds a Campaign whoever paused it before or after, and a resume judged before a pause landed is refused as stale (§24fo, §24az) | **shipped** | 2.11, PR #3823, closes #3811 and #3815 |
 | a Campaign's hold is lifted by its resume alone: a ruling, a submission, a decision or a second resume that meets a pause or lands beside one is refused, a pending launch is the only one a resume leaves, and a resume sent again replays (§24fp, §24fq, §24fr) | **shipped** | 2.11, PR #3827, closes #3816, #3824 and #3826 |
 | a cycle taken up after a restart goes on as it would have: a run that ended is heard and never run again, its evidence is written before its status, and a revision carries what it revises (§24fs) | **shipped** | 2.11, PR #3832, closes #3828 |
+| a ruling whose decision was never recorded is finished by the gate it answers (§24ft) | **shipped** | 2.11, PR #3834, closes #3830 |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -9305,5 +9306,35 @@ later run starts; a superseded and a halted run with no successor. `tests/unit/a
 runtime's start-up. `tests/unit/cycles/test_dispatched_flow_executor.py`, entered at `execute_run`, for the order of the
 writes. The scripted Campaign, stopped again at every ending, gate decision and new run of four scenarios: 122 of 122
 ended as undisturbed.
+
+**Who ruled it.** The implementer, for the owner's review.
+
+### 24ft. A ruling cut off between its two writes is finished by its gate (2026-12-24, §9.2, §12a, §24cy item 5; #3830; implementer's record, for the owner)
+
+**What was wrong.** A ruling on an increment is two writes: its row in the control log, which moves the Campaign, and then
+the decision on the run's gate. §24cy item 5 made the same request, sent again under its key, finish one whose process
+died between the two. Nothing else did. If whoever ruled didn't send it again, the Campaign read `building`, its gate
+waited for good with nothing running, and nobody was told. The gate also submitted the proposal again after the restart,
+which the log kept as a refused `conflicting_idempotency_key`.
+
+**What changes.**
+- **The gate finishes the ruling.** As it begins to wait, and once a minute after, the increment gate looks for an applied
+  ruling on its own run. When there is one, it records the decision that the row stands for: who decided, their words and
+  the row's time.
+- **The row names who decided** as the gate's decision does (`decided_by`: a person, a declared agent or a service, with
+  their name). It is left out of what the key stands for, since the actor is there already. So a ruling written before
+  this still replays.
+- **A ruled proposal isn't submitted again.**
+
+**What isn't finished.** An approval whose task instructions weren't all stored: the row holds their ids and not their
+text, and the work would run without them. The log says `ruling_unfinished` each minute, with the key to send again. A row
+from before this names nobody as a decision does, and is left the same way.
+
+**What stays.** The same ruling sent again answers as it did, before the gate finished it or after.
+
+**Tests.** `tests/unit/cycles/test_increment_gate_wiring.py`, entered at `WorkloadGate.decide`, where a restart takes the
+gate up. `tests/unit/api/test_goals_revised_ruling.py`, entered at the gate's route, for what the row says. The scripted
+Campaign, in two scenarios with five rulings between them, stopped right after each ruling's row with nobody sending it
+again: each of the five left it waiting for good, and with this each ends as undisturbed, twice over.
 
 **Who ruled it.** The implementer, for the owner's review.

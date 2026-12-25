@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from squadops.auth.models import Role
+from squadops.campaigns.gate import DECIDED_BY
 from squadops.campaigns.models import (
     RULING_MOVES,
     Campaign,
@@ -162,6 +163,10 @@ def transition_request_hash(transition: CampaignTransition) -> str:
     for added in ("calibration_record_id", "commit"):
         if payload["accepted"] is not None and payload["accepted"][added] is None:
             del payload["accepted"][added]
+    # §24ft: the ruling's row names who decided as the gate's decision does. The actor is hashed
+    # beside it, so a row from before it still replays.
+    if transition.operation is ControlOperation.RULE:
+        payload["binding"].pop(DECIDED_BY, None)
     # §24cd point 2: only a rebase supersedes, so every row written before one hashes as it did.
     if payload["supersedes"] is None:
         del payload["supersedes"]

@@ -763,3 +763,140 @@ async def test_the_submission_carries_the_gaps_its_request_declares(
 
     stored = await campaigns.get_campaign(CID)
     assert stored.proposal.gaps == ("G1",)
+
+
+# --- §24ft (#3830): a ruling is two writes, its row and then the gate's decision ---
+
+
+async def _ruled_and_cut_off(campaigns, decision: GateDecisionValue, **row) -> None:
+    """The proposal was submitted and ruled, and the process died before the gate's decision."""
+    from squadops.campaigns.gate import ruling_transition
+
+    proposal = (await campaigns.get_campaign(CID)).proposal
+    returned = decision is GateDecisionValue.RETURNED_FOR_REVISION
+    await campaigns.transition(
+        CID,
+        ruling_transition(
+            decision,
+            proposal.binding,
+            run_id=proposal.run_id,
+            actor="operator-supervisor",
+            actor_role="campaign-supervisor",
+            reason="Keep it backend only.",
+            idempotency_key="k-rule",
+            classification="scope_too_large" if returned else None,
+            **{"decided_by": "service:operator-supervisor", **row},
+        ),
+    )
+
+
+@pytest.fixture
+async def restarted(executor, campaigns, monkeypatch):
+    """The gate submitted its proposal; what waits at it from here is the real wait, over a real
+    registry. ``executor.waited`` counts its sleeps, and the third ends the test's patience."""
+    from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
+    from squadops.cycles.models import Gate, RunStatus
+    from squadops.execution import workload_gate
+
+    await _reach_the_gate(executor, _cycle(CID))
+    del executor._workload_gate._poll_inter_workload_gate
+    registry = MemoryCycleRegistry()
+    gate = Gate(INCREMENT_RULING_GATE, "the supervisor rules", ("proposal",))
+    await registry.create_cycle(
+        dataclasses.replace(
+            _cycle(CID), task_flow_policy=TaskFlowPolicy(mode="sequential", gates=(gate,))
+        )
+    )
+    await registry.create_run(dataclasses.replace(_PROPOSAL_RUN, status="queued"))
+    for status in (RunStatus.RUNNING, RunStatus.COMPLETED):
+        await registry.update_run_status(_PROPOSAL_RUN.run_id, status)
+    executor._cycle_registry = registry
+    executor.waited = 0
+
+    async def sleep(_seconds):
+        executor.waited += 1
+        if executor.waited == 3:
+            raise TimeoutError("still waiting")
+
+    monkeypatch.setattr(workload_gate.asyncio, "sleep", sleep)
+    return executor
+
+
+@pytest.mark.parametrize(
+    "decision", [GateDecisionValue.APPROVED, GateDecisionValue.RETURNED_FOR_REVISION]
+)
+async def test_a_ruling_cut_off_before_its_decision_is_finished_by_the_gate(
+    restarted, campaigns, decision
+):
+    """Entered at ``decide``, where a restart takes the gate up again. Bugs caught: a campaign that
+    was ruled waiting for good at a gate nobody will answer again; the decision recorded in the
+    framework's name, or without the supervisor's words, which the revision reads; or the proposal
+    submitted a second time, which the control log keeps as a refusal nobody caused."""
+    await _ruled_and_cut_off(campaigns, decision)
+    row = (await campaigns.control_log(CID))[-1]
+
+    if decision is GateDecisionValue.APPROVED:
+        await _reach_the_gate(restarted, _cycle(CID))
+    else:  # what a return does next is the revision's own test
+        await restarted._workload_gate._poll_inter_workload_gate(
+            "run_prop", _cycle(CID), INCREMENT_RULING_GATE
+        )
+
+    [recorded] = (await restarted._cycle_registry.get_run("run_prop")).gate_decisions
+    assert recorded == GateDecision(
+        INCREMENT_RULING_GATE,
+        decision.value,
+        "service:operator-supervisor",
+        row.committed_at,
+        "Keep it backend only.",
+    )
+    assert restarted.waited == 0
+    assert [e.operation for e in await campaigns.control_log(CID)][-2:] == ["submit", "rule"]
+
+
+@pytest.mark.parametrize(
+    ("row", "stored"),
+    [
+        ({"instruction_ids": ("mrec_a", "mrec_b")}, ("mrec_a",)),
+        ({"decided_by": None}, ()),
+    ],
+    ids=["an-instruction-lost", "a-row-from-before"],
+)
+async def test_a_ruling_that_cant_be_finished_whole_waits_for_its_repeat(
+    restarted, campaigns, caplog, row, stored
+):
+    """Bugs caught: the approved work started without an instruction the supervisor gave with the
+    approval, which nothing would show; or a decision recorded with nobody's name on it."""
+    await _ruled_and_cut_off(campaigns, GateDecisionValue.APPROVED, **row)
+    restarted._failure_recall = MagicMock(
+        task_instructions=AsyncMock(return_value=[MagicMock(record_id=r) for r in stored])
+    )
+
+    with pytest.raises(TimeoutError):
+        await _reach_the_gate(restarted, _cycle(CID))
+
+    assert (await restarted._cycle_registry.get_run("run_prop")).gate_decisions == ()
+    [said] = [r for r in caplog.records if r.message.startswith("ruling_unfinished")]
+    assert (said.idempotency_key, said.instructions_not_stored) == (
+        "k-rule",
+        ["mrec_b"] if stored else [],
+    )
+
+
+async def test_an_unreadable_control_log_leaves_the_gate_waiting(restarted, campaigns):
+    """Bug caught: a look for a ruling that fails ending the wait, and with it the run, while the
+    gate could still be answered."""
+
+    class Unreadable:
+        def __getattr__(self, name):
+            return getattr(campaigns, name)
+
+        async def control_log(self, _campaign_id):
+            raise ConnectionError("the database is restarting")
+
+    restarted._campaign_registry = Unreadable()
+
+    with pytest.raises(TimeoutError, match="still waiting"):
+        await restarted._workload_gate._poll_inter_workload_gate(
+            "run_prop", _cycle(CID), INCREMENT_RULING_GATE
+        )

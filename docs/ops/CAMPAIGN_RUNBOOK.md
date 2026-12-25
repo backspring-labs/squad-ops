@@ -224,7 +224,8 @@ squadops runs gate <project> <cycle_id> <proposal_run_id> progress_increment_rul
 - **The ruling binds** to the proposal id, version, content hash and accepted tree. A stale binding
   is refused and recorded.
 - **Resending the same key replays the ruling.** A different key with a different payload is a
-  conflict.
+  conflict. Send it again when its answer was lost. A ruling that the runtime had written down before
+  it stopped goes on without that (SIP-0109 §24ft).
 - **Request revision** (`--return-for-revision --classification <class>`) sends a note back to the
   strategy role, which writes the next version.
 - **Reject** (`--reject --classification <class>`) ends the cycle `rejected_at_gate`; it counts toward
@@ -366,7 +367,12 @@ operation.
 - **On startup the runtime API re-enters on its own** (§12a, §12b):
   - it launches any pending launch intent;
   - it starts a launched cycle's first run;
+  - it takes up the cycle that was going, from its last run, however that run ended (§24fs). A play that
+    the restart cut off is played again (SIP-0117 R5.66), and a ruling whose decision hadn't reached its
+    gate is finished there (§24ft);
   - it re-hears every cycle that ended with no decision recorded.
+- **One ruling is left to you:** an approval given with task instructions that weren't all stored. The
+  runtime API's log says `ruling_unfinished` each minute, with the key. Send the same ruling again.
 - **Do not restart while a cycle is mid-sequence.**
 - **Capture container logs before a rebuild.** A rebuild wipes them:
   `docker logs squadops-<service> > ~/squadops-deploy-logs/<campaign>/<service>.log` for each service.
