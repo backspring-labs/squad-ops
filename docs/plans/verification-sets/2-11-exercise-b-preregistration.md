@@ -73,8 +73,8 @@ it changes how acceptance's evidence is made. The rehearsal says whether the net
 **What the box does by itself in such a window,** as its timers stood on 2026-12-23. None of it stops a Campaign, and none
 of it is an outside act:
 - **The nightly backup, at about 04:00,** takes two and a half minutes. Beside a Campaign its proof can read as failed
-  though the backup is good, about one night in four at a real Campaign's pace (#3741). PR #3735 corrects that, and has to
-  be on the deploy before the window.
+  though the backup is good, about one night in four at a real Campaign's pace (#3741). PR #3735 corrects that, and
+  is on the deploy since 2026-12-24.
 - **On a Sunday, the Docker reclaim at 04:30.** It deletes only unused images and build layers.
 - **No package is installed or upgraded.** The package lists are refreshed, and nothing more.
 

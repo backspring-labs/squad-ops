@@ -11,8 +11,9 @@ which says what is wrong, what shipped, what remains, what it waits for and when
 was filed on 2026-12-22 or later, and its text is its state. Nothing here needs a lane's private notes.
 
 **When it is final.** At 2.11's last cut. Until then an item can leave the list by shipping, and §3 is settled only then.
-It was read at main `0d5bfe029`, and the list of issues again on 2026-12-24: every issue open then is in §2 to §5 or in
-§8. One has shipped since and left it: #3631, the Node a product's build and tests run on.
+It was read at main `0d5bfe029`, and the list of issues again on 2026-12-25: every issue open then is in §2 to §5 or in
+§8. Three have shipped since and left it: #3631, the Node a product's build and tests run on, and #3734 and #3741, two
+scripts that read a good answer as a bad one.
 
 ## 1. The five pillars' documents
 
@@ -54,7 +55,7 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | #2781 | A change request that adds a page whose path has a parameter: its seed | An outside review the owner arranges. The design is on the issue, and the build follows it. SIP-0109's ledger is re-placed with it |
 | #3297 | A lesson tested on an item it wasn't drafted from, what its approval rests on, and its disposition at each cut | The 3.0 plan. The refusal of a literal answer shipped, and the owner placed the other three asks in the inherited backlog on 2026-12-24. The ruling of 2026-11-27 had put them in 2.10 |
 | #3354 | The arms of a comparison start equal | A plan that places a comparison. The provider pillar is the likeliest |
-| #3356 | One live reading: each call's time to first token and its wait, and a scorecard's wait for a ruling. The provider pillar reads both | The next deployment, and one uncounted cycle on it |
+| #3356 | The last of its live readings: a Campaign's scorecard with its wait for a ruling apart. Each call's first token and wait, and a run's two times, were read on 2026-12-25 | The next Campaign on the deploy |
 | #3464 | The `dev-pc` bootstrap profile declares Lune | Somebody with such a box. SIP-0118's ledger is re-placed with it |
 | #3473 | A page loader, a framework file, is left out of what a Campaign contributes to a web product | An outside review. Its inventory and its design are on the issue |
 | #3474 | The Luau runner's contract says what a spec is given, so the QA skill stops teaching one product's functions | A ruling that moves it to the second game, which is the lanes' recommendation |
@@ -106,13 +107,16 @@ same day: the owner closed it as delivered in substance.
 | #3706 | Three unit tests depend on the machine they run on | Nothing. Offered for the ladder's second rung |
 | #3707 | Of the bootstrap's repair: an old test runner to remove, and two profiles that go on after a step fails | The first follows #3708. Of the two profiles, the MacBook lane has `dev-mac` and the Spark lane has `local-spark` |
 | #3708 | `CONTRIBUTING.md`'s setup steps don't give a working checkout, and three old guides' commands fail | Nothing. Offered for the ladder's first rung |
-| #3734 | A script can read a long list as empty. So CI could take a change that holds code for one to the documents alone, once it names a few hundred files | Its fix is PR #3735, which waits for the owner |
 | #3740 | Evaluating an increment installs the product again for every criterion: about nine seconds each, and an evaluation that needs the network a hundred times | Nothing. Recommended for after exercises B and C, since it changes how acceptance's evidence is made |
-| #3741 | A good backup reads as failed when a Campaign writes while it is made | The same pull request, #3735 |
 | #3755 | The `lab` and `cloud` realm files can't be imported, and nothing reads the identity settings of a profile | Nothing. Whoever first sets up such a deployment meets it. What the deploy's own sign-in server goes without is a risk on the handover record (its §5) |
 | #3777 | On a deploy that runs on TensorFold, a start that names no service starts Ollama beside it | The owner's word: it changes a compose file. The pages that gave such a start now name their services |
 | #3781 | The task queue starts empty each time RabbitMQ's container is made again, though it has a volume and every queue and message is kept on disk | The owner's word: one line in `docker-compose.yml`. A usual deploy, a restart and a reboot keep the queue |
 | #3789 | Four of the deploy's service images get no fixes from their makers any more (RabbitMQ 3.12, LangFuse 2, Keycloak 24 and Prometheus 3.10), the workflow server's is almost three years old, and nothing watches for it | The owner's word for each: it changes `docker-compose.yml`. The workflow server's goes with part D of the Execution Mechanics Port |
+| #3814 | A calibration cycle that ends for an infrastructure reason ends its Campaign as failed, where an increment is tried again | The owner's: which of the two a calibration should do |
+| #3822 | Records of model calls that are lost while LangFuse is away are counted by nothing | Nothing. It bears on the provider pillar, which reads those records |
+| #3835 | On a Mac the database backup's log prints an error, though the backup is good | Nothing. Offered for the ladder |
+| #3836 | The container logs kept before #3666 have no rule for how long they stay | #3666's merge. Removing any of them is the owner's |
+| #3837 | LangFuse gets no start or end for a model call, and the duration it shows counts from the start of the task | Nothing. Recommended with the provider pillar |
 
 ## 6. The SIPs' ledgers: every row still open
 
